@@ -441,6 +441,27 @@ it("keeps a successful like suppressed before the transcript shows it", async ()
   expect(react).toHaveBeenCalledTimes(1);
 });
 
+it("allows a new like after the acknowledged like is removed", async () => {
+  const target = message("second", "Like me");
+  const mine: ThreadMessage = {
+    ...message("mine", "👍"),
+    role: "user",
+    replyToMessageId: "second",
+    author: { id: "me", name: "Me" },
+  };
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[target]} onReact={react} meId="me" />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  await act(async () => {});
+  act(() => root.render(<Host messages={[target, mine]} onReact={react} meId="me" />));
+  act(() => root.render(<Host messages={[target]} onReact={react} meId="me" />));
+  tap(bubble, 2000);
+  tap(bubble, 2150);
+  expect(react).toHaveBeenCalledTimes(2);
+});
+
 it("likes a message another participant already liked", () => {
   const target = message("second", "Like me");
   const theirs: ThreadMessage = {

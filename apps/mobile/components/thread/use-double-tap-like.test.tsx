@@ -24,3 +24,23 @@ it("clears the optimistic like when the reaction is rejected so a later tap can 
   expect(current.optimisticLike).toBe(true);
   await act(async () => root.unmount());
 });
+
+it("keeps likeOnce stable across renders and calls the latest like", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const first = vi.fn().mockResolvedValue(true);
+  const second = vi.fn().mockResolvedValue(true);
+  let current!: ReturnType<typeof useDoubleTapLike>;
+  function Probe({ like }: { like: () => Promise<boolean> }) {
+    current = useDoubleTapLike(false, like);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(<Probe like={first} />));
+  const likeOnce = current.likeOnce;
+  await act(async () => root.render(<Probe like={second} />));
+  expect(current.likeOnce).toBe(likeOnce);
+  await act(async () => likeOnce());
+  expect(first).not.toHaveBeenCalled();
+  expect(second).toHaveBeenCalledTimes(1);
+  await act(async () => root.unmount());
+});

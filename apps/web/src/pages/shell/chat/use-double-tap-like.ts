@@ -23,6 +23,7 @@ export function useDoubleTapLike(
   const touched = useRef<string>(undefined);
   const sent = useRef(new Set<string>());
   return (message: ThreadMessage) => {
+    if (hasLike(message)) sent.current.delete(message.id);
     if (
       isPendingSendMessage(message) ||
       !canDoubleTapReact(
