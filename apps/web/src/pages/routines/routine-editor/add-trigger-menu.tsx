@@ -63,7 +63,15 @@ export function AddTriggerMenu({
   }
 
   function addMessageProvider(provider: string) {
-    onChange({ ...draft, messageProvider: provider, useComputer: false });
+    // Conditions name senders and channels of one chat app, so another app starts without them.
+    onChange({
+      ...draft,
+      messageProvider: provider,
+      savedEventFilters: { ...draft.savedEventFilters, chat: undefined },
+      eventContains: { ...draft.eventContains, chat: undefined },
+      eventWhere: { ...draft.eventWhere, chat: undefined },
+      useComputer: false,
+    });
   }
 
   return (

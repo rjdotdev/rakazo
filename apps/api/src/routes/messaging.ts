@@ -37,6 +37,28 @@ export function messagingRoutes(ctx: RouterContext) {
       ? (await deps.messagingInstallations.list(actor)).installations
       : [];
     for (const installation of installed) add(installation.botId, installation.provider);
+    if (installed.length > 0) {
+      // A channel of a workspace they connected can answer as another bot of theirs.
+      const channels = await runAsSystem("list the caller's channel bots", async () => {
+        const workspaces = await deps.prisma.messagingInstallation.findMany({
+          where: { userId: actor.userId },
+          select: { provider: true, workspaceId: true },
+        });
+        if (workspaces.length === 0) return [];
+        return deps.prisma.externalConversation.findMany({
+          where: {
+            userId: actor.userId,
+            bot: { userId: actor.userId, archivedAt: null },
+            OR: workspaces,
+          },
+          select: { botId: true, provider: true },
+          distinct: ["botId", "provider"],
+        });
+      });
+      for (const channel of channels) {
+        if (providers.includes(channel.provider)) add(channel.botId, channel.provider);
+      }
+    }
     const channelBotId = deps.env.teamChatBotId;
     if (channelBotId && providers.includes("slack")) {
       const owned = await runAsSystem("check the caller owns the channel bot", () =>

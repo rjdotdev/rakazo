@@ -16,6 +16,8 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
   const messagingStatus = useQuery({
     ...queries.messaging.status.queryOptions(),
     enabled: signedIn,
+    // Connections change on another device; focus is the catch-up.
+    refetchOnWindowFocus: "always",
   }).data;
   const voiceStatus: VoiceStatus | null =
     useQuery(queries.voice.status.queryOptions()).data ?? null;

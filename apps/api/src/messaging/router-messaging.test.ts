@@ -34,6 +34,8 @@ function messagingDeps(
     /** The caller's connected workspaces, as the installations service lists them. */
     installations?: Array<{ provider: string; botId: string }>;
     teamChatBotId?: string;
+    /** Channels of the caller's workspaces answered by a bot other than the workspace's. */
+    channels?: Array<{ botId: string; provider: string }>;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -220,6 +222,12 @@ function messagingDeps(
           ? { id: where.id }
           : null,
       ),
+    },
+    messagingInstallation: {
+      findMany: vi.fn(async () => [{ provider: "slack", workspaceId: "T1" }]),
+    },
+    externalConversation: {
+      findMany: vi.fn(async () => overrides.channels ?? []),
     },
     messagingLinkCode: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -427,6 +435,29 @@ describe("messaging.status", () => {
       "bot-1": ["slack"],
       "bot-3": ["slack"],
     });
+  });
+
+  it("offers a chat app for a bot assigned to a channel of a connected workspace", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["slack"],
+      identity: null,
+      installations: [{ provider: "slack", botId: "bot-1" }],
+      channels: [{ botId: "bot-2", provider: "slack" }],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.botChatApps).toEqual({
+      "bot-1": ["slack"],
+      "bot-2": ["slack"],
+    });
+    expect(prisma.externalConversation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: actor.userId,
+          bot: { userId: actor.userId, archivedAt: null },
+          OR: [{ provider: "slack", workspaceId: "T1" }],
+        }),
+      }),
+    );
   });
 
   it("offers no linked chat app when messaging is disabled", async () => {
