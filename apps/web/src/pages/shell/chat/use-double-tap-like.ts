@@ -16,12 +16,12 @@ const touchPoint = (touch: { pageX: number; pageY: number }, event: TouchEvent) 
 
 export function useDoubleTapLike(
   hasLike: (message: ThreadMessage) => boolean,
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>,
+  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>,
   waitingRunIds: ReadonlySet<string>,
 ) {
   const detector = useMemo(createDoubleTapDetector, []);
   const touched = useRef<string>(undefined);
-  const pending = useRef(new Set<string>());
+  const sent = useRef(new Set<string>());
   return (message: ThreadMessage) => {
     if (
       isPendingSendMessage(message) ||
@@ -61,11 +61,13 @@ export function useDoubleTapLike(
           !touch ||
           !detector.end(touchPoint(touch, event)) ||
           hasLike(message) ||
-          pending.current.has(message.id)
+          sent.current.has(message.id)
         )
           return;
-        pending.current.add(message.id);
-        void onReact(message, LIKE).finally(() => pending.current.delete(message.id));
+        sent.current.add(message.id);
+        void onReact(message, LIKE).then((success) => {
+          if (!success) sent.current.delete(message.id);
+        });
       },
     };
   };

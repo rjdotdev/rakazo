@@ -128,6 +128,7 @@ type MessageRowProps = {
   replyFallbackText?: string;
   waitingForUser: boolean;
   messageReactions?: ReadonlyMap<MessageReaction, number>;
+  likedByMe?: boolean;
   mentions?: readonly ChildBotBlock[];
   /** The adjacent receipts represented by this peer line. */
   peerExchange?: PeerExchange;
@@ -172,6 +173,7 @@ export const MessageRow = memo(function MessageRow({
   replyAuthor,
   replyFallbackText,
   messageReactions,
+  likedByMe = false,
   mentions,
   waitingForUser,
   peerExchange,
@@ -213,7 +215,7 @@ export const MessageRow = memo(function MessageRow({
   );
   const reducedMotion = useReducedMotion();
   const hasLike = messageReactions?.has("👍") ?? false;
-  const { optimisticLike, likeOnce } = useDoubleTapLike(hasLike, () =>
+  const { optimisticLike, likeOnce } = useDoubleTapLike(likedByMe, () =>
     actions.react(message, "👍"),
   );
   const displayedReactions = new Map(messageReactions);

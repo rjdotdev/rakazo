@@ -71,13 +71,15 @@ function Host({
   onReply,
   onReact,
   waitingRunIds,
+  meId,
   running = false,
 }: {
   messages: ThreadMessage[];
   onReply?: (message: ThreadMessage) => void;
-  onReact?: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact?: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>;
   running?: boolean;
   waitingRunIds?: ReadonlySet<string>;
+  meId?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
@@ -88,7 +90,7 @@ function Host({
   const peer = useCallback(() => undefined, []);
   const refresh = useCallback(async () => undefined, []);
   const answer = useCallback(async () => undefined, []);
-  const react = useCallback(async () => undefined, []);
+  const react = useCallback(async () => true, []);
   return (
     <Transcript
       rpc={rpc}
@@ -119,6 +121,7 @@ function Host({
       onQuote={quote}
       onReact={onReact ?? react}
       waitingRunIds={waitingRunIds ?? none}
+      meId={meId}
       onJumpToMessage={reply}
       onOpenPeerMessages={peer}
       peerBot={peer}
@@ -353,7 +356,7 @@ function tap(node: Element, time: number, pageX = 100) {
 }
 
 it("does not pair taps on two different messages", () => {
-  const react = vi.fn(async () => undefined);
+  const react = vi.fn(async () => true);
   act(() =>
     root.render(
       <Host messages={[message("first", "One"), message("second", "Two")]} onReact={react} />,
@@ -365,7 +368,7 @@ it("does not pair taps on two different messages", () => {
 });
 
 it("ignores a double tap beside the bubble", () => {
-  const react = vi.fn(async () => undefined);
+  const react = vi.fn(async () => true);
   act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
   const row = container.querySelector('[data-message-id="second"]')!;
   tap(row, 0);
@@ -373,12 +376,14 @@ it("ignores a double tap beside the bubble", () => {
   expect(react).not.toHaveBeenCalled();
 });
 
-it("sends one like while the first is unresolved and allows a retry after it settles", async () => {
+it("sends one like while the first is unresolved and allows a retry after it fails", async () => {
   let settle!: () => void;
   const react = vi
-    .fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()
-    .mockImplementationOnce(() => new Promise<void>((resolve) => (settle = resolve)))
-    .mockResolvedValue(undefined);
+    .fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()
+    .mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (settle = () => resolve(false))),
+    )
+    .mockResolvedValue(true);
   act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
   const bubble = container.querySelector('[data-testid="message-second"]')!;
   tap(bubble, 0);
@@ -393,7 +398,7 @@ it("sends one like while the first is unresolved and allows a retry after it set
 });
 
 it("offers no like on a message whose run waits for the user", () => {
-  const react = vi.fn(async () => undefined);
+  const react = vi.fn(async () => true);
   const waiting = { ...message("second", "Pick one"), runId: "run-1" };
   act(() =>
     root.render(<Host messages={[waiting]} onReact={react} waitingRunIds={new Set(["run-1"])} />),
@@ -406,7 +411,7 @@ it("offers no like on a message whose run waits for the user", () => {
 
 it("likes a reactable message on a double tap and leaves other taps alone", () => {
   const target = message("second", "Like me");
-  const react = vi.fn(async () => undefined);
+  const react = vi.fn(async () => true);
   act(() =>
     root.render(<Host messages={[message("progress:1", "Working"), target]} onReact={react} />),
   );
@@ -422,4 +427,48 @@ it("likes a reactable message on a double tap and leaves other taps alone", () =
   tap(bubble, 4000);
   tap(bubble, 4150);
   expect(react).toHaveBeenCalledExactlyOnceWith(target, "👍");
+});
+
+it("keeps a successful like suppressed before the transcript shows it", async () => {
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  await act(async () => {});
+  tap(bubble, 2000);
+  tap(bubble, 2150);
+  expect(react).toHaveBeenCalledTimes(1);
+});
+
+it("likes a message another participant already liked", () => {
+  const target = message("second", "Like me");
+  const theirs: ThreadMessage = {
+    ...message("theirs", "👍"),
+    role: "user",
+    replyToMessageId: "second",
+    author: { id: "other", name: "Other" },
+  };
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[target, theirs]} onReact={react} meId="me" />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  expect(react).toHaveBeenCalledExactlyOnceWith(target, "👍");
+});
+
+it("does not like on a double tap of an attachment button", () => {
+  const react = vi.fn(async () => true);
+  const file: ThreadMessage = {
+    ...message("second", "x"),
+    blocks: [{ kind: "text", text: "x" }],
+  };
+  act(() => root.render(<Host messages={[file]} onReact={react} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  const button = document.createElement("button");
+  button.setAttribute("data-message-attachment", "");
+  bubble.appendChild(button);
+  tap(button, 0);
+  tap(button, 150);
+  expect(react).not.toHaveBeenCalled();
 });

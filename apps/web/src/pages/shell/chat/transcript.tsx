@@ -165,7 +165,7 @@ export const Transcript = memo(function Transcript({
   markedUnreadMessageId?: string;
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>;
   waitingRunIds: ReadonlySet<string>;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
@@ -304,9 +304,12 @@ export const Transcript = memo(function Transcript({
     },
     [onJumpToMessage],
   );
-  const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const reactionView = useMemo(
+    () => projectMessageReactions(pageView.visibleMessages, meId),
+    [pageView, meId],
+  );
   const doubleTapLike = useDoubleTapLike(
-    (message) => reactionView.reactions.get(message.id)?.has("👍") ?? false,
+    (message) => reactionView.own.get(message.id)?.has("👍") ?? false,
     onReact,
     waitingRunIds,
   );

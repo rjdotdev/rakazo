@@ -47,7 +47,7 @@ beforeEach(() => {
         side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()}
       />,
     ),
   );
@@ -133,7 +133,7 @@ it("offers the text from the click when the message changes before the failure",
         side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()}
       />,
     ),
   );
@@ -160,7 +160,7 @@ it("drops the copied confirmation when the message changes before it ends", asyn
         side="start"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()}
       />,
     ),
   );
@@ -187,7 +187,7 @@ it("names the action group after the message so each message's buttons are told 
         speakerName="Ada"
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()}
       />,
     ),
   );
@@ -207,7 +207,7 @@ it.each([undefined, "Ada"])("omits a missing time from the action label for %s",
         speakerName={speakerName}
         onReply={vi.fn()}
         onMarkUnread={vi.fn()}
-        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()}
       />,
     ),
   );

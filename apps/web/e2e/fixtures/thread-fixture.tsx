@@ -95,7 +95,7 @@ export function FixtureTranscript({
         onReply={noop}
         onMarkUnread={noop}
         onQuote={noop}
-        onReact={resolved}
+        onReact={async () => true}
         waitingRunIds={noWaitingRuns}
         onJumpToMessage={noop}
         onOpenPeerMessages={noop}

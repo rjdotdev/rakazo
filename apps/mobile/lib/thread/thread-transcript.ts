@@ -61,7 +61,11 @@ function retainMap<K, V>(previous: Map<K, V>, next: Map<K, V>): Map<K, V> {
  * mentions and reactions folded into the message they belong to, and choices the user dismissed
  * here hidden.
  */
-export function useThreadTranscript(messages: MobileMessage[] | undefined, inGroup: boolean) {
+export function useThreadTranscript(
+  messages: MobileMessage[] | undefined,
+  inGroup: boolean,
+  userId: string,
+) {
   const [dismissedChoiceQuestions, setDismissedChoiceQuestions] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
@@ -101,7 +105,7 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
             hasVisibleMessagePresentation(message.blocks) || Boolean(message.replyQuotes?.length),
         ),
     );
-    const projected = projectMessageReactions(mentionView.visibleMessages);
+    const projected = projectMessageReactions(mentionView.visibleMessages, userId);
     const reactions = retainMap(prevReactionsRef.current, projected.reactions);
     prevReactionsRef.current = reactions;
     const mentions = retainMap(prevMentionsRef.current, mentionView.mentions);
@@ -112,7 +116,7 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
       mentions,
       foldedInto: mentionView.foldedInto,
     };
-  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript]);
+  }, [dismissedChoiceQuestions, expandedPeerMarkers, peerTranscript, userId]);
 
   function dismissChoice(messageId: string, question: string) {
     setDismissedChoiceQuestions((current) => {
