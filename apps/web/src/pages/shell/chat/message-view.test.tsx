@@ -312,6 +312,32 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
+it("names the person each stacked quote came from when their message is loaded", () => {
+  const quoted = { ...authored, id: "ana-message" };
+  const reply: ThreadMessage = {
+    ...authored,
+    author: undefined,
+    replyToMessageId: "parent",
+    replyQuote: "Find us",
+    replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
+    extraReplyQuotes: [
+      { messageId: "ana-message", role: "user", text: "Book the table" },
+      { messageId: "paged-out", role: "user", text: "Bring a cake" },
+    ],
+  };
+  renderView(reply.role, reply.blocks, {
+    message: reply,
+    meId: "user-b",
+    quoteParents: [quoted, undefined],
+  });
+
+  expect(
+    [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
+      (line) => line.textContent,
+    ),
+  ).toEqual(["↩ Ana: Book the table", "↩ You: Bring a cake"]);
+});
+
 it("speaks the message it renders", () => {
   const onSpeak = vi.fn();
   renderView("bot", [{ kind: "text", text: "Hello" }], { onSpeak, voiceReady: true });

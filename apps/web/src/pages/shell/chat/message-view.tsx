@@ -72,6 +72,7 @@ export const MessageView = memo(function MessageView({
   memberName,
   peerBot,
   replyParent,
+  quoteParents,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -120,6 +121,8 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  /** The loaded messages the reply's further quotes came from, in their order. */
+  quoteParents?: readonly (ThreadMessage | undefined)[];
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -236,9 +239,9 @@ export const MessageView = memo(function MessageView({
               memberName?.(replyBotId) ??
               t`Bot`)
         }
-        extraAuthor={(quote) =>
+        extraAuthor={(quote, index) =>
           quote.role === "user"
-            ? t`You`
+            ? (otherAuthor(quoteParents?.[index]?.author, meId)?.name ?? t`You`)
             : ((quote.botId ? peerBot(quote.botId)?.name : undefined) ??
               memberName?.(quote.botId) ??
               t`Bot`)

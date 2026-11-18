@@ -569,7 +569,7 @@ describe("stacked quotes", () => {
     expect(rpc.threads.send.mock.calls[0]![0].extraReplyQuotes).toBeUndefined();
   });
 
-  it("keeps a quote stacked while its older send is in flight", async () => {
+  it("keeps only the quote picked while its older send was in flight", async () => {
     act(() => latest.addQuote(first, "one"));
     const held = deferred<{ runId: string; taskId: string }>();
     rpc.threads.send.mockReturnValue(held.promise);
@@ -584,8 +584,140 @@ describe("stacked quotes", () => {
     await act(async () => void (await sent));
 
     expect(rpc.threads.send.mock.calls[0]![0].extraReplyQuotes).toBeUndefined();
+    // "one" went out with the message; "two" leads the next reply on its own.
+    expect(latest.replyTarget).toBe(second);
+    expect(latest.replyQuote).toBe("two");
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("drops every quote a send carried and keeps the ones stacked after it", async () => {
+    const third = replyCandidate("m-3");
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    const held = deferred<{ runId: string; taskId: string }>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    act(() => latest.addQuote(third, "three"));
+    act(() => latest.addQuote(first, "four"));
+
+    held.resolve({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await sent));
+
+    expect(rpc.threads.send.mock.calls[0]![0]).toEqual(
+      expect.objectContaining({
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(latest.replyTarget).toBe(third);
+    expect(latest.replyQuote).toBe("three");
+    expect(latest.extraQuotes).toEqual([{ message: first, text: "four" }]);
+  });
+
+  it("lets a quote picked in flight lead once the sent ones, promoted meanwhile, go", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    const held = deferred<{ runId: string; taskId: string }>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    // Promote "two", then quote something new: the reply now leads with a quote that was sent.
+    act(() => latest.removeQuote(0));
+    act(() => latest.addQuote(first, "five"));
+
+    held.resolve({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await sent));
+
     expect(latest.replyTarget).toBe(first);
+    expect(latest.replyQuote).toBe("five");
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("keeps the whole stack when the send fails and sends it all on the retry", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
+
+    expect(await send("hello", [])).toBe(false);
+    expect(latest.sendError).toContain("offline");
+    expect(latest.replyTarget).toBe(first);
+    expect(latest.replyQuote).toBe("one");
     expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+
+    rpc.threads.send.mockResolvedValueOnce({ runId: "run-1", taskId: "task-1" });
+    expect(await send("hello", [])).toBe(true);
+    for (const [payload] of rpc.threads.send.mock.calls) {
+      expect(payload).toEqual(
+        expect.objectContaining({
+          clientNonce: "nonce-1",
+          replyToMessageId: "m-1",
+          replyQuote: "one",
+          extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+        }),
+      );
+    }
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("sends the stack with the routines in the same request", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.sendWithRoutines.mockResolvedValue({
+      routineRunIds: ["routine-run"],
+      send: { runId: "run-1", taskId: "task-1", seq: 1 },
+    });
+
+    expect(await send("@digest and the notes", [digest])).toBe(true);
+
+    expect(rpc.threads.send).not.toHaveBeenCalled();
+    expect(rpc.threads.sendWithRoutines).toHaveBeenCalledWith(
+      expect.objectContaining({
+        routineIds: ["routine-1"],
+        replyToMessageId: "m-1",
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("sends no quotes on a message rerouted to a group", async () => {
+    const team = { kind: "group" as const, id: "group-2", name: "Team" };
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+
+    await act(async () => void (await latest.sendMessage("@Team look", [team], "nonce-1")));
+
+    const [payload] = rpc.threads.send.mock.calls[0]!;
+    expect(payload).toEqual(expect.objectContaining({ groupId: "group-2" }));
+    expect(payload.replyToMessageId).toBeUndefined();
+    expect(payload.replyQuote).toBeUndefined();
+    expect(payload.extraReplyQuotes).toBeUndefined();
+  });
+
+  it("replaces the stack with a reply to a whole message", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.replyToMessage(second));
+
+    expect(latest.replyTarget).toBe(second);
+    expect(latest.replyQuote).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+
+    // A selection after it starts a new stack rather than reviving the old one.
+    act(() => latest.addQuote(first, "three"));
+    expect(latest.replyQuote).toBe("three");
+    expect(latest.extraQuotes).toEqual([]);
   });
 
   it("drops the stack when the chat changes", () => {

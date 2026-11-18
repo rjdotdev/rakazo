@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ExtraReplyQuote, ReplyPreview, ThreadMessage } from "@rakazo/contracts";
+import { EXTRA_REPLY_QUOTES_MAX } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
   isPageOriginReply,
@@ -158,6 +159,9 @@ export function ComposerReplyPreview({
   );
 }
 
+/** The first quote and every one stacked after it, as the server accepts them on one reply. */
+const QUOTES_PER_REPLY = EXTRA_REPLY_QUOTES_MAX + 1;
+
 /** The quoted message's chip, then one chip per stacked excerpt; Escape cancels them all. */
 export function ComposerReplyStack({
   author,
@@ -201,6 +205,16 @@ export function ComposerReplyStack({
           onEscape={null}
         />
       ))}
+      {extras.length >= EXTRA_REPLY_QUOTES_MAX ? (
+        // Further selections are ignored once the stack is full; say so instead of doing nothing.
+        <p
+          data-testid="reply-stack-limit"
+          role="status"
+          className="mb-2 px-3 text-label text-muted-foreground"
+        >
+          {t`Up to ${QUOTES_PER_REPLY} quotes per reply`}
+        </p>
+      ) : null}
     </>
   );
 }
@@ -217,14 +231,15 @@ export function ReplyLine({
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
-  /** Who wrote a further quoted message, for the lines after the first. */
-  extraAuthor?: (quote: ExtraReplyQuote) => string;
+  /** Who wrote a further quoted message, for the lines after the first, by its place among them. */
+  extraAuthor?: (quote: ExtraReplyQuote, index: number) => string;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
   // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
   if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return null;
-  if (!message.replyToMessageId && message.replyQuote == null) return null;
+  const extraQuotes = message.extraReplyQuotes ?? [];
+  if (!message.replyToMessageId && message.replyQuote == null && !extraQuotes.length) return null;
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   const attachment = message.replyPreview?.attachment;
   const text = replyLabel(
@@ -264,7 +279,7 @@ export function ReplyLine({
           </span>
         </button>
       )}
-      {(message.extraReplyQuotes ?? []).map((quote, index) => {
+      {extraQuotes.map((quote, index) => {
         const label = replyLineText(quote.text, undefined, "");
         return (
           <button
@@ -279,7 +294,7 @@ export function ReplyLine({
           >
             <span aria-hidden="true">↩ </span>
             <span className="min-w-0 truncate">
-              {extraAuthor?.(quote)}: {label}
+              {extraAuthor?.(quote, index)}: {label}
             </span>
           </button>
         );

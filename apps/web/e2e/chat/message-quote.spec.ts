@@ -135,7 +135,9 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(composer).toBeFocused();
   await captureScreenshot(page, testInfo, "quote-stack-one-removed");
 
-  // Escape drops the whole stack, whatever its size.
+  // Escape drops the whole stack, whatever its size. The shortcut is the transcript's, so
+  // focus leaves the composer first.
+  await sourceRow.click();
   await selectAndRelease(page, sourceRow, "growth");
   await page.keyboard.press("ControlOrMeta+Shift+L");
   await expect(replyChip).toHaveCount(2);
@@ -376,4 +378,124 @@ test("quoting a second message stacks it under the armed reply", async ({ page }
   await expect(replyChip).toHaveCount(0);
   await expect(composer).toBeFocused();
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Reply cancelled/);
+});
+
+test("a stack of quotes stops at the limit, survives a failed send and keeps a pick made in flight", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `quote-stack-${stamp}@rakazo.test`, "password12", "Quote Tester");
+  await completeOnboarding(page);
+
+  const transcript = page.getByTestId("transcript");
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  const quoteButton = page.getByTestId("quote-selection");
+  const replyChip = page.getByTestId("reply-chip");
+  const userRow = (text: string) =>
+    transcript
+      .locator("[data-message-id]")
+      .filter({ has: page.getByTestId("message-user-bubble") })
+      .filter({ hasText: text })
+      .first();
+
+  const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+  const sourceText = `quote-stack-${stamp} ${words.join(" ")}`;
+  const sentSource = page.waitForResponse(
+    (response) => response.url().includes("/rpc/threads/send") && response.ok(),
+  );
+  await composer.fill(sourceText);
+  await composer.press("Enter");
+  await sentSource;
+  const sourceRow = userRow(`quote-stack-${stamp}`);
+  await expect(sourceRow).toBeVisible({ timeout: 20_000 });
+  const quote = async (word: string) => {
+    await selectAndRelease(page, sourceRow, word);
+    await expect(quoteButton).toBeVisible();
+    await quoteButton.click();
+    await expect(quoteButton).toHaveCount(0);
+  };
+
+  await quote("alpha");
+  await quote("bravo");
+  // The same excerpt twice is one quote.
+  await quote("alpha");
+  await expect(replyChip).toHaveCount(2);
+  await quote("charlie");
+  await quote("delta");
+  await quote("echo");
+  await expect(replyChip).toHaveCount(5);
+  // Past the limit a selection is not taken, and the composer says why.
+  const limit = page.getByTestId("reply-stack-limit");
+  await expect(limit).toHaveText("Up to 5 quotes per reply");
+  await quote("foxtrot");
+  await expect(replyChip).toHaveCount(5);
+  await expect(replyChip.filter({ hasText: "foxtrot" })).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "quote-stack-limit");
+
+  // A failed send keeps the words and every quote.
+  const replyText = `quote-stack-reply-${stamp}`;
+  await page.route("**/rpc/threads/send", (route) => route.abort("internetdisconnected"));
+  await composer.fill(replyText);
+  await composer.press("Enter");
+  await expect(composer).toHaveValue(replyText);
+  await expect(replyChip).toHaveCount(5);
+  await captureScreenshot(page, testInfo, "quote-stack-send-failed");
+  await page.unroute("**/rpc/threads/send");
+
+  // The retry carries the stack; a quote picked while it is on its way stays for the next message.
+  await replyChip.filter({ hasText: "echo" }).getByRole("button", { name: "Remove quote" }).click();
+  await expect(replyChip).toHaveCount(4);
+  await expect(limit).toHaveCount(0);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/rpc/threads/send", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const sentReply = page.waitForResponse(
+    (response) => response.url().includes("/rpc/threads/send") && response.ok(),
+  );
+  await composer.press("Enter");
+  await expect(composer).toHaveValue("");
+  await quote("foxtrot");
+  await expect(replyChip).toHaveCount(5);
+  release();
+  await sentReply;
+  await page.unroute("**/rpc/threads/send");
+  await expect(replyChip).toHaveCount(1);
+  await expect(replyChip).toContainText("foxtrot");
+  await captureScreenshot(page, testInfo, "quote-picked-in-flight");
+
+  const replyRow = userRow(replyText);
+  await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("alpha");
+  const extraPreviews = replyRow.getByTestId("reply-extra-preview");
+  await expect(extraPreviews).toHaveText([/You: bravo/, /You: charlie/, /You: delta/]);
+  await replyRow.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "quote-stack-transcript");
+
+  // A reply whose first quoted message is gone still shows the quotes after it. Deleting a
+  // message has no control in the app, so the thread read is rewritten as the server sends one.
+  await page.route("**/rpc/threads/get", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const message of body.json?.messages ?? []) {
+      if (!message.extraReplyQuotes?.length) continue;
+      delete message.replyToMessageId;
+      message.replyPreview = null;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  const reloadedRow = userRow(replyText);
+  await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
+  await expect(reloadedRow.getByTestId("reply-parent-preview")).toHaveText(
+    "Original message unavailable",
+  );
+  await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(3);
+  await reloadedRow.scrollIntoViewIfNeeded();
+  await captureScreenshot(page, testInfo, "quote-stack-first-target-deleted");
+  await page.unroute("**/rpc/threads/get");
 });

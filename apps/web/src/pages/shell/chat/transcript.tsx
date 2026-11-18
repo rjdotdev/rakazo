@@ -232,12 +232,32 @@ export const Transcript = memo(function Transcript({
   }, [mentionView]);
   // A progress tick rebuilds these views. The jump still reads the latest folds, without a new
   // callback that would rerender every memoized message.
+  // The loaded messages a reply's further quotes came from, by reply. An unchanged list keeps its
+  // array so a row re-renders only when one of its quoted messages loads, leaves or changes.
+  const committedQuoteParents = useRef(new Map<string, readonly (ThreadMessage | undefined)[]>());
+  const quoteParents = useMemo(() => {
+    const view = new Map<string, readonly (ThreadMessage | undefined)[]>();
+    for (const message of messages) {
+      if (!message.extraReplyQuotes?.length) continue;
+      const parents = message.extraReplyQuotes.map((quote) => messageById.get(quote.messageId));
+      const previous = committedQuoteParents.current.get(message.id);
+      view.set(
+        message.id,
+        previous?.length === parents.length &&
+          parents.every((parent, index) => parent === previous[index])
+          ? previous
+          : parents,
+      );
+    }
+    return view;
+  }, [messages, messageById]);
   const foldViews = useRef({ mentionView, pageView });
   useLayoutEffect(() => {
     foldViews.current = { mentionView, pageView };
     committedMentions.current = mentionView.mentions;
     committedPages.current = pageView;
-  }, [mentionView, pageView]);
+    committedQuoteParents.current = quoteParents;
+  }, [mentionView, pageView, quoteParents]);
   const jumpToMessage = useCallback(
     (messageId: string) => {
       const views = foldViews.current;
@@ -686,6 +706,7 @@ export const Transcript = memo(function Transcript({
                           ? messageById.get(message.replyToMessageId)
                           : undefined
                       }
+                      quoteParents={quoteParents.get(message.id)}
                       onJumpToMessage={jumpToMessage}
                       onRefresh={onRefresh}
                       onBotChanged={onBotChanged}

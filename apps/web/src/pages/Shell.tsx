@@ -815,13 +815,7 @@ function SpaceShell() {
   useLayoutEffect(() => {
     setOverlayRef.current = setOverlay;
   }, [setOverlay]);
-  const replyToMessage = useCallback(
-    (message: ThreadMessage) => {
-      composer.setReplyTarget(message);
-      composer.setReplyQuote(null);
-    },
-    [composer.setReplyQuote, composer.setReplyTarget],
-  );
+  const replyToMessage = composer.replyToMessage;
   const quoteMessage = useCallback(
     (message: ThreadMessage, quote: string) => {
       if (
