@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import {
   activeBotId,
@@ -477,17 +477,21 @@ test("a stack of quotes stops at the limit, survives a failed send and keeps a p
   await captureScreenshot(page, testInfo, "quote-stack-transcript");
 
   // A reply whose first quoted message is gone still shows the quotes after it. Deleting a
-  // message has no control in the app, so the thread read is rewritten as the server sends one.
-  await page.route("**/rpc/threads/get", async (route) => {
+  // message has no control in the app, so the thread reads are rewritten the way the server
+  // sends a reply after its parent row is removed: no parent id, a null preview, the quote kept.
+  const dropFirstTarget = async (route: Route) => {
     const response = await route.fetch();
     const body = await response.json();
-    for (const message of body.json?.messages ?? []) {
+    // A thread arrives in the app's first read, a thread read or a page of older messages.
+    for (const message of body.json?.thread?.messages ?? body.json?.messages ?? []) {
       if (!message.extraReplyQuotes?.length) continue;
       delete message.replyToMessageId;
       message.replyPreview = null;
     }
     await route.fulfill({ response, json: body });
-  });
+  };
+  const threadReads = /\/rpc\/(bootstrap|threads\/get|threads\/messages)$/;
+  await page.route(threadReads, dropFirstTarget);
   await page.reload();
   const reloadedRow = userRow(replyText);
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
@@ -497,5 +501,5 @@ test("a stack of quotes stops at the limit, survives a failed send and keeps a p
   await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(3);
   await reloadedRow.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "quote-stack-first-target-deleted");
-  await page.unroute("**/rpc/threads/get");
+  await page.unroute(threadReads);
 });

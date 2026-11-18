@@ -667,6 +667,77 @@ describe("stacked quotes", () => {
     expect(latest.extraQuotes).toEqual([]);
   });
 
+  it("resends the whole stack when the image is confirmed as a file", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockRejectedValueOnce(
+      Object.assign(new Error("no images"), {
+        status: 409,
+        data: { reason: "model_image_input_unsupported" },
+      }),
+    );
+
+    expect(await send("look", [])).toBe(false);
+    expect(latest.imageConfirmation).toBe(true);
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+
+    rpc.threads.send.mockResolvedValueOnce({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await latest.sendMessage("look", [], "nonce-1", "file")));
+
+    expect(rpc.threads.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        imageHandling: "file",
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("sends the stack as it stands on a retry after the draft was edited", async () => {
+    const third = replyCandidate("m-3");
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
+    expect(await send("hello", [])).toBe(false);
+
+    // Edit the words and the stack, then retry under a new nonce.
+    act(() => latest.clearImageConfirmation());
+    act(() => latest.removeQuote(0));
+    act(() => latest.addQuote(third, "three"));
+    rpc.threads.send.mockResolvedValueOnce({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await latest.sendMessage("hello again", [], "nonce-2")));
+
+    expect(rpc.threads.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        clientNonce: "nonce-2",
+        text: "hello again",
+        replyToMessageId: "m-2",
+        replyQuote: "two",
+        extraReplyQuotes: [{ messageId: "m-3", text: "three" }],
+      }),
+    );
+    expect(latest.replyTarget).toBeNull();
+  });
+
+  it("sends no quotes when the open page's card takes the reply", async () => {
+    vi.spyOn(pageSession, "send").mockReturnValue({
+      text: "about the page",
+      replyToMessageId: "card",
+    });
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+
+    expect(await send("about the page", [])).toBe(true);
+
+    const [payload] = rpc.threads.send.mock.calls[0]!;
+    expect(payload).toEqual(expect.objectContaining({ replyToMessageId: "card", fromPage: true }));
+    expect(payload.replyQuote).toBeUndefined();
+    expect(payload.extraReplyQuotes).toBeUndefined();
+  });
+
   it("sends the stack with the routines in the same request", async () => {
     act(() => latest.addQuote(first, "one"));
     act(() => latest.addQuote(second, "two"));
