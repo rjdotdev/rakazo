@@ -8,7 +8,12 @@ import type {
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import { attachmentMaxBytes, attachmentMaxCount, attachmentSizeLabel } from "@rakazo/contracts";
+import {
+  attachmentMaxBytes,
+  attachmentMaxCount,
+  attachmentSizeLabel,
+  EXTRA_REPLY_QUOTES_MAX,
+} from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
@@ -38,6 +43,10 @@ import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
+
+/** An excerpt picked from a message, waiting above the composer. */
+export type QuoteDraft = { message: ThreadMessage; text: string };
+const NO_QUOTES: readonly QuoteDraft[] = [];
 
 /**
  * What the composer sends and the chat actions beside it: attachments, replies, send, stop,
@@ -92,6 +101,7 @@ export function useComposerActions({
   usePendingAttachmentPreviewCleanup(pendingAttachments);
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuote, setReplyQuote] = useState<string | null>(null);
+  const [extraQuotes, setExtraQuotes] = useState<readonly QuoteDraft[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
   const [sentCount, setSentCount] = useState(0);
   useEffect(() => {
@@ -131,21 +141,69 @@ export function useComposerActions({
   // reply instead of failing the send.
   const activeReplyTarget = replyTarget;
   const activeReplyQuote = replyTarget ? replyQuote : null;
+  // Further quotes only follow a first one that is itself an excerpt.
+  const activeExtraQuotes = activeReplyQuote ? extraQuotes : NO_QUOTES;
   // The armed reply as one value: a newer pick of the same message with a
   // different excerpt is still a newer pick.
-  const armedReply = useRef({ target: activeReplyTarget, quote: activeReplyQuote });
-  armedReply.current = { target: activeReplyTarget, quote: activeReplyQuote };
+  const armedReply = useRef({
+    target: activeReplyTarget,
+    quote: activeReplyQuote,
+    extras: activeExtraQuotes,
+  });
+  armedReply.current = {
+    target: activeReplyTarget,
+    quote: activeReplyQuote,
+    extras: activeExtraQuotes,
+  };
   const clearReply = useCallback(() => {
     setReplyTarget(null);
     setReplyQuote(null);
+    setExtraQuotes(NO_QUOTES);
   }, []);
   /** Clears the reply a send carried; one picked while it was in flight stays armed. */
-  const clearSentReply = useCallback((sent: ThreadMessage | null, sentQuote: string | null) => {
-    if (armedReply.current.target === sent && armedReply.current.quote === sentQuote) {
-      setReplyTarget(null);
-      setReplyQuote(null);
+  const clearSentReply = useCallback(
+    (sent: ThreadMessage | null, sentQuote: string | null, sentExtras: readonly QuoteDraft[]) => {
+      const armed = armedReply.current;
+      if (armed.target === sent && armed.quote === sentQuote && armed.extras === sentExtras) {
+        clearReply();
+      }
+    },
+    [clearReply],
+  );
+  /** Adds a selection to the quotes above the composer; the first one starts the reply. */
+  const addQuote = useCallback((message: ThreadMessage, text: string) => {
+    const armed = armedReply.current;
+    if (!armed.target || !armed.quote) {
+      setReplyTarget(message);
+      setReplyQuote(text);
+      setExtraQuotes(NO_QUOTES);
+      return;
     }
+    const stacked = [{ message: armed.target, text: armed.quote }, ...armed.extras];
+    if (
+      stacked.some((quote) => quote.message.id === message.id && quote.text === text) ||
+      armed.extras.length >= EXTRA_REPLY_QUOTES_MAX
+    ) {
+      return;
+    }
+    setExtraQuotes([...armed.extras, { message, text }]);
   }, []);
+  /** Drops one quote by its place in the stack; dropping the first promotes the next. */
+  const removeQuote = useCallback(
+    (index: number) => {
+      const { extras } = armedReply.current;
+      if (index > 0) {
+        setExtraQuotes(extras.filter((_, place) => place !== index - 1));
+      } else if (extras[0]) {
+        setReplyTarget(extras[0].message);
+        setReplyQuote(extras[0].text);
+        setExtraQuotes(extras.slice(1));
+      } else {
+        clearReply();
+      }
+    },
+    [clearReply],
+  );
   const runError = threadRunError(activeSnapshot, dismissedRunErrorIds);
   const displayedRunError = !sendError ? runError : null;
   const displayedRunErrorId = displayedRunError ? (activeSnapshot?.run?.id ?? null) : null;
@@ -344,7 +402,11 @@ export function useComposerActions({
       // The reply this send carries, read from the ref so a callback that outlived
       // a re-pick of the same message still carries the armed one; a reply picked
       // after this point is for the next message.
-      const { target: replyAtSend, quote: replyQuoteAtSend } = armedReply.current;
+      const {
+        target: replyAtSend,
+        quote: replyQuoteAtSend,
+        extras: extraQuotesAtSend,
+      } = armedReply.current;
       const originThreadKey = initialGroupTarget ?? initialBotTarget;
       const attachments = attachmentsForThread(pendingAttachments, originThreadKey);
       const plan = resolveComposerSendPlan({
@@ -396,7 +458,7 @@ export function useComposerActions({
             accepted = true;
           }
           dropDelayedSetup();
-          clearSentReply(replyAtSend, replyQuoteAtSend);
+          clearSentReply(replyAtSend, replyQuoteAtSend, extraQuotesAtSend);
           revokePendingAttachmentPreviews(attachments);
           setPendingAttachments((current) =>
             current.filter((attachment) => !attachments.includes(attachment)),
@@ -465,6 +527,13 @@ export function useComposerActions({
           replyToMessageId: reroutedToGroup ? undefined : (replyToMessageId ?? replyAtSend?.id),
           replyQuote:
             reroutedToGroup || replyToMessageId ? undefined : (replyQuoteAtSend ?? undefined),
+          extraReplyQuotes:
+            reroutedToGroup || replyToMessageId || !replyQuoteAtSend || !extraQuotesAtSend.length
+              ? undefined
+              : extraQuotesAtSend.map((quote) => ({
+                  messageId: quote.message.id,
+                  text: quote.text,
+                })),
           fromPage: !reroutedToGroup && replyToMessageId ? true : undefined,
         } as const;
         // The routines run in the same server operation as the message: both or neither.
@@ -487,7 +556,7 @@ export function useComposerActions({
         }
         uploadedSendArtifacts.current.delete(clientNonce);
         dropDelayedSetup();
-        clearSentReply(replyAtSend, replyQuoteAtSend);
+        clearSentReply(replyAtSend, replyQuoteAtSend, extraQuotesAtSend);
         revokePendingAttachmentPreviews(attachments);
         // Keep files picked while this send was in flight.
         setPendingAttachments((current) =>
@@ -618,6 +687,9 @@ export function useComposerActions({
     replyQuote: activeReplyQuote,
     setReplyTarget,
     setReplyQuote,
+    extraQuotes: activeExtraQuotes,
+    addQuote,
+    removeQuote,
     clearReply,
     sending,
     sentCount,

@@ -768,13 +768,17 @@ function SpaceShell() {
     );
   }
 
-  const replyTargetName = composer.replyTarget
-    ? composer.replyTarget.role === "user"
-      ? (otherAuthor(composer.replyTarget.author, userId)?.name ??
-        channelMessageSender(composer.replyTarget.blocks) ??
+  const quotedAuthorName = (message: ThreadMessage) =>
+    message.role === "user"
+      ? (otherAuthor(message.author, userId)?.name ??
+        channelMessageSender(message.blocks) ??
         t`You`)
-      : (resolveTranscriptMemberName(composer.replyTarget.botId) ?? active?.name ?? t`Bot`)
-    : undefined;
+      : (resolveTranscriptMemberName(message.botId) ?? active?.name ?? t`Bot`);
+  const replyTargetName = composer.replyTarget ? quotedAuthorName(composer.replyTarget) : undefined;
+  const extraQuotes = composer.extraQuotes.map((quote) => ({
+    ...quote,
+    author: quotedAuthorName(quote.message),
+  }));
   useRightPanelRestore({
     rightPanel,
     userId,
@@ -827,19 +831,10 @@ function SpaceShell() {
         hasOpenDialog(document, true)
       )
         return;
-      composer.setReplyTarget(message);
-      composer.setReplyQuote(quote);
+      composer.addQuote(message, quote);
       focusComposer();
     },
-    [
-      composer.setReplyQuote,
-      composer.setReplyTarget,
-      focusComposer,
-      computerOpen,
-      mobileSidebarOpen,
-      isMobileSidebar,
-      panel,
-    ],
+    [composer.addQuote, focusComposer, computerOpen, mobileSidebarOpen, isMobileSidebar, panel],
   );
   const markMessageUnread = useCallback(
     (message: ThreadMessage) => {
@@ -1271,6 +1266,8 @@ function SpaceShell() {
               artifactTarget={transcriptArtifactTarget}
               replyTarget={composer.replyTarget}
               replyQuote={composer.replyQuote}
+              extraQuotes={extraQuotes}
+              onRemoveQuote={composer.removeQuote}
               replyTargetName={replyTargetName}
               onClearReply={composer.clearReply}
               mentionTargets={composerMentionTargets}

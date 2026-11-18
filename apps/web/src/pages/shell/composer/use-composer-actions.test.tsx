@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
+import { EXTRA_REPLY_QUOTES_MAX } from "@rakazo/contracts";
 import { flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { composerHoldsUnsavedWork } from "../../../lib/composer/composer-draft";
 import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
@@ -514,6 +515,111 @@ it("keeps a newer excerpt of the same message picked while its older send is in 
 
   expect(latest.replyTarget).toBe(message);
   expect(latest.replyQuote).toBe("second excerpt");
+});
+
+describe("stacked quotes", () => {
+  const first = replyCandidate("m-1");
+  const second = replyCandidate("m-2");
+
+  it("stacks a second selection under the first instead of replacing it", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+
+    expect(latest.replyTarget).toBe(first);
+    expect(latest.replyQuote).toBe("one");
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+  });
+
+  it("ignores a selection that is already stacked and stops at the limit", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(first, "one"));
+    for (let index = 0; index < EXTRA_REPLY_QUOTES_MAX + 2; index++) {
+      act(() => latest.addQuote(second, `quote ${index}`));
+    }
+
+    expect(latest.extraQuotes).toHaveLength(EXTRA_REPLY_QUOTES_MAX);
+    expect(latest.extraQuotes.map((quote) => quote.text)).toEqual(
+      Array.from({ length: EXTRA_REPLY_QUOTES_MAX }, (_, index) => `quote ${index}`),
+    );
+  });
+
+  it("promotes the next quote when the first is removed, and clears the reply with the last", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.addQuote(first, "three"));
+
+    act(() => latest.removeQuote(1));
+    expect(latest.extraQuotes.map((quote) => quote.text)).toEqual(["three"]);
+
+    act(() => latest.removeQuote(0));
+    expect(latest.replyTarget).toBe(first);
+    expect(latest.replyQuote).toBe("three");
+    expect(latest.extraQuotes).toEqual([]);
+
+    act(() => latest.removeQuote(0));
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.replyQuote).toBeNull();
+  });
+
+  it("sends every quote, in the order picked, and clears the stack", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+
+    await act(async () => void (await latest.sendMessage("both", [], "nonce-1")));
+
+    expect(rpc.threads.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyToMessageId: "m-1",
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("sends no further quotes with a whole-message reply", async () => {
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setReplyQuote(null));
+    rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+
+    await act(async () => void (await latest.sendMessage("hi", [], "nonce-1")));
+
+    expect(rpc.threads.send.mock.calls[0]![0].extraReplyQuotes).toBeUndefined();
+  });
+
+  it("keeps a quote stacked while its older send is in flight", async () => {
+    act(() => latest.addQuote(first, "one"));
+    let finishSend!: () => void;
+    rpc.threads.send.mockReturnValue(
+      new Promise((resolve) => {
+        finishSend = () => resolve({ runId: "run-1", taskId: "task-1" });
+      }),
+    );
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    act(() => latest.addQuote(second, "two"));
+
+    finishSend();
+    await act(async () => void (await sent));
+
+    expect(rpc.threads.send.mock.calls[0]![0].extraReplyQuotes).toBeUndefined();
+    expect(latest.replyTarget).toBe(first);
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+  });
+
+  it("drops the stack when the chat changes", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    switchChat("bot-2");
+
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
 });
 
 it("clears a reply re-picked as a fresh object after a thread refresh", async () => {

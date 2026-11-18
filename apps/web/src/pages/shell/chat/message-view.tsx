@@ -236,6 +236,13 @@ export const MessageView = memo(function MessageView({
               memberName?.(replyBotId) ??
               t`Bot`)
         }
+        extraAuthor={(quote) =>
+          quote.role === "user"
+            ? t`You`
+            : ((quote.botId ? peerBot(quote.botId)?.name : undefined) ??
+              memberName?.(quote.botId) ??
+              t`Bot`)
+        }
         onJump={onJumpToMessage}
       />
     </>

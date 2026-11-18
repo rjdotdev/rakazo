@@ -8,7 +8,6 @@ import {
   composerSelectedMentions,
   mentionChipKey,
   newClientId,
-  replyAttachment,
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
   serializeComposerPrompt,
@@ -51,7 +50,7 @@ import { hasOpenDialog } from "../../../lib/has-open-dialog";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { useEventListener } from "../../../lib/use-event-listener";
-import { ComposerReplyPreview } from "../chat/chat-context";
+import { ComposerReplyStack } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
@@ -98,6 +97,8 @@ const ComposerBody = memo(function Composer({
   dictationTranscribe,
   replyTarget,
   replyQuote,
+  extraQuotes,
+  onRemoveQuote,
   replyTargetName,
   onClearReply,
   mentionTargets,
@@ -142,6 +143,10 @@ const ComposerBody = memo(function Composer({
   artifactTarget: ArtifactTarget;
   replyTarget?: ThreadMessage | null;
   replyQuote?: string | null;
+  /** Excerpts stacked after the first, each with the name of the person it came from. */
+  extraQuotes?: ReadonlyArray<{ message: ThreadMessage; text: string; author: string }>;
+  /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
+  onRemoveQuote?: (index: number) => void;
   replyTargetName?: string;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
@@ -313,13 +318,22 @@ const ComposerBody = memo(function Composer({
   }, [openPageId]);
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuote ?? null) : null;
-  const previousReply = useRef({ id: replyId, quote });
+  // The whole stack as one value: adding, dropping or reordering a quote is an edit.
+  const stackedQuotes = JSON.stringify(
+    (extraQuotes ?? []).map((extra) => [extra.message.id, extra.text]),
+  );
+  const previousReply = useRef({ id: replyId, quote, stackedQuotes });
   useEffect(() => {
-    if (previousReply.current.id !== replyId || previousReply.current.quote !== quote) {
+    const previous = previousReply.current;
+    if (
+      previous.id !== replyId ||
+      previous.quote !== quote ||
+      previous.stackedQuotes !== stackedQuotes
+    ) {
       markEdited();
-      previousReply.current = { id: replyId, quote };
+      previousReply.current = { id: replyId, quote, stackedQuotes };
     }
-  }, [replyId, quote, onDraftEdited]);
+  }, [replyId, quote, stackedQuotes, onDraftEdited]);
   // The words must reach the committed draft before send() reads it, so the
   // send waits one render for the state appendDictation just queued.
   // The due send holds the edit revision the dictation left.
@@ -584,6 +598,13 @@ const ComposerBody = memo(function Composer({
   const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
+  const cancelReply = () => {
+    replyAnnouncementKind.current = "cancelled";
+    setPendingAnnounce(null);
+    onClearReply?.();
+    setReplyAnnouncement(t`Reply cancelled`);
+    textareaRef.current?.focus();
+  };
   // A new object restarts the wait; null cancels it.
   const [pendingAnnounce, setPendingAnnounce] = useState<object | null>(null);
   useTimeout(
@@ -651,19 +672,17 @@ const ComposerBody = memo(function Composer({
         textareaRef={textareaRef}
       />
       {replyTarget ? (
-        <ComposerReplyPreview
+        <ComposerReplyStack
           author={replyName}
-          text={previewMessageText(replyTarget)}
+          message={replyTarget}
           quote={replyQuote}
-          attachment={replyAttachment(replyTarget.blocks)}
+          extras={extraQuotes ?? []}
           target={artifactTarget}
-          onDismiss={() => {
-            replyAnnouncementKind.current = "cancelled";
-            setPendingAnnounce(null);
-            onClearReply?.();
-            setReplyAnnouncement(t`Reply cancelled`);
+          onRemove={(index) => {
+            onRemoveQuote?.(index);
             textareaRef.current?.focus();
           }}
+          onCancel={cancelReply}
         />
       ) : null}
       {attachmentNotice ? (

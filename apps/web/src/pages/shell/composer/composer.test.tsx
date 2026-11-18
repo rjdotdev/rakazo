@@ -922,6 +922,86 @@ describe("Composer", () => {
     expect(textarea.value).toBe("");
   });
 
+  const stacked = (text: string) => [
+    { message: { ...reply, id: "message-2" }, text, author: "Ada" },
+  ];
+  it.each([
+    ["added", undefined, stacked("second")],
+    ["changed", stacked("second"), stacked("other")],
+    ["removed", stacked("second"), []],
+  ])("renews the retry nonce when a stacked quote is %s", async (_name, before, after) => {
+    const onSend = vi.fn().mockResolvedValue(false);
+    const textarea = renderComposer(onSend, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: before,
+    });
+    type(textarea, "hello");
+    pressEnter(textarea);
+    await act(async () => {});
+    rerenderComposer({ extraQuotes: after });
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(onSend.mock.calls[1]?.[2]).not.toBe(onSend.mock.calls[0]?.[2]);
+  });
+
+  it("keeps the retry nonce when the stack is rebuilt with the same quotes", async () => {
+    const onSend = vi.fn().mockResolvedValue(false);
+    const textarea = renderComposer(onSend, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+    });
+    type(textarea, "hello");
+    pressEnter(textarea);
+    await act(async () => {});
+    rerenderComposer({ extraQuotes: stacked("second") });
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(onSend.mock.calls[1]?.[2]).toBe(onSend.mock.calls[0]?.[2]);
+  });
+
+  it("removes quotes by place from the chips above the composer", () => {
+    const onRemoveQuote = vi.fn();
+    const onClearReply = vi.fn();
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+      onRemoveQuote,
+      onClearReply,
+    });
+    const chips = [...(container?.querySelectorAll('[data-testid="reply-chip"]') ?? [])];
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      expect.stringContaining("original"),
+      "Ada: second",
+    ]);
+    const remove = (chip: Element) =>
+      act(() =>
+        chip.querySelector<HTMLButtonElement>('button[aria-label="Remove quote"]')!.click(),
+      );
+    remove(chips[1]!);
+    expect(onRemoveQuote).toHaveBeenLastCalledWith(1);
+    remove(chips[0]!);
+    expect(onRemoveQuote).toHaveBeenLastCalledWith(0);
+    expect(onClearReply).not.toHaveBeenCalled();
+  });
+
+  it("cancels the whole stack with Escape", () => {
+    const onClearReply = vi.fn();
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+      onRemoveQuote: vi.fn(),
+      onClearReply,
+    });
+    act(() =>
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
+    );
+    expect(onClearReply).toHaveBeenCalledOnce();
+  });
+
   it("preserves the retry nonce when the reply object refreshes without changing its ID or quote", async () => {
     const onSend = vi.fn().mockResolvedValue(false);
     const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
