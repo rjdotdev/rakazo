@@ -199,8 +199,10 @@ it("shows the stacked quotes of a reply that lost both its first target and its 
     "↩ Helper: Kept span",
   );
 });
-it("names each stacked quote's author by its place", () => {
-  const extraAuthor = vi.fn((_quote: unknown, index: number) => `Author ${index}`);
+it("names each stacked quote's author by its place, and no one it cannot tell", () => {
+  const extraAuthor = vi.fn((_quote: unknown, index: number) =>
+    index === 2 ? undefined : `Author ${index}`,
+  );
   act(() =>
     root.render(
       <ReplyLine
@@ -209,6 +211,7 @@ it("names each stacked quote's author by its place", () => {
           extraReplyQuotes: [
             { messageId: "a", role: "user", text: "One" },
             { messageId: "b", role: "user", text: "Two" },
+            { messageId: "c", role: "user", text: "Three" },
           ],
         }}
         author="Helper"
@@ -220,7 +223,7 @@ it("names each stacked quote's author by its place", () => {
     [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
       (line) => line.textContent,
     ),
-  ).toEqual(["↩ Author 0: One", "↩ Author 1: Two"]);
+  ).toEqual(["↩ Author 0: One", "↩ Author 1: Two", "↩ Three"]);
 });
 it("navigates a one-line authoritative quote without a loaded parent", () => {
   const onJump = vi.fn();

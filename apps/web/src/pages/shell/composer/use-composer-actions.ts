@@ -471,6 +471,9 @@ export function useComposerActions({
           : { text: plan.trimmed, replyToMessageId: undefined };
       const trimmed = fromPage.text.trim();
       const replyToMessageId = fromPage.replyToMessageId;
+      // Only a message this chat sends, replying where the user chose, carries the armed
+      // quotes; a routine-only send, a group reroute or the page's card carries none of them.
+      const carriesArmedReply = plan.shouldSend && !reroutedToGroup && !replyToMessageId;
       sendingRef.current = true;
       setSending(true);
       setSendError(null);
@@ -494,8 +497,8 @@ export function useComposerActions({
             });
             accepted = true;
           }
+          // No message went out, so the armed quotes stay for the one they were picked for.
           dropDelayedSetup();
-          clearSentReply(armedAtSend);
           revokePendingAttachmentPreviews(attachments);
           setPendingAttachments((current) =>
             current.filter((attachment) => !attachments.includes(attachment)),
@@ -562,10 +565,9 @@ export function useComposerActions({
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
           replyToMessageId: reroutedToGroup ? undefined : (replyToMessageId ?? replyAtSend?.id),
-          replyQuote:
-            reroutedToGroup || replyToMessageId ? undefined : (replyQuoteAtSend ?? undefined),
+          replyQuote: carriesArmedReply ? (replyQuoteAtSend ?? undefined) : undefined,
           extraReplyQuotes:
-            reroutedToGroup || replyToMessageId || !replyQuoteAtSend || !extraQuotesAtSend.length
+            !carriesArmedReply || !replyQuoteAtSend || !extraQuotesAtSend.length
               ? undefined
               : extraQuotesAtSend.map((quote) => ({
                   messageId: quote.message.id,
@@ -593,7 +595,9 @@ export function useComposerActions({
         }
         uploadedSendArtifacts.current.delete(clientNonce);
         dropDelayedSetup();
-        clearSentReply(armedAtSend);
+        // Clears only what the payload carried; a group reroute leaves the origin chat's quotes to
+        // the chat switch that follows.
+        if (carriesArmedReply) clearSentReply(armedAtSend);
         revokePendingAttachmentPreviews(attachments);
         // Keep files picked while this send was in flight.
         setPendingAttachments((current) =>

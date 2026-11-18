@@ -239,13 +239,19 @@ export const MessageView = memo(function MessageView({
               memberName?.(replyBotId) ??
               t`Bot`)
         }
-        extraAuthor={(quote, index) =>
-          quote.role === "user"
-            ? (otherAuthor(quoteParents?.[index]?.author, meId)?.name ?? t`You`)
-            : ((quote.botId ? peerBot(quote.botId)?.name : undefined) ??
+        // The saved quote names no person: only a loaded source message proves who wrote it,
+        // and a paged-out one stays unnamed rather than read as the viewer's.
+        extraAuthor={(quote, index) => {
+          if (quote.role !== "user") {
+            return (
+              (quote.botId ? peerBot(quote.botId)?.name : undefined) ??
               memberName?.(quote.botId) ??
-              t`Bot`)
-        }
+              t`Bot`
+            );
+          }
+          const source = quoteParents?.[index];
+          return source ? (otherAuthor(source.author, meId)?.name ?? t`You`) : undefined;
+        }}
         onJump={onJumpToMessage}
       />
     </>

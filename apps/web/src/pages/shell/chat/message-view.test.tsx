@@ -312,8 +312,10 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
-it("names the person each stacked quote came from when their message is loaded", () => {
-  const quoted = { ...authored, id: "ana-message" };
+it("names a stacked quote's author only from its loaded source message", () => {
+  const me = { ...ana, id: "user-b", name: "Bea" };
+  const fromAna = { ...authored, id: "ana-message" };
+  const fromMe = { ...authored, id: "my-message", author: me };
   const reply: ThreadMessage = {
     ...authored,
     author: undefined,
@@ -322,20 +324,22 @@ it("names the person each stacked quote came from when their message is loaded",
     replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
     extraReplyQuotes: [
       { messageId: "ana-message", role: "user", text: "Book the table" },
+      { messageId: "my-message", role: "user", text: "At eight" },
+      // Paged out: the saved quote names no person, so it is not taken for the viewer's.
       { messageId: "paged-out", role: "user", text: "Bring a cake" },
     ],
   };
   renderView(reply.role, reply.blocks, {
     message: reply,
-    meId: "user-b",
-    quoteParents: [quoted, undefined],
+    meId: me.id,
+    quoteParents: [fromAna, fromMe, undefined],
   });
 
   expect(
     [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
       (line) => line.textContent,
     ),
-  ).toEqual(["↩ Ana: Book the table", "↩ You: Bring a cake"]);
+  ).toEqual(["↩ Ana: Book the table", "↩ You: At eight", "↩ Bring a cake"]);
 });
 
 it("speaks the message it renders", () => {

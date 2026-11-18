@@ -721,21 +721,60 @@ describe("stacked quotes", () => {
     expect(latest.replyTarget).toBeNull();
   });
 
-  it("sends no quotes when the open page's card takes the reply", async () => {
-    vi.spyOn(pageSession, "send").mockReturnValue({
-      text: "about the page",
-      replyToMessageId: "card",
-    });
+  it("sends the chosen stack, not the open page's card, and then clears it", async () => {
+    // The open page's card takes the reply only when the user picked none (pageReply).
+    pageSession.dock.set({ page: { id: "p1", title: "Sales" } });
+    activeSnapshot = {
+      messages: [{ id: "card", role: "bot", blocks: [{ kind: "page", pageId: "p1" }] }],
+    } as unknown as ThreadSnapshot;
+    act(() => root.render(<Harness />));
     act(() => latest.addQuote(first, "one"));
     act(() => latest.addQuote(second, "two"));
     rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
 
-    expect(await send("about the page", [])).toBe(true);
+    expect(await send("about these", [])).toBe(true);
 
     const [payload] = rpc.threads.send.mock.calls[0]!;
-    expect(payload).toEqual(expect.objectContaining({ replyToMessageId: "card", fromPage: true }));
-    expect(payload.replyQuote).toBeUndefined();
-    expect(payload.extraReplyQuotes).toBeUndefined();
+    expect(payload).toEqual(
+      expect.objectContaining({
+        text: "about these",
+        replyToMessageId: "m-1",
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(payload.fromPage).toBeUndefined();
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("keeps the stack through a routines-only send, which carries no reply", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.sendWithRoutines.mockResolvedValue({ routineRunIds: ["routine-run"] });
+
+    expect(await send("@digest", [digest])).toBe(true);
+
+    expect(rpc.threads.sendWithRoutines).toHaveBeenCalledWith({
+      botId: "bot-1",
+      clientNonce: "nonce-1",
+      routineIds: ["routine-1"],
+    });
+    expect(latest.replyTarget).toBe(first);
+    expect(latest.replyQuote).toBe("one");
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+
+    // The next message still carries every quote.
+    rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await latest.sendMessage("now the notes", [], "nonce-2")));
+    expect(rpc.threads.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyToMessageId: "m-1",
+        replyQuote: "one",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two" }],
+      }),
+    );
+    expect(latest.replyTarget).toBeNull();
   });
 
   it("sends the stack with the routines in the same request", async () => {
@@ -761,19 +800,31 @@ describe("stacked quotes", () => {
     expect(latest.extraQuotes).toEqual([]);
   });
 
-  it("sends no quotes on a message rerouted to a group", async () => {
+  it.each([
+    ["a message", "@Team look"],
+    ["only the group chip", "@Team"],
+  ])("leaves the stack to the chat switch when %s goes to a group", async (_case, draft) => {
     const team = { kind: "group" as const, id: "group-2", name: "Team" };
     act(() => latest.addQuote(first, "one"));
     act(() => latest.addQuote(second, "two"));
     rpc.threads.send.mockResolvedValue({ runId: "run-1", taskId: "task-1" });
 
-    await act(async () => void (await latest.sendMessage("@Team look", [team], "nonce-1")));
+    await act(async () => void (await latest.sendMessage(draft, [team], "nonce-1")));
 
-    const [payload] = rpc.threads.send.mock.calls[0]!;
-    expect(payload).toEqual(expect.objectContaining({ groupId: "group-2" }));
-    expect(payload.replyToMessageId).toBeUndefined();
-    expect(payload.replyQuote).toBeUndefined();
-    expect(payload.extraReplyQuotes).toBeUndefined();
+    for (const [payload] of rpc.threads.send.mock.calls) {
+      expect(payload).toEqual(expect.objectContaining({ groupId: "group-2" }));
+      expect(payload.replyToMessageId).toBeUndefined();
+      expect(payload.replyQuote).toBeUndefined();
+      expect(payload.extraReplyQuotes).toBeUndefined();
+    }
+    expect(navigate).toHaveBeenCalledWith("/app/g/group-2");
+    // Nothing went out with the quotes, so the send leaves them armed...
+    expect(latest.replyQuote).toBe("one");
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
+    // ...and opening the group drops them, as any chat switch does: quotes never cross chats.
+    switchChat("group-2");
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
   });
 
   it("replaces the stack with a reply to a whole message", async () => {

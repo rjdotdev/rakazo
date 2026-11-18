@@ -231,8 +231,11 @@ export function ReplyLine({
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
-  /** Who wrote a further quoted message, for the lines after the first, by its place among them. */
-  extraAuthor?: (quote: ExtraReplyQuote, index: number) => string;
+  /**
+   * Who wrote a further quoted message, for the lines after the first, by its place among them;
+   * undefined when that cannot be told, and the line then names no one.
+   */
+  extraAuthor?: (quote: ExtraReplyQuote, index: number) => string | undefined;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
@@ -281,6 +284,7 @@ export function ReplyLine({
       )}
       {extraQuotes.map((quote, index) => {
         const label = replyLineText(quote.text, undefined, "");
+        const quoteAuthor = extraAuthor?.(quote, index);
         return (
           <button
             // The same text can be quoted twice from different messages, so the place keeps keys apart.
@@ -294,7 +298,7 @@ export function ReplyLine({
           >
             <span aria-hidden="true">↩ </span>
             <span className="min-w-0 truncate">
-              {extraAuthor?.(quote, index)}: {label}
+              {quoteAuthor ? `${quoteAuthor}: ${label}` : label}
             </span>
           </button>
         );
