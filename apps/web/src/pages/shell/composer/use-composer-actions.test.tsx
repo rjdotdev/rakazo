@@ -162,8 +162,8 @@ it("keeps an attachment added while a send is in flight", async () => {
   rpc.artifacts.create.mockImplementation(async ({ name }: { name: string }) => ({
     id: `artifact-${name}`,
   }));
-  const send = deferred<{ runId: string; taskId: string }>();
-  rpc.threads.send.mockReturnValue(send.promise);
+  const held = deferred<{ runId: string; taskId: string }>();
+  rpc.threads.send.mockReturnValue(held.promise);
   act(() => void latest.onAttachmentPick([fileA]));
 
   let sent!: Promise<boolean>;
@@ -172,7 +172,7 @@ it("keeps an attachment added while a send is in flight", async () => {
   });
   await flush();
   act(() => void latest.onAttachmentPick([fileB]));
-  send.resolve({ runId: "run-1", taskId: "task-1" });
+  held.resolve({ runId: "run-1", taskId: "task-1" });
   await act(async () => void (await sent));
 
   expect(rpc.threads.send).toHaveBeenCalledWith(
@@ -344,14 +344,14 @@ it("opens a mentioned group without running anything", async () => {
 });
 
 it("asks the chat to follow on submit, before the send lands", async () => {
-  const send = deferred<{ runId: string; taskId: string }>();
-  rpc.threads.send.mockReturnValue(send.promise);
+  const held = deferred<{ runId: string; taskId: string }>();
+  rpc.threads.send.mockReturnValue(held.promise);
   let sent!: Promise<boolean>;
   act(() => {
     sent = latest.sendMessage("hello", [], "nonce-1");
   });
   expect(latest.sentCount).toBe(1);
-  send.resolve({ runId: "run-1", taskId: "task-1" });
+  held.resolve({ runId: "run-1", taskId: "task-1" });
   await act(async () => void (await sent));
   expect(latest.sentCount).toBe(1);
 
@@ -421,8 +421,8 @@ function replyCandidate(id: string): ThreadMessage {
 
 it("keeps a reply picked while an older message send is in flight", async () => {
   act(() => latest.setReplyTarget(replyCandidate("m-1")));
-  const send = deferred<{ runId: string; taskId: string }>();
-  rpc.threads.send.mockReturnValue(send.promise);
+  const held = deferred<{ runId: string; taskId: string }>();
+  rpc.threads.send.mockReturnValue(held.promise);
   let sent!: Promise<boolean>;
   act(() => {
     sent = latest.sendMessage("hello", [], "nonce-1");
@@ -434,7 +434,7 @@ it("keeps a reply picked while an older message send is in flight", async () => 
     latest.setReplyQuote("picked while sending");
   });
 
-  send.resolve({ runId: "run-1", taskId: "task-1" });
+  held.resolve({ runId: "run-1", taskId: "task-1" });
   await act(async () => void (await sent));
 
   expect(rpc.threads.send).toHaveBeenCalledWith(
@@ -445,8 +445,8 @@ it("keeps a reply picked while an older message send is in flight", async () => 
 
 it("keeps a reply picked while a routines-only send is in flight", async () => {
   act(() => latest.setReplyTarget(replyCandidate("m-1")));
-  const send = deferred<{ routineRunIds: string[] }>();
-  rpc.threads.sendWithRoutines.mockReturnValue(send.promise);
+  const held = deferred<{ routineRunIds: string[] }>();
+  rpc.threads.sendWithRoutines.mockReturnValue(held.promise);
   let sent!: Promise<boolean>;
   act(() => {
     sent = latest.sendMessage("@digest", [digest], "nonce-1");
@@ -455,7 +455,7 @@ it("keeps a reply picked while a routines-only send is in flight", async () => {
   const pickedMeanwhile = replyCandidate("m-2");
   act(() => latest.setReplyTarget(pickedMeanwhile));
 
-  send.resolve({ routineRunIds: ["routine-run"] });
+  held.resolve({ routineRunIds: ["routine-run"] });
   await act(async () => void (await sent));
 
   expect(latest.replyTarget).toBe(pickedMeanwhile);
@@ -476,8 +476,8 @@ it("keeps a newer excerpt of the same message picked while its older send is in 
     latest.setReplyTarget(message);
     latest.setReplyQuote("first excerpt");
   });
-  const send = deferred<{ runId: string; taskId: string }>();
-  rpc.threads.send.mockReturnValue(send.promise);
+  const held = deferred<{ runId: string; taskId: string }>();
+  rpc.threads.send.mockReturnValue(held.promise);
   let sent!: Promise<boolean>;
   act(() => {
     sent = latest.sendMessage("hello", [], "nonce-1");
@@ -490,7 +490,7 @@ it("keeps a newer excerpt of the same message picked while its older send is in 
     latest.setReplyQuote("second excerpt");
   });
 
-  send.resolve({ runId: "run-1", taskId: "task-1" });
+  held.resolve({ runId: "run-1", taskId: "task-1" });
   await act(async () => void (await sent));
 
   expect(latest.replyTarget).toBe(message);
@@ -571,8 +571,8 @@ describe("stacked quotes", () => {
 
   it("keeps a quote stacked while its older send is in flight", async () => {
     act(() => latest.addQuote(first, "one"));
-    const send = deferred<{ runId: string; taskId: string }>();
-    rpc.threads.send.mockReturnValue(send.promise);
+    const held = deferred<{ runId: string; taskId: string }>();
+    rpc.threads.send.mockReturnValue(held.promise);
     let sent!: Promise<boolean>;
     act(() => {
       sent = latest.sendMessage("hello", [], "nonce-1");
@@ -580,7 +580,7 @@ describe("stacked quotes", () => {
     await flush();
     act(() => latest.addQuote(second, "two"));
 
-    send.resolve({ runId: "run-1", taskId: "task-1" });
+    held.resolve({ runId: "run-1", taskId: "task-1" });
     await act(async () => void (await sent));
 
     expect(rpc.threads.send.mock.calls[0]![0].extraReplyQuotes).toBeUndefined();
