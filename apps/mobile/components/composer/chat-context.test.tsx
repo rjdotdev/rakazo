@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { lightTokens } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -16,7 +17,20 @@ vi.mock("../native/native-symbol", () => ({
   NativeSymbol: ({ ios, color, size }: { ios: string; color: string; size: number }) =>
     createElement("i", { "data-symbol": ios, "data-color": color, "data-size": size }),
 }));
+type EditorProps = {
+  value?: string;
+  maxLength?: number;
+  placeholder?: string;
+  onChangeText?: (value: string) => void;
+  onBlur?: () => void;
+  onSubmitEditing?: () => void;
+};
+const editors = vi.hoisted(() => [] as EditorProps[]);
 vi.mock("react-native", () => ({
+  TextInput: (props: EditorProps) => {
+    editors.push(props);
+    return createElement("input", { readOnly: true, value: props.value });
+  },
   View: ({ children }: { children?: ReactNode }) => createElement("div", {}, children),
   Image: ({ source, resizeMode }: { source: { uri: string }; resizeMode: string }) =>
     createElement("img", { src: source.uri, "data-resize": resizeMode }),
@@ -64,6 +78,7 @@ vi.mock("react-native", () => ({
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  editors.length = 0;
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -200,4 +215,86 @@ it("shows no quote on a message sent from an open page, but keeps one picked in 
     root.render(<ReplyLine targetId="card" quote="Q3 plan" preview={card} author="Helper" />),
   );
   expect(container.textContent).toBe("Helper: Q3 plan");
+});
+
+it("shows the comment on a quote as a dimmer second line under the excerpt", () => {
+  act(() =>
+    root.render(
+      <ComposerReplyPreview
+        author="Helper"
+        quote="Selected excerpt"
+        comment="Only this part"
+        text="Full original reply"
+      />,
+    ),
+  );
+  const lines = [...container.querySelectorAll("span")];
+  expect(
+    lines.map((line) => [line.textContent, line.getAttribute("data-number-of-lines")]),
+  ).toEqual([
+    ["Helper", "1"],
+    ["Selected excerpt", "1"],
+    ["Only this part", "1"],
+  ]);
+  expect(lines[1]!.getAttribute("data-color")).toBe(lightTokens.foreground);
+  expect(lines[2]!.getAttribute("data-color")).toBe(lightTokens.mutedForeground);
+  expect(container.querySelector('i[data-symbol="text.quote"]')).not.toBeNull();
+});
+
+it("edits the comment by tapping the quote, trimmed by the owner and capped here", () => {
+  const onEditComment = vi.fn();
+  act(() =>
+    root.render(
+      <ComposerReplyPreview
+        author="Helper"
+        quote="Selected excerpt"
+        comment="Only this part"
+        text="Full original reply"
+        onEditComment={onEditComment}
+      />,
+    ),
+  );
+  expect(editors).toHaveLength(0);
+  act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+  const editor = () => editors.at(-1)!;
+  expect(editor().value).toBe("Only this part");
+  expect(editor().maxLength).toBe(REPLY_QUOTE_COMMENT_MAX_LENGTH);
+  act(() => editor().onChangeText?.("Another part"));
+  act(() => editor().onSubmitEditing?.());
+  // The keyboard's Done also blurs the field; the comment is handed over once.
+  act(() => editor().onBlur?.());
+  expect(onEditComment).toHaveBeenCalledTimes(1);
+  expect(onEditComment).toHaveBeenCalledWith("Another part");
+  // Back to the line, no field.
+  const before = editors.length;
+  act(() => root.render(<div />));
+  expect(editors.length).toBe(before);
+});
+
+it("lets a quote with no comment get one, and clears it when emptied", () => {
+  const onEditComment = vi.fn();
+  act(() =>
+    root.render(
+      <ComposerReplyPreview
+        author="Helper"
+        quote="Selected excerpt"
+        text="Full original reply"
+        onEditComment={onEditComment}
+      />,
+    ),
+  );
+  expect([...container.querySelectorAll("span")]).toHaveLength(2);
+  act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+  expect(editors.at(-1)!.value).toBe("");
+  act(() => editors.at(-1)!.onBlur?.());
+  expect(onEditComment).toHaveBeenCalledWith("");
+});
+
+it("does not offer a comment on a plain reply", () => {
+  act(() =>
+    root.render(
+      <ComposerReplyPreview author="Helper" text="Full original reply" onEditComment={vi.fn()} />,
+    ),
+  );
+  expect(container.querySelector("button")).toBeNull();
 });

@@ -55,6 +55,7 @@ import {
   latestArrivalMessage,
   latestThreadRowKey,
 } from "../../lib/thread/scroll/thread-scroll";
+import { cleanQuoteComment } from "../../lib/thread/send/quote-comment";
 import {
   useIncomingShareImport,
   useThreadAttachments,
@@ -682,6 +683,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               { you: t`You`, bot: t`Bot` },
             )}
             replyQuote={replyQuote}
+            replyQuoteComment={replyQuoteComment}
+            onEditQuoteComment={(comment) =>
+              setReplyQuoteComment(cleanQuoteComment(comment) ?? null)
+            }
             threadTarget={artifactTarget}
             onDismissReply={() => {
               setReplyTarget(null);
