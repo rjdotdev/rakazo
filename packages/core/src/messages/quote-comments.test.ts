@@ -87,14 +87,23 @@ describe("quote comments inside the blocks", () => {
 });
 
 describe("cleanedQuoteComments", () => {
-  it("trims, caps and drops blank comments, and keeps at most five", () => {
+  it("trims, caps and drops blank comments, and keeps every quote's comment", () => {
     const blocks = [
       text("Hello", {
         quoteComments: [`  ${"a".repeat(800)}  `, "  ", " kept ", 4, null, "six", "seven"],
       }),
     ];
     expect(cleanedQuoteComments(blocks)).toEqual([
-      text("Hello", { quoteComments: ["a".repeat(500), null, "kept"] }),
+      text("Hello", {
+        quoteComments: ["a".repeat(500), null, "kept", null, null, "six", "seven"],
+      }),
+    ]);
+  });
+
+  it("keeps the comments of twelve quotes, in order", () => {
+    const comments = Array.from({ length: 12 }, (_, index) => `note ${index}`);
+    expect(cleanedQuoteComments([text("Hello", { quoteComments: comments })])).toEqual([
+      text("Hello", { quoteComments: comments }),
     ]);
   });
 

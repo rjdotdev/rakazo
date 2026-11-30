@@ -452,6 +452,12 @@ describe("quote comments", () => {
       }),
     ).toEqual([{ messageId: "m2", role: "bot", text: "second passage" }]);
     expect(storedExtraReplyQuotes({ id: "message-2", extraReplyQuotes: null })).toEqual([]);
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      messageId: `m${index}`,
+      role: "bot",
+      text: `passage ${index}`,
+    }));
+    expect(storedExtraReplyQuotes({ id: "message-4", extraReplyQuotes: many })).toEqual(many);
     expect(
       storedExtraReplyQuotes({
         id: "message-3",

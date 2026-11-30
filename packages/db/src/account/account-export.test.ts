@@ -44,6 +44,25 @@ describe("an exported message", () => {
     });
   });
 
+  it("writes every quote of a stack of twelve, with the comments in the blocks", () => {
+    const extras = Array.from({ length: 11 }, (_, index) => ({
+      messageId: `m${index + 2}`,
+      role: "bot",
+      text: `passage ${index + 2}`,
+    }));
+    const quoteComments = [
+      "first",
+      ...extras.map((_, index) => (index % 2 ? null : `note ${index}`)),
+    ];
+    const record = messageRecord(
+      { ...row, blocks: [{ kind: "text", text: "Why?", quoteComments }], extraReplyQuotes: extras },
+      "thread-1",
+      own,
+    );
+    expect(AccountExportRecordSchema.safeParse(record).success).toBe(true);
+    expect(record).toMatchObject({ extraReplyQuotes: extras, blocks: [{ quoteComments }] });
+  });
+
   it("never copies a comment into the plaintext quote column", () => {
     const record = messageRecord(
       {

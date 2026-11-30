@@ -1077,6 +1077,53 @@ describe("authoritative reply previews", () => {
       expect(JSON.stringify(message)).not.toContain("quoteComments");
     });
 
+    it("reads every quote of a stack of twelve, in order, with each comment", async () => {
+      const many = Array.from({ length: 12 }, (_, index) => ({
+        messageId: `o${index}`,
+        role: "bot",
+        text: `passage ${index}`,
+      }));
+      const page = await load([
+        {
+          ...base,
+          blocks: [
+            {
+              kind: "text",
+              text: "Why these?",
+              quoteComments: [
+                "first",
+                ...many.map((_, index) => (index % 2 ? `note ${index}` : null)),
+              ],
+            },
+          ],
+          extraReplyQuotes: many,
+        },
+      ]);
+      const message = page.messages[0]!;
+      expect(message.replyQuoteComment).toBe("first");
+      expect(message.extraReplyQuotes).toEqual(
+        many.map((quote, index) => (index % 2 ? { ...quote, comment: `note ${index}` } : quote)),
+      );
+      expect(message.blocks).toEqual([{ kind: "text", text: "Why these?" }]);
+    });
+
+    it("reads a message saved with three quotes as it always did", async () => {
+      const three = [
+        { messageId: "o1", role: "bot", botId: "bot-1", text: "two" },
+        { messageId: "o2", role: "user", text: "three" },
+      ];
+      const page = await load([
+        {
+          ...base,
+          blocks: [{ kind: "text", text: "Why?", quoteComments: ["a", null, "c"] }],
+          extraReplyQuotes: three,
+        },
+      ]);
+      const message = page.messages[0]!;
+      expect(message.replyQuoteComment).toBe("a");
+      expect(message.extraReplyQuotes).toEqual([three[0], { ...three[1], comment: "c" }]);
+    });
+
     it("shows a reply made only of quotes with its comments and no empty text block", async () => {
       const page = await load([
         { ...base, blocks: [{ kind: "text", text: "", quoteComments: ["Only this"] }] },

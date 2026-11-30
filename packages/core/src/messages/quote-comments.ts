@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { EXTRA_REPLY_QUOTES_MAX, REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 
 /**
  * A reply's comments on its quotes: `first` is the one on the first quote, `extras` follow the
@@ -88,14 +88,14 @@ export function withoutQuoteComments<T extends { kind: string }>(blocks: readonl
 
 /**
  * Stored blocks with their comment carrier made safe: every comment trimmed and capped, blank
- * ones dropped, and no more than the quotes a reply can hold. A carrier with nothing left in it
+ * ones dropped. A carrier with nothing left in it
  * is removed, and blocks with no carrier come back as they were.
  */
 export function cleanedQuoteComments(blocks: readonly unknown[]): unknown[] {
   const at = carrierIndex(blocks);
   if (at === -1) return [...blocks];
   const { first, extras } = quoteCommentsOf(blocks);
-  const slots = [first, ...extras].slice(0, 1 + EXTRA_REPLY_QUOTES_MAX);
+  const slots = [first, ...extras];
   while (slots.length && slots.at(-1) === undefined) slots.pop();
   const { quoteComments: _comments, ...rest } = blocks[at] as StoredBlock & Record<string, unknown>;
   const rewritten = slots.length

@@ -2,11 +2,7 @@ import { RPCHandler } from "@orpc/server/fetch";
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import { listPiCatalog } from "@rakazo/adapters";
 import type { Actor, BillingStatus } from "@rakazo/contracts";
-import {
-  EXTRA_REPLY_QUOTES_MAX,
-  MAX_MODEL_SETTINGS_PER_CONNECTION,
-  REPLY_QUOTE_MAX_LENGTH,
-} from "@rakazo/contracts";
+import { MAX_MODEL_SETTINGS_PER_CONNECTION, REPLY_QUOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -318,7 +314,7 @@ describe("model setup gate", () => {
     });
   });
 
-  it("rejects more further reply quotes than the limit", async () => {
+  it("does not turn away a send for how many further reply quotes it carries", async () => {
     const { actor, handler } = modelGateDeps({ agentRuntime: "scripted" });
 
     const response = await call(handler, actor, "threads/send", {
@@ -326,13 +322,13 @@ describe("model setup gate", () => {
       text: "hello",
       replyToMessageId: "parent-1",
       replyQuote: "span",
-      extraReplyQuotes: Array.from({ length: EXTRA_REPLY_QUOTES_MAX + 1 }, (_, index) => ({
+      extraReplyQuotes: Array.from({ length: 12 }, (_, index) => ({
         messageId: `parent-${index}`,
         text: "another span",
       })),
     });
 
-    expect(response.status).toBe(400);
+    expect(response.status).not.toBe(400);
   });
 
   it("rejects an over-length reply quote", async () => {

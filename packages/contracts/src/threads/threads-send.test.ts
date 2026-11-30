@@ -47,6 +47,33 @@ describe("threads.send input bounds", () => {
     ).toBe(false);
   });
 
+  it("accepts any number of further quotes, each with its own comment", () => {
+    const quoted = { botId: "bot-1", replyToMessageId: "message-1", replyQuote: "Some passage" };
+    for (const count of [5, 12, 200]) {
+      const parsed = threadSendInput.safeParse({
+        ...quoted,
+        extraReplyQuotes: Array.from({ length: count }, (_, index) => ({
+          messageId: `message-${index + 2}`,
+          text: "x",
+          comment: `note ${index}`,
+        })),
+      });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.extraReplyQuotes).toHaveLength(count);
+    }
+  });
+
+  it("still bounds each further quote's text", () => {
+    const quoted = { botId: "bot-1", replyToMessageId: "message-1", replyQuote: "Some passage" };
+    const withText = (text: string) =>
+      threadSendInput.safeParse({
+        ...quoted,
+        extraReplyQuotes: [{ messageId: "message-2", text }],
+      }).success;
+    expect(withText("q".repeat(2_000))).toBe(true);
+    expect(withText("q".repeat(2_001))).toBe(false);
+  });
+
   it("accepts chat text within the length bound", () => {
     const parsed = threadSendInput.safeParse({ botId: "bot-1", text: "a".repeat(100_000) });
     expect(parsed.success).toBe(true);

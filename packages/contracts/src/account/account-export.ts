@@ -4,7 +4,6 @@ import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
 import { Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineSchema } from "../routines/routine.js";
-import { EXTRA_REPLY_QUOTES_MAX } from "../threads/thread.js";
 import { ExtraReplyQuoteSchema, ThreadMessageSchema } from "../threads/thread-message.js";
 
 /**
@@ -123,11 +122,7 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     replyToMessageId: Id.nullable(),
     replyQuote: z.string().nullable(),
     /** Absent from archives made before a reply could quote more than one excerpt. */
-    extraReplyQuotes: z
-      .array(ExtraReplyQuoteSchema)
-      .max(EXTRA_REPLY_QUOTES_MAX)
-      .nullable()
-      .optional(),
+    extraReplyQuotes: z.array(ExtraReplyQuoteSchema).nullable().optional(),
     createdAt: IsoDate,
   }),
   /** A page arrives private: its link stays with the source install. */

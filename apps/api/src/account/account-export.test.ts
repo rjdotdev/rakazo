@@ -5,7 +5,6 @@ import {
   AccountExportManifestSchema,
   AccountExportRecordSchema,
   accountExportPaths,
-  EXTRA_REPLY_QUOTES_MAX,
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { AccountExportSource } from "@rakazo/db";
@@ -177,8 +176,9 @@ describe("account export archive", () => {
     const withQuotes = (extraReplyQuotes: unknown) =>
       AccountExportRecordSchema.safeParse({ ...older, extraReplyQuotes }).success;
     expect(withQuotes(null)).toBe(true);
-    expect(withQuotes(Array(EXTRA_REPLY_QUOTES_MAX).fill(quote))).toBe(true);
-    expect(withQuotes(Array(EXTRA_REPLY_QUOTES_MAX + 1).fill(quote))).toBe(false);
+    expect(withQuotes(Array(3).fill(quote))).toBe(true);
+    expect(withQuotes(Array(12).fill(quote))).toBe(true);
+    expect(withQuotes(Array(200).fill(quote))).toBe(true);
     expect(withQuotes([{ ...quote, text: "" }])).toBe(false);
     expect(withQuotes([{ ...quote, role: "robot" }])).toBe(false);
   });

@@ -445,6 +445,37 @@ describe("reply context", () => {
     );
   });
 
+  it("lists every quote of a stack of twelve for the bot, in order, with their comments", () => {
+    const extras = Array.from({ length: 11 }, (_, index) => ({
+      messageId: `message-${index + 2}`,
+      role: "bot",
+      text: `passage ${index + 2}`,
+    }));
+    const text = messageToAgentHistoryText({
+      id: "reply",
+      threadId: "thread-1",
+      role: "user",
+      blocks: sealed(
+        "Compare these",
+        "note 1",
+        ...extras.map((_, i) => (i % 2 ? `note ${i + 2}` : null)),
+      ),
+      replyToMessageId: target.id,
+      replyQuote: "passage 1",
+      extraReplyQuotes: extras,
+      replyTo: target,
+    });
+    const note = JSON.parse(text.split("\n")[2]!);
+    expect(note.quotedText).toBe("passage 1");
+    expect(note.comment).toBe("note 1");
+    expect(note.alsoQuoted).toHaveLength(11);
+    expect(note.alsoQuoted.map((quote: { quotedText: string }) => quote.quotedText)).toEqual(
+      extras.map((quote) => quote.text),
+    );
+    expect(note.alsoQuoted[1].comment).toBe("note 3");
+    expect(note.alsoQuoted[0]).not.toHaveProperty("comment");
+  });
+
   it("caps a comment at the comment limit", () => {
     const long = "c".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH + 50);
     const text = messageToAgentHistoryText({

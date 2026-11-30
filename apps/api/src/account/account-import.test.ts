@@ -507,6 +507,25 @@ describe("quote comments in an archive", () => {
     ]);
   });
 
+  it("round-trips twelve quotes and their comments through export and import", () => {
+    const extras = Array.from({ length: 11 }, (_, index) => ({
+      messageId: `m${index + 2}`,
+      role: "bot",
+      text: `passage ${index + 2}`,
+    }));
+    const quoteComments = [
+      "first",
+      ...extras.map((_, index) => (index % 2 ? null : `note ${index}`)),
+    ];
+    const blocks = [{ kind: "text", text: "Why these?", quoteComments }];
+    const record = archived(messageRecord(message(blocks, extras), "thread-1", (id) => id));
+    expect(record.extraReplyQuotes).toHaveLength(11);
+    expect(withArchivedQuoteComments(record.blocks as unknown[], record.extraReplyQuotes)).toEqual(
+      blocks,
+    );
+    expect(remapExtraReplyQuotes(record.extraReplyQuotes!, space as never)).toEqual(extras);
+  });
+
   it("trims, caps and drops comments an archive carries out of bounds", () => {
     const blocks = [
       { kind: "text", text: "Hi", quoteComments: [`  ${"x".repeat(900)}  `, "   ", " ok "] },

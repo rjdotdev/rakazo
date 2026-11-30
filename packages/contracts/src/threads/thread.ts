@@ -24,8 +24,6 @@ export function chatAlertNeedsAttention(kind: ChatAlert["kind"]): boolean {
 /** Selected-text excerpt carried by a reply; capped so a quote stays a quote. */
 export const REPLY_QUOTE_MAX_LENGTH = 2_000;
 
-/** Excerpts a reply can quote beyond its first, so a message stays one thought. */
-export const EXTRA_REPLY_QUOTES_MAX = 4;
 export { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "./thread-message.js";
 
 /**

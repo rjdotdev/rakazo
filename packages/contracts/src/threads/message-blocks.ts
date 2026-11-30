@@ -130,7 +130,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
      * protected as the message body; readers lift them out into `replyQuoteComment` and the
      * further quotes' `comment` instead of showing this field.
      */
-    quoteComments: z.array(z.string().nullable()).max(5).optional().catch(undefined),
+    quoteComments: z.array(z.string().nullable()).optional().catch(undefined),
   }),
   z.object({
     kind: z.literal("card"),

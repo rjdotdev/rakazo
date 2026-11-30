@@ -4425,6 +4425,93 @@ describe("sendThreadMessage", () => {
       });
     });
 
+    describe("how many quotes a reply holds", () => {
+      const parents = (count: number, text: (index: number) => string) =>
+        Array.from({ length: count }, (_, index) => ({
+          id: `many-${index}`,
+          role: index % 2 ? "user" : "bot",
+          blocks: [{ kind: "text", text: text(index) }],
+        }));
+
+      it("saves twelve further quotes in the order picked, each with its comment", async () => {
+        const others = parents(12, (index) => `passage number ${index} of the thread`);
+        const tx = await sendStacked({
+          replyQuoteComment: "first note",
+          extraReplyQuotes: others.map((other, index) => ({
+            messageId: other.id,
+            text: `passage number ${index}`,
+            ...(index % 2 === 0 ? { comment: ` note ${index} ` } : {}),
+          })),
+          others,
+        });
+
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.extraReplyQuotes).toEqual(
+          others.map((other, index) => ({
+            messageId: other.id,
+            role: other.role,
+            text: `passage number ${index}`,
+          })),
+        );
+        expect(saved.blocks).toEqual([
+          {
+            kind: "text",
+            text: "why these?",
+            quoteComments: [
+              "first note",
+              ...Array.from({ length: 12 }, (_, index) =>
+                index % 2 === 0 ? `note ${index}` : null,
+              ).slice(0, 11),
+            ],
+          },
+        ]);
+        const { payload } = tx.event.create.mock.calls[0]![0].data;
+        expect(payload.extraReplyQuotes).toHaveLength(12);
+        expect(payload.extraReplyQuotes[10]).toMatchObject({ comment: "note 10" });
+      });
+
+      it("counts two hundred one-character quotes and their comments toward the total", async () => {
+        const others = parents(200, () => "x");
+        const extras = others.map((other) => ({
+          messageId: other.id,
+          text: "x",
+          comment: "c",
+        }));
+        // "42% growth" (10) + 200 quotes + "first" (5) + 200 comments.
+        const room = 10 + 200 + 5 + 200;
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room),
+          replyQuoteComment: "first",
+          extraReplyQuotes: extras,
+          others,
+        });
+        expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(200);
+
+        await expect(
+          sendStacked({
+            text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room + 1),
+            replyQuoteComment: "first",
+            extraReplyQuotes: extras,
+            others,
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST", message: /100,000 characters/ });
+      });
+
+      it("refuses a stack of long quotes that passes the total, however many there are", async () => {
+        const others = parents(60, (index) => String.fromCharCode(97 + (index % 26)).repeat(2_500));
+        await expect(
+          sendStacked({
+            text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 1_000),
+            extraReplyQuotes: others.map((other, index) => ({
+              messageId: other.id,
+              text: String.fromCharCode(97 + (index % 26)).repeat(REPLY_QUOTE_MAX_LENGTH),
+            })),
+            others,
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      });
+    });
+
     describe("length of the whole reply", () => {
       // Each parent holds a long run of one letter, so a quote of any length up to the cap verifies.
       const parentText = (letter: string) => [{ kind: "text", text: letter.repeat(3_000) }];
