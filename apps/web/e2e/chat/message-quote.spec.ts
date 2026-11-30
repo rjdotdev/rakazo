@@ -621,7 +621,7 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await selectAndRelease(page, sourceRow, "lorem");
   await quoteButton.click();
   await expect(pill).toBeVisible();
-  await page.getByTestId("transcript").click({ position: { x: 4, y: 4 } });
+  await page.getByTestId("transcript").click({ position: { x: 4, y: 40 } });
   await expect(pill).toHaveCount(0);
   await expect(cards).toHaveCount(1);
   await expect(page.getByTestId("quote-card-comment")).toHaveCount(0);
@@ -647,7 +647,11 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
     .filter({ hasText: "lorem" })
     .first();
   await expect(replyParent).toBeVisible({ timeout: 20_000 });
-  const replyRow = transcript.locator("[data-message-id]").filter({ has: replyParent }).first();
+  // `has` is matched inside the row, so it must not start at the transcript.
+  const replyRow = transcript
+    .locator("[data-message-id]")
+    .filter({ has: page.getByTestId("reply-parent-preview").filter({ hasText: "lorem" }) })
+    .first();
   await expect(replyRow.getByTestId("reply-extra-preview")).toContainText("ipsum");
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("check this word");
   await captureScreenshot(page, testInfo, "quote-cards-only-transcript");

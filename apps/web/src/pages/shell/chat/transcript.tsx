@@ -79,6 +79,11 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 const FIRST_FRAME_ROWS = 20;
 const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
+/** A reply made only of quote cards has no blocks, but it is still a message to show. */
+function hasQuotes(message: ThreadMessage): boolean {
+  return message.replyQuote != null || (message.extraReplyQuotes?.length ?? 0) > 0;
+}
+
 export const Transcript = memo(function Transcript({
   scrollRef,
   scrollRequest,
@@ -313,8 +318,8 @@ export const Transcript = memo(function Transcript({
     () => separateAskAnswers(reactionView.visibleMessages),
     [reactionView.visibleMessages],
   );
-  const visibleReceipts = reactionView.visibleMessages.filter((message) =>
-    messageHasVisibleBlocks(message.blocks, showToolActivity),
+  const visibleReceipts = reactionView.visibleMessages.filter(
+    (message) => messageHasVisibleBlocks(message.blocks, showToolActivity) || hasQuotes(message),
   );
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
@@ -330,7 +335,9 @@ export const Transcript = memo(function Transcript({
   const showTail = tailOnly && !scrollRequest;
   const items = groupVoiceChats(reactionView.visibleMessages).filter(
     (item) =>
-      item.kind === "voiceChat" || messageHasVisibleBlocks(item.message.blocks, showToolActivity),
+      item.kind === "voiceChat" ||
+      messageHasVisibleBlocks(item.message.blocks, showToolActivity) ||
+      hasQuotes(item.message),
   );
   const shownItems = showTail ? items.slice(-FIRST_FRAME_ROWS) : items;
   const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);

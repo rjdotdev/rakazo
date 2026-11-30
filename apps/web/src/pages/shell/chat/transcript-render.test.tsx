@@ -232,3 +232,33 @@ it("reserves the hover actions' room beside a full-width question card", () => {
   expect(bubbleFrame?.className).toContain("calc(100%_-_8rem)");
   expect(cardFrame?.className).toContain("calc(100%_-_8rem)");
 });
+
+// A reply can be made only of quote cards, which leaves it with no blocks to draw.
+it.each([
+  ["a first quote", { replyToMessageId: "source", replyQuote: "lorem" }],
+  [
+    "extra quote cards",
+    {
+      replyToMessageId: "source",
+      extraReplyQuotes: [{ messageId: "source", role: "bot" as const, text: "ipsum" }],
+    },
+  ],
+])("shows a reply made only of %s", (_name, quotes) => {
+  const source = message("source", "lorem ipsum");
+  const reply: ThreadMessage = {
+    ...message("reply", ""),
+    role: "user",
+    seq: 2,
+    blocks: [],
+    ...quotes,
+  };
+  act(() => root.render(<Host messages={[source, reply]} />));
+  expect(container.querySelector('[data-testid="message-reply"]')).not.toBeNull();
+});
+
+it("still hides a message with neither blocks nor quotes", () => {
+  const empty: ThreadMessage = { ...message("empty", ""), role: "user", seq: 2, blocks: [] };
+  act(() => root.render(<Host messages={[message("source", "lorem"), empty]} />));
+  expect(container.querySelector('[data-testid="message-source"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="message-empty"]')).toBeNull();
+});
