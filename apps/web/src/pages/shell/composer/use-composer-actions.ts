@@ -12,7 +12,6 @@ import {
   attachmentMaxBytes,
   attachmentMaxCount,
   attachmentSizeLabel,
-  EXTRA_REPLY_QUOTES_MAX,
   isAttachmentImageMimeType,
   messageTextFits,
   REPLY_QUOTE_COMMENT_MAX_LENGTH,
@@ -276,7 +275,7 @@ export function useComposerActions({
   }, []);
   /**
    * Adds a selection to the quotes above the composer; the first one starts the reply. Returns
-   * the quote's place in the row, or null when the pick was already there or the row is full.
+   * the quote's place in the row, or null when the pick was already there.
    * With an anchor, a quote that was added opens its comment pill there.
    */
   const addQuote = useCallback(
@@ -291,10 +290,7 @@ export function useComposerActions({
         return 0;
       }
       const stacked = [{ message: armed.target, text: armed.quote }, ...armed.extras];
-      if (
-        stacked.some((quote) => quote.message.id === message.id && quote.text === text) ||
-        armed.extras.length >= EXTRA_REPLY_QUOTES_MAX
-      ) {
+      if (stacked.some((quote) => quote.message.id === message.id && quote.text === text)) {
         return null;
       }
       setExtraQuotes([...armed.extras, { message, text }]);

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { Bot, ComputerStatus, Me, ThreadMessage, ThreadSnapshot } from "@rakazo/contracts";
-import { EXTRA_REPLY_QUOTES_MAX, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred, flush as flushTimer } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -556,16 +556,24 @@ describe("stacked quotes", () => {
     expect(latest.extraQuotes).toEqual([{ message: second, text: "two" }]);
   });
 
-  it("ignores a selection that is already stacked and stops at the limit", () => {
+  it("ignores a selection that is already stacked", () => {
     act(() => latest.addQuote(first, "one"));
     act(() => latest.addQuote(first, "one"));
-    for (let index = 0; index < EXTRA_REPLY_QUOTES_MAX + 2; index++) {
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.addQuote(second, "two"));
+
+    expect(latest.extraQuotes.map((quote) => quote.text)).toEqual(["two"]);
+  });
+
+  it("takes any number of quotes, with no cap", () => {
+    act(() => latest.addQuote(first, "one"));
+    for (let index = 0; index < 8; index++) {
       act(() => latest.addQuote(second, `quote ${index}`));
     }
 
-    expect(latest.extraQuotes).toHaveLength(EXTRA_REPLY_QUOTES_MAX);
+    expect(latest.extraQuotes).toHaveLength(8);
     expect(latest.extraQuotes.map((quote) => quote.text)).toEqual(
-      Array.from({ length: EXTRA_REPLY_QUOTES_MAX }, (_, index) => `quote ${index}`),
+      Array.from({ length: 8 }, (_, index) => `quote ${index}`),
     );
   });
 
@@ -937,12 +945,12 @@ describe("quote comments", () => {
       placed = latest.addQuote(second, "two");
     });
     expect(placed).toBeNull();
-    for (let index = 0; index < EXTRA_REPLY_QUOTES_MAX; index++) {
+    for (let index = 0; index < 8; index++) {
       act(() => {
         placed = latest.addQuote(second, `more ${index}`);
       });
     }
-    expect(placed).toBeNull();
+    expect(placed).toBe(9);
   });
 
   it("sets and clears a comment on the first quote and on a stacked one", () => {

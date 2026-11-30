@@ -152,10 +152,12 @@ function quotedStack(extra: Partial<ThreadMessage> = {}) {
 it("jumps to the message a quote came from when its line is clicked", () => {
   const { onJumpToMessage } = renderTranscript(quotedStack());
   const lines = quoteLines("reply");
-  expect(lines.map((line) => line.textContent)).toEqual([
-    "Helper: Alpha source",
-    "You: Bravo source",
-  ]);
+  expect(lines.map((line) => line.textContent)).toEqual(["Alpha source", "Bravo source"]);
+  // Who said each one sits on the card, apart from the quoted words.
+  const labels = [
+    ...container.querySelectorAll('[data-message-id="reply"] [data-testid="quote-card-label"]'),
+  ].map((label) => label.textContent);
+  expect(labels).toEqual(["Helper", "You"]);
 
   act(() => lines[0]?.click());
   // Each line names the passage it quotes, for the jump to show.
@@ -172,10 +174,7 @@ it("leaves a further quote whose source is not loaded as plain text", () => {
       '[data-message-id="reply"] [data-testid="reply-extra-preview"]',
     ),
   ];
-  expect(extras.map((line) => line.textContent)).toEqual([
-    "↩ You: Bravo source",
-    "↩ Charlie source",
-  ]);
+  expect(extras.map((card) => card.textContent)).toEqual(["YouBravo source", "Charlie source"]);
   const lost = extras[1]!;
   expect(lost.tagName).not.toBe("BUTTON");
   expect(lost.querySelector("button, [data-testid=quote-jump]")).toBeNull();

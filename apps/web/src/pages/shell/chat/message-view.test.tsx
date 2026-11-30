@@ -332,9 +332,9 @@ it("names the person a reply quotes instead of saying You", () => {
     replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
   });
 
-  expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toContain(
-    "Ana: Find us a restaurant",
-  );
+  const parent = container.querySelector('[data-testid="reply-parent-preview"]');
+  expect(parent?.querySelector('[data-testid="quote-card-label"]')?.textContent).toBe("Ana");
+  expect(parent?.textContent).toContain("Find us a restaurant");
 });
 
 it("names a stacked quote's author only from its loaded source message", () => {
@@ -360,11 +360,18 @@ it("names a stacked quote's author only from its loaded source message", () => {
     quoteParents: [fromAna, fromMe, undefined],
   });
 
-  expect(
-    [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
-      (line) => line.textContent,
-    ),
-  ).toEqual(["↩ Ana: Book the table", "↩ You: At eight", "↩ Bring a cake"]);
+  const cards = [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
+    (card) => [
+      card.querySelector('[data-testid="quote-card-label"]')?.textContent ?? null,
+      card.querySelector('[data-testid="quote-jump"], [data-testid="quote-card-text"]')
+        ?.textContent,
+    ],
+  );
+  expect(cards).toEqual([
+    ["Ana", "Book the table"],
+    ["You", "At eight"],
+    [null, "Bring a cake"],
+  ]);
 });
 
 function readAloudItem() {

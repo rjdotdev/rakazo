@@ -143,13 +143,14 @@ function handoffLine(messageId: string): string {
   return line?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
+/** The quote card of a reply, as "who: what", the way the card names the author apart from the words. */
 function replyLine(messageId: string): string {
-  return (
-    container
-      .querySelector(`[data-message-id="${messageId}"] [data-testid="reply-parent-preview"]`)
-      ?.textContent?.replace(/\s+/g, " ")
-      .trim() ?? ""
+  const card = container.querySelector(
+    `[data-message-id="${messageId}"] [data-testid="reply-parent-preview"]`,
   );
+  const label = card?.querySelector('[data-testid="quote-card-label"]')?.textContent;
+  const words = card?.querySelector('[data-testid="quote-card-text"]')?.textContent;
+  return label ? `${label}: ${words}` : (words ?? "");
 }
 
 it("group-removed-member-keeps-author-label", () => {

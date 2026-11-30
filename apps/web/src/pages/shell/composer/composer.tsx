@@ -64,7 +64,7 @@ import {
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
 import type { QuoteCard } from "./quote-cards";
-import { QUOTES_PER_REPLY, QuoteCardsRow } from "./quote-cards";
+import { QuoteCardsRow } from "./quote-cards";
 import type { QuoteAnchor } from "./quote-comment-pill";
 import { QuoteCommentPill } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
@@ -729,7 +729,6 @@ const ComposerBody = memo(function Composer({
       {replyTarget && replyQuote ? (
         <QuoteCardsRow
           cards={quoteCards}
-          limit={QUOTES_PER_REPLY}
           onRemove={(index) => {
             if (quoteCards.length === 1) {
               cancelReply();

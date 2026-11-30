@@ -243,7 +243,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(parentPreview).toHaveAccessibleName(/Jump to original message:.*forty two percent/);
   await expect(parentPreview).toContainText("forty two percent");
   await expect(parentPreview).not.toContainText("quote-source");
-  // The second quote shows on its own line, under the first.
+  // The second quote is the next card in the same row.
   const extraPreview = replyRow.getByTestId("reply-extra-preview");
   await expect(extraPreview).toHaveCount(1);
   await expect(extraPreview).toContainText("**forty two percent**");
@@ -446,7 +446,7 @@ test("quoting a second message adds a card beside the armed reply", async ({ pag
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Reply cancelled/);
 });
 
-test("a row of quote cards stops at the limit, survives a failed send and keeps a pick made in flight", async ({
+test("a row of quote cards has no limit, survives a failed send and keeps a pick made in flight", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -464,7 +464,7 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
       .filter({ hasText: text })
       .first();
 
-  const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot"];
+  const words = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf"];
   const sourceText = `quote-stack-${stamp} ${words.join(" ")}`;
   const sentSource = page.waitForResponse(
     (response) => response.url().includes("/rpc/threads/send") && response.ok(),
@@ -492,20 +492,17 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
   await quote("charlie");
   await quote("delta");
   await quote("echo");
-  await expect(cards).toHaveCount(5);
+  await quote("foxtrot");
+  // There is no limit: the sixth quote is taken like the others, and nothing says otherwise.
+  await expect(cards).toHaveCount(6);
+  await expect(page.getByTestId("reply-stack-limit")).toHaveCount(0);
+  await expect(page.getByText(/quotes per reply/)).toHaveCount(0);
   // One row, scrolling sideways when it fills up, rather than a stack of strips.
   const row = page.getByTestId("quote-cards-row");
   await expect(row).toHaveCSS("overflow-x", "auto");
   await expect(row).toHaveCSS("flex-wrap", "nowrap");
-  // Past the limit a selection is not taken, and the composer says why.
-  const limit = page.getByTestId("reply-stack-limit");
-  await expect(limit).toHaveText("Up to 5 quotes per reply");
-  await selectAndRelease(page, sourceRow, "foxtrot");
-  await quoteButton.click();
-  await expect(page.getByTestId("quote-comment-pill")).toHaveCount(0);
-  await expect(cards).toHaveCount(5);
-  await expect(cards.filter({ hasText: "foxtrot" })).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "quote-stack-limit");
+  expect(await row.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await captureScreenshot(page, testInfo, "quote-stack-many");
 
   // A failed send keeps the words, every quote and its comment.
   const replyText = `quote-stack-reply-${stamp}`;
@@ -513,15 +510,14 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
   await composer.fill(replyText);
   await composer.press("Enter");
   await expect(composer).toHaveValue(replyText);
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   await expect(page.getByTestId("quote-card-comment")).toHaveText("why bravo");
   await captureScreenshot(page, testInfo, "quote-stack-send-failed");
   await page.unroute("**/rpc/threads/send");
 
   // The retry carries the stack; a quote picked while it is on its way stays for the next message.
   await cards.filter({ hasText: "echo" }).getByTestId("quote-card-remove").click();
-  await expect(cards).toHaveCount(4);
-  await expect(limit).toHaveCount(0);
+  await expect(cards).toHaveCount(5);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -535,14 +531,14 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
   );
   await composer.press("Enter");
   await expect(composer).toHaveValue("");
-  await quote("foxtrot");
-  await expect(cards).toHaveCount(5);
+  await quote("golf");
+  await expect(cards).toHaveCount(6);
   release();
   await sentReply;
   await page.unroute("**/rpc/threads/send");
   // Comments leave with the send; the pick made in flight stays, without one.
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("foxtrot");
+  await expect(cards).toContainText("golf");
   await expect(page.getByTestId("quote-card-comment")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "quote-picked-in-flight");
 
@@ -550,8 +546,11 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("alpha");
   const extraPreviews = replyRow.getByTestId("reply-extra-preview");
-  await expect(extraPreviews).toHaveText([/You: bravo/, /You: charlie/, /You: delta/]);
+  await expect(extraPreviews).toContainText(["bravo", "charlie", "delta", "foxtrot"]);
+  await expect(replyRow.getByTestId("quote-card-label")).toHaveText(Array(5).fill("You"));
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
+  // The sent quotes are cards in one row that scrolls sideways when they do not fit.
+  await expect(replyRow.getByTestId("reply-quote-cards")).toHaveCSS("overflow-x", "auto");
   await replyRow.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "quote-stack-transcript");
 
@@ -577,7 +576,7 @@ test("a row of quote cards stops at the limit, survives a failed send and keeps 
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toHaveText(
     "Original message unavailable",
   );
-  await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(3);
+  await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(4);
   // The comment on a surviving quote is not lost with the first source.
   await expect(reloadedRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
   await reloadedRow.scrollIntoViewIfNeeded();

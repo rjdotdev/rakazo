@@ -24,16 +24,10 @@ const cards = [
   { id: "m-2:1", excerpt: "A second excerpt" },
 ];
 
-function render(next = cards, extra: { full?: boolean; limit?: number } = {}) {
+function render(next = cards) {
   act(() =>
     root.render(
-      <QuoteCardsRow
-        cards={next}
-        limit={extra.limit ?? 5}
-        onRemove={onRemove}
-        onEdit={onEdit}
-        onCancel={onCancel}
-      />,
+      <QuoteCardsRow cards={next} onRemove={onRemove} onEdit={onEdit} onCancel={onCancel} />,
     ),
   );
 }
@@ -65,10 +59,16 @@ describe("QuoteCardsRow", () => {
     expect(row.className).toContain("overflow-x-auto");
     expect(row.className).toContain("flex");
     expect(row.className).not.toContain("flex-wrap");
+    // A card cut off at the edge fades out and the row snaps card by card, so it reads as scrollable.
+    expect(row.className).toContain("scroll-fade-x");
+    expect(row.className).toContain("snap-x");
     expect(row.querySelectorAll('[data-testid="quote-card"]')).toHaveLength(2);
     expect(all("quote-card")[0]!.textContent).toContain("A first excerpt");
     expect(all("quote-card")[1]!.textContent).toContain("A second excerpt");
-    for (const card of all("quote-card")) expect(card.className).toContain("shrink-0");
+    for (const card of all("quote-card")) {
+      expect(card.className).toContain("shrink-0");
+      expect(card.className).toContain("snap-start");
+    }
   });
 
   it("shows the comment as a second line, only on the cards that have one", () => {
@@ -80,15 +80,15 @@ describe("QuoteCardsRow", () => {
     expect(comments[0]!.className).toContain("truncate");
   });
 
-  it("truncates a long excerpt with an ellipsis instead of growing the card", () => {
+  it("shows a quotation icon and clamps a long excerpt to two lines", () => {
     render([{ id: "m-1:0", excerpt: "word ".repeat(200).trim() }]);
 
     const card = all("quote-card")[0]!;
-    const line = [...card.querySelectorAll("span")].find(
-      (span) => span.children.length === 0 && span.textContent?.startsWith("word"),
-    )!;
-    expect(line.className).toContain("truncate");
+    expect(card.querySelector("svg")?.getAttribute("class")).toContain("lucide-text-quote");
+    const line = all("quote-card-text")[0]!;
+    expect(line.className).toContain("line-clamp-2");
     expect(line.textContent!.length).toBeLessThanOrEqual(200);
+    expect(card.querySelector('[data-testid="quote-card-label"]')).toBeNull();
   });
 
   it("removes the quote whose x is pressed, by its place", () => {
@@ -124,14 +124,36 @@ describe("QuoteCardsRow", () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
-  it("says when the row is full", () => {
-    render(cards, { limit: 2 });
-    expect(container.querySelector('[data-testid="reply-stack-limit"]')?.textContent).toBe(
-      "Up to 2 quotes per reply",
-    );
+  it("takes any number of quotes and never says a limit was reached", () => {
+    const many = Array.from({ length: 8 }, (_, index) => ({
+      id: `m-${index}:0`,
+      excerpt: `Excerpt ${index}`,
+    }));
+    render(many);
 
-    render(cards, { limit: 3 });
+    expect(all("quote-card")).toHaveLength(8);
     expect(container.querySelector('[data-testid="reply-stack-limit"]')).toBeNull();
+    expect(container.querySelector('[role="status"]')).toBeNull();
+    expect(container.textContent).not.toMatch(/up to \d+ quotes/i);
+  });
+
+  it("brings a newly added card into view, but not on the first render", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      render();
+      expect(scrollIntoView).not.toHaveBeenCalled();
+
+      render([...cards, { id: "m-3:2", excerpt: "A third excerpt" }]);
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+      expect(scrollIntoView.mock.contexts[0]).toBe(all("quote-card")[2]);
+
+      render(cards);
+      expect(scrollIntoView).toHaveBeenCalledOnce();
+    } finally {
+      // @ts-expect-error jsdom has no scrollIntoView to restore
+      delete Element.prototype.scrollIntoView;
+    }
   });
 
   it("cancels the whole reply on Escape unless something already handled it", () => {

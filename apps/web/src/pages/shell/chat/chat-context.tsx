@@ -14,6 +14,13 @@ import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
+import {
+  cardExcerpt,
+  QuoteCardBody,
+  QuoteCardList,
+  quoteCardFrame,
+  quoteCardInner,
+} from "../composer/quote-card-parts";
 
 function ReplyThumbnail({
   attachment,
@@ -153,17 +160,17 @@ export function ReplyLine({
   target?: ArtifactTarget;
   author: string;
   /**
-   * Who wrote a further quoted message, for the lines after the first, by its place among them;
-   * undefined when that cannot be told, and the line then names no one.
+   * Who wrote a further quoted message, for the cards after the first, by its place among them;
+   * undefined when that cannot be told, and the card then names no one.
    */
   extraAuthor?: (quote: ExtraReplyQuote, index: number) => string | undefined;
   /**
    * Whether a further quote's source can be jumped to, by its place among them. The saved quote
    * does not say if its source was deleted or sits in another thread, so only a source that is
-   * loaded counts; the others stay plain text. Without it every further quote is a jump.
+   * loaded counts; the others stay plain cards. Without it every further quote is a jump.
    */
   canJumpToExtra?: (quote: ExtraReplyQuote, index: number) => boolean;
-  /** `quote` is the selected passage the line quotes; a plain reply names the message only. */
+  /** `quote` is the selected passage the card quotes; a plain reply names the message only. */
   onJump?: (id: string, quote?: string) => void;
 }) {
   const { t } = useLingui();
@@ -177,101 +184,101 @@ export function ReplyLine({
     photo: t`Photo`,
     attachment: t`Attachment`,
   });
-  const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
-  const quoteButton =
-    "flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-start text-label text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
-  // A quote line is the control that jumps to the message the quote came from; the same
-  // testid marks it in the first quote and in every further one.
+  // The accessible name keeps a shorter excerpt than the card, which clips the rest itself.
+  const nameOf = (words: string) => cardExcerpt(words).slice(0, 120);
+  const excerpt = nameOf(text);
+  // A card is the control that jumps to the message the quote came from; the same testid marks
+  // its words in the first quote and in every further one.
   const quoted = message.replyQuote != null;
-  // The comment sits beneath its own quote, apart from the button that jumps to the source.
-  const quoteComment = (comment: string | undefined) =>
-    comment ? (
-      <div
-        data-testid="reply-quote-comment"
-        dir="auto"
-        className="line-clamp-3 max-w-full whitespace-pre-wrap break-words text-label text-foreground/80"
-      >
-        {comment}
-      </div>
-    ) : null;
-  const quoteGroup = "mb-1 flex min-w-0 max-w-full flex-col gap-0.5";
-  // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
+  const jumpCard = cn(
+    quoteCardInner,
+    "w-full cursor-pointer pe-2.5 text-start outline-none hover:bg-foreground/5",
+    "focus-visible:ring-2 focus-visible:ring-ring",
+  );
+  const side = message.role === "user" ? "items-end" : "items-start";
+  // The wrapper aligns in the frame's direction; each card keeps its own text direction.
   return (
-    <div className={cn("flex flex-col", message.role === "user" ? "items-end" : "items-start")}>
-      <div className={cn(quoteGroup, message.role === "user" ? "items-end" : "items-start")}>
-        {unavailable ? (
-          <div
-            data-testid="reply-parent-preview"
-            className="truncate text-label text-muted-foreground"
-          >{t`Original message unavailable`}</div>
-        ) : (
-          <button
-            type="button"
-            data-testid="reply-parent-preview"
-            aria-label={
-              quoted
-                ? t`Jump to original message: ${excerpt}`
-                : t`Jump to replied message: ${excerpt}`
-            }
-            onClick={() => {
-              if (!message.replyToMessageId) return;
-              // Only a text selection has a passage to show; replying to a whole message does not.
-              if (message.replyQuote?.trim())
-                onJump?.(message.replyToMessageId, message.replyQuote);
-              else onJump?.(message.replyToMessageId);
-            }}
-            className={quoteButton}
-            dir="auto"
-          >
-            <span aria-hidden="true">↩ </span>
-            {attachment?.kind === "image" && target ? (
-              <ReplyThumbnail attachment={attachment} target={target} lazy />
-            ) : null}
-            <span className="min-w-0 truncate" data-testid={quoted ? "quote-jump" : undefined}>
-              {author}: {text}
-            </span>
-          </button>
-        )}
-        {quoteComment(message.replyQuoteComment)}
-      </div>
-      {extraQuotes.map((quote, index) => {
-        const label = replyLineText(quote.text, undefined, "");
-        const quoteAuthor = extraAuthor?.(quote, index);
-        const line = quoteAuthor ? `${quoteAuthor}: ${label}` : label;
-        return (
-          <div
+    <div className={cn("flex flex-col", side)}>
+      <QuoteCardList label={t`Quotes`} testId="reply-quote-cards" className="mb-1">
+        <li className={quoteCardFrame}>
+          {unavailable ? (
+            <div data-testid="reply-parent-preview" className={cn(quoteCardInner, "pe-2.5")}>
+              <QuoteCardBody
+                excerpt={t`Original message unavailable`}
+                comment={message.replyQuoteComment}
+                commentTestId="reply-quote-comment"
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-testid="reply-parent-preview"
+              aria-label={
+                quoted
+                  ? t`Jump to original message: ${excerpt}`
+                  : t`Jump to replied message: ${excerpt}`
+              }
+              onClick={() => {
+                if (!message.replyToMessageId) return;
+                // Only a text selection has a passage to show; replying to a whole message does not.
+                if (message.replyQuote?.trim())
+                  onJump?.(message.replyToMessageId, message.replyQuote);
+                else onJump?.(message.replyToMessageId);
+              }}
+              className={jumpCard}
+            >
+              <QuoteCardBody
+                excerpt={cardExcerpt(text)}
+                label={author}
+                comment={message.replyQuoteComment}
+                textTestId={quoted ? "quote-jump" : "quote-card-text"}
+                commentTestId="reply-quote-comment"
+                thumbnail={
+                  attachment?.kind === "image" && target ? (
+                    <ReplyThumbnail attachment={attachment} target={target} lazy />
+                  ) : null
+                }
+              />
+            </button>
+          )}
+        </li>
+        {extraQuotes.map((quote, index) => {
+          const label = replyLineText(quote.text, undefined, "");
+          const quoteAuthor = extraAuthor?.(quote, index);
+          const words = cardExcerpt(label);
+          return (
             // The same text can be quoted twice from different messages, so the place keeps keys apart.
-            key={`${quote.messageId}:${index}`}
-            className={cn(quoteGroup, message.role === "user" ? "items-end" : "items-start")}
-          >
-            {canJumpToExtra && !canJumpToExtra(quote, index) ? (
-              <div
-                data-testid="reply-extra-preview"
-                className="max-w-full truncate text-label text-muted-foreground"
-                dir="auto"
-              >
-                <span aria-hidden="true">↩ </span>
-                {line}
-              </div>
-            ) : (
-              <button
-                type="button"
-                data-testid="reply-extra-preview"
-                aria-label={t`Jump to original message: ${label.slice(0, 120)}`}
-                onClick={() => onJump?.(quote.messageId, quote.text)}
-                className={quoteButton}
-                dir="auto"
-              >
-                <span aria-hidden="true">↩ </span>
-                <span className="min-w-0 truncate" data-testid="quote-jump">
-                  {line}
-                </span>
-              </button>
-            )}
-            {quoteComment(quote.comment)}
-          </div>
-        );
-      })}
+            <li key={`${quote.messageId}:${index}`} className={quoteCardFrame}>
+              {canJumpToExtra && !canJumpToExtra(quote, index) ? (
+                <div data-testid="reply-extra-preview" className={cn(quoteCardInner, "pe-2.5")}>
+                  <QuoteCardBody
+                    excerpt={words}
+                    label={quoteAuthor}
+                    comment={quote.comment}
+                    commentTestId="reply-quote-comment"
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="reply-extra-preview"
+                  aria-label={t`Jump to original message: ${nameOf(label)}`}
+                  onClick={() => onJump?.(quote.messageId, quote.text)}
+                  className={jumpCard}
+                >
+                  <QuoteCardBody
+                    excerpt={words}
+                    label={quoteAuthor}
+                    comment={quote.comment}
+                    textTestId="quote-jump"
+                    commentTestId="reply-quote-comment"
+                  />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </QuoteCardList>
     </div>
   );
 }
