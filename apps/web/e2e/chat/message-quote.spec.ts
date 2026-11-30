@@ -657,7 +657,7 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await captureScreenshot(page, testInfo, "quote-cards-only-transcript");
 });
 
-test("clicking a quote in a sent reply jumps to the original message and flashes its row", async ({
+test("clicking a quote in a sent reply jumps to the original message and lights the quoted words", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -703,41 +703,55 @@ test("clicking a quote in a sent reply jumps to the original message and flashes
     name: /^Jump to original message:.*moves to friday/,
   });
   await expect(jumpButton).toHaveCSS("cursor", "pointer");
-  const flashes = () => sourceRow.evaluate((row) => row.getAnimations().length);
-  const flashColors = () =>
-    sourceRow.evaluate((row) => [
+  // The row itself is never flashed for a quote of a passage: it is only read, to prove that.
+  const rowFlashes = () => sourceRow.evaluate((row) => row.getAnimations().length);
+  // The passage is a Custom Highlight, so what is lit is the text of its range, not an element.
+  const passage = () =>
+    page.evaluate(() => {
+      const highlight = CSS.highlights.get("rk-quote-jump");
+      return highlight ? [...highlight].map((range) => range.toString()) : null;
+    });
+  // The highlight cannot be animated itself; its strength is animated on the message body.
+  const body = sourceRow.locator("[data-quote-message-id]");
+  const fadeStrengths = () =>
+    body.evaluate((element) => [
       ...new Set(
-        row
+        element
           .getAnimations()
           .flatMap((animation) =>
             (animation.effect as KeyframeEffect)
               .getKeyframes()
-              .map((frame) => frame.backgroundColor),
+              .map((frame) => String(frame["--rk-quote-flash"])),
           ),
       ),
     ]);
-  const flashEnded = () => expect.poll(flashes, { timeout: 10_000 }).toBe(0);
+  const passageEnded = () => expect.poll(passage, { timeout: 10_000 }).toBeNull();
 
-  // A click lands on the source row and flashes the whole row, with nothing marked inside it.
+  // A click lands on the source row and lights only the quoted words, with nothing marked in it.
   await quoteLine.click();
   await expect(sourceRow).toBeInViewport();
-  await expect.poll(flashes).toBeGreaterThan(0);
-  expect((await flashColors()).length).toBeGreaterThan(1);
+  await expect.poll(passage).toEqual(["moves to friday"]);
+  expect(await rowFlashes()).toBe(0);
+  expect((await fadeStrengths()).length).toBeGreaterThan(1);
+  await expect(sourceRow.locator("[data-quote-jump]")).toHaveCount(1);
   await expect(sourceRow.locator("mark")).toHaveCount(0);
-  await captureScreenshot(page, testInfo, "quote-jump-flash");
-  await flashEnded();
+  await captureScreenshot(page, testInfo, "quote-jump-passage");
+  await passageEnded();
+  await expect(sourceRow.locator("[data-quote-jump]")).toHaveCount(0);
+  expect(await rowFlashes()).toBe(0);
 
   // The line is a button: Enter and Space reach it from the keyboard and jump the same way.
   for (const key of ["Enter", "Space"]) {
     await jumpButton.focus();
     await page.keyboard.press(key);
-    await expect.poll(flashes).toBeGreaterThan(0);
-    await flashEnded();
+    await expect.poll(passage).toEqual(["moves to friday"]);
+    await passageEnded();
   }
 
-  // With reduced motion the row is held in one colour instead of fading.
+  // With reduced motion the passage is held in one colour instead of fading.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await quoteLine.click();
-  await expect.poll(flashes).toBeGreaterThan(0);
-  expect(await flashColors()).toHaveLength(1);
+  await expect.poll(passage).toEqual(["moves to friday"]);
+  expect(await fadeStrengths()).toEqual(["1"]);
+  expect(await rowFlashes()).toBe(0);
 });

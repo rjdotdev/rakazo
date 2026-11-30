@@ -138,7 +138,7 @@ export const MessageView = memo(function MessageView({
   replyParent?: ThreadMessage;
   /** The loaded messages the reply's further quotes came from, in their order. */
   quoteParents?: readonly (ThreadMessage | undefined)[];
-  onJumpToMessage?: (messageId: string) => void;
+  onJumpToMessage?: (messageId: string, quote?: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;

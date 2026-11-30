@@ -98,7 +98,7 @@ it("shows each stacked quote on its own line and jumps to its message", () => {
   const lines = [...container.querySelectorAll("button")].map((button) => button.textContent);
   expect(lines).toEqual(["↩ Helper: First line", "↩ Other bot: Second span", "↩ You: Third span"]);
   act(() => container.querySelectorAll<HTMLButtonElement>("button")[2]!.click());
-  expect(onJump).toHaveBeenCalledWith("third");
+  expect(onJump).toHaveBeenCalledWith("third", "Third span");
 });
 it("removes one stacked quote with its own button while Escape cancels the whole reply", () => {
   const onDismiss = vi.fn();
@@ -192,6 +192,24 @@ it("navigates a one-line authoritative quote without a loaded parent", () => {
   act(() => container.querySelector("button")!.click());
   expect(onJump).toHaveBeenCalledWith("parent");
 });
+it("hands the selected passage to the jump for a quote, and none for a whole-message reply", () => {
+  const onJump = vi.fn();
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{ ...message, replyQuote: "First line\nwith more" }}
+        author="Helper"
+        onJump={onJump}
+      />,
+    ),
+  );
+  act(() => container.querySelector("button")!.click());
+  expect(onJump).toHaveBeenCalledExactlyOnceWith("parent", "First line\nwith more");
+  onJump.mockClear();
+  act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
+  act(() => container.querySelector("button")!.click());
+  expect(onJump).toHaveBeenCalledExactlyOnceWith("parent");
+});
 it("renders a deleted target as static unavailable text", () => {
   act(() =>
     root.render(
@@ -234,7 +252,7 @@ it("keeps the stacked quotes of a reply whose first target was deleted", () => {
   expect(buttons).toHaveLength(1);
   expect(buttons[0]?.textContent).toBe("↩ You: Still here");
   act(() => buttons[0]!.click());
-  expect(onJump).toHaveBeenCalledWith("second");
+  expect(onJump).toHaveBeenCalledWith("second", "Still here");
 });
 
 const comments = () =>

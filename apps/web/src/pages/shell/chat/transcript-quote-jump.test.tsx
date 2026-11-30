@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode, RefObject } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
 import { Transcript } from "./transcript";
 
@@ -158,9 +158,10 @@ it("jumps to the message a quote came from when its line is clicked", () => {
   ]);
 
   act(() => lines[0]?.click());
-  expect(onJumpToMessage).toHaveBeenLastCalledWith("source-a");
+  // Each line names the passage it quotes, for the jump to show.
+  expect(onJumpToMessage).toHaveBeenLastCalledWith("source-a", "Alpha source");
   act(() => lines[1]?.click());
-  expect(onJumpToMessage).toHaveBeenLastCalledWith("source-b");
+  expect(onJumpToMessage).toHaveBeenLastCalledWith("source-b", "Bravo source");
   expect(onJumpToMessage).toHaveBeenCalledTimes(2);
 });
 
@@ -196,7 +197,7 @@ it("leaves a quote whose first source was deleted as plain text, and keeps the o
   const lines = quoteLines("reply");
   expect(lines).toHaveLength(1);
   act(() => lines[0]?.click());
-  expect(onJumpToMessage).toHaveBeenCalledWith("source-b");
+  expect(onJumpToMessage).toHaveBeenCalledWith("source-b", "Bravo source");
 });
 
 it("makes each clickable quote line a labelled button the keyboard reaches", () => {
@@ -234,4 +235,155 @@ it("holds the flash still instead of fading when the reader prefers less motion"
     { backgroundColor: "var(--muted)" },
     { backgroundColor: "var(--muted)" },
   ]);
+});
+
+it("names no passage when a plain reply's preview is clicked", () => {
+  const { onJumpToMessage } = renderTranscript([
+    message("source-a", "bot", "Alpha source text"),
+    message("reply", "user", "why?", {
+      replyToMessageId: "source-a",
+      replyPreview: { role: "bot", botId: BOT, text: "Alpha source text" },
+    }),
+  ]);
+  const preview = container.querySelector<HTMLElement>(
+    '[data-message-id="reply"] [data-testid="reply-parent-preview"]',
+  )!;
+  act(() => preview.click());
+  expect(onJumpToMessage).toHaveBeenCalledOnce();
+  expect(onJumpToMessage).toHaveBeenCalledWith("source-a");
+});
+
+describe("highlighting the quoted passage", () => {
+  let registry: Map<string, { ranges: Range[] }>;
+
+  class FakeHighlight {
+    ranges: Range[];
+    constructor(...ranges: Range[]) {
+      this.ranges = ranges;
+    }
+  }
+
+  function withHighlightApi() {
+    registry = new Map();
+    vi.stubGlobal("Highlight", FakeHighlight);
+    vi.stubGlobal("CSS", { escape: CSS.escape.bind(CSS), highlights: registry });
+  }
+
+  const sourceRow = (id: string) => container.querySelector(`[data-message-id="${id}"]`)!;
+  const rowFlashes = (id: string) =>
+    animate.mock.contexts.filter((context) => context === sourceRow(id)).length;
+  const passage = () => registry.get("rk-quote-jump")?.ranges.map((range) => range.toString());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    withHighlightApi();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("lights only the quoted passage, not the whole row", () => {
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(passage()).toEqual(["Alpha source"]);
+    expect(rowFlashes("source-a")).toBe(0);
+    expect(animate).toHaveBeenCalledOnce();
+    expect(animate.mock.contexts[0]).toBe(
+      sourceRow("source-a").querySelector("[data-quote-message-id]"),
+    );
+    expect(sourceRow("source-a").querySelector("mark")).toBeNull();
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("finds the passage in a message you sent", () => {
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-b", nonce: 1, quote: "Bravo source" },
+    });
+    expect(passage()).toEqual(["Bravo source"]);
+    expect(rowFlashes("source-b")).toBe(0);
+  });
+
+  it("flashes the whole row when the quote is a whole-message reply", () => {
+    renderTranscript(quotedStack(), { scrollRequest: { messageId: "source-a", nonce: 1 } });
+    expect(registry.size).toBe(0);
+    expect(rowFlashes("source-a")).toBe(1);
+  });
+
+  it("flashes the whole row when the passage is no longer in the message", () => {
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "text the message never had" },
+    });
+    expect(registry.size).toBe(0);
+    expect(rowFlashes("source-a")).toBe(1);
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("flashes the whole row in a browser without the highlight API", () => {
+    vi.stubGlobal("CSS", { escape: CSS.escape.bind(CSS) });
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(rowFlashes("source-a")).toBe(1);
+  });
+
+  it("holds one colour instead of fading when the reader prefers less motion", () => {
+    reducedMotion = true;
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(passage()).toEqual(["Alpha source"]);
+    const [frames, timing] = animate.mock.calls[0]!;
+    expect(
+      new Set(frames.map((frame: Record<string, string>) => frame["--rk-quote-flash"])),
+    ).toEqual(new Set(["1"]));
+    expect(timing).toMatchObject({ duration: 1200 });
+  });
+
+  it("clears the passage after the flash time", () => {
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(passage()).toBeDefined();
+    act(() => {
+      vi.advanceTimersByTime(1200);
+    });
+    expect(registry.has("rk-quote-jump")).toBe(false);
+    expect(sourceRow("source-a").querySelector("[data-quote-jump]")).toBeNull();
+  });
+
+  it("clears the passage when the transcript unmounts", () => {
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(registry.has("rk-quote-jump")).toBe(true);
+    act(() => root.unmount());
+    expect(registry.has("rk-quote-jump")).toBe(false);
+    root = createRoot(container);
+  });
+
+  it("clears the passage when another jump starts", () => {
+    const { props } = renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(passage()).toEqual(["Alpha source"]);
+    // A whole-message jump elsewhere replaces it with a row flash.
+    act(() =>
+      root.render(<Transcript {...props} scrollRequest={{ messageId: "source-b", nonce: 2 }} />),
+    );
+    expect(registry.has("rk-quote-jump")).toBe(false);
+    expect(rowFlashes("source-b")).toBe(1);
+    // And a new quote jump swaps the passage.
+    act(() =>
+      root.render(
+        <Transcript
+          {...props}
+          scrollRequest={{ messageId: "source-b", nonce: 3, quote: "Bravo source" }}
+        />,
+      ),
+    );
+    expect(passage()).toEqual(["Bravo source"]);
+    expect(sourceRow("source-a").querySelector("[data-quote-jump]")).toBeNull();
+  });
 });

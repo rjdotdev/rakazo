@@ -41,6 +41,7 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
+import { highlightQuotedText } from "../../../lib/chat/quote-highlight";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -130,7 +131,7 @@ export const Transcript = memo(function Transcript({
   rpc,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
-  scrollRequest: { messageId: string; nonce: number } | null;
+  scrollRequest: { messageId: string; nonce: number; quote?: string } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
   followRequest: number;
@@ -166,7 +167,8 @@ export const Transcript = memo(function Transcript({
   onQuote: (message: ThreadMessage, quote: string, anchor?: QuoteAnchor) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
-  onJumpToMessage: (messageId: string) => void;
+  /** `quote` is the passage a clicked quote was taken from, when it was a text selection. */
+  onJumpToMessage: (messageId: string, quote?: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
   peerBot: (
@@ -306,10 +308,12 @@ export const Transcript = memo(function Transcript({
     committedQuoteParents.current = quoteParents;
   }, [mentionView, pageView, quoteParents]);
   const jumpToMessage = useCallback(
-    (messageId: string) => {
+    (messageId: string, quote?: string) => {
       const views = foldViews.current;
       const target = views.mentionView.foldedInto.get(messageId) ?? messageId;
-      onJumpToMessage(views.pageView.foldedInto.get(target) ?? target);
+      const jumpTarget = views.pageView.foldedInto.get(target) ?? target;
+      if (quote === undefined) onJumpToMessage(jumpTarget);
+      else onJumpToMessage(jumpTarget, quote);
     },
     [onJumpToMessage],
   );
@@ -522,6 +526,15 @@ export const Transcript = memo(function Transcript({
   );
 
   const scrolledJump = useRef<number | null>(null);
+  // Ends the passage a quote jump is showing; also runs when the transcript goes away.
+  const clearQuoteHighlight = useRef<(() => void) | null>(null);
+  useEffect(
+    () => () => {
+      clearQuoteHighlight.current?.();
+      clearQuoteHighlight.current = null;
+    },
+    [],
+  );
   const [jumpScroll, setJumpScroll] = useState<number | null>(null);
   const endJumpScroll = useCallback(() => {
     jumpScrolling.current = false;
@@ -536,6 +549,9 @@ export const Transcript = memo(function Transcript({
   // suppression, with the timeout as fallback when no scroll happens.
   useLayoutEffect(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
+    // A new jump ends the passage the last one still shows, even when its row is not mounted yet.
+    clearQuoteHighlight.current?.();
+    clearQuoteHighlight.current = null;
     const element = scrollRef.current;
     const row = element?.querySelector(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
@@ -551,16 +567,26 @@ export const Transcript = memo(function Transcript({
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Streaming layout updates can interrupt a smooth jump before it reaches the row.
     row.scrollIntoView({ behavior: "auto", block: "center" });
-    row.animate(
-      reducedMotion
-        ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
-        : [
-            { backgroundColor: "transparent" },
-            { backgroundColor: "var(--muted)" },
-            { backgroundColor: "transparent" },
-          ],
-      { duration: 1200 },
-    );
+    // A quote taken from a passage lights only that passage. Everything else (a whole-message
+    // reply, a passage the message no longer shows, a browser without the highlight API) flashes
+    // the row.
+    const clearPassage = scrollRequest.quote
+      ? highlightQuotedText(row, scrollRequest.messageId, scrollRequest.quote, { reducedMotion })
+      : null;
+    if (clearPassage) {
+      clearQuoteHighlight.current = clearPassage;
+    } else {
+      row.animate(
+        reducedMotion
+          ? [{ backgroundColor: "var(--muted)" }, { backgroundColor: "var(--muted)" }]
+          : [
+              { backgroundColor: "transparent" },
+              { backgroundColor: "var(--muted)" },
+              { backgroundColor: "transparent" },
+            ],
+        { duration: 1200 },
+      );
+    }
     onScrollRequestHandled();
   }, [messages, scrollRequest, scrollRef, onScrollRequestHandled, exchanges.lineOf]);
 

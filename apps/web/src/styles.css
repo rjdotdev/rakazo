@@ -155,3 +155,20 @@ body,
   background-color: var(--primary);
   color: var(--primary-foreground);
 }
+
+/* The passage a clicked quote was taken from (lib/chat/quote-highlight.ts). A highlight cannot be
+   animated itself, so its colour follows --rk-quote-flash, which is animated on the message body
+   that holds it. The rule applies only while the body carries data-quote-jump. */
+@property --rk-quote-flash {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+[data-quote-jump]::highlight(rk-quote-jump),
+[data-quote-jump] ::highlight(rk-quote-jump) {
+  background-color: color-mix(
+    in oklab,
+    var(--foreground) calc(var(--rk-quote-flash, 1) * 28%),
+    transparent
+  );
+}

@@ -10,7 +10,13 @@ import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { Panel } from "../right-panel-state";
 import type { ThreadState } from "./use-thread-state";
 
-type JumpTarget = { botId?: string; groupId?: string; messageId: string };
+type JumpTarget = {
+  botId?: string;
+  groupId?: string;
+  messageId: string;
+  /** The passage a clicked quote was taken from, to highlight once the message is shown. */
+  quote?: string;
+};
 
 /**
  * Opening a chat at a message: search hits and deep links (`?m=`, `?routine=`), reply quotes,
@@ -67,6 +73,7 @@ export function useMessageJump({
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
+    quote?: string;
   } | null>(null);
   const clearScrollRequest = useCallback(() => setScrollRequest(null), []);
   const initiallyScrolledThread = useRef<string | null>(null);
@@ -158,7 +165,7 @@ export function useMessageJump({
     if (targetInPage) {
       // The transcript owns the scroll: it retries until the pinned row is
       // mounted and unfollows the tail, so live commits cannot cancel it.
-      setScrollRequest({ messageId, nonce: jumpId });
+      setScrollRequest({ messageId, nonce: jumpId, quote: target.quote });
     } else {
       window.requestAnimationFrame(() => {
         if (epoch !== historyEpoch.current || jumpId !== jumpGeneration.current) return;
@@ -233,7 +240,7 @@ export function useMessageJump({
 
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;
-  const jumpToReplyMessage = useCallback((replyId: string) => {
+  const jumpToReplyMessage = useCallback((replyId: string, quote?: string) => {
     const messageId = jumpTargetId(transcriptRef.current, replyId);
     const inTranscript =
       transcriptRef.current.markerOf.has(messageId) ||
@@ -241,16 +248,16 @@ export function useMessageJump({
     if (inTranscript) {
       // Cancel any in-flight around-fetch so it cannot overwrite this scroll.
       jumpGeneration.current += 1;
-      setScrollRequest({ messageId, nonce: jumpGeneration.current });
+      setScrollRequest({ messageId, nonce: jumpGeneration.current, quote });
       return;
     }
     const groupId = activeGroupId.current;
     if (groupId) {
-      void jumpToMessageRef.current({ groupId, messageId }).catch(() => undefined);
+      void jumpToMessageRef.current({ groupId, messageId, quote }).catch(() => undefined);
       return;
     }
     const botId = activeBotId.current;
-    if (botId) void jumpToMessageRef.current({ botId, messageId }).catch(() => undefined);
+    if (botId) void jumpToMessageRef.current({ botId, messageId, quote }).catch(() => undefined);
   }, []);
 
   return { scrollRequest, clearScrollRequest, jumpToReplyMessage };

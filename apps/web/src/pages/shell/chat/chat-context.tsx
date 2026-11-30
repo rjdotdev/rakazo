@@ -163,7 +163,8 @@ export function ReplyLine({
    * loaded counts; the others stay plain text. Without it every further quote is a jump.
    */
   canJumpToExtra?: (quote: ExtraReplyQuote, index: number) => boolean;
-  onJump?: (id: string) => void;
+  /** `quote` is the selected passage the line quotes; a plain reply names the message only. */
+  onJump?: (id: string, quote?: string) => void;
 }) {
   const { t } = useLingui();
   // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
@@ -213,7 +214,11 @@ export function ReplyLine({
                 : t`Jump to replied message: ${excerpt}`
             }
             onClick={() => {
-              if (message.replyToMessageId) onJump?.(message.replyToMessageId);
+              if (!message.replyToMessageId) return;
+              // Only a text selection has a passage to show; replying to a whole message does not.
+              if (message.replyQuote?.trim())
+                onJump?.(message.replyToMessageId, message.replyQuote);
+              else onJump?.(message.replyToMessageId);
             }}
             className={quoteButton}
             dir="auto"
@@ -253,7 +258,7 @@ export function ReplyLine({
                 type="button"
                 data-testid="reply-extra-preview"
                 aria-label={t`Jump to original message: ${label.slice(0, 120)}`}
-                onClick={() => onJump?.(quote.messageId)}
+                onClick={() => onJump?.(quote.messageId, quote.text)}
                 className={quoteButton}
                 dir="auto"
               >
