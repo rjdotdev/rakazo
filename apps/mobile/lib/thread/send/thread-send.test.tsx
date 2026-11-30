@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { MessageBlock } from "@rakazo/contracts";
-import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -111,6 +111,7 @@ async function chat(messages: object[]) {
       skill: null,
       replyTargetId: sender.replyTarget?.id,
       replyQuote: sender.replyQuote,
+      replyQuoteComment: sender.replyQuoteComment,
       attachmentIds: [],
     }),
     addReply: (text: string) => {
@@ -124,12 +125,11 @@ async function chat(messages: object[]) {
     payloads.length = 0;
     await act(async () => sender.send());
     const request = vi.fn(async () => ({ seq: 1 }));
-    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0];
+    const payload = payloads.at(-1) as Parameters<typeof deliverSend>[0] | undefined;
+    if (!payload) return undefined;
     const attempt = { clientNonce: "n1", artifactIds: new Map() };
     await deliverSend(payload, attempt as never, request as never);
-    return payload
-      ? ((request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never)
-      : undefined;
+    return (request.mock.calls.at(-1) as unknown[] | undefined)?.[1] as never;
   };
   return {
     sender: () => sender,
@@ -317,6 +317,80 @@ it("refuses text over the message limit with an alert and keeps the draft", asyn
     view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH));
     expect(await view.sent()).toMatchObject({ text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH) });
     expect(Alert.alert).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+/** Arms a quote of `said("m3", "hi")` with an optional comment, as the quote sheet does. */
+async function quote(view: Awaited<ReturnType<typeof chat>>, comment?: string) {
+  await act(async () => {
+    view.sender().setReplyTarget(said("m3", "hi") as never);
+    view.sender().setReplyQuote("hi");
+    view.sender().setReplyQuoteComment(comment ?? null);
+  });
+}
+
+it("sends the comment on the quote, trimmed", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    await quote(view, "  agreed, but later  ");
+    view.sender().composerRef.current?.addReply("Sounds good");
+    expect(await view.sent()).toMatchObject({
+      text: "Sounds good",
+      replyToMessageId: "m3",
+      replyQuote: "hi",
+      replyQuoteComment: "agreed, but later",
+    });
+    // The quote and its comment are spent once the message is sent.
+    expect(view.sender().replyQuote).toBeNull();
+    expect(view.sender().replyQuoteComment).toBeNull();
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("caps the comment on the quote and leaves a blank one out", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    await quote(view, "c".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH + 50));
+    view.sender().composerRef.current?.addReply("ok");
+    const capped = await view.sent();
+    expect(capped?.replyQuoteComment).toBe("c".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH));
+
+    await quote(view, "   ");
+    view.sender().composerRef.current?.addReply("ok");
+    const blank = await view.sent();
+    expect(blank?.replyQuote).toBe("hi");
+    expect(blank?.replyQuoteComment).toBeUndefined();
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("sends a quote with no words of its own, comment included", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    await quote(view, "this one");
+    expect(await view.sent()).toMatchObject({
+      replyToMessageId: "m3",
+      replyQuote: "hi",
+      replyQuoteComment: "this one",
+      text: undefined,
+    });
+    // Without a quote, an empty composer still sends nothing.
+    expect(await view.sent()).toBeUndefined();
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("never sends a comment without its quote", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    await act(async () => view.sender().setReplyQuoteComment("orphan"));
+    view.sender().composerRef.current?.addReply("plain");
+    expect((await view.sent())?.replyQuoteComment).toBeUndefined();
   } finally {
     await act(async () => view.root.unmount());
   }

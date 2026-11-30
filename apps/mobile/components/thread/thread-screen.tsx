@@ -421,8 +421,16 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     // The voice hook below owns bot switching; a send only switches after this render.
     openBotChat: (target, ring) => openBotChat(target, ring),
   });
-  const { replyTarget, setReplyTarget, replyQuote, setReplyQuote, quoteTarget, setQuoteTarget } =
-    composer;
+  const {
+    replyTarget,
+    setReplyTarget,
+    replyQuote,
+    setReplyQuote,
+    replyQuoteComment,
+    setReplyQuoteComment,
+    quoteTarget,
+    setQuoteTarget,
+  } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
   useIncomingShareImport({
@@ -472,6 +480,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     reply: (message) => {
       setReplyTarget(message);
       setReplyQuote(null);
+      setReplyQuoteComment(null);
     },
     quote: setQuoteTarget,
     select: setSelectableText,
@@ -677,6 +686,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             onDismissReply={() => {
               setReplyTarget(null);
               setReplyQuote(null);
+              setReplyQuoteComment(null);
             }}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
@@ -705,6 +715,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               composerPrompt={composerPrompt}
               replyTargetId={replyTarget?.id}
               replyQuote={replyQuote}
+              replyQuoteComment={replyQuoteComment}
               attachmentIds={attachments.activePendingAttachments.map(
                 (attachment) => attachment.id,
               )}

@@ -13,6 +13,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { RpcOptions, rpc } from "../../api/api";
 import type { PickedAttachment } from "../../composer/pick-attachments";
+import { cleanQuoteComment } from "./quote-comment";
 
 export type ComposerSnapshot = {
   promptText: string;
@@ -20,6 +21,8 @@ export type ComposerSnapshot = {
   skill: AgentSkillCatalogEntry | null;
   replyTargetId?: string;
   replyQuote: string | null;
+  /** The comment on the quote; absent until one is written. */
+  replyQuoteComment?: string | null;
   attachmentIds: string[];
 };
 
@@ -41,6 +44,8 @@ export type SendPayload = {
   attachments: PickedAttachment[];
   replyTargetId?: string;
   replyQuote: string | null;
+  /** The comment on the quote, sent only along with it. */
+  replyQuoteComment?: string | null;
   /** A reply to a page's card, sent from the page: it quotes nothing. */
   fromPage?: true;
 };
@@ -104,6 +109,7 @@ export async function deliverSend(
     artifactIds.push(id);
   }
   const deviceKey = groupTarget ? undefined : foregroundCalendarDeviceKey?.();
+  const replyQuote = reroutedToGroup ? undefined : (payload.replyQuote ?? undefined);
   const message = {
     ...target,
     clientNonce: attempt.clientNonce,
@@ -112,7 +118,8 @@ export async function deliverSend(
     mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
     artifactIds: artifactIds.length ? artifactIds : undefined,
     replyToMessageId: reroutedToGroup ? undefined : payload.replyTargetId,
-    replyQuote: reroutedToGroup ? undefined : (payload.replyQuote ?? undefined),
+    replyQuote,
+    replyQuoteComment: replyQuote ? cleanQuoteComment(payload.replyQuoteComment) : undefined,
     fromPage: reroutedToGroup ? undefined : payload.fromPage,
     ...(deviceKey && { nativeCalendarDeviceKey: deviceKey }),
   } as const;
