@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
-import { messageTextFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
+import { messageWithQuotesFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import type { SlashActionId } from "@rakazo/core";
 import {
   applyThreadSendReceipt,
@@ -31,6 +31,7 @@ import type { ThreadListScroll } from "../scroll/thread-list-scroll";
 import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
 import { previewMessageText } from "../thread-message-text";
+import { cleanQuoteComment } from "./quote-comment";
 import type { useThreadAttachments } from "./thread-attachments";
 import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
@@ -200,7 +201,16 @@ export function useThreadSend({
       plan.shouldSend && !reroutedToGroup && !cardsOnly
         ? pageReply(plan.trimmed, messages, replyPage.current, replyTarget?.id)
         : { text: plan.trimmed };
-    if (plan.shouldSend && !messageTextFits(fromPage.text)) {
+    // The quote and its comment use up the same room the text has, as the server counts them.
+    const quoted = !reroutedToGroup && !fromPage.replyToMessageId ? replyQuote : null;
+    if (
+      plan.shouldSend &&
+      !messageWithQuotesFits({
+        text: fromPage.text,
+        quotes: [quoted],
+        comments: [quoted ? cleanQuoteComment(replyQuoteComment) : undefined],
+      })
+    ) {
       const limit = new Intl.NumberFormat(dateLocaleForUi()).format(THREAD_MESSAGE_TEXT_MAX_LENGTH);
       Alert.alert(t`Failed to send message`, t`Messages can be up to ${limit} characters.`);
       return;

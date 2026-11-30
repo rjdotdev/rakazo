@@ -395,3 +395,25 @@ it("never sends a comment without its quote", async () => {
     await act(async () => view.root.unmount());
   }
 });
+
+it("counts the quote and its comment toward the message limit", async () => {
+  const view = await chat([said("m3", "hi")]);
+  try {
+    // "hi" and a 3-character comment take 5 characters of the room the text has.
+    await quote(view, "abc");
+    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 4));
+    await act(async () => view.sender().send());
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Failed to send message",
+      "Messages can be up to 100,000 characters.",
+    );
+    // Nothing was spent: the quote and the draft stay for the next try.
+    expect(view.sender().replyQuote).toBe("hi");
+
+    view.sender().composerRef.current?.reset();
+    view.sender().composerRef.current?.addReply("a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 5));
+    expect(await view.sent()).toMatchObject({ replyQuote: "hi", replyQuoteComment: "abc" });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
