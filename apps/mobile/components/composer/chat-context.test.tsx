@@ -298,3 +298,70 @@ it("does not offer a comment on a plain reply", () => {
   );
   expect(container.querySelector("button")).toBeNull();
 });
+
+it("shows a quote's comment beneath it, apart from the jump to the source", () => {
+  const onJump = vi.fn();
+  act(() =>
+    root.render(
+      <ReplyLine
+        targetId="parent"
+        quote="Ship it on Friday"
+        comment="Not before the review"
+        preview={{ role: "bot", text: "Ship it on Friday, then rest" }}
+        author="Helper"
+        onJump={onJump}
+      />,
+    ),
+  );
+  const button = container.querySelector("button")!;
+  expect(button.textContent).toBe("Helper: Ship it on Friday");
+  const comment = [...container.querySelectorAll("span")].find(
+    (line) => line.textContent === "Not before the review",
+  )!;
+  expect(comment).toBeDefined();
+  expect(button.contains(comment)).toBe(false);
+  act(() => button.click());
+  expect(onJump).toHaveBeenCalledWith("parent");
+});
+
+it("shows each further quote with its own comment under it", () => {
+  const onJump = vi.fn();
+  act(() =>
+    root.render(
+      <ReplyLine
+        targetId="parent"
+        quote="First"
+        comment="One"
+        extraQuotes={[
+          { messageId: "m2", role: "bot", text: "Second", comment: "Two" },
+          { messageId: "m3", role: "user", text: "Third" },
+        ]}
+        preview={{ role: "bot", text: "First" }}
+        author="Helper"
+        onJump={onJump}
+      />,
+    ),
+  );
+  expect([...container.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+    "Helper: First",
+    "Second",
+    "Third",
+  ]);
+  expect(container.textContent).toBe("Helper: FirstOneSecondTwoThird");
+  act(() => container.querySelectorAll("button")[1]!.click());
+  expect(onJump).toHaveBeenCalledWith("m2");
+});
+
+it("keeps the bare quote line when there is no comment", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        targetId="parent"
+        quote="First"
+        preview={{ role: "bot", text: "First" }}
+        author="Helper"
+      />,
+    ),
+  );
+  expect(container.firstElementChild?.tagName).toBe("BUTTON");
+});

@@ -7,6 +7,7 @@ import { withUserBubble } from "../../lib/messages/user-bubble";
 import { openModelSettings } from "../../lib/models/model-settings";
 import { showIOSActionSheet } from "../../lib/native/ios-action-sheet";
 import { useMobileTokens } from "../../lib/native/native";
+import { cleanQuoteComment } from "../../lib/thread/send/quote-comment";
 import type { SendAttempt } from "../../lib/thread/send/thread-feedback";
 import { NativeSymbol } from "../native/native-symbol";
 
@@ -131,6 +132,14 @@ export function FailedSendBubble({
             }}
           >
             {payload.replyPreview}
+          </Text>
+        ) : null}
+        {payload.replyPreview && cleanQuoteComment(payload.replyQuoteComment) ? (
+          <Text
+            numberOfLines={3}
+            style={{ color: tokens.chatUserForeground, opacity: 0.8, fontSize: 13 }}
+          >
+            {cleanQuoteComment(payload.replyQuoteComment)}
           </Text>
         ) : null}
         {payload.displayText ? (

@@ -8,8 +8,10 @@ import {
   choiceCardOptions,
   DISMISSED_CHOICE_ANSWER_ID,
   hasQuotableText,
+  hasReplyQuote,
   hasVisibleMessagePresentation,
   isCenteredAgentEvent,
+  isQuoteOnlyMessage,
   messageHasInlineControls,
   messagePresentationSegments,
   quotableMessageSegments,
@@ -352,4 +354,22 @@ it("leaves out the agent import option, which only web and desktop can open", ()
       ],
     }),
   ).toEqual([{ id: "choice-1", label: "Paris" }]);
+});
+
+describe("replies made of quotes", () => {
+  const text = { kind: "text", text: "Hello" } as const;
+  it("sees a quote on the first excerpt or on a further one", () => {
+    expect(hasReplyQuote({})).toBe(false);
+    expect(hasReplyQuote({ replyQuote: "a" })).toBe(true);
+    expect(hasReplyQuote({ extraReplyQuotes: [{ messageId: "m", role: "bot", text: "b" }] })).toBe(
+      true,
+    );
+    expect(hasReplyQuote({ extraReplyQuotes: [] })).toBe(false);
+  });
+
+  it("calls a message quote-only when the quotes are all it has", () => {
+    expect(isQuoteOnlyMessage({ blocks: [], replyQuote: "a" })).toBe(true);
+    expect(isQuoteOnlyMessage({ blocks: [text], replyQuote: "a" })).toBe(false);
+    expect(isQuoteOnlyMessage({ blocks: [] })).toBe(false);
+  });
 });

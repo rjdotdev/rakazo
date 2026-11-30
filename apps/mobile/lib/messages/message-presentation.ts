@@ -81,6 +81,23 @@ export function hasVisibleMessagePresentation(blocks: readonly MessageBlock[]): 
   );
 }
 
+/** Whether the reply quotes anything: its first excerpt, or further ones stacked after it. */
+export function hasReplyQuote(message: {
+  replyQuote?: string | undefined;
+  extraReplyQuotes?: readonly unknown[] | undefined;
+}): boolean {
+  return message.replyQuote != null || (message.extraReplyQuotes?.length ?? 0) > 0;
+}
+
+/** A reply made only of quotes has no blocks of its own, but it is still a message to show. */
+export function isQuoteOnlyMessage(message: {
+  blocks: readonly MessageBlock[];
+  replyQuote?: string | undefined;
+  extraReplyQuotes?: readonly unknown[] | undefined;
+}): boolean {
+  return hasReplyQuote(message) && !hasVisibleMessagePresentation(message.blocks);
+}
+
 type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
 
 /** The options a question offers here: the agent import is in the web and desktop apps only. */

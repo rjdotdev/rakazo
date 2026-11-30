@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import type { MobileMessage } from "../api/mobile-types";
 import {
   applyLocalChoiceDismissals,
+  hasReplyQuote,
   hasVisibleMessagePresentation,
 } from "../messages/message-presentation";
 
@@ -48,7 +49,9 @@ export function useThreadTranscript(messages: MobileMessage[] | undefined, inGro
           const blocks = applyLocalChoiceDismissals(message.blocks, dismissed);
           return blocks === message.blocks ? message : { ...message, blocks: [...blocks] };
         })
-        .filter((message) => hasVisibleMessagePresentation(message.blocks)),
+        .filter(
+          (message) => hasVisibleMessagePresentation(message.blocks) || hasReplyQuote(message),
+        ),
     );
     return {
       ...projectMessageReactions(mentionView.visibleMessages),
