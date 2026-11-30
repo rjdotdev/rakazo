@@ -1,18 +1,11 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import { EXTRA_REPLY_QUOTES_MAX } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
-import {
-  ComposerReplyPreview,
-  ComposerReplyStack,
-  ReplyLine,
-  TimeSeparator,
-  UnreadDivider,
-} from "./chat-context";
+import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
 
@@ -144,39 +137,6 @@ it("leaves Escape to the first quote when a stacked one has no Escape handler", 
   );
   expect(onDismiss).not.toHaveBeenCalled();
 });
-it("says how many quotes a reply holds only once the stack is full", () => {
-  const extra = (index: number) => ({
-    message: { ...message, id: `source-${index}` },
-    text: `Span ${index}`,
-    author: "Ada",
-  });
-  const render = (count: number) =>
-    act(() =>
-      root.render(
-        <ComposerReplyStack
-          author="Helper"
-          message={message}
-          quote="First span"
-          extras={Array.from({ length: count }, (_, index) => extra(index))}
-          target={{ botId: "bot" }}
-          onRemove={vi.fn()}
-          onCancel={vi.fn()}
-        />,
-      ),
-    );
-  render(EXTRA_REPLY_QUOTES_MAX - 1);
-  expect(container.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(
-    EXTRA_REPLY_QUOTES_MAX,
-  );
-  expect(container.querySelector('[data-testid="reply-stack-limit"]')).toBeNull();
-  render(EXTRA_REPLY_QUOTES_MAX);
-  expect(container.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(
-    EXTRA_REPLY_QUOTES_MAX + 1,
-  );
-  expect(container.querySelector('[data-testid="reply-stack-limit"]')?.textContent).toBe(
-    `Up to ${EXTRA_REPLY_QUOTES_MAX + 1} quotes per reply`,
-  );
-});
 it("shows the stacked quotes of a reply that lost both its first target and its excerpt", () => {
   act(() =>
     root.render(
@@ -275,6 +235,99 @@ it("keeps the stacked quotes of a reply whose first target was deleted", () => {
   expect(buttons[0]?.textContent).toBe("↩ You: Still here");
   act(() => buttons[0]!.click());
   expect(onJump).toHaveBeenCalledWith("second");
+});
+
+const comments = () =>
+  [...container.querySelectorAll('[data-testid="reply-quote-comment"]')].map(
+    (comment) => comment.textContent,
+  );
+it("shows the comment on each quote beneath that quote, outside its jump button", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyQuote: "First span",
+          replyQuoteComment: "why the first",
+          extraReplyQuotes: [
+            { messageId: "second", role: "user", text: "Second span", comment: "and the second" },
+            { messageId: "third", role: "user", text: "Third span" },
+          ],
+        }}
+        author="Helper"
+        extraAuthor={() => "You"}
+      />,
+    ),
+  );
+  expect(comments()).toEqual(["why the first", "and the second"]);
+  const lines = [...container.querySelectorAll("button")].map((button) => button.textContent);
+  expect(lines).toEqual(["↩ Helper: First span", "↩ You: Second span", "↩ You: Third span"]);
+  const first = container.querySelector('[data-testid="reply-parent-preview"]')!;
+  expect(first.nextElementSibling?.getAttribute("data-testid")).toBe("reply-quote-comment");
+  const third = container.querySelectorAll('[data-testid="reply-extra-preview"]')[1]!;
+  expect(third.nextElementSibling).toBeNull();
+});
+it("shows no comment line for a legacy quote", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyQuote: "First span",
+          extraReplyQuotes: [{ messageId: "second", role: "user", text: "Second span" }],
+        }}
+        author="Helper"
+        extraAuthor={() => "You"}
+      />,
+    ),
+  );
+  expect(comments()).toEqual([]);
+});
+it("keeps every comment when the first target was deleted", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyToMessageId: undefined,
+          replyQuote: "Old text",
+          replyQuoteComment: "about the old text",
+          replyPreview: null,
+          extraReplyQuotes: [
+            { messageId: "second", role: "user", text: "Still here", comment: "still relevant" },
+          ],
+        }}
+        author="Helper"
+        extraAuthor={() => "You"}
+      />,
+    ),
+  );
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toBe(
+    "Original message unavailable",
+  );
+  expect(container.querySelectorAll('[data-testid="reply-extra-preview"]')).toHaveLength(1);
+  expect(comments()).toEqual(["about the old text", "still relevant"]);
+});
+it("keeps the quotes and comments of a reply that lost its first quote and target entirely", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyToMessageId: undefined,
+          replyQuote: undefined,
+          replyPreview: undefined,
+          extraReplyQuotes: [
+            { messageId: "second", role: "user", text: "Kept", comment: "kept too" },
+          ],
+        }}
+        author="Helper"
+        extraAuthor={() => "You"}
+      />,
+    ),
+  );
+  expect(container.querySelectorAll('[data-testid="reply-extra-preview"]')).toHaveLength(1);
+  expect(comments()).toEqual(["kept too"]);
 });
 
 it("dismisses a composer reply with Escape, but not the Escape that ends an IME composition", () => {

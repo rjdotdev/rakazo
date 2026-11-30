@@ -148,6 +148,13 @@ function selectText(element: Element, text: string, notify = true) {
   if (notify) act(() => document.dispatchEvent(new Event("selectionchange")));
 }
 
+// Where the words were, so the comment pill can open beside them.
+const anchor = {
+  top: expect.any(Number),
+  bottom: expect.any(Number),
+  left: expect.any(Number),
+  width: expect.any(Number),
+};
 it("shares the armed quote action with the pill and replaces quotes on new selections", () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux");
   Range.prototype.getBoundingClientRect = () =>
@@ -185,6 +192,7 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   expect(props.onQuote).toHaveBeenLastCalledWith(
     expect.objectContaining({ id: "m2" }),
     "cabins near",
+    anchor,
   );
   expect(window.getSelection()?.isCollapsed).toBe(true);
   expect(armed.current).toBeNull();
@@ -195,10 +203,15 @@ it("shares the armed quote action with the pill and replaces quotes on new selec
   expect(props.onQuote).toHaveBeenLastCalledWith(
     expect.objectContaining({ id: "m3" }),
     "pick the dates",
+    anchor,
   );
   selectText(container.querySelector('[data-message-id="m2"]')!, "Zakopane");
   act(() => document.querySelector<HTMLButtonElement>('[data-testid="quote-selection"]')!.click());
-  expect(props.onQuote).toHaveBeenLastCalledWith(expect.objectContaining({ id: "m2" }), "Zakopane");
+  expect(props.onQuote).toHaveBeenLastCalledWith(
+    expect.objectContaining({ id: "m2" }),
+    "Zakopane",
+    anchor,
+  );
   expect(props.onQuote).toHaveBeenCalledTimes(3);
 });
 

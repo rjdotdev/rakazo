@@ -82,10 +82,6 @@ export function ChatComposerArea({
       bot: t`Bot`,
     });
   const replyTargetName = replyTarget ? quotedAuthorName(replyTarget) : undefined;
-  const extraQuotes = composer.extraQuotes.map((quote) => ({
-    ...quote,
-    author: quotedAuthorName(quote.message),
-  }));
   const chatKey = inGroup ? `group:${groupId}` : `bot:${active?.id}`;
   return (
     // Let messages continue behind the composer's rounded top corners.
@@ -149,8 +145,13 @@ export function ChatComposerArea({
         artifactTarget={artifactTarget}
         replyTarget={replyTarget}
         replyQuote={composer.replyQuote}
-        extraQuotes={extraQuotes}
+        replyQuoteComment={composer.replyQuoteComment}
+        extraQuotes={composer.extraQuotes}
         onRemoveQuote={composer.removeQuote}
+        quoteCommentEdit={composer.quoteCommentEdit}
+        onEditQuoteComment={composer.editQuoteComment}
+        onSetQuoteComment={composer.setQuoteComment}
+        onCloseQuoteComment={composer.closeQuoteComment}
         replyTargetName={replyTargetName}
         onClearReply={composer.clearReply}
         mentionTargets={mentionTargets}

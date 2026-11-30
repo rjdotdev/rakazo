@@ -12,6 +12,8 @@ export type PendingSend = {
   acceptedSeq?: number;
   replyToMessageId?: string;
   replyQuote?: string;
+  /** The comment on the first quote. */
+  replyQuoteComment?: string;
   extraReplyQuotes?: ExtraReplyQuote[];
 };
 
@@ -110,6 +112,9 @@ export function withPendingSends(
       blocks: [{ kind: "text" as const, text: send.text }],
       ...(send.replyToMessageId ? { replyToMessageId: send.replyToMessageId } : {}),
       ...(send.replyQuote ? { replyQuote: send.replyQuote } : {}),
+      ...(send.replyQuote && send.replyQuoteComment
+        ? { replyQuoteComment: send.replyQuoteComment }
+        : {}),
       ...(send.extraReplyQuotes?.length ? { extraReplyQuotes: send.extraReplyQuotes } : {}),
       createdAt,
     })),

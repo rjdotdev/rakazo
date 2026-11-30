@@ -8,6 +8,7 @@ import {
   composerSelectedMentions,
   mentionChipKey,
   newClientId,
+  replyAttachment,
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
   serializeComposerPrompt,
@@ -48,7 +49,7 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
-import { ComposerReplyStack } from "../chat/chat-context";
+import { ComposerReplyPreview } from "../chat/chat-context";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { previewMessageText } from "../chat/chat-shared";
 import { isApplePlatform, isEditableTarget, primaryModifier } from "../shell-shortcuts";
@@ -62,6 +63,10 @@ import {
 } from "./composer-parts";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
+import type { QuoteCard } from "./quote-cards";
+import { QUOTES_PER_REPLY, QuoteCardsRow } from "./quote-cards";
+import type { QuoteAnchor } from "./quote-comment-pill";
+import { QuoteCommentPill } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -98,8 +103,13 @@ const ComposerBody = memo(function Composer({
   dictationTranscribe,
   replyTarget,
   replyQuote,
+  replyQuoteComment,
   extraQuotes,
   onRemoveQuote,
+  quoteCommentEdit,
+  onEditQuoteComment,
+  onSetQuoteComment,
+  onCloseQuoteComment,
   replyTargetName,
   onClearReply,
   mentionTargets,
@@ -146,10 +156,18 @@ const ComposerBody = memo(function Composer({
   artifactTarget: ArtifactTarget;
   replyTarget?: ThreadMessage | null;
   replyQuote?: string | null;
-  /** Excerpts stacked after the first, each with the name of the person it came from. */
-  extraQuotes?: ReadonlyArray<{ message: ThreadMessage; text: string; author: string }>;
+  /** The comment on the first quote. */
+  replyQuoteComment?: string | null;
+  /** Excerpts stacked after the first, each with its own optional comment. */
+  extraQuotes?: ReadonlyArray<{ message: ThreadMessage; text: string; comment?: string }>;
   /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
   onRemoveQuote?: (index: number) => void;
+  /** The quote whose comment is open for editing, by its place, and where to show the pill. */
+  quoteCommentEdit?: { index: number; anchor: QuoteAnchor } | null;
+  onEditQuoteComment?: (index: number, anchor: QuoteAnchor) => void;
+  /** Sets a quote's comment by its place; an empty one clears it. */
+  onSetQuoteComment?: (index: number, comment: string) => void;
+  onCloseQuoteComment?: () => void;
   replyTargetName?: string;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
@@ -322,22 +340,24 @@ const ComposerBody = memo(function Composer({
   }, [openPageId]);
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuote ?? null) : null;
-  // The whole stack as one value: adding, dropping or reordering a quote is an edit.
+  const quoteComment = replyTarget && quote ? (replyQuoteComment ?? null) : null;
+  // The whole stack as one value: adding, dropping, reordering or commenting a quote is an edit.
   const stackedQuotes = JSON.stringify(
-    (extraQuotes ?? []).map((extra) => [extra.message.id, extra.text]),
+    (extraQuotes ?? []).map((extra) => [extra.message.id, extra.text, extra.comment ?? null]),
   );
-  const previousReply = useRef({ id: replyId, quote, stackedQuotes });
+  const previousReply = useRef({ id: replyId, quote, quoteComment, stackedQuotes });
   useEffect(() => {
     const previous = previousReply.current;
     if (
       previous.id !== replyId ||
       previous.quote !== quote ||
+      previous.quoteComment !== quoteComment ||
       previous.stackedQuotes !== stackedQuotes
     ) {
       markEdited();
-      previousReply.current = { id: replyId, quote, stackedQuotes };
+      previousReply.current = { id: replyId, quote, quoteComment, stackedQuotes };
     }
-  }, [replyId, quote, stackedQuotes, onDraftEdited]);
+  }, [replyId, quote, quoteComment, stackedQuotes, onDraftEdited]);
   // The words must reach the committed draft before send() reads it, so the
   // send waits one render for the state appendDictation just queued.
   // The due send holds the edit revision the dictation left.
@@ -427,8 +447,10 @@ const ComposerBody = memo(function Composer({
     disabled,
     onDropFiles: pickAttachments,
   });
+  // A quote is enough to send: the reply may be only its cards and their comments.
+  const hasQuote = Boolean(replyTarget && replyQuote);
   const canSend =
-    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0;
+    draft.trim().length > 0 || selectedSkill !== null || pendingAttachments.length > 0 || hasQuote;
 
   function markEdited() {
     setLargePaste(null);
@@ -604,7 +626,24 @@ const ComposerBody = memo(function Composer({
 
   const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
 
+  const commentPillOpen = useRef(false);
+  commentPillOpen.current = Boolean(quoteCommentEdit);
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
+  const quoteCards: QuoteCard[] =
+    replyTarget && replyQuote
+      ? [
+          {
+            id: `${replyTarget.id}:0`,
+            excerpt: replyQuote,
+            ...(replyQuoteComment ? { comment: replyQuoteComment } : {}),
+          },
+          ...(extraQuotes ?? []).map((extra, index) => ({
+            id: `${extra.message.id}:${index + 1}`,
+            excerpt: extra.text,
+            ...(extra.comment ? { comment: extra.comment } : {}),
+          })),
+        ]
+      : [];
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -644,7 +683,8 @@ const ComposerBody = memo(function Composer({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      textareaRef.current?.focus();
+      // A quote picked from the transcript opens its comment pill, which holds the focus.
+      if (!commentPillOpen.current) textareaRef.current?.focus();
       // Clear-then-set so a switch between same-author targets re-announces —
       // identical live-region text would otherwise be a no-op.
       setReplyAnnouncement("");
@@ -677,18 +717,45 @@ const ComposerBody = memo(function Composer({
         onRetryRun={onRetryRun}
         textareaRef={textareaRef}
       />
-      {replyTarget ? (
-        <ComposerReplyStack
+      {replyTarget && !replyQuote ? (
+        <ComposerReplyPreview
           author={replyName}
-          message={replyTarget}
-          quote={replyQuote}
-          extras={extraQuotes ?? []}
+          text={previewMessageText(replyTarget)}
+          attachment={replyAttachment(replyTarget.blocks)}
           target={artifactTarget}
+          onDismiss={cancelReply}
+        />
+      ) : null}
+      {replyTarget && replyQuote ? (
+        <QuoteCardsRow
+          cards={quoteCards}
+          limit={QUOTES_PER_REPLY}
           onRemove={(index) => {
+            if (quoteCards.length === 1) {
+              cancelReply();
+              return;
+            }
             onRemoveQuote?.(index);
             textareaRef.current?.focus();
           }}
+          onEdit={(index, anchor) => onEditQuoteComment?.(index, anchor)}
           onCancel={cancelReply}
+        />
+      ) : null}
+      {quoteCommentEdit && quoteCards[quoteCommentEdit.index] ? (
+        <QuoteCommentPill
+          key={quoteCommentEdit.index}
+          anchor={quoteCommentEdit.anchor}
+          initial={quoteCards[quoteCommentEdit.index]?.comment ?? ""}
+          onSubmit={(comment) => {
+            onSetQuoteComment?.(quoteCommentEdit.index, comment);
+            onCloseQuoteComment?.();
+            textareaRef.current?.focus();
+          }}
+          onClose={() => {
+            onCloseQuoteComment?.();
+            textareaRef.current?.focus();
+          }}
         />
       ) : null}
       {attachmentNotice ? (

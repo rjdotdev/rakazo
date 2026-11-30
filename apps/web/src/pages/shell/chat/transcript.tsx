@@ -58,6 +58,8 @@ import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
+import type { QuoteAnchor } from "../composer/quote-comment-pill";
+import { quoteAnchorOf } from "../composer/quote-comment-pill";
 import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
 import type { GalleryImage } from "./image-gallery";
@@ -156,7 +158,7 @@ export const Transcript = memo(function Transcript({
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnreadMessageId?: string;
-  onQuote: (message: ThreadMessage, quote: string) => void;
+  onQuote: (message: ThreadMessage, quote: string, anchor?: QuoteAnchor) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   onJumpToMessage: (messageId: string) => void;
@@ -361,7 +363,8 @@ export const Transcript = memo(function Transcript({
     ) {
       return false;
     }
-    onQuote(quoteDraft.message, quoteDraft.text);
+    // Read before the selection goes: the comment pill opens where the words were.
+    onQuote(quoteDraft.message, quoteDraft.text, quoteAnchorOf(range));
     selection.removeAllRanges();
     setQuoteDraft(null);
     return true;

@@ -51,6 +51,27 @@ describe("withPendingSends", () => {
     });
   });
 
+  it("shows the comments on the quotes a send carries", () => {
+    const extraReplyQuotes = [
+      { messageId: "m2", role: "user" as const, text: "yo", comment: "why" },
+    ];
+    const reply = {
+      ...pending,
+      replyToMessageId: "m1",
+      replyQuote: "hi",
+      replyQuoteComment: "lead",
+      extraReplyQuotes,
+    };
+    expect(withPendingSends(messages, [reply], "bot1", "t1", "me")[2]).toMatchObject({
+      replyQuoteComment: "lead",
+      extraReplyQuotes,
+    });
+    const plain = { ...pending, replyToMessageId: "m1", replyQuote: "hi" };
+    expect(withPendingSends(messages, [plain], "bot1", "t1", "me")[2]).not.toHaveProperty(
+      "replyQuoteComment",
+    );
+  });
+
   it("keeps a confirmed send until its stored message arrives", () => {
     const confirmed = { ...pending, acceptedSeq: 3 };
     expect(withPendingSends(messages, [confirmed], "bot1", "t1", "me")).toHaveLength(3);

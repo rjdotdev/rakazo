@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import type { Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuoteCardsRow } from "./quote-cards";
+import type { QuoteAnchor } from "./quote-comment-pill";
+
+vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({
+    t: (strings: TemplateStringsArray, ...values: unknown[]) => String.raw(strings, ...values),
+  }),
+}));
+
+let container: HTMLDivElement;
+let root: Root;
+let onRemove: Mock<(index: number) => void>;
+let onEdit: Mock<(index: number, anchor: QuoteAnchor) => void>;
+let onCancel: Mock<() => void>;
+
+const cards = [
+  { id: "m-1:0", excerpt: "A first excerpt", comment: "why this one" },
+  { id: "m-2:1", excerpt: "A second excerpt" },
+];
+
+function render(next = cards, extra: { full?: boolean; limit?: number } = {}) {
+  act(() =>
+    root.render(
+      <QuoteCardsRow
+        cards={next}
+        limit={extra.limit ?? 5}
+        onRemove={onRemove}
+        onEdit={onEdit}
+        onCancel={onCancel}
+      />,
+    ),
+  );
+}
+
+const all = (testId: string) => [
+  ...container.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`),
+];
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+  onRemove = vi.fn<(index: number) => void>();
+  onEdit = vi.fn<(index: number, anchor: QuoteAnchor) => void>();
+  onCancel = vi.fn<() => void>();
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("QuoteCardsRow", () => {
+  it("lays every quote out as a card in one scrolling row", () => {
+    render();
+
+    const row = container.querySelector('[data-testid="quote-cards-row"]')!;
+    expect(row.className).toContain("overflow-x-auto");
+    expect(row.className).toContain("flex");
+    expect(row.className).not.toContain("flex-wrap");
+    expect(row.querySelectorAll('[data-testid="quote-card"]')).toHaveLength(2);
+    expect(all("quote-card")[0]!.textContent).toContain("A first excerpt");
+    expect(all("quote-card")[1]!.textContent).toContain("A second excerpt");
+    for (const card of all("quote-card")) expect(card.className).toContain("shrink-0");
+  });
+
+  it("shows the comment as a second line, only on the cards that have one", () => {
+    render();
+
+    const comments = all("quote-card-comment");
+    expect(comments.map((comment) => comment.textContent)).toEqual(["why this one"]);
+    expect(all("quote-card")[0]!.contains(comments[0]!)).toBe(true);
+    expect(comments[0]!.className).toContain("truncate");
+  });
+
+  it("truncates a long excerpt with an ellipsis instead of growing the card", () => {
+    render([{ id: "m-1:0", excerpt: "word ".repeat(200).trim() }]);
+
+    const card = all("quote-card")[0]!;
+    const line = [...card.querySelectorAll("span")].find(
+      (span) => span.children.length === 0 && span.textContent?.startsWith("word"),
+    )!;
+    expect(line.className).toContain("truncate");
+    expect(line.textContent!.length).toBeLessThanOrEqual(200);
+  });
+
+  it("removes the quote whose x is pressed, by its place", () => {
+    render();
+
+    act(() => all("quote-card-remove")[1]!.click());
+
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it("labels each button for assistive technology and keeps them keyboard reachable", () => {
+    render();
+
+    const remove = all("quote-card-remove")[0]!;
+    expect(remove.tagName).toBe("BUTTON");
+    expect(remove.getAttribute("aria-label")).toBe("Remove quote: A first excerpt");
+    expect(remove.tabIndex).toBe(0);
+    const edit = container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="quote-card"] button:not([data-testid="quote-card-remove"])',
+    );
+    expect(edit).toHaveLength(2);
+    expect(edit[0]!.getAttribute("aria-label")).toBe("Edit comment on quote: A first excerpt");
+    expect(edit[0]!.tabIndex).toBe(0);
+  });
+
+  it("reopens a card's comment on click, handing over where the card is", () => {
+    render();
+
+    act(() => all("quote-card")[1]!.querySelector<HTMLButtonElement>("button")!.click());
+
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ top: 0 }));
+    expect(onRemove).not.toHaveBeenCalled();
+  });
+
+  it("says when the row is full", () => {
+    render(cards, { limit: 2 });
+    expect(container.querySelector('[data-testid="reply-stack-limit"]')?.textContent).toBe(
+      "Up to 2 quotes per reply",
+    );
+
+    render(cards, { limit: 3 });
+    expect(container.querySelector('[data-testid="reply-stack-limit"]')).toBeNull();
+  });
+
+  it("cancels the whole reply on Escape unless something already handled it", () => {
+    render();
+
+    act(
+      () =>
+        void window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+        ),
+    );
+    expect(onCancel).toHaveBeenCalledOnce();
+
+    const handled = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
+    handled.preventDefault();
+    act(() => void window.dispatchEvent(handled));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+});

@@ -949,9 +949,7 @@ describe("Composer", () => {
     expect(textarea.value).toBe("");
   });
 
-  const stacked = (text: string) => [
-    { message: { ...reply, id: "message-2" }, text, author: "Ada" },
-  ];
+  const stacked = (text: string) => [{ message: { ...reply, id: "message-2" }, text }];
   it.each([
     ["added", undefined, stacked("second")],
     ["changed", stacked("second"), stacked("other")],
@@ -988,30 +986,186 @@ describe("Composer", () => {
     expect(onSend.mock.calls[1]?.[2]).toBe(onSend.mock.calls[0]?.[2]);
   });
 
-  it("removes quotes by place from the chips above the composer", () => {
+  it("lays the quotes out as cards and removes one by its place", () => {
     const onRemoveQuote = vi.fn();
     const onClearReply = vi.fn();
     renderComposer(async () => true, {
       replyTarget: reply,
       replyQuote: "original",
+      replyQuoteComment: "the first why",
       extraQuotes: stacked("second"),
       onRemoveQuote,
       onClearReply,
     });
-    const chips = [...(container?.querySelectorAll('[data-testid="reply-chip"]') ?? [])];
-    expect(chips.map((chip) => chip.textContent)).toEqual([
+    const cards = [...(container?.querySelectorAll('[data-testid="quote-card"]') ?? [])];
+    expect(container?.querySelectorAll('[data-testid="quote-cards-row"]')).toHaveLength(1);
+    expect(container?.querySelector('[data-testid="reply-chip"]')).toBeNull();
+    expect(cards.map((card) => card.textContent)).toEqual([
       expect.stringContaining("original"),
-      "Ada: second",
+      expect.stringContaining("second"),
     ]);
-    const remove = (chip: Element) =>
+    expect(cards[0]?.querySelector('[data-testid="quote-card-comment"]')?.textContent).toBe(
+      "the first why",
+    );
+    const remove = (card: Element) =>
       act(() =>
-        chip.querySelector<HTMLButtonElement>('button[aria-label="Remove quote"]')!.click(),
+        card.querySelector<HTMLButtonElement>('[data-testid="quote-card-remove"]')!.click(),
       );
-    remove(chips[1]!);
+    remove(cards[1]!);
     expect(onRemoveQuote).toHaveBeenLastCalledWith(1);
-    remove(chips[0]!);
+    remove(cards[0]!);
     expect(onRemoveQuote).toHaveBeenLastCalledWith(0);
     expect(onClearReply).not.toHaveBeenCalled();
+  });
+
+  it("cancels the reply when the only card is removed", () => {
+    const onRemoveQuote = vi.fn();
+    const onClearReply = vi.fn();
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      onRemoveQuote,
+      onClearReply,
+    });
+    act(() =>
+      container?.querySelector<HTMLButtonElement>('[data-testid="quote-card-remove"]')?.click(),
+    );
+    expect(onClearReply).toHaveBeenCalledOnce();
+    expect(onRemoveQuote).not.toHaveBeenCalled();
+  });
+
+  it("keeps the single reply chip for a reply to a whole message", () => {
+    renderComposer(async () => true, { replyTarget: reply });
+    expect(container?.querySelector('[data-testid="reply-chip"]')).not.toBeNull();
+    expect(container?.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
+  });
+
+  it("reopens a card's comment through the host", () => {
+    const onEditQuoteComment = vi.fn();
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+      onEditQuoteComment,
+    });
+    const cards = container?.querySelectorAll('[data-testid="quote-card"]');
+    act(() => cards?.[1]?.querySelector<HTMLButtonElement>("button")?.click());
+    expect(onEditQuoteComment).toHaveBeenCalledExactlyOnceWith(1, expect.anything());
+  });
+
+  it("sends a reply made only of cards, with no words", async () => {
+    const onSend = vi.fn().mockResolvedValue(true);
+    const textarea = renderComposer(onSend, { replyTarget: reply, replyQuote: "original" });
+    const send = () => container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    expect(send()?.disabled).toBe(false);
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onSend.mock.calls[0]?.[0]).toBe("");
+  });
+
+  it("still refuses an empty message when no quote is waiting", async () => {
+    const onSend = vi.fn().mockResolvedValue(true);
+    const textarea = renderComposer(onSend);
+    expect(container?.querySelector<HTMLButtonElement>('button[aria-label="Send"]')?.disabled).toBe(
+      true,
+    );
+    pressEnter(textarea);
+    // A whole-message reply is not a quote, so it needs words too.
+    rerenderComposer({ replyTarget: reply });
+    pressEnter(textarea);
+    await act(async () => {});
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("renews the retry nonce when a comment is added or changed", async () => {
+    const onSend = vi.fn().mockResolvedValue(false);
+    const textarea = renderComposer(onSend, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+    });
+    type(textarea, "hello");
+    pressEnter(textarea);
+    await act(async () => {});
+    rerenderComposer({ replyQuoteComment: "new thought" });
+    pressEnter(textarea);
+    await act(async () => {});
+    rerenderComposer({ extraQuotes: [{ ...stacked("second")[0]!, comment: "and this" }] });
+    pressEnter(textarea);
+    await act(async () => {});
+    const nonces = onSend.mock.calls.map((call) => call[2]);
+    expect(new Set(nonces).size).toBe(3);
+  });
+
+  describe("comment pill", () => {
+    const anchor = { top: 300, bottom: 320, left: 50, width: 60 };
+    const pill = () => document.querySelector<HTMLElement>('[data-testid="quote-comment-pill"]');
+    const field = () => pill()?.querySelector<HTMLInputElement>("input");
+
+    it("opens on the quote being edited, filled with its comment", () => {
+      renderComposer(async () => true, {
+        replyTarget: reply,
+        replyQuote: "original",
+        replyQuoteComment: "first comment",
+        extraQuotes: [{ ...stacked("second")[0]!, comment: "second comment" }],
+        quoteCommentEdit: { index: 1, anchor },
+      });
+      expect(field()?.value).toBe("second comment");
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("stays closed when nothing is being edited or the quote is gone", () => {
+      renderComposer(async () => true, { replyTarget: reply, replyQuote: "original" });
+      expect(pill()).toBeNull();
+      rerenderComposer({ quoteCommentEdit: { index: 3, anchor } });
+      expect(pill()).toBeNull();
+    });
+
+    it("saves the typed comment on Enter, closes, and hands the focus back to the message box", () => {
+      const onSetQuoteComment = vi.fn();
+      const onCloseQuoteComment = vi.fn();
+      const textarea = renderComposer(async () => true, {
+        replyTarget: reply,
+        replyQuote: "original",
+        quoteCommentEdit: { index: 0, anchor },
+        onSetQuoteComment,
+        onCloseQuoteComment,
+      });
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      act(() => {
+        setValue?.call(field(), "because");
+        field()?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      act(() => {
+        field()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      expect(onSetQuoteComment).toHaveBeenCalledExactlyOnceWith(0, "because");
+      expect(onCloseQuoteComment).toHaveBeenCalledOnce();
+      expect(document.activeElement).toBe(textarea);
+    });
+
+    it("keeps the quote untouched on Escape, and Escape does not also cancel the reply", () => {
+      const onSetQuoteComment = vi.fn();
+      const onCloseQuoteComment = vi.fn();
+      const onClearReply = vi.fn();
+      renderComposer(async () => true, {
+        replyTarget: reply,
+        replyQuote: "original",
+        quoteCommentEdit: { index: 0, anchor },
+        onSetQuoteComment,
+        onCloseQuoteComment,
+        onClearReply,
+      });
+      act(() => {
+        field()?.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      });
+      expect(onCloseQuoteComment).toHaveBeenCalledOnce();
+      expect(onSetQuoteComment).not.toHaveBeenCalled();
+      expect(onClearReply).not.toHaveBeenCalled();
+    });
   });
 
   it("cancels the whole stack with Escape", () => {

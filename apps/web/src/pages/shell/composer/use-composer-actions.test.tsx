@@ -918,6 +918,314 @@ describe("stacked quotes", () => {
   });
 });
 
+describe("quote comments", () => {
+  const first = replyCandidate("m-1");
+  const second = replyCandidate("m-2");
+  const ok = { runId: "run-1", taskId: "task-1" };
+
+  it("tells the picker where the quote landed, and nothing for a pick it ignored", () => {
+    let placed: number | null = -1;
+    act(() => {
+      placed = latest.addQuote(first, "one");
+    });
+    expect(placed).toBe(0);
+    act(() => {
+      placed = latest.addQuote(second, "two");
+    });
+    expect(placed).toBe(1);
+    act(() => {
+      placed = latest.addQuote(second, "two");
+    });
+    expect(placed).toBeNull();
+    for (let index = 0; index < EXTRA_REPLY_QUOTES_MAX; index++) {
+      act(() => {
+        placed = latest.addQuote(second, `more ${index}`);
+      });
+    }
+    expect(placed).toBeNull();
+  });
+
+  it("sets and clears a comment on the first quote and on a stacked one", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+
+    act(() => latest.setQuoteComment(0, "  lead note  "));
+    act(() => latest.setQuoteComment(1, "second note"));
+    expect(latest.replyQuoteComment).toBe("lead note");
+    expect(latest.extraQuotes).toEqual([{ message: second, text: "two", comment: "second note" }]);
+
+    act(() => latest.setQuoteComment(0, ""));
+    act(() => latest.setQuoteComment(1, "   "));
+    expect(latest.replyQuoteComment).toBeNull();
+    expect(latest.extraQuotes[0]).not.toHaveProperty("comment");
+  });
+
+  it("carries every comment in the request", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setQuoteComment(0, "why this?"));
+    act(() => latest.setQuoteComment(1, "and this"));
+    rpc.threads.send.mockResolvedValue(ok);
+
+    expect(await send("both", [])).toBe(true);
+
+    expect(rpc.threads.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        replyQuote: "one",
+        replyQuoteComment: "why this?",
+        extraReplyQuotes: [{ messageId: "m-2", text: "two", comment: "and this" }],
+      }),
+    );
+  });
+
+  it("sends no comment fields for quotes without one", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    rpc.threads.send.mockResolvedValue(ok);
+
+    await send("both", []);
+
+    const [payload] = rpc.threads.send.mock.calls[0]!;
+    expect(payload.replyQuoteComment).toBeUndefined();
+    expect(payload.extraReplyQuotes[0]).not.toHaveProperty("comment");
+  });
+
+  it("shows the comments on the send while it waits for the server", () => {
+    activeSnapshot = { threadId: "t-1", messages: [] } as unknown as ThreadSnapshot;
+    act(() => root.render(<Harness />));
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    act(() => latest.setQuoteComment(1, "second note"));
+    rpc.threads.send.mockReturnValue(deferred().promise);
+
+    act(() => void latest.sendMessage("both", [], "nonce-1"));
+
+    expect(latest.transcriptProps.transcript?.messages).toEqual([
+      expect.objectContaining({
+        replyQuoteComment: "lead note",
+        extraReplyQuotes: [expect.objectContaining({ text: "two", comment: "second note" })],
+      }),
+    ]);
+  });
+
+  it("clears the comments only once the send is accepted", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    const held = deferred<typeof ok>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    expect(latest.replyQuoteComment).toBe("lead note");
+
+    held.resolve(ok);
+    await act(async () => void (await sent));
+
+    expect(latest.replyQuoteComment).toBeNull();
+    expect(latest.replyTarget).toBeNull();
+  });
+
+  it("keeps the comments when the send fails and sends them again on the retry", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    act(() => latest.setQuoteComment(1, "second note"));
+    rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
+
+    expect(await send("hello", [])).toBe(false);
+    expect(latest.replyQuoteComment).toBe("lead note");
+    expect(latest.extraQuotes[0]?.comment).toBe("second note");
+
+    rpc.threads.send.mockResolvedValueOnce(ok);
+    expect(await send("hello", [])).toBe(true);
+    for (const [payload] of rpc.threads.send.mock.calls) {
+      expect(payload).toEqual(
+        expect.objectContaining({
+          clientNonce: "nonce-1",
+          replyQuoteComment: "lead note",
+          extraReplyQuotes: [{ messageId: "m-2", text: "two", comment: "second note" }],
+        }),
+      );
+    }
+    expect(latest.replyQuoteComment).toBeNull();
+  });
+
+  it("keeps the comments through a routines-only send, which carries no reply", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    rpc.threads.sendWithRoutines.mockResolvedValue({ routineRunIds: ["routine-run"] });
+
+    expect(await send("@digest", [digest])).toBe(true);
+
+    expect(latest.replyQuoteComment).toBe("lead note");
+  });
+
+  it("promotes a comment with its quote when the first quote is removed", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    act(() => latest.setQuoteComment(1, "second note"));
+
+    act(() => latest.removeQuote(0));
+
+    expect(latest.replyQuote).toBe("two");
+    expect(latest.replyQuoteComment).toBe("second note");
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
+  it("promotes the comment of a quote picked in flight once the sent ones go", async () => {
+    const third = replyCandidate("m-3");
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.addQuote(third, "three"));
+    act(() => latest.setQuoteComment(2, "third note"));
+    const held = deferred<typeof ok>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    act(() => latest.addQuote(first, "four"));
+    act(() => latest.setQuoteComment(3, "fourth note"));
+
+    held.resolve(ok);
+    await act(async () => void (await sent));
+
+    expect(latest.replyQuote).toBe("four");
+    expect(latest.replyQuoteComment).toBe("fourth note");
+  });
+
+  it("drops the comments with a reply to a whole message and with a chat switch", () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.setQuoteComment(0, "lead note"));
+    act(() => latest.replyToMessage(second));
+    expect(latest.replyQuoteComment).toBeNull();
+    act(() => latest.addQuote(first, "three"));
+    expect(latest.replyQuoteComment).toBeNull();
+
+    act(() => latest.setQuoteComment(0, "again"));
+    switchChat("bot-2");
+    expect(latest.replyQuoteComment).toBeNull();
+  });
+
+  describe("comment pill", () => {
+    const anchor = { top: 10, bottom: 30, left: 5, width: 40 };
+
+    it("opens on a quote and closes on request", () => {
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.editQuoteComment(0, anchor));
+      expect(latest.quoteCommentEdit).toEqual({ index: 0, anchor });
+
+      act(() => latest.closeQuoteComment());
+      expect(latest.quoteCommentEdit).toBeNull();
+    });
+
+    it("closes when its quote goes, when the reply changes, and after a send", async () => {
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.addQuote(second, "two"));
+      act(() => latest.editQuoteComment(1, anchor));
+      act(() => latest.removeQuote(1));
+      expect(latest.quoteCommentEdit).toBeNull();
+
+      act(() => latest.editQuoteComment(0, anchor));
+      act(() => latest.replyToMessage(second));
+      expect(latest.quoteCommentEdit).toBeNull();
+
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.editQuoteComment(0, anchor));
+      rpc.threads.send.mockResolvedValue(ok);
+      expect(await send("hi", [])).toBe(true);
+      expect(latest.quoteCommentEdit).toBeNull();
+
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.editQuoteComment(0, anchor));
+      switchChat("bot-2");
+      expect(latest.quoteCommentEdit).toBeNull();
+    });
+  });
+
+  describe("cards only", () => {
+    it("sends the quotes with no text of its own", async () => {
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.setQuoteComment(0, "just this"));
+      rpc.threads.send.mockResolvedValue(ok);
+
+      expect(await send("", [])).toBe(true);
+
+      const [payload] = rpc.threads.send.mock.calls[0]!;
+      expect(payload).toEqual(
+        expect.objectContaining({
+          replyToMessageId: "m-1",
+          replyQuote: "one",
+          replyQuoteComment: "just this",
+        }),
+      );
+      expect(payload.text).toBeUndefined();
+      expect(latest.replyTarget).toBeNull();
+      expect(latest.replyQuoteComment).toBeNull();
+    });
+
+    it("sends the stack even with the open page's card around", async () => {
+      pageSession.dock.set({ page: { id: "p1", title: "Sales" } });
+      activeSnapshot = {
+        messages: [{ id: "card", role: "bot", blocks: [{ kind: "page", pageId: "p1" }] }],
+      } as unknown as ThreadSnapshot;
+      act(() => root.render(<Harness />));
+      act(() => latest.addQuote(first, "one"));
+      rpc.threads.send.mockResolvedValue(ok);
+
+      expect(await send("   ", [])).toBe(true);
+
+      const [payload] = rpc.threads.send.mock.calls[0]!;
+      expect(payload).toEqual(expect.objectContaining({ replyToMessageId: "m-1" }));
+      expect(payload.fromPage).toBeUndefined();
+    });
+
+    it("keeps the cards when it fails", async () => {
+      act(() => latest.addQuote(first, "one"));
+      act(() => latest.setQuoteComment(0, "just this"));
+      rpc.threads.send.mockRejectedValueOnce(new Error("offline"));
+
+      expect(await send("", [])).toBe(false);
+
+      expect(latest.replyQuoteComment).toBe("just this");
+      expect(latest.replyQuote).toBe("one");
+    });
+
+    it("still ignores an empty send with no cards", async () => {
+      expect(await send("", [])).toBe(false);
+      expect(await send("   ", [])).toBe(false);
+      expect(rpc.threads.send).not.toHaveBeenCalled();
+    });
+
+    it("still ignores an empty send once the whole-message reply has no excerpt", async () => {
+      act(() => latest.replyToMessage(first));
+
+      expect(await send("", [])).toBe(false);
+
+      expect(rpc.threads.send).not.toHaveBeenCalled();
+    });
+
+    it("leaves routines on their own path when the cards have no words", async () => {
+      act(() => latest.addQuote(first, "one"));
+      rpc.threads.sendWithRoutines.mockResolvedValue({ routineRunIds: ["routine-run"] });
+
+      expect(await send("@digest", [digest])).toBe(true);
+
+      expect(rpc.threads.sendWithRoutines).toHaveBeenCalledWith({
+        botId: "bot-1",
+        clientNonce: "nonce-1",
+        routineIds: ["routine-1"],
+      });
+      expect(latest.replyQuote).toBe("one");
+    });
+  });
+});
+
 it("clears a reply re-picked as a fresh object after a thread refresh", async () => {
   act(() => latest.setReplyTarget(replyCandidate("m-1")));
   // A thread refresh replaces the message objects; picking the same message
