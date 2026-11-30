@@ -145,6 +145,7 @@ export function ReplyLine({
   target,
   author,
   extraAuthor,
+  canJumpToExtra,
   onJump,
 }: {
   message: ThreadMessage;
@@ -156,6 +157,12 @@ export function ReplyLine({
    * undefined when that cannot be told, and the line then names no one.
    */
   extraAuthor?: (quote: ExtraReplyQuote, index: number) => string | undefined;
+  /**
+   * Whether a further quote's source can be jumped to, by its place among them. The saved quote
+   * does not say if its source was deleted or sits in another thread, so only a source that is
+   * loaded counts; the others stay plain text. Without it every further quote is a jump.
+   */
+  canJumpToExtra?: (quote: ExtraReplyQuote, index: number) => boolean;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
@@ -171,7 +178,10 @@ export function ReplyLine({
   });
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
   const quoteButton =
-    "flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground";
+    "flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-start text-label text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring";
+  // A quote line is the control that jumps to the message the quote came from; the same
+  // testid marks it in the first quote and in every further one.
+  const quoted = message.replyQuote != null;
   // The comment sits beneath its own quote, apart from the button that jumps to the source.
   const quoteComment = (comment: string | undefined) =>
     comment ? (
@@ -197,7 +207,11 @@ export function ReplyLine({
           <button
             type="button"
             data-testid="reply-parent-preview"
-            aria-label={t`Jump to replied message: ${excerpt}`}
+            aria-label={
+              quoted
+                ? t`Jump to original message: ${excerpt}`
+                : t`Jump to replied message: ${excerpt}`
+            }
             onClick={() => {
               if (message.replyToMessageId) onJump?.(message.replyToMessageId);
             }}
@@ -208,7 +222,7 @@ export function ReplyLine({
             {attachment?.kind === "image" && target ? (
               <ReplyThumbnail attachment={attachment} target={target} lazy />
             ) : null}
-            <span className="min-w-0 truncate">
+            <span className="min-w-0 truncate" data-testid={quoted ? "quote-jump" : undefined}>
               {author}: {text}
             </span>
           </button>
@@ -218,25 +232,37 @@ export function ReplyLine({
       {extraQuotes.map((quote, index) => {
         const label = replyLineText(quote.text, undefined, "");
         const quoteAuthor = extraAuthor?.(quote, index);
+        const line = quoteAuthor ? `${quoteAuthor}: ${label}` : label;
         return (
           <div
             // The same text can be quoted twice from different messages, so the place keeps keys apart.
             key={`${quote.messageId}:${index}`}
             className={cn(quoteGroup, message.role === "user" ? "items-end" : "items-start")}
           >
-            <button
-              type="button"
-              data-testid="reply-extra-preview"
-              aria-label={t`Jump to replied message: ${label.slice(0, 120)}`}
-              onClick={() => onJump?.(quote.messageId)}
-              className={quoteButton}
-              dir="auto"
-            >
-              <span aria-hidden="true">↩ </span>
-              <span className="min-w-0 truncate">
-                {quoteAuthor ? `${quoteAuthor}: ${label}` : label}
-              </span>
-            </button>
+            {canJumpToExtra && !canJumpToExtra(quote, index) ? (
+              <div
+                data-testid="reply-extra-preview"
+                className="max-w-full truncate text-label text-muted-foreground"
+                dir="auto"
+              >
+                <span aria-hidden="true">↩ </span>
+                {line}
+              </div>
+            ) : (
+              <button
+                type="button"
+                data-testid="reply-extra-preview"
+                aria-label={t`Jump to original message: ${label.slice(0, 120)}`}
+                onClick={() => onJump?.(quote.messageId)}
+                className={quoteButton}
+                dir="auto"
+              >
+                <span aria-hidden="true">↩ </span>
+                <span className="min-w-0 truncate" data-testid="quote-jump">
+                  {line}
+                </span>
+              </button>
+            )}
             {quoteComment(quote.comment)}
           </div>
         );

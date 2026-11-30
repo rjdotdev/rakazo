@@ -239,8 +239,8 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
   // The accessible name names the action AND the excerpt — the quote must not
-  // be masked by a bare "Jump to replied message" label.
-  await expect(parentPreview).toHaveAccessibleName(/Jump to replied message:.*forty two percent/);
+  // be masked by a bare "Jump to original message" label.
+  await expect(parentPreview).toHaveAccessibleName(/Jump to original message:.*forty two percent/);
   await expect(parentPreview).toContainText("forty two percent");
   await expect(parentPreview).not.toContainText("quote-source");
   // The second quote shows on its own line, under the first.
@@ -655,4 +655,89 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await expect(replyRow.getByTestId("reply-extra-preview")).toContainText("ipsum");
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("check this word");
   await captureScreenshot(page, testInfo, "quote-cards-only-transcript");
+});
+
+test("clicking a quote in a sent reply jumps to the original message and flashes its row", async ({
+  page,
+}, testInfo) => {
+  const stamp = Date.now();
+  await signup(page, `quote-jump-${stamp}@rakazo.test`, "password12", "Quote Tester");
+  await completeOnboarding(page);
+
+  const transcript = page.getByTestId("transcript");
+  const composer = page.getByRole("combobox", { name: /Message/ });
+  const quoteButton = page.getByTestId("quote-selection");
+  const userRow = (text: string) =>
+    transcript
+      .locator("[data-message-id]")
+      .filter({ has: page.getByTestId("message-user-bubble") })
+      .filter({ hasText: text })
+      .first();
+
+  await composer.fill(`quote-jump-source-${stamp} the launch moves to friday`);
+  await composer.press("Enter");
+  const sourceRow = userRow(`quote-jump-source-${stamp}`);
+  await expect(sourceRow).toBeVisible({ timeout: 20_000 });
+  await expectStoredSend(sourceRow);
+  // Escape in the composer stops a working bot before it reaches the pill, so let the run finish.
+  await expect(
+    transcript
+      .locator("[data-message-id]")
+      .filter({ hasText: `done. i handled: quote-jump-source-${stamp}` }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+
+  await selectAndRelease(page, sourceRow, "moves to friday");
+  await expect(quoteButton).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await settleCommentPill(page, "when exactly?");
+  const replyText = `quote-jump-reply-${stamp} which friday?`;
+  await composer.fill(replyText);
+  await composer.press("Enter");
+  const replyRow = userRow(replyText);
+  await expect(replyRow).toBeVisible({ timeout: 20_000 });
+
+  const quoteLine = replyRow.getByTestId("quote-jump");
+  await expect(quoteLine).toContainText("moves to friday");
+  const jumpButton = replyRow.getByRole("button", {
+    name: /^Jump to original message:.*moves to friday/,
+  });
+  await expect(jumpButton).toHaveCSS("cursor", "pointer");
+  const flashes = () => sourceRow.evaluate((row) => row.getAnimations().length);
+  const flashColors = () =>
+    sourceRow.evaluate((row) => [
+      ...new Set(
+        row
+          .getAnimations()
+          .flatMap((animation) =>
+            (animation.effect as KeyframeEffect)
+              .getKeyframes()
+              .map((frame) => frame.backgroundColor),
+          ),
+      ),
+    ]);
+  const flashEnded = () => expect.poll(flashes, { timeout: 10_000 }).toBe(0);
+
+  // A click lands on the source row and flashes the whole row, with nothing marked inside it.
+  await quoteLine.click();
+  await expect(sourceRow).toBeInViewport();
+  await expect.poll(flashes).toBeGreaterThan(0);
+  expect((await flashColors()).length).toBeGreaterThan(1);
+  await expect(sourceRow.locator("mark")).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "quote-jump-flash");
+  await flashEnded();
+
+  // The line is a button: Enter and Space reach it from the keyboard and jump the same way.
+  for (const key of ["Enter", "Space"]) {
+    await jumpButton.focus();
+    await page.keyboard.press(key);
+    await expect.poll(flashes).toBeGreaterThan(0);
+    await flashEnded();
+  }
+
+  // With reduced motion the row is held in one colour instead of fading.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await quoteLine.click();
+  await expect.poll(flashes).toBeGreaterThan(0);
+  expect(await flashColors()).toHaveLength(1);
 });

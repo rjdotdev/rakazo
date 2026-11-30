@@ -266,6 +266,8 @@ export const MessageView = memo(function MessageView({
             ? messageAuthorName(source, meId, quoteBotName, { you: t`You`, bot: t`Bot` })
             : undefined;
         }}
+        // A quote whose source is not in the loaded page may be deleted, or from another thread.
+        canJumpToExtra={(_quote, index) => quoteParents?.[index] !== undefined}
         onJump={onJumpToMessage}
       />
     </>
