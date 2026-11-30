@@ -746,9 +746,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
           <QuoteSheet
             message={quoteTarget}
             onCancel={() => setQuoteTarget(null)}
-            onQuote={(excerpt) => {
+            onQuote={(excerpt, comment) => {
               setReplyTarget(quoteTarget);
               setReplyQuote(excerpt);
+              setReplyQuoteComment(comment ?? null);
               setQuoteTarget(null);
             }}
           />
