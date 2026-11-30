@@ -135,6 +135,11 @@ function sourceRecords(): AccountExportRecord[] {
       botId: "src-bot-child",
       replyToMessageId: "src-msg-1",
       replyQuote: "the secret plan",
+      extraReplyQuotes: [
+        { messageId: "src-msg-1", role: "user", text: "secret" },
+        // Its message did not come across.
+        { messageId: "src-msg-gone", role: "bot", botId: "src-bot-gone", text: "gone" },
+      ],
       createdAt: at,
     },
     {
@@ -485,6 +490,11 @@ describePostgres("account import (PostgreSQL)", () => {
       ],
     ]);
     expect(messages[1]).toMatchObject({ botId: child.id, replyToMessageId: messages[0]!.id });
+    const [kept, dangling] = messages[1]!.extraReplyQuotes as Array<Record<string, unknown>>;
+    expect(kept).toEqual({ messageId: messages[0]!.id, role: "user", text: "secret" });
+    expect(dangling).toMatchObject({ role: "bot", text: "gone" });
+    expect(dangling).not.toHaveProperty("botId");
+    expect(dangling!.messageId).not.toBe("src-msg-gone");
 
     const [rawMessage] = await system.$queryRaw<Array<{ blocks: string }>>`
       SELECT blocks::text AS blocks FROM messages WHERE id = ${messages[0]!.id}

@@ -2,6 +2,7 @@ import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contrac
 import { PageIconColorSchema } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
+import { storedExtraReplyQuotes } from "../threads/messages.js";
 
 const PAGE = 200;
 
@@ -271,18 +272,26 @@ async function* spaceRecords(
             botId: true,
             replyToMessageId: true,
             replyQuote: true,
+            extraReplyQuotes: true,
             createdAt: true,
           },
         });
-        for (const message of messages)
+        for (const message of messages) {
+          // An unreadable value is left out rather than guessed.
+          const extraReplyQuotes = storedExtraReplyQuotes(message).map(({ botId, ...quote }) => {
+            const own = ownBot(botId ?? null);
+            return own ? { ...quote, botId: own } : quote;
+          });
           yield {
             type: "message",
             ...message,
             blocks: json(message.blocks),
             threadId: thread.id,
             botId: ownBot(message.botId),
+            extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,
             createdAt: iso(message.createdAt),
           };
+        }
         if (messages.length < PAGE) break;
         seq = messages.at(-1)!.seq;
       }

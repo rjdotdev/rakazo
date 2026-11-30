@@ -5,6 +5,7 @@ import {
   AccountExportManifestSchema,
   AccountExportRecordSchema,
   accountExportPaths,
+  EXTRA_REPLY_QUOTES_MAX,
 } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { AccountExportSource } from "@rakazo/db";
@@ -156,6 +157,30 @@ describe("account export archive", () => {
     });
     const { dailyCheckIns: _dailyCheckIns, ...olderRecord } = botRecord("bot-1");
     expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
+  });
+
+  it("reads a message's further quotes, and archives made before them", () => {
+    const older = {
+      type: "message",
+      id: "message-2",
+      threadId: "thread-1",
+      seq: 1,
+      role: "user",
+      blocks: [],
+      botId: null,
+      replyToMessageId: "message-1",
+      replyQuote: "hi",
+      createdAt,
+    };
+    expect(AccountExportRecordSchema.safeParse(older).success).toBe(true);
+    const quote = { messageId: "message-1", role: "user", text: "hi" };
+    const withQuotes = (extraReplyQuotes: unknown) =>
+      AccountExportRecordSchema.safeParse({ ...older, extraReplyQuotes }).success;
+    expect(withQuotes(null)).toBe(true);
+    expect(withQuotes(Array(EXTRA_REPLY_QUOTES_MAX).fill(quote))).toBe(true);
+    expect(withQuotes(Array(EXTRA_REPLY_QUOTES_MAX + 1).fill(quote))).toBe(false);
+    expect(withQuotes([{ ...quote, text: "" }])).toBe(false);
+    expect(withQuotes([{ ...quote, role: "robot" }])).toBe(false);
   });
 
   it("streams manifest, then each space's records, artifacts and homes", async () => {
