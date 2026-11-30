@@ -224,12 +224,16 @@ export function isPageCardMessage(blocks: readonly { kind: string }[]): boolean 
   return blocks.length > 0 && blocks.every((block) => block.kind === "page");
 }
 
-/** UI previews keep attachment labels separate from agent-history descriptions. */
+/**
+ * UI previews keep attachment labels separate from agent-history descriptions. A message made
+ * only of quotes has no text of its own, so its first quote stands in for it.
+ */
 export function messageReplyPreview(
   blocks: MessageBlock[],
   role: ReplyPreview["role"],
   botId?: string,
   author?: ReplyPreview["author"],
+  quoted?: string | null,
 ): ReplyPreview {
   // A delivery's prompt and files stay hidden, even from a reply to it.
   if (isDeliveryMessage(blocks)) return { role, botId, ...(author ? { author } : {}), text: "" };
@@ -238,7 +242,10 @@ export function messageReplyPreview(
     blocks.filter((block) => block.kind !== "image" && block.kind !== "file"),
     role,
   );
-  const text = caption || (attachment?.kind === "file" ? attachment.name : "");
+  const text =
+    caption ||
+    (attachment?.kind === "file" ? attachment.name : "") ||
+    compactReplyExcerpt(quoted ?? "");
   const page = isPageCardMessage(blocks);
   return {
     role,

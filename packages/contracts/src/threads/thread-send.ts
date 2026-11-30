@@ -65,10 +65,11 @@ const threadSendFields = threadTarget.safeExtend({
 export const threadSendInput = threadSendFields.superRefine((input, ctx) => {
   const text = input.text?.trim() ?? "";
   const artifactIds = input.artifactIds ?? [];
-  if (!text && artifactIds.length === 0) {
+  // A reply made only of quotes has no text of its own; nothing else may be empty.
+  if (!text && artifactIds.length === 0 && !input.replyQuote?.trim()) {
     ctx.addIssue({
       code: "custom",
-      message: "Provide text or at least one attachment",
+      message: "Provide text, at least one attachment, or a quote",
       path: ["text"],
     });
   }

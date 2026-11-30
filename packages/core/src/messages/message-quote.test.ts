@@ -368,6 +368,27 @@ it("keeps a filename in file-only previews for older clients", () => {
   expect(messageReplyPreview([file, ...textBlock("Caption")], "user").text).toBe("Caption");
 });
 
+it("previews a message made only of quotes by its first quote", () => {
+  const carrier: MessageBlock = { kind: "text", text: "", quoteComments: ["Why"] };
+  expect(
+    messageReplyPreview(
+      [carrier],
+      "user",
+      undefined,
+      undefined,
+      "the quoted passage\nand a second line",
+    ),
+  ).toEqual({
+    role: "user",
+    text: "the quoted passage",
+  });
+  expect(messageReplyPreview([carrier], "user").text).toBe("");
+  // Whatever text the message has wins over its quote.
+  expect(messageReplyPreview(textBlock("Hello"), "user", undefined, undefined, "quoted").text).toBe(
+    "Hello",
+  );
+});
+
 describe("a retired import checklist", () => {
   it("gives no reply excerpt", () => {
     const item = { kind: "routine" as const, routineId: "routine-1", name: "morning" };

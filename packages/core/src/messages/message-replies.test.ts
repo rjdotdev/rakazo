@@ -190,6 +190,35 @@ describe("message authors", () => {
     expect(memberMessageAlerts(reply("Yes, Saturday"))).toBe(true);
   });
 
+  it("alerts for a reply made only of quotes, but not for a blank quote", () => {
+    const quoted = { blocks: [], replyToMessageId: "message-1", replyQuote: "A passage" };
+    expect(memberMessageAlerts(quoted)).toBe(true);
+    expect(memberMessageAlerts({ ...quoted, callId: "call-1" })).toBe(false);
+    expect(memberMessageAlerts({ ...quoted, replyQuote: "  " })).toBe(false);
+    expect(memberMessageAlerts({ blocks: [] })).toBe(false);
+  });
+
+  it("reads quote comments from a live event, capped and trimmed, and keeps the known ones", () => {
+    const long = "c".repeat(900);
+    const fromEvent = replyMetadata({
+      replyQuote: "A passage",
+      replyQuoteComment: `  ${long}`,
+      extraReplyQuotes: [
+        { messageId: "m2", role: "bot", text: "More", comment: ` ${long}` },
+        { messageId: "m3", role: "bot", text: "Again", comment: "  " },
+      ],
+    });
+    expect(fromEvent.replyQuoteComment).toBe("c".repeat(500));
+    expect(fromEvent.extraReplyQuotes).toEqual([
+      { messageId: "m2", role: "bot", text: "More", comment: "c".repeat(500) },
+      { messageId: "m3", role: "bot", text: "Again" },
+    ]);
+    const known = { replyQuote: "A passage", replyQuoteComment: "Why" };
+    expect(replyMetadata({}, known).replyQuoteComment).toBe("Why");
+    expect(replyMetadata({ replyQuoteComment: 4 }, known).replyQuoteComment).toBe("Why");
+    expect(replyMetadata({ replyQuoteComment: " " }, known).replyQuoteComment).toBeUndefined();
+  });
+
   it("reads a live event's author and keeps the known one across updates", () => {
     expect(payloadAuthor({ author: ana })).toEqual({ author: ana });
     expect(payloadAuthor({}, { author: ana })).toEqual({ author: ana });

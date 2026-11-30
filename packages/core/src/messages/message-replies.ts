@@ -6,6 +6,7 @@ import type { ThreadItem, VoiceChatMessage } from "../calls/voice-chat-groups.js
 import { plainTextFromMarkdown } from "./markdown-plain.js";
 import { messageReaction } from "./message-reactions.js";
 import { isDeliveryMessage, isPeerReceiptBlocks } from "./message-visibility.js";
+import { normalizeQuoteComment } from "./quote-comments.js";
 
 /** Bound the source considered when deriving a reply excerpt. */
 export const MAX_QUOTABLE_SOURCE_LENGTH = 100_000;
@@ -25,9 +26,22 @@ export function compactReplyExcerpt(text: string): string {
 type ReplyMetadata = {
   replyToMessageId?: string;
   replyQuote?: string;
+  /** The comment on the first quote, as the person wrote it. */
+  replyQuoteComment?: string;
   extraReplyQuotes?: ExtraReplyQuote[];
   replyPreview?: ReplyPreview | null;
 };
+
+/** Comments of further quotes in a live event, trimmed and capped before the event is checked. */
+function withCleanComments(quotes: unknown): unknown {
+  if (!Array.isArray(quotes)) return quotes;
+  return quotes.map((quote) => {
+    if (!quote || typeof quote !== "object" || !("comment" in quote)) return quote;
+    const { comment, ...rest } = quote as { comment?: unknown };
+    const clean = normalizeQuoteComment(comment);
+    return clean === undefined ? rest : { ...rest, comment: clean };
+  });
+}
 
 /** Updates may omit reply metadata; retain it until an authoritative value arrives. */
 export function replyMetadata(
@@ -35,13 +49,17 @@ export function replyMetadata(
   previous?: ReplyMetadata,
 ): ReplyMetadata {
   const preview = ReplyPreviewSchema.nullable().safeParse(payload.replyPreview);
-  const extra = ExtraReplyQuotesSchema.safeParse(payload.extraReplyQuotes);
+  const extra = ExtraReplyQuotesSchema.safeParse(withCleanComments(payload.extraReplyQuotes));
   return {
     replyToMessageId:
       typeof payload.replyToMessageId === "string"
         ? payload.replyToMessageId
         : previous?.replyToMessageId,
     replyQuote: typeof payload.replyQuote === "string" ? payload.replyQuote : previous?.replyQuote,
+    replyQuoteComment:
+      typeof payload.replyQuoteComment === "string"
+        ? normalizeQuoteComment(payload.replyQuoteComment)
+        : previous?.replyQuoteComment,
     extraReplyQuotes: extra.success ? extra.data : previous?.extraReplyQuotes,
     replyPreview: preview.success ? preview.data : previous?.replyPreview,
   };
@@ -126,21 +144,25 @@ export function memberMessageAlerts(message: {
   callId?: unknown;
   blocks?: unknown;
   replyToMessageId?: unknown;
+  replyQuote?: unknown;
 }): boolean {
   const blocks = (Array.isArray(message.blocks) ? message.blocks : []) as MessageBlock[];
   const replyToMessageId =
     typeof message.replyToMessageId === "string" ? message.replyToMessageId : undefined;
+  // A reply made only of quotes has no text of its own, yet it is a typed message.
+  const quoted = typeof message.replyQuote === "string" && message.replyQuote.trim() !== "";
   return (
     typeof message.callId !== "string" &&
     !messageReaction({ role: "user", blocks, replyToMessageId }) &&
-    blocks.some(
-      (block) =>
-        block &&
-        typeof block === "object" &&
-        "text" in block &&
-        typeof block.text === "string" &&
-        block.text.trim() !== "",
-    )
+    (quoted ||
+      blocks.some(
+        (block) =>
+          block &&
+          typeof block === "object" &&
+          "text" in block &&
+          typeof block.text === "string" &&
+          block.text.trim() !== "",
+      ))
   );
 }
 

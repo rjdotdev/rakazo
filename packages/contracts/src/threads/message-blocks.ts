@@ -121,7 +121,17 @@ const RoutineUpdateApproval = z.object({
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
 export const MessageBlock = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("text"), text: z.string() }),
+  z.object({
+    kind: z.literal("text"),
+    text: z.string(),
+    /**
+     * A reply's comments on its quotes, in order: the first quote's, then each further one's, null
+     * where a quote has none. They live here, in the sealed blocks, so they are stored as
+     * protected as the message body; readers lift them out into `replyQuoteComment` and the
+     * further quotes' `comment` instead of showing this field.
+     */
+    quoteComments: z.array(z.string().nullable()).max(5).optional().catch(undefined),
+  }),
   z.object({
     kind: z.literal("card"),
     lines: z.array(z.object({ k: z.string(), v: z.string() })),
