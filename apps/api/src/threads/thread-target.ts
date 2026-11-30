@@ -17,7 +17,9 @@ import {
   GROUP_MEMBER_MIN,
   MessageBlock as MessageBlockSchema,
   MessageRole,
+  messageWithQuotesFits,
   resolveBotAvatarSet,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
 import {
   ACTIVE_RUN_STATUSES,
@@ -734,6 +736,22 @@ export async function sendThreadMessage(
           ? normalizeQuoteComment(input.replyQuoteComment)
           : undefined;
       const quoteComments = { first: firstComment, extras: extraComments };
+      // The excerpts the person picked and their comments count toward the message limit with the
+      // text, as saved: a whole-message reply's preview is not theirs, so it is left out.
+      if (
+        !messageWithQuotesFits({
+          text: input.text?.trim(),
+          quotes: [
+            requestedReplyQuote ? replyQuote : undefined,
+            ...(extraReplyQuotes ?? []).map((quote) => quote.text),
+          ],
+          comments: [firstComment, ...extraComments],
+        })
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: `Messages can be up to ${THREAD_MESSAGE_TEXT_MAX_LENGTH.toLocaleString("en-US")} characters, counting quoted text and comments.`,
+        });
+      }
       // Live events carry the comments beside the quotes, as page reads do.
       const eventExtraQuotes = extraReplyQuotes?.map((quote, index) =>
         extraComments[index] ? { ...quote, comment: extraComments[index] } : quote,

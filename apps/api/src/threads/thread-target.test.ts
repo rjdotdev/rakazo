@@ -1,5 +1,10 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
+import {
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  REPLY_QUOTE_MAX_LENGTH,
+  THREAD_MESSAGE_TEXT_MAX_LENGTH,
+} from "@rakazo/contracts";
 import { callClientNonce } from "@rakazo/core";
 import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
@@ -4417,6 +4422,150 @@ describe("sendThreadMessage", () => {
         await expect(
           sendStacked({ text: "", noFirstQuote: true, extraReplyQuotes: [], others }),
         ).rejects.toThrow(/nothing to send/);
+      });
+    });
+
+    describe("length of the whole reply", () => {
+      // Each parent holds a long run of one letter, so a quote of any length up to the cap verifies.
+      const parentText = (letter: string) => [{ kind: "text", text: letter.repeat(3_000) }];
+      const quoteMax = REPLY_QUOTE_MAX_LENGTH;
+      const commentMax = REPLY_QUOTE_COMMENT_MAX_LENGTH;
+      const stackedOthers = ["b", "c", "d", "e"].map((letter, index) => ({
+        id: `extra-${index}`,
+        role: "bot",
+        blocks: parentText(letter),
+      }));
+      const stackedExtras = (comment?: string) =>
+        stackedOthers.map((other, index) => ({
+          messageId: other.id,
+          text: "bcde"[index]!.repeat(quoteMax),
+          ...(comment ? { comment } : {}),
+        }));
+
+      it("accepts text, quotes and comments that stay under the limit", async () => {
+        const tx = await sendStacked({
+          text: "a".repeat(10_000),
+          replyQuoteComment: "first",
+          extraReplyQuotes: [{ messageId: "extra-0", text: "b".repeat(300), comment: "second" }],
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(300),
+          others: stackedOthers,
+        });
+        expect(tx.message.create).toHaveBeenCalledTimes(1);
+      });
+
+      it("accepts a total exactly at the limit", async () => {
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 300 - 300 - 5 - 6),
+          replyQuoteComment: "first",
+          extraReplyQuotes: [{ messageId: "extra-0", text: "b".repeat(300), comment: "second" }],
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(300),
+          others: stackedOthers,
+        });
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.replyQuote).toHaveLength(300);
+      });
+
+      it("refuses one character past the limit", async () => {
+        await expect(
+          sendStacked({
+            text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 300 - 300 - 5 - 6 + 1),
+            replyQuoteComment: "first",
+            extraReplyQuotes: [{ messageId: "extra-0", text: "b".repeat(300), comment: "second" }],
+            parentBlocks: parentText("q"),
+            replyQuote: "q".repeat(300),
+            others: stackedOthers,
+          }),
+        ).rejects.toMatchObject({ code: "BAD_REQUEST", message: /100,000 characters/ });
+      });
+
+      it("refuses a quote that takes a near-limit text over the total, and saves nothing", async () => {
+        const failed = sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 5),
+          extraReplyQuotes: [],
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(50),
+          others: [],
+        });
+        await expect(failed).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      });
+
+      it("refuses long quotes with comments that together pass the total", async () => {
+        const tx = sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 5_000),
+          replyQuoteComment: "f".repeat(commentMax),
+          extraReplyQuotes: stackedExtras("g".repeat(commentMax)),
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(quoteMax),
+          others: stackedOthers,
+        });
+        await expect(tx).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+          message: expect.stringContaining("quoted text and comments"),
+        });
+      });
+
+      it("takes the same stack when the text leaves room for it", async () => {
+        const room = 5 * quoteMax + 5 * commentMax;
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room),
+          replyQuoteComment: "f".repeat(commentMax),
+          extraReplyQuotes: stackedExtras("g".repeat(commentMax)),
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(quoteMax),
+          others: stackedOthers,
+        });
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.extraReplyQuotes).toHaveLength(4);
+      });
+
+      it("counts a quote at the length it is saved, not as requested", async () => {
+        // The parent only holds 3,000 letters; asking for more than the cap still saves the cap.
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - quoteMax),
+          extraReplyQuotes: [],
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(3_000),
+          others: [],
+        });
+        expect(tx.message.create.mock.calls[0]![0].data.replyQuote).toHaveLength(quoteMax);
+      });
+
+      it("sends a reply made only of quotes and comments within the limit", async () => {
+        const tx = await sendStacked({
+          text: "",
+          replyQuoteComment: "f".repeat(commentMax),
+          extraReplyQuotes: stackedExtras("g".repeat(commentMax)),
+          parentBlocks: parentText("q"),
+          replyQuote: "q".repeat(quoteMax),
+          others: stackedOthers,
+        });
+        expect(tx.message.create).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not count the preview a whole-message reply saves as its quote", async () => {
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH),
+          extraReplyQuotes: [],
+          noFirstQuote: true,
+          parentBlocks: [{ kind: "text", text: "we saw 42% growth last week" }],
+          others: [],
+        });
+        expect(tx.message.create.mock.calls[0]![0].data.replyQuote).toBe(
+          "we saw 42% growth last week",
+        );
+      });
+
+      it("does not count a comment whose quote did not check out", async () => {
+        const tx = await sendStacked({
+          text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH),
+          replyQuote: "text the parent never said",
+          replyQuoteComment: "orphan",
+          extraReplyQuotes: [],
+          others: [],
+        });
+        expect(tx.message.create).toHaveBeenCalledTimes(1);
       });
     });
 

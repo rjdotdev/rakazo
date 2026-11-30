@@ -1,3 +1,4 @@
+import { THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -1092,6 +1093,37 @@ describe("authoritative reply previews", () => {
       expect(message).not.toHaveProperty("replyQuoteComment");
       expect(message.extraReplyQuotes).toEqual(extra);
       expect(message.blocks).toEqual([{ kind: "text", text: "Plain" }]);
+    });
+
+    it("reads a stored message whose text, quotes and comments pass the send limit, unchanged", async () => {
+      // Saved before the total was checked: reading never validates it again.
+      const long = [
+        { messageId: "o1", role: "bot", botId: "bot-1", text: "x".repeat(2_000) },
+        { messageId: "o2", role: "bot", botId: "bot-1", text: "y".repeat(2_000) },
+      ];
+      const text = "t".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH);
+      const page = await load([
+        {
+          ...base,
+          replyQuote: "q".repeat(2_000),
+          blocks: [
+            {
+              kind: "text",
+              text,
+              quoteComments: ["f".repeat(500), "g".repeat(500), "h".repeat(500)],
+            },
+          ],
+          extraReplyQuotes: long,
+        },
+      ]);
+      const message = page.messages[0]!;
+      expect(message.blocks).toEqual([{ kind: "text", text }]);
+      expect(message.replyQuote).toHaveLength(2_000);
+      expect(message.replyQuoteComment).toHaveLength(500);
+      expect(message.extraReplyQuotes).toEqual([
+        { ...long[0], comment: "g".repeat(500) },
+        { ...long[1], comment: "h".repeat(500) },
+      ]);
     });
 
     it("never takes a comment from the plaintext quote column", async () => {
