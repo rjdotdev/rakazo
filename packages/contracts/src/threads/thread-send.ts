@@ -4,6 +4,7 @@ import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import {
   EXTRA_REPLY_QUOTES_MAX,
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
   REPLY_QUOTE_MAX_LENGTH,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "./thread.js";
@@ -43,12 +44,14 @@ const threadSendFields = threadTarget.safeExtend({
     .optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH).optional(),
+  replyQuoteComment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
   /** Further excerpts, each checked against its own message, after the one in `replyQuote`. */
   extraReplyQuotes: z
     .array(
       z.object({
         messageId: Id,
         text: z.string().trim().min(1).max(REPLY_QUOTE_MAX_LENGTH),
+        comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
       }),
     )
     .max(EXTRA_REPLY_QUOTES_MAX)

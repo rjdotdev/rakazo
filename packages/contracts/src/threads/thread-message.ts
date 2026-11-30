@@ -2,6 +2,9 @@ import * as z from "zod";
 import { Id } from "../ids.js";
 import { MessageBlock, MessageRole } from "./message-blocks.js";
 
+/** Cap on the optional comment attached to a single reply quote. */
+export const REPLY_QUOTE_COMMENT_MAX_LENGTH = 500;
+
 /** The person who wrote a user message, when known. */
 export const MessageAuthorSchema = z.object({ id: Id, name: z.string() });
 export type MessageAuthor = z.infer<typeof MessageAuthorSchema>;
@@ -34,6 +37,7 @@ export const ExtraReplyQuoteSchema = z.object({
   role: MessageRole,
   botId: Id.optional(),
   text: z.string().min(1),
+  comment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
 });
 export type ExtraReplyQuote = z.infer<typeof ExtraReplyQuoteSchema>;
 export const ExtraReplyQuotesSchema = z.array(ExtraReplyQuoteSchema);
@@ -48,6 +52,7 @@ export const ThreadMessageSchema = z.object({
   author: MessageAuthorSchema.optional(),
   replyToMessageId: Id.optional(),
   replyQuote: z.string().optional(),
+  replyQuoteComment: z.string().trim().max(REPLY_QUOTE_COMMENT_MAX_LENGTH).optional(),
   extraReplyQuotes: ExtraReplyQuotesSchema.optional(),
   replyPreview: ReplyPreviewSchema.nullable().optional(),
   runId: Id.optional(),

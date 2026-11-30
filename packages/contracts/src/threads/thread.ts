@@ -26,6 +26,7 @@ export const REPLY_QUOTE_MAX_LENGTH = 2_000;
 
 /** Excerpts a reply can quote beyond its first, so a message stays one thought. */
 export const EXTRA_REPLY_QUOTES_MAX = 4;
+export { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "./thread-message.js";
 
 /**
  * One chat message's text. Far above anything the composer produces, but bounded so one
