@@ -1,5 +1,9 @@
 import type { MessageBlock, ToolHistory } from "@rakazo/contracts";
-import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
+import {
+  REPLY_QUOTE_COMMENT_MAX_LENGTH,
+  ToolHistorySchema,
+  truncateReplyQuote,
+} from "@rakazo/contracts";
 import type { AgentHistorySegment } from "@rakazo/core";
 import {
   blocksToAgentHistorySegments,
@@ -22,9 +26,22 @@ type QuotedMessage = {
 type ReplyMessage = QuotedMessage & {
   replyToMessageId?: string | null;
   replyQuote?: string | null;
+  replyQuoteComment?: string | null;
   extraReplyQuotes?: unknown;
   replyTo?: QuotedMessage | null;
 };
+
+/**
+ * A quote's comment is the sender's own words about it, so like the quote it is capped and rides
+ * inside the escaped JSON note as data. Nothing when there is none.
+ */
+function quoteComment(comment: string | null | undefined): { comment?: string } {
+  const text = typeof comment === "string" ? comment.trim() : "";
+  if (!text) return {};
+  const capped = text.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH);
+  const last = capped.charCodeAt(capped.length - 1);
+  return { comment: last >= 0xd800 && last <= 0xdbff ? capped.slice(0, -1) : capped };
+}
 
 function messageBlocks(message: QuotedMessage): MessageBlock[] {
   return storedMessageBlocks(message);
@@ -48,11 +65,13 @@ function replyContext(source: ReplyMessage, threadId: string): string | undefine
         role: extra.role,
         botId: extra.botId,
         quotedText: truncateReplyQuote(extra.text.trim()),
+        ...quoteComment(extra.comment),
       }))
     : [];
   const targetPayload = excerpt
     ? {
         quotedText: truncateReplyQuote(excerpt),
+        ...quoteComment(source.replyQuoteComment),
         ...(alsoQuoted.length ? { alsoQuoted } : {}),
       }
     : (() => {
@@ -121,6 +140,7 @@ export async function loadReplyContext(
       ...selection,
       replyToMessageId: true,
       replyQuote: true,
+      replyQuoteComment: true,
       extraReplyQuotes: true,
       replyTo: { select: selection },
     },
