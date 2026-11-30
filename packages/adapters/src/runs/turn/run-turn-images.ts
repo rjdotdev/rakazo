@@ -390,18 +390,20 @@ export async function claimRunSteering(
       if (files.length) pendingTurnFiles.push(item.blocks);
       const filesInstruction = currentTurnFilesInstruction(files);
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
+      const replyContext =
+        answerReplyContext ?? (await loadReplyContext(deps.prisma, lease.threadId, item.messageId));
+      // A reply made only of quotes has no words of its own, so the steering read stands in its
+      // quotes (and a comment, unescaped) for them. The reply note already gives the bot each
+      // quote with its comment as quoted data, so the stand-in is left out beside it.
+      const ownWords = blocksToAgentHistoryText(item.blocks) !== "";
+      const text =
+        answerReplyContext === undefined && (ownWords || !replyContext) ? item.text : undefined;
       return {
         id: item.id,
         messageId: item.messageId,
         origin: item.origin,
         historyText: item.text,
-        text: [
-          answerReplyContext ??
-            (await loadReplyContext(deps.prisma, lease.threadId, item.messageId)),
-          answerReplyContext === undefined ? item.text : undefined,
-          filesInstruction,
-          unavailableInstruction,
-        ]
+        text: [replyContext, text, filesInstruction, unavailableInstruction]
           .filter(Boolean)
           .join("\n\n"),
         // A legacy run without sourceMessageId may resolve this same

@@ -1,14 +1,13 @@
 import type { MessageBlock, ToolHistory } from "@rakazo/contracts";
-import {
-  REPLY_QUOTE_COMMENT_MAX_LENGTH,
-  ToolHistorySchema,
-  truncateReplyQuote,
-} from "@rakazo/contracts";
+import { ToolHistorySchema, truncateReplyQuote } from "@rakazo/contracts";
 import type { AgentHistorySegment } from "@rakazo/core";
 import {
   blocksToAgentHistorySegments,
   blocksToAgentHistoryText,
   messageReaction,
+  normalizeQuoteComment,
+  quoteCommentsOf,
+  withoutQuoteComments,
   withToolHistory,
 } from "@rakazo/core";
 import { isPageCardMessage } from "@rakazo/core/message-quote";
@@ -26,25 +25,47 @@ type QuotedMessage = {
 type ReplyMessage = QuotedMessage & {
   replyToMessageId?: string | null;
   replyQuote?: string | null;
+  /**
+   * The comment on the first quote, for a message whose sealed blocks were already opened and
+   * their comments lifted out (as the history read does). A message still holding its blocks'
+   * comment carrier is read from the carrier instead.
+   */
   replyQuoteComment?: string | null;
+  /** Likewise, a further quote's `comment` is the one lifted from the sealed blocks. */
   extraReplyQuotes?: unknown;
   replyTo?: QuotedMessage | null;
 };
 
 /**
- * A quote's comment is the sender's own words about it, so like the quote it is capped and rides
- * inside the escaped JSON note as data. Nothing when there is none.
+ * What a reply's quotes were commented, in the person's words. They live in the sealed blocks
+ * (on the text block that carries them) and nowhere in the plaintext quote columns; a reader that
+ * already opened the blocks hands them over beside their quotes instead. Trimmed and capped,
+ * nothing when blank.
  */
-function quoteComment(comment: string | null | undefined): { comment?: string } {
-  const text = typeof comment === "string" ? comment.trim() : "";
-  if (!text) return {};
-  const capped = text.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH);
-  const last = capped.charCodeAt(capped.length - 1);
-  return { comment: last >= 0xd800 && last <= 0xdbff ? capped.slice(0, -1) : capped };
+function quoteCommentsFor(message: ReplyMessage): {
+  first: string | undefined;
+  extras: Array<string | undefined>;
+} {
+  const sealed = quoteCommentsOf(message.blocks);
+  const lifted = Array.isArray(message.extraReplyQuotes) ? message.extraReplyQuotes : [];
+  return {
+    first: sealed.first ?? normalizeQuoteComment(message.replyQuoteComment),
+    extras: lifted.map(
+      (quote: unknown, index) =>
+        sealed.extras[index] ??
+        normalizeQuoteComment((quote as { comment?: unknown } | null)?.comment),
+    ),
+  };
 }
 
+/** A quote's comment rides inside the escaped JSON note as data. Nothing when there is none. */
+function commentField(comment: string | undefined): { comment?: string } {
+  return comment ? { comment } : {};
+}
+
+/** The blocks as the model reads them: the carrier of quote comments is not what was said. */
 function messageBlocks(message: QuotedMessage): MessageBlock[] {
-  return storedMessageBlocks(message);
+  return withoutQuoteComments(storedMessageBlocks(message));
 }
 
 function replyContext(source: ReplyMessage, threadId: string): string | undefined {
@@ -59,19 +80,20 @@ function replyContext(source: ReplyMessage, threadId: string): string | undefine
     !emoji && !wholePage && typeof source.replyQuote === "string"
       ? source.replyQuote.trim()
       : undefined;
+  const comments = quoteCommentsFor(source);
   const alsoQuoted = excerpt
-    ? storedExtraReplyQuotes(source).map((extra) => ({
+    ? storedExtraReplyQuotes(source).map((extra, index) => ({
         messageId: extra.messageId,
         role: extra.role,
         botId: extra.botId,
         quotedText: truncateReplyQuote(extra.text.trim()),
-        ...quoteComment(extra.comment),
+        ...commentField(comments.extras[index]),
       }))
     : [];
   const targetPayload = excerpt
     ? {
         quotedText: truncateReplyQuote(excerpt),
-        ...quoteComment(source.replyQuoteComment),
+        ...commentField(comments.first),
         ...(alsoQuoted.length ? { alsoQuoted } : {}),
       }
     : (() => {
@@ -126,6 +148,22 @@ function parsedToolHistory(stored: string | null | undefined): ToolHistory | und
   }
 }
 
+/**
+ * The row as stored: its quote columns are plaintext and never hold a comment, so one found there
+ * (written by another release) is not read; the sealed blocks are the only place comments come from.
+ */
+function withoutPlaintextComments<M extends { extraReplyQuotes?: unknown }>(row: M): M {
+  if (!Array.isArray(row.extraReplyQuotes)) return row;
+  return {
+    ...row,
+    extraReplyQuotes: row.extraReplyQuotes.map((quote: unknown) => {
+      if (!quote || typeof quote !== "object" || !("comment" in quote)) return quote;
+      const { comment: _comment, ...rest } = quote as Record<string, unknown>;
+      return rest;
+    }),
+  };
+}
+
 /** Fetch the explicit target even when it has fallen outside the history window. */
 export async function loadReplyContext(
   prisma: PrismaClient,
@@ -140,10 +178,9 @@ export async function loadReplyContext(
       ...selection,
       replyToMessageId: true,
       replyQuote: true,
-      replyQuoteComment: true,
       extraReplyQuotes: true,
       replyTo: { select: selection },
     },
   });
-  return source ? replyContext(source, threadId) : undefined;
+  return source ? replyContext(withoutPlaintextComments(source), threadId) : undefined;
 }

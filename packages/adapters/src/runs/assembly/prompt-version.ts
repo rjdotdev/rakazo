@@ -106,11 +106,11 @@ export function promptVersionParts() {
       id: "m4",
       threadId: "t",
       role: "user",
-      blocks: [],
+      // A reply made only of quotes, its comments on the sealed text block as they are stored.
+      blocks: [{ kind: "text", text: "", quoteComments: ["Greeting.", "Reply."] }],
       replyToMessageId: "m1",
       replyQuote: "Hi.",
-      replyQuoteComment: "Greeting.",
-      extraReplyQuotes: [{ messageId: "m0", role: "bot", text: "Hello.", comment: "Reply." }],
+      extraReplyQuotes: [{ messageId: "m0", role: "bot", text: "Hello." }],
       replyTo: { id: "m1", threadId: "t", role: "bot", blocks: [{ kind: "text", text: "Hi." }] },
     }),
     instructions: toolSets.flatMap((disabledBuiltinTools) =>
