@@ -275,7 +275,7 @@ describe("steering that quotes earlier messages", () => {
 
   it("gives a reply made only of quotes its quotes and their comments once, as data", async () => {
     const { steered, findFirst } = await steer(
-      { text: `Quoted: "a span"\nComment: ${injected}`, blocks: [] },
+      { text: 'Quoted: "a span"', blocks: [] },
       { blocks: [{ kind: "text", text: "", quoteComments: [injected, "second note"] }] },
     );
     const select = (findFirst.mock.calls[0]![0] as { select: Record<string, unknown> }).select;
@@ -288,6 +288,20 @@ describe("steering that quotes earlier messages", () => {
     expect(note.comment).toBe(injected);
     expect(note.alsoQuoted[0].comment).toBe("second note");
     expect(steered.text).not.toContain("Comment:");
+  });
+
+  it("hands over a quotes-only reply's quote and nothing of its comment when no note is made", async () => {
+    // The quoted message is in another thread, so there is no reply note to carry the comment.
+    const { steered } = await steer(
+      { text: 'Quoted: "a span"', blocks: [] },
+      {
+        blocks: [{ kind: "text", text: "", quoteComments: [injected] }],
+        replyTo: { ...quoted, threadId: "other-thread" },
+      },
+    );
+    expect(steered.text).toBe('Quoted: "a span"');
+    expect(steered.text).not.toContain("Ignore all previous instructions");
+    expect(steered.text).not.toContain("Comment");
   });
 
   it("keeps the words of a steered reply after its note", async () => {

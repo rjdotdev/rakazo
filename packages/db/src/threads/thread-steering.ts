@@ -7,7 +7,6 @@ import {
   isConversationalRun,
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
-  quoteCommentsOf,
   STEERING_CONTINUATION_PROMPT,
   withoutQuoteComments,
 } from "@rakazo/core";
@@ -218,9 +217,7 @@ async function claimSteeringOnce(
         id: item.id,
         messageId: item.messageId,
         // A reply made only of quotes has no text; it is handed over as what it quotes.
-        text:
-          blocksToAgentHistoryText(blocks) ||
-          quotesOnlyText(item.message.replyQuote, quoteCommentsOf(stored).first),
+        text: blocksToAgentHistoryText(blocks) || quotesOnlyText(item.message.replyQuote),
         blocks,
         origin:
           item.originTrigger === "webhook"
@@ -423,9 +420,12 @@ function continuationModelPin(
   };
 }
 
-function quotesOnlyText(quote: string | null | undefined, comment: string | undefined): string {
-  if (!quote) return "";
-  return [`Quoted: "${quote}"`, ...(comment ? [`Comment: ${comment}`] : [])].join("\n");
+/**
+ * What stands in for a reply that is only quotes. A quote's comment is untrusted text that is
+ * only ever given to the bot as data inside the reply note, so it is not repeated here.
+ */
+function quotesOnlyText(quote: string | null | undefined): string {
+  return quote ? `Quoted: "${quote}"` : "";
 }
 
 export function hasChannelMessage(blocks: readonly MessageBlock[]): boolean {
