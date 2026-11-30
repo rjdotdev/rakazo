@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { NativeCalendarDeviceKey } from "../personal-calendar/personal-calendar.js";
 import { ATTACHMENT_COUNT_CEILING } from "./attachments.js";
 import {
   EXTRA_REPLY_QUOTES_MAX,
@@ -52,6 +53,7 @@ const threadSendFields = threadTarget.safeExtend({
     )
     .max(EXTRA_REPLY_QUOTES_MAX)
     .optional(),
+  nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
   clientNonce: z.string().min(1).max(200).optional(),

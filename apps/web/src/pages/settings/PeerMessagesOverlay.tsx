@@ -18,13 +18,13 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { ArtifactFileCard } from "../../components/messages/ArtifactFileCard";
 import { PageBlockCard } from "../../components/pages/PageBlockCard";
 import { WindowChrome } from "../../components/WindowChrome";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../lib/chat/transcript-layout";
 import { transcriptIsNearEnd } from "../../lib/chat/transcript-scroll";
-import { desktopBridge } from "../../lib/platform/desktop";
+import { desktopBridge, windowChromeKind } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
@@ -85,13 +85,15 @@ export function PeerMessagesOverlay({
     })),
   );
   const peerBotName = conversation?.peerBotName ?? initialPeerBotName;
-  const transcriptRef = useRef<HTMLDivElement>(null);
   const followingEnd = useRef(true);
-  // Opens at the latest message like the chat transcript, and follows a refresh while still there.
-  useLayoutEffect(() => {
-    const element = transcriptRef.current;
-    if (element && conversation && followingEnd.current) element.scrollTop = element.scrollHeight;
-  }, [conversation]);
+  // The dialog portal can mount after cached history renders. Snap when the transcript
+  // attaches, and again when the conversation refreshes if the reader is still following.
+  const attachTranscript = useCallback(
+    (element: HTMLDivElement | null) => {
+      if (element && conversation && followingEnd.current) element.scrollTop = element.scrollHeight;
+    },
+    [conversation],
+  );
 
   return (
     <Dialog
@@ -105,7 +107,9 @@ export function PeerMessagesOverlay({
         showCloseButton={false}
         className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 sm:max-w-none"
       >
+        {/* macOS keeps its native window controls on the physical left. */}
         <div
+          dir={windowChromeKind(desktop) === "darwin" ? "ltr" : undefined}
           className={`app-drag grid items-center gap-4 border-b border-sidebar-border px-[18px] py-3.5 ${
             desktop
               ? "grid-cols-[72px_minmax(0,1fr)_72px]"
@@ -174,7 +178,7 @@ export function PeerMessagesOverlay({
           </div>
         ) : (
           <div
-            ref={transcriptRef}
+            ref={attachTranscript}
             data-testid="peer-conversation-transcript"
             onScroll={(event) => {
               followingEnd.current = transcriptIsNearEnd(event.currentTarget);
