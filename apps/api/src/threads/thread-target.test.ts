@@ -3892,6 +3892,7 @@ describe("sendThreadMessage", () => {
         botId: true,
         authorUserId: true,
         runId: true,
+        replyQuote: true,
       },
     });
     expect(tx.message.create).toHaveBeenCalledWith({
@@ -4220,7 +4221,10 @@ describe("sendThreadMessage", () => {
 
   describe("stacked quotes", () => {
     async function sendStacked(input: {
-      extraReplyQuotes: Array<{ messageId: string; text: string }>;
+      extraReplyQuotes: Array<{ messageId: string; text: string; comment?: string }>;
+      text?: string;
+      replyQuoteComment?: string;
+      artifactIds?: string[];
       fromPage?: true;
       replyQuote?: string;
       parentBlocks?: unknown;
@@ -4284,9 +4288,12 @@ describe("sendThreadMessage", () => {
         { spaceId: "workspace-1", userId: "user-1" } as Actor,
         { kind: "bot", botId: "bot-1", threadId: "thread-1" } as ThreadTarget,
         {
-          text: "why these?",
+          text: input.text ?? "why these?",
           replyToMessageId: "parent",
           ...(input.noFirstQuote ? {} : { replyQuote: input.replyQuote ?? "42% growth" }),
+          ...(input.replyQuoteComment === undefined
+            ? {}
+            : { replyQuoteComment: input.replyQuoteComment }),
           extraReplyQuotes: input.extraReplyQuotes,
           ...(input.fromPage ? { fromPage: true as const } : {}),
           clientNonce: "nonce-1",
@@ -4294,6 +4301,124 @@ describe("sendThreadMessage", () => {
       );
       return tx;
     }
+
+    describe("comments on the quotes", () => {
+      const others = [
+        {
+          id: "second",
+          role: "bot",
+          botId: "bot-2",
+          blocks: [{ kind: "text", text: "ship on friday" }],
+        },
+        { id: "third", role: "user", blocks: [{ kind: "text", text: "a question for later" }] },
+      ];
+
+      it("seals each trimmed comment into the message blocks and keeps it out of the quote columns", async () => {
+        const tx = await sendStacked({
+          replyQuoteComment: "  First comment  ",
+          extraReplyQuotes: [
+            { messageId: "second", text: "ship on friday", comment: " Second comment " },
+            { messageId: "third", text: "a question", comment: "   " },
+          ],
+          others,
+        });
+
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.blocks).toEqual([
+          {
+            kind: "text",
+            text: "why these?",
+            quoteComments: ["First comment", "Second comment"],
+          },
+        ]);
+        expect(saved.extraReplyQuotes).toEqual([
+          { messageId: "second", role: "bot", botId: "bot-2", text: "ship on friday" },
+          { messageId: "third", role: "user", text: "a question" },
+        ]);
+        const { blocks: _sealed, ...plainColumns } = saved;
+        expect(JSON.stringify(plainColumns)).not.toMatch(/First comment|Second comment/);
+
+        // The live event shows the comments beside the quotes and no carrier in the blocks.
+        const { payload } = tx.event.create.mock.calls[0]![0].data;
+        expect(payload.replyQuoteComment).toBe("First comment");
+        expect(payload.extraReplyQuotes).toEqual([
+          {
+            messageId: "second",
+            role: "bot",
+            botId: "bot-2",
+            text: "ship on friday",
+            comment: "Second comment",
+          },
+          { messageId: "third", role: "user", text: "a question" },
+        ]);
+        expect(payload.blocks).toEqual([{ kind: "text", text: "why these?" }]);
+      });
+
+      it("caps a comment on the server even if the request was not checked", async () => {
+        const tx = await sendStacked({
+          replyQuoteComment: "c".repeat(900),
+          extraReplyQuotes: [
+            { messageId: "second", text: "ship on friday", comment: "d".repeat(900) },
+          ],
+          others,
+        });
+        const [block] = tx.message.create.mock.calls[0]![0].data.blocks;
+        expect(block.quoteComments).toEqual(["c".repeat(500), "d".repeat(500)]);
+      });
+
+      it("drops a comment whose quote did not check out", async () => {
+        const tx = await sendStacked({
+          replyQuote: "text the parent never said",
+          replyQuoteComment: "orphan",
+          extraReplyQuotes: [],
+          others,
+        });
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(JSON.stringify(saved)).not.toContain("orphan");
+        expect(saved.blocks).toEqual([{ kind: "text", text: "why these?" }]);
+      });
+
+      it("sends a reply made only of quotes, with a prompt that does not claim attachments", async () => {
+        const tx = await sendStacked({
+          text: "",
+          replyQuoteComment: "Look at this",
+          extraReplyQuotes: [],
+          others,
+        });
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.replyQuote).toBe("42% growth");
+        expect(saved.blocks).toEqual([{ kind: "text", text: "", quoteComments: ["Look at this"] }]);
+        expect(tx.task.create.mock.calls[0]![0].data.prompt).toBe("See the quoted passages.");
+        const { payload } = tx.event.create.mock.calls[0]![0].data;
+        expect(payload.blocks).toEqual([]);
+        expect(payload.replyQuote).toBe("42% growth");
+      });
+
+      it("sends a reply made only of quotes and no comment", async () => {
+        const tx = await sendStacked({ text: "  ", extraReplyQuotes: [], others });
+        const saved = tx.message.create.mock.calls[0]![0].data;
+        expect(saved.replyQuote).toBe("42% growth");
+        expect(saved.blocks).toEqual([]);
+      });
+
+      it("refuses an empty reply whose quote the parent no longer holds", async () => {
+        await expect(
+          sendStacked({
+            text: "",
+            replyQuote: "text the parent never said",
+            replyQuoteComment: "Look",
+            extraReplyQuotes: [],
+            others,
+          }),
+        ).rejects.toThrow(/nothing to send/);
+      });
+
+      it("refuses an empty reply that quotes nothing", async () => {
+        await expect(
+          sendStacked({ text: "", noFirstQuote: true, extraReplyQuotes: [], others }),
+        ).rejects.toThrow(/nothing to send/);
+      });
+    });
 
     it("saves each further excerpt with its own message and drops one its message does not hold", async () => {
       const tx = await sendStacked({

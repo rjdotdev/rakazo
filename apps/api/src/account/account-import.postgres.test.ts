@@ -130,13 +130,19 @@ function sourceRecords(): AccountExportRecord[] {
       // Names an artifact that only appears later in the file.
       blocks: [
         { kind: "artifact", artifactId: "src-art-1" },
-        { kind: "text", text: "done", mention: { botId: "src-bot-parent" } },
+        {
+          kind: "text",
+          text: "done",
+          mention: { botId: "src-bot-parent" },
+          quoteComments: ["  Plan note  "],
+        },
       ],
       botId: "src-bot-child",
       replyToMessageId: "src-msg-1",
       replyQuote: "the secret plan",
       extraReplyQuotes: [
-        { messageId: "src-msg-1", role: "user", text: "secret" },
+        // A comment an archive puts beside a quote is moved into the blocks on import.
+        { messageId: "src-msg-1", role: "user", text: "secret", comment: "Side note CORNFLOWER" },
         // Its message did not come across.
         { messageId: "src-msg-gone", role: "bot", botId: "src-bot-gone", text: "gone" },
       ],
@@ -486,7 +492,12 @@ describePostgres("account import (PostgreSQL)", () => {
       [{ kind: "text", text: "the secret plan" }],
       [
         { kind: "artifact", artifactId: art1.id },
-        { kind: "text", text: "done", mention: { botId: parent.id } },
+        {
+          kind: "text",
+          text: "done",
+          mention: { botId: parent.id },
+          quoteComments: ["Plan note", "Side note CORNFLOWER"],
+        },
       ],
     ]);
     expect(messages[1]).toMatchObject({ botId: child.id, replyToMessageId: messages[0]!.id });
@@ -495,6 +506,14 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(dangling).toMatchObject({ role: "bot", text: "gone" });
     expect(dangling).not.toHaveProperty("botId");
     expect(dangling!.messageId).not.toBe("src-msg-gone");
+
+    // The comments are sealed with the body; the plaintext quote column holds none.
+    const [rawReply] = await system.$queryRaw<Array<{ blocks: string; extra: string }>>`
+      SELECT blocks::text AS blocks, "extraReplyQuotes"::text AS extra
+      FROM messages WHERE id = ${messages[1]!.id}
+    `;
+    expect(rawReply!.blocks).not.toMatch(/Plan note|CORNFLOWER/);
+    expect(rawReply!.extra).not.toContain("CORNFLOWER");
 
     const [rawMessage] = await system.$queryRaw<Array<{ blocks: string }>>`
       SELECT blocks::text AS blocks FROM messages WHERE id = ${messages[0]!.id}

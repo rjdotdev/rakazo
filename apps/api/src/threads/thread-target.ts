@@ -29,9 +29,12 @@ import {
   memberMessageAlerts,
   mentionedGroupBotIds,
   messageBypassesTakeoverWait,
+  normalizeQuoteComment,
   QUEUE_HOLDING_RUN_STATUSES,
   resolveGroupTargetBotIds,
   runReadsThreadHistory,
+  withoutQuoteComments,
+  withQuoteComments,
 } from "@rakazo/core";
 import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -88,6 +91,9 @@ export type ThreadTarget =
 export const RUNS_NEEDING_CONTINUE = new Set(["queued", "waiting_takeover"]);
 
 const STEERABLE_RUN_STATUSES = new Set<string>(QUEUE_HOLDING_RUN_STATUSES);
+
+/** What the turn is asked when a reply holds only quotes: the quotes themselves carry the point. */
+const QUOTES_ONLY_PROMPT = "See the quoted passages.";
 /**
  * An answer steers the waiting run it resumes when the model must see its image, or when the run
  * reads no thread history and would otherwise never get the attachment.
@@ -407,7 +413,7 @@ async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
   threadId: string,
   first: { messageId: string; text: string },
-  requested: ReadonlyArray<{ messageId: string; text: string }>,
+  requested: ReadonlyArray<{ messageId: string; text: string; comment?: string }>,
 ): Promise<ExtraReplyQuote[]> {
   const parents = new Map(
     (
@@ -444,11 +450,13 @@ async function verifiedExtraQuotes(
     if (!text) continue;
     if (parent.id === first.messageId && text === first.text) continue;
     if (verified.some((kept) => kept.messageId === parent.id && kept.text === text)) continue;
+    const comment = normalizeQuoteComment(quote.comment);
     verified.push({
       messageId: parent.id,
       role: role.data,
       ...(parent.botId ? { botId: parent.botId } : {}),
       text,
+      ...(comment ? { comment } : {}),
     });
   }
   return verified;
@@ -591,7 +599,9 @@ export async function sendThreadMessage(
     mentions?: MentionTargetInput[];
     replyToMessageId?: string;
     replyQuote?: string;
-    extraReplyQuotes?: Array<{ messageId: string; text: string }>;
+    /** The person's comment on the first quote; kept only in the message's sealed blocks. */
+    replyQuoteComment?: string;
+    extraReplyQuotes?: Array<{ messageId: string; text: string; comment?: string }>;
     fromPage?: true;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
@@ -627,6 +637,9 @@ export async function sendThreadMessage(
       let replyToMessageId: string | undefined;
       let replyQuote: string | undefined;
       let extraReplyQuotes: ExtraReplyQuote[] | undefined;
+      // Each further quote's comment, by position. Comments go into the sealed blocks, never
+      // into the plaintext quote columns, so `extraReplyQuotes` above is stored without them.
+      let extraComments: Array<string | undefined> = [];
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;
       let repliedQuestionRunId: string | undefined;
@@ -640,6 +653,7 @@ export async function sendThreadMessage(
             botId: true,
             authorUserId: true,
             runId: true,
+            replyQuote: true,
           },
         });
         // A missing target must not lose the send or retain an unverified id.
@@ -667,6 +681,7 @@ export async function sendThreadMessage(
               reply.role as ReplyPreview["role"],
               reply.botId ?? undefined,
               await loadMessageAuthor(tx, reply.authorUserId),
+              reply.replyQuote,
             );
             // Attachment labels stay in the preview; only selected text is persisted as a quote.
             if (
@@ -706,16 +721,49 @@ export async function sendThreadMessage(
               { messageId: reply.id, text: replyQuote },
               input.extraReplyQuotes,
             );
-            if (verified.length) extraReplyQuotes = verified;
+            if (verified.length) {
+              extraReplyQuotes = verified.map(({ comment: _comment, ...quote }) => quote);
+              extraComments = verified.map((quote) => quote.comment);
+            }
           }
         }
       }
+      // A comment belongs to a quote the person picked and the parent confirmed.
+      const firstComment =
+        requestedReplyQuote && replyQuote
+          ? normalizeQuoteComment(input.replyQuoteComment)
+          : undefined;
+      const quoteComments = { first: firstComment, extras: extraComments };
+      // Live events carry the comments beside the quotes, as page reads do.
+      const eventExtraQuotes = extraReplyQuotes?.map((quote, index) =>
+        extraComments[index] ? { ...quote, comment: extraComments[index] } : quote,
+      );
+      // A reply made only of quotes is sent; nothing else may be empty, and a quote the parent
+      // no longer holds is not one.
+      if (
+        !input.text?.trim() &&
+        !input.artifactIds?.length &&
+        !(requestedReplyQuote && replyQuote)
+      ) {
+        throw new ORPCError("BAD_REQUEST", {
+          message: "The quoted passage is no longer available, so there is nothing to send.",
+        });
+      }
+      const sendPrompt = (
+        artifacts: Array<{ name: string; mimeType: string; size: number }>,
+        connectorNames: string[],
+      ) =>
+        buildSendPrompt(
+          !input.text?.trim() && artifacts.length === 0 ? QUOTES_ONLY_PROMPT : input.text,
+          artifacts,
+          connectorNames,
+        );
 
       const composerAnswerInput = (message: { id: string; seq: number }) => ({
         spaceId: actor.spaceId,
         threadId: target.threadId,
         answeredByUserId: actor.userId,
-        answer: input.text ?? "",
+        answer: input.text?.trim() ? input.text : (replyQuote ?? ""),
         beforeMessageSeq: message.seq,
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
@@ -773,9 +821,12 @@ export async function sendThreadMessage(
             replyToMessageId,
           });
         }
-        const blocks = buildUserMessageBlocks(
-          input.text,
-          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+        const blocks = withQuoteComments(
+          buildUserMessageBlocks(
+            input.text,
+            sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+          ),
+          quoteComments,
         );
         const message = await createThreadMessageInTransaction(tx, {
           threadId: target.threadId,
@@ -842,13 +893,14 @@ export async function sendThreadMessage(
               messageId: message.id,
               seq: message.seq,
               role: "user",
-              blocks,
+              blocks: withoutQuoteComments(blocks),
               author,
               callId,
               runIds: answered.map((run) => run.id),
               replyToMessageId,
               replyQuote,
-              extraReplyQuotes,
+              replyQuoteComment: firstComment,
+              extraReplyQuotes: eventExtraQuotes,
               replyPreview,
             },
           });
@@ -891,12 +943,13 @@ export async function sendThreadMessage(
               messageId: message.id,
               seq: message.seq,
               role: "user",
-              blocks,
+              blocks: withoutQuoteComments(blocks),
               author,
               callId,
               replyToMessageId,
               replyQuote,
-              extraReplyQuotes,
+              replyQuoteComment: firstComment,
+              extraReplyQuotes: eventExtraQuotes,
               replyPreview,
             },
           });
@@ -912,7 +965,7 @@ export async function sendThreadMessage(
             botId: target.botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: buildSendPrompt(input.text, artifacts, connectorNames),
+            prompt: sendPrompt(artifacts, connectorNames),
             status: "queued",
           },
         });
@@ -945,13 +998,14 @@ export async function sendThreadMessage(
             messageId: message.id,
             seq: message.seq,
             role: "user",
-            blocks,
+            blocks: withoutQuoteComments(blocks),
             author,
             callId,
             runIds: [run.id],
             replyToMessageId,
             replyQuote,
-            extraReplyQuotes,
+            replyQuoteComment: firstComment,
+            extraReplyQuotes: eventExtraQuotes,
             replyPreview,
           },
         });
@@ -1025,9 +1079,12 @@ export async function sendThreadMessage(
           });
         }
       }
-      const blocks = buildUserMessageBlocks(
-        input.text,
-        sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+      const blocks = withQuoteComments(
+        buildUserMessageBlocks(
+          input.text,
+          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+        ),
+        quoteComments,
       );
       const message = await createThreadMessageInTransaction(tx, {
         threadId: target.threadId,
@@ -1068,14 +1125,15 @@ export async function sendThreadMessage(
             messageId: message.id,
             seq: message.seq,
             role: "user",
-            blocks,
+            blocks: withoutQuoteComments(blocks),
             author,
             callId,
             // The stopped run is the receipt a retry of this send replays.
             runIds: [working.id],
             replyToMessageId,
             replyQuote,
-            extraReplyQuotes,
+            replyQuoteComment: firstComment,
+            extraReplyQuotes: eventExtraQuotes,
             replyPreview,
           },
         });
@@ -1175,7 +1233,7 @@ export async function sendThreadMessage(
             botId,
             threadId: target.threadId,
             userId: actor.userId,
-            prompt: buildSendPrompt(input.text, artifacts, connectorNames),
+            prompt: sendPrompt(artifacts, connectorNames),
             status: "queued",
           },
         });
@@ -1227,13 +1285,14 @@ export async function sendThreadMessage(
           messageId: message.id,
           seq: message.seq,
           role: "user",
-          blocks,
+          blocks: withoutQuoteComments(blocks),
           author,
           callId,
           runIds: runs.map((run) => run.id),
           replyToMessageId,
           replyQuote,
-          extraReplyQuotes,
+          replyQuoteComment: firstComment,
+          extraReplyQuotes: eventExtraQuotes,
           replyPreview,
         },
       });
@@ -1268,6 +1327,7 @@ export async function sendThreadMessage(
       callId,
       blocks: committed.message.blocks,
       replyToMessageId: committed.message.replyToMessageId,
+      replyQuote: committed.message.replyQuote,
     })
   ) {
     // Not awaited: the sender's reply does not wait on anyone else's devices.
@@ -1275,7 +1335,8 @@ export async function sendThreadMessage(
       spaceId: actor.spaceId,
       threadId: target.threadId,
       authorUserId: actor.userId,
-      text: input.text?.trim() ?? "",
+      // A reply made only of quotes shows the quoted passage, not a blank line.
+      text: input.text?.trim() || committed.message.replyQuote || "",
     }).catch((error) => getLogger().error("member message notification", error));
   }
   if (releaseTakeover) {

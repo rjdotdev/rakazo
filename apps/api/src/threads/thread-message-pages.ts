@@ -6,6 +6,8 @@ import {
   isBackgroundInputBlock,
   isBackgroundRunTrigger,
   isPeerReceiptBlocks,
+  quoteCommentsOf,
+  withoutQuoteComments,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -19,6 +21,7 @@ const replySelection = {
   botId: true,
   authorUserId: true,
   blocks: true,
+  replyQuote: true,
 } as const;
 
 export async function loadMessagePage(
@@ -263,6 +266,7 @@ type MessageRow = {
     botId: string | null;
     authorUserId?: string | null;
     blocks: Prisma.JsonValue;
+    replyQuote?: string | null;
   } | null;
   runId: string | null;
   clientNonce?: string | null;
@@ -287,22 +291,31 @@ function toThreadMessage(row: MessageRow, authors: Map<string, MessageAuthor>): 
           parent.role as ThreadMessage["role"],
           parent.botId ?? undefined,
           parent.authorUserId ? authors.get(parent.authorUserId) : undefined,
+          parent.replyQuote,
         )
       : row.replyToMessageId || row.replyQuote != null
         ? null
         : undefined;
   const author = row.authorUserId ? authors.get(row.authorUserId) : undefined;
-  const extraReplyQuotes = storedExtraReplyQuotes(row);
+  // The comments are read from the message's sealed blocks, never from the quote columns, and
+  // trimmed and capped again so one stored out of bounds cannot reach a client.
+  const blocks = storedMessageBlocks(row);
+  const comments = quoteCommentsOf(blocks);
+  const extraReplyQuotes = storedExtraReplyQuotes(row).map((quote, index) => {
+    const comment = comments.extras[index];
+    return comment ? { ...quote, comment } : quote;
+  });
   return {
     id: row.id,
     threadId: row.threadId,
     seq: row.seq,
     role: row.role as ThreadMessage["role"],
-    blocks: storedMessageBlocks(row),
+    blocks: withoutQuoteComments(blocks),
     botId: row.botId ?? undefined,
     ...(author ? { author } : {}),
     replyToMessageId: row.replyToMessageId ?? undefined,
     replyQuote: row.replyQuote ?? undefined,
+    ...(comments.first ? { replyQuoteComment: comments.first } : {}),
     ...(extraReplyQuotes.length ? { extraReplyQuotes } : {}),
     replyPreview,
     runId: row.runId ?? undefined,

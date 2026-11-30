@@ -130,7 +130,10 @@ describePostgres("account export (PostgreSQL)", () => {
         blocks: [{ kind: "text", text: "Noted" }],
         replyToMessageId: codeword.id,
         replyQuote: "The codeword",
-        extraReplyQuotes: [{ messageId: codeword.id, role: "user", text: "MARIGOLD" }],
+        replyQuoteComment: "  Remember LAVENDER  ",
+        extraReplyQuotes: [
+          { messageId: codeword.id, role: "user", text: "MARIGOLD", comment: "And HELIOTROPE" },
+        ],
       });
       const source = (heading: string) => `export default () => <Page title="${heading}" />;`;
       const page = await prisma.page.create({
@@ -384,6 +387,11 @@ describePostgres("account export (PostgreSQL)", () => {
       replyQuote: "The codeword",
       extraReplyQuotes: [{ messageId: owns("message")[0]!.id, role: "user", text: "MARIGOLD" }],
     });
+    // The comments on the quotes travel inside the blocks, never beside the plaintext quotes.
+    expect(owns("message")[1]!.blocks).toEqual([
+      { kind: "text", text: "Noted", quoteComments: ["Remember LAVENDER", "And HELIOTROPE"] },
+    ]);
+    expect(JSON.stringify(owns("message")[1]!.extraReplyQuotes)).not.toContain("HELIOTROPE");
     expect(owns("page_version").map((version) => version.source)).toEqual([
       'export default () => <Page title="Draft 1" />;',
       'export default () => <Page title="Draft 2" />;',
@@ -404,6 +412,7 @@ describePostgres("account export (PostgreSQL)", () => {
       [owns("thread")[0]!.id],
     );
     expect(rawBlocks.rows.map((row) => row.blocks).join()).not.toContain("MARIGOLD");
+    expect(rawBlocks.rows.map((row) => row.blocks).join()).not.toMatch(/LAVENDER|HELIOTROPE/);
 
     const shared = records(sharedSpace);
     expect(shared).toEqual([expect.objectContaining({ type: "bot", id: `mine-shared-${suffix}` })]);
@@ -591,6 +600,18 @@ describePostgres("account export (PostgreSQL)", () => {
         replyToMessageId: quoted!.id,
         extraReplyQuotes: [{ messageId: quoted!.id, text: "MARIGOLD" }],
       });
+      expect(quoting).toMatchObject({
+        blocks: [
+          { kind: "text", text: "Noted", quoteComments: ["Remember LAVENDER", "And HELIOTROPE"] },
+        ],
+      });
+      // Stored in the imported install, the comments are sealed with the body.
+      const stored = await db.pool.query<{ blocks: string; extra: string | null }>(
+        'SELECT blocks::text AS blocks, "extraReplyQuotes"::text AS extra FROM messages WHERE id = $1',
+        [quoting!.id],
+      );
+      expect(stored.rows[0]!.blocks).not.toMatch(/LAVENDER|HELIOTROPE/);
+      expect(stored.rows[0]!.extra).not.toMatch(/HELIOTROPE/);
       const artifactBytes = (list: Uint8Array, spaceId: string) =>
         records(list, spaceId)
           .filter((record) => record.type === "artifact")

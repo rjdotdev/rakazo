@@ -2,6 +2,8 @@ import { link, mkdtemp, open, readdir, readFile, rm, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Actor } from "@rakazo/contracts";
+import { AccountExportRecordSchema } from "@rakazo/contracts";
+import { messageRecord } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { zipStream } from "./account-export.js";
 import type { AccountImportDeps, ArchiveEntry, ArchiveSink } from "./account-import.js";
@@ -11,8 +13,10 @@ import {
   importAccount,
   parseEntryName,
   readArchive,
+  remapExtraReplyQuotes,
   remapIds,
   SPOOL_PREFIX,
+  withArchivedQuoteComments,
 } from "./account-import.js";
 import {
   buildArchive,
@@ -457,5 +461,82 @@ describe("remapIds", () => {
       { kind: "text", text: "see old-artifact" },
       { kind: "artifact", artifactId: "new-artifact", meta: { by: ["new-bot", 3, null] } },
     ]);
+  });
+});
+
+describe("quote comments in an archive", () => {
+  const createdAt = new Date("2026-10-01T00:00:00.000Z");
+  const message = (blocks: unknown, extraReplyQuotes: unknown = null) => ({
+    id: "message-1",
+    seq: 1,
+    role: "user",
+    blocks: blocks as never,
+    botId: null,
+    replyToMessageId: "parent",
+    replyQuote: "first passage",
+    extraReplyQuotes: extraReplyQuotes as never,
+    createdAt,
+  });
+  const archived = (record: ReturnType<typeof messageRecord>) =>
+    AccountExportRecordSchema.parse(JSON.parse(JSON.stringify(record))) as Extract<
+      ReturnType<typeof messageRecord>,
+      { type: "message" }
+    >;
+  const space = { optional: (id: string | null) => id, ids: new Map<string, string>() };
+
+  it("round-trips every comment through export and import inside the blocks", () => {
+    const blocks = [
+      {
+        kind: "text",
+        text: "Why these?",
+        quoteComments: ["First note", null, "Third note"],
+      },
+    ];
+    const extras = [
+      { messageId: "m2", role: "bot", text: "second passage" },
+      { messageId: "m3", role: "bot", text: "third passage" },
+    ];
+    const record = archived(messageRecord(message(blocks, extras), "thread-1", (id) => id));
+    expect(withArchivedQuoteComments(record.blocks as unknown[], record.extraReplyQuotes)).toEqual(
+      blocks,
+    );
+    const stored = remapExtraReplyQuotes(record.extraReplyQuotes!, space as never);
+    expect(stored).toEqual([
+      { messageId: "m2", role: "bot", text: "second passage" },
+      { messageId: "m3", role: "bot", text: "third passage" },
+    ]);
+  });
+
+  it("trims, caps and drops comments an archive carries out of bounds", () => {
+    const blocks = [
+      { kind: "text", text: "Hi", quoteComments: [`  ${"x".repeat(900)}  `, "   ", " ok "] },
+    ];
+    expect(withArchivedQuoteComments(blocks, null)).toEqual([
+      { kind: "text", text: "Hi", quoteComments: ["x".repeat(500), null, "ok"] },
+    ]);
+  });
+
+  it("moves a comment an archive put beside a further quote into the blocks, never the column", () => {
+    const quotes = [
+      { messageId: "m2", role: "bot" as const, text: "second passage", comment: "  Side note " },
+    ];
+    expect(withArchivedQuoteComments([{ kind: "text", text: "Hi" }], quotes)).toEqual([
+      { kind: "text", text: "Hi", quoteComments: [null, "Side note"] },
+    ]);
+    const stored = remapExtraReplyQuotes(quotes, space as never);
+    expect(JSON.stringify(stored)).not.toContain("Side note");
+    // A comment already in the blocks wins over the one beside the quote.
+    expect(
+      withArchivedQuoteComments(
+        [{ kind: "text", text: "Hi", quoteComments: [null, "Own"] }],
+        quotes,
+      ),
+    ).toEqual([{ kind: "text", text: "Hi", quoteComments: [null, "Own"] }]);
+  });
+
+  it("imports an older archive, with no comments, unchanged", () => {
+    const blocks = [{ kind: "text", text: "Hi" }];
+    expect(withArchivedQuoteComments(blocks, undefined)).toEqual(blocks);
+    expect(withArchivedQuoteComments([], null)).toEqual([]);
   });
 });

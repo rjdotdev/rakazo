@@ -757,7 +757,14 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledWith({
       include: {
         replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+          select: {
+            threadId: true,
+            role: true,
+            botId: true,
+            authorUserId: true,
+            blocks: true,
+            replyQuote: true,
+          },
         },
       },
       where: { threadId: "thread-1", seq: { lt: 6 } },
@@ -821,7 +828,14 @@ describe("thread message pages", () => {
     expect(findMany).toHaveBeenCalledWith({
       include: {
         replyTo: {
-          select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+          select: {
+            threadId: true,
+            role: true,
+            botId: true,
+            authorUserId: true,
+            blocks: true,
+            replyQuote: true,
+          },
         },
       },
       where: { threadId: "thread-1", seq: { gte: Math.max(0, target - 2), lte: target + 2 } },
@@ -941,7 +955,14 @@ describe("authoritative reply previews", () => {
         where: { threadId: "thread-1" },
         include: {
           replyTo: {
-            select: { threadId: true, role: true, botId: true, authorUserId: true, blocks: true },
+            select: {
+              threadId: true,
+              role: true,
+              botId: true,
+              authorUserId: true,
+              blocks: true,
+              replyQuote: true,
+            },
           },
         },
       }),
@@ -1007,6 +1028,100 @@ describe("authoritative reply previews", () => {
     expect(byId.stacked?.extraReplyQuotes).toEqual(extra);
     expect(byId.plain).not.toHaveProperty("extraReplyQuotes");
     expect(byId.broken).not.toHaveProperty("extraReplyQuotes");
+  });
+
+  describe("quote comments", () => {
+    const base = {
+      id: "reply",
+      threadId: "thread-1",
+      seq: 1,
+      role: "user",
+      botId: null,
+      runId: null,
+      createdAt: new Date(),
+      replyToMessageId: "parent",
+      replyQuote: "one",
+      replyTo: null,
+    };
+    const extra = [
+      { messageId: "o1", role: "bot", botId: "bot-1", text: "two" },
+      { messageId: "o2", role: "bot", botId: "bot-1", text: "three" },
+    ];
+    const load = async (rows: unknown[]) =>
+      loadMessagePage(
+        { message: { findMany: vi.fn().mockResolvedValue(rows) } } as unknown as PrismaClient,
+        "thread-1",
+        undefined,
+        100,
+      );
+
+    it("lifts each comment out of the sealed blocks, trimmed and capped, and hides the carrier", async () => {
+      const page = await load([
+        {
+          ...base,
+          blocks: [
+            {
+              kind: "text",
+              text: "Why these?",
+              quoteComments: [`  ${"c".repeat(900)}`, null, "  Third  "],
+            },
+          ],
+          extraReplyQuotes: extra,
+        },
+      ]);
+      const message = page.messages[0]!;
+      expect(message.replyQuoteComment).toBe("c".repeat(500));
+      expect(message.extraReplyQuotes).toEqual([extra[0], { ...extra[1], comment: "Third" }]);
+      expect(message.blocks).toEqual([{ kind: "text", text: "Why these?" }]);
+      expect(JSON.stringify(message)).not.toContain("quoteComments");
+    });
+
+    it("shows a reply made only of quotes with its comments and no empty text block", async () => {
+      const page = await load([
+        { ...base, blocks: [{ kind: "text", text: "", quoteComments: ["Only this"] }] },
+      ]);
+      expect(page.messages[0]).toMatchObject({ replyQuote: "one", replyQuoteComment: "Only this" });
+      expect(page.messages[0]?.blocks).toEqual([]);
+    });
+
+    it("reads a message from before comments existed unchanged", async () => {
+      const page = await load([
+        { ...base, blocks: [{ kind: "text", text: "Plain" }], extraReplyQuotes: extra },
+      ]);
+      const message = page.messages[0]!;
+      expect(message).not.toHaveProperty("replyQuoteComment");
+      expect(message.extraReplyQuotes).toEqual(extra);
+      expect(message.blocks).toEqual([{ kind: "text", text: "Plain" }]);
+    });
+
+    it("never takes a comment from the plaintext quote column", async () => {
+      const page = await load([
+        {
+          ...base,
+          blocks: [{ kind: "text", text: "Plain" }],
+          extraReplyQuotes: [{ ...extra[0], comment: "leaked into the column" }],
+        },
+      ]);
+      expect(page.messages[0]?.extraReplyQuotes).toEqual([extra[0]]);
+      expect(JSON.stringify(page)).not.toContain("leaked into the column");
+    });
+
+    it("previews a parent made only of quotes by its first quote", async () => {
+      const page = await load([
+        {
+          ...base,
+          blocks: [{ kind: "text", text: "Reply" }],
+          replyTo: {
+            threadId: "thread-1",
+            role: "user",
+            botId: null,
+            blocks: [{ kind: "text", text: "", quoteComments: ["Why"] }],
+            replyQuote: "the quoted passage",
+          },
+        },
+      ]);
+      expect(page.messages[0]?.replyPreview).toMatchObject({ text: "the quoted passage" });
+    });
   });
 });
 

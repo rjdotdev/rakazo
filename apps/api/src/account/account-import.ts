@@ -19,6 +19,7 @@ import type {
   AccountImportResult,
   Actor,
   ExtraReplyQuote,
+  MessageBlock,
 } from "@rakazo/contracts";
 import {
   ACCOUNT_EXPORT_FORMAT,
@@ -31,7 +32,14 @@ import {
   attachmentSizeLabel,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
-import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
+import {
+  cleanedQuoteComments,
+  normalizeQuoteComment,
+  organicAvatarFamily,
+  quoteCommentsOf,
+  STOPPED_HELPER_RESULT,
+  withQuoteComments,
+} from "@rakazo/core";
 import {
   createRepos,
   createSpaceForMember,
@@ -287,17 +295,37 @@ function remapPageLinks(value: unknown, ids: ReadonlyMap<string, string>): unkno
  * A reply's further excerpts with the install's new ids. One whose message did not come across
  * keeps its text and points at no message, as it would after that message was deleted.
  */
-function remapExtraReplyQuotes(
+export function remapExtraReplyQuotes(
   quotes: NonNullable<RecordOf<"message">["extraReplyQuotes"]>,
   space: SpaceImport,
 ): ExtraReplyQuote[] {
-  return quotes.map(({ messageId, botId, ...quote }) => {
+  // A comment is never kept here: this column is stored unsealed, and comments travel in the
+  // blocks (see `withArchivedQuoteComments`).
+  return quotes.map(({ messageId, botId, comment: _comment, ...quote }) => {
     const bot = space.optional(botId ?? null);
     return {
       ...quote,
       messageId: space.optional(messageId) ?? randomUUID(),
       ...(bot ? { botId: bot } : {}),
     };
+  });
+}
+
+/**
+ * A message's blocks with the comments on its quotes made safe: every one trimmed and capped,
+ * blank ones dropped, and a comment an archive put beside a further quote folded into the
+ * blocks, where it is sealed with the body.
+ */
+export function withArchivedQuoteComments(
+  blocks: unknown[],
+  quotes: RecordOf<"message">["extraReplyQuotes"],
+): unknown[] {
+  const cleaned = cleanedQuoteComments(blocks);
+  if (!quotes?.some((quote) => quote.comment)) return cleaned;
+  const own = quoteCommentsOf(cleaned);
+  return withQuoteComments(cleaned as MessageBlock[], {
+    first: own.first,
+    extras: quotes.map((quote, index) => own.extras[index] ?? normalizeQuoteComment(quote.comment)),
   });
 }
 
@@ -996,8 +1024,11 @@ class AccountImporter implements ArchiveSink {
         threadId,
         seq: record.seq,
         role: record.role,
-        blocks: settleRunningHelpers(
-          remapPageLinks(remapIds(record.blocks, space.ids), space.ids) as unknown[],
+        blocks: withArchivedQuoteComments(
+          settleRunningHelpers(
+            remapPageLinks(remapIds(record.blocks, space.ids), space.ids) as unknown[],
+          ),
+          record.extraReplyQuotes,
         ) as Prisma.InputJsonValue,
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
