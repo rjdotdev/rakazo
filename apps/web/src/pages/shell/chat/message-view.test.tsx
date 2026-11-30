@@ -337,6 +337,36 @@ it("names the person a reply quotes instead of saying You", () => {
   );
 });
 
+it("names a stacked quote's author only from its loaded source message", () => {
+  const me = { ...ana, id: "user-b", name: "Bea" };
+  const fromAna = { ...authored, id: "ana-message" };
+  const fromMe = { ...authored, id: "my-message", author: me };
+  const reply: ThreadMessage = {
+    ...authored,
+    author: undefined,
+    replyToMessageId: "parent",
+    replyQuote: "Find us",
+    replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
+    extraReplyQuotes: [
+      { messageId: "ana-message", role: "user", text: "Book the table" },
+      { messageId: "my-message", role: "user", text: "At eight" },
+      // Paged out: the saved quote names no person, so it is not taken for the viewer's.
+      { messageId: "paged-out", role: "user", text: "Bring a cake" },
+    ],
+  };
+  renderView(reply.role, reply.blocks, {
+    message: reply,
+    meId: me.id,
+    quoteParents: [fromAna, fromMe, undefined],
+  });
+
+  expect(
+    [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
+      (line) => line.textContent,
+    ),
+  ).toEqual(["↩ Ana: Book the table", "↩ You: At eight", "↩ Bring a cake"]);
+});
+
 function readAloudItem() {
   return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
     (entry) => entry.textContent === "Read aloud",

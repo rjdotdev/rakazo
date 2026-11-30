@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
+import { EXTRA_REPLY_QUOTES_MAX } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
-import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
+import {
+  ComposerReplyPreview,
+  ComposerReplyStack,
+  ReplyLine,
+  TimeSeparator,
+  UnreadDivider,
+} from "./chat-context";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
 
@@ -77,6 +84,147 @@ it("shows a compact composer quote and dismisses it", () => {
   act(() => container.querySelector("button")!.click());
   expect(onDismiss).toHaveBeenCalledOnce();
 });
+it("shows each stacked quote on its own line and jumps to its message", () => {
+  const onJump = vi.fn();
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          extraReplyQuotes: [
+            { messageId: "second", role: "bot", botId: "bot-2", text: "Second\nspan" },
+            { messageId: "third", role: "user", text: "Third span" },
+          ],
+        }}
+        author="Helper"
+        extraAuthor={(quote) => (quote.role === "user" ? "You" : "Other bot")}
+        onJump={onJump}
+      />,
+    ),
+  );
+  const lines = [...container.querySelectorAll("button")].map((button) => button.textContent);
+  expect(lines).toEqual(["↩ Helper: First line", "↩ Other bot: Second span", "↩ You: Third span"]);
+  act(() => container.querySelectorAll<HTMLButtonElement>("button")[2]!.click());
+  expect(onJump).toHaveBeenCalledWith("third");
+});
+it("removes one stacked quote with its own button while Escape cancels the whole reply", () => {
+  const onDismiss = vi.fn();
+  const onEscape = vi.fn();
+  act(() =>
+    root.render(
+      <ComposerReplyPreview
+        author="Helper"
+        text="Quote"
+        quote="Second span"
+        dismissLabel="Remove quote"
+        onDismiss={onDismiss}
+        onEscape={onEscape}
+      />,
+    ),
+  );
+  act(() =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
+  );
+  expect(onEscape).toHaveBeenCalledOnce();
+  expect(onDismiss).not.toHaveBeenCalled();
+  act(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Remove quote"]')!.click(),
+  );
+  expect(onDismiss).toHaveBeenCalledOnce();
+});
+it("leaves Escape to the first quote when a stacked one has no Escape handler", () => {
+  const onDismiss = vi.fn();
+  act(() =>
+    root.render(
+      <ComposerReplyPreview author="Helper" text="Quote" onDismiss={onDismiss} onEscape={null} />,
+    ),
+  );
+  act(() =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })),
+  );
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+it("says how many quotes a reply holds only once the stack is full", () => {
+  const extra = (index: number) => ({
+    message: { ...message, id: `source-${index}` },
+    text: `Span ${index}`,
+    author: "Ada",
+  });
+  const render = (count: number) =>
+    act(() =>
+      root.render(
+        <ComposerReplyStack
+          author="Helper"
+          message={message}
+          quote="First span"
+          extras={Array.from({ length: count }, (_, index) => extra(index))}
+          target={{ botId: "bot" }}
+          onRemove={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      ),
+    );
+  render(EXTRA_REPLY_QUOTES_MAX - 1);
+  expect(container.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(
+    EXTRA_REPLY_QUOTES_MAX,
+  );
+  expect(container.querySelector('[data-testid="reply-stack-limit"]')).toBeNull();
+  render(EXTRA_REPLY_QUOTES_MAX);
+  expect(container.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(
+    EXTRA_REPLY_QUOTES_MAX + 1,
+  );
+  expect(container.querySelector('[data-testid="reply-stack-limit"]')?.textContent).toBe(
+    `Up to ${EXTRA_REPLY_QUOTES_MAX + 1} quotes per reply`,
+  );
+});
+it("shows the stacked quotes of a reply that lost both its first target and its excerpt", () => {
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyToMessageId: undefined,
+          replyPreview: undefined,
+          extraReplyQuotes: [{ messageId: "second", role: "bot", text: "Kept span" }],
+        }}
+        author="Helper"
+        extraAuthor={() => "Helper"}
+      />,
+    ),
+  );
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toBe(
+    "Original message unavailable",
+  );
+  expect(container.querySelector('[data-testid="reply-extra-preview"]')?.textContent).toBe(
+    "↩ Helper: Kept span",
+  );
+});
+it("names each stacked quote's author by its place, and no one it cannot tell", () => {
+  const extraAuthor = vi.fn((_quote: unknown, index: number) =>
+    index === 2 ? undefined : `Author ${index}`,
+  );
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          extraReplyQuotes: [
+            { messageId: "a", role: "user", text: "One" },
+            { messageId: "b", role: "user", text: "Two" },
+            { messageId: "c", role: "user", text: "Three" },
+          ],
+        }}
+        author="Helper"
+        extraAuthor={extraAuthor}
+      />,
+    ),
+  );
+  expect(
+    [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
+      (line) => line.textContent,
+    ),
+  ).toEqual(["↩ Author 0: One", "↩ Author 1: Two", "↩ Three"]);
+});
 it("navigates a one-line authoritative quote without a loaded parent", () => {
   const onJump = vi.fn();
   act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
@@ -100,6 +248,33 @@ it("renders a deleted target as static unavailable text", () => {
   );
   expect(container.textContent).toBe("Original message unavailable");
   expect(container.querySelector("button")).toBeNull();
+});
+it("keeps the stacked quotes of a reply whose first target was deleted", () => {
+  const onJump = vi.fn();
+  act(() =>
+    root.render(
+      <ReplyLine
+        message={{
+          ...message,
+          replyToMessageId: undefined,
+          replyQuote: "Old text",
+          replyPreview: null,
+          extraReplyQuotes: [{ messageId: "second", role: "user", text: "Still here" }],
+        }}
+        author="Helper"
+        extraAuthor={() => "You"}
+        onJump={onJump}
+      />,
+    ),
+  );
+  expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toBe(
+    "Original message unavailable",
+  );
+  const buttons = container.querySelectorAll("button");
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]?.textContent).toBe("↩ You: Still here");
+  act(() => buttons[0]!.click());
+  expect(onJump).toHaveBeenCalledWith("second");
 });
 
 it("dismisses a composer reply with Escape, but not the Escape that ends an IME composition", () => {

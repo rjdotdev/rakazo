@@ -42,10 +42,12 @@ describe("withPendingSends", () => {
   });
 
   it("shows the reply a send carries", () => {
-    const reply = { ...pending, replyToMessageId: "m1", replyQuote: "hi" };
+    const extraReplyQuotes = [{ messageId: "m2", role: "bot" as const, botId: "b1", text: "yo" }];
+    const reply = { ...pending, replyToMessageId: "m1", replyQuote: "hi", extraReplyQuotes };
     expect(withPendingSends(messages, [reply], "bot1", "t1", "me")[2]).toMatchObject({
       replyToMessageId: "m1",
       replyQuote: "hi",
+      extraReplyQuotes,
     });
   });
 

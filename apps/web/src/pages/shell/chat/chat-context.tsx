@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ReplyPreview, ThreadMessage } from "@rakazo/contracts";
+import type { ExtraReplyQuote, ReplyPreview, ThreadMessage } from "@rakazo/contracts";
+import { EXTRA_REPLY_QUOTES_MAX } from "@rakazo/contracts";
 import {
   formatTimeSeparator,
   isPageOriginReply,
   isPeerReceiptBlocks,
+  replyAttachment,
   replyLabel,
   replyLineLabel,
+  replyLineText,
 } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
@@ -13,6 +16,7 @@ import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
+import { previewMessageText } from "./chat-shared";
 
 function ReplyThumbnail({
   attachment,
@@ -83,6 +87,8 @@ export function ComposerReplyPreview({
   attachment,
   target,
   onDismiss,
+  onEscape = onDismiss,
+  dismissLabel,
 }: {
   author: string;
   text: string;
@@ -90,10 +96,14 @@ export function ComposerReplyPreview({
   attachment?: ReplyPreview["attachment"];
   target?: ArtifactTarget;
   onDismiss: () => void;
+  /** Escape cancels the whole reply; a stacked quote's own button drops only that quote. */
+  onEscape?: (() => void) | null;
+  dismissLabel?: string;
 }) {
   const { t } = useLingui();
-  // Subscribed again whenever onDismiss changes, so it stays after Escape handlers mounted since.
+  // Subscribed again whenever onEscape changes, so it stays after Escape handlers mounted since.
   useEffect(() => {
+    if (!onEscape) return;
     const onKey = (event: KeyboardEvent) => {
       if (
         event.key === "Escape" &&
@@ -102,12 +112,12 @@ export function ComposerReplyPreview({
         event.keyCode !== 229
       ) {
         event.preventDefault();
-        onDismiss();
+        onEscape();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onDismiss]);
+  }, [onEscape]);
   return (
     <div
       data-testid="reply-chip"
@@ -122,7 +132,7 @@ export function ComposerReplyPreview({
       </span>
       <button
         type="button"
-        aria-label={t`Cancel reply`}
+        aria-label={dismissLabel ?? t`Cancel reply`}
         onClick={onDismiss}
         className="shrink-0 text-muted-foreground hover:text-foreground"
       >
@@ -132,61 +142,148 @@ export function ComposerReplyPreview({
   );
 }
 
+/** The first quote and every one stacked after it, as the server accepts them on one reply. */
+const QUOTES_PER_REPLY = EXTRA_REPLY_QUOTES_MAX + 1;
+
+/** The quoted message's chip, then one chip per stacked excerpt; Escape cancels them all. */
+export function ComposerReplyStack({
+  author,
+  message,
+  quote,
+  extras,
+  target,
+  onRemove,
+  onCancel,
+}: {
+  author: string;
+  message: ThreadMessage;
+  quote?: string | null;
+  extras: ReadonlyArray<{ message: ThreadMessage; text: string; author: string }>;
+  target: ArtifactTarget;
+  /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
+  onRemove: (index: number) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      <ComposerReplyPreview
+        author={author}
+        text={previewMessageText(message)}
+        quote={quote}
+        attachment={replyAttachment(message.blocks)}
+        target={target}
+        dismissLabel={extras.length ? t`Remove quote` : undefined}
+        onDismiss={() => (extras.length ? onRemove(0) : onCancel())}
+        onEscape={onCancel}
+      />
+      {extras.map((extra, index) => (
+        <ComposerReplyPreview
+          key={`${extra.message.id}:${index}`}
+          author={extra.author}
+          text={previewMessageText(extra.message)}
+          quote={extra.text}
+          dismissLabel={t`Remove quote`}
+          onDismiss={() => onRemove(index + 1)}
+          onEscape={null}
+        />
+      ))}
+      {extras.length >= EXTRA_REPLY_QUOTES_MAX ? (
+        // Further selections are ignored once the stack is full; say so instead of doing nothing.
+        <p
+          data-testid="reply-stack-limit"
+          role="status"
+          className="mb-2 px-3 text-label text-muted-foreground"
+        >
+          {t`Up to ${QUOTES_PER_REPLY} quotes per reply`}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 export function ReplyLine({
   message,
   fallbackText,
   target,
   author,
+  extraAuthor,
   onJump,
 }: {
   message: ThreadMessage;
   fallbackText?: string;
   target?: ArtifactTarget;
   author: string;
+  /**
+   * Who wrote a further quoted message, for the lines after the first, by its place among them;
+   * undefined when that cannot be told, and the line then names no one.
+   */
+  extraAuthor?: (quote: ExtraReplyQuote, index: number) => string | undefined;
   onJump?: (id: string) => void;
 }) {
   const { t } = useLingui();
   // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
   if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return null;
-  if (!message.replyToMessageId && message.replyQuote == null) return null;
+  const extraQuotes = message.extraReplyQuotes ?? [];
+  if (!message.replyToMessageId && message.replyQuote == null && !extraQuotes.length) return null;
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
-  if (unavailable)
-    return (
-      <div
-        data-testid="reply-parent-preview"
-        className={cn(
-          "mb-1 truncate text-label text-muted-foreground",
-          message.role === "user" && "text-end",
-        )}
-      >{t`Original message unavailable`}</div>
-    );
   const attachment = message.replyPreview?.attachment;
   const text = replyLineLabel(message, fallbackText, {
     photo: t`Photo`,
     attachment: t`Attachment`,
   });
   const excerpt = text.replace(/\s+/gu, " ").slice(0, 120);
+  const quoteButton =
+    "mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground";
   // The wrapper aligns in the frame's direction; the quote keeps its own text direction.
   return (
-    <div className={cn("flex", message.role === "user" && "justify-end")}>
-      <button
-        type="button"
-        data-testid="reply-parent-preview"
-        aria-label={t`Jump to replied message: ${excerpt}`}
-        onClick={() => {
-          if (message.replyToMessageId) onJump?.(message.replyToMessageId);
-        }}
-        className="mb-1 flex min-w-0 max-w-full items-center gap-1 text-start text-label text-muted-foreground hover:text-foreground"
-        dir="auto"
-      >
-        <span aria-hidden="true">↩ </span>
-        {attachment?.kind === "image" && target ? (
-          <ReplyThumbnail attachment={attachment} target={target} lazy />
-        ) : null}
-        <span className="min-w-0 truncate">
-          {author}: {text}
-        </span>
-      </button>
+    <div className={cn("flex flex-col", message.role === "user" ? "items-end" : "items-start")}>
+      {unavailable ? (
+        <div
+          data-testid="reply-parent-preview"
+          className="mb-1 truncate text-label text-muted-foreground"
+        >{t`Original message unavailable`}</div>
+      ) : (
+        <button
+          type="button"
+          data-testid="reply-parent-preview"
+          aria-label={t`Jump to replied message: ${excerpt}`}
+          onClick={() => {
+            if (message.replyToMessageId) onJump?.(message.replyToMessageId);
+          }}
+          className={quoteButton}
+          dir="auto"
+        >
+          <span aria-hidden="true">↩ </span>
+          {attachment?.kind === "image" && target ? (
+            <ReplyThumbnail attachment={attachment} target={target} lazy />
+          ) : null}
+          <span className="min-w-0 truncate">
+            {author}: {text}
+          </span>
+        </button>
+      )}
+      {extraQuotes.map((quote, index) => {
+        const label = replyLineText(quote.text, undefined, "");
+        const quoteAuthor = extraAuthor?.(quote, index);
+        return (
+          <button
+            // The same text can be quoted twice from different messages, so the place keeps keys apart.
+            key={`${quote.messageId}:${index}`}
+            type="button"
+            data-testid="reply-extra-preview"
+            aria-label={t`Jump to replied message: ${label.slice(0, 120)}`}
+            onClick={() => onJump?.(quote.messageId)}
+            className={quoteButton}
+            dir="auto"
+          >
+            <span aria-hidden="true">↩ </span>
+            <span className="min-w-0 truncate">
+              {quoteAuthor ? `${quoteAuthor}: ${label}` : label}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -85,6 +85,7 @@ export const MessageView = memo(function MessageView({
   memberName,
   peerBot,
   replyParent,
+  quoteParents,
   onJumpToMessage,
   onRefresh,
   onBotChanged,
@@ -135,6 +136,8 @@ export const MessageView = memo(function MessageView({
     botId: string,
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
+  /** The loaded messages the reply's further quotes came from, in their order. */
+  quoteParents?: readonly (ThreadMessage | undefined)[];
   onJumpToMessage?: (messageId: string) => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
@@ -210,6 +213,8 @@ export const MessageView = memo(function MessageView({
     [mentions, onOpenBot, peerBot],
   );
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
+  const quoteBotName = (botId: string | undefined) =>
+    (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId);
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
@@ -250,9 +255,17 @@ export const MessageView = memo(function MessageView({
             author: message.replyPreview?.author ?? replyParent?.author,
           },
           meId,
-          (botId) => (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId),
+          quoteBotName,
           { you: t`You`, bot: t`Bot` },
         )}
+        // The saved quote names no person: only a loaded source message proves who wrote it,
+        // and a paged-out one stays unnamed rather than read as the viewer's.
+        extraAuthor={(quote, index) => {
+          const source = quote.role === "user" ? quoteParents?.[index] : quote;
+          return source
+            ? messageAuthorName(source, meId, quoteBotName, { you: t`You`, bot: t`Bot` })
+            : undefined;
+        }}
         onJump={onJumpToMessage}
       />
     </>
