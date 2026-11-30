@@ -7,6 +7,7 @@ import {
   loadRunHistoryMessages,
   loadRunSourceAttachmentMessages,
   RunHistoryWriteError,
+  storedExtraReplyQuotes,
 } from "./messages.js";
 
 function transaction() {
@@ -376,5 +377,165 @@ describe("loadRunHistoryMessages", () => {
     expect(findMany.mock.calls[0]?.[0]?.select).toHaveProperty("toolHistory", true);
     expect(runFindMany).toHaveBeenCalledOnce();
     expect(loaded[0]?.toolHistory).toBeNull();
+  });
+});
+
+describe("quote comments", () => {
+  const quoted = {
+    threadId: "thread-1",
+    role: "user" as const,
+    authorUserId: "user-a",
+    replyToMessageId: "parent",
+    replyQuote: "first passage",
+  };
+
+  it("seals each comment into the blocks and keeps the plaintext quote columns free of them", async () => {
+    const tx = transaction();
+    await createThreadMessageInTransaction(tx as unknown as Prisma.TransactionClient, {
+      ...quoted,
+      blocks: [{ kind: "text", text: "Why these?" }],
+      replyQuoteComment: "  The first one matters  ",
+      extraReplyQuotes: [
+        { messageId: "m2", role: "bot", text: "second passage", comment: "Second note" },
+        { messageId: "m3", role: "user", text: "third passage" },
+      ],
+    });
+    const { data } = tx.message.create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect(data.blocks).toEqual([
+      {
+        kind: "text",
+        text: "Why these?",
+        quoteComments: ["The first one matters", "Second note"],
+      },
+    ]);
+    expect(data.extraReplyQuotes).toEqual([
+      { messageId: "m2", role: "bot", text: "second passage" },
+      { messageId: "m3", role: "user", text: "third passage" },
+    ]);
+    const { blocks: _sealed, ...plain } = data;
+    const columns = JSON.stringify(plain);
+    expect(columns).not.toContain("first one matters");
+    expect(columns).not.toContain("Second note");
+  });
+
+  it("carries the comments on an empty text block for a reply made only of quotes", async () => {
+    const tx = transaction();
+    await createThreadMessageInTransaction(tx as unknown as Prisma.TransactionClient, {
+      ...quoted,
+      blocks: [],
+      replyQuoteComment: "Just this",
+    });
+    const { data } = tx.message.create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect(data.blocks).toEqual([{ kind: "text", text: "", quoteComments: ["Just this"] }]);
+  });
+
+  it("writes a message with no comments exactly as before", async () => {
+    const tx = transaction();
+    const blocks = [{ kind: "text" as const, text: "Hello" }];
+    await createThreadMessageInTransaction(tx as unknown as Prisma.TransactionClient, {
+      ...quoted,
+      blocks,
+      replyQuoteComment: "   ",
+      extraReplyQuotes: [{ messageId: "m2", role: "bot", text: "second passage" }],
+    });
+    const { data } = tx.message.create.mock.calls[0]![0] as { data: Record<string, unknown> };
+    expect(data.blocks).toEqual(blocks);
+  });
+
+  it("reads further quotes without a comment a plaintext row may hold", () => {
+    expect(
+      storedExtraReplyQuotes({
+        id: "message-1",
+        extraReplyQuotes: [
+          { messageId: "m2", role: "bot", text: "second passage", comment: "x".repeat(900) },
+        ],
+      }),
+    ).toEqual([{ messageId: "m2", role: "bot", text: "second passage" }]);
+    expect(storedExtraReplyQuotes({ id: "message-2", extraReplyQuotes: null })).toEqual([]);
+    expect(
+      storedExtraReplyQuotes({
+        id: "message-3",
+        extraReplyQuotes: [{ messageId: "m2", role: "bot", text: "second passage" }],
+      }),
+    ).toEqual([{ messageId: "m2", role: "bot", text: "second passage" }]);
+  });
+});
+
+describe("run history and quote comments", () => {
+  const stored = (blocks: unknown, extra: Record<string, unknown> = {}) => ({
+    id: "m-1",
+    threadId: "t-1",
+    seq: 1,
+    role: "user",
+    botId: null,
+    runId: null,
+    blocks,
+    authorUserId: "user-1",
+    createdAt: new Date(0),
+    replyToMessageId: "parent",
+    replyQuote: "first passage",
+    extraReplyQuotes: [{ messageId: "o", role: "bot", text: "second passage" }],
+    replyTo: null,
+    clientNonce: null,
+    steeringMessages: [],
+    toolHistory: null,
+    ...extra,
+  });
+  const load = async (row: unknown, routine?: { routineId: string; earlierResults: number }) => {
+    const prisma = {
+      $queryRaw: vi.fn().mockResolvedValue([{ id: "m-1" }]),
+      message: { findMany: vi.fn().mockResolvedValue([row]) },
+      run: { findMany: vi.fn() },
+    } as unknown as PrismaClient;
+    return loadRunHistoryMessages(
+      prisma,
+      { id: "run-2", threadId: "t-1", botId: "bot-1", userId: "user-1" },
+      10,
+      undefined,
+      routine,
+      { includeToolHistory: false },
+    );
+  };
+
+  it("hands the comments over beside their quotes, capped, with the carrier out of the blocks", async () => {
+    const [message] = await load(
+      stored([{ kind: "text", text: "Why?", quoteComments: [`  ${"c".repeat(900)}`, " Second "] }]),
+    );
+    expect(message).toMatchObject({
+      blocks: [{ kind: "text", text: "Why?" }],
+      replyQuoteComment: "c".repeat(500),
+      extraReplyQuotes: [
+        { messageId: "o", role: "bot", text: "second passage", comment: "Second" },
+      ],
+    });
+  });
+
+  it("gives a reply made only of quotes no empty text block", async () => {
+    const [message] = await load(
+      stored([{ kind: "text", text: "", quoteComments: ["Only this"] }]),
+    );
+    expect(message?.blocks).toEqual([]);
+    expect(message?.replyQuoteComment).toBe("Only this");
+  });
+
+  it("reads a message from before comments existed as it was", async () => {
+    const blocks = [{ kind: "text", text: "Plain" }];
+    const [message] = await load(stored(blocks));
+    expect(message?.blocks).toEqual(blocks);
+    expect(message?.replyQuoteComment).toBeUndefined();
+    expect(message?.extraReplyQuotes).toEqual([
+      { messageId: "o", role: "bot", text: "second passage" },
+    ]);
+  });
+
+  it("reads no comment into a routine run, which reads no quotes", async () => {
+    const [message] = await load(
+      stored([{ kind: "text", text: "Why?", quoteComments: ["Private"] }], {
+        role: "user",
+      }),
+      { routineId: "routine-1", earlierResults: 0 },
+    );
+    expect(message?.replyQuoteComment).toBeUndefined();
+    expect(JSON.stringify(message)).not.toContain("Private");
   });
 });

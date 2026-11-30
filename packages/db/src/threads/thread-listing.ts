@@ -91,10 +91,15 @@ export async function withLatestBotRuns<T extends { thread: { id: string } | nul
   });
 }
 
-export function previewFromBlocks(blocks: unknown): string {
+/**
+ * A message's one-line preview: its first text. A reply made only of quotes has none, so the
+ * first quote stands in rather than a blank line.
+ */
+export function previewFromBlocks(blocks: unknown, quote?: string | null): string {
   const rows = Array.isArray(blocks) ? blocks : [];
   // A delivery's text is the bot's prompt, hidden in chat.
   if (isDeliveryMessage(rows)) return "";
+  let text = "";
   for (const block of rows) {
     if (
       block &&
@@ -102,8 +107,10 @@ export function previewFromBlocks(blocks: unknown): string {
       "text" in block &&
       typeof (block as { text?: unknown }).text === "string"
     ) {
-      return plainTextFromMarkdown((block as { text: string }).text);
+      text = plainTextFromMarkdown((block as { text: string }).text);
+      break;
     }
   }
-  return "";
+  if (text || !quote) return text;
+  return plainTextFromMarkdown(quote);
 }

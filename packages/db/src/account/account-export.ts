@@ -1,5 +1,6 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import { PageIconColorSchema } from "@rakazo/contracts";
+import { cleanedQuoteComments } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
 import { storedExtraReplyQuotes } from "../threads/messages.js";
@@ -113,6 +114,47 @@ type Written = { artifacts: Array<{ id: string; storageKey: string }>; botIds: s
 type Json = Extract<AccountExportRecord, { type: "message" }>["blocks"];
 // Prisma's and zod's JSON types describe the same values but don't line up in TypeScript.
 const json = (value: Prisma.JsonValue) => value as Json;
+
+type ExportedMessageRow = {
+  id: string;
+  seq: number;
+  role: string;
+  blocks: Prisma.JsonValue;
+  botId: string | null;
+  replyToMessageId: string | null;
+  replyQuote: string | null;
+  extraReplyQuotes: Prisma.JsonValue | null;
+  createdAt: Date;
+};
+
+/**
+ * One message as the archive holds it. The comments on its quotes ride inside its blocks, as
+ * they do in the database, trimmed and capped; the plaintext quote column carries none.
+ */
+export function messageRecord(
+  message: ExportedMessageRow,
+  threadId: string,
+  ownBot: (id: string | null) => string | null,
+): AccountExportRecord {
+  // An unreadable value is left out rather than guessed.
+  const extraReplyQuotes = storedExtraReplyQuotes(message).map(({ botId, ...quote }) => {
+    const own = ownBot(botId ?? null);
+    return own ? { ...quote, botId: own } : quote;
+  });
+  return {
+    type: "message",
+    ...message,
+    blocks: json(
+      Array.isArray(message.blocks)
+        ? (cleanedQuoteComments(message.blocks) as Prisma.JsonArray)
+        : message.blocks,
+    ),
+    threadId,
+    botId: ownBot(message.botId),
+    extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,
+    createdAt: iso(message.createdAt),
+  };
+}
 const iso = (date: Date) => date.toISOString();
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
@@ -276,22 +318,7 @@ async function* spaceRecords(
             createdAt: true,
           },
         });
-        for (const message of messages) {
-          // An unreadable value is left out rather than guessed.
-          const extraReplyQuotes = storedExtraReplyQuotes(message).map(({ botId, ...quote }) => {
-            const own = ownBot(botId ?? null);
-            return own ? { ...quote, botId: own } : quote;
-          });
-          yield {
-            type: "message",
-            ...message,
-            blocks: json(message.blocks),
-            threadId: thread.id,
-            botId: ownBot(message.botId),
-            extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,
-            createdAt: iso(message.createdAt),
-          };
-        }
+        for (const message of messages) yield messageRecord(message, thread.id, ownBot);
         if (messages.length < PAGE) break;
         seq = messages.at(-1)!.seq;
       }

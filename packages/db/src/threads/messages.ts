@@ -1,6 +1,11 @@
 import type { ExtraReplyQuote, MessageAuthor, MessageBlock, ToolHistory } from "@rakazo/contracts";
 import { ExtraReplyQuotesSchema } from "@rakazo/contracts";
-import { splitToolHistory } from "@rakazo/core";
+import {
+  quoteCommentsOf,
+  splitToolHistory,
+  withoutQuoteComments,
+  withQuoteComments,
+} from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { readJsonColumn } from "../database/json-column.js";
@@ -10,18 +15,65 @@ import {
 } from "../database/transaction-retry.js";
 import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-reads.js";
 
-/** The further excerpts a stored reply quotes; none when the column is empty or unreadable. */
+/**
+ * The further excerpts a stored reply quotes; none when the column is empty or unreadable. The
+ * column is plaintext, so it never holds a comment: comments live in the sealed blocks, and
+ * one found here (from a row written by another release) is not read.
+ */
 export function storedExtraReplyQuotes(message: {
   id: string;
   extraReplyQuotes?: unknown;
 }): ExtraReplyQuote[] {
   if (message.extraReplyQuotes == null) return [];
+  const value = Array.isArray(message.extraReplyQuotes)
+    ? message.extraReplyQuotes.map((quote) => {
+        if (!quote || typeof quote !== "object" || !("comment" in quote)) return quote;
+        const { comment: _comment, ...rest } = quote as Record<string, unknown>;
+        return rest;
+      })
+    : message.extraReplyQuotes;
   return readJsonColumn(
     ExtraReplyQuotesSchema,
-    message.extraReplyQuotes,
+    value,
     { table: "messages", column: "extraReplyQuotes", id: message.id },
     { fallback: [] },
   );
+}
+
+/** A message read for a run, without the sealed carrier its quote comments are stored on. */
+function withoutCarrier<M extends { blocks: Prisma.JsonValue }>(message: M): M {
+  const bare = (blocks: Prisma.JsonValue) =>
+    Array.isArray(blocks)
+      ? (withoutQuoteComments(blocks as Array<{ kind: string }>) as Prisma.JsonArray)
+      : blocks;
+  const parent = (message as { replyTo?: { blocks: Prisma.JsonValue } | null }).replyTo;
+  return {
+    ...message,
+    blocks: bare(message.blocks),
+    ...(parent ? { replyTo: { ...parent, blocks: bare(parent.blocks) } } : {}),
+  };
+}
+
+/**
+ * A message read for a run with its quote comments handed over beside their quotes, as a page
+ * shows them: trimmed and capped, never taken from the plaintext quote column.
+ */
+function withLiftedQuoteComments<
+  M extends { blocks: Prisma.JsonValue; extraReplyQuotes?: Prisma.JsonValue | null },
+>(message: M): M & { replyQuoteComment?: string } {
+  const { first, extras } = quoteCommentsOf(message.blocks);
+  const quotes = Array.isArray(message.extraReplyQuotes)
+    ? message.extraReplyQuotes.map((quote, index) => {
+        if (!quote || typeof quote !== "object" || Array.isArray(quote)) return quote;
+        const { comment: _stored, ...rest } = quote;
+        return extras[index] ? { ...rest, comment: extras[index] } : rest;
+      })
+    : message.extraReplyQuotes;
+  return {
+    ...withoutCarrier(message),
+    ...(message.extraReplyQuotes === undefined ? {} : { extraReplyQuotes: quotes }),
+    ...(first ? { replyQuoteComment: first } : {}),
+  };
 }
 
 /**
@@ -160,13 +212,13 @@ export async function loadRunHistoryMessages(
     .map((message) =>
       routine
         ? {
-            ...message,
+            ...withoutCarrier(message),
             replyToMessageId: null,
             replyQuote: null,
             extraReplyQuotes: null,
             replyTo: null,
           }
-        : message,
+        : withLiftedQuoteComments(message),
     );
   return includeToolHistory ? withOwnToolHistory(prisma, run, messages) : messages;
 }
@@ -340,6 +392,8 @@ export interface CreateThreadMessageInput {
   authorUserId?: string;
   replyToMessageId?: string;
   replyQuote?: string;
+  /** The comment on the first quote; stored in the sealed blocks, like each further quote's. */
+  replyQuoteComment?: string;
   extraReplyQuotes?: ExtraReplyQuote[];
   runId?: string;
   clientNonce?: string;
@@ -392,7 +446,18 @@ export async function createThreadMessageInTransaction(
     });
   }
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
-  const split = splitToolHistory(input.blocks);
+  // Comments on the quotes are the person's words: they go into the sealed blocks, and the
+  // plaintext quote columns beside them never hold one.
+  const commented =
+    input.extraReplyQuotes?.some((quote) => quote.comment) || input.replyQuoteComment;
+  const split = splitToolHistory(
+    commented
+      ? withQuoteComments(input.blocks, {
+          first: input.replyQuoteComment,
+          extras: input.extraReplyQuotes?.map((quote) => quote.comment),
+        })
+      : input.blocks,
+  );
   const toolHistory = input.toolHistory ?? split.toolHistory;
   return tx.message.create({
     data: {
@@ -405,7 +470,13 @@ export async function createThreadMessageInTransaction(
       authorUserId: input.authorUserId,
       replyToMessageId: input.replyToMessageId,
       replyQuote: input.replyQuote,
-      ...(input.extraReplyQuotes?.length ? { extraReplyQuotes: input.extraReplyQuotes } : {}),
+      ...(input.extraReplyQuotes?.length
+        ? {
+            extraReplyQuotes: input.extraReplyQuotes.map(
+              ({ comment: _comment, ...quote }) => quote,
+            ),
+          }
+        : {}),
       runId: input.runId,
       clientNonce: input.clientNonce,
       nativeCalendarSessionId: input.nativeCalendarSessionId,

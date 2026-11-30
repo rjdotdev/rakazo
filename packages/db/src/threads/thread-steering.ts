@@ -7,7 +7,9 @@ import {
   isConversationalRun,
   messagingChannelId,
   QUEUE_HOLDING_RUN_STATUSES,
+  quoteCommentsOf,
   STEERING_CONTINUATION_PROMPT,
+  withoutQuoteComments,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -146,7 +148,7 @@ async function claimSteeringOnce(
               : {}),
         },
       },
-      include: { message: { select: { id: true, blocks: true, seq: true } } },
+      include: { message: { select: { id: true, blocks: true, seq: true, replyQuote: true } } },
       orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
     });
     if (steering.length === 0) return [];
@@ -210,11 +212,15 @@ async function claimSteeringOnce(
       return intact && item.userId === run.userId;
     };
     return steering.map((item) => {
-      const blocks = storedMessageBlocks(item.message);
+      const stored = storedMessageBlocks(item.message);
+      const blocks = withoutQuoteComments(stored);
       return {
         id: item.id,
         messageId: item.messageId,
-        text: blocksToAgentHistoryText(blocks),
+        // A reply made only of quotes has no text; it is handed over as what it quotes.
+        text:
+          blocksToAgentHistoryText(blocks) ||
+          quotesOnlyText(item.message.replyQuote, quoteCommentsOf(stored).first),
         blocks,
         origin:
           item.originTrigger === "webhook"
@@ -415,6 +421,11 @@ function continuationModelPin(
     thinkingLevel: first.thinkingLevel ?? null,
     modelPinned: true,
   };
+}
+
+function quotesOnlyText(quote: string | null | undefined, comment: string | undefined): string {
+  if (!quote) return "";
+  return [`Quoted: "${quote}"`, ...(comment ? [`Comment: ${comment}`] : [])].join("\n");
 }
 
 export function hasChannelMessage(blocks: readonly MessageBlock[]): boolean {

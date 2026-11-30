@@ -5328,6 +5328,62 @@ describe("claimSteering", () => {
     },
   );
 
+  it("hands a steered reply made only of quotes over as its quote and comment, not a blank", async () => {
+    const claim = async (message: Record<string, unknown>) => {
+      const tx = {
+        $queryRaw: vi.fn(),
+        run: {
+          findFirst: vi
+            .fn()
+            .mockResolvedValue({ id: "run-1", spaceId: "space-1", userId: "user-1" }),
+          findUnique: vi.fn().mockResolvedValue({ status: "running", startedAt: null }),
+        },
+        thread: {
+          findUniqueOrThrow: vi.fn().mockResolvedValue({ nextMessageSeq: 7 }),
+          update: vi.fn().mockResolvedValue({ nextEventSeq: 1 }),
+        },
+        event: { create: vi.fn() },
+        steeringMessage: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "steer-1",
+              messageId: "message-1",
+              userId: "user-1",
+              originTrigger: null,
+              message: { seq: 5, ...message },
+            },
+          ]),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+      };
+      const prisma = {
+        $transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
+      } as unknown as PrismaClient;
+      const [claimed] = await claimSteering(prisma, {
+        threadId: "thread-1",
+        botId: "bot-1",
+        runId: "run-1",
+        leaseOwner: "worker-1",
+        leaseFence: 2,
+        seenIds: [],
+      });
+      return claimed;
+    };
+    const quoted = await claim({
+      blocks: [{ kind: "text", text: "", quoteComments: ["Check this"] }],
+      replyQuote: "the quoted passage",
+    });
+    expect(quoted?.blocks).toEqual([]);
+    expect(quoted?.text).toBe('Quoted: "the quoted passage"\nComment: Check this');
+    // A message with its own text is handed over as it was, carrier and quote left out.
+    const typed = await claim({
+      blocks: [{ kind: "text", text: "Hello", quoteComments: ["Check this"] }],
+      replyQuote: "the quoted passage",
+    });
+    expect(typed?.blocks).toEqual([{ kind: "text", text: "Hello" }]);
+    expect(typed?.text).toBe("Hello");
+  });
+
   it("claims pending messages for the fenced run in message order", async () => {
     const tx = {
       $queryRaw: vi.fn(),
