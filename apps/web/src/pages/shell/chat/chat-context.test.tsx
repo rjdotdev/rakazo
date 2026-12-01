@@ -677,6 +677,8 @@ describe("quote cards in a sent reply", () => {
     expect(row.tagName).toBe("UL");
     expect(row.className).toContain("overflow-x-auto");
     expect(row.className).toContain("scroll-fade-x");
+    // A quarter of a card fades, so a cut card reads as more to scroll to, not as a hard clip.
+    expect(row.className).toContain("scroll-fade-16");
     expect(row.className).toContain("snap-x");
     expect(row.className).not.toContain("flex-wrap");
     expect(row.querySelectorAll(":scope > li")).toHaveLength(9);
@@ -684,6 +686,16 @@ describe("quote cards in a sent reply", () => {
       expect(card.className).toContain("shrink-0");
       expect(card.className).toContain("snap-start");
     }
+  });
+
+  it("lets the keyboard scroll a row that holds a card with no button", () => {
+    render({ canJumpToExtra: () => false });
+    const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
+    expect(row().tabIndex).toBe(0);
+
+    // Cards that are buttons already scroll into view as focus reaches them.
+    render();
+    expect(row().hasAttribute("tabindex")).toBe(false);
   });
 
   it("right-aligns the row with the user's own bubble and left-aligns a bot's", () => {

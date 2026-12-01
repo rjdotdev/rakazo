@@ -23,7 +23,8 @@ export function cardExcerpt(text: string): string {
 
 /**
  * One row of cards that scrolls sideways when they do not fit. The cards snap into place, and
- * the edge a card is cut off at fades out so the row reads as scrollable.
+ * the edge a card is cut off at fades out over a quarter of a card, so the row reads as
+ * scrollable rather than clipped.
  */
 export function QuoteCardList({
   label,
@@ -31,23 +32,28 @@ export function QuoteCardList({
   className,
   children,
   listRef,
+  focusable = false,
 }: {
   label: string;
   testId: string;
   className?: string;
   children: ReactNode;
   listRef?: Ref<HTMLUListElement>;
+  /** For a row with cards focus cannot reach, so the keyboard can still scroll to them. */
+  focusable?: boolean;
 }) {
   return (
     <ul
       ref={listRef}
       aria-label={label}
       data-testid={testId}
+      tabIndex={focusable ? 0 : undefined}
       className={cn(
         "rk-scroll m-0 flex max-w-full snap-mandatory list-none gap-2 p-0 pb-0.5",
+        focusable && "rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
         quoteCardsVertical()
           ? verticalQuoteList
-          : "scroll-fade-x scroll-fade-8 snap-x overflow-x-auto",
+          : "scroll-fade-x scroll-fade-16 snap-x overflow-x-auto",
         className,
       )}
     >

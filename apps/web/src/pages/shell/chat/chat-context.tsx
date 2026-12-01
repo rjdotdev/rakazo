@@ -196,10 +196,17 @@ export function ReplyLine({
     "focus-visible:ring-2 focus-visible:ring-ring",
   );
   const side = message.role === "user" ? "items-end" : "items-start";
+  const plainCards =
+    unavailable || (canJumpToExtra && extraQuotes.some((quote, i) => !canJumpToExtra(quote, i)));
   // The wrapper aligns in the frame's direction; each card keeps its own text direction.
   return (
     <div className={cn("flex flex-col", side)}>
-      <QuoteCardList label={t`Quotes`} testId="reply-quote-cards" className="mb-1">
+      <QuoteCardList
+        label={t`Quotes`}
+        testId="reply-quote-cards"
+        className="mb-1"
+        focusable={Boolean(plainCards)}
+      >
         <li className={quoteCardFrame}>
           {unavailable ? (
             <div data-testid="reply-parent-preview" className={cn(quoteCardInner, "pe-2.5")}>
