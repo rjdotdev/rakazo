@@ -43,6 +43,7 @@ const cardFace = "flex min-w-0 flex-1 items-start gap-2 rounded-xl py-1.5 ps-2.5
 export function QuoteStack({
   count,
   front,
+  frontAction,
   row,
   expanded,
   onExpandedChange,
@@ -50,6 +51,8 @@ export function QuoteStack({
   count: number;
   /** What the card in front shows. The cards behind are blank, so it never cuts their words. */
   front: ReactNode;
+  /** A control laid over the end of the card in front, such as its x; it never opens the stack. */
+  frontAction?: ReactNode;
   /** The quotes as their scrolling row, shown when the stack is open. */
   row: ReactNode;
   expanded: boolean;
@@ -98,7 +101,10 @@ export function QuoteStack({
         // biome-ignore lint/a11y/noStaticElementInteractions: the toggle button is the keyboard path
         <div
           id={region}
-          onClick={() => onExpandedChange(true)}
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest("button")) return;
+            onExpandedChange(true);
+          }}
           className="rk-quote-stack-cards cursor-pointer"
         >
           {Array.from({ length: backs }, (_, index) => (
@@ -116,7 +122,8 @@ export function QuoteStack({
             data-testid="quote-stack-front"
             className={cn(quoteCardFrame, "relative w-full shadow-md")}
           >
-            <div className={cardFace}>{front}</div>
+            <div className={cn(cardFace, frontAction != null && "pe-8")}>{front}</div>
+            {frontAction}
           </div>
         </div>
       )}

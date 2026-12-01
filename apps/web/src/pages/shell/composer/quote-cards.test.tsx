@@ -202,6 +202,46 @@ describe("QuoteCardsRow", () => {
     expect(all("quote-card")).toHaveLength(5);
   });
 
+  it("removes the front quote of a resting stack by its own x, without opening the stack", () => {
+    render(many(5));
+
+    const remove = all("quote-stack-remove");
+    expect(remove).toHaveLength(1);
+    expect(remove[0]!.tagName).toBe("BUTTON");
+    expect(remove[0]!.className).toContain("size-6");
+    expect(remove[0]!.getAttribute("aria-label")).toBe("Remove quote: Excerpt 0");
+    expect(container.querySelector('[data-testid="quote-stack-front"]')!.contains(remove[0]!)).toBe(
+      true,
+    );
+
+    act(() => remove[0]!.click());
+
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(0);
+    expect(container.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
+  });
+
+  it("keeps focus on the front x while the stack still rests after a removal", () => {
+    render(many(6));
+    const remove = all("quote-stack-remove")[0]!;
+    remove.focus();
+
+    act(() => remove.click());
+    render(many(6).slice(1));
+
+    expect(document.activeElement).toBe(all("quote-stack-remove")[0]);
+  });
+
+  it("hands focus to the first card's x when removing the front quote leaves a row", () => {
+    render(many(5));
+    const remove = all("quote-stack-remove")[0]!;
+    remove.focus();
+
+    act(() => remove.click());
+    render(many(5).slice(1));
+
+    expect(document.activeElement).toBe(all("quote-card-remove")[0]);
+  });
+
   it("keeps the stack resting when another quote is added", () => {
     render(many(5));
 

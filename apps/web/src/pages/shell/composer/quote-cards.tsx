@@ -63,6 +63,9 @@ export function QuoteCardsRow({
   if (!stacked && expanded) setExpanded(false);
   const list = useRef<HTMLUListElement>(null);
   const count = useRef(cards.length);
+  // Set by the stack's x. That x stays put while the stack rests; once a row is left, the row's
+  // first x takes the focus over.
+  const refocus = useRef(false);
   // A card added past the edge of the row is brought into view, so the pick is never out of sight.
   useEffect(() => {
     if (cards.length > count.current) {
@@ -72,8 +75,13 @@ export function QuoteCardsRow({
         behavior: "smooth",
       });
     }
+    if (refocus.current && cards.length < count.current) {
+      refocus.current = false;
+      if (!stacked)
+        list.current?.querySelector<HTMLElement>('[data-testid="quote-card-remove"]')?.focus();
+    }
     count.current = cards.length;
-  }, [cards.length]);
+  }, [cards.length, stacked]);
   const row = (
     <QuoteCardList label={t`Quotes`} testId="quote-cards-row" listRef={list}>
       {cards.map((card, index) => {
@@ -116,6 +124,23 @@ export function QuoteCardsRow({
               textTestId="quote-stack-text"
               commentTestId="quote-stack-comment"
             />
+          ) : null
+        }
+        frontAction={
+          cards[0] ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              data-testid="quote-stack-remove"
+              aria-label={t`Remove quote: ${cardExcerpt(cards[0].excerpt)}`}
+              onClick={() => {
+                refocus.current = true;
+                onRemove(0);
+              }}
+              className="absolute end-1 top-1 text-muted-foreground"
+            >
+              <X strokeWidth={2} aria-hidden="true" />
+            </Button>
           ) : null
         }
         row={row}
