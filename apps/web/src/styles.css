@@ -158,28 +158,32 @@ body,
 
 /* The passage a clicked quote was taken from (lib/chat/quote-highlight.ts). A highlight cannot be
    animated itself, so its colours follow --rk-quote-flash, which is animated on the message body
-   that holds it. The rule applies only while the body carries data-quote-jump. Lit, it is a
-   blue tint of the page under the theme's own text colour, with a focus-ring underline, so it
-   stands apart from an ink, grey or coloured bubble and its words stay readable in both themes;
-   the text fades back to its own colour (--rk-quote-text) with it. */
+   that holds it. The rule applies only while the body carries data-quote-jump. Lit, it is a tint
+   of the chat's own colour under an underline of that colour; on my own bubble, which is that
+   colour, it is a deeper shade of it under an underline in the bubble's text colour. The text
+   keeps its own colour (--rk-quote-text) and stays readable on both. */
 @property --rk-quote-flash {
   syntax: "<number>";
   inherits: true;
   initial-value: 1;
 }
+[data-quote-jump] {
+  --rk-quote-wash: color-mix(in oklab, var(--chat-user) 28%, var(--muted));
+  --rk-quote-line: var(--chat-user);
+}
+[data-quote-jump][data-quote-surface="accent"] {
+  --rk-quote-wash: color-mix(in oklab, var(--chat-user) 60%, black);
+  --rk-quote-line: var(--chat-user-foreground);
+}
 [data-quote-jump]::highlight(rk-quote-jump),
 [data-quote-jump] ::highlight(rk-quote-jump) {
   background-color: color-mix(
     in oklab,
-    color-mix(in oklab, var(--ring) 45%, var(--background)) calc(var(--rk-quote-flash, 1) * 100%),
+    var(--rk-quote-wash) calc(var(--rk-quote-flash, 1) * 100%),
     transparent
   );
-  color: color-mix(
-    in oklab,
-    var(--foreground) calc(var(--rk-quote-flash, 1) * 100%),
-    var(--rk-quote-text, currentColor)
-  );
+  color: var(--rk-quote-text, currentColor);
   text-decoration: underline 2px
-    color-mix(in oklab, var(--ring) calc(var(--rk-quote-flash, 1) * 100%), transparent);
+    color-mix(in oklab, var(--rk-quote-line) calc(var(--rk-quote-flash, 1) * 100%), transparent);
   text-underline-offset: 3px;
 }

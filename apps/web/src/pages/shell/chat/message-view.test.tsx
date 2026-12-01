@@ -297,6 +297,11 @@ it("names someone else's message and keeps it on the people side", () => {
   expect(bubble.className).not.toContain("bg-chat-user");
 });
 
+it("marks only my own bubble as the chat colour a quoted passage is lit against", () => {
+  expect(renderAuthored(authored, ana.id).bubble.dataset.quoteSurface).toBe("accent");
+  expect(renderAuthored(authored).bubble.dataset.quoteSurface).toBeUndefined();
+});
+
 function actionsLabel() {
   return container
     .querySelector('[role="group"][aria-label^="Message actions"]')
