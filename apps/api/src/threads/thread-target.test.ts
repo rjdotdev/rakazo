@@ -4595,8 +4595,8 @@ describe("sendThreadMessage", () => {
             ],
             others,
           });
-          // About 2,000,000 characters of messages: twenty or so, never the thousand.
-          expect(derivations.prepared).toBeLessThan(30);
+          // Five messages of about 95,000 characters fill the 500,000, never the thousand.
+          expect(derivations.prepared).toBe(5);
           // A message already read still gives its quotes.
           expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.at(-1)).toMatchObject({
             messageId: "big-0",
@@ -4605,7 +4605,7 @@ describe("sendThreadMessage", () => {
         });
 
         it("keeps every quote of a few long messages", async () => {
-          const others = Array.from({ length: 5 }, (_, index) => ({
+          const others = Array.from({ length: 4 }, (_, index) => ({
             id: `big-${index}`,
             role: "bot",
             blocks: [{ kind: "text", text: `mark${index} ${"word ".repeat(19_000)}` }],
@@ -4615,7 +4615,27 @@ describe("sendThreadMessage", () => {
             { messageId: other.id, text: `mark${index} word` },
           ]);
           const tx = await sendStacked({ extraReplyQuotes: extras, others });
-          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(10);
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(8);
+        });
+
+        it("keeps quotes of five long messages and drops a sixth that no longer fits", async () => {
+          const others = Array.from({ length: 6 }, (_, index) => ({
+            id: `big-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: `mark${index} ${"word ".repeat(19_000)}` }],
+          }));
+          const tx = await sendStacked({
+            extraReplyQuotes: others.map((other, index) => ({
+              messageId: other.id,
+              text: `mark${index}`,
+            })),
+            others,
+          });
+          expect(
+            tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.map(
+              (quote: { messageId: string }) => quote.messageId,
+            ),
+          ).toEqual(["big-0", "big-1", "big-2", "big-3", "big-4"]);
         });
 
         it("keeps sixty short quotes of one long message, however long it is", async () => {
