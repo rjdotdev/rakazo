@@ -1118,6 +1118,29 @@ describe("Composer", () => {
       expect(document.activeElement).toBe(field());
     });
 
+    it("keeps the typed comment when the quote moves to another place in the row", () => {
+      renderComposer(async () => true, {
+        replyTarget: reply,
+        replyQuote: "original",
+        extraQuotes: stacked("second"),
+        quoteCommentEdit: { index: 1, anchor },
+      });
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      act(() => {
+        setValue?.call(field(), "unsent");
+        field()?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      // The quote ahead of it was sent, so it now leads the row.
+      const [moved] = stacked("second");
+      rerenderComposer({
+        replyTarget: moved!.message,
+        replyQuote: moved!.text,
+        extraQuotes: [],
+        quoteCommentEdit: { index: 0, anchor },
+      });
+      expect(field()?.value).toBe("unsent");
+    });
+
     it("stays closed when nothing is being edited or the quote is gone", () => {
       renderComposer(async () => true, { replyTarget: reply, replyQuote: "original" });
       expect(pill()).toBeNull();

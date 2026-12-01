@@ -1176,6 +1176,25 @@ describe("quote comments", () => {
       switchChat("bot-2");
       expect(latest.quoteCommentEdit).toBeNull();
     });
+
+    it("stays open on a quote picked while an older send is in flight", async () => {
+      act(() => latest.addQuote(first, "one"));
+      const held = deferred<typeof ok>();
+      rpc.threads.send.mockReturnValue(held.promise);
+      let sent!: Promise<boolean>;
+      act(() => {
+        sent = latest.sendMessage("hello", [], "nonce-1");
+      });
+      await flush();
+      act(() => void latest.addQuote(second, "two", anchor));
+      expect(latest.quoteCommentEdit).toEqual({ index: 1, anchor });
+
+      held.resolve(ok);
+      await act(async () => void (await sent));
+
+      expect(latest.replyQuote).toBe("two");
+      expect(latest.quoteCommentEdit).toEqual({ index: 0, anchor });
+    });
   });
 
   describe("cards only", () => {

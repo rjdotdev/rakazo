@@ -255,11 +255,20 @@ export function useComposerActions({
       ];
       const wasSent = (pick: object | null, key: string) =>
         carried.some((quote) => quote.pick === pick && quote.key === key);
-      setQuoteCommentEdit(null);
-      const keptFirst = !wasSent(armed.pick, quoteKey(armed.target, armed.quote, armed.comment));
-      const keptExtras = armed.extras.filter(
-        (quote) => !wasSent(quote, quoteKey(quote.message, quote.text, quote.comment)),
-      );
+      const kept = [
+        !wasSent(armed.pick, quoteKey(armed.target, armed.quote, armed.comment)),
+        ...armed.extras.map(
+          (quote) => !wasSent(quote, quoteKey(quote.message, quote.text, quote.comment)),
+        ),
+      ];
+      const keptFirst = kept[0];
+      const keptExtras = armed.extras.filter((_, place) => kept[place + 1]);
+      // An open comment on a quote picked meanwhile stays open, on that quote's new place.
+      setQuoteCommentEdit((edit) => {
+        if (!edit || !kept[edit.index]) return null;
+        const index = kept.slice(0, edit.index).filter(Boolean).length;
+        return index === edit.index ? edit : { ...edit, index };
+      });
       if (keptFirst) {
         if (keptExtras.length !== armed.extras.length) setExtraQuotes(keptExtras);
         return;

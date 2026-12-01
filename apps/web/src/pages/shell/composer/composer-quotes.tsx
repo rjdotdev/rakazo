@@ -10,6 +10,22 @@ export type StackedQuote = { message: ThreadMessage; text: string; comment?: str
 /** The quote whose comment is open for editing, by its place, and where to show the pill. */
 export type QuoteCommentEdit = { index: number; anchor: QuoteAnchor };
 
+const openings = new WeakMap<QuoteAnchor, number>();
+let lastOpening = 0;
+/**
+ * One key per opening of the comment pill, so its typed comment survives its quote moving to
+ * another place in the row, and opening another quote starts afresh.
+ */
+function openingOf(anchor: QuoteAnchor) {
+  let opening = openings.get(anchor);
+  if (opening === undefined) {
+    lastOpening += 1;
+    opening = lastOpening;
+    openings.set(anchor, opening);
+  }
+  return opening;
+}
+
 /** The armed reply's quotes as cards: the first excerpt, then the stacked ones in order. */
 export function composerQuoteCards(
   replyTarget: ThreadMessage | null | undefined,
@@ -79,7 +95,7 @@ export function ComposerQuotes({
       ) : null}
       {commentEdit && cards[commentEdit.index] ? (
         <QuoteCommentPill
-          key={commentEdit.index}
+          key={openingOf(commentEdit.anchor)}
           anchor={commentEdit.anchor}
           initial={cards[commentEdit.index]?.comment ?? ""}
           onSubmit={(comment) => {
