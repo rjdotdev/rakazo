@@ -261,7 +261,7 @@ it("edits the comment by tapping the quote, trimmed by the owner and capped here
   expect(editor().maxLength).toBe(REPLY_QUOTE_COMMENT_MAX_LENGTH);
   act(() => editor().onChangeText?.("Another part"));
   act(() => editor().onSubmitEditing?.());
-  // The keyboard's Done also blurs the field; the comment is handed over once.
+  // The keyboard's Done also blurs the field; closing it hands nothing over again.
   act(() => editor().onBlur?.());
   expect(onEditComment).toHaveBeenCalledTimes(1);
   expect(onEditComment).toHaveBeenCalledWith("Another part");
@@ -269,6 +269,24 @@ it("edits the comment by tapping the quote, trimmed by the owner and capped here
   const before = editors.length;
   act(() => root.render(<div />));
   expect(editors.length).toBe(before);
+});
+
+it("hands the comment over as it is typed, so Send without closing the field sends it", () => {
+  const onEditComment = vi.fn();
+  act(() =>
+    root.render(
+      <ComposerReplyPreview
+        author="Helper"
+        quote="Selected excerpt"
+        comment="Only this part"
+        text="Full original reply"
+        onEditComment={onEditComment}
+      />,
+    ),
+  );
+  act(() => container.querySelector<HTMLButtonElement>("button")!.click());
+  act(() => editors.at(-1)!.onChangeText?.("Another part"));
+  expect(onEditComment).toHaveBeenLastCalledWith("Another part");
 });
 
 it("lets a quote with no comment get one, and clears it when emptied", () => {
@@ -286,8 +304,10 @@ it("lets a quote with no comment get one, and clears it when emptied", () => {
   expect([...container.querySelectorAll("span")]).toHaveLength(2);
   act(() => container.querySelector<HTMLButtonElement>("button")!.click());
   expect(editors.at(-1)!.value).toBe("");
-  act(() => editors.at(-1)!.onBlur?.());
-  expect(onEditComment).toHaveBeenCalledWith("");
+  act(() => editors.at(-1)!.onChangeText?.("A note"));
+  expect(onEditComment).toHaveBeenLastCalledWith("A note");
+  act(() => editors.at(-1)!.onChangeText?.(""));
+  expect(onEditComment).toHaveBeenLastCalledWith("");
 });
 
 it("does not offer a comment on a plain reply", () => {

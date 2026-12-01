@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import type { ReplyPreview } from "@rakazo/contracts";
 import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { replyLabel } from "@rakazo/core";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -22,7 +22,7 @@ export function ComposerReplyPreview({
   quote?: string | null;
   /** The comment on the quote, shown dimmer under its excerpt. */
   comment?: string | null;
-  /** Tapping a quote edits its comment; the new text is handed over when the field closes. */
+  /** Tapping a quote edits its comment; the text is handed over as it is typed, so Send takes it. */
   onEditComment?: (comment: string) => void;
   text: string;
   attachment?: ReplyPreview["attachment"];
@@ -32,18 +32,16 @@ export function ComposerReplyPreview({
   const editable = Boolean(quote && onEditComment);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
-  // Done blurs the field as well as submitting it; the comment is handed over once.
-  const open = useRef(false);
   function startEditing() {
-    open.current = true;
     setDraft(comment ?? "");
     setEditing(true);
   }
+  function changeDraft(next: string) {
+    setDraft(next);
+    onEditComment?.(next);
+  }
   function finishEditing() {
-    if (!open.current) return;
-    open.current = false;
     setEditing(false);
-    onEditComment?.(draft);
   }
   const lines = (
     <>
@@ -57,7 +55,7 @@ export function ComposerReplyPreview({
         <TextInput
           autoFocus
           value={draft}
-          onChangeText={setDraft}
+          onChangeText={changeDraft}
           maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
           placeholder={t`Add an optional comment…`}
           placeholderTextColor={tokens.mutedForeground}
