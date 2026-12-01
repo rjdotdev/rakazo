@@ -698,6 +698,12 @@ describe("quote cards in a sent reply", () => {
     }
   });
 
+  it("keeps a card from filling a narrow row of several, so the next one peeks in", () => {
+    render();
+    const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
+    expect(row().className).toContain("[&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]");
+  });
+
   it("lets the keyboard scroll a row that holds a card with no button", () => {
     render({ canJumpToExtra: () => false });
     const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
