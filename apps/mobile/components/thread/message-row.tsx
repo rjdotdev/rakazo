@@ -427,6 +427,20 @@ export const MessageRow = memo(function MessageRow({
   const layout = messageRowLayout(message.blocks, { activityBotId, inGroup, columnWidth });
   const choosable = selecting && canSelectMessage(message);
   const selectionInset = choosable ? 30 : 0;
+  const quoteOnly = isQuoteOnlyMessage(message);
+  const replyLine = isPeerReceiptBlocks(message.blocks) ? null : (
+    <ReplyLine
+      threadTarget={artifactTarget}
+      targetId={message.replyToMessageId}
+      quote={message.replyQuote}
+      comment={message.replyQuoteComment}
+      extraQuotes={message.extraReplyQuotes}
+      preview={message.replyPreview}
+      author={replyAuthor}
+      fallbackText={replyFallbackText}
+      onJump={actions.jump}
+    />
+  );
   return (
     <View
       key={message.id}
@@ -476,30 +490,20 @@ export const MessageRow = memo(function MessageRow({
             flexShrink: 1,
           }}
         >
-          {isPeerReceiptBlocks(message.blocks) ? null : (
-            <ReplyLine
-              threadTarget={artifactTarget}
-              targetId={message.replyToMessageId}
-              quote={message.replyQuote}
-              comment={message.replyQuoteComment}
-              extraQuotes={message.extraReplyQuotes}
-              preview={message.replyPreview}
-              author={replyAuthor}
-              fallbackText={replyFallbackText}
-              onJump={actions.jump}
-            />
-          )}
-          {/* A reply of only quotes has no bubble: its quote lines are the message. */}
-          {isQuoteOnlyMessage(message) ? null : (
-            <MessageContextMenu
-              actions={menu}
-              fullWidth={layout.menuFullWidth}
-              maxWidth={layout.menuMaxWidth}
-              colorScheme={colorScheme}
-              onAction={onMenuAction}
-              onLongPress={actionProps.onLongPress}
-              onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
-            >
+          {quoteOnly ? null : replyLine}
+          <MessageContextMenu
+            actions={menu}
+            fullWidth={layout.menuFullWidth}
+            maxWidth={layout.menuMaxWidth}
+            colorScheme={colorScheme}
+            onAction={onMenuAction}
+            onLongPress={actionProps.onLongPress}
+            onDoubleTap={messageHasInlineControls(message.blocks) ? undefined : likeMessage}
+          >
+            {/* A reply of only quotes has no bubble: its quote lines are the message. */}
+            {quoteOnly ? (
+              replyLine
+            ) : (
               <ThreadReadOnlyContext.Provider value={readOnly}>
                 <MessageBubble
                   mentions={mentions}
@@ -530,8 +534,8 @@ export const MessageRow = memo(function MessageRow({
                   userBubble={userBubble}
                 />
               </ThreadReadOnlyContext.Provider>
-            </MessageContextMenu>
-          )}
+            )}
+          </MessageContextMenu>
           {displayedReactions.size > 0 ? (
             <View
               style={{
