@@ -3,6 +3,7 @@ import { PageIconColorSchema } from "@rakazo/contracts";
 import { cleanedQuoteComments } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsTenant } from "../database/row-security.js";
+import { storedMessageBlocks } from "../threads/message-blocks.js";
 import { storedExtraReplyQuotes } from "../threads/messages.js";
 
 const PAGE = 200;
@@ -113,7 +114,7 @@ type Written = { artifacts: Array<{ id: string; storageKey: string }>; botIds: s
 
 type Json = Extract<AccountExportRecord, { type: "message" }>["blocks"];
 // Prisma's and zod's JSON types describe the same values but don't line up in TypeScript.
-const json = (value: Prisma.JsonValue) => value as Json;
+const json = (value: Prisma.JsonValue | readonly unknown[]) => value as Json;
 
 type ExportedMessageRow = {
   id: string;
@@ -144,11 +145,7 @@ export function messageRecord(
   return {
     type: "message",
     ...message,
-    blocks: json(
-      Array.isArray(message.blocks)
-        ? (cleanedQuoteComments(message.blocks) as Prisma.JsonArray)
-        : message.blocks,
-    ),
+    blocks: json(cleanedQuoteComments(storedMessageBlocks(message))),
     threadId,
     botId: ownBot(message.botId),
     extraReplyQuotes: extraReplyQuotes.length ? extraReplyQuotes : null,

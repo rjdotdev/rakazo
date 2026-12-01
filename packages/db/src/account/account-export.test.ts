@@ -90,7 +90,7 @@ describe("an exported message", () => {
     });
   });
 
-  it("leaves a value that is not a block list alone", () => {
-    expect(messageRecord({ ...row, blocks: {} }, "thread-1", own)).toMatchObject({ blocks: {} });
+  it("exports a value that is not a block list as no blocks", () => {
+    expect(messageRecord({ ...row, blocks: {} }, "thread-1", own)).toMatchObject({ blocks: [] });
   });
 });
