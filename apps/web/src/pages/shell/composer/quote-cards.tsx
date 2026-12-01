@@ -3,6 +3,7 @@ import { Button, cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { chatFindOpen } from "../chat/chat-find-bar";
 import {
   cardExcerpt,
   QuoteCardBody,
@@ -45,11 +46,13 @@ export function QuoteCardsRow({
   onCancel: () => void;
 }) {
   const { t } = useLingui();
-  // On window and bubbling, so the comment pill (document, capture) closes first and keeps the quotes.
+  // On window and bubbling, so the comment pill (document, capture) closes first and keeps the
+  // quotes. The find bar listens on window too, and may have opened after the quotes.
   useEventListener(window, "keydown", (event) => {
     if (
       event.key === "Escape" &&
       !event.defaultPrevented &&
+      !chatFindOpen(document) &&
       !event.isComposing &&
       event.keyCode !== 229
     ) {

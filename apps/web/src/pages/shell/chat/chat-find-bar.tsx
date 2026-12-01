@@ -51,6 +51,11 @@ function clearHighlights() {
   CSS.highlights.delete(CURRENT);
 }
 
+const FIND_BAR = '[data-testid="chat-find"]';
+
+/** Whether a find bar is open: it takes Escape before the quotes waiting in the composer. */
+export const chatFindOpen = (doc: Document) => doc.querySelector(FIND_BAR) !== null;
+
 /** Finds text in the open chat's loaded messages, the desktop app's Cmd/Ctrl+F. */
 export function ChatFindBar({
   scope,
@@ -107,7 +112,7 @@ export function ChatFindBar({
       const chatChanged = records.some((record) => {
         const target =
           record.target instanceof Element ? record.target : record.target.parentElement;
-        return !target?.closest('[data-testid="chat-find"]');
+        return !target?.closest(FIND_BAR);
       });
       if (chatChanged) setRescan((pending) => pending ?? {});
     });

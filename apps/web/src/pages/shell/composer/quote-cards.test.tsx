@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChatFindBar } from "../chat/chat-find-bar";
 import { QuoteCardsRow } from "./quote-cards";
 import type { QuoteAnchor } from "./quote-comment-pill";
 
@@ -309,6 +310,34 @@ describe("QuoteCardsRow", () => {
     const handled = new KeyboardEvent("keydown", { key: "Escape", cancelable: true });
     handled.preventDefault();
     act(() => void window.dispatchEvent(handled));
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
+  it("leaves Escape to a find bar opened after the quotes", () => {
+    render();
+    const findHost = document.body.appendChild(document.createElement("div"));
+    const findRoot = createRoot(findHost);
+    const onCloseFind = vi.fn();
+    act(() =>
+      findRoot.render(
+        <ChatFindBar scope={{ current: container }} inputRef={createRef()} onClose={onCloseFind} />,
+      ),
+    );
+    const escape = () =>
+      act(
+        () =>
+          void window.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+          ),
+      );
+
+    escape();
+    expect(onCloseFind).toHaveBeenCalledOnce();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    act(() => findRoot.unmount());
+    findHost.remove();
+    escape();
     expect(onCancel).toHaveBeenCalledOnce();
   });
 });
