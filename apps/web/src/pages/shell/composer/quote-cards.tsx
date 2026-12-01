@@ -119,14 +119,22 @@ export function QuoteStrips({
       </ul>
       <p
         data-testid="quote-strips-footer"
-        className="m-0 mt-1.5 ps-3.5 text-label text-muted-foreground"
+        className="m-0 mt-1.5 flex flex-wrap items-center gap-x-2 ps-3.5 text-label text-muted-foreground"
       >
-        {replies > 0
-          ? t`${quotes} · ${replies} with reply · click a quote to edit its reply`
-          : t`${quotes} · click a quote to edit its reply`}
+        <span>{quotes}</span>
+        {replies > 0 && (
+          <>
+            <FooterDot /> <span>{t`${replies} with reply`}</span>
+          </>
+        )}
+        <FooterDot /> <span>{t`click a quote to edit its reply`}</span>
       </p>
     </div>
   );
+}
+
+function FooterDot() {
+  return <span aria-hidden className="size-1 shrink-0 rounded-full bg-muted-foreground/50" />;
 }
 
 function QuoteStrip({

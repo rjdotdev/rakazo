@@ -255,7 +255,7 @@ describe("QuoteStrips", () => {
     render([...cards, { id: "pick-3", excerpt: "third", comment: "yes" }]);
 
     expect(all("quote-strips-footer")[0]!.textContent).toBe(
-      "3 quotes · 2 with reply · click a quote to edit its reply",
+      "3 quotes 2 with reply click a quote to edit its reply",
     );
   });
 
@@ -263,7 +263,7 @@ describe("QuoteStrips", () => {
     render(many(1));
 
     expect(all("quote-strips-footer")[0]!.textContent).toBe(
-      "1 quote · click a quote to edit its reply",
+      "1 quote click a quote to edit its reply",
     );
   });
 

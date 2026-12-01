@@ -176,7 +176,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(page.getByTestId("quote-strip-reply")).toHaveCount(0);
   await expect(page.getByTestId("quote-strip-tag")).toHaveCount(0);
   await expect(page.getByTestId("quote-strips-footer")).toHaveText(
-    "1 quote · click a quote to edit its reply",
+    "1 quote click a quote to edit its reply",
   );
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Replying to/);
 
@@ -200,7 +200,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   expect(lastBox.y).toBeGreaterThan(firstBox.y + firstBox.height - 1);
   expect(Math.abs(lastBox.x - firstBox.x)).toBeLessThanOrEqual(1);
   await expect(page.getByTestId("quote-strips-footer")).toHaveText(
-    "2 quotes · 1 with reply · click a quote to edit its reply",
+    "2 quotes 1 with reply click a quote to edit its reply",
   );
   await captureScreenshot(page, testInfo, "quote-shortcut-applied");
 
@@ -589,7 +589,7 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   const strips = page.getByTestId("quote-strips");
   await expect(strips).toHaveCSS("flex-direction", "column");
   await expect(page.getByTestId("quote-strips-footer")).toHaveText(
-    "6 quotes · 1 with reply · click a quote to edit its reply",
+    "6 quotes 1 with reply click a quote to edit its reply",
   );
   // The x of any strip drops just that quote, and the focus moves to the x of the one after it.
   const golfRemove = cards.first().getByTestId("quote-strip-remove");
