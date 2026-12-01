@@ -69,7 +69,7 @@ async function selectAndRelease(
 
 /**
  * Quoting opens the comment pill beside the selection and hands it the focus. Enter confirms the
- * typed comment; with none, Escape closes it and the quote stays as a card without one. Focus
+ * typed comment; with none, Escape closes it and the quote stays as a strip without one. Focus
  * goes back to the message box either way.
  */
 async function settleCommentPill(page: Page, comment?: string) {
@@ -87,15 +87,29 @@ async function settleCommentPill(page: Page, comment?: string) {
   await expect(page.getByRole("combobox", { name: /Message/ })).toBeFocused();
 }
 
-/** Opens quotes resting as a stack into their row, where each card can be read and used. */
-async function openQuoteStack(scope: Locator, count: number) {
-  const toggle = scope.getByTestId("quote-stack-toggle");
-  await expect(toggle).toHaveAccessibleName(`Show all ${count} quotes`);
-  await expect(toggle).toHaveText(`See all ${count}`);
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(toggle).toHaveAccessibleName("Fold quotes");
+/**
+ * Opens the reply field of a strip above the composer with a click on the strip, the way someone
+ * edits a quote's reply, and returns the field.
+ */
+async function editStripReply(strip: Locator) {
+  await strip.getByTestId("quote-strip-edit").click();
+  const field = strip.getByRole("textbox", { name: /^Reply to quote:/ });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("placeholder", "Reply to this quote…");
+  await expect(strip).toHaveAttribute("data-editing", "");
+  return field;
+}
+
+/** Every quote of a sent reply is a well in its bubble, stacked top to bottom with nothing folded. */
+async function expectWellsStacked(row: Locator, count: number) {
+  const wells = row.getByTestId("reply-quote-wells");
+  await expect(wells).toHaveCSS("flex-direction", "column");
+  await expect(wells.locator(":scope > li")).toHaveCount(count);
+  await expect(row.getByText(/^See all|^Show all/)).toHaveCount(0);
+  // The wells sit inside the bubble, above the words it sends.
+  await expect(row.getByTestId("message-user-bubble").getByTestId("reply-quote-wells")).toHaveCount(
+    1,
+  );
 }
 
 test("selecting a text span quotes it into a reply", async ({ page }, testInfo) => {
@@ -142,15 +156,15 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(quoteButton).toHaveCount(0);
 
   // Quoting asks for an optional comment in a pill beside the selection and turns the excerpt
-  // into a card at once. Escape keeps the quote with no comment and returns to the composer; the
-  // card's arrival is announced through the composer live region.
+  // into a strip above the composer at once. Escape keeps the quote with no reply and returns to
+  // the composer; the strip's arrival is announced through the composer live region.
   await selectAndRelease(page, sourceRow, "**forty two percent**");
   await expect(quoteButton).toBeVisible();
   await quoteButton.click();
-  const cards = page.getByTestId("quote-card");
+  const cards = page.getByTestId("quote-strip");
   const pill = page.getByTestId("quote-comment-pill");
   await expect(cards).toHaveCount(1);
-  await expect(page.getByTestId("quote-cards-row")).toBeVisible();
+  await expect(page.getByTestId("quote-strips")).toBeVisible();
   await expect(pill).toBeVisible();
   await expect(pill.getByRole("textbox")).toHaveAttribute(
     "placeholder",
@@ -158,11 +172,15 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   );
   await captureScreenshot(page, testInfo, "quote-comment-pill");
   await settleCommentPill(page);
-  await expect(cards).toContainText("**forty two percent**");
-  await expect(page.getByTestId("quote-card-comment")).toHaveCount(0);
+  await expect(cards).toContainText("\u201c**forty two percent**\u201d");
+  await expect(page.getByTestId("quote-strip-reply")).toHaveCount(0);
+  await expect(page.getByTestId("quote-strip-tag")).toHaveCount(0);
+  await expect(page.getByTestId("quote-strips-footer")).toHaveText(
+    "1 quote · click a quote to edit its reply",
+  );
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Replying to/);
 
-  // A new selection becomes a second card beside the first; the shortcut asks for its comment too.
+  // A new selection becomes a second strip under the first; the shortcut asks for its reply too.
   await sourceRow.click();
   await selectAndRelease(page, sourceRow, "growth");
   await expect(quoteButton).toBeVisible();
@@ -174,19 +192,32 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(cards).toHaveCount(2);
   await expect(cards.first()).toContainText("**forty two percent**");
   await expect(cards.last()).toContainText("growth");
-  await expect(cards.last().getByTestId("quote-card-comment")).toHaveText("the growth figure");
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveText("the growth figure");
+  await expect(cards.last().getByTestId("quote-strip-tag")).toHaveText("With reply");
+  // The strips stack top to bottom, the first quote on top.
+  const firstBox = (await cards.first().boundingBox())!;
+  const lastBox = (await cards.last().boundingBox())!;
+  expect(lastBox.y).toBeGreaterThan(firstBox.y + firstBox.height - 1);
+  expect(Math.abs(lastBox.x - firstBox.x)).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId("quote-strips-footer")).toHaveText(
+    "2 quotes · 1 with reply · click a quote to edit its reply",
+  );
   await captureScreenshot(page, testInfo, "quote-shortcut-applied");
 
-  // Each card has its own x; removing one keeps the other.
-  await cards.last().getByTestId("quote-card-remove").click();
+  // Each strip has its own x; removing one keeps the other.
+  const removeLast = cards.last().getByTestId("quote-strip-remove");
+  await expect(removeLast).toHaveAccessibleName("Remove quote: growth");
+  const removeBox = (await removeLast.boundingBox())!;
+  expect(removeBox.width).toBeGreaterThanOrEqual(24);
+  expect(removeBox.height).toBeGreaterThanOrEqual(24);
+  await removeLast.click();
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("**forty two percent**");
   await expect(cards).not.toContainText("growth");
   await expect(composer).toBeFocused();
-  await captureScreenshot(page, testInfo, "quote-stack-one-removed");
+  await captureScreenshot(page, testInfo, "quote-strip-one-removed");
 
-  // Escape drops the whole row, whatever its size: the first one closes the pill, the next the
-  // reply. The shortcut is the transcript's, so focus leaves the composer first.
+  // Escape drops every quote, however many: the first one closes the pill, the next the reply. The shortcut is the transcript's, so focus leaves the composer first.
   await sourceRow.click();
   await selectAndRelease(page, sourceRow, "growth");
   await page.keyboard.press("ControlOrMeta+Shift+L");
@@ -214,24 +245,51 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await settleCommentPill(page);
   await expect(cards).toHaveCount(2);
   await expect(cards.last()).toContainText("**forty two percent**");
-  await expect(cards.last().getByTestId("quote-card-comment")).toHaveCount(0);
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveCount(0);
 
-  // A card reopens its comment for editing, from the keyboard too.
-  await cards
-    .last()
-    .getByRole("button", { name: /^Edit comment on quote/ })
-    .focus();
-  await page.keyboard.press("Enter");
-  await expect(pill.getByRole("textbox")).toBeFocused();
-  await pill.getByRole("textbox").fill("same figure, my own message");
-  await pill.getByRole("button", { name: "Add comment" }).click();
+  // A click on a strip opens its reply in place, with no pill. Escape closes the field and keeps
+  // every quote; Shift+Enter breaks the line and Enter saves, back in the message box.
+  let field = await editStripReply(cards.last());
   await expect(pill).toHaveCount(0);
-  await expect(cards.last().getByTestId("quote-card-comment")).toHaveText(
+  await captureScreenshot(page, testInfo, "quote-strip-editing");
+  await field.fill("not this");
+  await page.keyboard.press("Escape");
+  await expect(cards).toHaveCount(2);
+  await expect(field).toHaveCount(0);
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveCount(0);
+  await expect(cards.last().getByTestId("quote-strip-edit")).toBeFocused();
+  // From the keyboard too.
+  await page.keyboard.press("Enter");
+  field = cards.last().getByRole("textbox", { name: /^Reply to quote:/ });
+  await expect(field).toBeFocused();
+  await field.pressSequentially("same figure,");
+  await page.keyboard.press("Shift+Enter");
+  await field.pressSequentially("my own message");
+  await expect(field).toHaveValue("same figure,\nmy own message");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveCount(0);
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveText(
+    "same figure,\nmy own message",
+  );
+  await expect(cards.first().getByTestId("quote-strip-reply")).toHaveText("is this the headline?");
+  await expect(composer).toBeFocused();
+  // Clicking away saves an edit too, and an emptied field clears the reply.
+  field = await editStripReply(cards.last());
+  await field.fill("same figure, my own message");
+  await composer.click();
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveText(
     "same figure, my own message",
   );
-  await expect(cards.first().getByTestId("quote-card-comment")).toHaveText("is this the headline?");
-  await expect(composer).toBeFocused();
-  await captureScreenshot(page, testInfo, "quote-cards-with-comments");
+  field = await editStripReply(cards.first());
+  await field.fill("");
+  await page.keyboard.press("Enter");
+  await expect(cards.first().getByTestId("quote-strip-reply")).toHaveCount(0);
+  await expect(cards.first().getByTestId("quote-strip-tag")).toHaveCount(0);
+  field = await editStripReply(cards.first());
+  await field.fill("is this the headline?");
+  await page.keyboard.press("Enter");
+  await expect(cards.getByTestId("quote-strip-tag")).toHaveCount(2);
+  await captureScreenshot(page, testInfo, "quote-strips-with-replies");
 
   const replyText = `quote-reply-${stamp} why this number?`;
   await composer.fill(replyText);
@@ -247,30 +305,17 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .filter({ hasText: replyText })
     .first();
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
-  // Two quotes rest as a stack: the first card in front, the other peeking out behind it.
-  const front = replyRow.getByTestId("quote-stack-front");
-  await expect(front).toContainText("forty two percent");
-  await expect(front).toContainText("is this the headline?");
-  await expect(replyRow.getByTestId("reply-quote-cards")).toHaveCount(0);
-  // Hovering fans the card behind out over the space kept for it, so nothing in the transcript moves.
-  const back = replyRow.getByTestId("quote-stack-back");
-  await expect(back).toHaveCount(1);
-  const restingTransform = await back.evaluate((element) => getComputedStyle(element).transform);
-  const scrollBefore = await transcript.evaluate((element) => element.scrollTop);
-  const boxBefore = await replyRow.boundingBox();
-  await front.hover();
-  await expect
-    .poll(() => back.evaluate((element) => getComputedStyle(element).transform))
-    .not.toBe(restingTransform);
-  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
-  expect(await replyRow.boundingBox()).toEqual(boxBefore);
-  await captureScreenshot(page, testInfo, "message-quote-stack");
-  // A click on the stack opens it, and jumps nowhere. The open row is a few pixels shorter than
-  // the resting stack and the pinned transcript follows it; a jump would move a whole message.
-  await front.click();
-  await expect(replyRow.getByTestId("quote-stack-toggle")).toHaveAttribute("aria-expanded", "true");
-  const scrollAfter = await transcript.evaluate((element) => element.scrollTop);
-  expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(8);
+  // Both quotes are wells inside the bubble, one under the other, above the words sent with them.
+  await expectWellsStacked(replyRow, 2);
+  const bubble = replyRow.getByTestId("message-user-bubble");
+  const wellsBox = (await bubble.getByTestId("reply-quote-wells").boundingBox())!;
+  const wordsBox = (await bubble.getByText(replyText).boundingBox())!;
+  expect(wordsBox.y).toBeGreaterThanOrEqual(wellsBox.y + wellsBox.height - 1);
+  // My own bubble wears the chat's colour, and its wells a deeper shade of it.
+  await expect(bubble.getByTestId("reply-quote-wells")).toHaveAttribute("data-surface", "accent");
+  // A well shows the quote and its reply, and names no author.
+  await expect(replyRow.getByTestId("reply-quote-wells")).not.toContainText(":");
+  await captureScreenshot(page, testInfo, "message-quote-wells");
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
   // The accessible name names the action AND the excerpt — the quote must not
@@ -278,12 +323,12 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   await expect(parentPreview).toHaveAccessibleName(/Jump to original message:.*forty two percent/);
   await expect(parentPreview).toContainText("forty two percent");
   await expect(parentPreview).not.toContainText("quote-source");
-  // The second quote is the next card in the same row.
+  // The second quote is the next well, under the first.
   const extraPreview = replyRow.getByTestId("reply-extra-preview");
   await expect(extraPreview).toHaveCount(1);
   await expect(extraPreview).toContainText("**forty two percent**");
   await expect(extraPreview).not.toContainText("quote-source");
-  // Each quote carries its own comment beneath it.
+  // Each quote carries its own reply beneath it.
   const comments = replyRow.getByTestId("reply-quote-comment");
   await expect(comments).toHaveText(["is this the headline?", "same figure, my own message"]);
   await captureScreenshot(page, testInfo, "message-quote-reply");
@@ -298,7 +343,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .filter({ hasText: replyText })
     .first();
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
-  await openQuoteStack(reloadedRow, 2);
+  await expectWellsStacked(reloadedRow, 2);
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toContainText("forty two percent");
   await expect(reloadedRow.getByTestId("reply-extra-preview")).toContainText(
     "**forty two percent**",
@@ -334,7 +379,7 @@ test("an armed reply survives the parent paging out of the transcript", async ({
   await selectAndRelease(page, parentRow, `evict-parent-${stamp}`);
   await page.getByTestId("quote-selection").click();
   await settleCommentPill(page);
-  const replyCard = page.getByTestId("quote-card");
+  const replyCard = page.getByTestId("quote-strip");
   await expect(replyCard).toBeVisible();
   await expect(replyCard).toContainText(`evict-parent-${stamp}`);
 
@@ -412,10 +457,10 @@ test("triple-clicking the last paragraph of the latest reply quotes it", async (
   await expect(quoteButton).toBeVisible();
   await quoteButton.click();
   await settleCommentPill(page);
-  await expect(page.getByTestId("quote-card")).toContainText(`i handled: quote-triple-${stamp}`);
+  await expect(page.getByTestId("quote-strip")).toContainText(`i handled: quote-triple-${stamp}`);
 });
 
-test("quoting a second message adds a card beside the armed reply", async ({ page }) => {
+test("quoting a second message adds a strip under the armed reply", async ({ page }) => {
   const stamp = Date.now();
   await signup(page, `quote-switch-${stamp}@rakazo.test`, "password12", "Quote Tester");
   await completeOnboarding(page);
@@ -423,7 +468,7 @@ test("quoting a second message adds a card beside the armed reply", async ({ pag
   const transcript = page.getByTestId("transcript");
   const composer = page.getByRole("combobox", { name: /Message/ });
   const quoteButton = page.getByTestId("quote-selection");
-  const cards = page.getByTestId("quote-card");
+  const cards = page.getByTestId("quote-strip");
   const userRow = (text: string) =>
     transcript
       .locator("[data-message-id]")
@@ -458,7 +503,7 @@ test("quoting a second message adds a card beside the armed reply", async ({ pag
   await settleCommentPill(page);
   await expect(cards).toContainText("switch-a");
 
-  // …then quote the second: it becomes a card beside the first, and focus returns to
+  // …then quote the second: it becomes a strip under the first, and focus returns to
   // the composer instead of dropping to <body>.
   await secondRow.scrollIntoViewIfNeeded();
   await selectAndRelease(page, secondRow, secondText);
@@ -468,21 +513,22 @@ test("quoting a second message adds a card beside the armed reply", async ({ pag
   await expect(cards.first()).toContainText("switch-a");
   await expect(cards.last()).toContainText("switch-b");
 
-  // Removing the first quote promotes the second to the lead of the reply.
-  await cards.first().getByTestId("quote-card-remove").click();
+  // Removing the first quote promotes the second to the lead of the reply, and its x takes the
+  // focus, so the keyboard can go on removing.
+  await cards.first().getByTestId("quote-strip-remove").click();
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("switch-b");
-  await expect(composer).toBeFocused();
+  await expect(cards.first().getByTestId("quote-strip-remove")).toBeFocused();
 
-  // Removing the last card cancels the reply and announces it in the same event that disarms
+  // Removing the last strip cancels the reply and announces it in the same event that disarms
   // it — the send-disarm clear must not wipe it.
-  await cards.first().getByTestId("quote-card-remove").click();
+  await cards.first().getByTestId("quote-strip-remove").click();
   await expect(cards).toHaveCount(0);
   await expect(composer).toBeFocused();
   await expect(page.getByTestId("composer-announcement")).toHaveText(/Reply cancelled/);
 });
 
-test("a row of quote cards has no limit, survives a failed send and keeps a pick made in flight", async ({
+test("quote strips have no limit, survive a failed send and keep a pick made in flight", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -492,7 +538,7 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   const transcript = page.getByTestId("transcript");
   const composer = page.getByRole("combobox", { name: /Message/ });
   const quoteButton = page.getByTestId("quote-selection");
-  const cards = page.getByTestId("quote-card");
+  const cards = page.getByTestId("quote-strip");
   const userRow = (text: string) =>
     transcript
       .locator("[data-message-id]")
@@ -528,53 +574,35 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   await expect(cards).toHaveCount(3);
   await quote("charlie");
   await quote("delta");
-  // From the fifth on, the quotes rest as a stack that says how many it holds.
-  await expect(cards).toHaveCount(0);
-  const stackFront = page.getByTestId("quote-stack-front");
-  await expect(stackFront).toContainText("golf");
-  await expect(page.getByTestId("quote-stack-toggle")).toHaveText("See all 5");
-  // The front card has its own x, so a quote can be dropped without opening the stack.
-  const frontRemove = stackFront.getByTestId("quote-stack-remove");
-  await expect(frontRemove).toHaveAccessibleName("Remove quote: golf");
-  const removeBox = (await frontRemove.boundingBox())!;
-  const frontBox = (await stackFront.boundingBox())!;
-  expect(removeBox.width).toBeGreaterThanOrEqual(24);
-  expect(removeBox.height).toBeGreaterThanOrEqual(24);
-  expect(removeBox.x).toBeGreaterThanOrEqual(frontBox.x);
-  expect(removeBox.x + removeBox.width).toBeLessThanOrEqual(frontBox.x + frontBox.width);
-  expect(removeBox.y).toBeGreaterThanOrEqual(frontBox.y);
-  await frontRemove.focus();
-  await page.keyboard.press("Enter");
-  // Four left fit the row again, and the focus moves to the x of its first card.
-  await expect(cards).toHaveCount(4);
-  await expect(cards.first()).toContainText("alpha");
-  await expect(cards.first().getByTestId("quote-card-remove")).toBeFocused();
-  // A new quote never opens the stack.
   await quote("echo");
-  await expect(cards).toHaveCount(0);
-  await expect(stackFront).toContainText("alpha");
   await quote("foxtrot");
-  await captureScreenshot(page, testInfo, "quote-stack-resting");
-  // There is no limit: the sixth quote is taken like the others, and nothing says otherwise.
-  await openQuoteStack(page.locator("body"), 6);
+  // There is no limit and nothing folds: every quote is its own strip, top to bottom in the
+  // order picked, and nothing says how many a reply may hold.
   await expect(cards).toHaveCount(6);
+  await expect(cards.getByTestId("quote-strip-quote")).toHaveText(
+    ["golf", "alpha", "bravo", "charlie", "delta", "echo"].map(
+      (word) => new RegExp(`\u201c${word}\u201d$`),
+    ),
+  );
   await expect(page.getByTestId("reply-stack-limit")).toHaveCount(0);
-  await expect(page.getByText(/quotes per reply/)).toHaveCount(0);
-  // One row, scrolling sideways past the four whole cards in front, rather than a stack of strips.
-  const row = page.getByTestId("quote-cards-row");
-  await expect(row).toHaveCSS("overflow-x", "auto");
-  await expect(row).toHaveCSS("flex-wrap", "nowrap");
-  expect(await row.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
-  expect(
-    await row.evaluate((element) => {
-      const edge = element.getBoundingClientRect();
-      return [...element.children].filter((card) => {
-        const box = card.getBoundingClientRect();
-        return box.left >= edge.left - 0.5 && box.right <= edge.right + 0.5;
-      }).length;
-    }),
-  ).toBe(4);
-  await captureScreenshot(page, testInfo, "quote-stack-many");
+  await expect(page.getByText(/quotes per reply|See all/)).toHaveCount(0);
+  const strips = page.getByTestId("quote-strips");
+  await expect(strips).toHaveCSS("flex-direction", "column");
+  await expect(page.getByTestId("quote-strips-footer")).toHaveText(
+    "6 quotes · 1 with reply · click a quote to edit its reply",
+  );
+  // The x of any strip drops just that quote, and the focus moves to the x of the one after it.
+  const golfRemove = cards.first().getByTestId("quote-strip-remove");
+  await expect(golfRemove).toHaveAccessibleName("Remove quote: golf");
+  await golfRemove.focus();
+  await page.keyboard.press("Enter");
+  await expect(cards).toHaveCount(5);
+  await expect(cards.first()).toContainText("alpha");
+  await expect(cards.first().getByTestId("quote-strip-remove")).toBeFocused();
+  await quote("golf");
+  await expect(cards).toHaveCount(6);
+  await expect(cards.last()).toContainText("golf");
+  await captureScreenshot(page, testInfo, "quote-strips-many");
 
   // A failed send keeps the words, every quote and its comment.
   const replyText = `quote-stack-reply-${stamp}`;
@@ -583,12 +611,12 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   await composer.press("Enter");
   await expect(composer).toHaveValue(replyText);
   await expect(cards).toHaveCount(6);
-  await expect(page.getByTestId("quote-card-comment")).toHaveText("why bravo");
-  await captureScreenshot(page, testInfo, "quote-stack-send-failed");
+  await expect(page.getByTestId("quote-strip-reply")).toHaveText("why bravo");
+  await captureScreenshot(page, testInfo, "quote-strips-send-failed");
   await page.unroute("**/rpc/threads/send");
 
-  // The retry carries the stack; a quote picked while it is on its way stays for the next message.
-  await cards.filter({ hasText: "echo" }).getByTestId("quote-card-remove").click();
+  // The retry carries every quote; one picked while it is on its way stays for the next message.
+  await cards.filter({ hasText: "echo" }).getByTestId("quote-strip-remove").click();
   await expect(cards).toHaveCount(5);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -611,21 +639,19 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   // Comments leave with the send; the pick made in flight stays, without one.
   await expect(cards).toHaveCount(1);
   await expect(cards).toContainText("golf");
-  await expect(page.getByTestId("quote-card-comment")).toHaveCount(0);
+  await expect(page.getByTestId("quote-strip-reply")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "quote-picked-in-flight");
 
   const replyRow = userRow(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
-  await openQuoteStack(replyRow, 5);
+  // All five sent quotes are wells in the bubble, top to bottom, with nothing folded away.
+  await expectWellsStacked(replyRow, 5);
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("alpha");
   const extraPreviews = replyRow.getByTestId("reply-extra-preview");
   await expect(extraPreviews).toContainText(["bravo", "charlie", "delta", "foxtrot"]);
-  await expect(replyRow.getByTestId("quote-card-label")).toHaveText(Array(5).fill("You"));
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
-  // The sent quotes are cards in one row that scrolls sideways when they do not fit.
-  await expect(replyRow.getByTestId("reply-quote-cards")).toHaveCSS("overflow-x", "auto");
   await replyRow.scrollIntoViewIfNeeded();
-  await captureScreenshot(page, testInfo, "quote-stack-transcript");
+  await captureScreenshot(page, testInfo, "quote-wells-transcript");
 
   // A reply whose first quoted message is gone still shows the quotes after it. Deleting a
   // message has no control in the app, so the thread reads are rewritten the way the server
@@ -646,7 +672,7 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   await page.reload();
   const reloadedRow = userRow(replyText);
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
-  await openQuoteStack(reloadedRow, 5);
+  await expectWellsStacked(reloadedRow, 5);
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toHaveText(
     "Original message unavailable",
   );
@@ -654,11 +680,11 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   // The comment on a surviving quote is not lost with the first source.
   await expect(reloadedRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
   await reloadedRow.scrollIntoViewIfNeeded();
-  await captureScreenshot(page, testInfo, "quote-stack-first-target-deleted");
+  await captureScreenshot(page, testInfo, "quote-wells-first-target-deleted");
   await page.unroute(threadReads);
 });
 
-test("a reply can be only quote cards, and a click away keeps a quote without a comment", async ({
+test("a reply can be only quotes, and a click away keeps a quote without a reply", async ({
   page,
 }, testInfo) => {
   const stamp = Date.now();
@@ -669,7 +695,7 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   const composer = page.getByRole("combobox", { name: /Message/ });
   const quoteButton = page.getByTestId("quote-selection");
   const pill = page.getByTestId("quote-comment-pill");
-  const cards = page.getByTestId("quote-card");
+  const cards = page.getByTestId("quote-strip");
   const send = page.getByRole("button", { name: "Send", exact: true });
 
   const sentSource = page.waitForResponse(
@@ -697,7 +723,7 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await page.getByTestId("transcript").click({ position: { x: 4, y: 40 } });
   await expect(pill).toHaveCount(0);
   await expect(cards).toHaveCount(1);
-  await expect(page.getByTestId("quote-card-comment")).toHaveCount(0);
+  await expect(page.getByTestId("quote-strip-reply")).toHaveCount(0);
 
   // The arrow confirms the comment.
   await selectAndRelease(page, sourceRow, "ipsum");
@@ -706,32 +732,29 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await pill.getByRole("button", { name: "Add comment" }).click();
   await expect(pill).toHaveCount(0);
   await expect(cards).toHaveCount(2);
-  await expect(cards.last().getByTestId("quote-card-comment")).toHaveText("check this word");
+  await expect(cards.last().getByTestId("quote-strip-reply")).toHaveText("check this word");
 
-  // Cards are enough to send: no words typed.
+  // Quotes are enough to send: no words typed, and the message box says its words are optional.
   await expect(composer).toHaveValue("");
+  await expect(composer).toHaveAttribute("placeholder", /\(optional\)…$/);
   await expect(send).toBeEnabled();
-  await captureScreenshot(page, testInfo, "quote-cards-only");
+  await captureScreenshot(page, testInfo, "quote-strips-only");
   await send.click();
   await expect(cards).toHaveCount(0);
 
-  const replyFront = transcript
-    .getByTestId("quote-stack-front")
-    .filter({ hasText: "lorem" })
-    .first();
-  await expect(replyFront).toBeVisible({ timeout: 20_000 });
-  // Held by its id: the front card that finds the row is gone once the stack opens.
-  const replyId = await transcript
+  // With no words of its own, the reply is a bubble holding only its wells.
+  const replyRow = transcript
     .locator("[data-message-id]")
-    .filter({ has: page.getByTestId("quote-stack-front").filter({ hasText: "lorem" }) })
-    .first()
-    .getAttribute("data-message-id");
-  const replyRow = transcript.locator(`[data-message-id="${replyId}"]`);
-  await openQuoteStack(replyRow, 2);
+    .filter({
+      has: page.getByTestId("reply-quote-wells").filter({ hasText: "check this word" }),
+    })
+    .first();
+  await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  await expectWellsStacked(replyRow, 2);
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("lorem");
   await expect(replyRow.getByTestId("reply-extra-preview")).toContainText("ipsum");
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("check this word");
-  await captureScreenshot(page, testInfo, "quote-cards-only-transcript");
+  await captureScreenshot(page, testInfo, "quote-wells-only-transcript");
 });
 
 test("clicking a quote in a sent reply jumps to the original message and lights the quoted words", async ({
