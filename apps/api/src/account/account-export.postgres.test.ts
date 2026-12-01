@@ -407,12 +407,15 @@ describePostgres("account export (PostgreSQL)", () => {
     });
     for (const artifact of owns("artifact"))
       expect(entries[accountExportPaths.artifact(ownedSpace, artifact.id)]).toBeDefined();
-    const rawBlocks = await db.pool.query<{ blocks: string }>(
-      'SELECT blocks::text AS blocks FROM messages WHERE "threadId" = $1',
-      [owns("thread")[0]!.id],
+    // Raw rows, read past row-level security so the check cannot pass on no rows.
+    const rawBlocks = await runAsSystem(
+      "test fixture",
+      () => prisma.$queryRaw<Array<{ blocks: string }>>`
+        SELECT blocks::text AS blocks FROM messages WHERE "threadId" = ${owns("thread")[0]!.id}`,
     );
-    expect(rawBlocks.rows.map((row) => row.blocks).join()).not.toContain("MARIGOLD");
-    expect(rawBlocks.rows.map((row) => row.blocks).join()).not.toMatch(/LAVENDER|HELIOTROPE/);
+    expect(rawBlocks.length).toBeGreaterThan(0);
+    expect(rawBlocks.map((row) => row.blocks).join()).not.toContain("MARIGOLD");
+    expect(rawBlocks.map((row) => row.blocks).join()).not.toMatch(/LAVENDER|HELIOTROPE/);
 
     const shared = records(sharedSpace);
     expect(shared).toEqual([expect.objectContaining({ type: "bot", id: `mine-shared-${suffix}` })]);
@@ -606,12 +609,14 @@ describePostgres("account export (PostgreSQL)", () => {
         ],
       });
       // Stored in the imported install, the comments are sealed with the body.
-      const stored = await db.pool.query<{ blocks: string; extra: string | null }>(
-        'SELECT blocks::text AS blocks, "extraReplyQuotes"::text AS extra FROM messages WHERE id = $1',
-        [quoting!.id],
+      const [stored] = await runAsSystem(
+        "test fixture",
+        () => prisma.$queryRaw<Array<{ blocks: string; extra: string | null }>>`
+          SELECT blocks::text AS blocks, "extraReplyQuotes"::text AS extra
+          FROM messages WHERE id = ${quoting!.id}`,
       );
-      expect(stored.rows[0]!.blocks).not.toMatch(/LAVENDER|HELIOTROPE/);
-      expect(stored.rows[0]!.extra).not.toMatch(/HELIOTROPE/);
+      expect(stored!.blocks).not.toMatch(/LAVENDER|HELIOTROPE/);
+      expect(stored!.extra).not.toMatch(/MARIGOLD|HELIOTROPE/);
       const artifactBytes = (list: Uint8Array, spaceId: string) =>
         records(list, spaceId)
           .filter((record) => record.type === "artifact")
