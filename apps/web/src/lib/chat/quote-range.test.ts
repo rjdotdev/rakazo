@@ -43,6 +43,13 @@ it("ignores whitespace differences between the quote and the rendered text", () 
   expect(found("  second\tparagraph ")?.toString()).toBe("second   paragraph");
 });
 
+it("keeps word boundaries when the quote matches the rendered spacing", () => {
+  render("<p>This is a part of the plan, apart from delivery.</p>");
+  const range = found("apart");
+  expect(range?.toString()).toBe("apart");
+  expect(range?.startOffset).toBe("This is a part of the plan, ".length);
+});
+
 it("takes the first of several occurrences", () => {
   render("<p>ok then</p><p>and ok then again</p>");
   const range = found("ok then");

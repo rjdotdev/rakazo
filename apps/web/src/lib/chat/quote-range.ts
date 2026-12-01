@@ -4,11 +4,8 @@ const BODY = "[data-quote-message-id]";
 type Unit = { node: Text; at: number };
 
 /**
- * The non-space characters of a quotable body, each with the text node and offset it came from.
- * A quote is plain text taken from a selection: it keeps line breaks where the page had separate
- * paragraphs, list items or table cells, and spaces where the page collapsed them, while the
- * rendered nodes have neither. Leaving every kind of space out on both sides makes the two
- * comparable, and the units map a match back to the DOM across bold, code and links.
+ * The characters of a quotable body with every run of spaces collapsed to one, each with the text
+ * node and offset it came from, so a match maps back to the DOM across bold, code and links.
  */
 function bodyChars(body: Element) {
   const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
@@ -21,12 +18,38 @@ function bodyChars(body: Element) {
     const value = node.nodeValue ?? "";
     for (let at = 0; at < value.length; at++) {
       const char = value.charAt(at);
-      if (SPACE.test(char)) continue;
-      text += char;
+      const space = SPACE.test(char);
+      if (space && (!text || text.endsWith(" "))) continue;
+      text += space ? " " : char;
       units.push({ node, at });
     }
   }
   return { text, units };
+}
+
+/**
+ * Where `quote` starts and ends in `text`, as indexes into `text`. A quote is plain text taken
+ * from a selection: it keeps line breaks where the page had separate paragraphs, list items or
+ * table cells, which the rendered nodes do not have. A match with the spacing kept wins, so
+ * "apart" never lands on "a part"; only then is every space left out on both sides.
+ */
+function locate(text: string, quote: string): [number, number] | null {
+  const spaced = quote.replace(/\s+/gu, " ").trim();
+  if (!spaced) return null;
+  const exact = text.indexOf(spaced);
+  if (exact !== -1) return [exact, exact + spaced.length - 1];
+  const kept: number[] = [];
+  let bare = "";
+  for (let at = 0; at < text.length; at++) {
+    if (text.charAt(at) === " ") continue;
+    bare += text.charAt(at);
+    kept.push(at);
+  }
+  const needle = spaced.replaceAll(" ", "");
+  const at = bare.indexOf(needle);
+  const first = kept[at];
+  const last = kept[at + needle.length - 1];
+  return at === -1 || first === undefined || last === undefined ? null : [first, last];
 }
 
 /**
@@ -37,15 +60,14 @@ function bodyChars(body: Element) {
  * its text but not where in the message it was taken from.
  */
 export function findQuotedRange(row: ParentNode, messageId: string, quote: string): Range | null {
-  const needle = quote.replace(/\s+/gu, "");
-  if (!needle) return null;
+  if (!quote.trim()) return null;
   for (const body of row.querySelectorAll(BODY)) {
     if ((body as HTMLElement).dataset.quoteMessageId !== messageId) continue;
     const { text, units } = bodyChars(body);
-    const at = text.indexOf(needle);
-    if (at === -1) continue;
-    const first = units[at];
-    const last = units[at + needle.length - 1];
+    const match = locate(text, quote);
+    if (!match) continue;
+    const first = units[match[0]];
+    const last = units[match[1]];
     if (!first || !last) continue;
     const range = body.ownerDocument.createRange();
     range.setStart(first.node, first.at);
