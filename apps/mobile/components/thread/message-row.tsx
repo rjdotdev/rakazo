@@ -439,6 +439,7 @@ export const MessageRow = memo(function MessageRow({
       author={replyAuthor}
       fallbackText={replyFallbackText}
       onJump={actions.jump}
+      onLongPress={quoteOnly ? actionProps.onLongPress : undefined}
     />
   );
   return (

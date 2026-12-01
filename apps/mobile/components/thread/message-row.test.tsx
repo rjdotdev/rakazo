@@ -1,16 +1,37 @@
 // @vitest-environment jsdom
 
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, MouseEventHandler, ReactNode } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MobileMessage } from "../../lib/api/mobile-types";
+import { presentMessageMenu } from "../messages/message-action-menu";
 import type { MessageRowActions } from "./message-row";
 import { MessageRow } from "./message-row";
 
+const platform = vi.hoisted(() => ({ OS: "ios" }));
+// A context menu event stands in for a long press.
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios", select: (options: { ios?: unknown }) => options.ios },
-  Pressable: ({ children }: { children?: ReactNode }) => <button type="button">{children}</button>,
+  Platform: {
+    get OS() {
+      return platform.OS;
+    },
+    select: (options: { ios?: unknown }) => options.ios,
+  },
+  Pressable: ({
+    children,
+    onPress,
+    onLongPress,
+  }: {
+    children?: ReactNode;
+    onPress?: MouseEventHandler;
+    onLongPress?: MouseEventHandler;
+  }) => (
+    <button type="button" onClick={onPress} onContextMenu={onLongPress}>
+      {children}
+    </button>
+  ),
+  Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
   View: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 vi.mock("react-native-reanimated", () => ({
@@ -43,7 +64,8 @@ vi.mock("../messages/message-context-menu", () => ({
   }) => <section data-menu={actions.map((action) => action.id).join(",")}>{children}</section>,
 }));
 vi.mock("./message-bubble", () => ({ MessageBubble: () => <p data-bubble="" /> }));
-vi.mock("./reply-line", () => ({ ReplyLine: () => <q data-reply-line="" /> }));
+vi.mock("../../lib/appearance/appearance", () => ({ mobileTokens: () => ({}) }));
+vi.mock("../composer/reply-thumbnail", () => ({ ReplyThumbnail: () => null }));
 vi.mock("../bots/bot-avatar", () => ({ BotAvatar: () => null }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("./time-separator", () => ({ TimeSeparator: () => null }));
@@ -53,6 +75,8 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 
 beforeEach(() => {
+  platform.OS = "ios";
+  vi.mocked(presentMessageMenu).mockClear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
@@ -64,7 +88,7 @@ afterEach(() => {
   container.remove();
 });
 
-function renderRow(message: Partial<MobileMessage>) {
+function renderRow(message: Partial<MobileMessage>, actions = {} as MessageRowActions) {
   const props = {
     message: {
       id: "m-1",
@@ -74,7 +98,7 @@ function renderRow(message: Partial<MobileMessage>) {
       createdAt: new Date(0).toISOString(),
       ...message,
     } as MobileMessage,
-    actions: {} as MessageRowActions,
+    actions,
     bubbleBotId: "bot-1",
     showBotSenderName: false,
     bots: [],
@@ -105,6 +129,25 @@ it("keeps the message menu on a reply made only of quotes, around its quote line
   expect(menu?.getAttribute("data-menu")?.split(",")).toEqual(
     expect.arrayContaining(["reply", "unread"]),
   );
-  expect(menu?.querySelector("q[data-reply-line]")).not.toBeNull();
+  expect(menu?.textContent).toContain("Helper: Selected excerpt");
   expect(container.querySelector("[data-bubble]")).toBeNull();
+});
+
+it("opens the message menu, not the source, on a long press of a quote-only reply's lines", () => {
+  platform.OS = "android";
+  const jump = vi.fn();
+  renderRow(
+    {
+      replyToMessageId: "parent",
+      replyQuote: "Selected excerpt",
+      extraReplyQuotes: [{ messageId: "other", role: "bot", text: "Second excerpt" }],
+    },
+    { jump } as unknown as MessageRowActions,
+  );
+  const lines = container.querySelectorAll("section[data-menu] button");
+  expect(lines).toHaveLength(2);
+  for (const line of lines)
+    act(() => line.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })));
+  expect(presentMessageMenu).toHaveBeenCalledTimes(2);
+  expect(jump).not.toHaveBeenCalled();
 });

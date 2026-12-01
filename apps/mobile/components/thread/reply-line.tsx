@@ -3,6 +3,7 @@ import type { ExtraReplyQuote, ReplyPreview } from "@rakazo/contracts";
 import { isPageOriginReply, replyLineLabel } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
+import type { GestureResponderEvent } from "react-native";
 import { Pressable, Text, View } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
@@ -19,6 +20,7 @@ export function ReplyLine({
   fallbackText,
   threadTarget,
   onJump,
+  onLongPress,
 }: {
   targetId?: string;
   quote?: string;
@@ -31,6 +33,8 @@ export function ReplyLine({
   fallbackText?: string;
   threadTarget?: MobileArtifactTarget;
   onJump?: (id: string) => void;
+  /** Opens the message menu where the lines sit inside it, since each line takes the touch. */
+  onLongPress?: (event: GestureResponderEvent) => void;
 }) {
   if (!targetId && quote == null) return null;
   if (isPageOriginReply({ replyQuote: quote, replyPreview: preview })) return null;
@@ -67,6 +71,7 @@ export function ReplyLine({
               if (targetId) onJump?.(targetId);
             }
       }
+      onLongPress={onLongPress}
       style={{ flexDirection: "row", alignItems: "center", gap: 4, marginBottom: comment ? 0 : 6 }}
     >
       {unavailable ? null : (
@@ -99,6 +104,7 @@ export function ReplyLine({
             key={`line:${extra.messageId}:${index}`}
             accessibilityRole="button"
             onPress={() => onJump?.(extra.messageId)}
+            onLongPress={onLongPress}
             style={{
               flexDirection: "row",
               alignItems: "center",
