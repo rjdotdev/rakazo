@@ -71,6 +71,15 @@ describe("QuoteCardsRow", () => {
     }
   });
 
+  it("fades the row out onto its own backdrop, not onto the transcript behind the composer", () => {
+    render();
+
+    const row = container.querySelector<HTMLElement>('[data-testid="quote-cards-row"]')!;
+    expect(row.parentElement!.className).toContain("bg-background");
+    // A backdrop on the faded list itself would fade out with it.
+    expect(row.className).not.toContain("bg-");
+  });
+
   it("shows the comment as a second line, only on the cards that have one", () => {
     render();
 

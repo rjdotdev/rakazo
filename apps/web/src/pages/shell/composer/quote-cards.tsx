@@ -66,36 +66,39 @@ export function QuoteCardsRow({
     count.current = cards.length;
   }, [cards.length]);
   return (
-    <QuoteCardList label={t`Quotes`} testId="quote-cards-row" className="mb-2" listRef={list}>
-      {cards.map((card, index) => {
-        const excerpt = cardExcerpt(card.excerpt);
-        return (
-          <li key={card.id} data-testid="quote-card" className={quoteCardFrame}>
-            <button
-              type="button"
-              aria-label={t`Edit comment on quote: ${excerpt}`}
-              onClick={(event) => onEdit(index, quoteAnchorOf(event.currentTarget))}
-              className={cn(
-                quoteCardInner,
-                "pe-8 text-start",
-                "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              )}
-            >
-              <QuoteCardBody excerpt={excerpt} comment={card.comment} />
-            </button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              data-testid="quote-card-remove"
-              aria-label={t`Remove quote: ${excerpt}`}
-              onClick={() => onRemove(index)}
-              className="absolute end-1 top-1 text-muted-foreground"
-            >
-              <X strokeWidth={2} aria-hidden="true" />
-            </Button>
-          </li>
-        );
-      })}
-    </QuoteCardList>
+    // The composer's top overlaps the transcript, so the row needs its own backdrop where it fades out.
+    <div className="mb-2 rounded-xl bg-background">
+      <QuoteCardList label={t`Quotes`} testId="quote-cards-row" listRef={list}>
+        {cards.map((card, index) => {
+          const excerpt = cardExcerpt(card.excerpt);
+          return (
+            <li key={card.id} data-testid="quote-card" className={quoteCardFrame}>
+              <button
+                type="button"
+                aria-label={t`Edit comment on quote: ${excerpt}`}
+                onClick={(event) => onEdit(index, quoteAnchorOf(event.currentTarget))}
+                className={cn(
+                  quoteCardInner,
+                  "pe-8 text-start",
+                  "outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                )}
+              >
+                <QuoteCardBody excerpt={excerpt} comment={card.comment} />
+              </button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                data-testid="quote-card-remove"
+                aria-label={t`Remove quote: ${excerpt}`}
+                onClick={() => onRemove(index)}
+                className="absolute end-1 top-1 text-muted-foreground"
+              >
+                <X strokeWidth={2} aria-hidden="true" />
+              </Button>
+            </li>
+          );
+        })}
+      </QuoteCardList>
+    </div>
   );
 }
