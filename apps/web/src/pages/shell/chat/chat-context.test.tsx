@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import { act } from "react";
+import { act, useEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
+import { useQuoteStackExpanded } from "../composer/quote-stack";
 import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
@@ -21,7 +22,14 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  // Most cases here are about the cards in the open row; the resting stack has its own cases.
+  act(() => root.render(<OpenStack id="reply" />));
 });
+function OpenStack({ id }: { id: string }) {
+  const [, setExpanded] = useQuoteStackExpanded(id);
+  useEffect(() => setExpanded(true), [setExpanded]);
+  return null;
+}
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
@@ -110,7 +118,7 @@ it("shows each quote as its own card and jumps to its message", () => {
     { label: "Other bot", text: "Second span", comment: null, clickable: true },
     { label: "You", text: "Third span", comment: null, clickable: true },
   ]);
-  act(() => container.querySelectorAll<HTMLButtonElement>("button")[2]!.click());
+  act(() => container.querySelectorAll<HTMLButtonElement>("li > button")[2]!.click());
   expect(onJump).toHaveBeenCalledWith("third", "Third span");
 });
 it("removes one stacked quote with its own button while Escape cancels the whole reply", () => {
@@ -266,7 +274,7 @@ it("keeps the stacked quotes of a reply whose first target was deleted", () => {
   expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toBe(
     "Original message unavailable",
   );
-  const buttons = container.querySelectorAll("button");
+  const buttons = container.querySelectorAll("li > button");
   expect(buttons).toHaveLength(1);
   expect(cardList().map((card) => card.text)).toEqual([
     "Original message unavailable",
@@ -599,6 +607,32 @@ describe("quote cards in a sent reply", () => {
       ),
     );
 
+  it("rests two quotes as a stack that names the count, and opens it without jumping", () => {
+    const onJump = vi.fn();
+    render({ message: { ...quoted, id: "stacked-two" }, onJump });
+
+    expect(container.querySelector('[data-testid="reply-quote-cards"]')).toBeNull();
+    const toggle = container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!;
+    expect(toggle.getAttribute("aria-label")).toBe("Show all 2 quotes");
+    const front = container.querySelector<HTMLElement>('[data-testid="quote-stack-front"]')!;
+    expect(front.querySelector('[data-testid="quote-card-label"]')?.textContent).toBe("Helper");
+    expect(front.textContent).toContain("Churn fell to 1.8 percent");
+    expect(front.textContent).toContain("is this the headline?");
+    expect(front.querySelector("button")).toBeNull();
+
+    act(() => front.click());
+
+    expect(onJump).not.toHaveBeenCalled();
+    expect(cardList()).toHaveLength(2);
+  });
+
+  it("shows a reply of one quote as a plain card, with no stack", () => {
+    render({ message: { ...quoted, extraReplyQuotes: [] } });
+
+    expect(container.querySelector('[data-testid="quote-stack"]')).toBeNull();
+    expect(cardList()).toHaveLength(1);
+  });
+
   it("draws a card with a quotation icon, the label, the quoted words and the comment", () => {
     render();
 
@@ -717,10 +751,11 @@ describe("quote cards in a sent reply", () => {
   it("right-aligns the row with the user's own bubble and left-aligns a bot's", () => {
     render();
     const row = () => container.querySelector('[data-testid="reply-quote-cards"]')!;
-    expect(row().parentElement?.className).toContain("items-end");
+    expect(container.firstElementChild?.className).toContain("items-end");
+    expect(container.firstElementChild?.contains(row())).toBe(true);
 
     render({ message: { ...quoted, role: "bot" } });
-    expect(row().parentElement?.className).toContain("items-start");
+    expect(container.firstElementChild?.className).toContain("items-start");
   });
 
   it("draws the same card for a reply to a whole message", () => {

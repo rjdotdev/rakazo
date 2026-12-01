@@ -364,6 +364,7 @@ it("names a stacked quote's author only from its loaded source message", () => {
     meId: me.id,
     quoteParents: [fromAna, fromMe, undefined],
   });
+  act(() => container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!.click());
 
   const cards = [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
     (card) => [

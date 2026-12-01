@@ -132,6 +132,14 @@ const quoteLines = (replyId: string) => [
   ),
 ];
 
+/** Opens a reply's resting stack of quotes into its row of cards, or folds it back. */
+function openQuotes(replyId: string, open = true) {
+  const toggle = container.querySelector<HTMLElement>(
+    `[data-message-id="${replyId}"] [data-testid="quote-stack-toggle"]`,
+  );
+  if (toggle?.getAttribute("aria-expanded") === String(!open)) act(() => toggle.click());
+}
+
 /** The page a stack of quotes was made from: two sources still loaded, one that is not. */
 function quotedStack(extra: Partial<ThreadMessage> = {}) {
   return [
@@ -152,6 +160,7 @@ function quotedStack(extra: Partial<ThreadMessage> = {}) {
 
 it("jumps to the message a quote came from when its line is clicked", () => {
   const { onJumpToMessage } = renderTranscript(quotedStack());
+  openQuotes("reply");
   const lines = quoteLines("reply");
   expect(lines.map((line) => line.textContent)).toEqual(["Alpha source", "Bravo source"]);
   // Who said each one sits on the card, apart from the quoted words.
@@ -170,6 +179,7 @@ it("jumps to the message a quote came from when its line is clicked", () => {
 
 it("leaves a further quote whose source is not loaded as plain text", () => {
   const { onJumpToMessage } = renderTranscript(quotedStack());
+  openQuotes("reply");
   const extras = [
     ...container.querySelectorAll<HTMLElement>(
       '[data-message-id="reply"] [data-testid="reply-extra-preview"]',
@@ -188,6 +198,7 @@ it("leaves a quote whose first source was deleted as plain text, and keeps the o
   const { onJumpToMessage } = renderTranscript(
     quotedStack({ replyToMessageId: undefined, replyPreview: null }),
   );
+  openQuotes("reply");
   const first = container.querySelector<HTMLElement>(
     '[data-message-id="reply"] [data-testid="reply-parent-preview"]',
   )!;
@@ -202,6 +213,7 @@ it("leaves a quote whose first source was deleted as plain text, and keeps the o
 
 it("makes each clickable quote line a labelled button the keyboard reaches", () => {
   renderTranscript(quotedStack());
+  openQuotes("reply");
   const buttons = quoteLines("reply").map((line) => line.closest("button")!);
   expect(buttons).toHaveLength(2);
   for (const button of buttons) {
@@ -303,6 +315,27 @@ describe("highlighting the quoted passage", () => {
     });
     expect(passage()).toEqual(["Bravo source"]);
     expect(rowFlashes("source-b")).toBe(0);
+  });
+
+  it("lights a passage in a reply whether its own quotes rest as a stack or are open", () => {
+    const { props } = renderTranscript(quotedStack());
+    openQuotes("reply", false);
+    act(() =>
+      root.render(
+        <Transcript {...props} scrollRequest={{ messageId: "reply", nonce: 1, quote: "these" }} />,
+      ),
+    );
+    expect(container.querySelector('[data-testid="quote-stack-front"]')).not.toBeNull();
+    expect(passage()).toEqual(["these"]);
+
+    openQuotes("reply");
+    act(() =>
+      root.render(
+        <Transcript {...props} scrollRequest={{ messageId: "reply", nonce: 2, quote: "these" }} />,
+      ),
+    );
+    expect(passage()).toEqual(["these"]);
+    expect(rowFlashes("reply")).toBe(0);
   });
 
   it("flashes the whole row when the quote is a whole-message reply", () => {
