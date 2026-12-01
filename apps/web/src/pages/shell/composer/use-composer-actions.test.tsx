@@ -10,6 +10,7 @@ import type { PageSession } from "../../../lib/pages/pages";
 import { createPageSession } from "../../../lib/pages/pages";
 import { createQueryRoot } from "../../../lib/query/query-root.test-support";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { ComposerQuotes, composerQuoteCards } from "./composer-quotes";
 import { useComposerActions } from "./use-composer-actions";
 
 vi.mock("@lingui/react/macro", () => {
@@ -68,7 +69,7 @@ function ref<T>(current: T) {
   return { current };
 }
 
-function Harness({ extras }: { extras?: Record<string, unknown> }) {
+function Harness({ extras, strips }: { extras?: Record<string, unknown>; strips?: boolean }) {
   latest = useComposerActions({
     ...extras,
     rpc: rpc as unknown as ReturnType<typeof createSpaceRpc>,
@@ -92,7 +93,22 @@ function Harness({ extras }: { extras?: Record<string, unknown> }) {
     clearReadBoundary,
     flushPendingBrowserNotifications,
   } as Parameters<typeof useComposerActions>[0]);
-  return null;
+  if (!strips) return null;
+  return (
+    <ComposerQuotes
+      cards={composerQuoteCards(
+        latest.replyTarget,
+        latest.replyQuote,
+        latest.replyQuoteComment,
+        latest.extraQuotes,
+        latest.replyPick,
+      )}
+      onCancel={latest.clearReply}
+      onRemove={latest.removeQuote}
+      onSetComment={latest.setQuoteComment}
+      focusField={() => undefined}
+    />
+  );
 }
 
 function switchChat(activeId: string) {
@@ -1485,4 +1501,49 @@ it("refuses text over the message limit before any request and keeps the draft",
   });
   expect(accepted).toBe(true);
   expect(rpc.threads.send).toHaveBeenCalledTimes(1);
+});
+
+describe("quote strips on the real quote state", () => {
+  let host: HTMLDivElement;
+  const strips = () => [...host.querySelectorAll<HTMLElement>('[data-testid="quote-strip"]')];
+  const stripPart = (index: number, testId: string) =>
+    strips()[index]!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!;
+  const editor = () => host.querySelector<HTMLTextAreaElement>("textarea")!;
+
+  beforeEach(() => {
+    act(() => root.unmount());
+    host = document.body.appendChild(document.createElement("div"));
+    root = createQueryRoot(host);
+    act(() => root.render(<Harness strips />));
+    act(() => latest.addQuote(replyCandidate("m-1"), "one"));
+    act(() => latest.addQuote(replyCandidate("m-2"), "two"));
+    act(() => latest.addQuote(replyCandidate("m-3"), "three"));
+    act(() => stripPart(1, "quote-strip-edit").click());
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setValue?.call(editor(), "changed");
+      editor().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
+  afterEach(() => host.remove());
+
+  it("removes the strip whose x took the click that saved its reply", () => {
+    const remove = stripPart(1, "quote-strip-remove");
+
+    act(() => remove.focus());
+    act(() => remove.click());
+
+    expect(latest.extraQuotes.map((quote) => quote.text)).toEqual(["three"]);
+    expect(strips()).toHaveLength(2);
+  });
+
+  it("keeps the focus where it moved when leaving the field saves the reply", () => {
+    const remove = stripPart(1, "quote-strip-remove");
+
+    act(() => remove.focus());
+
+    expect(latest.extraQuotes[0]?.comment).toBe("changed");
+    expect(remove.isConnected).toBe(true);
+    expect(document.activeElement).toBe(remove);
+  });
 });

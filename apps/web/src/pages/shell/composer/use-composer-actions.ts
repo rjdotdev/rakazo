@@ -53,6 +53,7 @@ import { clearActiveThreadRuns, threadRunError } from "../../../lib/query/thread
 import { errorText } from "../../../lib/query/user-error";
 import type { PendingAttachment } from "../chat/chat-shared";
 import type { useShellNavigation } from "../use-shell-navigation";
+import { keepStripId } from "./composer-quotes";
 import type { QuoteAnchor } from "./quote-comment-pill";
 
 type ThreadRefresh = RefObject<(id: string) => Promise<ThreadSnapshot>>;
@@ -334,7 +335,9 @@ export function useComposerActions({
       extras.map((quote, place) => {
         if (place !== index - 1) return quote;
         const { comment: _dropped, ...rest } = quote;
-        return clean ? { ...rest, comment: clean } : rest;
+        const next = clean ? { ...rest, comment: clean } : rest;
+        keepStripId(quote, next);
+        return next;
       }),
     );
   }, []);

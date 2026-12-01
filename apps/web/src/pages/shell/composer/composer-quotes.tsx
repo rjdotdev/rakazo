@@ -40,6 +40,14 @@ function pickId(pick: object) {
 }
 
 /**
+ * Gives a pick's edited copy the same strip id, so the strip keeps its element (and the focus
+ * inside it) while sends still tell the copy from the pick they carried.
+ */
+export function keepStripId(pick: object, edited: object) {
+  pickIds.set(edited, pickId(pick));
+}
+
+/**
  * The armed reply's quotes as strips: the first excerpt, then the stacked ones in order. `replyPick`
  * is the pick the first quote came from; a stacked quote is its own pick. `authorOf` names who
  * wrote a quoted message.
