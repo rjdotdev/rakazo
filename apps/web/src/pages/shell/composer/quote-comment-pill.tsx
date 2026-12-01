@@ -36,7 +36,7 @@ export function quoteAnchorOf(target: Range | Element): QuoteAnchor {
 }
 
 /** The part of the window the anchor can be seen in: the window cut by every box that clips it. */
-export function visibleArea(node: Node): Box {
+function visibleArea(node: Node): Box {
   const area = { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth };
   for (
     let element = node.parentElement;
@@ -58,7 +58,7 @@ export function visibleArea(node: Node): Box {
  * Where the pill goes for an anchor seen through `area`: above the words with room, else below.
  * Words out of view hide it (null), unless `keepOpen`, which holds it at the edge they left by.
  */
-export function placeQuotePill(
+function placeQuotePill(
   anchor: Box,
   area: Box,
   pillWidth: number,
