@@ -578,9 +578,9 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   await quote("foxtrot");
   // There is no limit and nothing folds: every quote is its own strip, top to bottom in the
   // order picked, and nothing says how many a reply may hold.
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(7);
   await expect(cards.getByTestId("quote-strip-quote")).toHaveText(
-    ["golf", "alpha", "bravo", "charlie", "delta", "echo"].map(
+    ["golf", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot"].map(
       (word) => new RegExp(`\u201c${word}\u201d$`),
     ),
   );
@@ -589,18 +589,18 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   const strips = page.getByTestId("quote-strips");
   await expect(strips).toHaveCSS("flex-direction", "column");
   await expect(page.getByTestId("quote-strips-footer")).toHaveText(
-    "6 quotes 1 with reply click a quote to edit its reply",
+    "7 quotes 1 with reply click a quote to edit its reply",
   );
   // The x of any strip drops just that quote, and the focus moves to the x of the one after it.
   const golfRemove = cards.first().getByTestId("quote-strip-remove");
   await expect(golfRemove).toHaveAccessibleName("Remove quote: golf");
   await golfRemove.focus();
   await page.keyboard.press("Enter");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   await expect(cards.first()).toContainText("alpha");
   await expect(cards.first().getByTestId("quote-strip-remove")).toBeFocused();
   await quote("golf");
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(7);
   await expect(cards.last()).toContainText("golf");
   await captureScreenshot(page, testInfo, "quote-strips-many");
 
@@ -610,14 +610,14 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   await composer.fill(replyText);
   await composer.press("Enter");
   await expect(composer).toHaveValue(replyText);
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(7);
   await expect(page.getByTestId("quote-strip-reply")).toHaveText("why bravo");
   await captureScreenshot(page, testInfo, "quote-strips-send-failed");
   await page.unroute("**/rpc/threads/send");
 
   // The retry carries every quote; one picked while it is on its way stays for the next message.
   await cards.filter({ hasText: "echo" }).getByTestId("quote-strip-remove").click();
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -631,24 +631,25 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   );
   await composer.press("Enter");
   await expect(composer).toHaveValue("");
-  await quote("golf");
-  await expect(cards).toHaveCount(6);
+  // Golf is still a strip on its way out, so the pick in flight is echo, dropped above.
+  await quote("echo");
+  await expect(cards).toHaveCount(7);
   release();
   await sentReply;
   await page.unroute("**/rpc/threads/send");
   // Comments leave with the send; the pick made in flight stays, without one.
   await expect(cards).toHaveCount(1);
-  await expect(cards).toContainText("golf");
+  await expect(cards).toContainText("echo");
   await expect(page.getByTestId("quote-strip-reply")).toHaveCount(0);
   await captureScreenshot(page, testInfo, "quote-picked-in-flight");
 
   const replyRow = userRow(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
-  // All five sent quotes are wells in the bubble, top to bottom, with nothing folded away.
-  await expectWellsStacked(replyRow, 5);
+  // All six sent quotes are wells in the bubble, top to bottom, with nothing folded away.
+  await expectWellsStacked(replyRow, 6);
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("alpha");
   const extraPreviews = replyRow.getByTestId("reply-extra-preview");
-  await expect(extraPreviews).toContainText(["bravo", "charlie", "delta", "foxtrot"]);
+  await expect(extraPreviews).toContainText(["bravo", "charlie", "delta", "foxtrot", "golf"]);
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
   await replyRow.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "quote-wells-transcript");
@@ -672,11 +673,11 @@ test("quote strips have no limit, survive a failed send and keep a pick made in 
   await page.reload();
   const reloadedRow = userRow(replyText);
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
-  await expectWellsStacked(reloadedRow, 5);
+  await expectWellsStacked(reloadedRow, 6);
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toHaveText(
     "Original message unavailable",
   );
-  await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(4);
+  await expect(reloadedRow.getByTestId("reply-extra-preview")).toHaveCount(5);
   // The comment on a surviving quote is not lost with the first source.
   await expect(reloadedRow.getByTestId("reply-quote-comment")).toHaveText("why bravo");
   await reloadedRow.scrollIntoViewIfNeeded();
