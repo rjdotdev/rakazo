@@ -10,7 +10,7 @@ import type * as MessageQuoteModule from "@rakazo/core/message-quote";
 import { flush } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reactToThreadMessage } from "./thread-reactions.js";
 import { threadSnapshot } from "./thread-snapshot.js";
 import { stopThreadRuns } from "./thread-stop.js";
@@ -26,6 +26,7 @@ import {
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.
+const derivations = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
   const actual = await importOriginal<typeof MessageQuoteModule>();
   return {
@@ -35,6 +36,7 @@ vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
       hint: string,
       format: "markdown" | "plain-text",
     ) => {
+      derivations.calls += 1;
       if (hint === "explode derivation") throw new Error("derivation blew up");
       return actual.deriveMessageQuote(blocks, hint, format);
     },
@@ -4509,6 +4511,133 @@ describe("sendThreadMessage", () => {
             others,
           }),
         ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      });
+
+      describe("work done before the length rule fires", () => {
+        const tooLong = { code: "BAD_REQUEST", message: /100,000 characters/ };
+        const letterParents = (count: number) =>
+          Array.from({ length: count }, (_, index) => ({
+            id: `wide-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: "b".repeat(3_000) }],
+          }));
+
+        beforeEach(() => {
+          derivations.calls = 0;
+        });
+
+        it("refuses more requested quotes than the limit has characters, before looking any up", async () => {
+          const extras = Array.from({ length: THREAD_MESSAGE_TEXT_MAX_LENGTH + 1 }, (_, index) => ({
+            messageId: `m-${index}`,
+            text: "x",
+          }));
+          await expect(sendStacked({ extraReplyQuotes: extras, others: [] })).rejects.toMatchObject(
+            tooLong,
+          );
+          // Only the first quote was derived; no parent of a further quote was loaded or parsed.
+          expect(derivations.calls).toBe(1);
+        });
+
+        it("stops checking quotes once the saved ones already pass the limit", async () => {
+          const others = letterParents(60);
+          await expect(
+            sendStacked({
+              text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 1_000),
+              extraReplyQuotes: others.map((other) => ({
+                messageId: other.id,
+                text: "b".repeat(REPLY_QUOTE_MAX_LENGTH),
+              })),
+              others,
+            }),
+          ).rejects.toMatchObject(tooLong);
+          // The first quote and the first further quote; the other 59 are never parsed.
+          expect(derivations.calls).toBe(2);
+        });
+
+        it("accepts a stack whose total is exactly the limit and refuses it one character over", async () => {
+          const others = letterParents(40);
+          const extras = others.map((other) => ({
+            messageId: other.id,
+            text: "b".repeat(REPLY_QUOTE_MAX_LENGTH),
+          }));
+          // "42% growth" (10) + 40 quotes of 2,000.
+          const room = 10 + 40 * REPLY_QUOTE_MAX_LENGTH;
+          const tx = await sendStacked({
+            text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room),
+            extraReplyQuotes: extras,
+            others,
+          });
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(40);
+          expect(derivations.calls).toBe(41);
+
+          await expect(
+            sendStacked({
+              text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - room + 1),
+              extraReplyQuotes: extras,
+              others,
+            }),
+          ).rejects.toMatchObject(tooLong);
+        });
+
+        it("keeps the first of repeated quotes and the order picked", async () => {
+          const others = [
+            { id: "one", role: "bot", blocks: [{ kind: "text", text: "alpha beta gamma delta" }] },
+            { id: "two", role: "user", blocks: [{ kind: "text", text: "alpha beta gamma delta" }] },
+          ];
+          const tx = await sendStacked({
+            extraReplyQuotes: [
+              { messageId: "two", text: "alpha beta", comment: "first two" },
+              { messageId: "one", text: "gamma delta" },
+              { messageId: "two", text: "alpha beta", comment: "repeat" },
+              { messageId: "one", text: "alpha" },
+              { messageId: "one", text: "gamma delta" },
+              { messageId: "two", text: "alpha beta" },
+            ],
+            others,
+          });
+          const saved = tx.message.create.mock.calls[0]![0].data;
+          expect(saved.extraReplyQuotes).toEqual([
+            { messageId: "two", role: "user", text: "alpha beta" },
+            { messageId: "one", role: "bot", text: "gamma delta" },
+            { messageId: "one", role: "bot", text: "alpha" },
+          ]);
+          expect(saved.blocks[0].quoteComments).toEqual([null, "first two"]);
+        });
+
+        it("accepts a request whose unverifiable quotes would pass the limit if they counted", async () => {
+          // 60 requests of 2,000 characters; only 5 have a message to quote, and they are short.
+          const others = letterParents(5);
+          const extras = Array.from({ length: 60 }, (_, index) => ({
+            messageId: index < 5 ? `wide-${index}` : `gone-${index}`,
+            text: "b".repeat(REPLY_QUOTE_MAX_LENGTH),
+          }));
+          const tx = await sendStacked({
+            text: "a".repeat(THREAD_MESSAGE_TEXT_MAX_LENGTH - 20_000),
+            extraReplyQuotes: extras,
+            others,
+          });
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(5);
+        });
+
+        it("accepts a request whose spaced-out quotes pass the limit as typed but not as saved", async () => {
+          // Each request is 1,502 characters long; the saved quote is "b b", three.
+          const others = Array.from({ length: 70 }, (_, index) => ({
+            id: `spaced-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: "b b" }],
+          }));
+          const tx = await sendStacked({
+            text: "a".repeat(90_000),
+            extraReplyQuotes: others.map((other) => ({
+              messageId: other.id,
+              text: `b${" ".repeat(1_500)}b`,
+            })),
+            others,
+          });
+          const saved = tx.message.create.mock.calls[0]![0].data;
+          expect(saved.extraReplyQuotes).toHaveLength(70);
+          expect(saved.extraReplyQuotes[0]).toMatchObject({ text: "b b" });
+        });
       });
     });
 

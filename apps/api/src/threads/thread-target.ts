@@ -18,6 +18,7 @@ import {
   MessageBlock as MessageBlockSchema,
   MessageRole,
   messageWithQuotesFits,
+  messageWithQuotesLength,
   resolveBotAvatarSet,
   THREAD_MESSAGE_TEXT_MAX_LENGTH,
 } from "@rakazo/contracts";
@@ -406,17 +407,40 @@ export function sendTargetBotIds(
 }
 
 /**
+ * The error for a reply whose text, quotes and comments together pass the message limit. One
+ * place builds it so the early stop while checking quotes and the final total say the same thing.
+ */
+function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
+  return new ORPCError("BAD_REQUEST", {
+    message: `Messages can be up to ${THREAD_MESSAGE_TEXT_MAX_LENGTH.toLocaleString("en-US")} characters, counting quoted text and comments.`,
+  });
+}
+
+/**
  * The further excerpts of a send that are real text of a message in this thread, in the order
  * picked. One that does not match is left out, as a first excerpt that does not match is, so
  * checking a quote never loses the message. The caller asks only once the first excerpt matched,
  * and one that repeats that first excerpt is left out too, so the bot reads each passage once.
+ *
+ * Each excerpt is checked by parsing its message, so the work is bounded here, without a limit
+ * the person can see. The length of what is requested says little about what is saved (the saved
+ * excerpt is the message's own text, with runs of spaces folded, and unmatched ones are dropped),
+ * so the requested lengths are never added up. Instead, in plain words:
+ *  - every saved excerpt is at least one character, so more than a limit's worth of requested
+ *    excerpts is refused before any message is read; and
+ *  - the saved excerpts and comments are added up as they are kept (starting from `used`, what
+ *    the text and the first excerpt already take), and the send is refused with the usual length
+ *    error as soon as that sum passes the limit. The sum only grows, so a send that would have
+ *    fit at the end is never refused here, and the later check cannot disagree.
  */
 async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
   threadId: string,
   first: { messageId: string; text: string },
   requested: ReadonlyArray<{ messageId: string; text: string; comment?: string }>,
+  used: number,
 ): Promise<ExtraReplyQuote[]> {
+  if (requested.length > THREAD_MESSAGE_TEXT_MAX_LENGTH) throw messageTooLongError();
   const parents = new Map(
     (
       await tx.message.findMany({
@@ -426,6 +450,10 @@ async function verifiedExtraQuotes(
     ).map((parent) => [parent.id, parent]),
   );
   const verified: ExtraReplyQuote[] = [];
+  // Which message and excerpt pairs are already kept, as `messageId` and `text` joined by a
+  // character no message id holds, so the same excerpt of the same message is kept once.
+  const kept = new Set<string>();
+  let total = used;
   for (const quote of requested) {
     const parent = parents.get(quote.messageId);
     if (!parent) continue;
@@ -451,8 +479,12 @@ async function verifiedExtraQuotes(
     }
     if (!text) continue;
     if (parent.id === first.messageId && text === first.text) continue;
-    if (verified.some((kept) => kept.messageId === parent.id && kept.text === text)) continue;
+    const key = `${parent.id}\u0000${text}`;
+    if (kept.has(key)) continue;
     const comment = normalizeQuoteComment(quote.comment);
+    total += text.length + (comment?.length ?? 0);
+    if (total > THREAD_MESSAGE_TEXT_MAX_LENGTH) throw messageTooLongError();
+    kept.add(key);
     verified.push({
       messageId: parent.id,
       role: role.data,
@@ -722,6 +754,11 @@ export async function sendThreadMessage(
               target.threadId,
               { messageId: reply.id, text: replyQuote },
               input.extraReplyQuotes,
+              messageWithQuotesLength({
+                text: input.text?.trim(),
+                quotes: [replyQuote],
+                comments: [normalizeQuoteComment(input.replyQuoteComment)],
+              }),
             );
             if (verified.length) {
               extraReplyQuotes = verified.map(({ comment: _comment, ...quote }) => quote);
@@ -748,9 +785,7 @@ export async function sendThreadMessage(
           comments: [firstComment, ...extraComments],
         })
       ) {
-        throw new ORPCError("BAD_REQUEST", {
-          message: `Messages can be up to ${THREAD_MESSAGE_TEXT_MAX_LENGTH.toLocaleString("en-US")} characters, counting quoted text and comments.`,
-        });
+        throw messageTooLongError();
       }
       // Live events carry the comments beside the quotes, as page reads do.
       const eventExtraQuotes = extraReplyQuotes?.map((quote, index) =>
