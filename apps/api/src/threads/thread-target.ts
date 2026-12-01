@@ -41,7 +41,6 @@ import {
 } from "@rakazo/core";
 import type { MessageQuoteMatcher } from "@rakazo/core/message-quote";
 import {
-  deriveMessageQuote,
   MAX_QUOTABLE_SOURCE_LENGTH,
   messageQuoteMatcher,
   messageReplyPreview,
@@ -444,7 +443,9 @@ function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
  * A check that keeps an excerpt is never charged: the sum above already bounds those.
  * Reading a message is charged its text against `QUOTE_PARSE_BUDGET` before it is read, so
  * excerpts spread over many long messages cannot read them all; excerpts of a message whose text
- * no longer fits are dropped, and excerpts of messages already read are still checked.
+ * no longer fits are dropped, and excerpts of messages already read are still checked. The first
+ * excerpt's message is read first, from the same `QuoteReads`, so it is charged once and its
+ * later excerpts are checked whatever the others read.
  */
 /** The text the further excerpts of one send that keep nothing may search together. */
 const QUOTE_CHECK_BUDGET = 200 * MAX_QUOTABLE_SOURCE_LENGTH;
@@ -454,27 +455,80 @@ const QUOTE_CHECK_BUDGET = 200 * MAX_QUOTABLE_SOURCE_LENGTH;
  */
 const QUOTE_PARSE_BUDGET = 5 * MAX_QUOTABLE_SOURCE_LENGTH;
 
+/** The messages the quotes of one send have read, and the text they may still read. */
+type QuoteReads = {
+  threadId: string;
+  /** Each message read, or `undefined` for one whose text no longer fit. */
+  matchers: Map<string, MessageQuoteMatcher | undefined>;
+  parseBudget: number;
+  parseBudgetLogged: boolean;
+};
+
+function quoteReads(threadId: string): QuoteReads {
+  return {
+    threadId,
+    matchers: new Map(),
+    parseBudget: QUOTE_PARSE_BUDGET,
+    parseBudgetLogged: false,
+  };
+}
+
+/** A message's matcher, read once per send; `undefined` once its text no longer fits. */
+function quoteMatcher(
+  reads: QuoteReads,
+  parent: { id: string; role: string },
+  readBlocks: () => MessageBlock[],
+): MessageQuoteMatcher | undefined {
+  if (reads.matchers.has(parent.id)) return reads.matchers.get(parent.id);
+  let matcher: MessageQuoteMatcher | undefined;
+  try {
+    const blocks = readBlocks();
+    const cost = Math.min(
+      blocks.reduce((sum, block) => sum + (block.kind === "text" ? block.text.length : 0), 0),
+      MAX_QUOTABLE_SOURCE_LENGTH,
+    );
+    if (cost > reads.parseBudget) {
+      if (!reads.parseBudgetLogged) {
+        getLogger().warn("thread send quotes skipped: quoted messages too long to read", {
+          threadId: reads.threadId,
+        });
+        reads.parseBudgetLogged = true;
+      }
+    } else {
+      reads.parseBudget -= cost;
+      matcher = messageQuoteMatcher(blocks, parent.role === "user" ? "plain-text" : "markdown");
+    }
+  } catch (error) {
+    getLogger().error("thread send quote derivation", error);
+    matcher = { size: 0, match: () => undefined };
+  }
+  reads.matchers.set(parent.id, matcher);
+  return matcher;
+}
+
+type QuoteParent = { id: string; role: string; botId: string | null };
+
 async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
-  threadId: string,
-  first: { messageId: string; text: string },
+  reads: QuoteReads,
+  first: { parent: QuoteParent; text: string },
   requested: ReadonlyArray<{ messageId: string; text: string; comment?: string }>,
   used: number,
 ): Promise<ExtraReplyQuote[]> {
   if (requested.length > THREAD_MESSAGE_TEXT_MAX_LENGTH) throw messageTooLongError();
-  const parents = new Map(
-    (
+  const ids = [...new Set(requested.map((quote) => quote.messageId))].filter(
+    (id) => id !== first.parent.id,
+  );
+  const parents = new Map<string, QuoteParent & { blocks?: Prisma.JsonValue }>([
+    [first.parent.id, first.parent],
+    ...(
       await tx.message.findMany({
-        where: { id: { in: [...new Set(requested.map((quote) => quote.messageId))] }, threadId },
+        where: { id: { in: ids }, threadId: reads.threadId },
         select: { id: true, blocks: true, role: true, botId: true },
       })
-    ).map((parent) => [parent.id, parent]),
-  );
-  const matchers = new Map<string, MessageQuoteMatcher>();
-  const unread = new Set<string>();
+    ).map((parent) => [parent.id, parent] as const),
+  ]);
   let checkBudget = QUOTE_CHECK_BUDGET;
-  let parseBudget = QUOTE_PARSE_BUDGET;
-  let parseBudgetLogged = false;
   const verified: ExtraReplyQuote[] = [];
   // Which message and excerpt pairs are already kept, as `messageId` and `text` joined by a
   // character no message id holds, so the same excerpt of the same message is kept once.
@@ -491,34 +545,11 @@ async function verifiedExtraQuotes(
       });
       continue;
     }
-    if (unread.has(parent.id)) continue;
-    let matcher = matchers.get(parent.id);
-    if (!matcher) {
-      try {
-        // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
-        const blocks = storedMessageBlocks(parent);
-        const cost = Math.min(
-          blocks.reduce((sum, block) => sum + (block.kind === "text" ? block.text.length : 0), 0),
-          MAX_QUOTABLE_SOURCE_LENGTH,
-        );
-        if (cost > parseBudget) {
-          unread.add(parent.id);
-          if (!parseBudgetLogged) {
-            getLogger().warn("thread send quotes skipped: quoted messages too long to read", {
-              threadId,
-            });
-            parseBudgetLogged = true;
-          }
-          continue;
-        }
-        parseBudget -= cost;
-        matcher = messageQuoteMatcher(blocks, parent.role === "user" ? "plain-text" : "markdown");
-      } catch (error) {
-        getLogger().error("thread send quote derivation", error);
-        matcher = { size: 0, match: () => undefined };
-      }
-      matchers.set(parent.id, matcher);
-    }
+    // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
+    const matcher = quoteMatcher(reads, parent, () =>
+      storedMessageBlocks({ id: parent.id, blocks: parent.blocks }),
+    );
+    if (!matcher) continue;
     if (checkBudget < 0) break;
     let text: string | undefined;
     try {
@@ -527,7 +558,7 @@ async function verifiedExtraQuotes(
       getLogger().error("thread send quote derivation", error);
     }
     const key = text ? `${parent.id}\u0000${text}` : "";
-    if (!text || (parent.id === first.messageId && text === first.text) || kept.has(key)) {
+    if (!text || (parent.id === first.parent.id && text === first.text) || kept.has(key)) {
       checkBudget -= matcher.size + quote.text.length;
       continue;
     }
@@ -779,12 +810,12 @@ export async function sendThreadMessage(
           // Persist only text derived from the authoritative parent. A
           // mismatch or a derivation failure still sends a plain reply so
           // quote verification cannot lose a message.
+          // Its read is the first the further excerpts share, so it is charged once.
+          const reads = quoteReads(target.threadId);
           if (requestedReplyQuote && parsed.success) {
             try {
-              replyQuote = deriveMessageQuote(
-                parsed.data,
+              replyQuote = quoteMatcher(reads, reply, () => parsed.data)?.match(
                 requestedReplyQuote,
-                reply.role === "user" ? "plain-text" : "markdown",
               );
             } catch (error) {
               getLogger().error("thread send quote derivation", error);
@@ -801,8 +832,8 @@ export async function sendThreadMessage(
           ) {
             const verified = await verifiedExtraQuotes(
               tx,
-              target.threadId,
-              { messageId: reply.id, text: replyQuote },
+              reads,
+              { parent: reply, text: replyQuote },
               input.extraReplyQuotes,
               messageWithQuotesLength({
                 text: input.text?.trim(),

@@ -26,27 +26,23 @@ import {
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.
-const derivations = vi.hoisted(() => ({ calls: 0, prepared: 0 }));
+// `source` adds up the message text every derivation reads.
+const derivations = vi.hoisted(() => ({ calls: 0, prepared: 0, source: 0 }));
 vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
   const actual = await importOriginal<typeof MessageQuoteModule>();
+  const sourceLength = (blocks: MessageBlock[]) =>
+    blocks.reduce((sum, block) => sum + (block.kind === "text" ? block.text.length : 0), 0);
   return {
     ...actual,
-    deriveMessageQuote: (
-      blocks: MessageBlock[],
-      hint: string,
-      format: "markdown" | "plain-text",
-    ) => {
-      derivations.calls += 1;
-      if (hint === "explode derivation") throw new Error("derivation blew up");
-      return actual.deriveMessageQuote(blocks, hint, format);
-    },
     messageQuoteMatcher: (blocks: MessageBlock[], format: "markdown" | "plain-text") => {
       derivations.prepared += 1;
+      derivations.source += sourceLength(blocks);
       const matcher = actual.messageQuoteMatcher(blocks, format);
       return {
         ...matcher,
         match: (hint: string) => {
           derivations.calls += 1;
+          if (hint === "explode derivation") throw new Error("derivation blew up");
           return matcher.match(hint);
         },
       };
@@ -4536,6 +4532,7 @@ describe("sendThreadMessage", () => {
         beforeEach(() => {
           derivations.calls = 0;
           derivations.prepared = 0;
+          derivations.source = 0;
         });
 
         it("reads a message once however many quotes ask for it", async () => {
@@ -4551,7 +4548,8 @@ describe("sendThreadMessage", () => {
             others,
           });
           expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(2);
-          expect(derivations.prepared).toBe(1);
+          // The first quote's message and this one.
+          expect(derivations.prepared).toBe(2);
         });
 
         it("keeps a quote picked after a hundred that match nothing in a long message", async () => {
@@ -4595,8 +4593,8 @@ describe("sendThreadMessage", () => {
             ],
             others,
           });
-          // Five messages of about 95,000 characters fill the 500,000, never the thousand.
-          expect(derivations.prepared).toBe(5);
+          // The short first message and five of about 95,000 characters fill the 500,000.
+          expect(derivations.prepared).toBe(6);
           // A message already read still gives its quotes.
           expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.at(-1)).toMatchObject({
             messageId: "big-0",
@@ -4636,6 +4634,36 @@ describe("sendThreadMessage", () => {
               (quote: { messageId: string }) => quote.messageId,
             ),
           ).toEqual(["big-0", "big-1", "big-2", "big-3", "big-4"]);
+        });
+
+        it("counts the first quote's message in the budget and keeps a late quote of it", async () => {
+          // Six messages of 99,996 characters each: five fit the 500,000, the sixth does not.
+          const first = `alpha ${"word ".repeat(19_997)}omega`;
+          const others = Array.from({ length: 5 }, (_, index) => ({
+            id: `big-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: `mark${index} ${"word ".repeat(19_998)}` }],
+          }));
+          const tx = await sendStacked({
+            replyQuote: "alpha",
+            parentBlocks: [{ kind: "text", text: first }],
+            extraReplyQuotes: [
+              ...others.map((other, index) => ({ messageId: other.id, text: `mark${index}` })),
+              { messageId: "parent", text: "omega", comment: "late note" },
+            ],
+            others,
+          });
+          const saved = tx.message.create.mock.calls[0]![0].data;
+          expect(saved.extraReplyQuotes.map((quote: { text: string }) => quote.text)).toEqual([
+            "mark0",
+            "mark1",
+            "mark2",
+            "mark3",
+            "omega",
+          ]);
+          expect(saved.blocks[0].quoteComments.at(-1)).toBe("late note");
+          expect(derivations.prepared).toBe(5);
+          expect(derivations.source).toBeLessThanOrEqual(500_000);
         });
 
         it("keeps sixty short quotes of one long message, however long it is", async () => {
