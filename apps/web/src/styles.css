@@ -221,9 +221,8 @@ body,
   }
 }
 .rk-quote-card-fade {
-  --rk-card-toward: to right;
   mask-image: linear-gradient(
-    var(--rk-card-toward),
+    to right,
     transparent var(--rk-card-from),
     #000 calc(var(--rk-card-from) + min(25%, var(--rk-card-from))),
     #000 calc(var(--rk-card-to) - min(25%, 100% - var(--rk-card-to))),
@@ -243,18 +242,6 @@ body,
    cards, so there the cut card is clipped without a fade. */
 [dir="rtl"] .rk-quote-card-fade {
   animation: none;
-}
-.rk-quote-cards-stack .rk-quote-card-fade {
-  --rk-card-toward: to bottom;
-  @supports (animation-timeline: view()) {
-    animation:
-      rk-card-enter 1ms linear both,
-      rk-card-leave 1ms linear both;
-    animation-timeline: view(block), view(block);
-    animation-range:
-      entry 0% entry 100%,
-      exit 0% exit 100%;
-  }
 }
 /* Quotes at rest as a stack: the cards behind peek 14px each above the front one, a little
    narrower and dimmer. The peek is padding, and the fan is only transforms, so hovering never

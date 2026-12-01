@@ -1,7 +1,6 @@
 import { cn } from "@rakazo/ui-web";
 import { TextQuote } from "lucide-react";
 import type { ReactNode, Ref } from "react";
-import { quoteCardsVertical, verticalQuoteList } from "./quote-layout-experiment";
 
 /**
  * The look of a quote card, shared by the cards above the composer and the cards in a sent
@@ -64,9 +63,7 @@ export function QuoteCardList({
       className={cn(
         "rk-scroll m-0 flex max-w-full snap-mandatory list-none gap-2 p-0 pb-0.5",
         focusable && "rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        quoteCardsVertical()
-          ? verticalQuoteList
-          : "rk-quote-row snap-x overflow-x-auto [&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]",
+        "rk-quote-row snap-x overflow-x-auto [&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]",
         className,
       )}
     >
