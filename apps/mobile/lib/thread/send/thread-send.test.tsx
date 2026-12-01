@@ -417,3 +417,80 @@ it("counts the quote and its comment toward the message limit", async () => {
     await act(async () => view.root.unmount());
   }
 });
+
+it("puts cancelled queued messages back in the composer in sent order, with quote and files", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let sender!: Sender;
+  let draft = "half typed";
+  let pending: { id: string; threadKey: string }[] = [];
+  const file = (id: string) => ({
+    id,
+    name: `${id}.png`,
+    mimeType: "image/png",
+    contentBase64: "x",
+  });
+  const queued = (nonce: string, payload: object) => ({
+    clientNonce: nonce,
+    state: "queued",
+    payload: { originThreadKey: "bot-1", attachments: [], replyQuote: null, ...payload },
+  });
+  const first = queued("n1", {
+    displayText: "First",
+    replyTargetId: "m-1",
+    replyQuote: "alpha",
+    replyQuoteComment: "about alpha",
+    attachments: [file("a")],
+  });
+  const second = queued("n2", { displayText: "Second", attachments: [file("b")] });
+  const unrelated = queued("n3", { displayText: "Still waiting" });
+  const feedback = {
+    setError: () => undefined,
+    unsentSends: [first, second, unrelated],
+    takeBack: vi.fn(async (attempt: { payload: { attachments: object[] } }) => ({
+      attachments: attempt.payload.attachments,
+      missing: [],
+    })),
+  };
+  function Harness() {
+    sender = useThreadSend({
+      botId: "bot-1",
+      readOnly: false,
+      threadKey: "bot-1",
+      history: { snapRef: { current: { messages: [said("m-1", "alpha beta")] } } },
+      feedback,
+      attachments: {
+        pendingAttachments: pending,
+        setPendingAttachments: (next: (current: typeof pending) => typeof pending) => {
+          pending = next(pending);
+        },
+        setAttachmentNotice: () => undefined,
+        importingShare: { current: false },
+      },
+    } as never);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+  sender.composerRef.current = {
+    text: () => draft,
+    restore: (text: string) => {
+      draft = text;
+    },
+  } as never;
+  try {
+    await act(async () => sender.cancelQueued(second as never));
+    await act(async () => sender.cancelQueued(first as never));
+
+    expect(draft).toBe("First\n\nSecond\n\nhalf typed");
+    expect(sender.replyTarget?.id).toBe("m-1");
+    expect(sender.replyQuote).toBe("alpha");
+    expect(sender.replyQuoteComment).toBe("about alpha");
+    expect(pending.map(({ id, threadKey }) => [id, threadKey])).toEqual([
+      ["a", "bot-1"],
+      ["b", "bot-1"],
+    ]);
+    expect(feedback.takeBack).not.toHaveBeenCalledWith(unrelated);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

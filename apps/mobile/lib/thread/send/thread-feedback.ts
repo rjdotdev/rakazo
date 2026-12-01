@@ -600,5 +600,36 @@ export function useThreadFeedback(
     discard(attempt: SendAttempt) {
       if (attempt.state !== "pending") remove(attempt);
     },
+    /**
+     * Cancels a message still waiting its turn and hands back its files, read back from disk, so
+     * the composer can hold them again. Files only the server has now (an earlier try uploaded
+     * them) are named in `missing`. Null when it is no longer waiting: it started sending.
+     */
+    async takeBack(
+      attempt: SendAttempt,
+    ): Promise<{ attachments: PickedAttachment[]; missing: string[] } | null> {
+      if (attempt.state !== "queued" || !inScope(attempt)) return null;
+      try {
+        if (!memoryOnly.has(attempt)) await config?.disk.hydrate(attempt);
+      } catch (error) {
+        // A file gone from disk is reported as missing below; anything else is a real failure.
+        if (!(error instanceof Error && error.message === "ATTACHMENT_UNAVAILABLE")) throw error;
+      }
+      if (attempt.state !== "queued" || !unsentSends.includes(attempt)) return null;
+      const attachments = attempt.payload.attachments
+        .filter((a) => a.contentBase64)
+        // The preview was the outbox file, deleted along with the message: show the bytes instead.
+        .map((a) => ({
+          ...a,
+          previewUri: a.mimeType.startsWith("image/")
+            ? `data:${a.mimeType};base64,${a.contentBase64}`
+            : undefined,
+        }));
+      const missing = attempt.payload.attachments
+        .filter((a) => !a.contentBase64)
+        .map((a) => a.name);
+      remove(attempt);
+      return { attachments, missing };
+    },
   };
 }

@@ -15,12 +15,15 @@ export function FailedSendBubble({
   attempt,
   onRetry,
   onDelete,
+  onEdit,
   needsModel,
   userBubble,
 }: {
   attempt: SendAttempt;
   onRetry: () => void;
   onDelete: () => void;
+  /** Cancels a message still waiting to go and puts it back in the composer. */
+  onEdit?: () => void;
   /** Whether the account still has no model; unknown keeps the saved send error. */
   needsModel?: boolean;
   userBubble?: UserBubble;
@@ -30,6 +33,7 @@ export function FailedSendBubble({
   const { payload, state } = attempt;
   const sending = state === "pending";
   const retryable = state === "failed" || state === "queued";
+  const editable = state === "queued" && !attempt.imageConfirmation ? onEdit : undefined;
   // Once a model is connected, the saved missing-model error is stale and retrying can work.
   const modelRequired = isModelRequiredSendError(attempt.error) && needsModel !== false;
   // A missing model isn't fixed by retrying, so the caption names the cause instead.
@@ -62,9 +66,12 @@ export function FailedSendBubble({
           ]
         : []),
       // Retrying can't help until a model is added; tapping the bubble still retries.
-      ...(retryable && !modelRequired && !attempt.imageConfirmation
-        ? [{ text: t`Try again`, onPress: onRetry }]
-        : []),
+      // A waiting message offers Edit instead: Android shows three buttons at most.
+      ...(editable
+        ? [{ text: t`Edit`, onPress: editable }]
+        : retryable && !modelRequired && !attempt.imageConfirmation
+          ? [{ text: t`Try again`, onPress: onRetry }]
+          : []),
       ...(attempt.imageConfirmation && !manage
         ? [{ text: t`Try again`, onPress: onRetry }]
         : [{ text: t`Delete`, style: "destructive" as const, onPress: onDelete }]),

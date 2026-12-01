@@ -81,6 +81,7 @@ let feedback: ReturnType<typeof useThreadFeedback>;
 let nonces = 0;
 let needsModel: boolean | undefined;
 const retry = vi.fn();
+const edit = vi.fn();
 function Probe({ threadKey }: { threadKey: string }) {
   feedback = useThreadFeedback(threadKey, () => `nonce-${++nonces}`);
   return feedback.unsentSends.map((attempt) => (
@@ -89,6 +90,7 @@ function Probe({ threadKey }: { threadKey: string }) {
       attempt={attempt}
       onRetry={retry}
       onDelete={() => feedback.discard(attempt)}
+      onEdit={() => edit(attempt)}
       needsModel={needsModel}
     />
   ));
@@ -719,6 +721,75 @@ describe("scoped mobile outbox", () => {
       request.mock.calls.filter(([proc]) => proc === "threads/send").map(([, body]) => body.text),
     ).toEqual(["First", "Second"]);
   });
+  it("takes back one queued message with its files read back, and leaves the others queued", async () => {
+    reachable = false;
+    const first = feedback.sendAttempt(payload("First"));
+    const second = feedback.sendAttempt(payload("Second"));
+    await act(async () => {
+      await feedback.send(first);
+      await feedback.send(second);
+    });
+    // Saved to disk, the queued message keeps no bytes in memory.
+    first.payload.attachments[0]!.contentBase64 = "";
+    disk.hydrate.mockImplementationOnce(async (attempt) => {
+      for (const attachment of attempt.payload.attachments)
+        attachment.contentBase64 ||= "from-disk";
+    });
+
+    let taken: Awaited<ReturnType<typeof feedback.takeBack>> = null;
+    await act(async () => {
+      taken = await feedback.takeBack(first);
+    });
+
+    expect(taken).toEqual({
+      attachments: [expect.objectContaining({ id: "attachment-1", contentBase64: "from-disk" })],
+      missing: [],
+    });
+    expect(feedback.unsentSends).toEqual([second]);
+    expect(second.state).toBe("queued");
+    expect(disk.save).toHaveBeenLastCalledWith([second]);
+    expect(disk.forget).toHaveBeenCalledWith(first);
+  });
+  it("names a file it cannot read back instead of dropping it unnoticed", async () => {
+    reachable = false;
+    const queued = feedback.sendAttempt(payload("First"));
+    await act(async () => {
+      await feedback.send(queued);
+    });
+    // An earlier try uploaded it, so only the server has its bytes now.
+    queued.payload.attachments[0]!.contentBase64 = "";
+    queued.artifactIds.set("attachment-1", "artifact-a");
+
+    let taken: Awaited<ReturnType<typeof feedback.takeBack>> = null;
+    await act(async () => {
+      taken = await feedback.takeBack(queued);
+    });
+
+    expect(taken).toEqual({ attachments: [], missing: ["photo.png"] });
+  });
+  it("leaves a message that started sending where it is", async () => {
+    const reply = deferred<{ seq: number }>();
+    request.mockImplementation(async (proc) =>
+      proc === "artifacts/create" ? { id: "artifact-a" } : reply.promise,
+    );
+    const sending = feedback.sendAttempt(payload("First"));
+    act(() => void feedback.send(sending));
+    await vi.waitFor(() => expect(sending.state).toBe("pending"));
+
+    let taken: Awaited<ReturnType<typeof feedback.takeBack>> = null;
+    let listed: SendAttempt[] = [];
+    try {
+      await act(async () => {
+        taken = await feedback.takeBack(sending);
+      });
+      listed = feedback.unsentSends;
+    } finally {
+      await act(async () => reply.resolve({ seq: 42 }));
+    }
+
+    expect(taken).toBeNull();
+    expect(listed).toEqual([sending]);
+  });
   const fileNote = "The bot can use the file but won't see the picture.";
   it("uploads distinct files after removal and reuses their artifacts on retry", async () => {
     const a = { name: "first.txt", mimeType: "text/plain", size: 4, contentBase64: "YWFhYQ==" };
@@ -1061,6 +1132,32 @@ describe("scoped mobile outbox", () => {
     }
     expect(retry).toHaveBeenCalledOnce();
     expect(router.push).not.toHaveBeenCalled();
+    Platform.OS = "ios";
+  });
+  it.each(["ios", "android"])("offers Edit for a message still waiting to go on %s", async (os) => {
+    Platform.OS = os as typeof Platform.OS;
+    reachable = false;
+    const attempt = feedback.sendAttempt(payload());
+    await act(async () => {
+      await feedback.send(attempt);
+    });
+    expect(attempt.state).toBe("queued");
+    act(() =>
+      container
+        .querySelector("button")!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+    );
+    if (os === "ios") {
+      const [options, choose] = vi.mocked(showIOSActionSheet).mock.calls.at(-1)!;
+      expect(options.options).toEqual(["Edit", "Delete", "Cancel"]);
+      act(() => choose(0));
+    } else {
+      const buttons = vi.mocked(Alert.alert).mock.calls.at(-1)![2]!;
+      expect(buttons.map(({ text }) => text)).toEqual(["Edit", "Delete", "Cancel"]);
+      act(() => buttons[0]!.onPress?.());
+    }
+    expect(edit).toHaveBeenCalledWith(attempt);
+    expect(retry).not.toHaveBeenCalled();
     Platform.OS = "ios";
   });
   it("offers retry for a missing-model failure once a model is connected", async () => {

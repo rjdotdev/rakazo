@@ -608,6 +608,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
       needsModel={needsModel}
       onRetry={() => composer.retry(attempt)}
       onDelete={() => feedback.discard(attempt)}
+      onEdit={readOnly ? undefined : () => void composer.cancelQueued(attempt)}
       userBubble={userBubble}
     />
   ));

@@ -28,6 +28,7 @@ import {
   resolveMentionPickerKey,
   serializeComposerPrompt,
   truncateSlashDescription,
+  updateComposerMentionBindings,
 } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import type { Ref } from "react";
@@ -71,6 +72,10 @@ export type ThreadComposerHandle = {
   insert: (text: string) => void;
   /** A page's reply, added on the same line as the web composer does. */
   addReply: (text: string) => void;
+  /** The words in the box, without the selected skill. */
+  text: () => string;
+  /** Replaces the words in the box, as a cancelled queued message coming back does. */
+  restore: (text: string) => void;
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
@@ -281,20 +286,29 @@ export function ThreadComposer({
       setDraft(draftRef.current);
     },
     addReply: (text) => {
-      setSlashQuery(null);
-      setMentionQuery(null);
       const current = draftRef.current;
-      draftRef.current = current.trim() ? `${current.trimEnd()} ${text}` : text;
-      setDraft(draftRef.current);
-      // Typing continues after the reply, not where the caret was left earlier.
-      const end = draftRef.current.length;
-      pendingNativeEdit.current = null;
-      nativeSelection.current = { start: end, end };
-      selectionHistory.current = [nativeSelection.current];
-      completedSelection.current = null;
-      setSelection(nativeSelection.current);
+      replaceDraft(current.trim() ? `${current.trimEnd()} ${text}` : text);
     },
+    text: () => draftRef.current,
+    restore: replaceDraft,
   }));
+  /** Puts new words in the box with the caret after them. */
+  function replaceDraft(text: string) {
+    setSlashQuery(null);
+    setMentionQuery(null);
+    // Mentions already in the box move with their words; restored words come back as plain text.
+    updateBindings(updateComposerMentionBindings(draftRef.current, text, bindingsRef.current));
+    selectMention(null);
+    draftRef.current = text;
+    setDraft(draftRef.current);
+    // Typing continues after the new words, not where the caret was left earlier.
+    const end = draftRef.current.length;
+    pendingNativeEdit.current = null;
+    nativeSelection.current = { start: end, end };
+    selectionHistory.current = [nativeSelection.current];
+    completedSelection.current = null;
+    setSelection(nativeSelection.current);
+  }
   const mentionOptions = useMemo(() => {
     if (mentionQuery === null || composerMentionTargets.length === 0) return [];
     return filterComposerMentionTargets(composerMentionTargets, mentionQuery.query).slice(

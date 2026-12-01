@@ -1,3 +1,4 @@
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { LoginFieldInput, MessageReaction } from "@rakazo/contracts";
 import { messageWithQuotesFits, THREAD_MESSAGE_TEXT_MAX_LENGTH } from "@rakazo/contracts";
@@ -32,6 +33,8 @@ import { answerThreadMessage } from "../thread-answer";
 import type { ThreadHistory } from "../thread-history";
 import { previewMessageText } from "../thread-message-text";
 import { cleanQuoteComment } from "./quote-comment";
+import type { ComposerContent, QueuedPiece, RestoredSends } from "./restore-queued";
+import { NOTHING_RESTORED, quotedWords, restoreQueuedSend } from "./restore-queued";
 import type { useThreadAttachments } from "./thread-attachments";
 import type { SendAttempt, useThreadFeedback } from "./thread-feedback";
 import { subscribeDelivered } from "./thread-feedback";
@@ -90,6 +93,27 @@ export function useThreadSend({
   const [quoteTarget, setQuoteTarget] = useState<MobileMessage | null>(null);
   const replyPage = useRef<{ id: string; title: string } | null>(null);
   const preparingSend = useRef(false);
+  /** What cancelled queued messages put back, and the order their messages were sent in. */
+  const restored = useRef<RestoredSends>(NOTHING_RESTORED);
+  const sentOrder = useRef(new Map<string, number>());
+  /** The composer's quote and files, ahead of a render when a cancel has just changed them. */
+  const shown = useRef<{ target: MobileMessage | null; content: Omit<ComposerContent, "draft"> }>({
+    target: null,
+    content: { quote: null, attachments: [] },
+  });
+  shown.current = {
+    target: replyTarget,
+    content: {
+      quote: replyTarget
+        ? {
+            targetId: replyTarget.id,
+            text: replyQuote ?? "",
+            comment: cleanQuoteComment(replyQuoteComment) ?? null,
+          }
+        : null,
+      attachments: attachmentsForThread(pendingAttachments, threadKey),
+    },
+  };
 
   useEffect(() => {
     setPendingAttachments((current) => attachmentsForThread(current, threadKey));
@@ -98,6 +122,7 @@ export function useThreadSend({
     setReplyQuoteComment(null);
     setQuoteTarget(null);
     replyPage.current = null;
+    restored.current = NOTHING_RESTORED;
     setAttachmentNotice(null);
     setError(null);
   }, [threadKey]);
@@ -261,6 +286,66 @@ export function useThreadSend({
     void deliver(attempt, true);
   }
 
+  /**
+   * Cancels a message still waiting to go and puts it back in the composer to edit: its words,
+   * quote with comment, and files. Several come back in the order they were sent.
+   */
+  async function cancelQueued(attempt: SendAttempt) {
+    // The outbox lists messages in the order they were sent; one cancelled earlier keeps its place.
+    for (const queued of feedback.unsentSends)
+      if (!sentOrder.current.has(queued.clientNonce))
+        sentOrder.current.set(queued.clientNonce, sentOrder.current.size);
+    const thread = attempt.payload.originThreadKey;
+    const taken = await feedback.takeBack(attempt);
+    const handle = composerRef.current;
+    if (!taken || !handle || thread !== threadKey) return;
+    const { payload } = attempt;
+    const quote =
+      payload.replyTargetId && !payload.fromPage
+        ? {
+            targetId: payload.replyTargetId,
+            text: payload.replyQuote ?? "",
+            comment: cleanQuoteComment(payload.replyQuoteComment) ?? null,
+          }
+        : null;
+    const target = quote
+      ? history.snapRef.current?.messages.find((message) => message.id === quote.targetId)
+      : undefined;
+    const piece: QueuedPiece = {
+      order: sentOrder.current.get(attempt.clientNonce) ?? sentOrder.current.size,
+      // A quoted message no longer loaded cannot be quoted again, so its words stay in the text.
+      text:
+        quote && !target
+          ? [quotedWords(quote), payload.displayText].filter(Boolean).join("\n\n")
+          : payload.displayText,
+      quote: target ? quote : null,
+      attachments: taken.attachments,
+    };
+    const next = restoreQueuedSend(
+      { draft: handle.text(), ...shown.current.content },
+      restored.current,
+      piece,
+    );
+    const quoted = next.content.quote;
+    const quotedTarget =
+      quoted && quoted.targetId !== shown.current.target?.id
+        ? (history.snapRef.current?.messages.find((message) => message.id === quoted.targetId) ??
+          null)
+        : shown.current.target;
+    restored.current = next.restored;
+    shown.current = { target: quotedTarget, content: next.content };
+    handle.restore(next.content.draft);
+    setReplyTarget(quotedTarget);
+    setReplyQuote(quoted?.text || null);
+    setReplyQuoteComment(quoted?.comment ?? null);
+    setPendingAttachments((current) => [
+      ...current.filter((attachment) => attachment.threadKey !== thread),
+      ...next.content.attachments.map((attachment) => ({ ...attachment, threadKey: thread })),
+    ]);
+    if (taken.missing.length)
+      setAttachmentNotice(t`Could not put back ${ph({ names: taken.missing.join(", ") })}`);
+  }
+
   function afterDelivered(attempt: SendAttempt) {
     const { initialBotTarget, botTarget, groupTarget, reroutedToGroup, plan } = attempt.payload;
     if (initialBotTarget) cancelFocusPrompt(initialBotTarget);
@@ -382,6 +467,7 @@ export function useThreadSend({
     composerEmptied,
     send,
     retry,
+    cancelQueued,
     answer,
     react,
     runSlashAction,
