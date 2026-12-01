@@ -80,6 +80,13 @@ describe("QuoteCardsRow", () => {
     expect(comments[0]!.className).toContain("truncate");
   });
 
+  it("inks the quoted words above the comment on them", () => {
+    render();
+
+    expect(all("quote-card-text")[0]!.className).toContain("text-foreground");
+    expect(all("quote-card-comment")[0]!.className).toContain("text-muted-foreground");
+  });
+
   it("shows a quotation icon and clamps a long excerpt to two lines", () => {
     render([{ id: "m-1:0", excerpt: "word ".repeat(200).trim() }]);
 

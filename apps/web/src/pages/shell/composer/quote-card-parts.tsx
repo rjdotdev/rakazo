@@ -95,7 +95,7 @@ export function QuoteCardBody({
         ) : null}
         <span
           data-testid={textTestId}
-          className="line-clamp-2 break-words text-muted-foreground"
+          className="line-clamp-2 break-words text-foreground"
           dir="auto"
         >
           {excerpt}
@@ -103,7 +103,7 @@ export function QuoteCardBody({
         {comment ? (
           <span
             data-testid={commentTestId}
-            className="block truncate text-label text-foreground"
+            className="block truncate text-label text-muted-foreground"
             dir="auto"
           >
             {comment}
