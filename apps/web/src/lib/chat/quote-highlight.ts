@@ -15,12 +15,15 @@ export const QUOTE_HIGHLIGHT_MS = HOLD_MS + FADE_MS;
 /**
  * Scrolls `viewport` so the passage sits in its middle when any of it is outside, or so its start
  * sits at the top when it is taller than the viewport. A row taller than the viewport, centered
- * as a whole, can otherwise leave the passage off screen while it is lit.
+ * as a whole, can otherwise leave the passage off screen while it is lit. The viewport's top
+ * scroll padding (the room under a floating header) does not count as in view.
  */
 export function revealPassage(viewport: Element, range: Range) {
   if (typeof range.getBoundingClientRect !== "function") return;
   const passage = range.getBoundingClientRect();
-  const view = viewport.getBoundingClientRect();
+  const box = viewport.getBoundingClientRect();
+  const covered = Number.parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0;
+  const view = { top: box.top + covered, bottom: box.bottom, height: box.height - covered };
   if (passage.top >= view.top && passage.bottom <= view.bottom) return;
   const top =
     passage.height > view.height

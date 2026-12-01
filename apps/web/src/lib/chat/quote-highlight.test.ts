@@ -159,13 +159,27 @@ it("still paints when the element cannot animate", () => {
   expect(registry.has(QUOTE_HIGHLIGHT)).toBe(true);
 });
 
-it("brings the start of a passage taller than the viewport to its top", () => {
+/** A viewport at 100 to 700 on screen whose top 80 pixels sit under the floating header. */
+function headerViewport() {
   const viewport = document.createElement("div");
+  viewport.style.scrollPaddingTop = "80px";
   viewport.getBoundingClientRect = () => DOMRect.fromRect({ y: 100, height: 600 });
   viewport.scrollBy = vi.fn() as unknown as HTMLElement["scrollBy"];
-  const range = {
-    getBoundingClientRect: () => DOMRect.fromRect({ y: 900, height: 1000 }),
-  } as unknown as Range;
-  revealPassage(viewport, range);
-  expect(viewport.scrollBy).toHaveBeenCalledWith({ top: 800 });
+  return viewport;
+}
+
+const passageAt = (y: number, height: number) =>
+  ({ getBoundingClientRect: () => DOMRect.fromRect({ y, height }) }) as unknown as Range;
+
+it("brings the start of a passage taller than the viewport just below the header", () => {
+  const viewport = headerViewport();
+  revealPassage(viewport, passageAt(900, 1000));
+  expect(viewport.scrollBy).toHaveBeenCalledWith({ top: 720 });
+});
+
+it("brings out a passage hidden under the header, centred in the space below it", () => {
+  const viewport = headerViewport();
+  revealPassage(viewport, passageAt(120, 40));
+  // The space below the header runs from 180 to 700, so its middle is 440; the passage's is 140.
+  expect(viewport.scrollBy).toHaveBeenCalledWith({ top: -300 });
 });
