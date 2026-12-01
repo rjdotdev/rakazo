@@ -87,6 +87,16 @@ async function settleCommentPill(page: Page, comment?: string) {
   await expect(page.getByRole("combobox", { name: /Message/ })).toBeFocused();
 }
 
+/** Opens quotes resting as a stack into their row, where each card can be read and used. */
+async function openQuoteStack(scope: Locator, count: number) {
+  const toggle = scope.getByTestId("quote-stack-toggle");
+  await expect(toggle).toHaveAccessibleName(`Show all ${count} quotes`);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(toggle).toHaveAccessibleName("Fold quotes");
+}
+
 test("selecting a text span quotes it into a reply", async ({ page }, testInfo) => {
   const stamp = Date.now();
   await signup(page, `quote-${stamp}@rakazo.test`, "password12", "Quote Tester");
@@ -236,6 +246,28 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .filter({ hasText: replyText })
     .first();
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  // Two quotes rest as a stack: the first card in front, the other peeking out behind it.
+  const front = replyRow.getByTestId("quote-stack-front");
+  await expect(front).toContainText("forty two percent");
+  await expect(front).toContainText("is this the headline?");
+  await expect(replyRow.getByTestId("reply-quote-cards")).toHaveCount(0);
+  // Hovering fans the card behind out over the space kept for it, so nothing in the transcript moves.
+  const back = replyRow.getByTestId("quote-stack-back");
+  await expect(back).toHaveCount(1);
+  const restingTransform = await back.evaluate((element) => getComputedStyle(element).transform);
+  const scrollBefore = await transcript.evaluate((element) => element.scrollTop);
+  const boxBefore = await replyRow.boundingBox();
+  await front.hover();
+  await expect
+    .poll(() => back.evaluate((element) => getComputedStyle(element).transform))
+    .not.toBe(restingTransform);
+  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
+  expect(await replyRow.boundingBox()).toEqual(boxBefore);
+  await captureScreenshot(page, testInfo, "message-quote-stack");
+  // A click on the stack opens it, and jumps nowhere.
+  await front.click();
+  await expect(replyRow.getByTestId("quote-stack-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
   // The accessible name names the action AND the excerpt — the quote must not
@@ -263,6 +295,7 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
     .filter({ hasText: replyText })
     .first();
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
+  await openQuoteStack(reloadedRow, 2);
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toContainText("forty two percent");
   await expect(reloadedRow.getByTestId("reply-extra-preview")).toContainText(
     "**forty two percent**",
@@ -492,16 +525,30 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   await quote("charlie");
   await quote("delta");
   await quote("echo");
+  // From the fifth on, the quotes rest as a stack, and a new one does not open it.
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByTestId("quote-stack-front")).toContainText("alpha");
   await quote("foxtrot");
+  await captureScreenshot(page, testInfo, "quote-stack-resting");
   // There is no limit: the sixth quote is taken like the others, and nothing says otherwise.
+  await openQuoteStack(page.locator("body"), 6);
   await expect(cards).toHaveCount(6);
   await expect(page.getByTestId("reply-stack-limit")).toHaveCount(0);
   await expect(page.getByText(/quotes per reply/)).toHaveCount(0);
-  // One row, scrolling sideways when it fills up, rather than a stack of strips.
+  // One row, scrolling sideways past the four whole cards in front, rather than a stack of strips.
   const row = page.getByTestId("quote-cards-row");
   await expect(row).toHaveCSS("overflow-x", "auto");
   await expect(row).toHaveCSS("flex-wrap", "nowrap");
   expect(await row.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(
+    await row.evaluate((element) => {
+      const edge = element.getBoundingClientRect();
+      return [...element.children].filter((card) => {
+        const box = card.getBoundingClientRect();
+        return box.left >= edge.left - 0.5 && box.right <= edge.right + 0.5;
+      }).length;
+    }),
+  ).toBe(4);
   await captureScreenshot(page, testInfo, "quote-stack-many");
 
   // A failed send keeps the words, every quote and its comment.
@@ -544,6 +591,7 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
 
   const replyRow = userRow(replyText);
   await expect(replyRow).toBeVisible({ timeout: 20_000 });
+  await openQuoteStack(replyRow, 5);
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("alpha");
   const extraPreviews = replyRow.getByTestId("reply-extra-preview");
   await expect(extraPreviews).toContainText(["bravo", "charlie", "delta", "foxtrot"]);
@@ -573,6 +621,7 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
   await page.reload();
   const reloadedRow = userRow(replyText);
   await expect(reloadedRow).toBeVisible({ timeout: 20_000 });
+  await openQuoteStack(reloadedRow, 5);
   await expect(reloadedRow.getByTestId("reply-parent-preview")).toHaveText(
     "Original message unavailable",
   );
@@ -641,16 +690,18 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
   await send.click();
   await expect(cards).toHaveCount(0);
 
-  const replyParent = transcript
-    .getByTestId("reply-parent-preview")
+  const replyFront = transcript
+    .getByTestId("quote-stack-front")
     .filter({ hasText: "lorem" })
     .first();
-  await expect(replyParent).toBeVisible({ timeout: 20_000 });
+  await expect(replyFront).toBeVisible({ timeout: 20_000 });
   // `has` is matched inside the row, so it must not start at the transcript.
   const replyRow = transcript
     .locator("[data-message-id]")
-    .filter({ has: page.getByTestId("reply-parent-preview").filter({ hasText: "lorem" }) })
+    .filter({ has: page.getByTestId("quote-stack-front").filter({ hasText: "lorem" }) })
     .first();
+  await openQuoteStack(replyRow, 2);
+  await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("lorem");
   await expect(replyRow.getByTestId("reply-extra-preview")).toContainText("ipsum");
   await expect(replyRow.getByTestId("reply-quote-comment")).toHaveText("check this word");
   await captureScreenshot(page, testInfo, "quote-cards-only-transcript");
