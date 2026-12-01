@@ -282,6 +282,9 @@ body,
   --rk-stack-side: -1;
   transform-origin: bottom right;
 }
+.rk-quote-stack-cards:not(:has([data-depth="2"])) .rk-quote-stack-back {
+  --rk-stack-peek: 28px;
+}
 @media (hover: hover) {
   .rk-quote-stack:hover .rk-quote-stack-back {
     --rk-stack-lift: 28px;

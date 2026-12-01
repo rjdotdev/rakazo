@@ -91,6 +91,13 @@ describe("QuoteStack", () => {
     }
   });
 
+  it("keeps See all above the cards it fans, on a backdrop of its own", () => {
+    render(3);
+
+    expect(toggle().parentElement!.className).toMatch(/\brelative\b.*\bz-10\b/);
+    expect(toggle().className).toContain("bg-background");
+  });
+
   it("names the toggle with the count and points it at the region it opens", () => {
     render(4);
 
@@ -193,6 +200,12 @@ describe("the stack's motion", () => {
     );
     expect(wide).toMatch(
       /\.rk-quote-row:has\(> li:nth-child\(5\)\) > li\s*\{\s*width: calc\(\(100cqi - 4\.5rem\) \/ 4\);/,
+    );
+  });
+
+  it("lets a lone card behind peek as far as two do together", () => {
+    expect(rules).toMatch(
+      /\.rk-quote-stack-cards:not\(:has\(\[data-depth="2"\]\)\) \.rk-quote-stack-back\s*\{\s*--rk-stack-peek: 28px;/,
     );
   });
 

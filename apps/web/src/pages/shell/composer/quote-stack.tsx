@@ -64,7 +64,8 @@ export function QuoteStack({
       data-state={expanded ? "open" : "closed"}
       className={cn("flex w-fit max-w-full flex-col", !expanded && "rk-quote-stack")}
     >
-      <div className="mb-1 flex justify-end">
+      {/* Cards fanned on hover reach up here, so the button stays above them on its own backdrop. */}
+      <div className="relative z-10 mb-1 flex justify-end">
         <button
           type="button"
           data-testid="quote-stack-toggle"
@@ -74,7 +75,7 @@ export function QuoteStack({
           onClick={() => onExpandedChange(!expanded)}
           className={cn(
             "inline-flex cursor-pointer items-center gap-1 rounded-full text-label text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            expanded ? "border border-border bg-muted px-2.5 py-0.5" : "px-1 py-0.5",
+            expanded ? "border border-border bg-muted px-2.5 py-0.5" : "bg-background px-1 py-0.5",
           )}
         >
           {expanded ? t`Fold` : t`See all`}
