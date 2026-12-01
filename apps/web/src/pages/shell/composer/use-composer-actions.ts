@@ -138,16 +138,12 @@ export function useComposerActions({
   const [replyQuoteComment, setReplyQuoteComment] = useState<string | null>(null);
   const [extraQuotes, setExtraQuotes] = useState<readonly QuoteDraft[]>(NO_QUOTES);
   const [replyPick, setReplyPick] = useState<object | null>(null);
-  // The quote whose comment the pill is open on, by its place in the row.
+  // The quote whose comment the pill is open on, by its place among the quotes.
   const [quoteCommentEdit, setQuoteCommentEdit] = useState<{
     index: number;
     anchor: QuoteAnchor;
   } | null>(null);
   const closeQuoteComment = useCallback(() => setQuoteCommentEdit(null), []);
-  const editQuoteComment = useCallback(
-    (index: number, anchor: QuoteAnchor) => setQuoteCommentEdit({ index, anchor }),
-    [],
-  );
   const [sending, setSending] = useState(false);
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
@@ -297,7 +293,7 @@ export function useComposerActions({
   }, []);
   /**
    * Adds a selection to the quotes above the composer; the first one starts the reply. Returns
-   * the quote's place in the row, or null when the pick was already there.
+   * the quote's place among the quotes, or null when the pick was already there.
    * With an anchor, a quote that was added opens its comment pill there.
    */
   const addQuote = useCallback(
@@ -322,7 +318,7 @@ export function useComposerActions({
     },
     [],
   );
-  /** Sets or clears the comment on a quote by its place in the row. */
+  /** Sets or clears the comment on a quote by its place among the quotes. */
   const setQuoteComment = useCallback((index: number, comment: string) => {
     const clean = cleanComment(comment);
     if (index === 0) {
@@ -946,7 +942,6 @@ export function useComposerActions({
     addQuote,
     setQuoteComment,
     quoteCommentEdit,
-    editQuoteComment,
     closeQuoteComment,
     removeQuote,
     replyToMessage,

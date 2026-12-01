@@ -6,7 +6,7 @@ import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { chatFindOpen } from "../chat/chat-find-bar";
-import { cardExcerpt } from "./quote-card-parts";
+import { quoteExcerpt } from "./quote-excerpt";
 
 /** One quote waiting above the composer, as its strip shows it. */
 export type QuoteCard = {
@@ -144,7 +144,7 @@ function QuoteStrip({
   onRemove: () => void;
 }) {
   const { t } = useLingui();
-  const excerpt = cardExcerpt(card.excerpt);
+  const excerpt = quoteExcerpt(card.excerpt);
   const [draft, setDraft] = useState("");
   const editButton = useRef<HTMLButtonElement>(null);
   // Set once Enter or Escape closed the field, so the blur that follows does not save again.

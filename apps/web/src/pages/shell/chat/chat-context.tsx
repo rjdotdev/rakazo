@@ -14,7 +14,7 @@ import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
-import { cardExcerpt } from "../composer/quote-card-parts";
+import { quoteExcerpt } from "../composer/quote-excerpt";
 
 function ReplyThumbnail({
   attachment,
@@ -249,7 +249,7 @@ export function ReplyLine({
     attachment: t`Attachment`,
   });
   // The accessible name keeps a shorter excerpt than the well, which clips the rest itself.
-  const nameOf = (words: string) => cardExcerpt(words).slice(0, 120);
+  const nameOf = (words: string) => quoteExcerpt(words).slice(0, 120);
   const quoted = message.replyQuote != null;
   const replyTo = message.replyToMessageId;
   return (
@@ -272,7 +272,7 @@ export function ReplyLine({
         <QuoteWell
           testId="reply-parent-preview"
           textTestId={quoted ? "quote-jump" : "quote-card-text"}
-          words={cardExcerpt(text)}
+          words={quoteExcerpt(text)}
           quoted={quoted}
           comment={message.replyQuoteComment}
           thumbnail={
@@ -302,7 +302,7 @@ export function ReplyLine({
             key={`${quote.messageId}:${index}`}
             testId="reply-extra-preview"
             textTestId={reachable ? "quote-jump" : "quote-card-text"}
-            words={cardExcerpt(label)}
+            words={quoteExcerpt(label)}
             quoted
             comment={quote.comment}
             jumpLabel={t`Jump to original message: ${nameOf(label)}`}

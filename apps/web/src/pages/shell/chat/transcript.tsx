@@ -80,7 +80,7 @@ export function bubbleFrameWidth(role: ThreadMessage["role"]) {
 const FIRST_FRAME_ROWS = 20;
 const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 
-/** A reply made only of quote cards has no blocks, but it is still a message to show. */
+/** A reply made only of quotes has no blocks, but it is still a message to show. */
 function hasQuotes(message: ThreadMessage): boolean {
   return message.replyQuote != null || (message.extraReplyQuotes?.length ?? 0) > 0;
 }

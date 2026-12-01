@@ -1166,8 +1166,7 @@ describe("quote comments", () => {
     };
 
     it("opens on a quote and closes on request", () => {
-      act(() => latest.addQuote(first, "one"));
-      act(() => latest.editQuoteComment(0, anchor));
+      act(() => latest.addQuote(first, "one", anchor));
       expect(latest.quoteCommentEdit).toEqual({ index: 0, anchor });
 
       act(() => latest.closeQuoteComment());
@@ -1176,23 +1175,21 @@ describe("quote comments", () => {
 
     it("closes when its quote goes, when the reply changes, and after a send", async () => {
       act(() => latest.addQuote(first, "one"));
-      act(() => latest.addQuote(second, "two"));
-      act(() => latest.editQuoteComment(1, anchor));
+      act(() => latest.addQuote(second, "two", anchor));
       act(() => latest.removeQuote(1));
       expect(latest.quoteCommentEdit).toBeNull();
 
-      act(() => latest.editQuoteComment(0, anchor));
+      act(() => latest.clearReply());
+      act(() => latest.addQuote(first, "one", anchor));
       act(() => latest.replyToMessage(second));
       expect(latest.quoteCommentEdit).toBeNull();
 
-      act(() => latest.addQuote(first, "one"));
-      act(() => latest.editQuoteComment(0, anchor));
+      act(() => latest.addQuote(first, "one", anchor));
       rpc.threads.send.mockResolvedValue(ok);
       expect(await send("hi", [])).toBe(true);
       expect(latest.quoteCommentEdit).toBeNull();
 
-      act(() => latest.addQuote(first, "one"));
-      act(() => latest.editQuoteComment(0, anchor));
+      act(() => latest.addQuote(first, "one", anchor));
       switchChat("bot-2");
       expect(latest.quoteCommentEdit).toBeNull();
     });

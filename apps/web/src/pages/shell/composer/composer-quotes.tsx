@@ -14,7 +14,7 @@ const openings = new WeakMap<QuoteAnchor, number>();
 let lastOpening = 0;
 /**
  * One key per opening of the comment pill, so its typed comment survives its quote moving to
- * another place in the row, and opening another quote starts afresh.
+ * another place among the quotes, and opening another quote starts afresh.
  */
 function openingOf(anchor: QuoteAnchor) {
   let opening = openings.get(anchor);
