@@ -52,26 +52,47 @@ it("registers a highlight holding only the quoted passage", () => {
   expect(body.innerHTML).toBe("<p>the <strong>launch</strong> moves to friday</p>");
 });
 
-it("fades the passage in and out over the same time as the row flash", () => {
+it("lights the passage at once, holds it for two seconds, then fades it out over half a second", () => {
   show();
   expect(animate).toHaveBeenCalledOnce();
   const [frames, timing] = animate.mock.calls[0] as [
-    Record<string, string>[],
+    Record<string, string | number>[],
     KeyframeEffectOptions,
   ];
-  expect(frames.map((frame) => frame["--rk-quote-flash"])).toEqual(["0", "1", "0"]);
-  expect(timing).toMatchObject({ duration: QUOTE_HIGHLIGHT_MS });
-  expect(QUOTE_HIGHLIGHT_MS).toBe(1200);
+  expect(frames).toEqual([
+    { "--rk-quote-flash": "1", offset: 0 },
+    { "--rk-quote-flash": "1", offset: 0.8 },
+    { "--rk-quote-flash": "0", offset: 1 },
+  ]);
+  expect(timing).toMatchObject({ duration: 2_500 });
+  expect(timing.iterations ?? 1).toBe(1);
+  expect(QUOTE_HIGHLIGHT_MS).toBe(2_500);
 });
 
-it("holds one colour for the same time when the reader prefers less motion", () => {
+it("lights the passage once and never again on its own", () => {
+  const set = vi.spyOn(registry, "set");
+  show();
+  vi.advanceTimersByTime(10 * QUOTE_HIGHLIGHT_MS);
+  expect(set).toHaveBeenCalledOnce();
+  expect(animate).toHaveBeenCalledOnce();
+  expect(body.hasAttribute("data-quote-jump")).toBe(false);
+});
+
+it("holds the passage without fading for two seconds when the reader prefers less motion", () => {
   show("launch moves", true);
-  const [frames, timing] = animate.mock.calls[0] as [
-    Record<string, string>[],
-    KeyframeEffectOptions,
-  ];
-  expect(new Set(frames.map((frame) => frame["--rk-quote-flash"]))).toEqual(new Set(["1"]));
-  expect(timing).toMatchObject({ duration: QUOTE_HIGHLIGHT_MS });
+  expect(animate).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1_999);
+  expect(registry.has(QUOTE_HIGHLIGHT)).toBe(true);
+  expect(body.hasAttribute("data-quote-jump")).toBe(true);
+  vi.advanceTimersByTime(1);
+  expect(registry.has(QUOTE_HIGHLIGHT)).toBe(false);
+  expect(body.hasAttribute("data-quote-jump")).toBe(false);
+});
+
+it("keeps the passage's own text colour to fade back to", () => {
+  body.style.color = "rgb(1, 2, 3)";
+  show();
+  expect(body.style.getPropertyValue("--rk-quote-text")).toBe("rgb(1, 2, 3)");
 });
 
 it("clears itself when the time is up", () => {
@@ -81,6 +102,7 @@ it("clears itself when the time is up", () => {
   vi.advanceTimersByTime(1);
   expect(registry.has(QUOTE_HIGHLIGHT)).toBe(false);
   expect(body.hasAttribute("data-quote-jump")).toBe(false);
+  expect(body.style.getPropertyValue("--rk-quote-text")).toBe("");
   expect(cancel).toHaveBeenCalledOnce();
 });
 

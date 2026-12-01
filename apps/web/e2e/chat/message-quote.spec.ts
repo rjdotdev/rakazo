@@ -747,10 +747,10 @@ test("clicking a quote in a sent reply jumps to the original message and lights 
     await passageEnded();
   }
 
-  // With reduced motion the passage is held in one colour instead of fading.
+  // With reduced motion the passage is held lit, with no fade.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await quoteLine.click();
   await expect.poll(passage).toEqual(["moves to friday"]);
-  expect(await fadeStrengths()).toEqual(["1"]);
+  expect(await fadeStrengths()).toEqual([]);
   expect(await rowFlashes()).toBe(0);
 });

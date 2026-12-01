@@ -6,6 +6,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QUOTE_HIGHLIGHT_MS } from "../../../lib/chat/quote-highlight";
 import { rpc } from "../../../lib/query/rpc";
 import { Transcript } from "./transcript";
 
@@ -327,26 +328,13 @@ describe("highlighting the quoted passage", () => {
     expect(rowFlashes("source-a")).toBe(1);
   });
 
-  it("holds one colour instead of fading when the reader prefers less motion", () => {
-    reducedMotion = true;
-    renderTranscript(quotedStack(), {
-      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
-    });
-    expect(passage()).toEqual(["Alpha source"]);
-    const [frames, timing] = animate.mock.calls[0]!;
-    expect(
-      new Set(frames.map((frame: Record<string, string>) => frame["--rk-quote-flash"])),
-    ).toEqual(new Set(["1"]));
-    expect(timing).toMatchObject({ duration: 1200 });
-  });
-
   it("clears the passage after the flash time", () => {
     renderTranscript(quotedStack(), {
       scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
     });
     expect(passage()).toBeDefined();
     act(() => {
-      vi.advanceTimersByTime(1200);
+      vi.advanceTimersByTime(QUOTE_HIGHLIGHT_MS);
     });
     expect(registry.has("rk-quote-jump")).toBe(false);
     expect(sourceRow("source-a").querySelector("[data-quote-jump]")).toBeNull();

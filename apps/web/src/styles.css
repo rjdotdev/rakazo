@@ -157,8 +157,11 @@ body,
 }
 
 /* The passage a clicked quote was taken from (lib/chat/quote-highlight.ts). A highlight cannot be
-   animated itself, so its colour follows --rk-quote-flash, which is animated on the message body
-   that holds it. The rule applies only while the body carries data-quote-jump. */
+   animated itself, so its colours follow --rk-quote-flash, which is animated on the message body
+   that holds it. The rule applies only while the body carries data-quote-jump. Lit, it is a
+   blue tint of the page under the theme's own text colour, with a focus-ring underline, so it
+   stands apart from an ink, grey or coloured bubble and its words stay readable in both themes;
+   the text fades back to its own colour (--rk-quote-text) with it. */
 @property --rk-quote-flash {
   syntax: "<number>";
   inherits: true;
@@ -168,7 +171,15 @@ body,
 [data-quote-jump] ::highlight(rk-quote-jump) {
   background-color: color-mix(
     in oklab,
-    var(--foreground) calc(var(--rk-quote-flash, 1) * 28%),
+    color-mix(in oklab, var(--ring) 45%, var(--background)) calc(var(--rk-quote-flash, 1) * 100%),
     transparent
   );
+  color: color-mix(
+    in oklab,
+    var(--foreground) calc(var(--rk-quote-flash, 1) * 100%),
+    var(--rk-quote-text, currentColor)
+  );
+  text-decoration: underline 2px
+    color-mix(in oklab, var(--ring) calc(var(--rk-quote-flash, 1) * 100%), transparent);
+  text-underline-offset: 3px;
 }

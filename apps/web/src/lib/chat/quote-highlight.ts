@@ -4,19 +4,24 @@ import { findQuotedRange } from "./quote-range";
 export const QUOTE_HIGHLIGHT = "rk-quote-jump";
 /** The number the passage's colour is scaled by in styles.css, from 0 (clear) to 1 (full). */
 const STRENGTH = "--rk-quote-flash";
+/** The passage's own text colour, which the highlight's text colour fades back to. */
+const TEXT = "--rk-quote-text";
 const HOST_ATTRIBUTE = "data-quote-jump";
-export const QUOTE_HIGHLIGHT_MS = 1200;
+/** How long the passage stays lit before it fades. */
+const HOLD_MS = 2_000;
+const FADE_MS = 500;
+export const QUOTE_HIGHLIGHT_MS = HOLD_MS + FADE_MS;
 
 function supported() {
   return typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
 }
 
 /**
- * Briefly paints the passage a quote was taken from, then fades it out, without touching the
- * rendered text: the passage is a range registered with the CSS Custom Highlight API. Returns a
- * function that ends it early (it also ends by itself), or null when nothing was painted: the
+ * Lights the passage a quote was taken from once, holds it, then fades it out, without touching
+ * the rendered text: the passage is a range registered with the CSS Custom Highlight API. Returns
+ * a function that ends it early (it also ends by itself), or null when nothing was painted: the
  * browser lacks the API, the passage is not in the message, or anything threw. The caller then
- * flashes the whole row instead. Reduced motion holds one colour for the same time.
+ * flashes the whole row instead. Reduced motion holds it for the same time and drops the fade.
  */
 export function highlightQuotedText(
   row: ParentNode,
@@ -37,6 +42,7 @@ export function highlightQuotedText(
     try {
       animation?.cancel();
       host?.removeAttribute(HOST_ATTRIBUTE);
+      if (host instanceof HTMLElement) host.style.removeProperty(TEXT);
       // A newer passage may hold the name by now; only remove our own.
       if (highlight && CSS.highlights.get(QUOTE_HIGHLIGHT) === highlight) {
         CSS.highlights.delete(QUOTE_HIGHLIGHT);
@@ -57,18 +63,24 @@ export function highlightQuotedText(
     CSS.highlights.set(QUOTE_HIGHLIGHT, highlight);
     // The style rule exists only while the passage is shown: a page-wide highlight rule makes
     // every style change on the page restyle all elements.
+    if (host instanceof HTMLElement) {
+      const words = container instanceof Element ? container : container?.parentElement;
+      host.style.setProperty(TEXT, getComputedStyle(words ?? host).color);
+    }
     host.setAttribute(HOST_ATTRIBUTE, "");
-    if (typeof host.animate === "function") {
-      // The passage's own pseudo-element cannot be animated, so its colour follows a number
-      // inherited from the body, and the number is what fades.
+    if (!reducedMotion && typeof host.animate === "function") {
+      // The passage's own pseudo-element cannot be animated, so its colours follow a number
+      // inherited from the body, and the number is what fades, once, after the hold.
       animation = host.animate(
-        reducedMotion
-          ? [{ [STRENGTH]: "1" }, { [STRENGTH]: "1" }]
-          : [{ [STRENGTH]: "0" }, { [STRENGTH]: "1" }, { [STRENGTH]: "0" }],
+        [
+          { [STRENGTH]: "1", offset: 0 },
+          { [STRENGTH]: "1", offset: HOLD_MS / QUOTE_HIGHLIGHT_MS },
+          { [STRENGTH]: "0", offset: 1 },
+        ],
         { duration: QUOTE_HIGHLIGHT_MS, fill: "forwards" },
       );
     }
-    timer = setTimeout(end, QUOTE_HIGHLIGHT_MS);
+    timer = setTimeout(end, reducedMotion ? HOLD_MS : QUOTE_HIGHLIGHT_MS);
     return end;
   } catch {
     end();
