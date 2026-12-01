@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
 import {
@@ -69,6 +68,7 @@ import type { QuoteAnchor } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { useReplyAnnouncement } from "./use-reply-announcement";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
 
@@ -431,11 +431,6 @@ const ComposerBody = memo(function Composer({
     () => subscribeComposerOffer(draftKey, (text) => appendOffered.current(text)),
     [draftKey],
   );
-  const [replyAnnouncement, setReplyAnnouncement] = useState("");
-  // What the live region currently holds — a send disarming the reply clears
-  // "reply" text, while an explicit cancel must keep "Reply cancelled".
-  const replyAnnouncementKind = useRef<"reply" | "cancelled" | null>(null);
-  const prevReplyTarget = useRef<ThreadMessage | null>(null);
   const [fieldset, setFieldset] = useState<HTMLFieldSetElement | null>(null);
   const { fileDragActive, fileDropOverlay } = useComposerFileDrop({
     docked,
@@ -622,58 +617,15 @@ const ComposerBody = memo(function Composer({
 
   const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
 
-  const commentPillOpen = useRef(false);
-  commentPillOpen.current = Boolean(quoteCommentEdit);
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
   const quoteCards = composerQuoteCards(replyTarget, replyQuote, replyQuoteComment, extraQuotes);
-  const cancelReply = () => {
-    replyAnnouncementKind.current = "cancelled";
-    setPendingAnnounce(null);
-    onClearReply?.();
-    setReplyAnnouncement(t`Reply cancelled`);
-    textareaRef.current?.focus();
-  };
-  // A new object restarts the wait; null cancels it.
-  const [pendingAnnounce, setPendingAnnounce] = useState<object | null>(null);
-  useTimeout(
-    () => {
-      replyAnnouncementKind.current = "reply";
-      setReplyAnnouncement(t`Replying to ${replyName}`);
-    },
-    pendingAnnounce ? 50 : null,
-    pendingAnnounce,
-  );
-
-  // Arming or retargeting a reply unmounts the control that started it, so
-  // focus would drop to <body>; announce on start and when the target changes.
-  // A same-id rerender (e.g. the display name resolving after arming) must not
-  // cancel the pending announcement.
-  useEffect(() => {
-    const prev = prevReplyTarget.current;
-    prevReplyTarget.current = replyTarget ?? null;
-    if (!replyTarget) {
-      // Cancel (or send) within the delay must not let a stale "Replying to"
-      // overwrite the cancel announcement — kill the pending timer.
-      setPendingAnnounce(null);
-      // A send disarms the reply without touching the region — drop the stale
-      // "Replying to" so it cannot linger or re-announce. An explicit cancel
-      // sets "Reply cancelled" in the same event, so only clear "reply" text.
-      if (replyAnnouncementKind.current === "reply") {
-        replyAnnouncementKind.current = null;
-        setReplyAnnouncement("");
-      }
-      return;
-    }
-    if (!prev || prev.id !== replyTarget.id) {
-      // A quote picked from the transcript opens its comment pill, which holds the focus.
-      if (!commentPillOpen.current) textareaRef.current?.focus();
-      // Clear-then-set so a switch between same-author targets re-announces —
-      // identical live-region text would otherwise be a no-op.
-      setReplyAnnouncement("");
-      replyAnnouncementKind.current = null;
-      setPendingAnnounce({});
-    }
-  }, [replyTarget, replyName, t]);
+  const { replyAnnouncement, cancelReply } = useReplyAnnouncement({
+    replyTarget,
+    replyName,
+    commentPillOpen: Boolean(quoteCommentEdit),
+    onClearReply,
+    fieldRef: textareaRef,
+  });
 
   return (
     <fieldset
