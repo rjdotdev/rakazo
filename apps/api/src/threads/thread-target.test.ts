@@ -4554,7 +4554,7 @@ describe("sendThreadMessage", () => {
           expect(derivations.prepared).toBe(1);
         });
 
-        it("stops checking quotes that match nothing in a long message once the check budget is spent", async () => {
+        it("keeps a quote picked after a hundred that match nothing in a long message", async () => {
           const paragraph = "word ".repeat(19_000);
           const others = [{ id: "long", role: "bot", blocks: [{ kind: "text", text: paragraph }] }];
           const extras = Array.from({ length: 100 }, (_, index) => ({
@@ -4565,9 +4565,36 @@ describe("sendThreadMessage", () => {
             extraReplyQuotes: [...extras, { messageId: "long", text: "word word" }],
             others,
           });
-          // The checks stop well before the hundredth unmatched quote, and what is left is dropped.
-          expect(derivations.calls).toBeLessThan(60);
-          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes ?? []).toEqual([]);
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toEqual([
+            { messageId: "long", role: "bot", text: "word word" },
+          ]);
+        });
+
+        it("stops checking a hundred thousand quotes that match nothing in a long message", async () => {
+          const paragraph = "word ".repeat(19_000);
+          const others = [{ id: "long", role: "bot", blocks: [{ kind: "text", text: paragraph }] }];
+          const extras = Array.from({ length: 100_000 }, (_, index) => ({
+            messageId: "long",
+            text: `absent ${index}`,
+          }));
+          await sendStacked({ extraReplyQuotes: extras, others });
+          // The first quote, then the checks stop long before the last unmatched one.
+          expect(derivations.calls).toBeLessThan(300);
+        });
+
+        it("keeps sixty short quotes of one long message, however long it is", async () => {
+          const words = Array.from({ length: 60 }, (_, index) => `marker${index}`);
+          const paragraph = `${"word ".repeat(18_000)}${words.join(" ")}`;
+          const others = [{ id: "long", role: "bot", blocks: [{ kind: "text", text: paragraph }] }];
+          const tx = await sendStacked({
+            extraReplyQuotes: words.map((word) => ({ messageId: "long", text: word })),
+            others,
+          });
+          expect(
+            tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.map(
+              (quote: { text: string }) => quote.text,
+            ),
+          ).toEqual(words);
         });
 
         it("refuses more requested quotes than the limit has characters, before looking any up", async () => {

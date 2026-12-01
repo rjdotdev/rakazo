@@ -439,11 +439,12 @@ function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
  *    error as soon as that sum passes the limit. The sum only grows, so a send that would have
  *    fit at the end is never refused here, and the later check cannot disagree.
  * Excerpts that match nothing or repeat one already kept never reach that sum, so each message
- * is read once per send and every check is charged the text it searches; once
+ * is read once per send and each such check is charged the text it searched; once
  * `QUOTE_CHECK_BUDGET` is spent, the excerpts left are dropped unchecked, as unmatched ones are.
+ * A check that keeps an excerpt is never charged: the sum above already bounds those.
  */
-/** The text all the further excerpts of one send may search together. */
-const QUOTE_CHECK_BUDGET = 50 * MAX_QUOTABLE_SOURCE_LENGTH;
+/** The text the further excerpts of one send that keep nothing may search together. */
+const QUOTE_CHECK_BUDGET = 200 * MAX_QUOTABLE_SOURCE_LENGTH;
 
 async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
@@ -493,7 +494,6 @@ async function verifiedExtraQuotes(
       }
       matchers.set(parent.id, matcher);
     }
-    checkBudget -= matcher.size + quote.text.length;
     if (checkBudget < 0) break;
     let text: string | undefined;
     try {
@@ -501,10 +501,11 @@ async function verifiedExtraQuotes(
     } catch (error) {
       getLogger().error("thread send quote derivation", error);
     }
-    if (!text) continue;
-    if (parent.id === first.messageId && text === first.text) continue;
-    const key = `${parent.id}\u0000${text}`;
-    if (kept.has(key)) continue;
+    const key = text ? `${parent.id}\u0000${text}` : "";
+    if (!text || (parent.id === first.messageId && text === first.text) || kept.has(key)) {
+      checkBudget -= matcher.size + quote.text.length;
+      continue;
+    }
     const comment = normalizeQuoteComment(quote.comment);
     total += text.length + (comment?.length ?? 0);
     if (total > THREAD_MESSAGE_TEXT_MAX_LENGTH) throw messageTooLongError();
