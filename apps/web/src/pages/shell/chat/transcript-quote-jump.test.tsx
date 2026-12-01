@@ -5,7 +5,7 @@ import type { ComponentProps, ReactNode, RefObject } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { QUOTE_HIGHLIGHT_MS } from "../../../lib/chat/quote-highlight";
 import { rpc } from "../../../lib/query/rpc";
 import { Transcript } from "./transcript";
@@ -307,6 +307,38 @@ describe("highlighting the quoted passage", () => {
     );
     expect(sourceRow("source-a").querySelector("mark")).toBeNull();
     expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  /** Lays the transcript out 600px tall, with the quoted passage `top` px below its top. */
+  function withPassageAt(top: number) {
+    const scrollBy = vi.fn();
+    const elementRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.scrollBy = scrollBy as unknown as HTMLElement["scrollBy"];
+    HTMLElement.prototype.getBoundingClientRect = () => DOMRect.fromRect({ y: 0, height: 600 });
+    Range.prototype.getBoundingClientRect = () => DOMRect.fromRect({ y: top, height: 20 });
+    onTestFinished(() => {
+      HTMLElement.prototype.getBoundingClientRect = elementRect;
+      Reflect.deleteProperty(HTMLElement.prototype, "scrollBy");
+      Reflect.deleteProperty(Range.prototype, "getBoundingClientRect");
+    });
+    return scrollBy;
+  }
+
+  it("scrolls the passage into view when its row is taller than the transcript", () => {
+    const scrollBy = withPassageAt(1500);
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(scrollBy).toHaveBeenCalledExactlyOnceWith({ top: 1510 - 300 });
+    expect(scrollBy.mock.contexts[0]).toBe(scrollRef.current);
+  });
+
+  it("leaves the scroll alone when the passage is already in view", () => {
+    const scrollBy = withPassageAt(200);
+    renderTranscript(quotedStack(), {
+      scrollRequest: { messageId: "source-a", nonce: 1, quote: "Alpha source" },
+    });
+    expect(scrollBy).not.toHaveBeenCalled();
   });
 
   it("finds the passage in a message you sent", () => {

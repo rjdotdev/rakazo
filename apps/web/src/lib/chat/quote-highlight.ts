@@ -12,6 +12,23 @@ const HOLD_MS = 2_000;
 const FADE_MS = 500;
 export const QUOTE_HIGHLIGHT_MS = HOLD_MS + FADE_MS;
 
+/**
+ * Scrolls `viewport` so the passage sits in its middle when any of it is outside, or so its start
+ * sits at the top when it is taller than the viewport. A row taller than the viewport, centered
+ * as a whole, can otherwise leave the passage off screen while it is lit.
+ */
+export function revealPassage(viewport: Element, range: Range) {
+  if (typeof range.getBoundingClientRect !== "function") return;
+  const passage = range.getBoundingClientRect();
+  const view = viewport.getBoundingClientRect();
+  if (passage.top >= view.top && passage.bottom <= view.bottom) return;
+  const top =
+    passage.height > view.height
+      ? passage.top - view.top
+      : passage.top + passage.height / 2 - (view.top + view.height / 2);
+  viewport.scrollBy({ top });
+}
+
 function supported() {
   return typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
 }
@@ -22,12 +39,13 @@ function supported() {
  * a function that ends it early (it also ends by itself), or null when nothing was painted: the
  * browser lacks the API, the passage is not in the message, or anything threw. The caller then
  * flashes the whole row instead. Reduced motion holds it for the same time and drops the fade.
+ * `reveal` receives the passage once it is lit, so the caller can bring it into view.
  */
 export function highlightQuotedText(
   row: ParentNode,
   messageId: string,
   quote: string,
-  { reducedMotion }: { reducedMotion: boolean },
+  { reducedMotion, reveal }: { reducedMotion: boolean; reveal?: (range: Range) => void },
 ): (() => void) | null {
   if (!supported()) return null;
   let host: Element | null = null;
@@ -68,6 +86,7 @@ export function highlightQuotedText(
       host.style.setProperty(TEXT, getComputedStyle(words ?? host).color);
     }
     host.setAttribute(HOST_ATTRIBUTE, "");
+    reveal?.(range);
     if (!reducedMotion && typeof host.animate === "function") {
       // The passage's own pseudo-element cannot be animated, so its colours follow a number
       // inherited from the body, and the number is what fades, once, after the hold.

@@ -41,7 +41,7 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { VoiceChatCard } from "../../../components/call/VoiceChatCard";
-import { highlightQuotedText } from "../../../lib/chat/quote-highlight";
+import { highlightQuotedText, revealPassage } from "../../../lib/chat/quote-highlight";
 import {
   isDetachedRange,
   lastSelectedText,
@@ -571,7 +571,10 @@ export const Transcript = memo(function Transcript({
     // reply, a passage the message no longer shows, a browser without the highlight API) flashes
     // the row.
     const clearPassage = scrollRequest.quote
-      ? highlightQuotedText(row, scrollRequest.messageId, scrollRequest.quote, { reducedMotion })
+      ? highlightQuotedText(row, scrollRequest.messageId, scrollRequest.quote, {
+          reducedMotion,
+          reveal: (range) => revealPassage(element, range),
+        })
       : null;
     if (clearPassage) {
       clearQuoteHighlight.current = clearPassage;

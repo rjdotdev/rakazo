@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { highlightQuotedText, QUOTE_HIGHLIGHT, QUOTE_HIGHLIGHT_MS } from "./quote-highlight";
+import {
+  highlightQuotedText,
+  QUOTE_HIGHLIGHT,
+  QUOTE_HIGHLIGHT_MS,
+  revealPassage,
+} from "./quote-highlight";
 
 class FakeHighlight {
   ranges: Range[];
@@ -152,4 +157,15 @@ it("still paints when the element cannot animate", () => {
   delete (HTMLElement.prototype as { animate?: unknown }).animate;
   expect(show()).toBeTypeOf("function");
   expect(registry.has(QUOTE_HIGHLIGHT)).toBe(true);
+});
+
+it("brings the start of a passage taller than the viewport to its top", () => {
+  const viewport = document.createElement("div");
+  viewport.getBoundingClientRect = () => DOMRect.fromRect({ y: 100, height: 600 });
+  viewport.scrollBy = vi.fn() as unknown as HTMLElement["scrollBy"];
+  const range = {
+    getBoundingClientRect: () => DOMRect.fromRect({ y: 900, height: 1000 }),
+  } as unknown as Range;
+  revealPassage(viewport, range);
+  expect(viewport.scrollBy).toHaveBeenCalledWith({ top: 800 });
 });
