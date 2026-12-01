@@ -323,7 +323,7 @@ describe("QuoteCardsRow", () => {
         <ChatFindBar scope={{ current: container }} inputRef={createRef()} onClose={onCloseFind} />,
       ),
     );
-    const escape = () =>
+    const pressEscape = () =>
       act(
         () =>
           void window.dispatchEvent(
@@ -331,13 +331,13 @@ describe("QuoteCardsRow", () => {
           ),
       );
 
-    escape();
+    pressEscape();
     expect(onCloseFind).toHaveBeenCalledOnce();
     expect(onCancel).not.toHaveBeenCalled();
 
     act(() => findRoot.unmount());
     findHost.remove();
-    escape();
+    pressEscape();
     expect(onCancel).toHaveBeenCalledOnce();
   });
 });
