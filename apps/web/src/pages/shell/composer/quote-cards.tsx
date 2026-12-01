@@ -81,7 +81,7 @@ export function QuoteStrips({
   return (
     // The composer's top overlaps the transcript, so the strips need their own backdrop.
     <div
-      className="rk-quote-strips mb-2 rounded-xl bg-background"
+      className="rk-quote-strips mb-2 rounded-lg bg-background"
       style={
         accent
           ? ({
@@ -176,7 +176,7 @@ function QuoteStrip({
       data-testid="quote-strip"
       data-strip-id={card.id}
       data-editing={editing ? "" : undefined}
-      className="rk-quote-strip relative rounded-xl border border-border bg-background px-3 py-2.5 text-body-sm dark:bg-card"
+      className="rk-quote-strip relative rounded-lg border border-border bg-background px-3 py-2.5 text-body-sm dark:bg-card"
     >
       <div className="flex min-w-0 items-center gap-2">
         <button
@@ -191,7 +191,7 @@ function QuoteStrip({
             onStartEdit();
           }}
           // The button stretches over the whole strip, so a click anywhere on it edits the reply.
-          className="min-w-0 flex-1 cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          className="min-w-0 flex-1 cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring"
         >
           <span data-testid="quote-strip-quote" className="block truncate" dir="auto">
             {card.author ? (

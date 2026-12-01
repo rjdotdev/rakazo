@@ -97,6 +97,15 @@ describe("QuoteStrips", () => {
     expect(strips[1]!.textContent).toContain("A second excerpt");
   });
 
+  it("rounds each strip and its focus ring with the 12px radius", () => {
+    render();
+
+    for (const strip of all("quote-strip")) expect(strip.classList).toContain("rounded-lg");
+    for (const edit of all("quote-strip-edit")) {
+      expect(edit.classList).toContain("after:rounded-lg");
+    }
+  });
+
   it("heads each strip with who said it and the quote in curly quotes", () => {
     render();
 
