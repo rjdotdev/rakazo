@@ -193,6 +193,16 @@ it("reads back every file it still has when an earlier one is gone", async () =>
   await expect(outboxDisk.hydrate(restored!)).rejects.toThrow("ATTACHMENT_UNAVAILABLE");
   expect(restored!.payload.attachments.map((a) => a.contentBase64)).toEqual(["", "aGVsbG8="]);
 });
+it("reads back a file an earlier try already uploaded while it is still on disk", async () => {
+  const original = attempt();
+  expect(outboxDisk.admit(original)).toBe(true);
+  outboxDisk.save([original]);
+  const [restored] = outboxDisk.load(2, scope);
+  expect(restored!.artifactIds.has("attachment-a")).toBe(true);
+
+  await outboxDisk.hydrate(restored!);
+  expect(restored!.payload.attachments[0]?.contentBase64).toBe("aGVsbG8=");
+});
 it.each([
   { userId: "user-b" },
   { apiBase: "https://other.example.test" },

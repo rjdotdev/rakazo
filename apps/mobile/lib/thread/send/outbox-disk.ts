@@ -253,13 +253,14 @@ export const outboxDisk: UnsentDisk = {
     return loaded;
   },
   async hydrate(attempt) {
-    // Each file is read on its own, so one gone from disk does not leave the others unread.
+    // Each file is read on its own, so one gone from disk does not leave the others unread. An
+    // uploaded file is read too while it is on disk, so taking the message back keeps it.
     let unavailable = false;
     for (const [index, attachment] of attempt.payload.attachments.entries()) {
-      if (attachment.contentBase64 || attempt.artifactIds.has(attachment.id)) continue;
+      if (attachment.contentBase64) continue;
       const target = attachmentFile(attempt.clientNonce, index);
       if (!target.exists) {
-        unavailable = true;
+        if (!attempt.artifactIds.has(attachment.id)) unavailable = true;
         continue;
       }
       attachment.contentBase64 = await target.base64();
