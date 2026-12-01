@@ -26,22 +26,39 @@ function openingOf(anchor: QuoteAnchor) {
   return opening;
 }
 
-/** The armed reply's quotes as cards: the first excerpt, then the stacked ones in order. */
+const pickIds = new WeakMap<object, string>();
+let lastPick = 0;
+/** One card id per pick, so a card keeps its element when the quotes ahead of it go. */
+function pickId(pick: object) {
+  let id = pickIds.get(pick);
+  if (id === undefined) {
+    lastPick += 1;
+    id = `pick-${lastPick}`;
+    pickIds.set(pick, id);
+  }
+  return id;
+}
+
+/**
+ * The armed reply's quotes as cards: the first excerpt, then the stacked ones in order. `replyPick`
+ * is the pick the first quote came from; a stacked quote is its own pick.
+ */
 export function composerQuoteCards(
   replyTarget: ThreadMessage | null | undefined,
   replyQuote: string | null | undefined,
   replyQuoteComment: string | null | undefined,
   extraQuotes: ReadonlyArray<StackedQuote> | undefined,
+  replyPick?: object | null,
 ): QuoteCard[] {
   if (!replyTarget || !replyQuote) return [];
   return [
     {
-      id: `${replyTarget.id}:0`,
+      id: replyPick ? pickId(replyPick) : `${replyTarget.id}:0`,
       excerpt: replyQuote,
       ...(replyQuoteComment ? { comment: replyQuoteComment } : {}),
     },
-    ...(extraQuotes ?? []).map((extra, index) => ({
-      id: `${extra.message.id}:${index + 1}`,
+    ...(extraQuotes ?? []).map((extra) => ({
+      id: pickId(extra),
       excerpt: extra.text,
       ...(extra.comment ? { comment: extra.comment } : {}),
     })),

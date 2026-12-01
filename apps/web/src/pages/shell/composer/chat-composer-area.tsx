@@ -146,6 +146,7 @@ export function ChatComposerArea({
         replyTarget={replyTarget}
         replyQuote={composer.replyQuote}
         replyQuoteComment={composer.replyQuoteComment}
+        replyPick={composer.replyPick}
         extraQuotes={composer.extraQuotes}
         onRemoveQuote={composer.removeQuote}
         quoteCommentEdit={composer.quoteCommentEdit}

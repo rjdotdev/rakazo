@@ -1158,6 +1158,41 @@ describe("Composer", () => {
       expect(field()?.value).toBe("unsent");
     });
 
+    it("stays open on a card whose comment is being typed when the quotes ahead of it are sent", () => {
+      const onEditQuoteComment = vi.fn();
+      const onCloseQuoteComment = vi.fn();
+      const [second] = stacked("second");
+      renderComposer(async () => true, {
+        replyTarget: reply,
+        replyQuote: "original",
+        replyPick: {},
+        extraQuotes: [second!],
+        onEditQuoteComment,
+        onCloseQuoteComment,
+      });
+      const cards = container?.querySelectorAll('[data-testid="quote-card"]');
+      act(() => cards?.[1]?.querySelector<HTMLButtonElement>("button")?.click());
+      const cardAnchor = onEditQuoteComment.mock.calls[0]?.[1];
+      rerenderComposer({ quoteCommentEdit: { index: 1, anchor: cardAnchor } });
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      act(() => {
+        setValue?.call(field(), "unsent");
+        field()?.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      // The first quote was sent, so the one being commented on now leads, as the same pick.
+      rerenderComposer({
+        replyTarget: second!.message,
+        replyQuote: second!.text,
+        replyPick: second,
+        extraQuotes: [],
+        quoteCommentEdit: { index: 0, anchor: cardAnchor },
+      });
+      act(() => window.dispatchEvent(new Event("resize")));
+
+      expect(onCloseQuoteComment).not.toHaveBeenCalled();
+      expect(field()?.value).toBe("unsent");
+    });
+
     it("stays closed when nothing is being edited or the quote is gone", () => {
       renderComposer(async () => true, { replyTarget: reply, replyQuote: "original" });
       expect(pill()).toBeNull();

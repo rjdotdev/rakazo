@@ -104,6 +104,7 @@ const ComposerBody = memo(function Composer({
   replyTarget,
   replyQuote,
   replyQuoteComment,
+  replyPick,
   extraQuotes,
   onRemoveQuote,
   quoteCommentEdit,
@@ -158,6 +159,8 @@ const ComposerBody = memo(function Composer({
   replyQuote?: string | null;
   /** The comment on the first quote. */
   replyQuoteComment?: string | null;
+  /** The pick the first quote came from, which a stacked quote keeps when it leads. */
+  replyPick?: object | null;
   /** Excerpts stacked after the first, each with its own optional comment. */
   extraQuotes?: ReadonlyArray<StackedQuote>;
   /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
@@ -603,7 +606,13 @@ const ComposerBody = memo(function Composer({
   const showComposerPlaceholder = draft.length === 0 && selectedSkill === null;
 
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
-  const quoteCards = composerQuoteCards(replyTarget, replyQuote, replyQuoteComment, extraQuotes);
+  const quoteCards = composerQuoteCards(
+    replyTarget,
+    replyQuote,
+    replyQuoteComment,
+    extraQuotes,
+    replyPick,
+  );
   const { replyAnnouncement, cancelReply } = useReplyAnnouncement({
     replyTarget,
     replyName,

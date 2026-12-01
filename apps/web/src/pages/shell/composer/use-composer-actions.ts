@@ -939,6 +939,7 @@ export function useComposerActions({
     replyTarget: activeReplyTarget,
     replyQuote: activeReplyQuote,
     replyQuoteComment: activeReplyQuoteComment,
+    replyPick,
     setReplyTarget,
     setReplyQuote,
     extraQuotes: activeExtraQuotes,

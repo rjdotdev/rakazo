@@ -1208,12 +1208,15 @@ describe("quote comments", () => {
       await flush();
       act(() => void latest.addQuote(second, "two", anchor));
       expect(latest.quoteCommentEdit).toEqual({ index: 1, anchor });
+      const picked = latest.extraQuotes[0];
 
       held.resolve(ok);
       await act(async () => void (await sent));
 
       expect(latest.replyQuote).toBe("two");
       expect(latest.quoteCommentEdit).toEqual({ index: 0, anchor });
+      // The same pick leads, so its card keeps its element and the pill's anchor.
+      expect(latest.replyPick).toBe(picked);
     });
   });
 
