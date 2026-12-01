@@ -108,17 +108,16 @@ export function QuoteCardsRow({
     <div className="rk-quote-row-frame mb-2 rounded-xl bg-background">
       <QuoteStack
         count={stacked ? cards.length : 1}
-        cards={cards
-          .slice(0, 3)
-          .map((card) => (
+        front={
+          cards[0] ? (
             <QuoteCardBody
-              key={card.id}
-              excerpt={cardExcerpt(card.excerpt)}
-              comment={card.comment}
+              excerpt={cardExcerpt(cards[0].excerpt)}
+              comment={cards[0].comment}
               textTestId="quote-stack-text"
               commentTestId="quote-stack-comment"
             />
-          ))}
+          ) : null
+        }
         row={row}
         expanded={expanded}
         onExpandedChange={setExpanded}

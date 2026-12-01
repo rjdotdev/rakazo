@@ -201,38 +201,23 @@ export function ReplyLine({
     attachment?.kind === "image" && target ? (
       <ReplyThumbnail attachment={attachment} target={target} lazy />
     ) : null;
-  // What the stack shows of each card while it rests: the words, never a control.
+  // What the stack's front card shows while it rests: the words, never a control.
   const stackTestIds = { textTestId: "quote-stack-text", commentTestId: "quote-stack-comment" };
-  const stackCards = [
-    unavailable ? (
-      <QuoteCardBody
-        key="first"
-        excerpt={t`Original message unavailable`}
-        comment={message.replyQuoteComment}
-        {...stackTestIds}
-      />
-    ) : (
-      <QuoteCardBody
-        key="first"
-        excerpt={cardExcerpt(text)}
-        label={author}
-        comment={message.replyQuoteComment}
-        thumbnail={thumbnail}
-        {...stackTestIds}
-      />
-    ),
-    ...extraQuotes
-      .slice(0, 2)
-      .map((quote, index) => (
-        <QuoteCardBody
-          key={`${quote.messageId}:${index}`}
-          excerpt={cardExcerpt(replyLineText(quote.text, undefined, ""))}
-          label={extraAuthor?.(quote, index)}
-          comment={quote.comment}
-          {...stackTestIds}
-        />
-      )),
-  ];
+  const stackFront = unavailable ? (
+    <QuoteCardBody
+      excerpt={t`Original message unavailable`}
+      comment={message.replyQuoteComment}
+      {...stackTestIds}
+    />
+  ) : (
+    <QuoteCardBody
+      excerpt={cardExcerpt(text)}
+      label={author}
+      comment={message.replyQuoteComment}
+      thumbnail={thumbnail}
+      {...stackTestIds}
+    />
+  );
   const row = (
     <QuoteCardList
       label={t`Quotes`}
@@ -329,7 +314,7 @@ export function ReplyLine({
     >
       <QuoteStack
         count={count}
-        cards={stackCards}
+        front={stackFront}
         row={row}
         expanded={expanded}
         onExpandedChange={setExpanded}

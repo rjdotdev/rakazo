@@ -26,7 +26,7 @@ function Harness({ count }: { count: number }) {
   return (
     <QuoteStack
       count={count}
-      cards={shown.map((words) => <span key={words}>{words}</span>)}
+      front={<span>{shown[0]}</span>}
       expanded={expanded}
       onExpandedChange={setExpanded}
       row={
@@ -80,11 +80,12 @@ describe("QuoteStack", () => {
     expect(one("row")).toBeNull();
   });
 
-  it("peeks at most two cards behind the front one, hidden from assistive tech and inert", () => {
+  it("peeks at most two blank cards behind the front one, hidden from assistive tech and inert", () => {
     render(5);
 
     const backs = all("quote-stack-back");
-    expect(backs.map((back) => back.textContent)).toEqual(["Second words", "Third words"]);
+    // The front card cuts across the cards behind, so they carry no words it could slice.
+    expect(backs.map((back) => back.textContent)).toEqual(["", ""]);
     for (const back of backs) {
       expect(back.getAttribute("aria-hidden")).toBe("true");
       expect(back.hasAttribute("inert")).toBe(true);
@@ -151,7 +152,7 @@ describe("QuoteStack", () => {
       return (
         <QuoteStack
           count={2}
-          cards={[<span key="a">a</span>, <span key="b">b</span>]}
+          front={<span>a</span>}
           expanded={expanded}
           onExpandedChange={setExpanded}
           row={<ul data-testid="row" />}
@@ -185,6 +186,15 @@ describe("the stack's motion", () => {
   it("fans out on hover only where there is a pointer that hovers, and on keyboard focus", () => {
     expect(rules).toMatch(/@media \(hover: hover\)[^{]*\{\s*\.rk-quote-stack:hover/);
     expect(rules).toContain(".rk-quote-stack:has(:focus-visible)");
+  });
+
+  it("fills the cards behind with an opaque mix of the app's surfaces, never see-through", () => {
+    const back = rules.slice(rules.indexOf(".rk-quote-stack-back {"));
+    const block = back.slice(0, back.indexOf("}"));
+    expect(block).toMatch(
+      /background-color: color-mix\(in oklab, var\(--muted\) \d+%, var\(--background\)\);/,
+    );
+    expect(rules).not.toMatch(/\.rk-quote-stack[^{]*\{[^}]*opacity:/);
   });
 
   it("moves instantly when motion is reduced", () => {

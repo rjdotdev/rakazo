@@ -41,14 +41,14 @@ const cardFace = "flex min-w-0 flex-1 items-start gap-2 rounded-xl py-1.5 ps-2.5
  */
 export function QuoteStack({
   count,
-  cards,
+  front,
   row,
   expanded,
   onExpandedChange,
 }: {
   count: number;
-  /** What each card shows, in order; the stack draws the first few. */
-  cards: readonly ReactNode[];
+  /** What the card in front shows. The cards behind are blank, so it never cuts their words. */
+  front: ReactNode;
   /** The quotes as their scrolling row, shown when the stack is open. */
   row: ReactNode;
   expanded: boolean;
@@ -57,7 +57,7 @@ export function QuoteStack({
   const { t } = useLingui();
   const region = useId();
   if (count < 2) return row;
-  const backs = cards.slice(1, 1 + BACK_CARDS);
+  const backs = Math.min(count - 1, BACK_CARDS);
   return (
     <div
       data-testid="quote-stack"
@@ -97,27 +97,22 @@ export function QuoteStack({
             onClick={() => onExpandedChange(true)}
             className="rk-quote-stack-cards relative w-56 max-w-full cursor-pointer"
           >
-            {backs.map((card, index) => (
+            {Array.from({ length: backs }, (_, index) => (
               <div
                 // The cards behind are only a picture of more quotes; the button names the count.
                 key={index}
                 data-testid="quote-stack-back"
                 aria-hidden="true"
                 inert
-                className={cn(
-                  quoteCardFrame,
-                  "rk-quote-stack-back absolute inset-x-0 w-auto overflow-hidden",
-                )}
+                className="rk-quote-stack-back absolute inset-x-0 rounded-xl border"
                 data-depth={index + 1}
-              >
-                <div className={cardFace}>{card}</div>
-              </div>
+              />
             ))}
             <div
               data-testid="quote-stack-front"
               className={cn(quoteCardFrame, "relative w-full shadow-md")}
             >
-              <div className={cardFace}>{cards[0]}</div>
+              <div className={cardFace}>{front}</div>
             </div>
           </div>
         )}
