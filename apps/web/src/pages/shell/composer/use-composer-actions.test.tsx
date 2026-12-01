@@ -1126,6 +1126,26 @@ describe("quote comments", () => {
     expect(latest.replyQuoteComment).toBe("fourth note");
   });
 
+  it("drops a sent quote whose comment was saved unchanged while its send was in flight", async () => {
+    act(() => latest.addQuote(first, "one"));
+    act(() => latest.addQuote(second, "two"));
+    act(() => latest.setQuoteComment(1, "second note"));
+    const held = deferred<typeof ok>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    act(() => latest.setQuoteComment(1, " second note "));
+
+    held.resolve(ok);
+    await act(async () => void (await sent));
+
+    expect(latest.replyTarget).toBeNull();
+    expect(latest.extraQuotes).toEqual([]);
+  });
+
   it("drops the comments with a reply to a whole message and with a chat switch", () => {
     act(() => latest.addQuote(first, "one"));
     act(() => latest.setQuoteComment(0, "lead note"));

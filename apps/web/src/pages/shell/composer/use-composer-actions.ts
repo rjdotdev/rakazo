@@ -330,6 +330,10 @@ export function useComposerActions({
       return;
     }
     const { extras } = armedReply.current;
+    const edited = extras[index - 1];
+    // The draft object is the quote's pick: an unchanged comment keeps it, so a send that
+    // carried it still clears it.
+    if (!edited || (edited.comment ?? "") === clean) return;
     setExtraQuotes(
       extras.map((quote, place) => {
         if (place !== index - 1) return quote;
