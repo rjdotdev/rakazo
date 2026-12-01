@@ -81,13 +81,13 @@ export function ComposerQuotes({
       {cards.length > 0 ? (
         <QuoteCardsRow
           cards={cards}
-          onRemove={(index) => {
+          onRemove={(index, from) => {
             if (cards.length === 1) {
               onCancel();
               return;
             }
             onRemove?.(index);
-            focusField();
+            if (from === "card") focusField();
           }}
           onEdit={(index, anchor) => onEdit?.(index, anchor)}
           onCancel={onCancel}

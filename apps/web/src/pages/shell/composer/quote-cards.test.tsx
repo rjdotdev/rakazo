@@ -16,7 +16,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 let container: HTMLDivElement;
 let root: Root;
-let onRemove: Mock<(index: number) => void>;
+let onRemove: Mock<(index: number, from: "card" | "stack") => void>;
 let onEdit: Mock<(index: number, anchor: QuoteAnchor) => void>;
 let onCancel: Mock<() => void>;
 
@@ -48,7 +48,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  onRemove = vi.fn<(index: number) => void>();
+  onRemove = vi.fn<(index: number, from: "card" | "stack") => void>();
   onEdit = vi.fn<(index: number, anchor: QuoteAnchor) => void>();
   onCancel = vi.fn<() => void>();
 });
@@ -124,7 +124,7 @@ describe("QuoteCardsRow", () => {
 
     act(() => all("quote-card-remove")[1]!.click());
 
-    expect(onRemove).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(1, "card");
     expect(onEdit).not.toHaveBeenCalled();
   });
 
@@ -217,7 +217,7 @@ describe("QuoteCardsRow", () => {
 
     act(() => remove[0]!.click());
 
-    expect(onRemove).toHaveBeenCalledExactlyOnceWith(0);
+    expect(onRemove).toHaveBeenCalledExactlyOnceWith(0, "stack");
     expect(container.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
   });
 

@@ -39,8 +39,11 @@ export function QuoteCardsRow({
   onCancel,
 }: {
   cards: readonly QuoteCard[];
-  /** Drops one quote by its place in the row. */
-  onRemove: (index: number) => void;
+  /**
+   * Drops one quote by its place in the row, from a card's x (which leaves with its card) or the
+   * stack's x (which keeps the focus while the stack rests, then hands it to the row).
+   */
+  onRemove: (index: number, from: "card" | "stack") => void;
   /** Reopens the comment of the quote at this place, pointing at where the card is. */
   onEdit: (index: number, anchor: QuoteAnchor) => void;
   onCancel: () => void;
@@ -104,7 +107,7 @@ export function QuoteCardsRow({
               size="icon-xs"
               data-testid="quote-card-remove"
               aria-label={t`Remove quote: ${excerpt}`}
-              onClick={() => onRemove(index)}
+              onClick={() => onRemove(index, "card")}
               className="absolute end-1 top-1 text-muted-foreground"
             >
               <X strokeWidth={2} aria-hidden="true" />
@@ -138,7 +141,7 @@ export function QuoteCardsRow({
               aria-label={t`Remove quote: ${cardExcerpt(cards[0].excerpt)}`}
               onClick={() => {
                 refocus.current = true;
-                onRemove(0);
+                onRemove(0, "stack");
               }}
               className="absolute end-1 top-1 text-muted-foreground"
             >

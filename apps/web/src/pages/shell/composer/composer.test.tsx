@@ -1018,6 +1018,23 @@ describe("Composer", () => {
     expect(onClearReply).not.toHaveBeenCalled();
   });
 
+  it("keeps focus on the stack's x after removing its front quote while the stack remains", () => {
+    const extras = (count: number) =>
+      Array.from({ length: count }, (_, index) => stacked(`quote ${index}`)[0]!);
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: extras(5),
+      onRemoveQuote: vi.fn(),
+    });
+    const remove = () =>
+      container?.querySelector<HTMLButtonElement>('[data-testid="quote-stack-remove"]');
+    remove()?.focus();
+    act(() => remove()?.click());
+    rerenderComposer({ replyQuote: "quote 0", extraQuotes: extras(5).slice(1) });
+    expect(document.activeElement).toBe(remove());
+  });
+
   it("cancels the reply when the only card is removed", () => {
     const onRemoveQuote = vi.fn();
     const onClearReply = vi.fn();
