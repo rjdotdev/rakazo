@@ -264,10 +264,12 @@ test("selecting a text span quotes it into a reply", async ({ page }, testInfo) 
   expect(await transcript.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
   expect(await replyRow.boundingBox()).toEqual(boxBefore);
   await captureScreenshot(page, testInfo, "message-quote-stack");
-  // A click on the stack opens it, and jumps nowhere.
+  // A click on the stack opens it, and jumps nowhere. The open row is a few pixels shorter than
+  // the resting stack and the pinned transcript follows it; a jump would move a whole message.
   await front.click();
   await expect(replyRow.getByTestId("quote-stack-toggle")).toHaveAttribute("aria-expanded", "true");
-  expect(await transcript.evaluate((element) => element.scrollTop)).toBe(scrollBefore);
+  const scrollAfter = await transcript.evaluate((element) => element.scrollTop);
+  expect(Math.abs(scrollAfter - scrollBefore)).toBeLessThanOrEqual(8);
   const parentPreview = replyRow.getByTestId("reply-parent-preview");
   await expect(parentPreview).toBeVisible();
   // The accessible name names the action AND the excerpt — the quote must not
@@ -695,11 +697,13 @@ test("a reply can be only quote cards, and a click away keeps a quote without a 
     .filter({ hasText: "lorem" })
     .first();
   await expect(replyFront).toBeVisible({ timeout: 20_000 });
-  // `has` is matched inside the row, so it must not start at the transcript.
-  const replyRow = transcript
+  // Held by its id: the front card that finds the row is gone once the stack opens.
+  const replyId = await transcript
     .locator("[data-message-id]")
     .filter({ has: page.getByTestId("quote-stack-front").filter({ hasText: "lorem" }) })
-    .first();
+    .first()
+    .getAttribute("data-message-id");
+  const replyRow = transcript.locator(`[data-message-id="${replyId}"]`);
   await openQuoteStack(replyRow, 2);
   await expect(replyRow.getByTestId("reply-parent-preview")).toContainText("lorem");
   await expect(replyRow.getByTestId("reply-extra-preview")).toContainText("ipsum");
