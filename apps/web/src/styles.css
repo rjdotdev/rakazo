@@ -159,9 +159,10 @@ body,
 /* The passage a clicked quote was taken from (lib/chat/quote-highlight.ts). A highlight cannot be
    animated itself, so its colours follow --rk-quote-flash, which is animated on the message body
    that holds it. The rule applies only while the body carries data-quote-jump. Lit, it is a tint
-   of the chat's own colour under an underline of that colour; on my own bubble, which is that
-   colour, it is a deeper shade of it under an underline in the bubble's text colour. The text
-   keeps its own colour (--rk-quote-text) and stays readable on both. */
+   of the chat's own colour under an underline of that colour taken halfway to the text colour,
+   so it still shows when the chat colour is close to the page (near-black in dark); on my own
+   bubble, which is that colour, it is a deeper shade of it under an underline in the bubble's
+   text colour. The text keeps its own colour (--rk-quote-text) and stays readable on both. */
 @property --rk-quote-flash {
   syntax: "<number>";
   inherits: true;
@@ -169,7 +170,7 @@ body,
 }
 [data-quote-jump] {
   --rk-quote-wash: color-mix(in oklab, var(--chat-user) 28%, var(--muted));
-  --rk-quote-line: var(--chat-user);
+  --rk-quote-line: color-mix(in oklab, var(--chat-user) 50%, var(--foreground));
 }
 [data-quote-jump][data-quote-surface="accent"] {
   --rk-quote-wash: color-mix(in oklab, var(--chat-user) 60%, black);
