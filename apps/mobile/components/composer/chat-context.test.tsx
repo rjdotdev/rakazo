@@ -352,6 +352,29 @@ it("shows each further quote with its own comment under it", () => {
   expect(onJump).toHaveBeenCalledWith("m2");
 });
 
+it("keeps the further quotes when the first quoted message was deleted", () => {
+  const onJump = vi.fn();
+  // Deleting the source clears the link and its preview; the saved quotes stay on the reply.
+  act(() =>
+    root.render(
+      <ReplyLine
+        quote="First"
+        comment="One"
+        extraQuotes={[{ messageId: "m2", role: "bot", text: "Second", comment: "Two" }]}
+        preview={null}
+        author="Helper"
+        onJump={onJump}
+      />,
+    ),
+  );
+  expect(container.textContent).toBe("Original message unavailableOneSecondTwo");
+  expect(
+    [...container.querySelectorAll('[role="button"]')].map((line) => line.textContent),
+  ).toEqual(["Second"]);
+  act(() => (container.querySelector('[role="button"]') as HTMLElement).click());
+  expect(onJump).toHaveBeenCalledWith("m2");
+});
+
 it("keeps the bare quote line when there is no comment", () => {
   act(() =>
     root.render(
