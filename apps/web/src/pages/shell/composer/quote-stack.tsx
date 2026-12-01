@@ -62,61 +62,63 @@ export function QuoteStack({
     <div
       data-testid="quote-stack"
       data-state={expanded ? "open" : "closed"}
-      className={cn("flex w-fit max-w-full flex-col", !expanded && "rk-quote-stack")}
+      className={cn("max-w-full", expanded ? "flex w-fit flex-col" : "rk-quote-stack mb-1.5 w-56")}
     >
-      {/* Cards fanned on hover reach up here, so the button stays above them on its own backdrop. */}
-      <div className="relative z-10 mb-1 flex justify-end">
-        <button
-          type="button"
-          data-testid="quote-stack-toggle"
-          aria-expanded={expanded}
-          aria-controls={region}
-          aria-label={expanded ? t`Fold quotes` : t`Show all ${count} quotes`}
-          onClick={() => onExpandedChange(!expanded)}
-          className={cn(
-            "inline-flex cursor-pointer items-center gap-1 rounded-full text-label text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-            expanded ? "border border-border bg-muted px-2.5 py-0.5" : "bg-background px-1 py-0.5",
-          )}
-        >
-          {expanded ? t`Fold` : t`See all`}
-          {expanded ? (
-            <Minimize2 size={12} strokeWidth={2} aria-hidden="true" />
-          ) : (
-            <Maximize2 size={12} strokeWidth={2} aria-hidden="true" />
-          )}
-        </button>
-      </div>
-      <div id={region} className="max-w-full">
-        {expanded ? (
-          row
-        ) : (
-          // A pointer opens the stack from anywhere on it; the keyboard has the button above.
-          // biome-ignore lint/a11y/useKeyWithClickEvents: the toggle button is the keyboard path
-          // biome-ignore lint/a11y/noStaticElementInteractions: the toggle button is the keyboard path
-          <div
-            onClick={() => onExpandedChange(true)}
-            className="rk-quote-stack-cards relative w-56 max-w-full cursor-pointer"
-          >
-            {Array.from({ length: backs }, (_, index) => (
-              <div
-                // The cards behind are only a picture of more quotes; the button names the count.
-                key={index}
-                data-testid="quote-stack-back"
-                aria-hidden="true"
-                inert
-                className="rk-quote-stack-back absolute inset-x-0 rounded-xl border"
-                data-depth={index + 1}
-              />
-            ))}
-            <div
-              data-testid="quote-stack-front"
-              className={cn(quoteCardFrame, "relative w-full shadow-md")}
-            >
-              <div className={cardFace}>{front}</div>
-            </div>
-          </div>
+      {/* At rest the button sits at the end of the band the cards behind peek into, beside them. */}
+      <button
+        type="button"
+        data-testid="quote-stack-toggle"
+        aria-expanded={expanded}
+        aria-controls={region}
+        aria-label={expanded ? t`Fold quotes` : t`Show all ${count} quotes`}
+        onClick={() => onExpandedChange(!expanded)}
+        className={cn(
+          "inline-flex cursor-pointer items-center gap-1 rounded-full text-label text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          expanded
+            ? "mb-1 self-end border border-border bg-muted px-2.5 py-0.5"
+            : // Its icon, not its padding, lines up with the end of the card in front.
+              "relative z-10 col-start-2 row-start-1 -me-1 self-center px-1 py-0.5",
         )}
-      </div>
+      >
+        {expanded ? t`Fold` : t`See all`}
+        {expanded ? (
+          <Minimize2 size={12} strokeWidth={2} aria-hidden="true" />
+        ) : (
+          <Maximize2 size={12} strokeWidth={2} aria-hidden="true" />
+        )}
+      </button>
+      {expanded ? (
+        <div id={region} className="max-w-full">
+          {row}
+        </div>
+      ) : (
+        // A pointer opens the stack from anywhere on it; the keyboard has the button.
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the toggle button is the keyboard path
+        // biome-ignore lint/a11y/noStaticElementInteractions: the toggle button is the keyboard path
+        <div
+          id={region}
+          onClick={() => onExpandedChange(true)}
+          className="rk-quote-stack-cards cursor-pointer"
+        >
+          {Array.from({ length: backs }, (_, index) => (
+            <div
+              // The cards behind are only a picture of more quotes; the button names the count.
+              key={index}
+              data-testid="quote-stack-back"
+              aria-hidden="true"
+              inert
+              className="rk-quote-stack-back rounded-xl border"
+              data-depth={index + 1}
+            />
+          ))}
+          <div
+            data-testid="quote-stack-front"
+            className={cn(quoteCardFrame, "relative w-full shadow-md")}
+          >
+            <div className={cardFace}>{front}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

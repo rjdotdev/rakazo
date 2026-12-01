@@ -92,11 +92,17 @@ describe("QuoteStack", () => {
     }
   });
 
-  it("keeps See all above the cards it fans, on a backdrop of its own", () => {
+  it("puts See all at the end of the band the cards behind peek into, beside them", () => {
     render(3);
 
-    expect(toggle().parentElement!.className).toMatch(/\brelative\b.*\bz-10\b/);
-    expect(toggle().className).toContain("bg-background");
+    expect(toggle().parentElement).toBe(one("quote-stack"));
+    expect(toggle().className).toMatch(/\bcol-start-2\b.*\brow-start-1\b/);
+  });
+
+  it("leaves room below the resting stack, so it does not touch the bubble under it", () => {
+    render(3);
+
+    expect(one("quote-stack")!.className).toMatch(/\bmb-1\.5\b/);
   });
 
   it("names the toggle with the count and points it at the region it opens", () => {
@@ -182,6 +188,17 @@ describe("QuoteStack", () => {
 describe("the stack's motion", () => {
   const css = readFileSync(path.join(import.meta.dirname, "../../../styles.css"), "utf8");
   const rules = css.slice(css.indexOf(".rk-quote-stack"));
+
+  it("keeps the cards behind in the column beside See all, the front card across both", () => {
+    expect(rules).toMatch(
+      /\.rk-quote-stack \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\) auto;\s*grid-template-rows: 28px auto;/,
+    );
+    const back = rules.slice(rules.indexOf(".rk-quote-stack-back {"));
+    expect(back.slice(0, back.indexOf("}"))).toMatch(/grid-column: 1;\s*grid-row: 1 \/ -1;/);
+    expect(rules).toMatch(
+      /\[data-testid="quote-stack-front"\] \{\s*grid-column: 1 \/ -1;\s*grid-row: 2;/,
+    );
+  });
 
   it("fans out on hover only where there is a pointer that hovers, and on keyboard focus", () => {
     expect(rules).toMatch(/@media \(hover: hover\)[^{]*\{\s*\.rk-quote-stack:hover/);

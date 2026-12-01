@@ -245,36 +245,47 @@ body,
 }
 /* Quotes at rest as a stack: the cards behind peek 14px each above the front one, a little
    narrower and dimmer. They are blank and opaque, so nothing shows through them and the front
-   card cuts no words. The peek is padding, and the fan is only transforms, so hovering never
-   moves the layout or the transcript. */
+   card cuts no words. See all sits at the end of the band they peek into, and they peek and fan
+   only in the column beside it, so neither ever covers the other. The band is part of the
+   layout, and the fan is only transforms, so hovering never moves the layout or the transcript. */
+.rk-quote-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 28px auto;
+  column-gap: 0.5rem;
+}
 .rk-quote-stack-cards {
-  padding-top: 28px;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
 }
 .rk-quote-stack-cards > [data-testid="quote-stack-front"] {
+  grid-column: 1 / -1;
+  grid-row: 2;
   z-index: 2;
 }
 .rk-quote-stack-back {
   --rk-stack-peek: 14px;
-  --rk-stack-scale: 0.97;
   --rk-stack-lift: 0px;
   --rk-stack-tilt: 0deg;
   --rk-stack-side: 1;
-  top: calc(28px - var(--rk-stack-peek));
-  bottom: var(--rk-stack-peek);
+  grid-column: 1;
+  grid-row: 1 / -1;
+  margin-block: calc(28px - var(--rk-stack-peek)) var(--rk-stack-peek);
+  margin-inline-start: 4px;
   z-index: 1;
   border-color: var(--border);
   background-color: color-mix(in oklab, var(--muted) 70%, var(--background));
   transform-origin: bottom left;
-  transform: translate(
-      calc(var(--rk-stack-side) * (1 - var(--rk-stack-scale)) * 50%),
-      calc(-1 * var(--rk-stack-lift))
-    )
-    rotate(calc(-1 * var(--rk-stack-side) * var(--rk-stack-tilt))) scale(var(--rk-stack-scale));
+  transform: translateY(calc(-1 * var(--rk-stack-lift)))
+    rotate(calc(-1 * var(--rk-stack-side) * var(--rk-stack-tilt)));
   transition: transform 240ms ease-out;
 }
 .rk-quote-stack-back[data-depth="2"] {
   --rk-stack-peek: 28px;
-  --rk-stack-scale: 0.94;
+  margin-inline-start: 8px;
   z-index: 0;
   background-color: color-mix(in oklab, var(--muted) 40%, var(--background));
 }
