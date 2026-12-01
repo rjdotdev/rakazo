@@ -50,6 +50,18 @@ it("keeps word boundaries when the quote matches the rendered spacing", () => {
   expect(range?.startOffset).toBe("This is a part of the plan, ".length);
 });
 
+it("takes a passage across paragraphs before the same words later on one line", () => {
+  render("<p>first</p><p>second</p><p>first second</p>");
+  const range = found("first\nsecond");
+  expect(range?.startContainer.parentElement).toBe(row.querySelector("p:nth-child(1)"));
+  expect(range?.endContainer.parentElement).toBe(row.querySelector("p:nth-child(2)"));
+});
+
+it("finds a word split across paragraphs when nothing on one line matches it", () => {
+  render("<p>a</p><p>part of it</p>");
+  expect(found("apart")?.toString()).toBe("apart");
+});
+
 it("takes the first of several occurrences", () => {
   render("<p>ok then</p><p>and ok then again</p>");
   const range = found("ok then");

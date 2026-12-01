@@ -1,17 +1,30 @@
 const SPACE = /\s/u;
 const BODY = "[data-quote-message-id]";
+/** Elements that start a new line, where a selection holds a line break the text nodes lack. */
+const LINE_START =
+  /^(?:ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DETAILS|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|OL|P|PRE|SECTION|SUMMARY|TABLE|TD|TH|TR|UL)$/u;
 
 type Unit = { node: Text; at: number };
 
 /**
  * The characters of a quotable body with every run of spaces collapsed to one, each with the text
  * node and offset it came from, so a match maps back to the DOM across bold, code and links.
+ * Where a new line starts (another paragraph, list item, cell or a line break) a space stands in
+ * for the line break, mapped to the character before it.
  */
 function bodyChars(body: Element) {
-  const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  const walker = body.ownerDocument.createTreeWalker(
+    body,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+  );
   let text = "";
   const units: Unit[] = [];
+  let lineStart = false;
   for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+    if (current.nodeType === Node.ELEMENT_NODE) {
+      if (LINE_START.test((current as Element).tagName)) lineStart = true;
+      continue;
+    }
     const node = current as Text;
     // Text a reader cannot see (a screen-reader table summary) is not part of what they selected.
     if (node.parentElement?.closest("[aria-hidden='true'], .rk-sr-only")) continue;
@@ -20,6 +33,12 @@ function bodyChars(body: Element) {
       const char = value.charAt(at);
       const space = SPACE.test(char);
       if (space && (!text || text.endsWith(" "))) continue;
+      const before = units.at(-1);
+      if (lineStart && !space && before && !text.endsWith(" ")) {
+        text += " ";
+        units.push(before);
+      }
+      lineStart = false;
       text += space ? " " : char;
       units.push({ node, at });
     }
@@ -30,7 +49,7 @@ function bodyChars(body: Element) {
 /**
  * Where `quote` starts and ends in `text`, as indexes into `text`. A quote is plain text taken
  * from a selection: it keeps line breaks where the page had separate paragraphs, list items or
- * table cells, which the rendered nodes do not have. A match with the spacing kept wins, so
+ * table cells, which `bodyChars` marks with a space. A match with the spacing kept wins, so
  * "apart" never lands on "a part"; only then is every space left out on both sides.
  */
 function locate(text: string, quote: string): [number, number] | null {
