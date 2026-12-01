@@ -91,6 +91,7 @@ async function settleCommentPill(page: Page, comment?: string) {
 async function openQuoteStack(scope: Locator, count: number) {
   const toggle = scope.getByTestId("quote-stack-toggle");
   await expect(toggle).toHaveAccessibleName(`Show all ${count} quotes`);
+  await expect(toggle).toHaveText(`See all ${count}`);
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
@@ -517,19 +518,41 @@ test("a row of quote cards has no limit, survives a failed send and keeps a pick
     await settleCommentPill(page, comment);
   };
 
+  await quote("golf");
   await quote("alpha");
   await quote("bravo", "why bravo");
   // The same excerpt twice is one quote: it is not taken, so no pill asks about it.
   await selectAndRelease(page, sourceRow, "alpha");
   await quoteButton.click();
   await expect(page.getByTestId("quote-comment-pill")).toHaveCount(0);
-  await expect(cards).toHaveCount(2);
+  await expect(cards).toHaveCount(3);
   await quote("charlie");
   await quote("delta");
-  await quote("echo");
-  // From the fifth on, the quotes rest as a stack, and a new one does not open it.
+  // From the fifth on, the quotes rest as a stack that says how many it holds.
   await expect(cards).toHaveCount(0);
-  await expect(page.getByTestId("quote-stack-front")).toContainText("alpha");
+  const stackFront = page.getByTestId("quote-stack-front");
+  await expect(stackFront).toContainText("golf");
+  await expect(page.getByTestId("quote-stack-toggle")).toHaveText("See all 5");
+  // The front card has its own x, so a quote can be dropped without opening the stack.
+  const frontRemove = stackFront.getByTestId("quote-stack-remove");
+  await expect(frontRemove).toHaveAccessibleName("Remove quote: golf");
+  const removeBox = (await frontRemove.boundingBox())!;
+  const frontBox = (await stackFront.boundingBox())!;
+  expect(removeBox.width).toBeGreaterThanOrEqual(24);
+  expect(removeBox.height).toBeGreaterThanOrEqual(24);
+  expect(removeBox.x).toBeGreaterThanOrEqual(frontBox.x);
+  expect(removeBox.x + removeBox.width).toBeLessThanOrEqual(frontBox.x + frontBox.width);
+  expect(removeBox.y).toBeGreaterThanOrEqual(frontBox.y);
+  await frontRemove.focus();
+  await page.keyboard.press("Enter");
+  // Four left fit the row again, and the focus moves to the x of its first card.
+  await expect(cards).toHaveCount(4);
+  await expect(cards.first()).toContainText("alpha");
+  await expect(cards.first().getByTestId("quote-card-remove")).toBeFocused();
+  // A new quote never opens the stack.
+  await quote("echo");
+  await expect(cards).toHaveCount(0);
+  await expect(stackFront).toContainText("alpha");
   await quote("foxtrot");
   await captureScreenshot(page, testInfo, "quote-stack-resting");
   // There is no limit: the sixth quote is taken like the others, and nothing says otherwise.
