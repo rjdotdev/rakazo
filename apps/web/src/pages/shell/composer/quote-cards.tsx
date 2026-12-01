@@ -67,7 +67,7 @@ export function QuoteCardsRow({
     count.current = cards.length;
   }, [cards.length]);
   return (
-    // The composer's top overlaps the transcript, so the row needs its own backdrop where it fades out.
+    // The composer's top overlaps the transcript, so the row needs its own backdrop between cards.
     <div className="mb-2 rounded-xl bg-background">
       <QuoteCardList label={t`Quotes`} testId="quote-cards-row" listRef={list}>
         {cards.map((card, index) => {

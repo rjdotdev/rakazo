@@ -14,4 +14,4 @@ export function quoteCardsVertical(): boolean {
 
 /** The list classes of the vertical stack: full-width cards, scrolling within about 40% of the view. */
 export const verticalQuoteList =
-  "max-h-[40vh] w-full flex-col snap-y overflow-x-hidden overflow-y-auto scroll-fade-y scroll-fade-8 [&>li]:w-full";
+  "max-h-[40vh] w-full flex-col snap-y overflow-x-hidden overflow-y-auto rk-quote-cards-stack [&>li]:w-full";

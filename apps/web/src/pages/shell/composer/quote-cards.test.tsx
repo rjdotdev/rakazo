@@ -59,8 +59,7 @@ describe("QuoteCardsRow", () => {
     expect(row.className).toContain("overflow-x-auto");
     expect(row.className).toContain("flex");
     expect(row.className).not.toContain("flex-wrap");
-    // A card cut off at the edge fades out and the row snaps card by card, so it reads as scrollable.
-    expect(row.className).toContain("scroll-fade-x");
+    // The row snaps card by card, so it reads as scrollable.
     expect(row.className).toContain("snap-x");
     expect(row.querySelectorAll('[data-testid="quote-card"]')).toHaveLength(2);
     expect(all("quote-card")[0]!.textContent).toContain("A first excerpt");
@@ -71,13 +70,11 @@ describe("QuoteCardsRow", () => {
     }
   });
 
-  it("fades the row out onto its own backdrop, not onto the transcript behind the composer", () => {
+  it("gives the row its own backdrop, so the transcript behind the composer does not show between cards", () => {
     render();
 
     const row = container.querySelector<HTMLElement>('[data-testid="quote-cards-row"]')!;
     expect(row.parentElement!.className).toContain("bg-background");
-    // A backdrop on the faded list itself would fade out with it.
-    expect(row.className).not.toContain("bg-");
   });
 
   it("shows the comment as a second line, only on the cards that have one", () => {
@@ -114,6 +111,18 @@ describe("QuoteCardsRow", () => {
 
     expect(onRemove).toHaveBeenCalledExactlyOnceWith(1);
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it("fades only a cut card's words, never its x or the row around it", () => {
+    render();
+
+    for (const card of all("quote-card")) {
+      const remove = card.querySelector('[data-testid="quote-card-remove"]')!;
+      expect(card.querySelector("button")!.className).toContain("rk-quote-card-fade");
+      for (let node = remove.parentElement; node; node = node.parentElement) {
+        expect(node.className).not.toMatch(/scroll-fade|rk-quote-card-fade/);
+      }
+    }
   });
 
   it("gives the x a 24px square to hit, not just its icon", () => {

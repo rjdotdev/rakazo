@@ -667,7 +667,7 @@ describe("quote cards in a sent reply", () => {
     expect(onJump).not.toHaveBeenCalled();
   });
 
-  it("lays many cards out as one sideways scrolling row that fades at the clipped edge", () => {
+  it("lays many cards out as one sideways scrolling row", () => {
     const many = Array.from({ length: 8 }, (_, index) => ({
       messageId: `m-${index}`,
       role: "user" as const,
@@ -678,15 +678,23 @@ describe("quote cards in a sent reply", () => {
     const row = container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
     expect(row.tagName).toBe("UL");
     expect(row.className).toContain("overflow-x-auto");
-    expect(row.className).toContain("scroll-fade-x");
-    // A quarter of a card fades, so a cut card reads as more to scroll to, not as a hard clip.
-    expect(row.className).toContain("scroll-fade-16");
     expect(row.className).toContain("snap-x");
     expect(row.className).not.toContain("flex-wrap");
     expect(row.querySelectorAll(":scope > li")).toHaveLength(9);
     for (const card of row.querySelectorAll(":scope > li")) {
       expect(card.className).toContain("shrink-0");
       expect(card.className).toContain("snap-start");
+    }
+  });
+
+  it("fades each card by how much of it the row shows, never the row as a whole", () => {
+    render({ canJumpToExtra: (_quote, index) => index > 0 });
+
+    const row = container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
+    // A mask on the row dims a card the row shows in full; each card's own fade cannot.
+    expect(row.className).not.toContain("scroll-fade");
+    for (const card of row.querySelectorAll(":scope > li")) {
+      expect(card.firstElementChild!.className).toContain("rk-quote-card-fade");
     }
   });
 

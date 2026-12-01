@@ -187,3 +187,71 @@ body,
     color-mix(in oklab, var(--rk-quote-line) calc(var(--rk-quote-flash, 1) * 100%), transparent);
   text-underline-offset: 3px;
 }
+
+/* The words of a quote card (pages/shell/composer/quote-card-parts.tsx) fade toward the edge of
+   the row that cuts the card off, over up to a quarter of the card. Each card follows how much of
+   it the row shows, through a view timeline, so a card shown whole, or in a row that fits, is
+   never faded, and the card's border and its x stay solid. --rk-card-from and --rk-card-to are
+   where the shown part starts and ends along the card. */
+@property --rk-card-from {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@property --rk-card-to {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@keyframes rk-card-enter {
+  from {
+    --rk-card-to: 0%;
+  }
+  to {
+    --rk-card-to: 100%;
+  }
+}
+@keyframes rk-card-leave {
+  from {
+    --rk-card-from: 0%;
+  }
+  to {
+    --rk-card-from: 100%;
+  }
+}
+.rk-quote-card-fade {
+  --rk-card-toward: to right;
+  mask-image: linear-gradient(
+    var(--rk-card-toward),
+    transparent var(--rk-card-from),
+    #000 calc(var(--rk-card-from) + min(25%, var(--rk-card-from))),
+    #000 calc(var(--rk-card-to) - min(25%, 100% - var(--rk-card-to))),
+    transparent var(--rk-card-to)
+  );
+  @supports (animation-timeline: view()) {
+    animation:
+      rk-card-enter 1ms linear both,
+      rk-card-leave 1ms linear both;
+    animation-timeline: view(inline), view(inline);
+    animation-range:
+      entry 0% entry 100%,
+      exit 0% exit 100%;
+  }
+}
+/* Chromium reads a sideways view timeline mirrored in a right-to-left row, which would hide whole
+   cards, so there the cut card is clipped without a fade. */
+[dir="rtl"] .rk-quote-card-fade {
+  animation: none;
+}
+.rk-quote-cards-stack .rk-quote-card-fade {
+  --rk-card-toward: to bottom;
+  @supports (animation-timeline: view()) {
+    animation:
+      rk-card-enter 1ms linear both,
+      rk-card-leave 1ms linear both;
+    animation-timeline: view(block), view(block);
+    animation-range:
+      entry 0% entry 100%,
+      exit 0% exit 100%;
+  }
+}

@@ -10,8 +10,13 @@ import { quoteCardsVertical, verticalQuoteList } from "./quote-layout-experiment
 export const quoteCardFrame =
   "relative flex w-56 max-w-full shrink-0 snap-start rounded-xl border border-border bg-muted text-body-sm";
 
-/** The layout of whatever fills the frame, whether a button or plain text; the caller sets the end padding. */
-export const quoteCardInner = "flex min-w-0 flex-1 items-start gap-2 rounded-xl py-1.5 ps-2.5";
+/**
+ * The layout of whatever fills the frame, whether a button or plain text; the caller sets the end
+ * padding. Only this part fades where the row cuts the card off (styles.css), never the frame's
+ * border or a button laid over it.
+ */
+export const quoteCardInner =
+  "rk-quote-card-fade flex min-w-0 flex-1 items-start gap-2 rounded-xl py-1.5 ps-2.5";
 
 /**
  * A card that is a button: a light wash on hover, and a focus ring drawn inside it, where the
@@ -30,8 +35,8 @@ export function cardExcerpt(text: string): string {
 
 /**
  * One row of cards that scrolls sideways when they do not fit. The cards snap into place, and
- * the edge a card is cut off at fades out over a quarter of a card, so the row reads as
- * scrollable rather than clipped.
+ * the words of a card the row cuts off fade toward the cut, so the row reads as scrollable rather
+ * than clipped.
  */
 export function QuoteCardList({
   label,
@@ -58,9 +63,7 @@ export function QuoteCardList({
       className={cn(
         "rk-scroll m-0 flex max-w-full snap-mandatory list-none gap-2 p-0 pb-0.5",
         focusable && "rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        quoteCardsVertical()
-          ? verticalQuoteList
-          : "scroll-fade-x scroll-fade-16 snap-x overflow-x-auto",
+        quoteCardsVertical() ? verticalQuoteList : "snap-x overflow-x-auto",
         className,
       )}
     >
