@@ -61,12 +61,11 @@ import {
   PendingAttachmentChips,
   SlashPicker,
 } from "./composer-parts";
+import type { QuoteCommentEdit, StackedQuote } from "./composer-quotes";
+import { ComposerQuotes, composerQuoteCards, stackedQuotesKey } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
-import type { QuoteCard } from "./quote-cards";
-import { QuoteCardsRow } from "./quote-cards";
 import type { QuoteAnchor } from "./quote-comment-pill";
-import { QuoteCommentPill } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -159,11 +158,10 @@ const ComposerBody = memo(function Composer({
   /** The comment on the first quote. */
   replyQuoteComment?: string | null;
   /** Excerpts stacked after the first, each with its own optional comment. */
-  extraQuotes?: ReadonlyArray<{ message: ThreadMessage; text: string; comment?: string }>;
+  extraQuotes?: ReadonlyArray<StackedQuote>;
   /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
   onRemoveQuote?: (index: number) => void;
-  /** The quote whose comment is open for editing, by its place, and where to show the pill. */
-  quoteCommentEdit?: { index: number; anchor: QuoteAnchor } | null;
+  quoteCommentEdit?: QuoteCommentEdit | null;
   onEditQuoteComment?: (index: number, anchor: QuoteAnchor) => void;
   /** Sets a quote's comment by its place; an empty one clears it. */
   onSetQuoteComment?: (index: number, comment: string) => void;
@@ -341,10 +339,8 @@ const ComposerBody = memo(function Composer({
   const replyId = replyTarget?.id ?? null;
   const quote = replyTarget ? (replyQuote ?? null) : null;
   const quoteComment = replyTarget && quote ? (replyQuoteComment ?? null) : null;
-  // The whole stack as one value: adding, dropping, reordering or commenting a quote is an edit.
-  const stackedQuotes = JSON.stringify(
-    (extraQuotes ?? []).map((extra) => [extra.message.id, extra.text, extra.comment ?? null]),
-  );
+  // Adding, dropping, reordering or commenting a stacked quote is an edit.
+  const stackedQuotes = stackedQuotesKey(extraQuotes);
   const previousReply = useRef({ id: replyId, quote, quoteComment, stackedQuotes });
   useEffect(() => {
     const previous = previousReply.current;
@@ -629,21 +625,7 @@ const ComposerBody = memo(function Composer({
   const commentPillOpen = useRef(false);
   commentPillOpen.current = Boolean(quoteCommentEdit);
   const replyName = replyTarget ? (replyTargetName ?? previewMessageText(replyTarget)) : "";
-  const quoteCards: QuoteCard[] =
-    replyTarget && replyQuote
-      ? [
-          {
-            id: `${replyTarget.id}:0`,
-            excerpt: replyQuote,
-            ...(replyQuoteComment ? { comment: replyQuoteComment } : {}),
-          },
-          ...(extraQuotes ?? []).map((extra, index) => ({
-            id: `${extra.message.id}:${index + 1}`,
-            excerpt: extra.text,
-            ...(extra.comment ? { comment: extra.comment } : {}),
-          })),
-        ]
-      : [];
+  const quoteCards = composerQuoteCards(replyTarget, replyQuote, replyQuoteComment, extraQuotes);
   const cancelReply = () => {
     replyAnnouncementKind.current = "cancelled";
     setPendingAnnounce(null);
@@ -726,37 +708,16 @@ const ComposerBody = memo(function Composer({
           onDismiss={cancelReply}
         />
       ) : null}
-      {replyTarget && replyQuote ? (
-        <QuoteCardsRow
-          cards={quoteCards}
-          onRemove={(index) => {
-            if (quoteCards.length === 1) {
-              cancelReply();
-              return;
-            }
-            onRemoveQuote?.(index);
-            textareaRef.current?.focus();
-          }}
-          onEdit={(index, anchor) => onEditQuoteComment?.(index, anchor)}
-          onCancel={cancelReply}
-        />
-      ) : null}
-      {quoteCommentEdit && quoteCards[quoteCommentEdit.index] ? (
-        <QuoteCommentPill
-          key={quoteCommentEdit.index}
-          anchor={quoteCommentEdit.anchor}
-          initial={quoteCards[quoteCommentEdit.index]?.comment ?? ""}
-          onSubmit={(comment) => {
-            onSetQuoteComment?.(quoteCommentEdit.index, comment);
-            onCloseQuoteComment?.();
-            textareaRef.current?.focus();
-          }}
-          onClose={() => {
-            onCloseQuoteComment?.();
-            textareaRef.current?.focus();
-          }}
-        />
-      ) : null}
+      <ComposerQuotes
+        cards={quoteCards}
+        commentEdit={quoteCommentEdit}
+        onCancel={cancelReply}
+        onRemove={onRemoveQuote}
+        onEdit={onEditQuoteComment}
+        onSetComment={onSetQuoteComment}
+        onCloseComment={onCloseQuoteComment}
+        focusField={() => textareaRef.current?.focus()}
+      />
       {attachmentNotice ? (
         <div className="mb-3 rounded-[14px] border border-warning/40 bg-warning/10 px-4 py-2 text-body-sm text-warning">
           {attachmentNotice}
