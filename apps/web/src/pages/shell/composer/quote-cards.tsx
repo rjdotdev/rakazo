@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { useEventListener } from "../../../lib/use-event-listener";
 import {
   cardExcerpt,
   QuoteCardBody,
@@ -39,22 +40,18 @@ export function QuoteCardsRow({
   onCancel: () => void;
 }) {
   const { t } = useLingui();
-  // Subscribed again whenever onCancel changes, so it stays after Escape handlers mounted since.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        event.keyCode !== 229
-      ) {
-        event.preventDefault();
-        onCancel();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onCancel]);
+  // On window and bubbling, so the comment pill (document, capture) closes first and keeps the quotes.
+  useEventListener(window, "keydown", (event) => {
+    if (
+      event.key === "Escape" &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      event.keyCode !== 229
+    ) {
+      event.preventDefault();
+      onCancel();
+    }
+  });
   const list = useRef<HTMLUListElement>(null);
   const count = useRef(cards.length);
   // A card added past the edge of the row is brought into view, so the pick is never out of sight.
