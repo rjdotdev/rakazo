@@ -4264,7 +4264,9 @@ describe("sendThreadMessage", () => {
             role: "bot",
             blocks: input.parentBlocks ?? [{ kind: "text", text: "we saw 42% growth last week" }],
           }),
-          findMany: vi.fn().mockResolvedValue(input.others),
+          findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+            input.others.filter((other) => where.id.in.includes(other.id)),
+          ),
           update: vi.fn(),
           create: vi.fn().mockResolvedValue({
             id: "msg-1",
@@ -4595,6 +4597,12 @@ describe("sendThreadMessage", () => {
           });
           // The short first message and five of about 95,000 characters fill the 500,000.
           expect(derivations.prepared).toBe(6);
+          // Messages are loaded a few at a time and loading stops with the budget.
+          const loaded = tx.message.findMany.mock.calls.flatMap(
+            ([query]: [{ where: { id: { in: string[] } } }]) => query.where.id.in,
+          );
+          expect(loaded.length).toBeLessThanOrEqual(10);
+          expect(loaded.slice(0, 5)).toEqual(["big-0", "big-1", "big-2", "big-3", "big-4"]);
           // A message already read still gives its quotes.
           expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.at(-1)).toMatchObject({
             messageId: "big-0",

@@ -442,8 +442,10 @@ function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
  * `QUOTE_CHECK_BUDGET` is spent, the excerpts left are dropped unchecked, as unmatched ones are.
  * A check that keeps an excerpt is never charged: the sum above already bounds those.
  * Reading a message is charged its text against `QUOTE_PARSE_BUDGET` before it is read, so
- * excerpts spread over many long messages cannot read them all; excerpts of a message whose text
- * no longer fits are dropped, and excerpts of messages already read are still checked. The first
+ * excerpts spread over many long messages cannot read them all. Messages are loaded
+ * `QUOTE_LOAD_CHUNK` at a time in the order picked, and once one no longer fits, no further
+ * message is loaded or read: their excerpts are dropped, and excerpts of messages already read
+ * are still checked. What is held at once is then about the budget and one chunk. The first
  * excerpt's message is read first, from the same `QuoteReads`, so it is charged once and its
  * later excerpts are checked whatever the others read.
  */
@@ -454,14 +456,17 @@ const QUOTE_CHECK_BUDGET = 200 * MAX_QUOTABLE_SOURCE_LENGTH;
  * messages of the longest quotable size or fifty of 10,000.
  */
 const QUOTE_PARSE_BUDGET = 5 * MAX_QUOTABLE_SOURCE_LENGTH;
+/** How many quoted messages one query loads. */
+const QUOTE_LOAD_CHUNK = 5;
 
 /** The messages the quotes of one send have read, and the text they may still read. */
 type QuoteReads = {
   threadId: string;
-  /** Each message read, or `undefined` for one whose text no longer fit. */
+  /** Each message read, or `undefined` for one left unread. */
   matchers: Map<string, MessageQuoteMatcher | undefined>;
   parseBudget: number;
-  parseBudgetLogged: boolean;
+  /** Set once a message no longer fit: nothing further is loaded or read. */
+  full: boolean;
 };
 
 function quoteReads(threadId: string): QuoteReads {
@@ -469,7 +474,7 @@ function quoteReads(threadId: string): QuoteReads {
     threadId,
     matchers: new Map(),
     parseBudget: QUOTE_PARSE_BUDGET,
-    parseBudgetLogged: false,
+    full: false,
   };
 }
 
@@ -479,7 +484,7 @@ function quoteMatcher(
   parent: { id: string; role: string },
   readBlocks: () => MessageBlock[],
 ): MessageQuoteMatcher | undefined {
-  if (reads.matchers.has(parent.id)) return reads.matchers.get(parent.id);
+  if (reads.matchers.has(parent.id) || reads.full) return reads.matchers.get(parent.id);
   let matcher: MessageQuoteMatcher | undefined;
   try {
     const blocks = readBlocks();
@@ -488,12 +493,10 @@ function quoteMatcher(
       MAX_QUOTABLE_SOURCE_LENGTH,
     );
     if (cost > reads.parseBudget) {
-      if (!reads.parseBudgetLogged) {
-        getLogger().warn("thread send quotes skipped: quoted messages too long to read", {
-          threadId: reads.threadId,
-        });
-        reads.parseBudgetLogged = true;
-      }
+      getLogger().warn("thread send quotes skipped: quoted messages too long to read", {
+        threadId: reads.threadId,
+      });
+      reads.full = true;
     } else {
       reads.parseBudget -= cost;
       matcher = messageQuoteMatcher(blocks, parent.role === "user" ? "plain-text" : "markdown");
@@ -516,18 +519,15 @@ async function verifiedExtraQuotes(
   used: number,
 ): Promise<ExtraReplyQuote[]> {
   if (requested.length > THREAD_MESSAGE_TEXT_MAX_LENGTH) throw messageTooLongError();
+  // The messages still to load, in the order picked, and how many of them are loaded.
   const ids = [...new Set(requested.map((quote) => quote.messageId))].filter(
     (id) => id !== first.parent.id,
   );
-  const parents = new Map<string, QuoteParent & { blocks?: Prisma.JsonValue }>([
-    [first.parent.id, first.parent],
-    ...(
-      await tx.message.findMany({
-        where: { id: { in: ids }, threadId: reads.threadId },
-        select: { id: true, blocks: true, role: true, botId: true },
-      })
-    ).map((parent) => [parent.id, parent] as const),
-  ]);
+  const order = new Map(ids.map((id, index) => [id, index]));
+  let loadedCount = 0;
+  const parents = new Map<string, QuoteParent>([[first.parent.id, first.parent]]);
+  // Loaded blocks not read yet; each leaves once its message is read.
+  const unreadBlocks = new Map<string, Prisma.JsonValue>();
   let checkBudget = QUOTE_CHECK_BUDGET;
   const verified: ExtraReplyQuote[] = [];
   // Which message and excerpt pairs are already kept, as `messageId` and `text` joined by a
@@ -535,8 +535,21 @@ async function verifiedExtraQuotes(
   const kept = new Set<string>();
   let total = used;
   for (const quote of requested) {
+    if (!reads.full && (order.get(quote.messageId) ?? -1) >= loadedCount) {
+      const chunk = ids.slice(loadedCount, loadedCount + QUOTE_LOAD_CHUNK);
+      loadedCount += chunk.length;
+      for (const { blocks, ...parent } of await tx.message.findMany({
+        where: { id: { in: chunk }, threadId: reads.threadId },
+        select: { id: true, blocks: true, role: true, botId: true },
+      })) {
+        parents.set(parent.id, parent);
+        unreadBlocks.set(parent.id, blocks);
+      }
+    }
     const parent = parents.get(quote.messageId);
     if (!parent) continue;
+    const blocks = unreadBlocks.get(parent.id);
+    unreadBlocks.delete(parent.id);
     const role = MessageRole.safeParse(parent.role);
     if (!role.success) {
       getLogger().warn("thread send quote skipped: unreadable message role", {
@@ -547,7 +560,7 @@ async function verifiedExtraQuotes(
     }
     // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
     const matcher = quoteMatcher(reads, parent, () =>
-      storedMessageBlocks({ id: parent.id, blocks: parent.blocks }),
+      storedMessageBlocks({ id: parent.id, blocks }),
     );
     if (!matcher) continue;
     if (checkBudget < 0) break;
