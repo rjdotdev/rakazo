@@ -87,7 +87,7 @@ export function QuoteCardBody({
         {label ? (
           <span
             data-testid="quote-card-label"
-            className="block truncate text-label text-muted-foreground/70"
+            className="block truncate text-label text-muted-foreground"
             dir="auto"
           >
             {label}
@@ -103,7 +103,7 @@ export function QuoteCardBody({
         {comment ? (
           <span
             data-testid={commentTestId}
-            className="block truncate text-label text-muted-foreground/70"
+            className="block truncate text-label text-foreground"
             dir="auto"
           >
             {comment}
