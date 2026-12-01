@@ -150,10 +150,10 @@ export function ChatComposerArea({
         extraQuotes={composer.extraQuotes}
         onRemoveQuote={composer.removeQuote}
         quoteCommentEdit={composer.quoteCommentEdit}
-        onEditQuoteComment={composer.editQuoteComment}
         onSetQuoteComment={composer.setQuoteComment}
         onCloseQuoteComment={composer.closeQuoteComment}
         replyTargetName={replyTargetName}
+        quoteAuthorName={quotedAuthorName}
         onClearReply={composer.clearReply}
         mentionTargets={mentionTargets}
         agentSkills={agentSkills}

@@ -986,7 +986,7 @@ describe("Composer", () => {
     expect(onSend.mock.calls[1]?.[2]).toBe(onSend.mock.calls[0]?.[2]);
   });
 
-  it("lays the quotes out as cards and removes one by its place", () => {
+  it("stacks the quotes as strips named by their authors and removes one by its place", () => {
     const onRemoveQuote = vi.fn();
     const onClearReply = vi.fn();
     renderComposer(async () => true, {
@@ -994,48 +994,57 @@ describe("Composer", () => {
       replyQuote: "original",
       replyQuoteComment: "the first why",
       extraQuotes: stacked("second"),
+      quoteAuthorName: (message) => (message.id === reply.id ? "Ada" : "You"),
       onRemoveQuote,
       onClearReply,
     });
-    const cards = [...(container?.querySelectorAll('[data-testid="quote-card"]') ?? [])];
-    expect(container?.querySelectorAll('[data-testid="quote-cards-row"]')).toHaveLength(1);
+    const strips = [...(container?.querySelectorAll('[data-testid="quote-strip"]') ?? [])];
+    expect(container?.querySelectorAll('[data-testid="quote-strips"]')).toHaveLength(1);
     expect(container?.querySelector('[data-testid="reply-chip"]')).toBeNull();
-    expect(cards.map((card) => card.textContent)).toEqual([
-      expect.stringContaining("original"),
-      expect.stringContaining("second"),
-    ]);
-    expect(cards[0]?.querySelector('[data-testid="quote-card-comment"]')?.textContent).toBe(
+    expect(
+      strips.map((strip) => strip.querySelector('[data-testid="quote-strip-quote"]')?.textContent),
+    ).toEqual(["Ada: \u201coriginal\u201d", "You: \u201csecond\u201d"]);
+    expect(strips[0]?.querySelector('[data-testid="quote-strip-reply"]')?.textContent).toBe(
       "the first why",
     );
-    const remove = (card: Element) =>
+    const remove = (strip: Element) =>
       act(() =>
-        card.querySelector<HTMLButtonElement>('[data-testid="quote-card-remove"]')!.click(),
+        strip.querySelector<HTMLButtonElement>('[data-testid="quote-strip-remove"]')!.click(),
       );
-    remove(cards[1]!);
+    remove(strips[1]!);
     expect(onRemoveQuote).toHaveBeenLastCalledWith(1);
-    remove(cards[0]!);
+    remove(strips[0]!);
     expect(onRemoveQuote).toHaveBeenLastCalledWith(0);
     expect(onClearReply).not.toHaveBeenCalled();
   });
 
-  it("keeps focus on the stack's x after removing its front quote while the stack remains", () => {
-    const extras = (count: number) =>
-      Array.from({ length: count }, (_, index) => stacked(`quote ${index}`)[0]!);
+  it("hands focus to the promoted strip's x after removing the first quote", () => {
+    const extras = [stacked("quote 1")[0]!, stacked("quote 2")[0]!];
     renderComposer(async () => true, {
       replyTarget: reply,
       replyQuote: "original",
-      extraQuotes: extras(5),
+      replyPick: {},
+      extraQuotes: extras,
       onRemoveQuote: vi.fn(),
     });
-    const remove = () =>
-      container?.querySelector<HTMLButtonElement>('[data-testid="quote-stack-remove"]');
-    remove()?.focus();
-    act(() => remove()?.click());
-    rerenderComposer({ replyQuote: "quote 0", extraQuotes: extras(5).slice(1) });
-    expect(document.activeElement).toBe(remove());
+    const removes = () => [
+      ...(container?.querySelectorAll<HTMLButtonElement>('[data-testid="quote-strip-remove"]') ??
+        []),
+    ];
+    const next = removes()[1];
+    removes()[0]?.focus();
+    act(() => removes()[0]?.click());
+    rerenderComposer({
+      replyTarget: extras[0]!.message,
+      replyQuote: extras[0]!.text,
+      replyPick: extras[0],
+      extraQuotes: extras.slice(1),
+    });
+    expect(removes()[0]).toBe(next);
+    expect(document.activeElement).toBe(next);
   });
 
-  it("cancels the reply when the only card is removed", () => {
+  it("cancels the reply when the only strip is removed", () => {
     const onRemoveQuote = vi.fn();
     const onClearReply = vi.fn();
     renderComposer(async () => true, {
@@ -1045,7 +1054,7 @@ describe("Composer", () => {
       onClearReply,
     });
     act(() =>
-      container?.querySelector<HTMLButtonElement>('[data-testid="quote-card-remove"]')?.click(),
+      container?.querySelector<HTMLButtonElement>('[data-testid="quote-strip-remove"]')?.click(),
     );
     expect(onClearReply).toHaveBeenCalledOnce();
     expect(onRemoveQuote).not.toHaveBeenCalled();
@@ -1054,20 +1063,74 @@ describe("Composer", () => {
   it("keeps the single reply chip for a reply to a whole message", () => {
     renderComposer(async () => true, { replyTarget: reply });
     expect(container?.querySelector('[data-testid="reply-chip"]')).not.toBeNull();
-    expect(container?.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="quote-strips"]')).toBeNull();
   });
 
-  it("reopens a card's comment through the host", () => {
-    const onEditQuoteComment = vi.fn();
-    renderComposer(async () => true, {
+  const replyField = () =>
+    container?.querySelector<HTMLTextAreaElement>('[data-testid="quote-strip"] textarea');
+  const typeReply = (value: string) => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+    act(() => {
+      setValue?.call(replyField(), value);
+      replyField()?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+
+  it("edits a strip's reply in place and saves it through the host, focusing the message box", () => {
+    const onSetQuoteComment = vi.fn();
+    const textarea = renderComposer(async () => true, {
       replyTarget: reply,
       replyQuote: "original",
       extraQuotes: stacked("second"),
-      onEditQuoteComment,
+      onSetQuoteComment,
     });
-    const cards = container?.querySelectorAll('[data-testid="quote-card"]');
-    act(() => cards?.[1]?.querySelector<HTMLButtonElement>("button")?.click());
-    expect(onEditQuoteComment).toHaveBeenCalledExactlyOnceWith(1, expect.anything());
+    const edits = container?.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="quote-strip-edit"]',
+    );
+    act(() => edits?.[1]?.click());
+    typeReply("and this");
+    act(() => {
+      replyField()?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    expect(onSetQuoteComment).toHaveBeenCalledExactlyOnceWith(1, "and this");
+    expect(document.activeElement).toBe(textarea);
+  });
+
+  it("asks for an optional message while quotes are waiting", () => {
+    const textarea = renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+    });
+    expect(textarea.getAttribute("placeholder")).toMatch(/ \(optional\)…$/);
+    rerenderComposer({ replyTarget: null, replyQuote: null });
+    expect(textarea.getAttribute("placeholder")).not.toContain("optional");
+  });
+
+  it("keeps a strip's open reply field when the quotes ahead of it are sent", () => {
+    const [second] = stacked("second");
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      replyPick: {},
+      extraQuotes: [second!],
+    });
+    const edits = container?.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="quote-strip-edit"]',
+    );
+    act(() => edits?.[1]?.click());
+    typeReply("unsent");
+    const field = replyField();
+    // The first quote was sent, so the one being edited now leads, as the same pick.
+    rerenderComposer({
+      replyTarget: second!.message,
+      replyQuote: second!.text,
+      replyPick: second,
+      extraQuotes: [],
+    });
+    expect(replyField()).toBe(field);
+    expect(replyField()?.value).toBe("unsent");
   });
 
   it("sends a reply made only of cards, with no words", async () => {
@@ -1155,41 +1218,6 @@ describe("Composer", () => {
         extraQuotes: [],
         quoteCommentEdit: { index: 0, anchor },
       });
-      expect(field()?.value).toBe("unsent");
-    });
-
-    it("stays open on a card whose comment is being typed when the quotes ahead of it are sent", () => {
-      const onEditQuoteComment = vi.fn();
-      const onCloseQuoteComment = vi.fn();
-      const [second] = stacked("second");
-      renderComposer(async () => true, {
-        replyTarget: reply,
-        replyQuote: "original",
-        replyPick: {},
-        extraQuotes: [second!],
-        onEditQuoteComment,
-        onCloseQuoteComment,
-      });
-      const cards = container?.querySelectorAll('[data-testid="quote-card"]');
-      act(() => cards?.[1]?.querySelector<HTMLButtonElement>("button")?.click());
-      const cardAnchor = onEditQuoteComment.mock.calls[0]?.[1];
-      rerenderComposer({ quoteCommentEdit: { index: 1, anchor: cardAnchor } });
-      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      act(() => {
-        setValue?.call(field(), "unsent");
-        field()?.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      // The first quote was sent, so the one being commented on now leads, as the same pick.
-      rerenderComposer({
-        replyTarget: second!.message,
-        replyQuote: second!.text,
-        replyPick: second,
-        extraQuotes: [],
-        quoteCommentEdit: { index: 0, anchor: cardAnchor },
-      });
-      act(() => window.dispatchEvent(new Event("resize")));
-
-      expect(onCloseQuoteComment).not.toHaveBeenCalled();
       expect(field()?.value).toBe("unsent");
     });
 

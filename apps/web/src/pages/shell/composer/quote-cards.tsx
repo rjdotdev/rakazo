@@ -1,56 +1,50 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { Button, cn } from "@rakazo/ui-web";
+import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
+import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { chatFindOpen } from "../chat/chat-find-bar";
-import {
-  cardExcerpt,
-  QuoteCardBody,
-  QuoteCardList,
-  quoteCardControl,
-  quoteCardFrame,
-  quoteCardInner,
-} from "./quote-card-parts";
-import type { QuoteAnchor } from "./quote-comment-pill";
-import { quoteAnchorOf } from "./quote-comment-pill";
-import { QuoteStack } from "./quote-stack";
+import { cardExcerpt } from "./quote-card-parts";
 
-/** From this many quotes the row rests as a stack; fewer fit in the row with their x buttons. */
-const STACK_FROM = 5;
-
-/** One quote waiting above the composer, as the card shows it. */
+/** One quote waiting above the composer, as its strip shows it. */
 export type QuoteCard = {
-  /** Keeps cards apart across edits; the same words can be quoted from two messages. */
+  /** Keeps strips apart across edits; the same words can be quoted from two messages. */
   id: string;
   excerpt: string;
+  /** Who said the quoted words, when that is known. */
+  author?: string;
   comment?: string;
 };
 
 /**
- * The quotes of the reply as one row of small cards that scrolls sideways when they do not fit,
- * with no limit on how many; from five on they rest as a stack that opens into the row. A card opens its comment for editing; its x drops just that quote,
- * and Escape drops them all.
+ * The quotes of the reply as strips stacked above the message field, first quote on top, with no
+ * limit on how many. Clicking a strip edits its reply in place; its x drops just that quote, and
+ * Escape drops them all.
  */
-export function QuoteCardsRow({
+export function QuoteStrips({
   cards,
   onRemove,
-  onEdit,
+  onSetComment,
   onCancel,
+  focusField,
+  accent,
 }: {
   cards: readonly QuoteCard[];
-  /**
-   * Drops one quote by its place in the row, from a card's x (which leaves with its card) or the
-   * stack's x (which keeps the focus while the stack rests, then hands it to the row).
-   */
-  onRemove: (index: number, from: "card" | "stack") => void;
-  /** Reopens the comment of the quote at this place, pointing at where the card is. */
-  onEdit: (index: number, anchor: QuoteAnchor) => void;
+  /** Drops one quote by its place. */
+  onRemove: (index: number) => void;
+  /** Sets a quote's reply by its place; an empty one leaves the quote alone. */
+  onSetComment: (index: number, comment: string) => void;
   onCancel: () => void;
+  focusField: () => void;
+  /** The bot's colour, as your messages to it wear it; the reply marks take it. */
+  accent?: { background: string; foreground: string };
 }) {
   const { t } = useLingui();
-  // On window and bubbling, so the comment pill (document, capture) closes first and keeps the
-  // quotes. The find bar listens on window too, and may have opened after the quotes.
+  // On window and bubbling, so the comment pill (document, capture) and a strip's own field
+  // close first and keep the quotes. The find bar listens on window too, and may have opened
+  // after the quotes.
   useEventListener(window, "keydown", (event) => {
     if (
       event.key === "Escape" &&
@@ -63,96 +57,186 @@ export function QuoteCardsRow({
       onCancel();
     }
   });
-  const stacked = cards.length >= STACK_FROM;
-  // A new quote never opens the stack; one that falls back to a row starts at rest next time.
-  const [expanded, setExpanded] = useState(false);
-  if (!stacked && expanded) setExpanded(false);
+  const [editing, setEditing] = useState<string | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  const count = useRef(cards.length);
-  // Set by the stack's x. That x stays put while the stack rests; once a row is left, the row's
-  // first x takes the focus over.
-  const refocus = useRef(false);
-  // A card added past the edge of the row is brought into view, so the pick is never out of sight.
+  // After a removal, the strip whose x takes the focus, or null for the message field.
+  const refocus = useRef<{ id: string | null } | null>(null);
+  const ids = cards.map((card) => card.id).join("\n");
+  const shownIds = useRef(ids);
   useEffect(() => {
-    if (cards.length > count.current) {
-      list.current?.lastElementChild?.scrollIntoView?.({
-        block: "nearest",
-        inline: "nearest",
-        behavior: "smooth",
-      });
-    }
-    if (refocus.current && cards.length < count.current) {
-      refocus.current = false;
-      if (!stacked)
-        list.current?.querySelector<HTMLElement>('[data-testid="quote-card-remove"]')?.focus();
-    }
-    count.current = cards.length;
-  }, [cards.length, stacked]);
-  const row = (
-    <QuoteCardList label={t`Quotes`} testId="quote-cards-row" listRef={list}>
-      {cards.map((card, index) => {
-        const excerpt = cardExcerpt(card.excerpt);
-        return (
-          <li key={card.id} data-testid="quote-card" className={quoteCardFrame}>
-            <button
-              type="button"
-              aria-label={t`Edit comment on quote: ${excerpt}`}
-              onClick={(event) => onEdit(index, quoteAnchorOf(event.currentTarget))}
-              className={cn(quoteCardInner, quoteCardControl, "pe-8")}
-            >
-              <QuoteCardBody excerpt={excerpt} comment={card.comment} />
-            </button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              data-testid="quote-card-remove"
-              aria-label={t`Remove quote: ${excerpt}`}
-              onClick={() => onRemove(index, "card")}
-              className="absolute end-1 top-1 text-muted-foreground"
-            >
-              <X strokeWidth={2} aria-hidden="true" />
-            </Button>
-          </li>
-        );
-      })}
-    </QuoteCardList>
-  );
+    if (shownIds.current === ids) return;
+    shownIds.current = ids;
+    const next = refocus.current;
+    refocus.current = null;
+    if (!next) return;
+    const strip = next.id
+      ? [...(list.current?.children ?? [])].find(
+          (child) => child instanceof HTMLElement && child.dataset.stripId === next.id,
+        )
+      : undefined;
+    const remove = strip?.querySelector<HTMLElement>('[data-testid="quote-strip-remove"]');
+    if (remove) remove.focus();
+    else focusField();
+  }, [ids, focusField]);
+  const replies = cards.filter((card) => card.comment).length;
+  const quotes = plural(cards.length, { one: "# quote", other: "# quotes" });
   return (
-    // The composer's top overlaps the transcript, so the row needs its own backdrop between cards.
-    <div className="rk-quote-row-frame mb-2 rounded-xl bg-background">
-      <QuoteStack
-        count={stacked ? cards.length : 1}
-        front={
-          cards[0] ? (
-            <QuoteCardBody
-              excerpt={cardExcerpt(cards[0].excerpt)}
-              comment={cards[0].comment}
-              textTestId="quote-stack-text"
-              commentTestId="quote-stack-comment"
-            />
-          ) : null
-        }
-        frontAction={
-          cards[0] ? (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              data-testid="quote-stack-remove"
-              aria-label={t`Remove quote: ${cardExcerpt(cards[0].excerpt)}`}
-              onClick={() => {
-                refocus.current = true;
-                onRemove(0, "stack");
-              }}
-              className="absolute end-1 top-1 text-muted-foreground"
-            >
-              <X strokeWidth={2} aria-hidden="true" />
-            </Button>
-          ) : null
-        }
-        row={row}
-        expanded={expanded}
-        onExpandedChange={setExpanded}
-      />
+    // The composer's top overlaps the transcript, so the strips need their own backdrop.
+    <div
+      className="rk-quote-strips mb-2 rounded-xl bg-background"
+      style={
+        accent
+          ? ({
+              "--chat-user": accent.background,
+              "--chat-user-foreground": accent.foreground,
+            } as CSSProperties)
+          : undefined
+      }
+    >
+      <ul
+        ref={list}
+        aria-label={t`Quotes`}
+        data-testid="quote-strips"
+        className="m-0 flex list-none flex-col gap-2 p-0"
+      >
+        {cards.map((card, index) => (
+          <QuoteStrip
+            key={card.id}
+            card={card}
+            editing={editing === card.id}
+            onStartEdit={() => setEditing(card.id)}
+            onEndEdit={(comment, then) => {
+              setEditing((current) => (current === card.id ? null : current));
+              if (comment !== null) onSetComment(index, comment);
+              if (then === "field") focusField();
+            }}
+            onRemove={() => {
+              refocus.current = { id: cards[index + 1]?.id ?? null };
+              onRemove(index);
+            }}
+          />
+        ))}
+      </ul>
+      <p
+        data-testid="quote-strips-footer"
+        className="m-0 mt-1.5 ps-3.5 text-label text-muted-foreground"
+      >
+        {replies > 0
+          ? t`${quotes} · ${replies} with reply · click a quote to edit its reply`
+          : t`${quotes} · click a quote to edit its reply`}
+      </p>
     </div>
+  );
+}
+
+function QuoteStrip({
+  card,
+  editing,
+  onStartEdit,
+  onEndEdit,
+  onRemove,
+}: {
+  card: QuoteCard;
+  editing: boolean;
+  onStartEdit: () => void;
+  /** Closes the field; a comment to save, or null to keep the reply as it was. */
+  onEndEdit: (comment: string | null, focus: "field" | "strip" | "none") => void;
+  onRemove: () => void;
+}) {
+  const { t } = useLingui();
+  const excerpt = cardExcerpt(card.excerpt);
+  const [draft, setDraft] = useState("");
+  const editButton = useRef<HTMLButtonElement>(null);
+  // Set once Enter or Escape closed the field, so the blur that follows does not save again.
+  const closed = useRef(false);
+  const finish = (save: boolean, focus: "field" | "strip" | "none") => {
+    if (closed.current) return;
+    closed.current = true;
+    const comment = draft.trim();
+    onEndEdit(save && comment !== (card.comment ?? "") ? comment : null, focus);
+    if (focus === "strip") editButton.current?.focus();
+  };
+  return (
+    <li
+      data-testid="quote-strip"
+      data-strip-id={card.id}
+      data-editing={editing ? "" : undefined}
+      className="rk-quote-strip relative rounded-xl border border-border bg-background px-3 py-2.5 text-body-sm dark:bg-card"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <button
+          ref={editButton}
+          type="button"
+          data-testid="quote-strip-edit"
+          aria-label={t`Edit reply to quote: ${excerpt}`}
+          onClick={() => {
+            if (editing) return;
+            closed.current = false;
+            setDraft(card.comment ?? "");
+            onStartEdit();
+          }}
+          // The button stretches over the whole strip, so a click anywhere on it edits the reply.
+          className="min-w-0 flex-1 cursor-pointer text-start outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+        >
+          <span data-testid="quote-strip-quote" className="block truncate" dir="auto">
+            {card.author ? (
+              <span className="font-semibold text-muted-foreground">{card.author}: </span>
+            ) : null}
+            <span className="text-faint-foreground">{`\u201c${excerpt}\u201d`}</span>
+          </span>
+        </button>
+        {card.comment ? (
+          <span
+            data-testid="quote-strip-tag"
+            className="rk-quote-strip-tag inline-flex shrink-0 items-center rounded-full px-1.5 text-caption"
+          >
+            {t`With reply`}
+          </span>
+        ) : null}
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          data-testid="quote-strip-remove"
+          aria-label={t`Remove quote: ${excerpt}`}
+          onClick={onRemove}
+          className="relative -my-1 -me-1.5 shrink-0 text-muted-foreground"
+        >
+          <X strokeWidth={2} aria-hidden="true" />
+        </Button>
+      </div>
+      {editing ? (
+        <textarea
+          // biome-ignore lint/a11y/noAutofocus: the field opens because the strip was just picked
+          autoFocus
+          rows={1}
+          value={draft}
+          aria-label={t`Reply to quote: ${excerpt}`}
+          placeholder={t`Reply to this quote…`}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Escape") {
+              // The quotes stay: Escape only closes this field.
+              event.preventDefault();
+              finish(false, "strip");
+            } else if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              finish(true, "field");
+            }
+          }}
+          onBlur={() => finish(true, "none")}
+          className="rk-quote-strip-reply relative mt-1.5 block w-full resize-none bg-transparent ps-2.5 text-body text-foreground outline-none field-sizing-content placeholder:text-muted-foreground"
+          dir="auto"
+        />
+      ) : card.comment ? (
+        <p
+          data-testid="quote-strip-reply"
+          className="rk-quote-strip-reply m-0 mt-1.5 line-clamp-2 break-words ps-2.5 text-body text-foreground"
+          dir="auto"
+        >
+          {card.comment}
+        </p>
+      ) : null}
+    </li>
   );
 }

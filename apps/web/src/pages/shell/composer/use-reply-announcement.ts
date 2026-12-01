@@ -68,8 +68,10 @@ export function useReplyAnnouncement({
       return;
     }
     if (!prev || prev.id !== replyTarget.id) {
-      // A quote picked from the transcript opens its comment pill, which holds the focus.
-      if (!pillOpen.current) fieldRef.current?.focus();
+      // A quote picked from the transcript opens its comment pill, which holds the focus, and a
+      // quote strip promoted to the lead keeps the focus it had.
+      const inStrips = document.activeElement?.closest('[data-testid="quote-strips"]');
+      if (!pillOpen.current && !inStrips) fieldRef.current?.focus();
       // Clear-then-set so a switch between same-author targets re-announces —
       // identical live-region text would otherwise be a no-op.
       setReplyAnnouncement("");

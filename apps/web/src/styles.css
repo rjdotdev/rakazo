@@ -189,6 +189,27 @@ body,
   text-underline-offset: 3px;
 }
 
+/* Quote strips above the composer (pages/shell/composer/quote-cards.tsx) mark a reply in the
+   chat's own colour: a bar beside it, the border of a strip being edited, and the With reply tag,
+   a tint of that colour whose words take it halfway to the text colour so they stay readable on
+   any chat colour, in light and dark. */
+.rk-quote-strips {
+  --rk-strip-mark: color-mix(in oklab, var(--chat-user) 75%, var(--foreground));
+  --rk-strip-tag: color-mix(in oklab, var(--chat-user) 20%, transparent);
+  --rk-strip-tag-text: color-mix(in oklab, var(--chat-user) 50%, var(--foreground));
+}
+.rk-quote-strip[data-editing] {
+  border-color: var(--rk-strip-mark);
+}
+.rk-quote-strip-reply {
+  border-inline-start: 2px solid var(--rk-strip-mark);
+}
+.rk-quote-strip-tag {
+  height: 18px;
+  background-color: var(--rk-strip-tag);
+  color: var(--rk-strip-tag-text);
+}
+
 /* The words of a quote card (pages/shell/composer/quote-card-parts.tsx) fade toward the edge of
    the row that cuts the card off, over up to a quarter of the card. Each card follows how much of
    it the row shows, through a view timeline, so a card shown whole, or in a row that fits, is

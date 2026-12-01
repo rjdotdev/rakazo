@@ -64,7 +64,6 @@ import type { QuoteCommentEdit, StackedQuote } from "./composer-quotes";
 import { ComposerQuotes, composerQuoteCards, stackedQuotesKey } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
-import type { QuoteAnchor } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -108,10 +107,10 @@ const ComposerBody = memo(function Composer({
   extraQuotes,
   onRemoveQuote,
   quoteCommentEdit,
-  onEditQuoteComment,
   onSetQuoteComment,
   onCloseQuoteComment,
   replyTargetName,
+  quoteAuthorName,
   onClearReply,
   mentionTargets,
   agentSkills,
@@ -166,11 +165,12 @@ const ComposerBody = memo(function Composer({
   /** Drops one quote by its place: 0 is the first, then the stacked ones in order. */
   onRemoveQuote?: (index: number) => void;
   quoteCommentEdit?: QuoteCommentEdit | null;
-  onEditQuoteComment?: (index: number, anchor: QuoteAnchor) => void;
   /** Sets a quote's comment by its place; an empty one clears it. */
   onSetQuoteComment?: (index: number, comment: string) => void;
   onCloseQuoteComment?: () => void;
   replyTargetName?: string;
+  /** Who wrote a quoted message, as its quote strip names them. */
+  quoteAuthorName?: (message: ThreadMessage) => string | undefined;
   onClearReply?: () => void;
   mentionTargets?: ComposerMention[];
   agentSkills?: AgentSkillCatalogEntry[];
@@ -612,6 +612,7 @@ const ComposerBody = memo(function Composer({
     replyQuoteComment,
     extraQuotes,
     replyPick,
+    quoteAuthorName,
   );
   const { replyAnnouncement, cancelReply } = useReplyAnnouncement({
     replyTarget,
@@ -659,7 +660,7 @@ const ComposerBody = memo(function Composer({
         commentEdit={quoteCommentEdit}
         onCancel={cancelReply}
         onRemove={onRemoveQuote}
-        onEdit={onEditQuoteComment}
+        accent={sendColors}
         onSetComment={onSetQuoteComment}
         onCloseComment={onCloseQuoteComment}
         focusField={() => textareaRef.current?.focus()}
@@ -903,9 +904,13 @@ const ComposerBody = memo(function Composer({
               disabled={disabled}
               placeholder={
                 showComposerPlaceholder
-                  ? activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`
+                  ? quoteCards.length > 0
+                    ? activeName
+                      ? t`Message ${activeName} (optional)…`
+                      : t`Message (optional)…`
+                    : activeName
+                      ? t`Message ${activeName}`
+                      : t`Message…`
                   : undefined
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}

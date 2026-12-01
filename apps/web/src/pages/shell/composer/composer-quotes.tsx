@@ -1,6 +1,6 @@
 import type { ThreadMessage } from "@rakazo/contracts";
 import type { QuoteCard } from "./quote-cards";
-import { QuoteCardsRow } from "./quote-cards";
+import { QuoteStrips } from "./quote-cards";
 import type { QuoteAnchor } from "./quote-comment-pill";
 import { QuoteCommentPill } from "./quote-comment-pill";
 
@@ -28,7 +28,7 @@ function openingOf(anchor: QuoteAnchor) {
 
 const pickIds = new WeakMap<object, string>();
 let lastPick = 0;
-/** One card id per pick, so a card keeps its element when the quotes ahead of it go. */
+/** One strip id per pick, so a strip keeps its element when the quotes ahead of it go. */
 function pickId(pick: object) {
   let id = pickIds.get(pick);
   if (id === undefined) {
@@ -40,8 +40,9 @@ function pickId(pick: object) {
 }
 
 /**
- * The armed reply's quotes as cards: the first excerpt, then the stacked ones in order. `replyPick`
- * is the pick the first quote came from; a stacked quote is its own pick.
+ * The armed reply's quotes as strips: the first excerpt, then the stacked ones in order. `replyPick`
+ * is the pick the first quote came from; a stacked quote is its own pick. `authorOf` names who
+ * wrote a quoted message.
  */
 export function composerQuoteCards(
   replyTarget: ThreadMessage | null | undefined,
@@ -49,17 +50,24 @@ export function composerQuoteCards(
   replyQuoteComment: string | null | undefined,
   extraQuotes: ReadonlyArray<StackedQuote> | undefined,
   replyPick?: object | null,
+  authorOf?: (message: ThreadMessage) => string | undefined,
 ): QuoteCard[] {
   if (!replyTarget || !replyQuote) return [];
+  const author = (message: ThreadMessage) => {
+    const name = authorOf?.(message);
+    return name ? { author: name } : {};
+  };
   return [
     {
       id: replyPick ? pickId(replyPick) : `${replyTarget.id}:0`,
       excerpt: replyQuote,
+      ...author(replyTarget),
       ...(replyQuoteComment ? { comment: replyQuoteComment } : {}),
     },
     ...(extraQuotes ?? []).map((extra) => ({
       id: pickId(extra),
       excerpt: extra.text,
+      ...author(extra.message),
       ...(extra.comment ? { comment: extra.comment } : {}),
     })),
   ];
@@ -72,42 +80,44 @@ export function stackedQuotesKey(extraQuotes: ReadonlyArray<StackedQuote> | unde
   );
 }
 
-/** The quote cards above the message field, and the comment pill of the one being edited. */
+/**
+ * The quote strips above the message field, and the comment pill a quote opens right after it is
+ * picked.
+ */
 export function ComposerQuotes({
   cards,
   commentEdit,
   onCancel,
   onRemove,
-  onEdit,
   onSetComment,
   onCloseComment,
   focusField,
+  accent,
 }: {
   cards: QuoteCard[];
   commentEdit?: QuoteCommentEdit | null;
-  /** Drops the whole reply, as removing its last card does. */
+  /** Drops the whole reply, as removing its last strip does. */
   onCancel: () => void;
   onRemove?: (index: number) => void;
-  onEdit?: (index: number, anchor: QuoteAnchor) => void;
   onSetComment?: (index: number, comment: string) => void;
   onCloseComment?: () => void;
   focusField: () => void;
+  /** The bot's colour, which the strips' reply marks wear. */
+  accent?: { background: string; foreground: string };
 }) {
   return (
     <>
       {cards.length > 0 ? (
-        <QuoteCardsRow
+        <QuoteStrips
           cards={cards}
-          onRemove={(index, from) => {
-            if (cards.length === 1) {
-              onCancel();
-              return;
-            }
-            onRemove?.(index);
-            if (from === "card") focusField();
+          onRemove={(index) => {
+            if (cards.length === 1) onCancel();
+            else onRemove?.(index);
           }}
-          onEdit={(index, anchor) => onEdit?.(index, anchor)}
+          onSetComment={(index, comment) => onSetComment?.(index, comment)}
           onCancel={onCancel}
+          focusField={focusField}
+          accent={accent}
         />
       ) : null}
       {commentEdit && cards[commentEdit.index] ? (
