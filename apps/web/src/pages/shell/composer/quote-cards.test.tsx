@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { act, createRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -231,6 +232,23 @@ describe("QuoteStrips", () => {
 
     expect(onSetComment).toHaveBeenCalledExactlyOnceWith(1, "on blur");
     expect(editor()).toBeNull();
+  });
+
+  it("keeps a reply at the length limit whole and cuts a longer paste in the field", () => {
+    render();
+    act(() => all("quote-strip-edit")[1]!.click());
+    expect(editor()!.maxLength).toBe(REPLY_QUOTE_COMMENT_MAX_LENGTH);
+
+    type(editor()!, "a".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH));
+    expect(editor()!.value).toHaveLength(REPLY_QUOTE_COMMENT_MAX_LENGTH);
+    type(editor()!, "b".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH + 100));
+    expect(editor()!.value).toBe("b".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH));
+
+    press(editor()!, "Enter");
+    expect(onSetComment).toHaveBeenCalledExactlyOnceWith(
+      1,
+      "b".repeat(REPLY_QUOTE_COMMENT_MAX_LENGTH),
+    );
   });
 
   it("cancels the edit on Escape without saving or dropping the quotes", () => {

@@ -1,5 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -225,9 +226,12 @@ function QuoteStrip({
           autoFocus
           rows={1}
           value={draft}
+          maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
           aria-label={t`Reply to quote: ${excerpt}`}
           placeholder={t`Reply to this quote…`}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) =>
+            setDraft(event.target.value.slice(0, REPLY_QUOTE_COMMENT_MAX_LENGTH))
+          }
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Escape") {
