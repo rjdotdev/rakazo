@@ -686,6 +686,8 @@ test("clicking a quote in a sent reply jumps to the original message and lights 
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
 
+  // A drag over the transcript moves focus off the composer, where the shortcut stays the editor's.
+  await sourceRow.click();
   await selectAndRelease(page, sourceRow, "moves to friday");
   await expect(quoteButton).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Shift+L");
