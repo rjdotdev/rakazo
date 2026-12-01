@@ -68,6 +68,7 @@ import type { QuoteAnchor } from "./quote-comment-pill";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
+import { useQueuedDictationSend } from "./use-queued-dictation-send";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 
 export const LARGE_PASTE_THRESHOLD = 4_000;
@@ -284,8 +285,7 @@ const ComposerBody = memo(function Composer({
       if (!appendDictation(text) || reviewFirst) return;
       const clientNonce = newClientId();
       retryNonce.current = clientNonce;
-      queuedDictation.current = editRevision.current;
-      setDictationSendDue(editRevision.current);
+      dictationSend.queue(editRevision.current);
     },
   });
 
@@ -354,21 +354,8 @@ const ComposerBody = memo(function Composer({
       previousReply.current = { id: replyId, quote, quoteComment, stackedQuotes };
     }
   }, [replyId, quote, quoteComment, stackedQuotes, onDraftEdited]);
-  // The words must reach the committed draft before send() reads it, so the
-  // send waits one render for the state appendDictation just queued.
-  // The due send holds the edit revision the dictation left.
-  const [dictationSendDue, setDictationSendDue] = useState<number | null>(null);
-  // The same due revision for send(), which reads it after its own await.
-  const queuedDictation = useRef<number | null>(null);
-  // A dictation that finishes while an earlier send is in flight waits for it;
-  // any edit in the meantime cancels the automatic send. It runs after the
-  // reply effect above, so a reply armed in the same commit counts as an edit.
-  useEffect(() => {
-    if (dictationSendDue === null || sending) return;
-    setDictationSendDue(null);
-    queuedDictation.current = null;
-    if (editRevision.current === dictationSendDue) void send();
-  }, [dictationSendDue, sending]);
+  // After the reply effect above, so a reply armed in the same commit counts as an edit.
+  const dictationSend = useQueuedDictationSend({ sending, editRevision, send });
   const {
     textareaRef,
     onTextareaScroll,
@@ -547,9 +534,7 @@ const ComposerBody = memo(function Composer({
     }
     // A dictation queued behind this send, and no other edit since, joins the failed
     // words instead of going out alone; the send's error stays.
-    if (queuedDictation.current === revision + 1 && editRevision.current === revision + 1) {
-      queuedDictation.current = null;
-      setDictationSendDue(null);
+    if (dictationSend.takeQueuedAfter(revision)) {
       retryNonce.current = null;
       const queued = compositionRef.current;
       const words = queued.text;
