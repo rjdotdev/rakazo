@@ -12,11 +12,6 @@ const HOLD_MS = 2_000;
 const FADE_MS = 500;
 export const QUOTE_HIGHLIGHT_MS = HOLD_MS + FADE_MS;
 
-/** Experiment (remove): which highlight style to paint, picked with `?quoteHighlight=b`. */
-function candidate(): "a" | "b" {
-  return new URLSearchParams(window.location.search).get("quoteHighlight") === "b" ? "b" : "a";
-}
-
 function supported() {
   return typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight !== "undefined";
 }
@@ -72,7 +67,7 @@ export function highlightQuotedText(
       const words = container instanceof Element ? container : container?.parentElement;
       host.style.setProperty(TEXT, getComputedStyle(words ?? host).color);
     }
-    host.setAttribute(HOST_ATTRIBUTE, candidate());
+    host.setAttribute(HOST_ATTRIBUTE, "");
     if (!reducedMotion && typeof host.animate === "function") {
       // The passage's own pseudo-element cannot be animated, so its colours follow a number
       // inherited from the body, and the number is what fades, once, after the hold.

@@ -175,17 +175,6 @@ body,
   --rk-quote-wash: color-mix(in oklab, var(--chat-user) 60%, black);
   --rk-quote-line: var(--chat-user-foreground);
 }
-/* Experiment (remove): candidate b, a neutral wash with the text in the theme's own colour and
-   an underline in the chat's colour. */
-[data-quote-jump="b"] {
-  --rk-quote-wash: color-mix(in oklab, var(--foreground) 12%, var(--muted));
-  --rk-quote-line: var(--chat-user);
-  --rk-quote-ink: var(--foreground);
-}
-[data-quote-jump="b"][data-quote-surface="accent"] {
-  --rk-quote-wash: color-mix(in oklab, var(--background) 85%, var(--chat-user));
-  --rk-quote-line: var(--chat-user);
-}
 [data-quote-jump]::highlight(rk-quote-jump),
 [data-quote-jump] ::highlight(rk-quote-jump) {
   background-color: color-mix(
@@ -193,11 +182,7 @@ body,
     var(--rk-quote-wash) calc(var(--rk-quote-flash, 1) * 100%),
     transparent
   );
-  color: color-mix(
-    in oklab,
-    var(--rk-quote-ink, var(--rk-quote-text, currentColor)) calc(var(--rk-quote-flash, 1) * 100%),
-    var(--rk-quote-text, currentColor)
-  );
+  color: var(--rk-quote-text, currentColor);
   text-decoration: underline 2px
     color-mix(in oklab, var(--rk-quote-line) calc(var(--rk-quote-flash, 1) * 100%), transparent);
   text-underline-offset: 3px;

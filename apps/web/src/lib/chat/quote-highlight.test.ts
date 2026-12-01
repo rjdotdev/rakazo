@@ -153,13 +153,3 @@ it("still paints when the element cannot animate", () => {
   expect(show()).toBeTypeOf("function");
   expect(registry.has(QUOTE_HIGHLIGHT)).toBe(true);
 });
-
-it("paints candidate a by default and candidate b when the page asks for it", () => {
-  show()?.();
-  show();
-  expect(body.getAttribute("data-quote-jump")).toBe("a");
-  window.history.replaceState(null, "", "?quoteHighlight=b");
-  show();
-  expect(body.getAttribute("data-quote-jump")).toBe("b");
-  window.history.replaceState(null, "", "/");
-});
