@@ -1121,7 +1121,10 @@ describe("quote comments", () => {
   });
 
   describe("comment pill", () => {
-    const anchor = { top: 10, bottom: 30, left: 5, width: 40 };
+    const anchor = {
+      node: document.body,
+      rect: () => ({ top: 10, bottom: 30, left: 5, right: 45 }),
+    };
 
     it("opens on a quote and closes on request", () => {
       act(() => latest.addQuote(first, "one"));

@@ -148,13 +148,8 @@ function selectText(element: Element, text: string, notify = true) {
   if (notify) act(() => document.dispatchEvent(new Event("selectionchange")));
 }
 
-// Where the words were, so the comment pill can open beside them.
-const anchor = {
-  top: expect.any(Number),
-  bottom: expect.any(Number),
-  left: expect.any(Number),
-  width: expect.any(Number),
-};
+// The words themselves, so the comment pill can open beside them and follow them.
+const anchor = { node: expect.any(Node), rect: expect.any(Function) };
 it("shares the armed quote action with the pill and replaces quotes on new selections", () => {
   vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux");
   Range.prototype.getBoundingClientRect = () =>

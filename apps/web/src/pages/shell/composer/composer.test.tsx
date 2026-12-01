@@ -1099,7 +1099,10 @@ describe("Composer", () => {
   });
 
   describe("comment pill", () => {
-    const anchor = { top: 300, bottom: 320, left: 50, width: 60 };
+    const anchor = {
+      node: document.body,
+      rect: () => ({ top: 300, bottom: 320, left: 50, right: 110 }),
+    };
     const pill = () => document.querySelector<HTMLElement>('[data-testid="quote-comment-pill"]');
     const field = () => pill()?.querySelector<HTMLInputElement>("input");
 

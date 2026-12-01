@@ -5,7 +5,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { QuoteCommentPill } from "./quote-comment-pill";
+import { QuoteCommentPill, quoteAnchorOf } from "./quote-comment-pill";
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -13,18 +13,36 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
-const anchor = { top: 200, bottom: 220, left: 100, width: 80 };
+type Box = { top: number; bottom: number; left: number; right: number };
+let anchorBox: Box;
+let scrollerBox: Box;
+let scroller: HTMLDivElement;
+let quoted: HTMLSpanElement;
 let container: HTMLDivElement;
 let root: Root;
 let onSubmit: Mock<(comment: string) => void>;
 let onClose: Mock<() => void>;
 
+function rectOf(box: () => Box) {
+  return () => {
+    const { top, bottom, left, right } = box();
+    return { top, bottom, left, right, width: right - left, height: bottom - top } as DOMRect;
+  };
+}
+
 function render(props: { initial?: string } = {}) {
+  const anchor = quoteAnchorOf(quoted);
   act(() =>
     root.render(
       <QuoteCommentPill anchor={anchor} onSubmit={onSubmit} onClose={onClose} {...props} />,
     ),
   );
+}
+
+/** Moves the quoted words, as scrolling the transcript does, and lets the pill hear the scroll. */
+function scrollTo(top: number) {
+  anchorBox = { ...anchorBox, top, bottom: top + 20 };
+  act(() => void scroller.dispatchEvent(new Event("scroll")));
 }
 
 const pill = () => document.querySelector<HTMLElement>('[data-testid="quote-comment-pill"]');
@@ -49,6 +67,16 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
+  // The quoted words sit in a scrolling transcript that shows 100 to 500 of the window.
+  scroller = document.createElement("div");
+  scroller.style.overflowY = "auto";
+  quoted = document.createElement("span");
+  scroller.append(quoted);
+  document.body.append(scroller);
+  anchorBox = { top: 200, bottom: 220, left: 100, right: 180 };
+  scrollerBox = { top: 100, bottom: 500, left: 0, right: 1024 };
+  quoted.getBoundingClientRect = rectOf(() => anchorBox);
+  scroller.getBoundingClientRect = rectOf(() => scrollerBox);
   root = createRoot(container);
   onSubmit = vi.fn<(comment: string) => void>();
   onClose = vi.fn<() => void>();
@@ -56,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  scroller.remove();
   vi.unstubAllGlobals();
 });
 
@@ -153,15 +182,106 @@ describe("QuoteCommentPill", () => {
     render();
     expect(pill()!.className).toContain("-translate-y-full");
 
-    act(() =>
-      root.render(
-        <QuoteCommentPill
-          anchor={{ top: 0, bottom: 20, left: 100, width: 80 }}
-          onSubmit={onSubmit}
-          onClose={onClose}
-        />,
-      ),
-    );
+    scrollTo(110);
     expect(pill()!.className).not.toContain("-translate-y-full");
+    expect(pill()!.style.top).toBe("138px");
+  });
+
+  describe("staying on the quoted words", () => {
+    it("moves with the words when the transcript scrolls", () => {
+      render();
+      expect(pill()!.style.top).toBe("192px");
+
+      scrollTo(300);
+
+      expect(pill()!.style.top).toBe("292px");
+      expect(pill()!.style.visibility).not.toBe("hidden");
+    });
+
+    it("moves with the words when the window is resized", () => {
+      render();
+      anchorBox = { top: 260, bottom: 280, left: 400, right: 480 };
+
+      act(() => void window.dispatchEvent(new Event("resize")));
+
+      expect(pill()!.style.top).toBe("252px");
+      expect(pill()!.style.left).toBe("440px");
+    });
+
+    it("moves with the words when the content around them reflows", () => {
+      const observers: Array<() => void> = [];
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            observers.push(callback);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      render();
+      anchorBox = { top: 350, bottom: 370, left: 100, right: 180 };
+
+      act(() => {
+        for (const callback of observers) callback();
+      });
+
+      expect(pill()!.style.top).toBe("342px");
+    });
+
+    it("hides while the words are scrolled out of view, and comes back with them", () => {
+      render();
+      act(() => input().blur());
+
+      scrollTo(40);
+      expect(pill()!.style.visibility).toBe("hidden");
+      scrollTo(600);
+      expect(pill()!.style.visibility).toBe("hidden");
+
+      scrollTo(250);
+      expect(pill()!.style.visibility).not.toBe("hidden");
+      expect(pill()!.style.top).toBe("242px");
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it("stays open at the edge the words left by while it is being typed in", () => {
+      render();
+      type("still typing");
+
+      scrollTo(-300);
+      expect(pill()!.style.visibility).not.toBe("hidden");
+      expect(pill()!.style.top).toBe("108px");
+      expect(pill()!.className).not.toContain("-translate-y-full");
+
+      scrollTo(900);
+      expect(pill()!.style.top).toBe("492px");
+      expect(pill()!.className).toContain("-translate-y-full");
+      expect(input().value).toBe("still typing");
+    });
+
+    it("closes once the quoted message is gone", () => {
+      render();
+
+      quoted.remove();
+      act(() => void scroller.dispatchEvent(new Event("scroll")));
+
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("closes on Escape while focus is elsewhere", () => {
+      render();
+      act(() => input().blur());
+
+      const event = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => void document.body.dispatchEvent(event));
+
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(event.defaultPrevented).toBe(true);
+    });
   });
 });

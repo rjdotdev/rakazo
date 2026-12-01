@@ -118,9 +118,10 @@ describe("QuoteCardsRow", () => {
   it("reopens a card's comment on click, handing over where the card is", () => {
     render();
 
-    act(() => all("quote-card")[1]!.querySelector<HTMLButtonElement>("button")!.click());
+    const card = all("quote-card")[1]!.querySelector<HTMLButtonElement>("button")!;
+    act(() => card.click());
 
-    expect(onEdit).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ top: 0 }));
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(1, expect.objectContaining({ node: card }));
     expect(onRemove).not.toHaveBeenCalled();
   });
 
