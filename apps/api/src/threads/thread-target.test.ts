@@ -26,7 +26,7 @@ import {
 
 // Passthrough mock: every hint derives for real except the sentinel that
 // exercises the "derivation must never cost the send" path.
-const derivations = vi.hoisted(() => ({ calls: 0 }));
+const derivations = vi.hoisted(() => ({ calls: 0, prepared: 0 }));
 vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
   const actual = await importOriginal<typeof MessageQuoteModule>();
   return {
@@ -39,6 +39,17 @@ vi.mock("@rakazo/core/message-quote", async (importOriginal) => {
       derivations.calls += 1;
       if (hint === "explode derivation") throw new Error("derivation blew up");
       return actual.deriveMessageQuote(blocks, hint, format);
+    },
+    messageQuoteMatcher: (blocks: MessageBlock[], format: "markdown" | "plain-text") => {
+      derivations.prepared += 1;
+      const matcher = actual.messageQuoteMatcher(blocks, format);
+      return {
+        ...matcher,
+        match: (hint: string) => {
+          derivations.calls += 1;
+          return matcher.match(hint);
+        },
+      };
     },
   };
 });
@@ -4524,6 +4535,39 @@ describe("sendThreadMessage", () => {
 
         beforeEach(() => {
           derivations.calls = 0;
+          derivations.prepared = 0;
+        });
+
+        it("reads a message once however many quotes ask for it", async () => {
+          const others = [
+            { id: "long", role: "bot", blocks: [{ kind: "text", text: "alpha beta gamma" }] },
+          ];
+          const tx = await sendStacked({
+            extraReplyQuotes: [
+              { messageId: "long", text: "alpha" },
+              { messageId: "long", text: "missing" },
+              { messageId: "long", text: "gamma" },
+            ],
+            others,
+          });
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(2);
+          expect(derivations.prepared).toBe(1);
+        });
+
+        it("stops checking quotes that match nothing in a long message once the check budget is spent", async () => {
+          const paragraph = "word ".repeat(19_000);
+          const others = [{ id: "long", role: "bot", blocks: [{ kind: "text", text: paragraph }] }];
+          const extras = Array.from({ length: 100 }, (_, index) => ({
+            messageId: "long",
+            text: `absent ${index}`,
+          }));
+          const tx = await sendStacked({
+            extraReplyQuotes: [...extras, { messageId: "long", text: "word word" }],
+            others,
+          });
+          // The checks stop well before the hundredth unmatched quote, and what is left is dropped.
+          expect(derivations.calls).toBeLessThan(60);
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes ?? []).toEqual([]);
         });
 
         it("refuses more requested quotes than the limit has characters, before looking any up", async () => {

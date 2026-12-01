@@ -39,7 +39,13 @@ import {
   withoutQuoteComments,
   withQuoteComments,
 } from "@rakazo/core";
-import { deriveMessageQuote, messageReplyPreview } from "@rakazo/core/message-quote";
+import type { MessageQuoteMatcher } from "@rakazo/core/message-quote";
+import {
+  deriveMessageQuote,
+  MAX_QUOTABLE_SOURCE_LENGTH,
+  messageQuoteMatcher,
+  messageReplyPreview,
+} from "@rakazo/core/message-quote";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   answerWaitingRunWithTextInTransaction,
@@ -432,7 +438,13 @@ function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
  *    the text and the first excerpt already take), and the send is refused with the usual length
  *    error as soon as that sum passes the limit. The sum only grows, so a send that would have
  *    fit at the end is never refused here, and the later check cannot disagree.
+ * Excerpts that match nothing or repeat one already kept never reach that sum, so each message
+ * is read once per send and every check is charged the text it searches; once
+ * `QUOTE_CHECK_BUDGET` is spent, the excerpts left are dropped unchecked, as unmatched ones are.
  */
+/** The text all the further excerpts of one send may search together. */
+const QUOTE_CHECK_BUDGET = 50 * MAX_QUOTABLE_SOURCE_LENGTH;
+
 async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
   threadId: string,
@@ -449,6 +461,8 @@ async function verifiedExtraQuotes(
       })
     ).map((parent) => [parent.id, parent]),
   );
+  const matchers = new Map<string, MessageQuoteMatcher>();
+  let checkBudget = QUOTE_CHECK_BUDGET;
   const verified: ExtraReplyQuote[] = [];
   // Which message and excerpt pairs are already kept, as `messageId` and `text` joined by a
   // character no message id holds, so the same excerpt of the same message is kept once.
@@ -457,8 +471,6 @@ async function verifiedExtraQuotes(
   for (const quote of requested) {
     const parent = parents.get(quote.messageId);
     if (!parent) continue;
-    // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
-    const blocks = storedMessageBlocks(parent);
     const role = MessageRole.safeParse(parent.role);
     if (!role.success) {
       getLogger().warn("thread send quote skipped: unreadable message role", {
@@ -467,13 +479,25 @@ async function verifiedExtraQuotes(
       });
       continue;
     }
+    let matcher = matchers.get(parent.id);
+    if (!matcher) {
+      try {
+        matcher = messageQuoteMatcher(
+          // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
+          storedMessageBlocks(parent),
+          parent.role === "user" ? "plain-text" : "markdown",
+        );
+      } catch (error) {
+        getLogger().error("thread send quote derivation", error);
+        matcher = { size: 0, match: () => undefined };
+      }
+      matchers.set(parent.id, matcher);
+    }
+    checkBudget -= matcher.size + quote.text.length;
+    if (checkBudget < 0) break;
     let text: string | undefined;
     try {
-      text = deriveMessageQuote(
-        blocks,
-        quote.text,
-        parent.role === "user" ? "plain-text" : "markdown",
-      );
+      text = matcher.match(quote.text);
     } catch (error) {
       getLogger().error("thread send quote derivation", error);
     }

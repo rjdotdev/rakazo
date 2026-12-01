@@ -102,50 +102,81 @@ function cleanVisibleExcerpt(value: string): string {
 }
 
 /**
- * Resolve an untrusted selected-text hint to an authoritative parent excerpt.
- * Only persisted text blocks are quotable; the format must match their renderer.
- * Punctuation and case stay significant.
+ * A message's quotable text, read once so several hints can be checked against it. `size` is
+ * the text one check searches, so a caller can bound the work of many checks.
  */
-export function deriveMessageQuote(
-  blocks: MessageBlock[],
-  quoteHint: string,
-  format: "markdown" | "plain-text",
-): string | undefined {
-  // A delivery's text is the bot's hidden prompt, never quoted.
-  if (isDeliveryMessage(blocks)) return undefined;
-  const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
-  if (!hint) return undefined;
+export type MessageQuoteMatcher = {
+  size: number;
+  match(quoteHint: string): string | undefined;
+};
 
+function quotableForms(
+  blocks: MessageBlock[],
+  format: "markdown" | "plain-text",
+): Array<{ visible: string; canonical: NormalizedText }> {
+  // A delivery's text is the bot's hidden prompt, never quoted.
+  if (isDeliveryMessage(blocks)) return [];
   const textBlocks = blocks.filter(
     (block): block is Extract<MessageBlock, { kind: "text" }> => block.kind === "text",
   );
   let sourceLength = 0;
   for (const block of textBlocks) {
     sourceLength += block.text.length;
-    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return undefined;
+    if (sourceLength > MAX_QUOTABLE_SOURCE_LENGTH) return [];
   }
-
-  for (const block of textBlocks) {
+  return textBlocks.flatMap((block) => {
     // A selection holds the label the apps draw for a bare URL; the address itself still counts.
     const forms =
       format === "markdown"
         ? [visibleTextFromMarkdown(block.text, true), visibleTextFromMarkdown(block.text)]
         : [block.text];
-    for (const form of new Set(forms)) {
+    return [...new Set(forms)].map((form) => {
       const visible = form.normalize("NFC");
-      const canonical = normalizeWithOffsets(visible);
-      const match = canonical.text.indexOf(hint);
-      if (match < 0) continue;
+      return { visible, canonical: normalizeWithOffsets(visible) };
+    });
+  });
+}
 
-      const start = canonical.starts[match];
-      const end = canonical.ends[match + hint.length - 1];
-      if (start === undefined || end === undefined) continue;
-      // The cleaned slice can exceed the cap when the hint collapsed whitespace
-      // runs; cap rather than drop, matching capture-time truncation.
-      return truncateReplyQuote(cleanVisibleExcerpt(visible.slice(start, end)));
-    }
-  }
-  return undefined;
+/**
+ * Read a message's quotable text once; `match` resolves an untrusted selected-text hint to an
+ * authoritative excerpt of it. Only persisted text blocks are quotable; the format must match
+ * their renderer. Punctuation and case stay significant.
+ */
+export function messageQuoteMatcher(
+  blocks: MessageBlock[],
+  format: "markdown" | "plain-text",
+): MessageQuoteMatcher {
+  const forms = quotableForms(blocks, format);
+  return {
+    size: forms.reduce((total, form) => total + form.canonical.text.length, 0),
+    match(quoteHint) {
+      if (forms.length === 0) return undefined;
+      const hint = normalizeWithOffsets(truncateReplyQuote(quoteHint.trim())).text;
+      if (!hint) return undefined;
+      for (const { visible, canonical } of forms) {
+        const match = canonical.text.indexOf(hint);
+        if (match < 0) continue;
+
+        const start = canonical.starts[match];
+        const end = canonical.ends[match + hint.length - 1];
+        if (start === undefined || end === undefined) continue;
+        // The cleaned slice can exceed the cap when the hint collapsed whitespace
+        // runs; cap rather than drop, matching capture-time truncation.
+        return truncateReplyQuote(cleanVisibleExcerpt(visible.slice(start, end)));
+      }
+      return undefined;
+    },
+  };
+}
+
+/** Resolve one untrusted selected-text hint to an authoritative parent excerpt. */
+export function deriveMessageQuote(
+  blocks: MessageBlock[],
+  quoteHint: string,
+  format: "markdown" | "plain-text",
+): string | undefined {
+  if (!quoteHint.trim()) return undefined;
+  return messageQuoteMatcher(blocks, format).match(quoteHint);
 }
 
 /** A compact server-owned preview; text takes priority over cards and attachments. */
