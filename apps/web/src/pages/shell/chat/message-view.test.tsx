@@ -298,8 +298,10 @@ it("names someone else's message and keeps it on the people side", () => {
 });
 
 it("marks only my own bubble as the chat colour a quoted passage is lit against", () => {
-  expect(renderAuthored(authored, ana.id).bubble.dataset.quoteSurface).toBe("accent");
-  expect(renderAuthored(authored).bubble.dataset.quoteSurface).toBeUndefined();
+  const body = (bubble: HTMLElement) =>
+    bubble.querySelector<HTMLElement>("[data-quote-message-id]")!;
+  expect(body(renderAuthored(authored, ana.id).bubble).dataset.quoteSurface).toBe("accent");
+  expect(body(renderAuthored(authored).bubble).dataset.quoteSurface).toBeUndefined();
 });
 
 function actionsLabel() {
@@ -329,55 +331,54 @@ it("keeps my own message unnamed on the right", () => {
   expect(bubble.className).toContain("bg-chat-user");
 });
 
-it("names the person a reply quotes instead of saying You", () => {
-  renderAuthored({
-    ...authored,
-    author: undefined,
-    replyToMessageId: "parent",
-    replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
-  });
+const quotedReply: ThreadMessage = {
+  ...authored,
+  author: undefined,
+  replyToMessageId: "parent",
+  replyQuote: "Find us",
+  replyQuoteComment: "somewhere quiet",
+  replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
+  extraReplyQuotes: [{ messageId: "ana-message", role: "user", text: "At eight" }],
+};
 
-  const parent = container.querySelector('[data-testid="reply-parent-preview"]');
-  expect(parent?.querySelector('[data-testid="quote-card-label"]')?.textContent).toBe("Ana");
-  expect(parent?.textContent).toContain("Find us a restaurant");
+it("puts a reply's quotes inside my bubble, above its words and out of what can be quoted", () => {
+  const { bubble } = renderAuthored(quotedReply, "user-b");
+
+  const wells = bubble.querySelector<HTMLElement>('[data-testid="reply-quote-wells"]')!;
+  expect(wells.dataset.surface).toBe("accent");
+  expect([...wells.querySelectorAll("li")].map((well) => well.textContent)).toEqual([
+    "\u201cFind us\u201dsomewhere quiet",
+    "\u201cAt eight\u201d",
+  ]);
+  const body = bubble.querySelector<HTMLElement>("[data-quote-message-id]")!;
+  expect(body.textContent).toBe("Book the table");
+  expect(wells.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(container.querySelectorAll('[data-testid="message-user-bubble"]')).toHaveLength(1);
 });
 
-it("names a stacked quote's author only from its loaded source message", () => {
-  const me = { ...ana, id: "user-b", name: "Bea" };
-  const fromAna = { ...authored, id: "ana-message" };
-  const fromMe = { ...authored, id: "my-message", author: me };
-  const reply: ThreadMessage = {
-    ...authored,
-    author: undefined,
-    replyToMessageId: "parent",
-    replyQuote: "Find us",
-    replyPreview: { role: "user", author: ana, text: "Find us a restaurant" },
-    extraReplyQuotes: [
-      { messageId: "ana-message", role: "user", text: "Book the table" },
-      { messageId: "my-message", role: "user", text: "At eight" },
-      // Paged out: the saved quote names no person, so it is not taken for the viewer's.
-      { messageId: "paged-out", role: "user", text: "Bring a cake" },
-    ],
-  };
-  renderView(reply.role, reply.blocks, {
-    message: reply,
-    meId: me.id,
-    quoteParents: [fromAna, fromMe, undefined],
-  });
-  act(() => container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!.click());
+it("draws a reply made only of quotes as a bubble of its wells", () => {
+  renderAuthored({ ...quotedReply, blocks: [] }, "user-b");
 
-  const cards = [...container.querySelectorAll('[data-testid="reply-extra-preview"]')].map(
-    (card) => [
-      card.querySelector('[data-testid="quote-card-label"]')?.textContent ?? null,
-      card.querySelector('[data-testid="quote-jump"], [data-testid="quote-card-text"]')
-        ?.textContent,
-    ],
-  );
-  expect(cards).toEqual([
-    ["Ana", "Book the table"],
-    ["You", "At eight"],
-    [null, "Bring a cake"],
-  ]);
+  const bubbles = container.querySelectorAll<HTMLElement>('[data-testid="message-user-bubble"]');
+  expect(bubbles).toHaveLength(1);
+  expect(bubbles[0]!.className).toContain("bg-chat-user");
+  expect(bubbles[0]!.querySelectorAll('[data-testid="reply-quote-wells"] > li')).toHaveLength(2);
+});
+
+it("puts a bot reply's quotes inside its bubble on the grey surface", () => {
+  renderView("bot", [{ kind: "text", text: "Here you go" }], {
+    message: {
+      ...quotedReply,
+      role: "bot",
+      botId: "bot",
+      blocks: [{ kind: "text", text: "Here you go" }],
+    },
+  });
+
+  const bubble = container.querySelector<HTMLElement>('[data-testid="message-bot-bubble"]')!;
+  const wells = bubble.querySelector<HTMLElement>('[data-testid="reply-quote-wells"]')!;
+  expect(wells.dataset.surface).toBeUndefined();
+  expect(bubble.querySelector("[data-quote-message-id]")?.textContent).toBe("Here you go");
 });
 
 function readAloudItem() {

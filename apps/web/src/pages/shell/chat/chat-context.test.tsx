@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import type { ThreadMessage } from "@rakazo/contracts";
-import { act, useEffect } from "react";
+import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rpc } from "../../../lib/query/rpc";
-import { useQuoteStackExpanded } from "../composer/quote-stack";
 import { ComposerReplyPreview, ReplyLine, TimeSeparator, UnreadDivider } from "./chat-context";
 
 vi.mock("../../../lib/query/rpc", () => ({ rpc: { artifacts: { get: vi.fn() } } }));
@@ -22,14 +21,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  // Most cases here are about the cards in the open row; the resting stack has its own cases.
-  act(() => root.render(<OpenStack id="reply" />));
 });
-function OpenStack({ id }: { id: string }) {
-  const [, setExpanded] = useQuoteStackExpanded(id);
-  useEffect(() => setExpanded(true), [setExpanded]);
-  return null;
-}
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
@@ -45,10 +37,9 @@ const message: ThreadMessage = {
   replyToMessageId: "parent",
   replyPreview: { role: "bot", botId: "bot", text: "First line\nSecond line" },
 };
-/** What each quote card of a sent reply shows, in order. */
+/** What each quote well of a sent reply shows, in order. */
 const cardList = () =>
-  [...container.querySelectorAll('[data-testid="reply-quote-cards"] > li')].map((card) => ({
-    label: card.querySelector('[data-testid="quote-card-label"]')?.textContent ?? null,
+  [...container.querySelectorAll('[data-testid="reply-quote-wells"] > li')].map((card) => ({
     text:
       card.querySelector('[data-testid="quote-jump"], [data-testid="quote-card-text"]')
         ?.textContent ?? null,
@@ -107,16 +98,14 @@ it("shows each quote as its own card and jumps to its message", () => {
             { messageId: "third", role: "user", text: "Third span" },
           ],
         }}
-        author="Helper"
-        extraAuthor={(quote) => (quote.role === "user" ? "You" : "Other bot")}
         onJump={onJump}
       />,
     ),
   );
   expect(cardList()).toEqual([
-    { label: "Helper", text: "First line", comment: null, clickable: true },
-    { label: "Other bot", text: "Second span", comment: null, clickable: true },
-    { label: "You", text: "Third span", comment: null, clickable: true },
+    { text: "First line", comment: null, clickable: true },
+    { text: "Second span", comment: null, clickable: true },
+    { text: "Third span", comment: null, clickable: true },
   ]);
   act(() => container.querySelectorAll<HTMLButtonElement>("li > button")[2]!.click());
   expect(onJump).toHaveBeenCalledWith("third", "Third span");
@@ -168,8 +157,6 @@ it("shows the stacked quotes of a reply that lost both its first target and its 
           replyPreview: undefined,
           extraReplyQuotes: [{ messageId: "second", role: "bot", text: "Kept span" }],
         }}
-        author="Helper"
-        extraAuthor={() => "Helper"}
       />,
     ),
   );
@@ -177,43 +164,14 @@ it("shows the stacked quotes of a reply that lost both its first target and its 
     "Original message unavailable",
   );
   expect(cardList()).toEqual([
-    { label: null, text: "Original message unavailable", comment: null, clickable: false },
-    { label: "Helper", text: "Kept span", comment: null, clickable: true },
-  ]);
-});
-it("names each stacked quote's author by its place, and no one it cannot tell", () => {
-  const extraAuthor = vi.fn((_quote: unknown, index: number) =>
-    index === 2 ? undefined : `Author ${index}`,
-  );
-  act(() =>
-    root.render(
-      <ReplyLine
-        message={{
-          ...message,
-          extraReplyQuotes: [
-            { messageId: "a", role: "user", text: "One" },
-            { messageId: "b", role: "user", text: "Two" },
-            { messageId: "c", role: "user", text: "Three" },
-          ],
-        }}
-        author="Helper"
-        extraAuthor={extraAuthor}
-      />,
-    ),
-  );
-  expect(cardList().map((card) => [card.label, card.text])).toEqual([
-    ["Helper", "First line"],
-    ["Author 0", "One"],
-    ["Author 1", "Two"],
-    [null, "Three"],
+    { text: "Original message unavailable", comment: null, clickable: false },
+    { text: "Kept span", comment: null, clickable: true },
   ]);
 });
 it("navigates a one-line authoritative quote without a loaded parent", () => {
   const onJump = vi.fn();
-  act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
-  expect(cardList()).toEqual([
-    { label: "Helper", text: "First line", comment: null, clickable: true },
-  ]);
+  act(() => root.render(<ReplyLine message={message} onJump={onJump} />));
+  expect(cardList()).toEqual([{ text: "First line", comment: null, clickable: true }]);
   act(() => container.querySelector("button")!.click());
   expect(onJump).toHaveBeenCalledWith("parent");
 });
@@ -221,17 +179,13 @@ it("hands the selected passage to the jump for a quote, and none for a whole-mes
   const onJump = vi.fn();
   act(() =>
     root.render(
-      <ReplyLine
-        message={{ ...message, replyQuote: "First line\nwith more" }}
-        author="Helper"
-        onJump={onJump}
-      />,
+      <ReplyLine message={{ ...message, replyQuote: "First line\nwith more" }} onJump={onJump} />,
     ),
   );
   act(() => container.querySelector("button")!.click());
   expect(onJump).toHaveBeenCalledExactlyOnceWith("parent", "First line\nwith more");
   onJump.mockClear();
-  act(() => root.render(<ReplyLine message={message} author="Helper" onJump={onJump} />));
+  act(() => root.render(<ReplyLine message={message} onJump={onJump} />));
   act(() => container.querySelector("button")!.click());
   expect(onJump).toHaveBeenCalledExactlyOnceWith("parent");
 });
@@ -245,7 +199,6 @@ it("renders a deleted target as static unavailable text", () => {
           replyQuote: "Old text",
           replyPreview: null,
         }}
-        author="Helper"
       />,
     ),
   );
@@ -265,8 +218,6 @@ it("keeps the stacked quotes of a reply whose first target was deleted", () => {
           replyPreview: null,
           extraReplyQuotes: [{ messageId: "second", role: "user", text: "Still here" }],
         }}
-        author="Helper"
-        extraAuthor={() => "You"}
         onJump={onJump}
       />,
     ),
@@ -288,7 +239,7 @@ const comments = () =>
   [...container.querySelectorAll('[data-testid="reply-quote-comment"]')].map(
     (comment) => comment.textContent,
   );
-it("shows the comment as the second line of its own card", () => {
+it("shows the comment under the quote in its own well", () => {
   act(() =>
     root.render(
       <ReplyLine
@@ -301,19 +252,17 @@ it("shows the comment as the second line of its own card", () => {
             { messageId: "third", role: "user", text: "Third span" },
           ],
         }}
-        author="Helper"
-        extraAuthor={() => "You"}
       />,
     ),
   );
   expect(comments()).toEqual(["why the first", "and the second"]);
   expect(cardList()).toEqual([
-    { label: "Helper", text: "First span", comment: "why the first", clickable: true },
-    { label: "You", text: "Second span", comment: "and the second", clickable: true },
-    { label: "You", text: "Third span", comment: null, clickable: true },
+    { text: "First span", comment: "why the first", clickable: true },
+    { text: "Second span", comment: "and the second", clickable: true },
+    { text: "Third span", comment: null, clickable: true },
   ]);
-  // The comment is the card's own second line, not a separate row.
-  const first = container.querySelector('[data-testid="reply-parent-preview"]')!;
+  // The comment belongs to its quote's well, not a separate row.
+  const first = container.querySelector('[data-testid="reply-parent-preview"]')!.closest("li")!;
   expect(first.querySelector('[data-testid="reply-quote-comment"]')).not.toBeNull();
 });
 it("shows no comment line for a legacy quote", () => {
@@ -325,8 +274,6 @@ it("shows no comment line for a legacy quote", () => {
           replyQuote: "First span",
           extraReplyQuotes: [{ messageId: "second", role: "user", text: "Second span" }],
         }}
-        author="Helper"
-        extraAuthor={() => "You"}
       />,
     ),
   );
@@ -346,19 +293,16 @@ it("keeps every comment when the first target was deleted", () => {
             { messageId: "second", role: "user", text: "Still here", comment: "still relevant" },
           ],
         }}
-        author="Helper"
-        extraAuthor={() => "You"}
       />,
     ),
   );
   expect(cardList()).toEqual([
     {
-      label: null,
       text: "Original message unavailable",
       comment: "about the old text",
       clickable: false,
     },
-    { label: "You", text: "Still here", comment: "still relevant", clickable: true },
+    { text: "Still here", comment: "still relevant", clickable: true },
   ]);
 });
 it("keeps the quotes and comments of a reply that lost its first quote and target entirely", () => {
@@ -374,8 +318,6 @@ it("keeps the quotes and comments of a reply that lost its first quote and targe
             { messageId: "second", role: "user", text: "Kept", comment: "kept too" },
           ],
         }}
-        author="Helper"
-        extraAuthor={() => "You"}
       />,
     ),
   );
@@ -417,7 +359,6 @@ it("keeps internal peer receipt replies out of the transcript", () => {
           ],
           replyPreview: { role: "bot", botId: "bot", text: "peer-exchange-alpha" },
         }}
-        author="Bot"
       />,
     ),
   );
@@ -461,12 +402,11 @@ it.each([
       root.render(
         <ReplyLine
           message={{ ...message, replyPreview: { role: "user", text, attachment } }}
-          author="You"
           target={{ botId: "bot" }}
         />,
       ),
     );
-    expect(cardList()).toEqual([{ label: "You", text: label, comment: null, clickable: true }]);
+    expect(cardList()).toEqual([{ text: label, comment: null, clickable: true }]);
     expect(container.querySelector("img")?.getAttribute("src") ?? null).toBe(
       image ? "blob:photo" : null,
     );
@@ -480,12 +420,11 @@ it("keeps image labels when fetching fails", async () => {
     root.render(
       <ReplyLine
         message={{ ...message, replyPreview: { role: "user", text: "", attachment: photo } }}
-        author="You"
         target={{ botId: "bot" }}
       />,
     ),
   );
-  expect(cardList().map((card) => [card.label, card.text])).toEqual([["You", "Photo"]]);
+  expect(cardList().map((card) => card.text)).toEqual(["Photo"]);
   expect(container.querySelector("img")).toBeNull();
 });
 
@@ -529,7 +468,6 @@ it("defers transcript thumbnails until near the viewport while the composer load
     root.render(
       <ReplyLine
         message={{ ...message, replyPreview: { role: "user", text: "", attachment: photo } }}
-        author="You"
         target={{ botId: "bot" }}
       />,
     ),
@@ -571,21 +509,16 @@ it("defers transcript thumbnails until near the viewport while the composer load
 });
 it("shows no quote on a message sent from an open page, even with its card not loaded", () => {
   const card = { role: "bot" as const, botId: "bot", text: "Q3 plan", page: true as const };
-  act(() => root.render(<ReplyLine message={{ ...message, replyPreview: card }} author="Bot" />));
+  act(() => root.render(<ReplyLine message={{ ...message, replyPreview: card }} />));
   expect(container.textContent).toBe("");
   // A reply picked on the card in the chat keeps its quote.
   act(() =>
-    root.render(
-      <ReplyLine
-        message={{ ...message, replyPreview: card, replyQuote: "Q3 plan" }}
-        author="Bot"
-      />,
-    ),
+    root.render(<ReplyLine message={{ ...message, replyPreview: card, replyQuote: "Q3 plan" }} />),
   );
   expect(container.textContent).toContain("Q3 plan");
 });
 
-describe("quote cards in a sent reply", () => {
+describe("quote wells in a sent reply", () => {
   const quoted = {
     ...message,
     replyQuote: "Churn fell to 1.8 percent",
@@ -595,113 +528,12 @@ describe("quote cards in a sent reply", () => {
     ],
   };
   const render = (props: Partial<Parameters<typeof ReplyLine>[0]> = {}) =>
-    act(() =>
-      root.render(
-        <ReplyLine
-          message={quoted}
-          author="Helper"
-          extraAuthor={() => "You"}
-          onJump={vi.fn()}
-          {...props}
-        />,
-      ),
-    );
+    act(() => root.render(<ReplyLine message={quoted} onJump={vi.fn()} {...props} />));
+  const wells = () => [
+    ...container.querySelectorAll<HTMLElement>('[data-testid="reply-quote-wells"] > li'),
+  ];
 
-  it("rests two quotes as a stack that names the count, and opens it without jumping", () => {
-    const onJump = vi.fn();
-    render({ message: { ...quoted, id: "stacked-two" }, onJump });
-
-    expect(container.querySelector('[data-testid="reply-quote-cards"]')).toBeNull();
-    const toggle = container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!;
-    expect(toggle.getAttribute("aria-label")).toBe("Show all 2 quotes");
-    const front = container.querySelector<HTMLElement>('[data-testid="quote-stack-front"]')!;
-    expect(front.querySelector('[data-testid="quote-card-label"]')?.textContent).toBe("Helper");
-    expect(front.textContent).toContain("Churn fell to 1.8 percent");
-    expect(front.textContent).toContain("is this the headline?");
-    expect(front.querySelector("button")).toBeNull();
-
-    act(() => front.click());
-
-    expect(onJump).not.toHaveBeenCalled();
-    expect(cardList()).toHaveLength(2);
-  });
-
-  it("shows a reply of one quote as a plain card, with no stack", () => {
-    render({ message: { ...quoted, extraReplyQuotes: [] } });
-
-    expect(container.querySelector('[data-testid="quote-stack"]')).toBeNull();
-    expect(cardList()).toHaveLength(1);
-  });
-
-  it("draws a card with a quotation icon, the label, the quoted words and the comment", () => {
-    render();
-
-    const [first] = container.querySelectorAll<HTMLElement>(
-      '[data-testid="reply-quote-cards"] > li',
-    );
-    expect(first!.className).toContain("rounded-xl");
-    expect(first!.className).toContain("border");
-    const icon = first!.querySelector("svg");
-    expect(icon?.getAttribute("aria-hidden")).toBe("true");
-    expect(icon?.getAttribute("class")).toContain("lucide-text-quote");
-    expect(first!.querySelector('[data-testid="quote-card-label"]')?.textContent).toBe("Helper");
-    expect(first!.querySelector('[data-testid="quote-jump"]')?.textContent).toBe(
-      "Churn fell to 1.8 percent",
-    );
-    expect(first!.querySelector('[data-testid="reply-quote-comment"]')?.textContent).toBe(
-      "is this the headline?",
-    );
-    expect(container.textContent).not.toContain("↩");
-  });
-
-  it("clamps the quoted words to two lines and the comment to one", () => {
-    render({ message: { ...quoted, replyQuote: "word ".repeat(100).trim() } });
-
-    expect(container.querySelector('[data-testid="quote-jump"]')?.className).toContain(
-      "line-clamp-2",
-    );
-    expect(container.querySelector('[data-testid="reply-quote-comment"]')?.className).toContain(
-      "truncate",
-    );
-  });
-
-  it("jumps from the card with the quoted words, and keeps the accessible name", () => {
-    const onJump = vi.fn();
-    render({ onJump });
-
-    const cards = container.querySelectorAll<HTMLButtonElement>("li > button");
-    expect(cards[0]!.getAttribute("aria-label")).toBe(
-      "Jump to original message: Churn fell to 1.8 percent",
-    );
-    expect(cards[0]!.dataset.testid).toBe("reply-parent-preview");
-    // Drawn inside the card, so the scrolling row cannot clip it.
-    expect(cards[0]!.className).toContain("focus-visible:ring-inset");
-    expect(cards[1]!.dataset.testid).toBe("reply-extra-preview");
-    act(() => cards[1]!.click());
-    expect(onJump).toHaveBeenCalledExactlyOnceWith("second", "Second span");
-    act(() => cards[0]!.click());
-    expect(onJump).toHaveBeenLastCalledWith("parent", "Churn fell to 1.8 percent");
-  });
-
-  it("keeps a card whose source is unavailable, with no button and no jump", () => {
-    const onJump = vi.fn();
-    render({ onJump, canJumpToExtra: () => false });
-
-    const cards = cardList();
-    expect(cards[1]).toEqual({
-      label: "You",
-      text: "Second span",
-      comment: "and this",
-      clickable: false,
-    });
-    const plain = container.querySelector<HTMLElement>('[data-testid="reply-extra-preview"]')!;
-    expect(plain.tagName).not.toBe("BUTTON");
-    expect(plain.className).not.toContain("cursor-pointer");
-    act(() => plain.click());
-    expect(onJump).not.toHaveBeenCalled();
-  });
-
-  it("lays many cards out as one sideways scrolling row", () => {
+  it("stacks every quote as a well, in order, with nothing to fold or expand", () => {
     const many = Array.from({ length: 8 }, (_, index) => ({
       messageId: `m-${index}`,
       role: "user" as const,
@@ -709,73 +541,84 @@ describe("quote cards in a sent reply", () => {
     }));
     render({ message: { ...quoted, extraReplyQuotes: many } });
 
-    const row = container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
-    expect(row.tagName).toBe("UL");
-    expect(row.className).toContain("overflow-x-auto");
-    expect(row.className).toContain("snap-x");
-    expect(row.className).not.toContain("flex-wrap");
-    expect(row.querySelectorAll(":scope > li")).toHaveLength(9);
-    for (const card of row.querySelectorAll(":scope > li")) {
-      expect(card.className).toContain("shrink-0");
-      expect(card.className).toContain("snap-start");
-    }
+    const list = container.querySelector<HTMLElement>('[data-testid="reply-quote-wells"]')!;
+    expect(list.tagName).toBe("UL");
+    expect(list.className).toContain("flex-col");
+    expect(list.className).not.toContain("overflow-x-auto");
+    expect(wells()).toHaveLength(9);
+    expect(
+      wells().map((well) => well.querySelector('[data-testid="quote-jump"]')?.textContent),
+    ).toEqual(["Churn fell to 1.8 percent", ...many.map((quote) => quote.text)]);
+    expect(container.textContent).not.toMatch(/See all|Show all|Fold/);
+    expect(container.querySelector("svg")).toBeNull();
   });
 
-  it("fades each card by how much of it the row shows, never the row as a whole", () => {
-    render({ canJumpToExtra: (_quote, index) => index > 0 });
-
-    const row = container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
-    // A mask on the row dims a card the row shows in full; each card's own fade cannot.
-    expect(row.className).not.toContain("scroll-fade");
-    for (const card of row.querySelectorAll(":scope > li")) {
-      expect(card.firstElementChild!.className).toContain("rk-quote-card-fade");
-    }
-  });
-
-  it("keeps a card from filling a narrow row of several, so the next one peeks in", () => {
+  it("quotes the words on one line, in curly quotes, and the reply under them", () => {
     render();
-    const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
-    expect(row().className).toContain("[&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]");
-  });
 
-  it("sizes an open row of several quotes by the bubble's full width, so four cards fit", () => {
-    render();
-    const frame = () => container.firstElementChild!;
-    expect(frame().className).toContain("rk-quote-row-frame");
-    expect(frame().querySelector('[data-testid="reply-quote-cards"]')!.className).toContain(
-      "rk-quote-row",
+    const [first, second] = wells();
+    expect(first!.className).toContain("rk-quote-well");
+    const words = first!.querySelector('[data-testid="quote-jump"]')!;
+    expect(words.textContent).toBe("Churn fell to 1.8 percent");
+    expect(words.parentElement!.textContent).toBe("\u201cChurn fell to 1.8 percent\u201d");
+    expect(words.parentElement!.className).toContain("truncate");
+    const reply = first!.querySelector('[data-testid="reply-quote-comment"]')!;
+    expect(reply.textContent).toBe("is this the headline?");
+    expect(reply.className).toContain("rk-quote-well-reply");
+    expect(reply.className).toContain("line-clamp-3");
+    expect(second!.querySelector('[data-testid="reply-quote-comment"]')?.textContent).toBe(
+      "and this",
     );
-
-    render({ message: { ...quoted, extraReplyQuotes: [] } });
-    expect(frame().className).not.toContain("rk-quote-row-frame");
+    expect(container.textContent).not.toContain("With reply");
   });
 
-  it("lets the keyboard scroll a row that holds a card with no button", () => {
-    render({ canJumpToExtra: () => false });
-    const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;
-    expect(row().tabIndex).toBe(0);
+  it("keeps a quote with no reply to its one line", () => {
+    render({ message: { ...quoted, replyQuoteComment: undefined } });
 
-    // Cards that are buttons already scroll into view as focus reaches them.
+    expect(wells()[0]!.querySelector('[data-testid="reply-quote-comment"]')).toBeNull();
+  });
+
+  it("jumps from the quoted words with a name that says where to", () => {
+    const onJump = vi.fn();
+    render({ onJump });
+
+    const buttons = container.querySelectorAll<HTMLButtonElement>("li > button");
+    expect(buttons[0]!.getAttribute("aria-label")).toBe(
+      "Jump to original message: Churn fell to 1.8 percent",
+    );
+    expect(buttons[0]!.dataset.testid).toBe("reply-parent-preview");
+    expect(buttons[1]!.dataset.testid).toBe("reply-extra-preview");
+    act(() => buttons[1]!.click());
+    expect(onJump).toHaveBeenCalledExactlyOnceWith("second", "Second span");
+    act(() => buttons[0]!.click());
+    expect(onJump).toHaveBeenLastCalledWith("parent", "Churn fell to 1.8 percent");
+  });
+
+  it("keeps a well whose source is unavailable, with no button and no jump", () => {
+    const onJump = vi.fn();
+    render({ onJump, canJumpToExtra: () => false });
+
+    expect(cardList()[1]).toEqual({ text: "Second span", comment: "and this", clickable: false });
+    const plain = container.querySelector<HTMLElement>('[data-testid="reply-extra-preview"]')!;
+    expect(plain.tagName).not.toBe("BUTTON");
+    act(() => plain.click());
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it("marks the wells of my own bubble, which take a deeper shade of the chat's colour", () => {
+    render({ surface: "accent" });
+    const list = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-wells"]')!;
+    expect(list().dataset.surface).toBe("accent");
+
     render();
-    expect(row().hasAttribute("tabindex")).toBe(false);
+    expect(list().dataset.surface).toBeUndefined();
   });
 
-  it("right-aligns the row with the user's own bubble and left-aligns a bot's", () => {
-    render();
-    const row = () => container.querySelector('[data-testid="reply-quote-cards"]')!;
-    expect(container.firstElementChild?.className).toContain("items-end");
-    expect(container.firstElementChild?.contains(row())).toBe(true);
-
-    render({ message: { ...quoted, role: "bot" } });
-    expect(container.firstElementChild?.className).toContain("items-start");
-  });
-
-  it("draws the same card for a reply to a whole message", () => {
+  it("shows a reply to a whole message bare, without quotation marks", () => {
     render({ message: { ...message, replyQuote: undefined } });
 
-    expect(cardList()).toEqual([
-      { label: "Helper", text: "First line", comment: null, clickable: true },
-    ]);
+    expect(cardList()).toEqual([{ text: "First line", comment: null, clickable: true }]);
+    expect(wells()[0]!.textContent).toBe("First line");
     expect(container.querySelector("li > button")?.getAttribute("aria-label")).toBe(
       "Jump to replied message: First line",
     );

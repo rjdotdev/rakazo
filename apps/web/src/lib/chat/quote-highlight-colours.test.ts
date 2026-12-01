@@ -179,3 +179,51 @@ describe("a lit passage in every chat colour", () => {
     ).toBe(true);
   });
 });
+
+/** The bubbles a sent reply's quote wells sit in: mine wears the chat's colour, others are grey. */
+const bubbles = {
+  mine: { background: "--chat-user", accent: true },
+  "grey bubble": { background: "--muted", accent: false },
+} as const;
+
+const wellCases = Object.entries(chatColours).flatMap(([colour, value]) =>
+  Object.keys(themes).flatMap((theme) =>
+    Object.keys(bubbles).map((bubble) => ({ colour, value, theme, bubble })),
+  ),
+) as {
+  colour: string;
+  value: string;
+  theme: keyof typeof themes;
+  bubble: keyof typeof bubbles;
+}[];
+
+describe("a quote well in every chat colour", () => {
+  it.each(wellCases)(
+    "$colour, $theme, $bubble: a visible well with readable words and a visible bar",
+    ({ value, theme, bubble }) => {
+      const vars: Record<string, string> = Object.fromEntries(
+        Object.entries(themes[theme]).map(([key, hex]) => [kebab(key), hex]),
+      );
+      const colours = chatUserBubbleColors(value, "bot-1");
+      if (colours) {
+        vars["--chat-user"] = colours.background;
+        vars["--chat-user-foreground"] = colours.foreground;
+      }
+      Object.assign(vars, declarations(".rk-quote-wells"));
+      if (bubbles[bubble].accent)
+        Object.assign(vars, declarations('.rk-quote-wells[data-surface="accent"]'));
+      const surface = resolve(`var(${bubbles[bubble].background})`, vars);
+      const well = resolve("var(--rk-well)", vars);
+
+      expect(well, "the well is darker than its bubble").not.toBe(surface);
+      for (const words of ["--rk-well-quote", "--rk-well-text"]) {
+        const colour = resolve(`var(${words})`, vars);
+        expect(contrastRatio(colour, well), `${words} ${colour} on ${well}`).toBeGreaterThanOrEqual(
+          4.5,
+        );
+      }
+      const bar = resolve("var(--rk-well-bar)", vars);
+      expect(contrastRatio(bar, well), `bar ${bar} on ${well}`).toBeGreaterThanOrEqual(3);
+    },
+  );
+});

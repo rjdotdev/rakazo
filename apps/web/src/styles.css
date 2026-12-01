@@ -189,6 +189,33 @@ body,
   text-underline-offset: 3px;
 }
 
+/* The quotes inside a sent bubble (pages/shell/chat/chat-context.tsx) sit in wells a shade darker
+   than the bubble, the quoted words muted and each reply under a bar in the chat's colour. My own
+   bubble is that colour, so there the well is a deeper shade of it and the bar takes the bubble's
+   text colour. */
+.rk-quote-wells {
+  --rk-well: color-mix(in oklab, var(--muted) 88%, var(--foreground));
+  --rk-well-quote: color-mix(in oklab, var(--foreground) 72%, var(--rk-well));
+  --rk-well-text: var(--foreground);
+  --rk-well-bar: color-mix(in oklab, var(--chat-user) 40%, var(--foreground));
+}
+.rk-quote-wells[data-surface="accent"] {
+  --rk-well: color-mix(in oklab, var(--chat-user) 72%, black);
+  --rk-well-quote: color-mix(in oklab, var(--chat-user-foreground) 78%, var(--rk-well));
+  --rk-well-text: var(--chat-user-foreground);
+  --rk-well-bar: var(--chat-user-foreground);
+}
+.rk-quote-well {
+  background-color: var(--rk-well);
+}
+.rk-quote-well-quote {
+  color: var(--rk-well-quote);
+}
+.rk-quote-well-reply {
+  border-inline-start: 2px solid var(--rk-well-bar);
+  color: var(--rk-well-text);
+}
+
 /* Quote strips above the composer (pages/shell/composer/quote-cards.tsx) mark a reply in the
    chat's own colour: a bar beside it, the border of a strip being edited, and the With reply tag,
    a tint of that colour whose words take it halfway to the text colour so they stay readable on

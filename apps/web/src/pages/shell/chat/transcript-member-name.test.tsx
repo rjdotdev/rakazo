@@ -143,14 +143,12 @@ function handoffLine(messageId: string): string {
   return line?.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
-/** The quote card of a reply, as "who: what", the way the card names the author apart from the words. */
+/** The words a reply's quote well shows. */
 function replyLine(messageId: string): string {
-  const card = container.querySelector(
+  const well = container.querySelector(
     `[data-message-id="${messageId}"] [data-testid="reply-parent-preview"]`,
   );
-  const label = card?.querySelector('[data-testid="quote-card-label"]')?.textContent;
-  const words = card?.querySelector('[data-testid="quote-card-text"]')?.textContent;
-  return label ? `${label}: ${words}` : (words ?? "");
+  return well?.querySelector('[data-testid="quote-card-text"]')?.textContent ?? "";
 }
 
 it("group-removed-member-keeps-author-label", () => {
@@ -188,7 +186,7 @@ it("group-removed-member-keeps-author-label", () => {
     handoff: "↪ G2 ← G1",
     g2: "G2",
     gone: "Deleted bot",
-    reply: expect.stringContaining("Deleted bot: Gone"),
+    reply: "Gone",
     plain: null,
   });
   expect(container.querySelector(`[data-message-id="plain"]`)?.textContent).not.toContain(
@@ -214,7 +212,7 @@ it("group-removed-member-keeps-author-label for an archived bot", () => {
 
   expect({ header: header("old"), reply: replyLine("reply") }).toEqual({
     header: "G4",
-    reply: expect.stringContaining("G4: Note"),
+    reply: "Note",
   });
 });
 

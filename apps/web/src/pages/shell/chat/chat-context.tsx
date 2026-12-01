@@ -8,21 +8,13 @@ import {
   replyLineLabel,
   replyLineText,
 } from "@rakazo/core";
-import { cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
+import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useArtifactImage } from "../../../lib/pages/use-artifact-image";
 import { useNearViewport } from "../../../lib/use-near-viewport";
-import {
-  cardExcerpt,
-  QuoteCardBody,
-  QuoteCardList,
-  quoteCardControl,
-  quoteCardFrame,
-  quoteCardInner,
-} from "../composer/quote-card-parts";
-import { QuoteStack, useQuoteStackExpanded } from "../composer/quote-stack";
+import { cardExcerpt } from "../composer/quote-card-parts";
 
 function ReplyThumbnail({
   attachment,
@@ -148,177 +140,176 @@ export function ComposerReplyPreview({
   );
 }
 
+/** Whether a message shows the quotes or the message it replies to. */
+export function hasReplyLine(message: ThreadMessage): boolean {
+  // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
+  if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return false;
+  return Boolean(
+    message.replyToMessageId || message.replyQuote != null || message.extraReplyQuotes?.length,
+  );
+}
+
+/**
+ * One quote inside a sent bubble: the quoted words on one line, which jump to where they were
+ * taken from, and the reply to them under a bar in the chat's colour.
+ */
+function QuoteWell({
+  testId,
+  textTestId,
+  words,
+  quoted,
+  comment,
+  thumbnail,
+  jumpLabel,
+  onJump,
+}: {
+  testId: string;
+  textTestId: string;
+  words: string;
+  /** A passage someone picked, shown in quotation marks; a whole message is shown bare. */
+  quoted: boolean;
+  comment?: string | null;
+  thumbnail?: ReactNode;
+  jumpLabel: string;
+  /** Without it the words are plain text: the source cannot be reached. */
+  onJump?: () => void;
+}) {
+  const line = (
+    <>
+      {thumbnail}
+      <span className="rk-quote-well-quote min-w-0 flex-1 truncate text-body-sm" dir="auto">
+        {quoted ? "\u201c" : null}
+        <span data-testid={textTestId}>{words}</span>
+        {quoted ? "\u201d" : null}
+      </span>
+    </>
+  );
+  return (
+    <li className="rk-quote-well min-w-0 rounded-xl px-3 py-2.5">
+      {onJump ? (
+        <button
+          type="button"
+          data-testid={testId}
+          aria-label={jumpLabel}
+          onClick={onJump}
+          className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-md text-start outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {line}
+        </button>
+      ) : (
+        <div data-testid={testId} className="flex min-w-0 items-center gap-2">
+          {line}
+        </div>
+      )}
+      {comment ? (
+        <p
+          data-testid="reply-quote-comment"
+          className="rk-quote-well-reply m-0 mt-1.5 line-clamp-3 break-words ps-2.5 text-body"
+          dir="auto"
+        >
+          {comment}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * The quotes of a sent reply, as wells stacked in their order inside its bubble, above its words.
+ */
 export function ReplyLine({
   message,
   fallbackText,
   target,
-  author,
-  extraAuthor,
+  surface,
   canJumpToExtra,
   onJump,
 }: {
   message: ThreadMessage;
   fallbackText?: string;
   target?: ArtifactTarget;
-  author: string;
-  /**
-   * Who wrote a further quoted message, for the cards after the first, by its place among them;
-   * undefined when that cannot be told, and the card then names no one.
-   */
-  extraAuthor?: (quote: ExtraReplyQuote, index: number) => string | undefined;
+  /** "accent" on my own bubble, which wears the chat's colour; the wells darken it. */
+  surface?: "accent";
   /**
    * Whether a further quote's source can be jumped to, by its place among them. The saved quote
    * does not say if its source was deleted or sits in another thread, so only a source that is
-   * loaded counts; the others stay plain cards. Without it every further quote is a jump.
+   * loaded counts; the others stay plain text. Without it every further quote is a jump.
    */
   canJumpToExtra?: (quote: ExtraReplyQuote, index: number) => boolean;
-  /** `quote` is the selected passage the card quotes; a plain reply names the message only. */
+  /** `quote` is the selected passage the well quotes; a plain reply names the message only. */
   onJump?: (id: string, quote?: string) => void;
 }) {
   const { t } = useLingui();
-  const [expanded, setExpanded] = useQuoteStackExpanded(message.id);
-  // Peer receipts use internal reply links for routing; their bodies belong in the peer view.
-  if (isPeerReceiptBlocks(message.blocks) || isPageOriginReply(message)) return null;
+  if (!hasReplyLine(message)) return null;
   const extraQuotes = message.extraReplyQuotes ?? [];
-  if (!message.replyToMessageId && message.replyQuote == null && !extraQuotes.length) return null;
   const unavailable = message.replyPreview === null || !message.replyToMessageId;
   const attachment = message.replyPreview?.attachment;
   const text = replyLineLabel(message, fallbackText, {
     photo: t`Photo`,
     attachment: t`Attachment`,
   });
-  // The accessible name keeps a shorter excerpt than the card, which clips the rest itself.
+  // The accessible name keeps a shorter excerpt than the well, which clips the rest itself.
   const nameOf = (words: string) => cardExcerpt(words).slice(0, 120);
-  const excerpt = nameOf(text);
-  // A card is the control that jumps to the message the quote came from; the same testid marks
-  // its words in the first quote and in every further one.
   const quoted = message.replyQuote != null;
-  const jumpCard = cn(quoteCardInner, quoteCardControl, "w-full pe-2.5");
-  const side = message.role === "user" ? "items-end" : "items-start";
-  const plainCards =
-    unavailable || (canJumpToExtra && extraQuotes.some((quote, i) => !canJumpToExtra(quote, i)));
-  const thumbnail =
-    attachment?.kind === "image" && target ? (
-      <ReplyThumbnail attachment={attachment} target={target} lazy />
-    ) : null;
-  // What the stack's front card shows while it rests: the words, never a control.
-  const stackTestIds = { textTestId: "quote-stack-text", commentTestId: "quote-stack-comment" };
-  const stackFront = unavailable ? (
-    <QuoteCardBody
-      excerpt={t`Original message unavailable`}
-      comment={message.replyQuoteComment}
-      {...stackTestIds}
-    />
-  ) : (
-    <QuoteCardBody
-      excerpt={cardExcerpt(text)}
-      label={author}
-      comment={message.replyQuoteComment}
-      thumbnail={thumbnail}
-      {...stackTestIds}
-    />
-  );
-  const row = (
-    <QuoteCardList
-      label={t`Quotes`}
-      testId="reply-quote-cards"
-      className="mb-1"
-      focusable={Boolean(plainCards)}
+  const replyTo = message.replyToMessageId;
+  return (
+    <ul
+      aria-label={t`Quotes`}
+      data-testid="reply-quote-wells"
+      data-surface={surface}
+      className="rk-quote-wells m-0 flex w-full min-w-0 list-none flex-col gap-2 p-0"
     >
-      <li className={quoteCardFrame}>
-        {unavailable ? (
-          <div data-testid="reply-parent-preview" className={cn(quoteCardInner, "pe-2.5")}>
-            <QuoteCardBody
-              excerpt={t`Original message unavailable`}
-              comment={message.replyQuoteComment}
-              commentTestId="reply-quote-comment"
-            />
-          </div>
-        ) : (
-          <button
-            type="button"
-            data-testid="reply-parent-preview"
-            aria-label={
-              quoted
-                ? t`Jump to original message: ${excerpt}`
-                : t`Jump to replied message: ${excerpt}`
-            }
-            onClick={() => {
-              if (!message.replyToMessageId) return;
-              // Only a text selection has a passage to show; replying to a whole message does not.
-              if (message.replyQuote?.trim())
-                onJump?.(message.replyToMessageId, message.replyQuote);
-              else onJump?.(message.replyToMessageId);
-            }}
-            className={jumpCard}
-          >
-            <QuoteCardBody
-              excerpt={cardExcerpt(text)}
-              label={author}
-              comment={message.replyQuoteComment}
-              textTestId={quoted ? "quote-jump" : "quote-card-text"}
-              commentTestId="reply-quote-comment"
-              thumbnail={thumbnail}
-            />
-          </button>
-        )}
-      </li>
+      {unavailable ? (
+        <QuoteWell
+          testId="reply-parent-preview"
+          textTestId="quote-card-text"
+          words={t`Original message unavailable`}
+          quoted={false}
+          comment={message.replyQuoteComment}
+          jumpLabel=""
+        />
+      ) : (
+        <QuoteWell
+          testId="reply-parent-preview"
+          textTestId={quoted ? "quote-jump" : "quote-card-text"}
+          words={cardExcerpt(text)}
+          quoted={quoted}
+          comment={message.replyQuoteComment}
+          thumbnail={
+            attachment?.kind === "image" && target ? (
+              <ReplyThumbnail attachment={attachment} target={target} lazy />
+            ) : null
+          }
+          jumpLabel={
+            quoted
+              ? t`Jump to original message: ${nameOf(text)}`
+              : t`Jump to replied message: ${nameOf(text)}`
+          }
+          onJump={() => {
+            if (!replyTo) return;
+            // Only a text selection has a passage to show; replying to a whole message does not.
+            if (message.replyQuote?.trim()) onJump?.(replyTo, message.replyQuote);
+            else onJump?.(replyTo);
+          }}
+        />
+      )}
       {extraQuotes.map((quote, index) => {
         const label = replyLineText(quote.text, undefined, "");
-        const quoteAuthor = extraAuthor?.(quote, index);
-        const words = cardExcerpt(label);
+        const reachable = !canJumpToExtra || canJumpToExtra(quote, index);
         return (
-          // The same text can be quoted twice from different messages, so the place keeps keys apart.
-          <li key={`${quote.messageId}:${index}`} className={quoteCardFrame}>
-            {canJumpToExtra && !canJumpToExtra(quote, index) ? (
-              <div data-testid="reply-extra-preview" className={cn(quoteCardInner, "pe-2.5")}>
-                <QuoteCardBody
-                  excerpt={words}
-                  label={quoteAuthor}
-                  comment={quote.comment}
-                  commentTestId="reply-quote-comment"
-                />
-              </div>
-            ) : (
-              <button
-                type="button"
-                data-testid="reply-extra-preview"
-                aria-label={t`Jump to original message: ${nameOf(label)}`}
-                onClick={() => onJump?.(quote.messageId, quote.text)}
-                className={jumpCard}
-              >
-                <QuoteCardBody
-                  excerpt={words}
-                  label={quoteAuthor}
-                  comment={quote.comment}
-                  textTestId="quote-jump"
-                  commentTestId="reply-quote-comment"
-                />
-              </button>
-            )}
-          </li>
+          <QuoteWell
+            // The same text can be quoted twice from different messages, so the place keeps keys apart.
+            key={`${quote.messageId}:${index}`}
+            testId="reply-extra-preview"
+            textTestId={reachable ? "quote-jump" : "quote-card-text"}
+            words={cardExcerpt(label)}
+            quoted
+            comment={quote.comment}
+            jumpLabel={t`Jump to original message: ${nameOf(label)}`}
+            onJump={reachable ? () => onJump?.(quote.messageId, quote.text) : undefined}
+          />
         );
       })}
-    </QuoteCardList>
-  );
-  const count = 1 + extraQuotes.length;
-  // The wrapper aligns in the frame's direction; each card keeps its own text direction. An open
-  // row of several widens the bubble's frame to its limit, the width its cards are sized by.
-  return (
-    <div
-      className={cn(
-        "flex flex-col",
-        side,
-        count > 1 && expanded && "rk-quote-row-frame w-screen max-w-full",
-      )}
-    >
-      <QuoteStack
-        count={count}
-        front={stackFront}
-        row={row}
-        expanded={expanded}
-        onExpandedChange={setExpanded}
-      />
-    </div>
+    </ul>
   );
 }

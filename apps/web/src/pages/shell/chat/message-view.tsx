@@ -11,12 +11,7 @@ import type {
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
-import {
-  isPeerReceiptBlocks,
-  isToolActivityBlock,
-  messageAuthorName,
-  otherAuthor,
-} from "@rakazo/core";
+import { isPeerReceiptBlocks, isToolActivityBlock, otherAuthor } from "@rakazo/core";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
@@ -52,7 +47,7 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { ReplyLine } from "./chat-context";
+import { hasReplyLine, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
@@ -213,13 +208,36 @@ export const MessageView = memo(function MessageView({
     [mentions, onOpenBot, peerBot],
   );
   const author = message.role === "user" ? otherAuthor(message.author, meId) : undefined;
-  const quoteBotName = (botId: string | undefined) =>
-    (botId ? peerBot(botId)?.name : undefined) ?? memberName?.(botId);
   const speakerBot = message.botId ? peerBot?.(message.botId) : undefined;
   const speakerColorDef = useMemo(
     () => resolvePersonaColorDef(message.botId ?? "bot", speakerBot?.color),
     [message.botId, speakerBot?.color],
   );
+  const peerReceipt = isPeerReceiptBlocks(message.blocks);
+  // My own bubble wears the chat's colour; the quotes' wells take a deeper shade of it.
+  const ownBubble = message.role === "user" && !author && !peerReceipt;
+  const firstTextIndex = message.blocks.findIndex((block) => block.kind === "text");
+  const quoteWells = hasReplyLine(message) ? (
+    <ReplyLine
+      target={artifactTarget}
+      message={message}
+      fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
+      surface={ownBubble ? "accent" : undefined}
+      // A quote whose source is not in the loaded page may be deleted, or from another thread.
+      canJumpToExtra={(_quote, index) => quoteParents?.[index] !== undefined}
+      onJump={onJumpToMessage}
+    />
+  ) : null;
+  // The wells sit above the words in the message's first text bubble; a reply made only of
+  // quotes gets a bubble of its own.
+  const narrationBubble =
+    isNarration &&
+    visibleNarrationBlocks.length > 0 &&
+    !isToolOnlyNarration(message.blocks, showToolActivity);
+  const wellsAlone =
+    quoteWells !== null && (isNarration ? !narrationBubble : firstTextIndex === -1);
+  const wellsIn = (i: number) =>
+    quoteWells && i === firstTextIndex ? <div className="mb-2.5">{quoteWells}</div> : null;
   const messageContext = (
     <>
       {hideSenderLabel ? null : speakerName ? (
@@ -244,44 +262,35 @@ export const MessageView = memo(function MessageView({
           {author.name}
         </div>
       ) : null}
-      <ReplyLine
-        target={artifactTarget}
-        message={message}
-        fallbackText={replyParent ? previewMessageText(replyParent) : undefined}
-        author={messageAuthorName(
-          {
-            role: message.replyPreview?.role ?? replyParent?.role,
-            botId: message.replyPreview?.botId ?? replyParent?.botId,
-            author: message.replyPreview?.author ?? replyParent?.author,
-          },
-          meId,
-          quoteBotName,
-          { you: t`You`, bot: t`Bot` },
-        )}
-        // The saved quote names no person: only a loaded source message proves who wrote it,
-        // and a paged-out one stays unnamed rather than read as the viewer's.
-        extraAuthor={(quote, index) => {
-          const source = quote.role === "user" ? quoteParents?.[index] : quote;
-          return source
-            ? messageAuthorName(source, meId, quoteBotName, { you: t`You`, bot: t`Bot` })
-            : undefined;
-        }}
-        // A quote whose source is not in the loaded page may be deleted, or from another thread.
-        canJumpToExtra={(_quote, index) => quoteParents?.[index] !== undefined}
-        onJump={onJumpToMessage}
-      />
+      {wellsAlone ? (
+        <div
+          className={cn(
+            "mb-2 flex w-full",
+            message.role === "user" && !peerReceipt ? "justify-end" : "justify-start",
+          )}
+        >
+          <div
+            data-testid={message.role === "user" ? "message-user-bubble" : "message-bot-bubble"}
+            className={cn(
+              "w-md max-w-full rounded-2xl p-2 text-body-lg",
+              ownBubble ? "bg-chat-user text-chat-user-foreground" : "bg-muted text-foreground",
+            )}
+          >
+            {quoteWells}
+          </div>
+        </div>
+      ) : null}
     </>
   );
   // Anchored below the speaker and reply line so the rail centers on the bubble itself.
   // A message with text and attachments anchors it on its first text bubble.
-  const textAnchorIndex = message.blocks.findIndex((block) => block.kind === "text");
+  const textAnchorIndex = firstTextIndex;
   const canReadAloud =
     textAnchorIndex !== -1 || message.blocks.some((block) => block.kind === "feedback_receipt");
   const hoverAnchorIndex =
     textAnchorIndex === -1
       ? message.blocks.findIndex((block) => block.kind === "ask")
       : textAnchorIndex;
-  const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
       message={message}
@@ -321,6 +330,7 @@ export const MessageView = memo(function MessageView({
               className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
+              {quoteWells}
               {visibleNarrationBlocks.map((block, i) => {
                 if (block.kind === "steps") {
                   return (
@@ -659,17 +669,26 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-user-bubble"
-                  data-quote-message-id={quoteMessageId}
-                  data-quote-surface={author ? undefined : "accent"}
                   className={cn(
-                    "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
+                    "max-w-full rounded-2xl px-4 py-2.5 text-body-lg",
+                    quoteWells && i === firstTextIndex && "w-md max-w-full p-2",
                     author
                       ? "bg-muted text-foreground/90"
                       : "bg-chat-user text-chat-user-foreground",
                   )}
-                  dir="auto"
                 >
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  {wellsIn(i)}
+                  <div
+                    data-quote-message-id={quoteMessageId}
+                    data-quote-surface={author ? undefined : "accent"}
+                    className={cn(
+                      "whitespace-pre-wrap wrap-anywhere",
+                      quoteWells && i === firstTextIndex && "px-2 pb-0.5",
+                    )}
+                    dir="auto"
+                  >
+                    <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  </div>
                 </div>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -686,6 +705,7 @@ export const MessageView = memo(function MessageView({
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
+                  {wellsIn(i)}
                   <div data-quote-message-id={quoteMessageId}>
                     <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
                       {block.text}
