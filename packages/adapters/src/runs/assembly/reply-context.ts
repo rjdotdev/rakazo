@@ -154,10 +154,10 @@ function parsedToolHistory(stored: string | null | undefined): ToolHistory | und
 }
 
 /**
- * The row as stored: its quote columns are plaintext and never hold a comment, so one found there
- * (written by another release) is not read; the sealed blocks are the only place comments come from.
+ * The row as stored: its quote columns never hold a comment, so one found there (written by
+ * another release) is not read; the sealed blocks are the only place comments come from.
  */
-function withoutPlaintextComments<M extends { extraReplyQuotes?: unknown }>(row: M): M {
+function withoutColumnComments<M extends { extraReplyQuotes?: unknown }>(row: M): M {
   if (!Array.isArray(row.extraReplyQuotes)) return row;
   return {
     ...row,
@@ -187,5 +187,5 @@ export async function loadReplyContext(
       replyTo: { select: selection },
     },
   });
-  return source ? replyContext(withoutPlaintextComments(source), threadId) : undefined;
+  return source ? replyContext(withoutColumnComments(source), threadId) : undefined;
 }

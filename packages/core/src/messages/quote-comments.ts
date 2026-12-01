@@ -6,7 +6,7 @@ import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
  * further quotes in order (undefined where a quote has none).
  *
  * The comments are the person's own words, so they are stored inside the message's sealed blocks
- * (on its text block), never in the plaintext reply-quote columns beside it.
+ * (on its text block), never in the reply-quote columns beside it.
  */
 export interface QuoteComments {
   first?: string;
