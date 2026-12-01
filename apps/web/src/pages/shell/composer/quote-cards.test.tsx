@@ -137,6 +137,16 @@ describe("QuoteCardsRow", () => {
     expect(edit[0]!.tabIndex).toBe(0);
   });
 
+  it("draws a card's focus ring inside it, where the scrolling row cannot clip it", () => {
+    render();
+
+    const edit = container.querySelector<HTMLButtonElement>(
+      '[data-testid="quote-card"] button:not([data-testid="quote-card-remove"])',
+    )!;
+    expect(edit.className).toContain("focus-visible:ring-inset");
+    expect(edit.className).toContain("hover:bg-foreground/5");
+  });
+
   it("reopens a card's comment on click, handing over where the card is", () => {
     render();
 

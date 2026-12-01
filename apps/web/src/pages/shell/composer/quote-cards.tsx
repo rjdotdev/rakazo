@@ -7,6 +7,7 @@ import {
   cardExcerpt,
   QuoteCardBody,
   QuoteCardList,
+  quoteCardControl,
   quoteCardFrame,
   quoteCardInner,
 } from "./quote-card-parts";
@@ -77,11 +78,7 @@ export function QuoteCardsRow({
                 type="button"
                 aria-label={t`Edit comment on quote: ${excerpt}`}
                 onClick={(event) => onEdit(index, quoteAnchorOf(event.currentTarget))}
-                className={cn(
-                  quoteCardInner,
-                  "pe-8 text-start",
-                  "outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                )}
+                className={cn(quoteCardInner, quoteCardControl, "pe-8")}
               >
                 <QuoteCardBody excerpt={excerpt} comment={card.comment} />
               </button>

@@ -18,6 +18,7 @@ import {
   cardExcerpt,
   QuoteCardBody,
   QuoteCardList,
+  quoteCardControl,
   quoteCardFrame,
   quoteCardInner,
 } from "../composer/quote-card-parts";
@@ -190,11 +191,7 @@ export function ReplyLine({
   // A card is the control that jumps to the message the quote came from; the same testid marks
   // its words in the first quote and in every further one.
   const quoted = message.replyQuote != null;
-  const jumpCard = cn(
-    quoteCardInner,
-    "w-full cursor-pointer pe-2.5 text-start outline-none hover:bg-foreground/5",
-    "focus-visible:ring-2 focus-visible:ring-ring",
-  );
+  const jumpCard = cn(quoteCardInner, quoteCardControl, "w-full pe-2.5");
   const side = message.role === "user" ? "items-end" : "items-start";
   const plainCards =
     unavailable || (canJumpToExtra && extraQuotes.some((quote, i) => !canJumpToExtra(quote, i)));

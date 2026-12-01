@@ -640,6 +640,8 @@ describe("quote cards in a sent reply", () => {
       "Jump to original message: Churn fell to 1.8 percent",
     );
     expect(cards[0]!.dataset.testid).toBe("reply-parent-preview");
+    // Drawn inside the card, so the scrolling row cannot clip it.
+    expect(cards[0]!.className).toContain("focus-visible:ring-inset");
     expect(cards[1]!.dataset.testid).toBe("reply-extra-preview");
     act(() => cards[1]!.click());
     expect(onJump).toHaveBeenCalledExactlyOnceWith("second", "Second span");

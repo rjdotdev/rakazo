@@ -99,6 +99,12 @@ describe("QuoteCommentPill", () => {
     expect(document.activeElement).toBe(input());
   });
 
+  it("rings the arrow when the keyboard reaches it", () => {
+    render();
+
+    expect(arrow().className).toContain("focus-visible:ring-2");
+  });
+
   it("confirms the comment with Enter", () => {
     render();
     type("worth a look");

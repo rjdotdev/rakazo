@@ -187,7 +187,7 @@ export function QuoteCommentPill({
         type="button"
         aria-label={t`Add comment`}
         onClick={() => onSubmit(value)}
-        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground hover:opacity-90"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card"
       >
         <ArrowUp size={14} strokeWidth={2.25} aria-hidden="true" />
       </button>

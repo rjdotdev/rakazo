@@ -13,6 +13,13 @@ export const quoteCardFrame =
 /** The layout of whatever fills the frame, whether a button or plain text; the caller sets the end padding. */
 export const quoteCardInner = "flex min-w-0 flex-1 items-start gap-2 rounded-xl py-1.5 ps-2.5";
 
+/**
+ * A card that is a button: a light wash on hover, and a focus ring drawn inside it, where the
+ * scrolling row cannot clip it.
+ */
+export const quoteCardControl =
+  "cursor-pointer text-start outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+
 /** A card holds two lines of the quoted words; the rest is for the transcript. */
 const EXCERPT_CHARS = 200;
 
