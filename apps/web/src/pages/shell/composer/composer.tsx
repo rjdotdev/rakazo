@@ -64,6 +64,7 @@ import type { QuoteCommentEdit, StackedQuote } from "./composer-quotes";
 import { ComposerQuotes, composerQuoteCards, stackedQuotesKey } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
+import { QuoteStripsFooter } from "./quote-cards";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
 import { useComposerTriggers } from "./use-composer-triggers";
@@ -952,6 +953,7 @@ const ComposerBody = memo(function Composer({
           onStop={() => void onStop()}
         />
       </div>
+      {quoteCards.length > 0 ? <QuoteStripsFooter cards={quoteCards} /> : null}
     </fieldset>
   );
 });

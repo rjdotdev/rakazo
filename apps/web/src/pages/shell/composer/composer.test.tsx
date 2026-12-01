@@ -1018,6 +1018,19 @@ describe("Composer", () => {
     expect(onClearReply).not.toHaveBeenCalled();
   });
 
+  it("counts the quotes below the message input, not above it", () => {
+    renderComposer(async () => true, {
+      replyTarget: reply,
+      replyQuote: "original",
+      extraQuotes: stacked("second"),
+    });
+    const footer = container?.querySelector('[data-testid="quote-strips-footer"]');
+    const bar = container?.querySelector('[data-testid="composer-bar"]');
+    expect(footer?.textContent).toBe("2 quotes click a quote to edit its reply");
+    expect(bar!.compareDocumentPosition(footer!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar!.contains(footer!)).toBe(false);
+  });
+
   it("hands focus to the promoted strip's x after removing the first quote", () => {
     const extras = [stacked("quote 1")[0]!, stacked("quote 2")[0]!];
     renderComposer(async () => true, {
@@ -1064,6 +1077,7 @@ describe("Composer", () => {
     renderComposer(async () => true, { replyTarget: reply });
     expect(container?.querySelector('[data-testid="reply-chip"]')).not.toBeNull();
     expect(container?.querySelector('[data-testid="quote-strips"]')).toBeNull();
+    expect(container?.querySelector('[data-testid="quote-strips-footer"]')).toBeNull();
   });
 
   const replyField = () =>

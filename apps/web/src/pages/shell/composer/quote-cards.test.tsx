@@ -6,7 +6,7 @@ import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatFindBar } from "../chat/chat-find-bar";
 import type { QuoteCard } from "./quote-cards";
-import { QuoteStrips } from "./quote-cards";
+import { QuoteStrips, QuoteStripsFooter } from "./quote-cards";
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -251,8 +251,14 @@ describe("QuoteStrips", () => {
     expect(onSetComment).toHaveBeenCalledExactlyOnceWith(0, "unsent");
   });
 
-  it("counts the quotes and the replies under the strips", () => {
-    render([...cards, { id: "pick-3", excerpt: "third", comment: "yes" }]);
+  it("counts the quotes and the replies", () => {
+    act(() =>
+      root.render(
+        <QuoteStripsFooter
+          cards={[...cards, { id: "pick-3", excerpt: "third", comment: "yes" }]}
+        />,
+      ),
+    );
 
     expect(all("quote-strips-footer")[0]!.textContent).toBe(
       "3 quotes 2 with reply click a quote to edit its reply",
@@ -260,7 +266,7 @@ describe("QuoteStrips", () => {
   });
 
   it("leaves the reply count out when no quote has one", () => {
-    render(many(1));
+    act(() => root.render(<QuoteStripsFooter cards={many(1)} />));
 
     expect(all("quote-strips-footer")[0]!.textContent).toBe(
       "1 quote click a quote to edit its reply",

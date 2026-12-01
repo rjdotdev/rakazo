@@ -20,7 +20,7 @@ export type QuoteCard = {
 
 /**
  * The quotes of the reply as strips stacked above the message field, first quote on top, with no
- * limit on how many. Clicking a strip edits its reply in place; its x drops just that quote, and
+ * limit on how many; `QuoteStripsFooter` counts them below the field. Clicking a strip edits its reply in place; its x drops just that quote, and
  * Escape drops them all.
  */
 export function QuoteStrips({
@@ -78,8 +78,6 @@ export function QuoteStrips({
     if (remove) remove.focus();
     else focusField();
   }, [ids, focusField]);
-  const replies = cards.filter((card) => card.comment).length;
-  const quotes = plural(cards.length, { one: "# quote", other: "# quotes" });
   return (
     // The composer's top overlaps the transcript, so the strips need their own backdrop.
     <div
@@ -117,19 +115,28 @@ export function QuoteStrips({
           />
         ))}
       </ul>
-      <p
-        data-testid="quote-strips-footer"
-        className="m-0 mt-1.5 flex flex-wrap items-center gap-x-2 ps-3.5 text-label text-muted-foreground"
-      >
-        <span>{quotes}</span>
-        {replies > 0 && (
-          <>
-            <FooterDot /> <span>{t`${replies} with reply`}</span>
-          </>
-        )}
-        <FooterDot /> <span>{t`click a quote to edit its reply`}</span>
-      </p>
     </div>
+  );
+}
+
+/** How many quotes the reply holds and how many have a reply, under the message field. */
+export function QuoteStripsFooter({ cards }: { cards: readonly QuoteCard[] }) {
+  const { t } = useLingui();
+  const replies = cards.filter((card) => card.comment).length;
+  const quotes = plural(cards.length, { one: "# quote", other: "# quotes" });
+  return (
+    <p
+      data-testid="quote-strips-footer"
+      className="m-0 mt-3 flex flex-wrap items-center gap-x-2 ps-3.5 text-body-sm text-muted-foreground"
+    >
+      <span>{quotes}</span>
+      {replies > 0 && (
+        <>
+          <FooterDot /> <span>{t`${replies} with reply`}</span>
+        </>
+      )}
+      <FooterDot /> <span>{t`click a quote to edit its reply`}</span>
+    </p>
   );
 }
 
