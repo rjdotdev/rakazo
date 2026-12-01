@@ -4,6 +4,7 @@ import path from "node:path";
 import { act, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import type { Mock } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuoteStack, useQuoteStackExpanded } from "./quote-stack";
 
@@ -15,7 +16,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 let container: HTMLDivElement;
 let root: Root;
-let jump: ReturnType<typeof vi.fn>;
+let jump: Mock<(words: string) => void>;
 
 const bodies = ["First words", "Second words", "Third words", "Fourth words", "Fifth words"];
 
@@ -60,7 +61,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  jump = vi.fn();
+  jump = vi.fn<(words: string) => void>();
 });
 afterEach(() => {
   act(() => root.unmount());

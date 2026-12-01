@@ -202,12 +202,14 @@ export function ReplyLine({
       <ReplyThumbnail attachment={attachment} target={target} lazy />
     ) : null;
   // What the stack shows of each card while it rests: the words, never a control.
+  const stackTestIds = { textTestId: "quote-stack-text", commentTestId: "quote-stack-comment" };
   const stackCards = [
     unavailable ? (
       <QuoteCardBody
         key="first"
         excerpt={t`Original message unavailable`}
         comment={message.replyQuoteComment}
+        {...stackTestIds}
       />
     ) : (
       <QuoteCardBody
@@ -216,6 +218,7 @@ export function ReplyLine({
         label={author}
         comment={message.replyQuoteComment}
         thumbnail={thumbnail}
+        {...stackTestIds}
       />
     ),
     ...extraQuotes
@@ -226,6 +229,7 @@ export function ReplyLine({
           excerpt={cardExcerpt(replyLineText(quote.text, undefined, ""))}
           label={extraAuthor?.(quote, index)}
           comment={quote.comment}
+          {...stackTestIds}
         />
       )),
   ];

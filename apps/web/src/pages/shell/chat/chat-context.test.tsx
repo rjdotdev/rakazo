@@ -274,7 +274,7 @@ it("keeps the stacked quotes of a reply whose first target was deleted", () => {
   expect(container.querySelector('[data-testid="reply-parent-preview"]')?.textContent).toBe(
     "Original message unavailable",
   );
-  const buttons = container.querySelectorAll("li > button");
+  const buttons = container.querySelectorAll<HTMLButtonElement>("li > button");
   expect(buttons).toHaveLength(1);
   expect(cardList().map((card) => card.text)).toEqual([
     "Original message unavailable",

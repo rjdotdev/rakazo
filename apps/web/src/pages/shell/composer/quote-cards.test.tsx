@@ -32,6 +32,12 @@ function render(next = cards) {
   );
 }
 
+const many = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `m-${index}:0`,
+    excerpt: `Excerpt ${index}`,
+  }));
+
 const all = (testId: string) => [
   ...container.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`),
 ];
@@ -166,12 +172,55 @@ describe("QuoteCardsRow", () => {
     expect(onRemove).not.toHaveBeenCalled();
   });
 
+  it("keeps up to four quotes in the row, where each keeps its x", () => {
+    render(many(4));
+
+    expect(container.querySelector('[data-testid="quote-stack"]')).toBeNull();
+    expect(all("quote-card-remove")).toHaveLength(4);
+  });
+
+  it("rests five or more quotes as a stack that opens into the row", () => {
+    render(many(5));
+
+    expect(container.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
+    const toggle = container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!;
+    expect(toggle.getAttribute("aria-label")).toBe("Show all 5 quotes");
+    expect(container.querySelector('[data-testid="quote-stack-front"]')!.textContent).toBe(
+      "Excerpt 0",
+    );
+
+    act(() => toggle.click());
+
+    expect(all("quote-card")).toHaveLength(5);
+  });
+
+  it("keeps the stack resting when another quote is added", () => {
+    render(many(5));
+
+    render(many(6));
+
+    expect(container.querySelector('[data-testid="quote-cards-row"]')).toBeNull();
+    expect(
+      container.querySelector('[data-testid="quote-stack-toggle"]')!.getAttribute("aria-label"),
+    ).toBe("Show all 6 quotes");
+  });
+
+  it("cancels the whole reply on Escape while the quotes rest as a stack", () => {
+    render(many(5));
+
+    act(
+      () =>
+        void window.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", cancelable: true }),
+        ),
+    );
+
+    expect(onCancel).toHaveBeenCalledOnce();
+  });
+
   it("takes any number of quotes and never says a limit was reached", () => {
-    const many = Array.from({ length: 8 }, (_, index) => ({
-      id: `m-${index}:0`,
-      excerpt: `Excerpt ${index}`,
-    }));
-    render(many);
+    render(many(8));
+    act(() => container.querySelector<HTMLElement>('[data-testid="quote-stack-toggle"]')!.click());
 
     expect(all("quote-card")).toHaveLength(8);
     expect(container.querySelector('[data-testid="reply-stack-limit"]')).toBeNull();
