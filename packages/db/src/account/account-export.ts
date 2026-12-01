@@ -130,7 +130,7 @@ type ExportedMessageRow = {
 
 /**
  * One message as the archive holds it. The comments on its quotes ride inside its blocks, as
- * they do in the database, trimmed and capped; the plaintext quote column carries none.
+ * they do in the database, trimmed and capped; the quote column carries none.
  */
 export function messageRecord(
   message: ExportedMessageRow,

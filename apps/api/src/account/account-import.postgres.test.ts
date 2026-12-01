@@ -507,13 +507,15 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(dangling).not.toHaveProperty("botId");
     expect(dangling!.messageId).not.toBe("src-msg-gone");
 
-    // The comments are sealed with the body; the plaintext quote column holds none.
+    // The comments are sealed with the body, and the further quoted passages beside it.
     const [rawReply] = await system.$queryRaw<Array<{ blocks: string; extra: string }>>`
       SELECT blocks::text AS blocks, "extraReplyQuotes"::text AS extra
       FROM messages WHERE id = ${messages[1]!.id}
     `;
     expect(rawReply!.blocks).not.toMatch(/Plan note|CORNFLOWER/);
     expect(rawReply!.extra).not.toContain("CORNFLOWER");
+    expect(rawReply!.extra).not.toMatch(/secret|gone/);
+    expect(rawReply!.extra).toContain("rkz1:");
 
     const [rawMessage] = await system.$queryRaw<Array<{ blocks: string }>>`
       SELECT blocks::text AS blocks FROM messages WHERE id = ${messages[0]!.id}

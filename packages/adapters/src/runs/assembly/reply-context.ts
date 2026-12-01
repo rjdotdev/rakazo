@@ -38,7 +38,7 @@ type ReplyMessage = QuotedMessage & {
 
 /**
  * What a reply's quotes were commented, in the person's words. They live in the sealed blocks
- * (on the text block that carries them) and nowhere in the plaintext quote columns; a reader that
+ * (on the text block that carries them) and nowhere in the quote columns; a reader that
  * already opened the blocks hands them over beside their quotes instead. Trimmed and capped,
  * nothing when blank.
  */

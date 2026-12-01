@@ -672,7 +672,7 @@ export async function sendThreadMessage(
       let replyQuote: string | undefined;
       let extraReplyQuotes: ExtraReplyQuote[] | undefined;
       // Each further quote's comment, by position. Comments go into the sealed blocks, never
-      // into the plaintext quote columns, so `extraReplyQuotes` above is stored without them.
+      // into the quote columns, so `extraReplyQuotes` above is stored without them.
       let extraComments: Array<string | undefined> = [];
       let replyPreview: ReplyPreview | null | undefined;
       let repliedBotId: string | undefined;

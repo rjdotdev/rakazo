@@ -17,8 +17,8 @@ import { markThreadReadForAuthor, markThreadUnreadForMembers } from "./thread-re
 
 /**
  * The further excerpts a stored reply quotes; none when the column is empty or unreadable. The
- * column is plaintext, so it never holds a comment: comments live in the sealed blocks, and
- * one found here (from a row written by another release) is not read.
+ * column never holds a comment: comments live in the blocks, and one found here (from a row
+ * written by another release) is not read.
  */
 export function storedExtraReplyQuotes(message: {
   id: string;
@@ -56,7 +56,7 @@ function withoutCarrier<M extends { blocks: Prisma.JsonValue }>(message: M): M {
 
 /**
  * A message read for a run with its quote comments handed over beside their quotes, as a page
- * shows them: trimmed and capped, never taken from the plaintext quote column.
+ * shows them: trimmed and capped, never taken from the quote column.
  */
 function withLiftedQuoteComments<
   M extends { blocks: Prisma.JsonValue; extraReplyQuotes?: Prisma.JsonValue | null },
@@ -447,7 +447,7 @@ export async function createThreadMessageInTransaction(
   }
   // Kept calls never stay in the blocks clients read; they go in their own encrypted column.
   // Comments on the quotes are the person's words: they go into the sealed blocks, and the
-  // plaintext quote columns beside them never hold one.
+  // quote columns beside them never hold one.
   const commented =
     input.extraReplyQuotes?.some((quote) => quote.comment) || input.replyQuoteComment;
   const split = splitToolHistory(

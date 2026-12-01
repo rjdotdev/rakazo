@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { messageRecord } from "../account/account-export.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -8,7 +9,11 @@ import type { ContentExportRecord } from "../history/content-export.js";
 import { exportContent } from "../history/content-export.js";
 import { readHistory, searchHistory } from "../history/history-retrieval.js";
 import { appendEventInTransaction } from "../threads/events.js";
-import { createThreadMessage, createThreadMessageInTransaction } from "../threads/messages.js";
+import {
+  createThreadMessage,
+  createThreadMessageInTransaction,
+  storedExtraReplyQuotes,
+} from "../threads/messages.js";
 import { ContentDecryptionError } from "./content-crypto.js";
 import { contentEncryptionOf } from "./content-encryption.js";
 import { LocalKeyProvider, masterKeysFromEnv } from "./content-keys.js";
@@ -258,6 +263,98 @@ describePostgres("content encryption (PostgreSQL)", () => {
         { kind: "text", text: "Why these?", quoteComments: ["GENTIAN first", "GENTIAN second"] },
       ]);
       expect((await searchHistory(prisma, scope, { query: "gentian" })).messages).toEqual([]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("seals a reply's further quoted passages, reads and exports them opened, and keeps them out of search", () =>
+    runAsSystem("test fixture", async () => {
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Compare these" }],
+        replyQuote: "first passage",
+        extraReplyQuotes: [
+          { messageId: `enc-q-${suffix}`, role: "bot", botId, text: "WISTERIA passage" },
+        ],
+      });
+      const stored = async () =>
+        (
+          await raw.query<{ extra: string }>(
+            `SELECT "extraReplyQuotes"::text AS extra FROM messages WHERE id = $1`,
+            [message.id],
+          )
+        ).rows[0]!.extra;
+      expect(await stored()).not.toContain("WISTERIA");
+      expect(await stored()).not.toContain(botId);
+      expect(await stored()).toContain("rkz1:");
+      const quote = { messageId: `enc-q-${suffix}`, role: "bot", botId, text: "WISTERIA passage" };
+      const read = await prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+      expect(storedExtraReplyQuotes(read)).toEqual([quote]);
+      // The account export reads the column with a select, as here.
+      const selected = await prisma.message.findUniqueOrThrow({
+        where: { id: message.id },
+        select: {
+          id: true,
+          seq: true,
+          role: true,
+          blocks: true,
+          botId: true,
+          replyToMessageId: true,
+          replyQuote: true,
+          extraReplyQuotes: true,
+          createdAt: true,
+        },
+      });
+      const record = messageRecord(selected, threadId, (id) => id);
+      expect(record).toMatchObject({ extraReplyQuotes: [quote] });
+      // Search reads a message's own words, as it does for a plaintext row.
+      expect((await searchHistory(prisma, scope, { query: "wisteria" })).messages).toEqual([]);
+      expect(
+        (await searchHistory(prisma, scope, { query: "compare these" })).messages.map(
+          (m) => m.messageId,
+        ),
+      ).toContain(message.id);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("migrates further quoted passages written with encryption off without losing the message's search", () =>
+    runAsSystem("test fixture", async () => {
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "About the cormorants" }],
+        replyQuote: "first passage",
+      });
+      // As a release that left the column plaintext stored it.
+      const plaintext = [{ messageId: `enc-q-${suffix}`, role: "bot", text: "LARKSPUR passage" }];
+      await raw.query(`UPDATE messages SET "extraReplyQuotes" = $2::jsonb WHERE id = $1`, [
+        message.id,
+        JSON.stringify(plaintext),
+      ]);
+      const stored = async () =>
+        (
+          await raw.query<{ extra: string }>(
+            `SELECT "extraReplyQuotes"::text AS extra FROM messages WHERE id = $1`,
+            [message.id],
+          )
+        ).rows[0]!.extra;
+      const status = await contentEncryptionStatus(prisma);
+      expect(
+        status.tables.find((t) => t.table === "messages.extraReplyQuotes")!.plaintext,
+      ).toBeGreaterThan(0);
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).not.toContain("LARKSPUR");
+      const read = await prisma.message.findUniqueOrThrow({ where: { id: message.id } });
+      expect(read.extraReplyQuotes).toEqual(plaintext);
+      const found = async () =>
+        (await searchHistory(prisma, scope, { query: "cormorants" })).messages.map(
+          (m) => m.messageId,
+        );
+      expect(await found()).toEqual([message.id]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(JSON.parse(await stored())).toEqual(plaintext);
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await found()).toEqual([message.id]);
       await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
     }));
 

@@ -44,7 +44,14 @@ interface FieldSpec {
    * search never indexes it, so it never reaches a client through an ordinary read.
    */
   hidden?: boolean;
+  /**
+   * Sealed and read like the rest, but never search-indexed: it repeats words that belong to
+   * other rows, and search matches a row by its own words, sealed or not.
+   */
+  unindexed?: boolean;
 }
+
+const indexedField = (spec: FieldSpec) => !spec.hidden && !spec.unindexed;
 
 interface ModelSpec {
   table: SpaceSource;
@@ -60,7 +67,12 @@ interface ModelSpec {
 export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   Message: {
     table: "messages",
-    fields: { blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS }, toolHistory: { hidden: true } },
+    fields: {
+      blocks: { plainKeys: MESSAGE_BLOCK_PLAIN_KEYS },
+      toolHistory: { hidden: true },
+      /** Copies of the passages a reply quotes after the first. */
+      extraReplyQuotes: { plainKeys: NO_PLAINTEXT_KEYS, unindexed: true },
+    },
     space: { parent: "threads" },
     ownerRelation: "thread",
     searchTokens: "han-pairs",
@@ -420,11 +432,13 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
       const plainKeys = spec.fields[field]!.plainKeys;
       let value = next[field];
       if (!plainKeys && isRecord(value) && "set" in value) value = value.set;
-      const indexed = !spec.fields[field]!.hidden;
+      const indexed = indexedField(spec.fields[field]!);
       if (value === null) next[field] = null;
       else if (plainKeys) {
-        words.push(historySearchText(value as Prisma.JsonValue));
-        strings.push(...stringsIn(value));
+        if (indexed) {
+          words.push(historySearchText(value as Prisma.JsonValue));
+          strings.push(...stringsIn(value));
+        }
         next[field] = sealJson(value, plainKeys, encrypt);
       } else if (typeof value === "string") {
         if (indexed) {
@@ -435,7 +449,7 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
       } else throw new Error(`Unsupported write to encrypted ${spec.table}.${field}`);
     }
     // Tokens cover the fields written here: indexed models write all of them together.
-    if (spec.searchTokens && fields.some((field) => !spec.fields[field]!.hidden))
+    if (spec.searchTokens && fields.some((field) => indexedField(spec.fields[field]!)))
       next.searchTokens = searchTokens(
         key,
         { words: words.join("\n"), strings },
@@ -448,7 +462,7 @@ export function withContentEncryption(prisma: PrismaClient, ring: ContentKeyRing
   function touches(spec: ModelSpec, data: unknown, options: { indexedOnly?: boolean } = {}) {
     const rows = Array.isArray(data) ? data : [data];
     const fields = Object.entries(spec.fields)
-      .filter(([, field]) => !options.indexedOnly || !field.hidden)
+      .filter(([, field]) => !options.indexedOnly || indexedField(field))
       .map(([name]) => name);
     return rows.some((row) => isRecord(row) && fields.some((field) => writable(row[field])));
   }

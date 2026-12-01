@@ -299,8 +299,8 @@ export function remapExtraReplyQuotes(
   quotes: NonNullable<RecordOf<"message">["extraReplyQuotes"]>,
   space: SpaceImport,
 ): ExtraReplyQuote[] {
-  // A comment is never kept here: this column is stored unsealed, and comments travel in the
-  // blocks (see `withArchivedQuoteComments`).
+  // A comment is never kept here: comments travel in the blocks (see
+  // `withArchivedQuoteComments`).
   return quotes.map(({ messageId, botId, comment: _comment, ...quote }) => {
     const bot = space.optional(botId ?? null);
     return {
