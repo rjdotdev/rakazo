@@ -494,3 +494,122 @@ it("puts cancelled queued messages back in the composer in sent order, with quot
     await act(async () => root.unmount());
   }
 });
+
+/** A chat whose queued messages can be cancelled back into the composer and sent again. */
+async function queueChat(threadKey = "bot-1") {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  let sender!: Sender;
+  let draft = "";
+  let pending: { id: string; threadKey: string }[] = [];
+  const queued = (nonce: string, payload: object) => ({
+    clientNonce: nonce,
+    state: "queued",
+    payload: { originThreadKey: "bot-1", attachments: [], replyQuote: null, ...payload },
+  });
+  const feedback = {
+    setError: () => undefined,
+    unsentSends: [] as object[],
+    takeBack: vi.fn(async (_attempt: unknown, _stillWanted?: () => boolean) => ({
+      attachments: [],
+      missing: [] as string[],
+    })),
+    sendAttempt: (payload: unknown) => ({
+      payload,
+      clientNonce: "sent",
+      artifactIds: new Map(),
+      state: "queued",
+    }),
+    send: async () => undefined,
+  };
+  const messages = [said("m-1", "alpha beta")];
+  let key = threadKey;
+  function Harness() {
+    sender = useThreadSend({
+      botId: key,
+      readOnly: false,
+      threadKey: key,
+      history: {
+        snapRef: { current: { messages } },
+        pinnedAroundRef: { current: null },
+        jumpScrollTarget: { current: null },
+      },
+      scroll: { follow: () => undefined, behavior: { current: { onOwnSend: () => undefined } } },
+      feedback,
+      attachments: {
+        pendingAttachments: pending,
+        setPendingAttachments: (next: (current: typeof pending) => typeof pending) => {
+          pending = next(pending);
+        },
+        setAttachmentNotice: () => undefined,
+        importingShare: { current: false },
+      },
+      mentionBotsRef: { current: [] },
+      isCurrentTarget: () => true,
+      showLatest: () => undefined,
+      markCaughtUp: () => undefined,
+    } as never);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Harness)));
+  const composer = {
+    text: () => draft,
+    restore: (text: string) => {
+      draft = text;
+    },
+    reset: () => {
+      draft = "";
+    },
+    snapshot: () => ({
+      promptText: draft,
+      mentions: [],
+      skill: null,
+      replyTargetId: sender.replyTarget?.id,
+      replyQuote: sender.replyQuote,
+      replyQuoteComment: sender.replyQuoteComment,
+      attachmentIds: [],
+    }),
+  };
+  sender.composerRef.current = composer as never;
+  return {
+    sender: () => sender,
+    composer,
+    feedback,
+    queued,
+    draft: () => draft,
+    type: (text: string) => {
+      draft = text;
+    },
+    switchTo: async (next: string) => {
+      key = next;
+      await act(async () => root.render(createElement(Harness)));
+    },
+    unmount: () => act(async () => root.unmount()),
+  };
+}
+
+it("sends a restored quote-only message once: a later cancel does not bring its quote back as words", async () => {
+  const view = await queueChat();
+  try {
+    const quoteOnly = view.queued("n1", {
+      displayText: "",
+      replyTargetId: "m-1",
+      replyQuote: "alpha",
+      replyQuoteComment: "about alpha",
+    });
+    const second = view.queued("n2", { displayText: "Second" });
+    view.feedback.unsentSends = [quoteOnly, second];
+    await act(async () => view.sender().cancelQueued(quoteOnly as never));
+    expect(view.sender().replyQuote).toBe("alpha");
+    expect(view.draft()).toBe("");
+
+    await act(async () => view.sender().send());
+    expect(view.sender().replyQuote).toBeNull();
+
+    await act(async () => view.sender().cancelQueued(second as never));
+    expect(view.draft()).toBe("Second");
+    expect(view.sender().replyQuote).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});

@@ -272,6 +272,8 @@ export function useThreadSend({
     setReplyQuote(null);
     setReplyQuoteComment(null);
     replyPage.current = null;
+    // What cancels put back has just gone out again; a later cancel starts afresh.
+    restored.current = NOTHING_RESTORED;
     setAttachmentNotice(null);
     followOwnSend();
     await deliver(attempt);
