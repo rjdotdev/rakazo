@@ -100,6 +100,12 @@ describe("QuoteCardsRow", () => {
     expect(onEdit).not.toHaveBeenCalled();
   });
 
+  it("gives the x a 24px square to hit, not just its icon", () => {
+    render();
+
+    expect(all("quote-card-remove")[0]!.className).toContain("size-6");
+  });
+
   it("labels each button for assistive technology and keeps them keyboard reachable", () => {
     render();
 

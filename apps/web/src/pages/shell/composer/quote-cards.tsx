@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { cn } from "@rakazo/ui-web";
+import { Button, cn } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -77,21 +77,22 @@ export function QuoteCardsRow({
               onClick={(event) => onEdit(index, quoteAnchorOf(event.currentTarget))}
               className={cn(
                 quoteCardInner,
-                "pe-7 text-start",
+                "pe-8 text-start",
                 "outline-none focus-visible:ring-2 focus-visible:ring-ring",
               )}
             >
               <QuoteCardBody excerpt={excerpt} comment={card.comment} />
             </button>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon-xs"
               data-testid="quote-card-remove"
               aria-label={t`Remove quote: ${excerpt}`}
               onClick={() => onRemove(index)}
-              className="absolute end-1.5 top-1.5 rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              className="absolute end-1 top-1 text-muted-foreground"
             >
-              <X size={13} strokeWidth={2} aria-hidden="true" />
-            </button>
+              <X strokeWidth={2} aria-hidden="true" />
+            </Button>
           </li>
         );
       })}
