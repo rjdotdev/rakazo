@@ -4582,6 +4582,42 @@ describe("sendThreadMessage", () => {
           expect(derivations.calls).toBeLessThan(300);
         });
 
+        it("stops parsing new messages once a thousand long ones have each given a quote", async () => {
+          const others = Array.from({ length: 1_000 }, (_, index) => ({
+            id: `big-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: `mark${index} ${"word ".repeat(19_000)}` }],
+          }));
+          const tx = await sendStacked({
+            extraReplyQuotes: [
+              ...others.map((other, index) => ({ messageId: other.id, text: `mark${index}` })),
+              { messageId: "big-0", text: "mark0 word" },
+            ],
+            others,
+          });
+          // About 2,000,000 characters of messages: twenty or so, never the thousand.
+          expect(derivations.prepared).toBeLessThan(30);
+          // A message already read still gives its quotes.
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes.at(-1)).toMatchObject({
+            messageId: "big-0",
+            text: "mark0 word",
+          });
+        });
+
+        it("keeps every quote of a few long messages", async () => {
+          const others = Array.from({ length: 5 }, (_, index) => ({
+            id: `big-${index}`,
+            role: "bot",
+            blocks: [{ kind: "text", text: `mark${index} ${"word ".repeat(19_000)}` }],
+          }));
+          const extras = others.flatMap((other, index) => [
+            { messageId: other.id, text: `mark${index}` },
+            { messageId: other.id, text: `mark${index} word` },
+          ]);
+          const tx = await sendStacked({ extraReplyQuotes: extras, others });
+          expect(tx.message.create.mock.calls[0]![0].data.extraReplyQuotes).toHaveLength(10);
+        });
+
         it("keeps sixty short quotes of one long message, however long it is", async () => {
           const words = Array.from({ length: 60 }, (_, index) => `marker${index}`);
           const paragraph = `${"word ".repeat(18_000)}${words.join(" ")}`;

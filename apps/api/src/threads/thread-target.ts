@@ -442,9 +442,14 @@ function messageTooLongError(): ORPCError<"BAD_REQUEST", undefined> {
  * is read once per send and each such check is charged the text it searched; once
  * `QUOTE_CHECK_BUDGET` is spent, the excerpts left are dropped unchecked, as unmatched ones are.
  * A check that keeps an excerpt is never charged: the sum above already bounds those.
+ * Reading a message is charged its text against `QUOTE_PARSE_BUDGET`, so excerpts spread over
+ * many long messages cannot read them all; once it is spent, excerpts of messages not yet read
+ * are dropped, and excerpts of messages already read are still checked.
  */
 /** The text the further excerpts of one send that keep nothing may search together. */
 const QUOTE_CHECK_BUDGET = 200 * MAX_QUOTABLE_SOURCE_LENGTH;
+/** The message text the further excerpts of one send may read together. */
+const QUOTE_PARSE_BUDGET = 20 * MAX_QUOTABLE_SOURCE_LENGTH;
 
 async function verifiedExtraQuotes(
   tx: Prisma.TransactionClient,
@@ -464,6 +469,8 @@ async function verifiedExtraQuotes(
   );
   const matchers = new Map<string, MessageQuoteMatcher>();
   let checkBudget = QUOTE_CHECK_BUDGET;
+  let parseBudget = QUOTE_PARSE_BUDGET;
+  let parseBudgetLogged = false;
   const verified: ExtraReplyQuote[] = [];
   // Which message and excerpt pairs are already kept, as `messageId` and `text` joined by a
   // character no message id holds, so the same excerpt of the same message is kept once.
@@ -482,12 +489,23 @@ async function verifiedExtraQuotes(
     }
     let matcher = matchers.get(parent.id);
     if (!matcher) {
+      if (parseBudget <= 0) {
+        if (!parseBudgetLogged) {
+          getLogger().warn("thread send quotes skipped: quoted messages too long to read", {
+            threadId,
+          });
+          parseBudgetLogged = true;
+        }
+        continue;
+      }
       try {
-        matcher = messageQuoteMatcher(
-          // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
-          storedMessageBlocks(parent),
-          parent.role === "user" ? "plain-text" : "markdown",
+        // Read entry by entry, so a block from an earlier release beside the text does not lose the excerpt.
+        const blocks = storedMessageBlocks(parent);
+        parseBudget -= Math.min(
+          blocks.reduce((sum, block) => sum + (block.kind === "text" ? block.text.length : 0), 0),
+          MAX_QUOTABLE_SOURCE_LENGTH,
         );
+        matcher = messageQuoteMatcher(blocks, parent.role === "user" ? "plain-text" : "markdown");
       } catch (error) {
         getLogger().error("thread send quote derivation", error);
         matcher = { size: 0, match: () => undefined };
