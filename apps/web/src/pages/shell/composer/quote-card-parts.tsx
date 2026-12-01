@@ -1,6 +1,7 @@
 import { cn } from "@rakazo/ui-web";
 import { TextQuote } from "lucide-react";
 import type { ReactNode, Ref } from "react";
+import { quoteCardsVertical, verticalQuoteList } from "./quote-layout-experiment";
 
 /**
  * The look of a quote card, shared by the cards above the composer and the cards in a sent
@@ -43,7 +44,10 @@ export function QuoteCardList({
       aria-label={label}
       data-testid={testId}
       className={cn(
-        "rk-scroll scroll-fade-x scroll-fade-8 m-0 flex max-w-full snap-x snap-mandatory list-none gap-2 overflow-x-auto p-0 pb-0.5",
+        "rk-scroll m-0 flex max-w-full snap-mandatory list-none gap-2 p-0 pb-0.5",
+        quoteCardsVertical()
+          ? verticalQuoteList
+          : "scroll-fade-x scroll-fade-8 snap-x overflow-x-auto",
         className,
       )}
     >
