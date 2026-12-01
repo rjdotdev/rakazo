@@ -547,6 +547,25 @@ describe("stacked quotes", () => {
   const first = replyCandidate("m-1");
   const second = replyCandidate("m-2");
 
+  it("keeps the same excerpt picked again after removing it while its send is in flight", async () => {
+    act(() => latest.addQuote(first, "one"));
+    const held = deferred<{ runId: string; taskId: string }>();
+    rpc.threads.send.mockReturnValue(held.promise);
+    let sent!: Promise<boolean>;
+    act(() => {
+      sent = latest.sendMessage("hello", [], "nonce-1");
+    });
+    await flush();
+    act(() => latest.removeQuote(0));
+    act(() => latest.addQuote(replyCandidate("m-1"), "one"));
+
+    held.resolve({ runId: "run-1", taskId: "task-1" });
+    await act(async () => void (await sent));
+
+    expect(latest.replyTarget?.id).toBe("m-1");
+    expect(latest.replyQuote).toBe("one");
+  });
+
   it("stacks a second selection under the first instead of replacing it", () => {
     act(() => latest.addQuote(first, "one"));
     act(() => latest.addQuote(second, "two"));

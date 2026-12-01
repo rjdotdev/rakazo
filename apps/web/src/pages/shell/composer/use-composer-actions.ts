@@ -69,11 +69,13 @@ type ArmedReply = {
   quote: string | null;
   /** The comment on the first quote. */
   comment: string | null;
+  /** The pick the first quote came from; an extra's own draft object is its pick. */
+  pick: object | null;
   extras: readonly QuoteDraft[];
 };
 /**
- * A quote by what it holds, comment included, so a send's quotes match the armed ones after a
- * refresh and a comment edited while the send was in flight is a newer pick.
+ * A quote by the pick it came from and what it holds, comment included: the same excerpt picked
+ * again is a newer pick, and so is a comment edited while the send was in flight.
  */
 const quoteKey = (message: ThreadMessage, text: string | null, comment?: string | null) =>
   JSON.stringify([message.id, text, comment || null]);
@@ -135,6 +137,7 @@ export function useComposerActions({
   const [replyQuote, setReplyQuote] = useState<string | null>(null);
   const [replyQuoteComment, setReplyQuoteComment] = useState<string | null>(null);
   const [extraQuotes, setExtraQuotes] = useState<readonly QuoteDraft[]>(NO_QUOTES);
+  const [replyPick, setReplyPick] = useState<object | null>(null);
   // The quote whose comment the pill is open on, by its place in the row.
   const [quoteCommentEdit, setQuoteCommentEdit] = useState<{
     index: number;
@@ -217,18 +220,21 @@ export function useComposerActions({
     target: activeReplyTarget,
     quote: activeReplyQuote,
     comment: activeReplyQuoteComment,
+    pick: replyPick,
     extras: activeExtraQuotes,
   });
   armedReply.current = {
     target: activeReplyTarget,
     quote: activeReplyQuote,
     comment: activeReplyQuoteComment,
+    pick: replyPick,
     extras: activeExtraQuotes,
   };
   const clearReply = useCallback(() => {
     setReplyTarget(null);
     setReplyQuote(null);
     setReplyQuoteComment(null);
+    setReplyPick(null);
     setQuoteCommentEdit(null);
     setExtraQuotes(NO_QUOTES);
   }, []);
@@ -240,14 +246,19 @@ export function useComposerActions({
     (sent: ArmedReply) => {
       const armed = armedReply.current;
       if (!sent.target || !armed.target) return;
-      const carried = new Set([
-        quoteKey(sent.target, sent.quote, sent.comment),
-        ...sent.extras.map((quote) => quoteKey(quote.message, quote.text, quote.comment)),
-      ]);
+      const carried = [
+        { pick: sent.pick, key: quoteKey(sent.target, sent.quote, sent.comment) },
+        ...sent.extras.map((quote) => ({
+          pick: quote,
+          key: quoteKey(quote.message, quote.text, quote.comment),
+        })),
+      ];
+      const wasSent = (pick: object | null, key: string) =>
+        carried.some((quote) => quote.pick === pick && quote.key === key);
       setQuoteCommentEdit(null);
-      const keptFirst = !carried.has(quoteKey(armed.target, armed.quote, armed.comment));
+      const keptFirst = !wasSent(armed.pick, quoteKey(armed.target, armed.quote, armed.comment));
       const keptExtras = armed.extras.filter(
-        (quote) => !carried.has(quoteKey(quote.message, quote.text, quote.comment)),
+        (quote) => !wasSent(quote, quoteKey(quote.message, quote.text, quote.comment)),
       );
       if (keptFirst) {
         if (keptExtras.length !== armed.extras.length) setExtraQuotes(keptExtras);
@@ -261,6 +272,7 @@ export function useComposerActions({
       setReplyTarget(lead.message);
       setReplyQuote(lead.text);
       setReplyQuoteComment(lead.comment ?? null);
+      setReplyPick(lead);
       setExtraQuotes(rest);
     },
     [clearReply],
@@ -270,6 +282,7 @@ export function useComposerActions({
     setReplyTarget(message);
     setReplyQuote(null);
     setReplyQuoteComment(null);
+    setReplyPick({});
     setQuoteCommentEdit(null);
     setExtraQuotes(NO_QUOTES);
   }, []);
@@ -285,6 +298,7 @@ export function useComposerActions({
         setReplyTarget(message);
         setReplyQuote(text);
         setReplyQuoteComment(null);
+        setReplyPick({});
         setExtraQuotes(NO_QUOTES);
         if (anchor) setQuoteCommentEdit({ index: 0, anchor });
         return 0;
@@ -326,6 +340,7 @@ export function useComposerActions({
         setReplyTarget(extras[0].message);
         setReplyQuote(extras[0].text);
         setReplyQuoteComment(extras[0].comment ?? null);
+        setReplyPick(extras[0]);
         setExtraQuotes(extras.slice(1));
       } else {
         clearReply();
