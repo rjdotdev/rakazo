@@ -66,16 +66,20 @@ export function QuoteStrips({
   const shownIds = useRef(ids);
   useEffect(() => {
     if (shownIds.current === ids) return;
+    const shown = new Set(shownIds.current.split("\n"));
     shownIds.current = ids;
+    const strip = (id: string) =>
+      [...(list.current?.children ?? [])].find(
+        (child) => child instanceof HTMLElement && child.dataset.stripId === id,
+      );
+    const added = ids.split("\n").findLast((id) => !shown.has(id));
+    if (added) strip(added)?.scrollIntoView?.({ block: "nearest" });
     const next = refocus.current;
     refocus.current = null;
     if (!next) return;
-    const strip = next.id
-      ? [...(list.current?.children ?? [])].find(
-          (child) => child instanceof HTMLElement && child.dataset.stripId === next.id,
-        )
-      : undefined;
-    const remove = strip?.querySelector<HTMLElement>('[data-testid="quote-strip-remove"]');
+    const remove = (next.id ? strip(next.id) : undefined)?.querySelector<HTMLElement>(
+      '[data-testid="quote-strip-remove"]',
+    );
     if (remove) remove.focus();
     else focusField();
   }, [ids, focusField]);
@@ -96,7 +100,8 @@ export function QuoteStrips({
         ref={list}
         aria-label={t`Quotes`}
         data-testid="quote-strips"
-        className="m-0 flex list-none flex-col gap-2 p-0"
+        // The padding keeps the strips' focus rings clear of the scroll edge; the margin undoes it.
+        className="-m-1 flex max-h-[max(40dvh,9.5rem)] list-none flex-col gap-2 overflow-y-auto p-1"
       >
         {cards.map((card, index) => (
           <QuoteStrip
@@ -163,6 +168,11 @@ function QuoteStrip({
   const excerpt = quoteExcerpt(card.excerpt);
   const [draft, setDraft] = useState("");
   const editButton = useRef<HTMLButtonElement>(null);
+  const strip = useRef<HTMLLIElement>(null);
+  // The field grows as it is typed in, so it keeps scrolling into the list's view.
+  useEffect(() => {
+    if (editing) strip.current?.scrollIntoView?.({ block: "nearest" });
+  }, [editing, draft]);
   // Set once Enter or Escape closed the field, so the blur that follows does not save again.
   const closed = useRef(false);
   const finish = (save: boolean, focus: "field" | "strip" | "none") => {
@@ -174,6 +184,7 @@ function QuoteStrip({
   };
   return (
     <li
+      ref={strip}
       data-testid="quote-strip"
       data-strip-id={card.id}
       data-editing={editing ? "" : undefined}

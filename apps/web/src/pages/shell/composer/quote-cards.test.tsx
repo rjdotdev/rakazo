@@ -61,6 +61,14 @@ function type(field: HTMLTextAreaElement, value: string) {
   });
 }
 
+function stubScrollIntoView() {
+  const scrolled = vi.fn<(element: Element, options: unknown) => void>();
+  Element.prototype.scrollIntoView = function (this: Element, options) {
+    scrolled(this, options);
+  };
+  return scrolled;
+}
+
 function press(field: HTMLElement, key: string, init: KeyboardEventInit = {}) {
   const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
   act(() => void field.dispatchEvent(event));
@@ -77,7 +85,9 @@ beforeEach(() => {
   onCancel = vi.fn<() => void>();
   focusField = vi.fn<() => void>();
 });
+const jsdomScrollIntoView = Element.prototype.scrollIntoView;
 afterEach(() => {
+  Element.prototype.scrollIntoView = jsdomScrollIntoView;
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
@@ -96,6 +106,36 @@ describe("QuoteStrips", () => {
     for (const strip of strips) expect(strip.tagName).toBe("LI");
     expect(strips[0]!.textContent).toContain("A first excerpt");
     expect(strips[1]!.textContent).toContain("A second excerpt");
+  });
+
+  it("scrolls the strips inside a list capped near 40% of the window, with room for the focus ring", () => {
+    render(many(7));
+
+    const list = container.querySelector('[data-testid="quote-strips"]')!;
+    expect(list.classList).toContain("max-h-[max(40dvh,9.5rem)]");
+    expect(list.classList).toContain("overflow-y-auto");
+    expect(list.classList).toContain("p-1");
+    expect(list.classList).toContain("-m-1");
+    expect(list.parentElement!.classList).not.toContain("overflow-y-auto");
+  });
+
+  it("scrolls a newly added strip into view", () => {
+    const scrolled = stubScrollIntoView();
+    render(many(3));
+    expect(scrolled).not.toHaveBeenCalled();
+
+    render(many(4));
+
+    expect(scrolled).toHaveBeenCalledExactlyOnceWith(all("quote-strip")[3], { block: "nearest" });
+  });
+
+  it("keeps the strip being edited in view", () => {
+    const scrolled = stubScrollIntoView();
+    render(many(7));
+
+    act(() => all("quote-strip-edit")[5]!.click());
+
+    expect(scrolled).toHaveBeenLastCalledWith(all("quote-strip")[5], { block: "nearest" });
   });
 
   it("rounds each strip and its focus ring with the 12px radius", () => {
