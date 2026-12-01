@@ -186,6 +186,16 @@ describe("the stack's motion", () => {
     );
   });
 
+  it("fits four whole cards in a wide row, and the edge of a fifth when there is one", () => {
+    const wide = css.slice(css.indexOf("@container (min-width: 36rem)"));
+    expect(wide).toMatch(
+      /\.rk-quote-row > li:not\(:only-child\)\s*\{\s*width: calc\(\(100cqi - 1\.5rem\) \/ 4\);/,
+    );
+    expect(wide).toMatch(
+      /\.rk-quote-row:has\(> li:nth-child\(5\)\) > li\s*\{\s*width: calc\(\(100cqi - 4\.5rem\) \/ 4\);/,
+    );
+  });
+
   it("mirrors the fan in a right-to-left stack", () => {
     expect(rules).toContain('[dir="rtl"] .rk-quote-stack-back');
   });

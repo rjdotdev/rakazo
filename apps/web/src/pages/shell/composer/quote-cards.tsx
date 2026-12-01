@@ -105,7 +105,7 @@ export function QuoteCardsRow({
   );
   return (
     // The composer's top overlaps the transcript, so the row needs its own backdrop between cards.
-    <div className="mb-2 rounded-xl bg-background">
+    <div className="rk-quote-row-frame mb-2 rounded-xl bg-background">
       <QuoteStack
         count={stacked ? cards.length : 1}
         cards={cards

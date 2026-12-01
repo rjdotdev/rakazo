@@ -83,6 +83,14 @@ describe("QuoteCardsRow", () => {
     expect(row.parentElement!.className).toContain("bg-background");
   });
 
+  it("sizes the cards by the composer's width, so four fit", () => {
+    render();
+
+    const row = container.querySelector<HTMLElement>('[data-testid="quote-cards-row"]')!;
+    expect(row.className).toContain("rk-quote-row");
+    expect(row.parentElement!.className).toContain("rk-quote-row-frame");
+  });
+
   it("shows the comment as a second line, only on the cards that have one", () => {
     render();
 

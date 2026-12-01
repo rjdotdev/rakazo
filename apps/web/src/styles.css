@@ -322,3 +322,16 @@ body,
     transition: none;
   }
 }
+/* A wide row of several quote cards shows four whole ones, or four and the edge of a fifth when
+   there are more; a narrower one keeps its cards' own width and lets the next one peek in. */
+.rk-quote-row-frame {
+  container-type: inline-size;
+}
+@container (min-width: 36rem) {
+  .rk-quote-row > li:not(:only-child) {
+    width: calc((100cqi - 1.5rem) / 4);
+  }
+  .rk-quote-row:has(> li:nth-child(5)) > li {
+    width: calc((100cqi - 4.5rem) / 4);
+  }
+}

@@ -738,6 +738,18 @@ describe("quote cards in a sent reply", () => {
     expect(row().className).toContain("[&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]");
   });
 
+  it("sizes an open row of several quotes by the bubble's full width, so four cards fit", () => {
+    render();
+    const frame = () => container.firstElementChild!;
+    expect(frame().className).toContain("rk-quote-row-frame");
+    expect(frame().querySelector('[data-testid="reply-quote-cards"]')!.className).toContain(
+      "rk-quote-row",
+    );
+
+    render({ message: { ...quoted, extraReplyQuotes: [] } });
+    expect(frame().className).not.toContain("rk-quote-row-frame");
+  });
+
   it("lets the keyboard scroll a row that holds a card with no button", () => {
     render({ canJumpToExtra: () => false });
     const row = () => container.querySelector<HTMLElement>('[data-testid="reply-quote-cards"]')!;

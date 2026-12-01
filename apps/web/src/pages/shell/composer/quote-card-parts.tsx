@@ -37,7 +37,7 @@ export function cardExcerpt(text: string): string {
  * One row of cards that scrolls sideways when they do not fit. The cards snap into place, and
  * the words of a card the row cuts off fade toward the cut, so the row reads as scrollable rather
  * than clipped. In a row too narrow for two cards, a card stops short of the row's width so the
- * next one peeks in.
+ * next one peeks in. Inside a `rk-quote-row-frame` wide enough, four cards of several fill it.
  */
 export function QuoteCardList({
   label,
@@ -66,7 +66,7 @@ export function QuoteCardList({
         focusable && "rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring",
         quoteCardsVertical()
           ? verticalQuoteList
-          : "snap-x overflow-x-auto [&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]",
+          : "rk-quote-row snap-x overflow-x-auto [&>li:not(:only-child)]:max-w-[calc(100%-2.5rem)]",
         className,
       )}
     >

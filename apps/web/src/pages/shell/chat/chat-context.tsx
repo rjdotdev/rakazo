@@ -316,11 +316,19 @@ export function ReplyLine({
       })}
     </QuoteCardList>
   );
-  // The wrapper aligns in the frame's direction; each card keeps its own text direction.
+  const count = 1 + extraQuotes.length;
+  // The wrapper aligns in the frame's direction; each card keeps its own text direction. An open
+  // row of several widens the bubble's frame to its limit, the width its cards are sized by.
   return (
-    <div className={cn("flex flex-col", side)}>
+    <div
+      className={cn(
+        "flex flex-col",
+        side,
+        count > 1 && expanded && "rk-quote-row-frame w-screen max-w-full",
+      )}
+    >
       <QuoteStack
-        count={1 + extraQuotes.length}
+        count={count}
         cards={stackCards}
         row={row}
         expanded={expanded}
