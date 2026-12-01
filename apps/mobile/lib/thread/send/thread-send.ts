@@ -96,6 +96,9 @@ export function useThreadSend({
   /** What cancelled queued messages put back, and the order their messages were sent in. */
   const restored = useRef<RestoredSends>(NOTHING_RESTORED);
   const sentOrder = useRef(new Map<string, number>());
+  /** The chat on screen now, which a cancel still reading files back must check, not its own. */
+  const liveThreadKey = useRef(threadKey);
+  liveThreadKey.current = threadKey;
   /** The composer's quote and files, ahead of a render when a cancel has just changed them. */
   const shown = useRef<{ target: MobileMessage | null; content: Omit<ComposerContent, "draft"> }>({
     target: null,
@@ -298,9 +301,13 @@ export function useThreadSend({
       if (!sentOrder.current.has(queued.clientNonce))
         sentOrder.current.set(queued.clientNonce, sentOrder.current.size);
     const thread = attempt.payload.originThreadKey;
-    const taken = await feedback.takeBack(attempt);
+    // The screen may switch chats or close while files are read back; then the message stays queued.
+    const taken = await feedback.takeBack(
+      attempt,
+      () => Boolean(composerRef.current) && liveThreadKey.current === thread,
+    );
     const handle = composerRef.current;
-    if (!taken || !handle || thread !== threadKey) return;
+    if (!taken || !handle) return;
     const { payload } = attempt;
     const quote =
       payload.replyTargetId && !payload.fromPage

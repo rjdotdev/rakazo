@@ -750,6 +750,23 @@ describe("scoped mobile outbox", () => {
     expect(disk.save).toHaveBeenLastCalledWith([second]);
     expect(disk.forget).toHaveBeenCalledWith(first);
   });
+  it("keeps a queued message queued when its chat no longer wants it back after reading its files", async () => {
+    reachable = false;
+    const queued = feedback.sendAttempt(payload("First"));
+    await act(async () => {
+      await feedback.send(queued);
+    });
+
+    let taken: Awaited<ReturnType<typeof feedback.takeBack>> = null;
+    await act(async () => {
+      taken = await feedback.takeBack(queued, () => false);
+    });
+
+    expect(taken).toBeNull();
+    expect(feedback.unsentSends).toEqual([queued]);
+    expect(queued.state).toBe("queued");
+    expect(disk.forget).not.toHaveBeenCalledWith(queued);
+  });
   it("names a file it cannot read back instead of dropping it unnoticed", async () => {
     reachable = false;
     const queued = feedback.sendAttempt(payload("First"));

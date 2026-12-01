@@ -577,9 +577,6 @@ async function queueChat(threadKey = "bot-1") {
     feedback,
     queued,
     draft: () => draft,
-    type: (text: string) => {
-      draft = text;
-    },
     switchTo: async (next: string) => {
       key = next;
       await act(async () => root.render(createElement(Harness)));
@@ -609,6 +606,61 @@ it("sends a restored quote-only message once: a later cancel does not bring its 
     await act(async () => view.sender().cancelQueued(second as never));
     expect(view.draft()).toBe("Second");
     expect(view.sender().replyQuote).toBeNull();
+  } finally {
+    await view.unmount();
+  }
+});
+
+/** Holds `takeBack` until released, and records whether the chat still wanted the message then. */
+function heldTakeBack(view: Awaited<ReturnType<typeof queueChat>>) {
+  const gate = deferred<void>();
+  const wanted: Array<boolean | undefined> = [];
+  view.feedback.takeBack.mockImplementation(async (_attempt, stillWanted) => {
+    await gate.promise;
+    wanted.push(stillWanted?.());
+    return stillWanted && !stillWanted() ? (null as never) : { attachments: [], missing: [] };
+  });
+  return { release: () => act(async () => gate.resolve()), wanted };
+}
+
+it("leaves another chat's composer alone when the screen switches while a cancelled message is read back", async () => {
+  const view = await queueChat();
+  try {
+    const waiting = view.queued("n1", { displayText: "From the first chat" });
+    view.feedback.unsentSends = [waiting];
+    const held = heldTakeBack(view);
+    let cancelling!: Promise<void>;
+    act(() => {
+      cancelling = view.sender().cancelQueued(waiting as never);
+    });
+    await view.switchTo("bot-2");
+    view.composer.restore("other chat draft");
+    await held.release();
+    await act(async () => cancelling);
+
+    expect(view.draft()).toBe("other chat draft");
+    // The message stays queued in its own chat instead of being taken back.
+    expect(held.wanted).toEqual([false]);
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("keeps a cancelled message queued when its composer closes while it is read back", async () => {
+  const view = await queueChat();
+  try {
+    const waiting = view.queued("n1", { displayText: "Not lost" });
+    view.feedback.unsentSends = [waiting];
+    const held = heldTakeBack(view);
+    let cancelling!: Promise<void>;
+    act(() => {
+      cancelling = view.sender().cancelQueued(waiting as never);
+    });
+    view.sender().composerRef.current = null;
+    await held.release();
+    await act(async () => cancelling);
+
+    expect(held.wanted).toEqual([false]);
   } finally {
     await view.unmount();
   }
