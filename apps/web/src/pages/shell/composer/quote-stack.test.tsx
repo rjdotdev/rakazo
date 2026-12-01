@@ -105,6 +105,12 @@ describe("QuoteStack", () => {
     expect(one("quote-stack")!.className).toMatch(/\bmb-1\.5\b/);
   });
 
+  it("shows how many quotes the stack holds on its toggle", () => {
+    render(5);
+
+    expect(toggle().textContent).toBe("See all 5");
+  });
+
   it("names the toggle with the count and points it at the region it opens", () => {
     render(4);
 

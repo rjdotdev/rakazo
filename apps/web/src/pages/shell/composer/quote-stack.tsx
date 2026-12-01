@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { cn } from "@rakazo/ui-web";
 import { Maximize2, Minimize2 } from "lucide-react";
@@ -80,7 +81,7 @@ export function QuoteStack({
               "relative z-10 col-start-2 row-start-1 -me-1 self-center px-1 py-0.5",
         )}
       >
-        {expanded ? t`Fold` : t`See all`}
+        {expanded ? t`Fold` : t`${plural(count, { one: "See all #", other: "See all #" })}`}
         {expanded ? (
           <Minimize2 size={12} strokeWidth={2} aria-hidden="true" />
         ) : (
