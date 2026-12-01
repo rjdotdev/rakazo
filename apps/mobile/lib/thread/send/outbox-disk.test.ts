@@ -180,6 +180,19 @@ it("restores payload, uploaded ids and nonce for an idempotent retry", async () 
   expect(metadata).not.toContain("aGVsbG8=");
   expect(metadata).not.toContain("file:");
 });
+it("reads back every file it still has when an earlier one is gone", async () => {
+  const original = attempt();
+  const [photo] = original.payload.attachments;
+  original.payload.attachments.push({ ...photo!, id: "attachment-b", name: "second.png" });
+  expect(outboxDisk.admit(original)).toBe(true);
+  outboxDisk.save([original]);
+  const [restored] = outboxDisk.load(2, scope);
+  restored!.artifactIds.clear();
+  files.delete("document/outbox/nonce-a/0");
+
+  await expect(outboxDisk.hydrate(restored!)).rejects.toThrow("ATTACHMENT_UNAVAILABLE");
+  expect(restored!.payload.attachments.map((a) => a.contentBase64)).toEqual(["", "aGVsbG8="]);
+});
 it.each([
   { userId: "user-b" },
   { apiBase: "https://other.example.test" },
