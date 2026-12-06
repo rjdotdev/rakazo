@@ -2,6 +2,7 @@ import type {
   JobPublisher,
   MessagingInboundAttachment,
   TeamChatInboundMessage,
+  TeamChatMessageKind,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat } from "@rakazo/adapters";
@@ -11,6 +12,7 @@ import {
   teamChatAttachmentNonce,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { namesAsWord } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { isUniqueViolation, spacePaused } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -31,9 +33,10 @@ export interface TeamChatBridgeDeps {
   acknowledge?: MessagingReceipts["acknowledge"];
 }
 
-type TargetBot = { id: string; spaceId: string; userId: string };
+type TargetBot = { id: string; spaceId: string; userId: string; name: string };
 
 export type TeamChatInboundTarget = {
+  kind: TeamChatMessageKind;
   spaceId: string;
   userId: string;
   botId: string;
@@ -70,13 +73,14 @@ export class TeamChatBridge {
   }
 
   async receive(
-    message: TeamChatInboundMessage,
+    inbound: TeamChatInboundMessage,
     options: { defer?: boolean } = {},
   ): Promise<TeamChatInboundTarget> {
-    if (this.deps.workspaceId && message.workspaceId !== this.deps.workspaceId)
+    if (this.deps.workspaceId && inbound.workspaceId !== this.deps.workspaceId)
       throw new Error("Messaging workspace mismatch");
     if (this.deps.isAvailable && !(await this.deps.isAvailable()))
       throw new Error("Messaging workspace unavailable");
+    const message = await this.withNamedKind(inbound);
     await this.backfillThreadHistory(message);
     const conversation = await this.upsertConversation(message);
     const status = options.defer
@@ -85,7 +89,8 @@ export class TeamChatBridge {
         ? "observed"
         : "received";
     const recorded = await this.record(conversation, message, status);
-    if (message.kind !== "ambient") {
+    // A message that only names the bot may need no answer, so it gets no receipt either.
+    if (message.kind === "direct" || message.kind === "mention") {
       const externalMessageId = recorded.id;
       this.deps.acknowledge?.(message.conversationId, message.eventId, () =>
         this.handled(externalMessageId),
@@ -101,6 +106,7 @@ export class TeamChatBridge {
     if (recorded.status === "received")
       await this.deps.teamChat.startAgentRun(recorded.id, ["received"]);
     return {
+      kind: message.kind,
       spaceId: conversation.spaceId,
       userId: conversation.userId,
       botId: conversation.botId,
@@ -312,11 +318,22 @@ export class TeamChatBridge {
     }
   }
 
+  /**
+   * A group DM is a small private room, so naming the bot there wakes it whatever its listening
+   * setting, as an @-mention would.
+   */
+  private async withNamedKind(message: TeamChatInboundMessage): Promise<TeamChatInboundMessage> {
+    if (message.kind !== "ambient" || message.conversationType !== "mpim" || message.senderIsBot)
+      return message;
+    const { name } = await this.loadTarget();
+    return namesAsWord(message.content, name) ? { ...message, kind: "named" } : message;
+  }
+
   private loadTarget(): Promise<TargetBot> {
     this.target ??= this.deps.prisma.bot
       .findFirst({
         where: { id: this.deps.botId, archivedAt: null },
-        select: { id: true, spaceId: true, userId: true },
+        select: { id: true, spaceId: true, userId: true, name: true },
       })
       .then((bot) => {
         if (!bot) throw new Error(`Team chat target bot ${this.deps.botId} was not found`);

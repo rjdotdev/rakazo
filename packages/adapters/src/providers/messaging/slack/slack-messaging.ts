@@ -1,5 +1,9 @@
 import { replaceBareMentions } from "@chat-adapter/shared";
-import type { MessagingInboundMessage, MessagingOutbound } from "@rakazo/adapter-kit";
+import type {
+  MessagingInboundMessage,
+  MessagingOutbound,
+  TeamChatConversationType,
+} from "@rakazo/adapter-kit";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
@@ -49,6 +53,7 @@ export const slackMessaging = defineMessagingPlatform({
       outbound: slackOutbound,
       capabilities: { direct: true, groups: true, receipt: "reaction" },
       adapter,
+      normalizeThreadId: slackDirectThreadId,
       enrichTeamRoom: enrichSlackTeamRoom,
       redeliveryKeys: slackRedeliveryKeys,
       isPermanentSendError: (error) => SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
@@ -95,6 +100,19 @@ function slackRedeliveryKeys(payload: unknown): string[] {
   return eventId ? [`slack:event-delivered:${eventId}`] : [];
 }
 
+/**
+ * A Slack DM is one conversation with the bot: a message in one of its threads still belongs to the
+ * DM itself, so the answer, and anything sent later, goes to the DM where the person reads it.
+ */
+export function slackDirectThreadId(threadId: string): string {
+  const [provider, channel, threadTs] = threadId.split(":");
+  return provider === "slack" && channel?.startsWith("D") && threadTs
+    ? `slack:${channel}:`
+    : threadId;
+}
+
+const SLACK_CONVERSATION_TYPES = new Set<string>(["im", "channel", "group", "mpim"]);
+
 /** Pull Slack team-room fields the Chat SDK does not expose on Message. */
 export function enrichSlackTeamRoom(
   raw: unknown,
@@ -110,9 +128,12 @@ export function enrichSlackTeamRoom(
   const botId = stringField(event, "bot_id") ?? stringField(botProfile, "id");
   const threadTs = stringField(event, "thread_ts");
   const channel = stringField(event, "channel");
+  const channelType = stringField(event, "channel_type");
   const enrichment: Partial<MessagingInboundMessage> = {};
   if (teamId) enrichment.workspaceId = teamId;
   if (channel) enrichment.conversationKey = channel;
+  if (channelType && SLACK_CONVERSATION_TYPES.has(channelType))
+    enrichment.conversationType = channelType as TeamChatConversationType;
   if (botId) enrichment.senderIsBot = true;
   else if (typeof event.bot_id === "string" || event.subtype === "bot_message") {
     enrichment.senderIsBot = true;

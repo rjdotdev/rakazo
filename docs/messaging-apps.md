@@ -107,7 +107,7 @@ Slack rooms added through a workspace are team conversations, the only ones with
 settings. Open a conversation's **Settings** to decide how the bot behaves there:
 
 - **Listening**: **Listen** to everything, or **Mentions only**. Either way, the bot answers when
-  mentioned directly.
+  mentioned directly, and in a group DM when someone names it.
 - **Room guidance**: plain-language rules for the room, such as "Engage when someone asks about
   invoices. Ignore small talk."
 - **Automated senders**: for each bot or integration that posts in the room, choose **Ignore**,

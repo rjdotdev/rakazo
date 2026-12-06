@@ -76,6 +76,14 @@ export function teamChatPrompt(provider: string, senderName: string, content: st
   return `${label} message from ${sanitizeMessagingLabel(senderName)}:\n\n${content}`;
 }
 
+/** A group-DM message that names the bot without an @-mention: it may be about the bot, not to it. */
+export function teamChatNamedPrompt(provider: string, senderName: string, content: string): string {
+  return [
+    teamChatPrompt(provider, senderName, content),
+    "This group DM message names you without mentioning you. Answer when it asks or tells you something. When it only talks about you, reply exactly NO_RESPONSE and nothing else.",
+  ].join("\n\n");
+}
+
 export function teamChatResponseText(
   blocks: MessageBlock[],
   botName = "Bot",

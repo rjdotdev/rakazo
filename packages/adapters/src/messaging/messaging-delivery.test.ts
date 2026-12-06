@@ -2262,6 +2262,13 @@ describe("deliverRun for team chat", () => {
     ],
     ["an ambient run that chose silence", "ambient", "completed", []],
     ["an ambient run that failed", "ambient", "failed", []],
+    ["a run the message only named that chose silence", "named", "completed", []],
+    [
+      "a run the message only named that failed",
+      "named",
+      "failed",
+      [["external-message:em-1:failure", failure]],
+    ],
   ])("answers a message after %s", async (_label, kind, status, expected) => {
     const t = setup();
     teamChatRun(t.world, {

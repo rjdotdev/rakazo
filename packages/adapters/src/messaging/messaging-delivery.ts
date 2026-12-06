@@ -1260,7 +1260,7 @@ export class MessagingDelivery {
 
   /**
    * A team-chat run's answer, in the thread its message came from: the reply, silence when an
-   * ambient run chose none, or a short failure notice. Taking the message from running to
+   * ambient run or one that was only named chose none, or a short failure notice. Taking the message from running to
    * delivered and recording the reply commit together, so it is recorded once.
    */
   private async recordTeamChatReply(run: {
@@ -1289,7 +1289,12 @@ export class MessagingDelivery {
     const ambient = message.kind === "ambient";
     const body =
       run.status === "completed"
-        ? this.teamChatReplyText(reply, run, message.externalConversation.provider, ambient)
+        ? this.teamChatReplyText(
+            reply,
+            run,
+            message.externalConversation.provider,
+            ambient || message.kind === "named",
+          )
         : ambient
           ? ""
           : `${run.bot.name} could not complete that request. Open Rakazo for details.`;

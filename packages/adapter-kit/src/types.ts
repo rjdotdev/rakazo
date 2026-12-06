@@ -1455,9 +1455,16 @@ export interface MessagingSendResult {
   handle: string;
 }
 
-/** Provider-neutral inbound message after platform webhook parsing. */
-export type TeamChatMessageKind = "direct" | "mention" | "ambient";
+/**
+ * How a team-chat message engages the bot. A `named` one names the bot in a group DM without an
+ * @-mention: it is answered at once, like a mention, and may go unanswered, like an ambient one.
+ */
+export type TeamChatMessageKind = "direct" | "mention" | "named" | "ambient";
 
+/** The kind of room a team-chat message arrived in, when the platform reports it. */
+export type TeamChatConversationType = "im" | "channel" | "group" | "mpim";
+
+/** Provider-neutral inbound message after platform webhook parsing. */
 export interface MessagingInboundMessage {
   type: "message";
   provider: string;
@@ -1506,6 +1513,7 @@ export interface MessagingInboundMessage {
   conversationKey?: string;
   /** How this message should engage the team-chat bot. */
   kind?: TeamChatMessageKind;
+  conversationType?: TeamChatConversationType;
   /** Provider thread id for in-channel replies (Slack thread_ts); null for channel root. */
   replyThreadId?: string | null;
   senderIsBot?: boolean;
@@ -1527,7 +1535,7 @@ export interface TeamChatInboundMessage {
   eventId: string;
   workspaceId: string;
   kind: TeamChatMessageKind;
-  conversationType?: "im" | "channel" | "group" | "mpim";
+  conversationType?: TeamChatConversationType;
   conversationKey: string;
   /** Messaging threadId used with sendToThread. */
   conversationId: string;

@@ -11,6 +11,7 @@ import {
   messageBlockForArtifact,
   promptTextForAttachments,
   teamChatAmbientPrompt,
+  teamChatNamedPrompt,
   teamChatPrompt,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -237,7 +238,12 @@ export class TeamChat {
     await this.mirrorTranscript(message);
     const batch = readBatchContext(message.batchContext);
     const prompt =
-      batch?.prompt ?? teamChatPrompt(conversation.provider, message.senderName, message.content);
+      batch?.prompt ??
+      (message.kind === "named" ? teamChatNamedPrompt : teamChatPrompt)(
+        conversation.provider,
+        message.senderName,
+        message.content,
+      );
     const transcripts = await this.deps.prisma.message.findMany({
       where: {
         threadId: thread.id,

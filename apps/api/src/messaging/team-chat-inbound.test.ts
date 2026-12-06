@@ -34,7 +34,9 @@ function event(fields: Partial<MessagingInboundMessage> = {}): MessagingInboundM
   };
 }
 
-function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
+function setup(
+  options: { recordedDeferred?: boolean; recordedKind?: "named"; paused?: boolean } = {},
+) {
   const target = {
     spaceId: "space-1",
     userId: "owner-1",
@@ -45,8 +47,9 @@ function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   const bridge = {
     providerId: "slack",
     paused: vi.fn(async () => options.paused ?? false),
-    receive: vi.fn(async (_message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
+    receive: vi.fn(async (message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
       ...target,
+      kind: options.recordedKind ?? message.kind,
       deferred: options.recordedDeferred ?? Boolean(receive?.defer),
     })),
   };
@@ -105,7 +108,7 @@ describe("TeamChat routine routing", () => {
     // The wake nonce uses the bridge's provider, as the message's backup job looks it up.
     expect(routing.wake).toHaveBeenCalledExactlyOnceWith(
       chat.deps,
-      { ...chat.target, deferred: true },
+      { ...chat.target, kind: "mention", deferred: true },
       emulated,
       { deliveryProvider: "slack", externalMessageId: "external-1" },
     );
@@ -124,6 +127,15 @@ describe("TeamChat routine routing", () => {
       expect(chat.teamChat.routeToAgent).toHaveBeenCalledExactlyOnceWith("external-1", kind);
     },
   );
+
+  it("hands a message the bridge found naming the bot to the agent as named", async () => {
+    routing.wake.mockResolvedValue(false);
+    const chat = setup({ recordedKind: "named" });
+
+    await chat.handle(event({ kind: "ambient", content: "Chief, run the release routine" }));
+
+    expect(chat.teamChat.routeToAgent).toHaveBeenCalledExactlyOnceWith("external-1", "named");
+  });
 
   it("hands the message to the agent and reports the failure when routing fails", async () => {
     routing.wake.mockRejectedValue(new Error("routine lookup failed"));

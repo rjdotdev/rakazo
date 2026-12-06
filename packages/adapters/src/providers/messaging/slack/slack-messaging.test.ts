@@ -75,7 +75,11 @@ function createSlackSurface() {
   );
 }
 
-function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
+function mentionWebhook(
+  retryNum?: number,
+  text = "<@UBOT> ship it?",
+  fields: Record<string, string> = {},
+): Request {
   const body = JSON.stringify({
     type: "event_callback",
     team_id: "TTEST",
@@ -88,6 +92,7 @@ function mentionWebhook(retryNum?: number, text = "<@UBOT> ship it?"): Request {
       user: "USENDER",
       text,
       ts: "1700000000.000001",
+      ...fields,
     },
   });
   const timestamp = String(Math.floor(Date.now() / 1000));
@@ -197,6 +202,39 @@ describe("Slack inbound retries", () => {
     } finally {
       await surface.shutdown();
     }
+  });
+});
+
+describe("Slack conversations", () => {
+  async function receive(text: string, fields: Record<string, string>) {
+    const surface = createSlackSurface();
+    const events: MessagingInboundMessage[] = [];
+    surface.onInbound(async (event) => {
+      if (event.type === "message") events.push(event);
+    });
+    try {
+      await surface.handleWebhook("slack", mentionWebhook(undefined, text, fields));
+    } finally {
+      await surface.shutdown();
+    }
+    expect(events).toHaveLength(1);
+    return events[0]!;
+  }
+
+  it("answers a message in a DM thread in the DM itself", async () => {
+    const event = await receive("what's next?", {
+      channel_type: "im",
+      channel: "DTEST",
+      thread_ts: "1699999999.000001",
+    });
+
+    expect(event).toMatchObject({ isDirect: true, threadId: "slack:DTEST:" });
+  });
+
+  it("marks a group DM message so the bridge can tell it from a channel's", async () => {
+    const event = await receive("Scout, check this", { channel_type: "mpim", channel: "GTEST" });
+
+    expect(event).toMatchObject({ isDirect: false, conversationType: "mpim", kind: "ambient" });
   });
 });
 

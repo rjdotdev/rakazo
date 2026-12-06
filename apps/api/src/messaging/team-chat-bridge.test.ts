@@ -13,7 +13,7 @@ import {
   teamChatAttachmentNonce,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
-import { userTurnMessageForRun } from "@rakazo/core";
+import { teamChatNamedPrompt, userTurnMessageForRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError } from "@rakazo/db";
@@ -117,7 +117,13 @@ function setup(
     isAvailable?: () => Promise<boolean>;
   } = {},
 ) {
-  const bot = { id: "bot-1", spaceId: "space-1", userId: "owner-1", archivedAt: null };
+  const bot = {
+    id: "bot-1",
+    spaceId: "space-1",
+    userId: "owner-1",
+    name: "Scout",
+    archivedAt: null,
+  };
   const conversations: ConversationRow[] = [];
   const externalMessages = new Map<string, ExternalMessageRow>();
   const threadMessages = new Map<string, ThreadMessage>();
@@ -410,6 +416,7 @@ describe("TeamChatBridge.receive", () => {
     );
 
     expect(target).toEqual({
+      kind: "mention",
       spaceId: "space-1",
       userId: "owner-1",
       botId: "bot-1",
@@ -492,6 +499,46 @@ describe("TeamChatBridge.receive", () => {
     expect(
       chat.jobs.get(`team_chat.ambient:${row.externalConversationId}`)?.availableAt?.getTime(),
     ).toBeGreaterThanOrEqual(before + DEBOUNCE_MS);
+  });
+
+  it("answers a group DM message that names the bot at once, with no receipt", async () => {
+    const acknowledge = vi.fn<Acknowledge>();
+    const chat = setup({ acknowledge });
+
+    const target = await chat.bridge.receive(
+      inbound({
+        kind: "ambient",
+        conversationType: "mpim",
+        content: "scout, can you check the launch plan?",
+      }),
+    );
+
+    expect(target.kind).toBe("named");
+    expect(chat.row(target.externalMessageId)).toMatchObject({ kind: "named", status: "running" });
+    expect(chat.runSends().map((input) => input.prompt)).toEqual([
+      teamChatNamedPrompt("slack", "Ada", "scout, can you check the launch plan?"),
+    ]);
+    expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it("leaves a message to listening when it names the bot outside a group DM or only in a word", async () => {
+    const chat = setup();
+
+    const channel = await chat.bridge.receive(
+      inbound({ eventId: "Ev-1", kind: "ambient", content: "Scout, check the plan" }),
+    );
+    const word = await chat.bridge.receive(
+      inbound({
+        eventId: "Ev-2",
+        kind: "ambient",
+        conversationType: "mpim",
+        conversationKey: "G-1",
+        content: "Scouting the venue tomorrow",
+      }),
+    );
+
+    expect([channel.kind, word.kind]).toEqual(["ambient", "ambient"]);
+    expect(chat.rows().map((row) => row.status)).toEqual(["observed", "observed"]);
   });
 
   it("records one row and starts one run for a repeated provider event", async () => {
