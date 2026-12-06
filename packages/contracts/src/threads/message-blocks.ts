@@ -57,6 +57,8 @@ export const ProductItemSchema = z.strictObject({
   store: z.string().max(120).optional(),
   rating: z.number().min(0).max(5).optional(),
   reviews: z.number().int().nonnegative().optional(),
+  /** The store's page for the order this item is in, once it is bought. */
+  orderHref: z.string().max(2_048).optional(),
 });
 
 const MAX_PRODUCTS = 10;
