@@ -33,7 +33,7 @@ export interface TeamChatBridgeDeps {
   acknowledge?: MessagingReceipts["acknowledge"];
 }
 
-type TargetBot = { id: string; spaceId: string; userId: string; name: string };
+type TargetBot = { id: string; spaceId: string; userId: string };
 
 export type TeamChatInboundTarget = {
   kind: TeamChatMessageKind;
@@ -320,20 +320,23 @@ export class TeamChatBridge {
 
   /**
    * A group DM is a small private room, so naming the bot there wakes it whatever its listening
-   * setting, as an @-mention would.
+   * setting, as an @-mention would. The name is read each time: the bot may have been renamed.
    */
   private async withNamedKind(message: TeamChatInboundMessage): Promise<TeamChatInboundMessage> {
     if (message.kind !== "ambient" || message.conversationType !== "mpim" || message.senderIsBot)
       return message;
-    const { name } = await this.loadTarget();
-    return namesAsWord(message.content, name) ? { ...message, kind: "named" } : message;
+    const bot = await this.deps.prisma.bot.findFirst({
+      where: { id: this.deps.botId, archivedAt: null },
+      select: { name: true },
+    });
+    return bot && namesAsWord(message.content, bot.name) ? { ...message, kind: "named" } : message;
   }
 
   private loadTarget(): Promise<TargetBot> {
     this.target ??= this.deps.prisma.bot
       .findFirst({
         where: { id: this.deps.botId, archivedAt: null },
-        select: { id: true, spaceId: true, userId: true, name: true },
+        select: { id: true, spaceId: true, userId: true },
       })
       .then((bot) => {
         if (!bot) throw new Error(`Team chat target bot ${this.deps.botId} was not found`);

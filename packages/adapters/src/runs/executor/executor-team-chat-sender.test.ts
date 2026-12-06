@@ -65,6 +65,10 @@ async function teamChatRun(input: {
   attachment?: boolean;
   /** The waking message's stored blocks, for a row that holds more than blocks. */
   sourceBlocks?: unknown;
+  /** How the waking message engaged the bot. */
+  kind?: string;
+  /** The model's final text. */
+  reply?: string;
 }) {
   const [waking, ...batched] = input.senders.map((sender, index) => ({
     id: `external-${index}`,
@@ -73,6 +77,8 @@ async function teamChatRun(input: {
     senderId: sender.senderId,
     senderIsBot: sender.senderIsBot ?? false,
     batchContext: null as string | null,
+    kind: index === 0 ? (input.kind ?? "mention") : "ambient",
+    runId: index === 0 ? "run-1" : null,
   }));
   if (!waking) throw new Error("a run needs a waking message");
   if (batched.length) {
@@ -337,13 +343,15 @@ async function teamChatRun(input: {
           where,
         }: {
           where: {
-            externalConversationId_providerEventId: { providerEventId: string };
+            runId?: string;
+            externalConversationId_providerEventId?: { providerEventId: string };
           };
         }) =>
-          externalMessages.find(
-            (message) =>
-              message.providerEventId ===
-              where.externalConversationId_providerEventId.providerEventId,
+          externalMessages.find((message) =>
+            where.runId
+              ? message.runId === where.runId
+              : message.providerEventId ===
+                where.externalConversationId_providerEventId?.providerEventId,
           ) ?? null,
       ),
       findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
@@ -368,8 +376,11 @@ async function teamChatRun(input: {
   let request: AgentRunRequest | undefined;
   const runtimeRun = vi.fn(async function* (next: AgentRunRequest) {
     request = next;
-    yield { type: "done" as const, text: "Done" };
+    yield { type: "done" as const, text: input.reply ?? "Done" };
   });
+  const finalizeRun = vi.fn(async (_input: { blocks: unknown[] }) => ({
+    continuationRunId: null,
+  }));
   const executor = createRunExecutor({
     deploymentModelKey: "fixture-model-key",
     prisma: {
@@ -398,7 +409,7 @@ async function teamChatRun(input: {
       append: vi.fn(async () => undefined),
       notify: vi.fn(async () => undefined),
       pauseRunForInput: vi.fn(async () => true),
-      finalizeRun: vi.fn(async () => ({ continuationRunId: null })),
+      finalizeRun,
     },
     jobs: { enqueue: vi.fn(async () => undefined) },
     secrets: [],
@@ -416,6 +427,7 @@ async function teamChatRun(input: {
     sawPrivateReply: JSON.stringify(request.history).includes(PRIVATE_REPLY),
     sawChannelHistory: JSON.stringify(request.history).includes(CHANNEL_HISTORY),
     toldNonOwner: context.includes("someone other than your owner"),
+    finalBlocks: finalizeRun.mock.calls.at(-1)?.[0].blocks,
   };
 }
 
@@ -443,6 +455,20 @@ describe("team chat runs from people other than the owner", () => {
     });
     expect(result.sawOwnerState).toBe(false);
     expect(result.tools).not.toContain("remember");
+  });
+});
+
+describe("team chat runs that may end in silence", () => {
+  const owner = { senders: [{ senderId: "T1:U-OWNER" }], ownerAddress: "T1:U-OWNER" };
+
+  it("ends a run for a message that only named the bot without a reply", async () => {
+    const result = await teamChatRun({ ...owner, kind: "named", reply: "NO_RESPONSE" });
+    expect(result.finalBlocks).toEqual([]);
+  });
+
+  it("keeps a mention's run from ending in silence", async () => {
+    const result = await teamChatRun({ ...owner, kind: "mention", reply: "NO_RESPONSE" });
+    expect(result.finalBlocks).not.toEqual([]);
   });
 });
 

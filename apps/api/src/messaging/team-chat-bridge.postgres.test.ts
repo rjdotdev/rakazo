@@ -17,6 +17,7 @@ import {
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
+  teamChatRunMayStaySilent,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { wakeMessageRoutines } from "./messaging-inbound.js";
@@ -171,6 +172,26 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       transcript: Boolean(recorded.threadMessageId),
       backup: await job(teamChatEngageJobKey(recorded.id)),
     }).toEqual({ status: "running", continued: true, transcript: true, backup: undefined });
+  });
+
+  it("lets only the run for a group DM message that names the bot end in silence", async () => {
+    const { name } = await system.bot.findUniqueOrThrow({
+      where: { id: identity.botId },
+      select: { name: true },
+    });
+    const named = await runAsSystem("teamchat named", () =>
+      bridge().receive(
+        message({ kind: "ambient", conversationType: "mpim", content: `${name}, any news?` }),
+      ),
+    );
+    const mention = await runAsSystem("teamchat mention", () => bridge().receive(message()));
+    const runOf = async (id: string) => (await row(id)).runId!;
+
+    expect(named.kind).toBe("named");
+    expect(await teamChatRunMayStaySilent(system, await runOf(named.externalMessageId))).toBe(true);
+    expect(await teamChatRunMayStaySilent(system, await runOf(mention.externalMessageId))).toBe(
+      false,
+    );
   });
 
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {

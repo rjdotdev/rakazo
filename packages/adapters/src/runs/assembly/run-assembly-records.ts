@@ -9,6 +9,7 @@ import {
   loadRunTurnState,
   readMessageBlocks,
   teamChatRunFromOwner,
+  teamChatRunMayStaySilent,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { cloudAgentForActor } from "../../cloud-agents/cloud-agent-service.js";
@@ -304,6 +305,8 @@ export async function loadRunRecords(
           sourceClientNonce: messagingSource?.clientNonce,
         }))
       : false);
+  const teamChatReplyOptional =
+    teamChatConversationId && !origin ? await teamChatRunMayStaySilent(deps.prisma, run.id) : false;
   const replaysToolHistory = runReplaysToolHistory(run.trigger, {
     fromUser: messages.find((message) => message.id === run.sourceMessageId)?.role === "user",
     nonOwnerChat: nonOwnerChatRun,
@@ -371,6 +374,7 @@ export async function loadRunRecords(
     savedSkills,
     agentSkills,
     nonOwnerChatRun,
+    teamChatReplyOptional,
     replaysToolHistory,
     ticketBoardEnabled,
     historySearchBeforeSeq,

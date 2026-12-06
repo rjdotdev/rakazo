@@ -55,13 +55,24 @@ export function mentionStandsAlone(text: string, start: number, end: number): bo
   );
 }
 
-/** Whether `text` names `name` as a word of its own, with or without `@`: "Scout, look" or "@scout". */
+/**
+ * Whether `text` names `name` as a word of its own, with or without `@`: "Scout, look" or "@scout".
+ * A name in code or as part of a link, an address or a file name does not count: "x.com/scout",
+ * "scout@x.com", "scout.ts".
+ */
 export function namesAsWord(text: string, name: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return false;
-  return [...text.matchAll(new RegExp(escapeRegExp(trimmed), "giu"))].some((match) =>
-    mentionStandsAlone(text, match.index, match.index + match[0].length),
-  );
+  let quoted: [number, number][] | undefined;
+  return [...text.matchAll(new RegExp(escapeRegExp(trimmed), "giu"))].some((match) => {
+    const end = match.index + match[0].length;
+    if (!mentionStandsAlone(text, match.index, end)) return false;
+    const start = text[match.index - 1] === "@" ? match.index - 1 : match.index;
+    if (/[/\\.@+]/.test(text[start - 1] ?? "")) return false;
+    if (/^[./\\@][\p{L}\p{N}_-]/u.test(text.slice(end, end + 2))) return false;
+    quoted ??= quotedRanges(text);
+    return !insideRanges(quoted, start);
+  });
 }
 
 /**

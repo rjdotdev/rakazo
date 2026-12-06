@@ -249,6 +249,7 @@ export async function loadTurnContext(
   const allowSilentEmptyRun =
     allowSilentPeerMessage ||
     messagingChannelRun ||
+    parts.records.teamChatReplyOptional ||
     runAllowsSilentEmpty(run.trigger) ||
     (Boolean(parts.records.conversationThread.groupId) && run.trigger === "follow_up");
   const emptyResponseText = peerMessage

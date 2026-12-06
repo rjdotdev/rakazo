@@ -359,6 +359,7 @@ function setup(
 
   return {
     bridge,
+    bot,
     prisma,
     jobs,
     runs,
@@ -519,6 +520,19 @@ describe("TeamChatBridge.receive", () => {
       teamChatNamedPrompt("slack", "Ada", "scout, can you check the launch plan?"),
     ]);
     expect(acknowledge).not.toHaveBeenCalled();
+  });
+
+  it("wakes the bot by its new name after it is renamed", async () => {
+    const chat = setup();
+    const groupDm = (eventId: string, content: string) =>
+      inbound({ eventId, kind: "ambient", conversationType: "mpim", content });
+
+    await chat.bridge.receive(groupDm("Ev-1", "Scout, check the plan"));
+    chat.bot.name = "Atlas";
+    const renamed = await chat.bridge.receive(groupDm("Ev-2", "Atlas, check the plan"));
+    const old = await chat.bridge.receive(groupDm("Ev-3", "Scout, check the plan"));
+
+    expect([renamed.kind, old.kind]).toEqual(["named", "ambient"]);
   });
 
   it("leaves a message to listening when it names the bot outside a group DM or only in a word", async () => {

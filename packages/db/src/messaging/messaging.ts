@@ -331,6 +331,18 @@ function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
   }
 }
 
+/** Whether a team-chat run answers a message that only named the bot, so it may end silently. */
+export async function teamChatRunMayStaySilent(
+  prisma: PrismaClient,
+  runId: string,
+): Promise<boolean> {
+  const message = await prisma.externalMessage.findUnique({
+    where: { runId },
+    select: { kind: true },
+  });
+  return message?.kind === "named";
+}
+
 /**
  * Whether every person a team-chat run answers is the bot's owner: the person who installed
  * the workspace, or a sender the owner linked to their own account. Other people, other apps

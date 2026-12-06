@@ -6,6 +6,7 @@ import {
   inferHandoffTargetName,
   memberName,
   mentionedGroupBotIds,
+  namesAsWord,
   resolveGroupTargetBotIds,
 } from "./group-mentions.js";
 
@@ -34,6 +35,21 @@ describe("hasMentionToken", () => {
     expect(hasMentionToken("请@Writer看下", "Writer")).toBe(true);
     expect(hasMentionToken("@Writerさん", "Writer")).toBe(true);
     expect(hasMentionToken("@Writer님", "Writer")).toBe(true);
+  });
+});
+
+describe("namesAsWord", () => {
+  it("names the bot in plain words but not in a link, an address, a file name or code", () => {
+    expect(namesAsWord("Thanks, Scout.", "Scout")).toBe(true);
+    expect(namesAsWord("@scout look", "Scout")).toBe(true);
+    for (const text of [
+      "see https://scout.example.com/plan",
+      "notes at github.com/acme/scout",
+      "mail scout@acme.com",
+      "scout.ts is broken",
+      "run `scout --dry-run`",
+    ])
+      expect(namesAsWord(text, "Scout"), text).toBe(false);
   });
 });
 
