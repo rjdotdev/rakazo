@@ -568,6 +568,23 @@ describe("routineWatchScheduleIssue", () => {
       "A change trigger checks on a repeating schedule",
     );
   });
+
+  it("allows an uneven interval, which wakes a full step apart across the hour", () => {
+    for (const n of [7, 8, 56, 59]) {
+      expect(routineWatchScheduleIssue([`*/${n} * * * *`])).toBeUndefined();
+    }
+  });
+
+  it("finds a rare time close to another however far off it is", () => {
+    const from = new Date("2026-12-06T00:00:00.000Z");
+    expect(routineWatchScheduleIssue(["0 9 * * *", "2 9 1 * *"], "UTC", from)).toBe(
+      "A change trigger checks at most every 5 minutes",
+    );
+    expect(routineWatchScheduleIssue(["2 9 * * *", "0 9 1 * *"], "UTC", from)).toBe(
+      "A change trigger checks at most every 5 minutes",
+    );
+    expect(routineWatchScheduleIssue(["0 9 * * *", "0 21 1 * *"], "UTC", from)).toBeUndefined();
+  });
 });
 
 describe("nextCronDateAcross", () => {

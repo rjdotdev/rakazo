@@ -1241,7 +1241,12 @@ export async function updateScheduleFromTool(
   ) {
     return { error: "Nothing to update." };
   }
-  if (existing.watch != null && hasTiming && input.everyMinutes !== undefined) {
+  // A new zone or start retimes a scheduled watch, which an interval would leave.
+  if (
+    existing.watch != null &&
+    input.everyMinutes !== undefined &&
+    (hasTiming || (retime && existing.crons.length > 0))
+  ) {
     return { error: "Give a watch a schedule or everyMinutes, not both." };
   }
   if (retime && existing.watch != null && !hasTiming && existing.crons.length === 0) {

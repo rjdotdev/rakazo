@@ -4,7 +4,11 @@ import type {
   RoutineEventFilters,
   RoutineEventTrigger,
 } from "@rakazo/contracts";
-import { ROUTINE_EVENT_WHOLE_FIELDS, routineEventComparison } from "@rakazo/contracts";
+import {
+  ROUTINE_EVENT_WHOLE_FIELDS,
+  routineEventComparison,
+  routineEventNumber,
+} from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -93,14 +97,15 @@ export function jsonRoutineEvent(value: unknown): RoutineEvent {
 
 const YES = ["true", "yes"];
 const NO = ["false", "no"];
-const NUMBER_TEXT = /^-?\d+(?:\.\d+)?$/;
-
-/** Whether a field's number, or text that is only a number, is within a comparison's bound. */
+/** Whether a field's number, or text that is only a number or an amount, is within a bound. */
 function withinBound(item: EventFieldValue, { op, bound }: RoutineEventComparison): boolean {
-  const text = typeof item === "string" ? item.trim() : "";
   const number =
-    typeof item === "number" ? item : NUMBER_TEXT.test(text) ? Number(text) : Number.NaN;
-  if (!Number.isFinite(number)) return false;
+    typeof item === "number"
+      ? item
+      : typeof item === "string"
+        ? routineEventNumber(item)
+        : undefined;
+  if (number === undefined || !Number.isFinite(number)) return false;
   if (op === "<") return number < bound;
   if (op === "<=") return number <= bound;
   if (op === ">") return number > bound;
@@ -108,8 +113,8 @@ function withinBound(item: EventFieldValue, { op, bound }: RoutineEventCompariso
 }
 
 /**
- * Text contains one of the values, or is one when `whole`; a number or yes/no equals one. A value
- * like `<100` instead compares a number with that bound.
+ * Text contains one of the values, or is one when `whole`; a number or yes/no equals one. Values
+ * like `<100` instead bound a number, and all of them must hold, so two make a range.
  */
 function fieldMatches(
   value: EventFieldValue | readonly EventFieldValue[] | undefined,
@@ -120,18 +125,20 @@ function fieldMatches(
   const items: readonly EventFieldValue[] = Array.isArray(value)
     ? value
     : [value as EventFieldValue];
-  return items.some((item) =>
-    accepted.some((wanted) => {
-      const comparison = routineEventComparison(wanted);
-      if (comparison) return withinBound(item, comparison);
-      const word = wanted.toLowerCase();
-      if (typeof item === "string") {
-        const lower = item.toLowerCase();
-        return whole ? lower === word : lower.includes(word);
-      }
-      if (typeof item === "boolean") return (item ? YES : NO).includes(word);
-      return String(item) === word;
-    }),
+  const bounds = accepted.flatMap((wanted) => routineEventComparison(wanted) ?? []);
+  const words = accepted.filter((wanted) => !routineEventComparison(wanted));
+  return items.some(
+    (item) =>
+      (bounds.length > 0 && bounds.every((bound) => withinBound(item, bound))) ||
+      words.some((wanted) => {
+        const word = wanted.toLowerCase();
+        if (typeof item === "string") {
+          const lower = item.toLowerCase();
+          return whole ? lower === word : lower.includes(word);
+        }
+        if (typeof item === "boolean") return (item ? YES : NO).includes(word);
+        return String(item) === word;
+      }),
   );
 }
 

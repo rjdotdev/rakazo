@@ -114,8 +114,34 @@ describe("eventPassesFilter", () => {
     expect(eventPassesFilter(under, event({ price: 99.5 }))).toBe(true);
     expect(eventPassesFilter(under, event({ price: "89" }))).toBe(true);
     expect(eventPassesFilter(under, event({ price: 100 }))).toBe(false);
-    expect(eventPassesFilter(under, event({ price: "$89" }))).toBe(false);
+    expect(eventPassesFilter(under, event({ price: "Was 120, now 89" }))).toBe(false);
     expect(eventPassesFilter({ where: { price: [">= 100"] } }, event({ price: 100 }))).toBe(true);
+  });
+
+  it("reads amounts written with a currency, thousands or a sign, in the field and the bound", () => {
+    const passes = (bound: string, price: string | number) =>
+      eventPassesFilter({ where: { price: [bound] } }, event({ price }));
+    expect(passes("<100", "$89")).toBe(true);
+    expect(passes("<100", "$189.99")).toBe(false);
+    expect(passes("<100", "89.99 USD")).toBe(true);
+    expect(passes("<100", "€ 89")).toBe(true);
+    expect(passes("<2000", "1,299.00")).toBe(true);
+    expect(passes("<1000", "1,299.00")).toBe(false);
+    expect(passes("<0", "-$5")).toBe(true);
+    expect(passes("<$100", 89)).toBe(true);
+    expect(passes("< $1,000", "$999")).toBe(true);
+    expect(passes(">-10", -5)).toBe(true);
+  });
+
+  it("holds every bound on a field together, so two make a range", () => {
+    const between = { where: { price: [">=50", "<=100"] } };
+    expect(eventPassesFilter(between, event({ price: 75 }))).toBe(true);
+    expect(eventPassesFilter(between, event({ price: 500 }))).toBe(false);
+    expect(eventPassesFilter(between, event({ price: 10 }))).toBe(false);
+    const freeOrCheap = { where: { price: ["<10", "free"] } };
+    expect(eventPassesFilter(freeOrCheap, event({ price: "Free" }))).toBe(true);
+    expect(eventPassesFilter(freeOrCheap, event({ price: 5 }))).toBe(true);
+    expect(eventPassesFilter(freeOrCheap, event({ price: 50 }))).toBe(false);
   });
 
   it("matches a list when any item does, and needs the words too when both are given", () => {

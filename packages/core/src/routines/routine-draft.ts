@@ -177,11 +177,15 @@ export function quotedEventPhrases(phrases: readonly string[], locale: string): 
   );
 }
 
-/** Phrases as an "or" list in the viewer's language. */
-export function eventPhraseList(phrases: readonly string[], locale: string): string {
+/** Phrases as an "or" list in the viewer's language, or an "and" list for a conjunction. */
+export function eventPhraseList(
+  phrases: readonly string[],
+  locale: string,
+  type: "disjunction" | "conjunction" = "disjunction",
+): string {
   // Not every mobile engine has ListFormat; a plain list still reads.
   return typeof Intl.ListFormat === "function"
-    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(phrases)
+    ? new Intl.ListFormat(locale, { type }).format(phrases)
     : phrases.join(", ");
 }
 

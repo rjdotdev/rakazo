@@ -560,12 +560,14 @@ export function nextCronDateAcross(crons: string[], from: Date, timezone = "UTC"
   return earliest;
 }
 
-/** Scheduled times looked at for a change check's closest pair; a dense stretch shows up at once. */
+/** Times of each schedule looked at for a change check's closest pair. */
 const WATCH_SCHEDULE_SAMPLES = 20;
 
 /**
  * Why a change check cannot follow these crons, if it can't: it checks at every scheduled time,
- * so the schedule must repeat, and no two times may fall closer than a watch's own floor.
+ * so the schedule must repeat, and no two times may fall closer than a watch's own floor. Times
+ * step as wakeups do, so an uneven interval like every 7 minutes keeps its gap across the hour,
+ * and each schedule's own times meet the nearest of any, so a rare one close to another counts.
  */
 export function routineWatchScheduleIssue(
   crons: string[],
@@ -574,13 +576,22 @@ export function routineWatchScheduleIssue(
 ): string | undefined {
   if (crons.length === 0) return undefined;
   if (crons.some(isOneShotRoutineCron)) return ROUTINE_WATCH_NEEDS_REPEAT;
-  let previous = nextCronDateAcross(crons, from, timezone);
-  for (let i = 0; previous && i < WATCH_SCHEDULE_SAMPLES; i++) {
-    const next = nextCronDateAcross(crons, previous, timezone);
-    if (next && next.getTime() - previous.getTime() < ROUTINE_WATCH_MIN_MINUTES * 60_000) {
-      return `A change trigger checks at most every ${ROUTINE_WATCH_MIN_MINUTES} minutes`;
+  const floor = ROUTINE_WATCH_MIN_MINUTES * 60_000;
+  // Several schedules wake on plain cron matches; only a single one keeps an interval's phase.
+  const step = (schedule: string[], at: Date) =>
+    crons.length > 1
+      ? nextCronDateAcross(schedule, at, timezone)
+      : nextRoutineRunDateAcross(schedule, at, at, timezone);
+  for (const cron of crons) {
+    let at = nextCronDateAcross([cron], from, timezone);
+    for (let i = 0; at && i < WATCH_SCHEDULE_SAMPLES; i++) {
+      const after = step(crons, at);
+      const before = crons.length > 1 ? step(crons, new Date(at.getTime() - floor)) : null;
+      if ((after && after.getTime() - at.getTime() < floor) || (before && before < at)) {
+        return `A change trigger checks at most every ${ROUTINE_WATCH_MIN_MINUTES} minutes`;
+      }
+      at = step([cron], at);
     }
-    previous = next;
   }
   return undefined;
 }

@@ -82,22 +82,35 @@ export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, rea
   git: ["action", "repository", "pull_request", "from", "branch", "result"],
 };
 
-const COMPARISON = /^(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?)$/;
+const COMPARISON = /^(<=|>=|<|>)(.*)$/s;
+/** A number as an amount is written: `-4.5`, `1,299.00`, `$89`, `89 €` or `USD 89`. */
+const AMOUNT =
+  /^([-+]?)\s*(?:\p{Sc}|[A-Z]{3})?\s*([-+]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(?:\p{Sc}|[A-Z]{3})?$/u;
+
+/** The number text holds when it is only a number or an amount, else undefined. */
+export function routineEventNumber(text: string): number | undefined {
+  const match = AMOUNT.exec(text.trim());
+  if (!match || (match[1] && match[2])) return undefined;
+  const [, sign, innerSign, whole = "", fraction = ""] = match;
+  return Number(`${sign || innerSign}${whole.replaceAll(",", "")}${fraction}`);
+}
 
 export type RoutineEventComparison = { op: "<" | "<=" | ">" | ">="; bound: number };
 
-/** A value like `<100` or `>= 4.5`: a bound a number field is compared with, not text to find. */
+/** A value like `<100` or `>= $4.50`: a bound a number field is compared with, not text to find. */
 export function routineEventComparison(value: string): RoutineEventComparison | undefined {
   const match = COMPARISON.exec(value.trim());
-  if (!match) return undefined;
-  return { op: match[1] as RoutineEventComparison["op"], bound: Number(match[2]) };
+  const bound = match ? routineEventNumber(match[2] ?? "") : undefined;
+  if (!match || bound === undefined) return undefined;
+  return { op: match[1] as RoutineEventComparison["op"], bound };
 }
 
 /**
  * Fields an event must have, each matching one of its values, whatever its capitals: a whole
  * value for the fields `ROUTINE_EVENT_WHOLE_FIELDS` names, any other text that contains one, or a
- * number or yes/no that equals one. A value like `<100` holds a number within that bound, so a
- * check can decide a report condition without a model.
+ * number or yes/no that equals one. A value like `<100` holds a number within that bound, and a
+ * field's bounds all hold together (`>=50` and `<=100` is a range), so a check can decide a report
+ * condition without a model.
  */
 export const RoutineEventWhereSchema = z
   .record(

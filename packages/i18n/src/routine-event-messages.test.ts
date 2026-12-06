@@ -6,6 +6,7 @@ describe("describeRoutineEventField", () => {
     const words = (values: string[]) =>
       describeRoutineEventField("watch", "price", values, "en", englishRoutineEventMessage);
     expect(words(["<100"])).toBe("price is <100");
+    expect(words([">=50", "<=100"])).toBe("price is >=50 and <=100");
     expect(words(["100"])).toBe('price has "100"');
   });
 });

@@ -1945,6 +1945,13 @@ describe("updateScheduleFromTool", () => {
     );
 
     const scheduled = setup({ ...watching, crons: ["0 9 * * *"] });
+    // A new zone or start retimes the schedule, which an interval would leave.
+    for (const retime of [{ timezone: "Europe/Paris" }, { schedule: { startAt: "2099-01-01" } }]) {
+      await expect(scheduled.update({ ...retime, everyMinutes: 30 })).resolves.toEqual({
+        error: "Give a watch a schedule or everyMinutes, not both.",
+      });
+    }
+    expect(scheduled.updateMany).not.toHaveBeenCalled();
     await expect(scheduled.update({ everyMinutes: 30 })).resolves.toMatchObject({ ok: true });
     expect(scheduled.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
