@@ -27,7 +27,7 @@ describePostgres("Slack DM thread migration (PostgreSQL)", () => {
       await client.query(
         await readFile(
           new URL(
-            "../../prisma/migrations/20270116120000_slack_dm_thread_ids/migration.sql",
+            "../../prisma/migrations/20270118120000_slack_dm_thread_ids/migration.sql",
             import.meta.url,
           ),
           "utf8",

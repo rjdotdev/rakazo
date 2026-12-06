@@ -39,10 +39,13 @@ describe("hasMentionToken", () => {
 });
 
 describe("namesAsWord", () => {
-  it("names the bot in plain words but not in a link, an address, a file name or code", () => {
+  it("names the bot in plain words but not in a link, an address, a file name, code, an emoji or a channel", () => {
     expect(namesAsWord("Thanks, Scout.", "Scout")).toBe(true);
     expect(namesAsWord("@scout look", "Scout")).toBe(true);
+    expect(namesAsWord("Status:Scout is down", "Scout")).toBe(true);
     for (const text of [
+      ":scout: shipped it",
+      "see #scout (C123) for the plan",
       "see https://scout.example.com/plan",
       "notes at github.com/acme/scout",
       "mail scout@acme.com",
