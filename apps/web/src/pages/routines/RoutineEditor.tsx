@@ -328,6 +328,7 @@ export function RoutineEditor({
                 botId={bot.id}
                 watch={draft.watch}
                 savedMcp={editing?.watch?.kind === "mcp"}
+                scheduled={draft.schedules.length > 0}
                 state={editing?.watch ? editing.watchState : null}
                 onChange={(watch) => onChange({ ...draft, watch })}
                 onRemove={() => onChange({ ...draft, watch: null })}

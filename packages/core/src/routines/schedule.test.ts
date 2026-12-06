@@ -34,6 +34,7 @@ import {
   polishPluralCategory,
   presetFromCron,
   resolveRoutineNextRunAt,
+  routineWatchScheduleIssue,
   russianInterval,
   unevenInterval,
 } from "./schedule.js";
@@ -550,6 +551,22 @@ describe("isOneShotRoutineCrons", () => {
     expect(isOneShotRoutineCrons(["0 9 * * *"])).toBe(false);
     expect(isOneShotRoutineCrons([ONCE_ROUTINE_CRON, "0 9 * * *"])).toBe(false);
     expect(isOneShotRoutineCrons([])).toBe(false);
+  });
+});
+
+describe("routineWatchScheduleIssue", () => {
+  it("lets a change check follow a repeating schedule no faster than every 5 minutes", () => {
+    expect(routineWatchScheduleIssue(["0 9 * * *"], "Asia/Kolkata")).toBeUndefined();
+    expect(routineWatchScheduleIssue(["*/5 * * * *"])).toBeUndefined();
+    expect(routineWatchScheduleIssue(["*/2 * * * *"])).toBe(
+      "A change trigger checks at most every 5 minutes",
+    );
+    expect(routineWatchScheduleIssue(["0 9 * * *", "1 9 * * *"])).toBe(
+      "A change trigger checks at most every 5 minutes",
+    );
+    expect(routineWatchScheduleIssue([ONCE_ROUTINE_CRON])).toBe(
+      "A change trigger checks on a repeating schedule",
+    );
   });
 });
 

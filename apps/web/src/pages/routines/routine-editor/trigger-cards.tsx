@@ -50,6 +50,7 @@ export function WatchTriggerCard({
   botId,
   watch,
   savedMcp,
+  scheduled,
   state,
   onChange,
   onRemove,
@@ -58,6 +59,8 @@ export function WatchTriggerCard({
   botId: string;
   watch: RoutineWatchDraft;
   savedMcp: boolean;
+  /** Checks at the routine's scheduled times rather than on its own interval. */
+  scheduled: boolean;
   state: Routine["watchState"];
   onChange: (watch: RoutineWatchDraft) => void;
   onRemove: () => void;
@@ -198,7 +201,7 @@ export function WatchTriggerCard({
           {watch.kind === "mcp" ? (
             <McpEventFields catalog={catalog} watch={watch} onChange={onChange} />
           ) : null}
-          {!mcp || event ? (
+          {(!mcp || event) && !scheduled ? (
             <label
               htmlFor={`${id}-every`}
               className="flex items-center gap-2 text-body text-muted-foreground"

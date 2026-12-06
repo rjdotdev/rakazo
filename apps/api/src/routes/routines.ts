@@ -38,6 +38,7 @@ import {
   expandSkillReferencesInPrompt,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
+  routineWatchScheduleIssue,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, isRecordNotFound, Prisma } from "@rakazo/db";
@@ -396,11 +397,9 @@ export function routinesRoutes(ctx: RouterContext) {
         ) {
           throw new ORPCError("BAD_REQUEST", { message: ROUTINE_TRIGGER_REQUIRED });
         }
-        if ((watch || keepsUnreadableWatch) && crons.length > 0) {
-          throw new ORPCError("BAD_REQUEST", {
-            message: "A change trigger checks on its own interval; remove the schedule",
-          });
-        }
+        const watchIssue =
+          (watch || keepsUnreadableWatch) && routineWatchScheduleIssue(crons, timezone);
+        if (watchIssue) throw new ClientError("BAD_REQUEST", watchIssue);
         if (hasMixedOneShotSchedule(crons)) {
           throw new ORPCError("BAD_REQUEST", {
             message: "A one-time schedule can't be combined with other schedules.",
@@ -465,7 +464,9 @@ export function routinesRoutes(ctx: RouterContext) {
             ? // Turning a watch on, or changing it, checks right away; otherwise keep its rhythm.
               !existing.active || watchChanged || watchFilterChanged || resumes
               ? firstWatchCheck()
-              : existing.nextRunAt
+              : scheduleChanged && (crons.length > 0 || existing.crons.length > 0)
+                ? (recalculatedNextRunAt ?? firstWatchCheck())
+                : existing.nextRunAt
             : crons.length === 0
               ? null
               : isOneShotRoutineCrons(crons)

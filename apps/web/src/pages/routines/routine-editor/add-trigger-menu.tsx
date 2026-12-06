@@ -73,7 +73,7 @@ export function AddTriggerMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-auto">
         <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={Boolean(draft.watch)}>
+          <DropdownMenuSubTrigger>
             <Clock />
             <Trans>On a schedule</Trans>
           </DropdownMenuSubTrigger>
@@ -103,7 +103,7 @@ export function AddTriggerMenu({
         </span>
 
         <DropdownMenuItem
-          disabled={Boolean(draft.watch) || draft.schedules.length > 0}
+          disabled={Boolean(draft.watch)}
           onClick={() => onChange({ ...draft, watch: emptyWatchDraft(), useComputer: false })}
         >
           <Eye />

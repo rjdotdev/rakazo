@@ -36,6 +36,9 @@ export function routineModelIssues(
 
 export const ROUTINE_MENTION_BATCH_MAX = 100;
 
+/** A change check on a schedule runs at every scheduled time, so the schedule must repeat. */
+export const ROUTINE_WATCH_NEEDS_REPEAT = "A change trigger checks on a repeating schedule";
+
 export const ROUTINE_TRIGGER_REQUIRED =
   "Add a schedule, webhook, GitHub, message, email, or change trigger";
 
@@ -79,10 +82,22 @@ export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, rea
   git: ["action", "repository", "pull_request", "from", "branch", "result"],
 };
 
+const COMPARISON = /^(<=|>=|<|>)\s*(-?\d+(?:\.\d+)?)$/;
+
+export type RoutineEventComparison = { op: "<" | "<=" | ">" | ">="; bound: number };
+
+/** A value like `<100` or `>= 4.5`: a bound a number field is compared with, not text to find. */
+export function routineEventComparison(value: string): RoutineEventComparison | undefined {
+  const match = COMPARISON.exec(value.trim());
+  if (!match) return undefined;
+  return { op: match[1] as RoutineEventComparison["op"], bound: Number(match[2]) };
+}
+
 /**
  * Fields an event must have, each matching one of its values, whatever its capitals: a whole
  * value for the fields `ROUTINE_EVENT_WHOLE_FIELDS` names, any other text that contains one, or a
- * number or yes/no that equals one.
+ * number or yes/no that equals one. A value like `<100` holds a number within that bound, so a
+ * check can decide a report condition without a model.
  */
 export const RoutineEventWhereSchema = z
   .record(
@@ -299,13 +314,6 @@ export const CreateRoutineInput = z
         code: "custom",
         message: ROUTINE_TRIGGER_REQUIRED,
         path: ["crons"],
-      });
-    }
-    if (value.watch && value.crons.length > 0) {
-      ctx.addIssue({
-        code: "custom",
-        message: "A change trigger checks on its own interval; remove the schedule",
-        path: ["watch"],
       });
     }
     const filterIssue = routineEventFiltersIssue(value.eventFilters, value);

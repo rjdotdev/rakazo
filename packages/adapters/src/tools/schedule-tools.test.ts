@@ -1140,17 +1140,36 @@ describe("schedule_create with a watch", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  it("refuses a watch combined with a schedule, or an invalid watch", async () => {
+  it("creates a watch that checks on a repeating schedule", async () => {
     const { deps: d, create } = deps();
+    const result = await createScheduleFromTool(d, {
+      ...base,
+      schedule: { cron: "0 9 * * *", watch: { kind: "files", paths: ["inbox"] } },
+    });
+    expect(result).toMatchObject({ ok: true, schedule: expect.any(String) });
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        crons: ["0 9 * * *"],
+        watch: expect.objectContaining({ kind: "files" }),
+      }),
+    });
+  });
+
+  it("refuses a watch on a one-time or too frequent schedule, or an invalid watch", async () => {
+    const { deps: d, create } = deps();
+    const watch = { kind: "files", paths: ["inbox"] };
     expect(
       await createScheduleFromTool(d, {
         ...base,
-        schedule: { cron: "0 9 * * *", watch: { kind: "files", paths: ["inbox"] } },
+        schedule: { runAt: "2099-01-01T09:00:00Z", watch },
       }),
     ).toEqual({
       error:
-        "A watch takes no schedule: it checks every watch.everyMinutes minutes (5 to 1440). Call again without cron.",
+        "A watch takes its first reading now, then checks on a repeating cron or every/unit, or every watch.everyMinutes minutes (5 to 1440). Call again without runAt.",
     });
+    expect(
+      await createScheduleFromTool(d, { ...base, schedule: { cron: "* * * * *", watch } }),
+    ).toEqual({ error: "A change trigger checks at most every 5 minutes" });
     expect(
       await createScheduleFromTool(d, { ...base, schedule: { watch: { kind: "files" } } }),
     ).toHaveProperty("error");
@@ -1248,11 +1267,11 @@ describe("scheduleCreateError", () => {
 
   it("names the timing a watch was sent with and where its interval goes", async () => {
     await expect(check({ ...named, every: 15, watch })).resolves.toBe(
-      "A watch takes no schedule: it checks every watch.everyMinutes minutes (5 to 1440). Call again without every.",
+      "A watch on a schedule checks at the scheduled times. Call again without everyMinutes.",
     );
     await expect(
       check({ ...named, every: 1440, unit: "minutes", startAt: "2030-01-01", watch }),
-    ).resolves.toMatch(/Call again without every, unit or startAt\.$/);
+    ).resolves.toMatch(/Call again without startAt\.$/);
   });
 
   it("refuses what the handler refuses before it reads or writes a routine", async () => {
@@ -1906,13 +1925,36 @@ describe("updateScheduleFromTool", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
-  it("points a watch's retime at everyMinutes", async () => {
+  it("moves a watch onto a repeating schedule and back to its interval", async () => {
     const { updateMany, update } = setup(watching);
-    await expect(update({ schedule: { cron: "0 9 * * *" } })).resolves.toEqual({
+    await expect(update({ schedule: { cron: "* * * * *" } })).resolves.toEqual({
+      error: "A change trigger checks at most every 5 minutes",
+    });
+    await expect(update({ schedule: { cron: "0 9 * * *" }, everyMinutes: 30 })).resolves.toEqual({
+      error: "Give a watch a schedule or everyMinutes, not both.",
+    });
+    await expect(update({ timezone: "UTC" })).resolves.toEqual({
       error: expect.stringContaining("everyMinutes"),
     });
     expect(updateMany).not.toHaveBeenCalled();
-    await expect(update({ name: "Inbox" })).resolves.toMatchObject({ ok: true, name: "Inbox" });
+    await expect(update({ schedule: { cron: "0 9 * * *" } })).resolves.toMatchObject({ ok: true });
+    expect(updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ crons: ["0 9 * * *"] }),
+      }),
+    );
+
+    const scheduled = setup({ ...watching, crons: ["0 9 * * *"] });
+    await expect(scheduled.update({ everyMinutes: 30 })).resolves.toMatchObject({ ok: true });
+    expect(scheduled.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          crons: [],
+          watch: { ...fileWatch, everyMinutes: 30 },
+          nextRunAt: new Date(Date.now() + 2_000),
+        }),
+      }),
+    );
   });
 
   it("changes how often a watch checks and checks again right away", async () => {

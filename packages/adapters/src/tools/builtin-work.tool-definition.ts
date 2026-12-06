@@ -69,7 +69,7 @@ const scheduleTimingSpecs = {
   watch: {
     type: "object",
     description:
-      'Run on change. Quiet checks use no model. everyMinutes: 5–1440, default 15. No cron/every/startAt. files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item. Prefer tool/http for network checks.',
+      'Run on change. Quiet checks use no model. Checks every everyMinutes (5–1440, default 15), or at each time of a repeating cron or every/unit (no startAt or runAt). files: computer paths. command: repeat a shell command in your folder without per-run approval. tool: read-only tool with args ({{today}} and {{today+2d}} work). http: public HTTPS GET without headers or redirects. mcp: use find_tool for schedule_events to discover event inputs. Watch one resource. For JSON lists, track names the identity then changed fields, e.g. ["id","modifiedTime"]. contains/where as for on, by item; a where value like "<100" compares a number, so a report condition needs no model. Prefer tool/http for network checks.',
     properties: {
       kind: { type: "string", enum: ["files", "command", "tool", "http", "mcp"] },
       paths: { type: "array", items: { type: "string" } },
@@ -395,7 +395,7 @@ export const workTools: ConnectorTool[] = [
   {
     name: "schedule_update",
     description:
-      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch has no timing fields; everyMinutes changes how often it checks. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
+      "Edit one of this bot's schedules, or another bot's by bot_id or exact bot_name, by routineId instead of cancelling and recreating it. Send only what changes: promptEdits for part of a prompt, not prompt. Timing fields replace the current timing; startAt alone moves the next run of the current repeat. active false pauses it. The result's changes lists each field that changed with its before and after; the prompt is returned only there, or its new length after promptEdits. A watch checks on a repeating cron or every/unit, or every everyMinutes; give one to switch. For an MCP event watch, pass watch with kind mcp and the full mcpEvent to change its source, event or arguments. Omitted interval and quiet-check setting are kept. Providing contains or where replaces the payload filters; give an empty array or object to clear them. on replaces the routine's events; {} removes them.",
     inputSchema: {
       type: "object",
       properties: {

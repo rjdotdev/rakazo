@@ -21,6 +21,8 @@ import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   isAbandonedRequest,
+  nextCronDateAcross,
+  nextRoutineRunDateAcross,
   redactSecrets,
   watchToolRefusal,
 } from "@rakazo/core";
@@ -178,7 +180,30 @@ export function watchWithInterval(
   return { watch: parsed.data };
 }
 
-export function nextRoutineWatchAt(watch: Pick<RoutineWatch, "everyMinutes">, from: Date): Date {
+/** A watching routine's schedule; `anchor` is the check it follows, null for a first reading. */
+export type RoutineWatchSchedule = {
+  crons: string[];
+  timezone?: string | null;
+  anchor: Date | null;
+};
+
+/**
+ * When a watch checks next. With a schedule it checks at the routine's next scheduled time, and a
+ * first reading starts the schedule from now as a new schedule does; otherwise `everyMinutes`
+ * after `from`.
+ */
+export function nextRoutineWatchAt(
+  watch: Pick<RoutineWatch, "everyMinutes">,
+  from: Date,
+  schedule?: RoutineWatchSchedule,
+): Date {
+  if (schedule?.crons.length) {
+    const zone = schedule.timezone ?? "UTC";
+    const next = schedule.anchor
+      ? nextRoutineRunDateAcross(schedule.crons, schedule.anchor, from, zone)
+      : nextCronDateAcross(schedule.crons, from, zone);
+    if (next) return next;
+  }
   return new Date(from.getTime() + watch.everyMinutes * 60_000);
 }
 
@@ -650,6 +675,8 @@ type TickRoutine = RoutineWatchTarget & {
   name: string;
   threadId?: string | null;
   endsAt?: Date | null;
+  /** A schedule the watch checks on instead of its interval. */
+  crons?: string[];
 };
 
 export type RoutineWatchTick =
@@ -663,6 +690,10 @@ export type RoutineWatchTick =
 export function routineTaskInstructions(taskPrompt: string): string {
   const note = taskPrompt.indexOf(ROUTINE_WATCH_NOTE_START);
   return note === -1 ? taskPrompt : taskPrompt.slice(0, note);
+}
+
+function watchSchedule(routine: TickRoutine, anchor: Date | null): RoutineWatchSchedule {
+  return { crons: routine.crons ?? [], timezone: routine.timezone, anchor };
 }
 
 /**
@@ -708,7 +739,7 @@ export async function tickRoutineWatch(
       const remoteCheck = watch?.kind === "http" || watch?.kind === "mcp";
       const recorded = watch && (remoteCheck || oneMoreCheck);
       const retryAt = recorded
-        ? nextRoutineWatchAt(watch, now)
+        ? nextRoutineWatchAt(watch, now, watchSchedule(routine, scheduledAt))
         : new Date(now.getTime() + RETRY_AFTER_MS);
       const deferred = await deps.prisma.routine.updateMany({
         where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
@@ -774,11 +805,14 @@ export async function tickRoutineWatch(
     }
     return { run: false };
   }
-  // A backlog still runs at the owner's interval. A server can ask us to slow down.
+  // A backlog still runs at the owner's interval or schedule. A server can ask us to slow down.
   const base = Math.max(now.getTime(), scheduledAt.getTime());
-  const interval = watch.everyMinutes * 60_000;
-  const delay = Math.max(interval, outcome.delayMs ?? 0);
-  const nextRunAt = new Date(base + delay);
+  const next = nextRoutineWatchAt(
+    watch,
+    new Date(base),
+    watchSchedule(routine, previous ? scheduledAt : null),
+  );
+  const nextRunAt = new Date(Math.max(next.getTime(), base + (outcome.delayMs ?? 0)));
   if (outcome.changed) {
     return {
       run: true,

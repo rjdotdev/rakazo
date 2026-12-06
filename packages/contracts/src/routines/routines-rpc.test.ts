@@ -120,6 +120,18 @@ describe("the conditions that limit which events start a routine", () => {
     );
   });
 
+  it("lets a change trigger check on a repeating schedule", () => {
+    const input = CreateRoutineInput.safeParse({
+      botId: "bot-1",
+      name: "Price",
+      prompt: "Tell me when it is under $100",
+      crons: ["0 9 * * *"],
+      watch: { kind: "tool", tool: "product_price", track: ["id", "price"] },
+      eventFilters: { watch: { where: { price: ["<100"] } } },
+    });
+    expect(input.success).toBe(true);
+  });
+
   it("refuses a condition on a trigger the routine does not have", () => {
     const result = CreateRoutineInput.safeParse({
       ...webhook,

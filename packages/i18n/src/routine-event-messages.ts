@@ -1,6 +1,10 @@
 import type { RoutineEventFilter, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_EVENT_FIELDS, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
-import { quotedEventPhrases } from "@rakazo/core/routine-presets";
+import {
+  ROUTINE_EVENT_FIELDS,
+  ROUTINE_EVENT_WHOLE_FIELDS,
+  routineEventComparison,
+} from "@rakazo/contracts";
+import { eventPhraseList, quotedEventPhrases } from "@rakazo/core/routine-presets";
 
 type RoutineEventMessage = {
   id: string;
@@ -44,6 +48,10 @@ export function describeRoutineEventField(
   const named = ROUTINE_EVENT_FIELDS[trigger]?.includes(field);
   const labelMessage = field === "from" ? (trigger === "git" ? user : sender) : fields[field];
   const label = named && labelMessage ? format(labelMessage) : field;
+  // Bounds such as `<100` read as a comparison, unquoted: "price is <100".
+  if (values.every((value) => routineEventComparison(value))) {
+    return format({ ...is, values: { label, accepted: eventPhraseList(values, locale) } });
+  }
   const message = ROUTINE_EVENT_WHOLE_FIELDS[trigger]?.includes(field) ? is : has;
   return format({ ...message, values: { label, accepted: quotedEventPhrases(values, locale) } });
 }

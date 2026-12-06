@@ -9,6 +9,7 @@ import {
   nextCronDate,
   nextCronDateAcross,
   ONCE_ROUTINE_CRON,
+  routineWatchScheduleIssue,
   unevenInterval,
   wallClock,
   zonedDateTime,
@@ -535,7 +536,7 @@ export async function changeUserTimezone(
 /**
  * The next run after a routine's zone moves with the account: an active repeat keeps its
  * local time in the new zone. Anything else keeps its pending instant — a one-shot is an
- * absolute time, a watch checks on its own interval, and a row with no crons has nothing
+ * absolute time, and a row with no crons, such as a watch on its own interval, has nothing
  * to retime.
  */
 function nextRunAtAfterTimezoneMove(
@@ -552,7 +553,6 @@ function nextRunAtAfterTimezoneMove(
   if (
     !routine.active ||
     routineEnded(routine) ||
-    routine.watch != null ||
     isOneShotRoutineCrons(routine.crons) ||
     routine.crons.length === 0
   ) {
@@ -844,7 +844,9 @@ export async function scheduleCreateError(
   if (input.schedule.watch !== undefined) {
     const parsed = scheduleWatch(input.schedule);
     if (!parsed.success) return parsed.error;
-    return endError({ crons: [], watch: parsed.data, nextRunAt: firstWatchCheck() });
+    const timing = watchCrons(parsed.timing, await timezone());
+    if ("error" in timing) return timing.error;
+    return endError({ crons: timing.crons, watch: parsed.data, nextRunAt: firstWatchCheck() });
   }
   if (hasRoutineEvents(events.events) && !hasScheduleTiming(input.schedule)) {
     return isScheduleValueProvided(input.schedule.startAt)
@@ -854,6 +856,19 @@ export async function scheduleCreateError(
   const resolved = resolveScheduleTiming(input.schedule, await timezone());
   if (!resolved.ok) return resolved.error;
   return endError({ crons: [resolved.cron], watch: null, nextRunAt: resolved.nextRunAt });
+}
+
+/** The crons a new watch checks on: none for its own interval, else its repeating schedule. */
+function watchCrons(
+  timing: { cron: unknown; every: unknown; unit: unknown } | undefined,
+  timezone: string,
+): { crons: string[] } | { error: string } {
+  if (!timing) return { crons: [] };
+  const resolved = resolveScheduleTiming(timing, timezone);
+  if (!resolved.ok) return { error: resolved.error };
+  const crons = [resolved.cron];
+  const issue = routineWatchScheduleIssue(crons, timezone);
+  return issue ? { error: issue } : { crons };
 }
 
 /** A routine that runs when something changes, from `schedule_create` with `watch`. */
@@ -890,8 +905,10 @@ async function createWatchFromTool(
   const nextRunAt = firstWatchCheck();
   if ((input.events.webhookEnabled || input.events.githubEnabled) && input.endAt) {
     const zone = input.timezone ?? (await userTimeZone(deps.prisma, input.userId));
+    const timing = watchCrons(parsed.timing, zone);
+    if ("error" in timing) return timing;
     const end = toolRoutineEnd(input.endAt, zone, {
-      crons: [],
+      crons: timing.crons,
       watch: parsed.data,
       nextRunAt,
       events: true,
@@ -903,8 +920,10 @@ async function createWatchFromTool(
   // As with a timed routine, a defaulted zone is read under a share lock in the same
   // transaction as the insert, so a zone change cannot cross the creation.
   const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
+    const timing = watchCrons(parsed.timing, timezone);
+    if ("error" in timing) return { error: timing.error } as const;
     const end = toolRoutineEnd(input.endAt, timezone, {
-      crons: [],
+      crons: timing.crons,
       watch: parsed.data,
       nextRunAt,
       events: hasRoutineEvents(input.events),
@@ -918,7 +937,7 @@ async function createWatchFromTool(
         threadId: input.threadId,
         name: input.name,
         prompt: input.prompt,
-        crons: [],
+        crons: timing.crons,
         timezone,
         notify: true,
         active: true,
@@ -974,8 +993,11 @@ async function createWatchFromTool(
     routineId: row.id,
     name: row.name,
     watch: { ...parsed.data, ...parsed.filter },
+    ...(row.crons.length ? { schedule: describeRoutineTiming(row).schedule } : {}),
     ...(row.endsAt ? { endAt: describeRoutineTiming(row).endAt } : {}),
-    note: `Takes a first reading now, then checks every ${parsed.data.everyMinutes} minutes and runs only when it changes.`,
+    note: row.crons.length
+      ? "Takes a first reading now, then checks at each scheduled time and runs only when it changes."
+      : `Takes a first reading now, then checks every ${parsed.data.everyMinutes} minutes and runs only when it changes.`,
     ...eventsResult(input.events),
   };
 }
@@ -1059,7 +1081,7 @@ function carriedRunAtForTimezone(
 
 /** Steers away from cancel and recreate: a new command watch asks the user again. */
 const WATCH_RETIME_ERROR =
-  "This routine is a watch: it has no schedule or timezone. Change how often it checks with everyMinutes instead; do not cancel and recreate it.";
+  "This routine is a watch on an interval: change how often it checks with everyMinutes, or give cron or every/unit to check on a schedule; do not cancel and recreate it.";
 
 /**
  * Edit one of this bot's routines in place: name, prompt, whether it runs in its chat, timing
@@ -1202,8 +1224,12 @@ export async function updateScheduleFromTool(
   if ("error" in edit) return edit;
   watch = edit.watch;
   const watchChanged = stableStringify(watch) !== stableStringify(existingWatch);
+  // A scheduled watch given an interval goes back to checking on that interval.
+  const toInterval =
+    existing.watch != null && existing.crons.length > 0 && input.everyMinutes !== undefined;
   if (
     !retime &&
+    !toInterval &&
     !watchChanged &&
     !edit.filters &&
     name === undefined &&
@@ -1215,7 +1241,10 @@ export async function updateScheduleFromTool(
   ) {
     return { error: "Nothing to update." };
   }
-  if (retime && existing.watch != null) {
+  if (existing.watch != null && hasTiming && input.everyMinutes !== undefined) {
+    return { error: "Give a watch a schedule or everyMinutes, not both." };
+  }
+  if (retime && existing.watch != null && !hasTiming && existing.crons.length === 0) {
     return { error: WATCH_RETIME_ERROR };
   }
   if (inChat && existing.watch != null) {
@@ -1250,8 +1279,13 @@ export async function updateScheduleFromTool(
     const resolved = resolveScheduleTiming(timing, timezone);
     if (!resolved.ok) return { error: resolved.error };
     crons = [resolved.cron];
+    const watchIssue = existing.watch != null && routineWatchScheduleIssue(crons, timezone);
+    if (watchIssue) return { error: watchIssue };
     nextRunAt = carried ?? resolved.nextRunAt;
     if (routineEnded(existing)) nextRunAt = runBeforeEnd(nextRunAt, endsAt);
+  } else if (toInterval) {
+    crons = [];
+    nextRunAt = firstWatchCheck();
   } else if (active && (watchChanged || edit.filters)) {
     nextRunAt = firstWatchCheck();
   } else if (
@@ -1371,6 +1405,7 @@ export async function updateScheduleFromTool(
   }
   const timingChanged =
     retime ||
+    toInterval ||
     watchChanged ||
     Boolean(edit.filters) ||
     endChanged ||

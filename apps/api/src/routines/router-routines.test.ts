@@ -489,9 +489,25 @@ describe("routines.update", () => {
     });
     expect((await ending.call({ ...edit, name: "Renamed" })).status).toBe(200);
 
-    const scheduled = fixture(false, false, broken);
-    expect((await scheduled.call({ ...edit, crons: ["0 9 * * *"] })).status).toBe(400);
-    expect(scheduled.update).not.toHaveBeenCalled();
+    const frequent = fixture(false, false, broken);
+    expect((await frequent.call({ ...edit, crons: ["* * * * *"] })).status).toBe(400);
+    expect(frequent.update).not.toHaveBeenCalled();
+  });
+
+  it("moves a watch onto a repeating schedule, checking next at the scheduled time", async () => {
+    const { call, update } = fixture(false, false, {
+      crons: [],
+      active: true,
+      nextRunAt: new Date(Date.now() + 60_000),
+      timezone: "UTC",
+      watch: { kind: "tool", tool: "list_items", track: ["id", "price"] },
+    });
+    const response = await call({ runAt: undefined, active: undefined, crons: ["0 9 * * *"] });
+    expect(response.status).toBe(200);
+    const { data } = update.mock.calls[0]![0];
+    expect(data.crons).toEqual(["0 9 * * *"]);
+    expect((data.nextRunAt as Date).getUTCHours()).toBe(9);
+    expect(data).not.toHaveProperty("watchState");
   });
 
   it("keeps its watch baseline when the owner edits it", async () => {

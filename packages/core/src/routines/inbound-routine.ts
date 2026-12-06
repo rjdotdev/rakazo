@@ -1,9 +1,10 @@
 import type {
+  RoutineEventComparison,
   RoutineEventFilter,
   RoutineEventFilters,
   RoutineEventTrigger,
 } from "@rakazo/contracts";
-import { ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
+import { ROUTINE_EVENT_WHOLE_FIELDS, routineEventComparison } from "@rakazo/contracts";
 
 export type InboundRoutine = { name: string; prompt: string };
 
@@ -92,8 +93,24 @@ export function jsonRoutineEvent(value: unknown): RoutineEvent {
 
 const YES = ["true", "yes"];
 const NO = ["false", "no"];
+const NUMBER_TEXT = /^-?\d+(?:\.\d+)?$/;
 
-/** Text contains one of the values, or is one when `whole`; a number or yes/no equals one. */
+/** Whether a field's number, or text that is only a number, is within a comparison's bound. */
+function withinBound(item: EventFieldValue, { op, bound }: RoutineEventComparison): boolean {
+  const text = typeof item === "string" ? item.trim() : "";
+  const number =
+    typeof item === "number" ? item : NUMBER_TEXT.test(text) ? Number(text) : Number.NaN;
+  if (!Number.isFinite(number)) return false;
+  if (op === "<") return number < bound;
+  if (op === "<=") return number <= bound;
+  if (op === ">") return number > bound;
+  return number >= bound;
+}
+
+/**
+ * Text contains one of the values, or is one when `whole`; a number or yes/no equals one. A value
+ * like `<100` instead compares a number with that bound.
+ */
 function fieldMatches(
   value: EventFieldValue | readonly EventFieldValue[] | undefined,
   accepted: readonly string[],
@@ -105,6 +122,8 @@ function fieldMatches(
     : [value as EventFieldValue];
   return items.some((item) =>
     accepted.some((wanted) => {
+      const comparison = routineEventComparison(wanted);
+      if (comparison) return withinBound(item, comparison);
       const word = wanted.toLowerCase();
       if (typeof item === "string") {
         const lower = item.toLowerCase();

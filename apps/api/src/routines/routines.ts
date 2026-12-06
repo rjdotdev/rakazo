@@ -25,6 +25,7 @@ import {
   isOneShotRoutineCrons,
   nextCronDateAcrossStrict,
   routineScheduleDelayed,
+  routineWatchScheduleIssue,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { IsolationError, readJsonColumn } from "@rakazo/db";
@@ -37,6 +38,8 @@ export function assertRoutineSchedule(input: CreateRoutineInput): void {
       message: "A one-time schedule can't be combined with other schedules.",
     });
   }
+  const watchIssue = input.watch && routineWatchScheduleIssue(input.crons, input.timezone);
+  if (watchIssue) throw new ClientError("BAD_REQUEST", watchIssue);
   if (input.active && isOneShotRoutineCrons(input.crons)) {
     throw new ORPCError("BAD_REQUEST", {
       message: "One-shot schedules must be created from chat.",

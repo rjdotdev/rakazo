@@ -1,3 +1,4 @@
+import { ROUTINE_WATCH_MIN_MINUTES, ROUTINE_WATCH_NEEDS_REPEAT } from "@rakazo/contracts";
 import { Cron } from "croner";
 import { DAY_MS, instantOfWallTime, validTimezoneOrUtc, wallTime } from "../primitives/time.js";
 
@@ -557,6 +558,31 @@ export function nextCronDateAcross(crons: string[], from: Date, timezone = "UTC"
     if (!earliest || next < earliest) earliest = next;
   }
   return earliest;
+}
+
+/** Scheduled times looked at for a change check's closest pair; a dense stretch shows up at once. */
+const WATCH_SCHEDULE_SAMPLES = 20;
+
+/**
+ * Why a change check cannot follow these crons, if it can't: it checks at every scheduled time,
+ * so the schedule must repeat, and no two times may fall closer than a watch's own floor.
+ */
+export function routineWatchScheduleIssue(
+  crons: string[],
+  timezone = "UTC",
+  from = new Date(),
+): string | undefined {
+  if (crons.length === 0) return undefined;
+  if (crons.some(isOneShotRoutineCron)) return ROUTINE_WATCH_NEEDS_REPEAT;
+  let previous = nextCronDateAcross(crons, from, timezone);
+  for (let i = 0; previous && i < WATCH_SCHEDULE_SAMPLES; i++) {
+    const next = nextCronDateAcross(crons, previous, timezone);
+    if (next && next.getTime() - previous.getTime() < ROUTINE_WATCH_MIN_MINUTES * 60_000) {
+      return `A change trigger checks at most every ${ROUTINE_WATCH_MIN_MINUTES} minutes`;
+    }
+    previous = next;
+  }
+  return undefined;
 }
 
 // Throws on the first malformed recurring cron instead of skipping it, so a persisted

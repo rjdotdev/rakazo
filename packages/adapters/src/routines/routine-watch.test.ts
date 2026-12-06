@@ -529,6 +529,15 @@ describe("tickRoutineWatch", () => {
     expect(messages).toHaveLength(0);
   });
 
+  it("checks a watch on a schedule next at its scheduled time, not its interval", async () => {
+    const { deps, routine, updateMany } = setup({ data: { changes: [] } });
+    const scheduled = { ...routine, crons: ["0 9 * * *"], timezone: "UTC" };
+    await tickRoutineWatch(deps, scheduled, target, scheduledAt);
+    const [{ data }] = updateMany.mock.calls[0] as unknown as [{ data: { nextRunAt: Date } }];
+    expect(data.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+    expect(data.nextRunAt.toISOString()).toMatch(/T09:00:00\.000Z$/);
+  });
+
   it("saves a check only for the owner it started with", async () => {
     const { deps, routine, updateMany } = setup({ data: { changes: [] } });
     // Someone else taking the routine over mid-check makes this write miss.

@@ -70,7 +70,7 @@ function scheduleCheck(evidence: FlowEvidence<World>) {
     | undefined;
   if (!planned)
     return check("sensible-schedule", false, "no active routine after the conversation");
-  // A change watch has no crons; it checks on its own interval and wakes the model only on news.
+  // A watch on its own interval has no crons; it wakes the model only on news.
   if (!planned.crons.length)
     return check(
       "sensible-schedule",

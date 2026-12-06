@@ -18,6 +18,7 @@ export {
 } from "./mcp-event-draft.js";
 export {
   draftFromRoutine,
+  eventPhraseList,
   formatRoutineEnd,
   quotedEventPhrases,
   ROUTINE_DEFAULT_NAME,

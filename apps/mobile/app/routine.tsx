@@ -471,8 +471,7 @@ function RoutineEditor({
     Boolean(draft.emailSenders) && !base?.emailSenders && !email.address?.address;
   const canSave = dirty && !saving && !awaitingAddress;
   const addChoices = [
-    // A change trigger checks on its own interval, so it never shares a schedule.
-    ...(kept.watch ? [] : [{ key: "schedule", label: t`On a schedule` }]),
+    { key: "schedule", label: t`On a schedule` },
     ...(email.address && !draft.emailSenders
       ? [{ key: "email", label: t({ message: "Email", context: "routine trigger" }) }]
       : []),

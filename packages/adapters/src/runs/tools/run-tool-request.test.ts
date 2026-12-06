@@ -1219,10 +1219,10 @@ describe("a schedule_update that needs an approval preview", () => {
       "Nothing to update.",
     ],
     [
-      "a retime of a watch",
+      "a new timezone for a watch on its own interval",
       () => watching,
-      { routineId: "routine-1", cron: "0 9 * * *" },
-      "This routine is a watch: it has no schedule or timezone. Change how often it checks with everyMinutes instead; do not cancel and recreate it.",
+      { routineId: "routine-1", timezone: "Europe/Paris" },
+      "This routine is a watch on an interval: change how often it checks with everyMinutes, or give cron or every/unit to check on a schedule; do not cancel and recreate it.",
     ],
     [
       "a watch set to run alongside its chat",

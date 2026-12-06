@@ -109,6 +109,15 @@ describe("eventPassesFilter", () => {
     expect(eventPassesFilter({ where: { reply: ["yes"] } }, event({ reply: false }))).toBe(false);
   });
 
+  it("compares a number field with a bound like <100", () => {
+    const under = { where: { price: ["<100"] } };
+    expect(eventPassesFilter(under, event({ price: 99.5 }))).toBe(true);
+    expect(eventPassesFilter(under, event({ price: "89" }))).toBe(true);
+    expect(eventPassesFilter(under, event({ price: 100 }))).toBe(false);
+    expect(eventPassesFilter(under, event({ price: "$89" }))).toBe(false);
+    expect(eventPassesFilter({ where: { price: [">= 100"] } }, event({ price: 100 }))).toBe(true);
+  });
+
   it("matches a list when any item does, and needs the words too when both are given", () => {
     const labels = event({ labels: ["bug", "p1"] }, "Checkout fails");
     expect(eventPassesFilter({ where: { labels: ["P1"] } }, labels)).toBe(true);

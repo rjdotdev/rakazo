@@ -171,11 +171,18 @@ export function routineEventTriggered(
 
 /** A routine's event words as a quoted list ("invoice" or "receipt"), to say when it starts. */
 export function quotedEventPhrases(phrases: readonly string[], locale: string): string {
-  const quoted = phrases.map((phrase) => `"${phrase}"`);
+  return eventPhraseList(
+    phrases.map((phrase) => `"${phrase}"`),
+    locale,
+  );
+}
+
+/** Phrases as an "or" list in the viewer's language. */
+export function eventPhraseList(phrases: readonly string[], locale: string): string {
   // Not every mobile engine has ListFormat; a plain list still reads.
   return typeof Intl.ListFormat === "function"
-    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(quoted)
-    : quoted.join(", ");
+    ? new Intl.ListFormat(locale, { type: "disjunction" }).format(phrases)
+    : phrases.join(", ");
 }
 
 /**

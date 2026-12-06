@@ -174,6 +174,7 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
         : nextRoutineWatchAt(
             parseRoutineWatch(routine.watch) ?? { everyMinutes: ROUTINE_WATCH_DEFAULT_MINUTES },
             new Date(Math.max(Date.now(), scheduledAt.getTime())),
+            { crons: routine.crons, timezone: routine.timezone, anchor: scheduledAt },
           );
     const skipped = await deps.prisma.routine.updateMany({
       where: { id: routine.id, active: true, nextRunAt: scheduledAt },
