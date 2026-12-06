@@ -662,6 +662,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["artifacts/get"],
       ["artifacts/getById"],
       ["artifacts/remove"],
+      ["artifacts/markUp"],
       ["pageReviews/list"],
       ["pageReviews/get"],
       ["pageReviews/grants"],
@@ -1034,6 +1035,15 @@ describeWithDatabase("API authorization and resource isolation", () => {
         },
       ],
       ["artifacts/get", { botId: ownerBot.id, artifactId: ownerArtifact.id }],
+      [
+        "artifacts/markUp",
+        {
+          botId: ownerBot.id,
+          artifactId: ownerArtifact.id,
+          marks: [{ kind: "pin", at: [0.5, 0.5] }],
+          clientNonce: "intruder-markup",
+        },
+      ],
       ["export/bot", { botId: ownerBot.id }],
       ["voice/prepare", { text: "stolen speech", botId: ownerBot.id }],
     ];
