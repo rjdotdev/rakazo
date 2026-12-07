@@ -4,7 +4,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import { handleHttpError } from "../rpc-errors.js";
-import { mountBotsExportRoute } from "./bot-export.js";
+import { exportBotManifest, mountBotsExportRoute } from "./bot-export.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -25,11 +25,16 @@ const juniper = {
 };
 
 /** A database holding one bot. */
-function botDb(overrides: { memory?: () => Promise<{ path: string; content: string }[]> } = {}) {
+function botDb(
+  overrides: {
+    memory?: () => Promise<{ path: string; content: string }[]>;
+    routines?: Record<string, unknown>[];
+  } = {},
+) {
   return {
     bot: { findFirst: vi.fn(async () => juniper) },
     memoryDocument: { findMany: vi.fn(overrides.memory ?? (async () => [])) },
-    routine: { findMany: vi.fn(async () => []) },
+    routine: { findMany: vi.fn(async () => overrides.routines ?? []) },
     message: { findMany: vi.fn(async () => []) },
     space: { findUnique: vi.fn(async () => ({ pausedAt: null, deletingAt: null })) },
     spaceMember: { findFirst: vi.fn(async () => ({ spaceId: actor.spaceId })) },
@@ -140,5 +145,37 @@ describe("exporting several bots", () => {
     expect(first.headers.get("content-type")).toBe("application/zip");
     await first.arrayBuffer();
     expect((await download(link)).status).toBe(410);
+  });
+});
+
+describe("exportBotManifest", () => {
+  it("leaves out the schedule a change check follows, so it never imports as a timed run", async () => {
+    const watering = { name: "Watering", prompt: "Plan the watering.", timezone: "UTC" };
+    const prisma = botDb({
+      routines: [
+        { ...watering, crons: ["0 7 * * *"], watch: null },
+        {
+          name: "Seed price",
+          prompt: "Tell me when the seeds are under $10.",
+          crons: ["0 9 * * *"],
+          timezone: "UTC",
+          watch: { kind: "tool", tool: "seed_price", everyMinutes: 15 },
+        },
+      ],
+    });
+    const manifest = await exportBotManifest(
+      { prisma: prisma as unknown as PrismaClient, home: homeOf() },
+      actor,
+      juniper as never,
+    );
+    expect(manifest.routines).toEqual([
+      { ...watering, crons: ["0 7 * * *"] },
+      {
+        name: "Seed price",
+        prompt: "Tell me when the seeds are under $10.",
+        crons: [],
+        timezone: "UTC",
+      },
+    ]);
   });
 });

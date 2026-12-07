@@ -662,6 +662,24 @@ describe("prepareFleetRequest create_child_routine", () => {
     });
   });
 
+  it("reads number bounds on the card as a range that must all hold", async () => {
+    const { deps } = fakeFleet(fleet);
+    const prepared = await prepareFleetRequest(deps, run, "create_child_routine", {
+      bot_name: "Writer",
+      name: "Refunds",
+      prompt: "File it",
+      on: { webhook: { where: { amount: [">=50", "<100"], status: ["open"] } } },
+    });
+    expect(prepared).toMatchObject({
+      summary: {
+        lines: [
+          'Starts on webhook only when amount is >=50 and <100 and status has "open"',
+          "Prompt: File it",
+        ],
+      },
+    });
+  });
+
   it("refuses events another member's bot or a one-time schedule cannot take", async () => {
     const { deps } = fakeFleet({
       bots: [...fleet.bots, { id: "bot-theirs", name: "Theirs", userId: "user-2" }],

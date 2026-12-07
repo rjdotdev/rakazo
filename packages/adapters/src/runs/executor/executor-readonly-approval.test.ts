@@ -3691,7 +3691,7 @@ describe("command watch creation approval", () => {
     },
   );
 
-  it("returns a command watch sent with a schedule as an error without a card", async () => {
+  it("returns a command watch sent with both a schedule and an interval as an error without a card", async () => {
     const f = fixture({
       name: "schedule_create",
       builtin: true,
@@ -3706,7 +3706,7 @@ describe("command watch creation approval", () => {
     await f.run();
     expect(f.results[0]).toEqual({
       error:
-        "A watch takes no schedule: it checks every watch.everyMinutes minutes (5 to 1440). Call again without every.",
+        "A watch on a schedule checks at the scheduled times. Call again without everyMinutes.",
     });
     // Only the valid request is recorded and asks, still with no rule or reviewer passing it.
     expect(f.effects).toHaveLength(1);

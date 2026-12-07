@@ -1349,6 +1349,10 @@ export async function updateScheduleFromTool(
     Boolean(edit.filters) ||
     JSON.stringify(routineEventsView(events)) !== JSON.stringify(routineEventsView(existing));
   const timing = describeRoutineTiming({ crons, timezone, nextRunAt, endsAt });
+  // A watch on a schedule checks at its times, so its interval says nothing about when.
+  const interval = (row: RoutineWatch | null, onSchedule: boolean) =>
+    row && !onSchedule ? row.everyMinutes : undefined;
+  const everyMinutes = interval(watch, crons.length > 0);
   const result = {
     ok: true as const,
     routineId: existing.id,
@@ -1358,7 +1362,7 @@ export async function updateScheduleFromTool(
     nextRunAt: nextRunAt?.toISOString() ?? null,
     oneShot: isOneShotRoutineCrons(crons),
     ...timing,
-    ...(watch ? { everyMinutes: watch.everyMinutes } : {}),
+    ...(everyMinutes !== undefined ? { everyMinutes } : {}),
     ...(input.watch !== undefined ? { watch: { ...watch, ...events.eventFilters.watch } } : {}),
     ...(eventsChanged || input.on !== undefined ? eventsResult(events) : {}),
     // An unchanged prompt is not echoed; an edited one appears only in `changes`, before and after.
@@ -1369,7 +1373,7 @@ export async function updateScheduleFromTool(
         inChat: existing.inChat,
         active: existing.active,
         ...describeRoutineTiming(existing),
-        everyMinutes: existingWatch?.everyMinutes,
+        everyMinutes: interval(existingWatch, existing.crons.length > 0),
         on: routineEventsView(existing),
       },
       {
@@ -1378,7 +1382,7 @@ export async function updateScheduleFromTool(
         inChat: inChat ?? existing.inChat,
         active,
         ...timing,
-        everyMinutes: watch?.everyMinutes,
+        everyMinutes,
         on: routineEventsView(events),
       },
     ),

@@ -84,8 +84,9 @@ export const ROUTINE_EVENT_WHOLE_FIELDS: Partial<Record<RoutineEventTrigger, rea
 
 const COMPARISON = /^(<=|>=|<|>)(.*)$/s;
 /** A number as an amount is written: `-4.5`, `1,299.00`, `$89`, `89 €` or `USD 89`. */
+// One run of spaces before the currency and one after it, so text of spaces reads in linear time.
 const AMOUNT =
-  /^([-+]?)\s*(?:\p{Sc}|[A-Z]{3})?\s*([-+]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(?:\p{Sc}|[A-Z]{3})?$/u;
+  /^([-+]?)\s*(?:(?:\p{Sc}|[A-Z]{3})\s*)?([-+]?)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(?:\p{Sc}|[A-Z]{3})?$/u;
 
 /** The number text holds when it is only a number or an amount, else undefined. */
 export function routineEventNumber(text: string): number | undefined {

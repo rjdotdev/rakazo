@@ -86,8 +86,8 @@ imported** lists them.
 An export holds no skills, model settings, routine end dates or event triggers, so:
 
 - A routine with a schedule arrives paused with that schedule, without any event it also ran on.
-- A routine that only runs on an event has no schedule to import, so it goes to the new bot's
-  chat, as for Grok Bot.
+- A routine that only runs on an event, or watches for changes even on a schedule, has no schedule
+  to import, so it goes to the new bot's chat, as for Grok Bot.
 - A routine that runs once keeps no run time, so it goes to the chat to be set again.
 - Give any routine its end date again after the import.
 

@@ -1925,6 +1925,21 @@ describe("updateScheduleFromTool", () => {
     expect(enqueue).not.toHaveBeenCalled();
   });
 
+  it("reports an interval only for a watch that checks on one", async () => {
+    const toSchedule = await setup(watching).update({ schedule: { cron: "0 9 * * *" } });
+    expect(toSchedule).not.toHaveProperty("everyMinutes");
+    expect(toSchedule).toMatchObject({
+      changes: { everyMinutes: { before: 15, after: null } },
+    });
+    const toInterval = await setup({ ...watching, crons: ["0 9 * * *"] }).update({
+      everyMinutes: 15,
+    });
+    expect(toInterval).toMatchObject({
+      everyMinutes: 15,
+      changes: { everyMinutes: { before: null, after: 15 } },
+    });
+  });
+
   it("moves a watch onto a repeating schedule and back to its interval", async () => {
     const { updateMany, update } = setup(watching);
     await expect(update({ schedule: { cron: "* * * * *" } })).resolves.toEqual({

@@ -21,11 +21,13 @@ import {
   RoutineEventFiltersSchema,
   RoutineEventWhereSchema,
   RoutineWatchSchema,
+  routineEventComparison,
   routineEventTriggers,
   routineWatchNarrowable,
 } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import {
+  eventPhraseList,
   messagingProviderName,
   messagingProviderNamed,
   quotedEventPhrases,
@@ -246,6 +248,19 @@ export function routineTriggerListView(row: StoredRoutineEvents & { watch: unkno
   }
 }
 
+/** A field's values in words: bounds such as `<100` all hold, as one range; words match any. */
+function whereInWords(field: string, values: readonly string[]): string {
+  const bounds = values.filter((value) => routineEventComparison(value));
+  const words = values.filter((value) => !routineEventComparison(value));
+  return eventPhraseList(
+    [
+      ...(bounds.length ? [`${field} is ${eventPhraseList(bounds, "en", "conjunction")}`] : []),
+      ...(words.length ? [`${field} has ${quotedEventPhrases(words, "en")}`] : []),
+    ],
+    "en",
+  );
+}
+
 /** A routine's events (`routineEventsView`) in words, for a card the owner approves. */
 export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): string {
   return Object.entries(on)
@@ -257,9 +272,7 @@ export function routineEventsInWords(on: ReturnType<typeof routineEventsView>): 
       const source = Object.values(named).find((item) => typeof item === "string");
       const conditions = [
         ...(contains ? [`it contains ${quotedEventPhrases(contains, "en")}`] : []),
-        ...Object.entries(where ?? {}).map(
-          ([field, values]) => `${field} has ${quotedEventPhrases(values, "en")}`,
-        ),
+        ...Object.entries(where ?? {}).map(([field, values]) => whereInWords(field, values)),
       ];
       return `${key}${source ? ` ${source}` : ""}${
         conditions.length ? ` only when ${conditions.join(" and ")}` : ""

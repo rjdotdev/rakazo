@@ -75,7 +75,7 @@ export async function exportBotManifest(
     deps.prisma.memoryDocument.findMany({ where }),
     deps.prisma.routine.findMany({
       where,
-      select: { name: true, prompt: true, crons: true, timezone: true },
+      select: { name: true, prompt: true, crons: true, timezone: true, watch: true },
     }),
     (async () => {
       const exported: ExportManifest["files"] = [];
@@ -108,7 +108,11 @@ export async function exportBotManifest(
       avatarSet: resolveBotAvatarSet(bot.avatarSet),
     },
     memory: memory.map((m) => ({ path: m.path, content: m.content })),
-    routines,
+    // A change check's schedule is when it looks, not when it runs, so it goes to the chat as
+    // other event routines do rather than importing as a run at every one of those times.
+    routines: routines.map(({ watch, ...routine }) =>
+      watch == null ? routine : { ...routine, crons: [] },
+    ),
     files,
     history,
   };

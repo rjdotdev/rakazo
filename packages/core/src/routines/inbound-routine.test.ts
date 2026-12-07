@@ -1,3 +1,4 @@
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import type { EventFieldValue } from "./inbound-routine.js";
 import {
@@ -131,6 +132,13 @@ describe("eventPassesFilter", () => {
     expect(passes("<$100", 89)).toBe(true);
     expect(passes("< $1,000", "$999")).toBe(true);
     expect(passes(">-10", -5)).toBe(true);
+  });
+
+  it("reads a long field against a bound in linear time", () => {
+    const long = event({ price: `-${" ".repeat(200_000)}x` });
+    expectLinearTime(() => {
+      expect(eventPassesFilter({ where: { price: ["<100"] } }, long)).toBe(false);
+    });
   });
 
   it("holds every bound on a field together, so two make a range", () => {

@@ -49,12 +49,24 @@ export function describeRoutineEventField(
   const labelMessage = field === "from" ? (trigger === "git" ? user : sender) : fields[field];
   const label = named && labelMessage ? format(labelMessage) : field;
   // Bounds such as `<100` read as a comparison, unquoted, and all hold: "price is >=50 and <=100".
-  if (values.every((value) => routineEventComparison(value))) {
-    const accepted = eventPhraseList(values, locale, "conjunction");
-    return format({ ...is, values: { label, accepted } });
-  }
+  // Words beside them are the other way to match: "price is <10 or price has "free"".
+  const bounds = values.filter((value) => routineEventComparison(value));
+  const words = values.filter((value) => !routineEventComparison(value));
   const message = ROUTINE_EVENT_WHOLE_FIELDS[trigger]?.includes(field) ? is : has;
-  return format({ ...message, values: { label, accepted: quotedEventPhrases(values, locale) } });
+  const parts = [
+    ...(bounds.length
+      ? [
+          format({
+            ...is,
+            values: { label, accepted: eventPhraseList(bounds, locale, "conjunction") },
+          }),
+        ]
+      : []),
+    ...(words.length
+      ? [format({ ...message, values: { label, accepted: quotedEventPhrases(words, locale) } })]
+      : []),
+  ];
+  return eventPhraseList(parts, locale);
 }
 
 export function routineEventConditionParts(

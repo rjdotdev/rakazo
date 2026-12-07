@@ -37,10 +37,10 @@ accepts a cron expression. Times use your timezone, set in **Settings → Genera
 ### When something changes
 
 The bot checks something at a set interval (**Check every**, from 5 minutes to a day) and runs only
-when it changed. **What to watch** can be files or folders on the computer, a command's output, or a
+when it changed. Add a schedule beside it to check at the scheduled times instead; the schedule
+must repeat, with no two times closer than 5 minutes. **What to watch** can be files or folders on the computer, a command's output, or a
 tool from a connected app. A tool's arguments can hold a date that moves with the calendar: ask the
-bot to watch, say, what is due before `{{today+2d}}`. Turn on **Post "No changes" in chat** if you want a note every time. A
-watch can't be combined with a schedule.
+bot to watch, say, what is due before `{{today+2d}}`. Turn on **Post "No changes" in chat** if you want a note every time.
 
 For a connected MCP app that offers events, tell the bot which app and change to watch. The bot can
 look up which events and filters the app offers, then create or update the watch in chat. Rakazo
@@ -88,8 +88,9 @@ whose CI failed" or "only webhooks whose `data.object.status` is `past_due`". Ev
 must match one of its values, whatever its capitals. A field that says who or where (a sender, a
 channel, a repository, a branch, a Git action or result) must be the whole value, so `bob`
 never matches `bobby`; an email sender is a whole address or a whole domain. Other text matches
-when it contains a value, and a number or yes/no when it equals one. The card lists these
-conditions, and each can be removed there.
+when it contains a value, and a number or yes/no when it equals one. A value such as `<100` or
+`>= $4.50` compares a number instead, and all of a field's comparisons must hold, so `>=50` and
+`<=100` is a range. The card lists these conditions, and each can be removed there.
 
 | Trigger                | Fields                                                                                                                                  |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
