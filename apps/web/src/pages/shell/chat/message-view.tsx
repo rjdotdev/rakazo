@@ -101,6 +101,7 @@ export const MessageView = memo(function MessageView({
   onReleaseComputer,
   onOpenImportSetup,
   onOpenAgentImport,
+  onOpenApprovalSettings,
   rpc,
   showToolActivity,
   onReply,
@@ -158,6 +159,7 @@ export const MessageView = memo(function MessageView({
   onOpenImportSetup?: (target: ImportSetupTarget) => void;
   /** Opens the agent import, for the option a first bot's opening question offers. */
   onOpenAgentImport?: () => void;
+  onOpenApprovalSettings?: () => void;
   rpc: ReturnType<typeof createSpaceRpc>;
   showToolActivity: boolean;
   onReply: (message: ThreadMessage) => void;
@@ -624,7 +626,10 @@ export const MessageView = memo(function MessageView({
             const pictures: GalleryImage[] = run.map((next) => ({
               artifactId: next.artifactId,
               name: next.name,
+              mimeType: next.mimeType,
               target: artifactTarget,
+              threadId: message.threadId,
+              messageId: message.id,
             }));
             return (
               <div
@@ -639,6 +644,8 @@ export const MessageView = memo(function MessageView({
                     target={artifactTarget}
                     artifactId={block.artifactId}
                     name={block.name}
+                    threadId={message.threadId}
+                    messageId={message.id}
                   />
                 ) : (
                   <MessageImageRow images={pictures} />
@@ -758,6 +765,7 @@ export const MessageView = memo(function MessageView({
                     onDismiss={() => onAnswer(message, "", undefined, true)}
                     rpc={rpc}
                     onOpenAgentImport={onOpenAgentImport}
+                    onOpenApprovalSettings={onOpenApprovalSettings}
                   />
                 )}
                 {i === hoverAnchorIndex ? hoverActions : null}
