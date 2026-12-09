@@ -67,8 +67,17 @@ export default function PageScreen() {
   const round =
     Platform.OS === "ios" ? undefined : [styles.round, { backgroundColor: tokens.card }];
 
+  // Questions a page is still waiting on end when it reloads or closes.
+  // The same end closes the page's live sources, and their stream with them: a document that
+  // loads again (a theme change too) is a new WebView, so it gets a reader of its own, whose
+  // pushes reach it and not the one that unmounted.
+  const asking = useRef<AbortController | null>(null);
+  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    asking.current = controller;
+    sources.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setLoaded({ status: "loading" });
@@ -94,19 +103,9 @@ export default function PageScreen() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [pageId, theme, t, attempt]);
-
-  // Questions a page is still waiting on end when it reloads or closes.
-  // The same end closes the page's live sources, and their stream with them.
-  const asking = useRef<AbortController | null>(null);
-  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    asking.current = controller;
-    sources.current = null;
-    return () => controller.abort();
-  }, [pageId, attempt]);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
