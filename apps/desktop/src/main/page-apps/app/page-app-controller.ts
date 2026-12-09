@@ -5,6 +5,7 @@ import {
   deadlineSignal,
   pageAskAnswer,
   pageCopyResult,
+  pageSourceAnswer,
   pageViewerDocument,
   retry,
   withSandboxedArtifactCsp,
@@ -178,6 +179,8 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       errorTitle: t("Page failed to load."),
       surface: host.surface(),
       lang: desktopLocale(),
+      // This app reads the page's live sources itself, as its owner.
+      live: true,
       // Values not saved yet are the reader's latest, over the server's older copy.
       state: { ...next.page.readerState, ...unsaved },
       ask,
@@ -304,6 +307,18 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     return true;
   }
 
+  /** A live reading as the app's owner. The page named only the source; the server does the rest. */
+  async function source(id: string) {
+    const version = view?.page.version;
+    if (version === undefined) return pageSourceAnswer(id, null);
+    try {
+      return pageSourceAnswer(id, await api.source(id, version, stopped.signal));
+    } catch (error) {
+      if (isRemoved(error)) fail(error);
+      return pageSourceAnswer(id, null);
+    }
+  }
+
   async function answer(request: FrameRequest, gesture: unknown): Promise<unknown> {
     if (request.kind === "ask" && !takeGesture(gesture)) return pageAskAnswer(request.id, null);
     if ((request.kind === "copy" || request.kind === "open-link") && !takeGesture(gesture))
@@ -319,6 +334,8 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
         return pageCopyResult(request.id, mayCopy() && host.copy(request.text));
       case "ask":
         return ask(request.id, request.text);
+      case "source":
+        return source(request.id);
       case "notify":
         if (approved("notify") && mayNotify()) host.notify(request.title, request.body);
         return null;

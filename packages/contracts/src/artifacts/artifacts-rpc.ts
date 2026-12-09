@@ -65,6 +65,7 @@ import {
   PageSectionOccurrence,
   PageVersionNumber,
 } from "./page-collaboration.js";
+import { PageSourceReadInputSchema, PageSourceReadSchema } from "./page-live.js";
 import { PageStateSchema } from "./page-reader-state.js";
 import {
   PAGE_LIST_MAX_LIMIT,
@@ -229,6 +230,11 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /**
+     * One live reading of a source the page declares, run with the caller's own connected apps.
+     * The tool and arguments come from the stored page, never from the request.
+     */
+    readSource: oc.input(PageSourceReadInputSchema).output(PageSourceReadSchema),
   },
   /** The caller's own pages installed as apps on their devices. */
   pageApps: {

@@ -4,8 +4,10 @@ import {
   PAGE_APP_API_PATH,
   PAGE_STATE_MAX_BYTES,
   PageAppAbilitiesBodySchema,
+  PageAppSourceBodySchema,
   PageAppStateBodySchema,
   PageAskInputSchema,
+  pageSourceErrorOf,
 } from "@rakazo/contracts";
 import { abortableDelay, ClientError } from "@rakazo/core";
 import { assertSpaceNotPaused, IsolationError, pageChangesScope, runAsTenant } from "@rakazo/db";
@@ -24,6 +26,7 @@ import {
 } from "./page-apps.js";
 import { askFromPage } from "./page-ask.js";
 import { getPageImage, savePageReaderState } from "./page-collaboration.js";
+import { pageSourceReader } from "./page-source.js";
 import { mountPageWebApp, PAGE_APP_HEADERS } from "./page-web-app.js";
 import { getPage } from "./pages.js";
 
@@ -150,6 +153,24 @@ export function mountPageAppRoutes(
         200,
         PAGE_APP_HEADERS,
       );
+    }),
+  );
+
+  const readSource = pageSourceReader(deps);
+  app.post(`${PAGE_APP_API_PATH}/source`, (c) =>
+    withApp(c, async (access) => {
+      const body = PageAppSourceBodySchema.safeParse(await jsonBody(c, SMALL_BODY_BYTES));
+      if (!body.success) return c.json({ error: "Invalid source" }, 400, PAGE_APP_HEADERS);
+      try {
+        // The app's owner is the viewer: their apps, their rules, only this app's page.
+        const reading = await readSource(access.actor, { ...body.data, pageId: access.pageId });
+        return c.json(reading, 200, PAGE_APP_HEADERS);
+      } catch (error) {
+        // A reading that could not be had is an answer, with a code and no detail.
+        if (error instanceof ClientError)
+          return c.json({ error: pageSourceErrorOf(error.code) }, 200, PAGE_APP_HEADERS);
+        throw error;
+      }
     }),
   );
 

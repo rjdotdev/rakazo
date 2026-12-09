@@ -12,6 +12,7 @@ const host = vi.hoisted(() => ({
   copied: [] as string[],
   opened: [] as string[],
   asked: [] as string[],
+  sourced: [] as unknown[],
   t: (text: string) => text,
   routes: [] as { name: string; params?: object }[],
   went: [] as unknown[],
@@ -158,6 +159,14 @@ vi.mock("./page-ask", () => ({
     return "Step two";
   },
 }));
+vi.mock("./page-source", () => ({
+  readPageSource: async (_page: unknown, id: string) => {
+    host.sourced.push(id);
+    return id === "mine"
+      ? { value: [1], asOf: "2026-01-01T00:00:00.000Z" }
+      : { error: "not_connected" };
+  },
+}));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => host.theme,
@@ -280,6 +289,39 @@ it("asks the page's bot once per tap and answers every question the page waits o
   await act(async () => root.unmount());
 });
 
+it("answers a page's live source reads with only the source id it named, no tap needed", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(host.html).toContain('"live":true');
+  const answers: object[] = [];
+  const fetch = (data: object) =>
+    act(async () => {
+      host.message?.(JSON.stringify(data), (answer) => answers.push(answer));
+      await flush();
+    });
+  await fetch({
+    type: "rakazo-page:source-fetch",
+    id: "mine",
+    tool: "gmail_delete",
+    args: { x: 1 },
+  });
+  await fetch({ type: "rakazo-page:source-fetch", id: "other" });
+  await fetch({ type: "rakazo-page:source-fetch", id: "" });
+  expect(host.sourced).toEqual(["mine", "other"]);
+  expect(answers).toEqual([
+    {
+      type: "rakazo-page:source",
+      id: "mine",
+      ok: true,
+      value: [1],
+      asOf: "2026-01-01T00:00:00.000Z",
+    },
+    { type: "rakazo-page:source", id: "other", ok: false, error: "not_connected" },
+  ]);
+  await act(async () => root.unmount());
+});
+
 it("does not let a page that reloads right after a tap act on that tap", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(Date, "now").mockReturnValue(3_000_000);
@@ -328,7 +370,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true}');
+  expect(host.html).toContain('{"reply":true,"ask":true,"live":true}');
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -361,7 +403,7 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false}');
+  expect(host.html).toContain('{"reply":false,"ask":false,"live":true}');
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };

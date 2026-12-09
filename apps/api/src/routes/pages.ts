@@ -16,6 +16,7 @@ import {
   savePageReaderState,
 } from "../content/page-collaboration.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
+import { pageSourceReader } from "../content/page-source.js";
 import {
   getPage,
   listPages,
@@ -35,6 +36,7 @@ export function pagesRoutes(ctx: RouterContext) {
     webOrigin: deps.env.webOrigin,
     events: deps.events,
   });
+  const readSource = pageSourceReader(deps);
   return {
     pageReviews: {
       list: authed.pageReviews.list.handler(({ context, input }) =>
@@ -113,6 +115,9 @@ export function pagesRoutes(ctx: RouterContext) {
       ),
       remove: authed.pages.remove.handler(({ context, input }) =>
         removePage(pageDeps(), context.actor, input.pageId),
+      ),
+      readSource: authed.pages.readSource.handler(({ context, input }) =>
+        readSource(context.actor, input),
       ),
       ask: authed.pages.ask.handler(async function* ({ context, input }) {
         yield* askFromPage(

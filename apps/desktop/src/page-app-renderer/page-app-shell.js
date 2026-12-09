@@ -8,6 +8,7 @@ const RELAYED = new Set([
   "rakazo-page:open-link",
   "rakazo-page:copy",
   "rakazo-page:ask",
+  "rakazo-page:source-fetch",
   "rakazo-page:notify",
 ]);
 // As in the web viewer: the guard placed first in the page reports each trusted click or key with

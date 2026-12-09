@@ -8,6 +8,8 @@ import {
   pageCopyResult,
   pageLinkRequest,
   pageReplyText,
+  pageSourceAnswer,
+  pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
@@ -23,6 +25,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { readPageSource } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
   getLatestPage,
@@ -79,6 +82,7 @@ export default function PageScreen() {
           {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
+            live: true,
             state: page.readerState,
           },
         );
@@ -120,6 +124,19 @@ export default function PageScreen() {
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
       const page = loaded.status === "ready" ? loaded.page : null;
+      const source = pageSourceRequest(message);
+      if (source) {
+        // Reads need no tap, and only this screen's own page is read: the page names the source.
+        const signal = asking.current?.signal ?? AbortSignal.abort();
+        if (!page || page.id !== pageId) {
+          answer(pageSourceAnswer(source.id, { error: "failed" }));
+          return;
+        }
+        void readPageSource(page, source.id, signal).then((result) => {
+          answer(pageSourceAnswer(source.id, signal.aborted ? { error: "failed" } : result));
+        });
+        return;
+      }
       const ask = pageAskRequest(message);
       if (ask) {
         // A page waits on every question, so one it may not send is answered at once.
@@ -159,7 +176,7 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, router, saving, stateSaver],
+    [openLink, loaded, navigation, pageId, router, saving, stateSaver],
   );
 
   return (

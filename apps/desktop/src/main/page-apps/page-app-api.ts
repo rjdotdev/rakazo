@@ -96,6 +96,15 @@ export function createPageAppApi(
     saveState: async (values: PageState) => {
       await json("/state", { method: "PUT", body: JSON.stringify({ values }) });
     },
+    /** One live reading of a source of the app's page, as the app's owner; or an error code. */
+    source: async (sourceId: string, version: number, signal?: AbortSignal) => {
+      const body = await json("/source", {
+        method: "POST",
+        body: JSON.stringify({ sourceId, version }),
+        signal,
+      });
+      return body as { value?: unknown; asOf?: unknown; error?: unknown };
+    },
     approve: async (abilities: PageAbility[]) => {
       const body = await json("/abilities", { method: "PUT", body: JSON.stringify({ abilities }) });
       return knownPageAbilities(strings((body as { approved?: unknown }).approved));
