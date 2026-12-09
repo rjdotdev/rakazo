@@ -9,8 +9,9 @@ import type {
 } from "@rakazo/contracts";
 import { pageSourceErrorOf } from "@rakazo/contracts";
 import {
-  createPageSourceFeed,
+  createPageSourceFollower,
   ensureAiDataConsent,
+  followStream,
   newClientId,
   PAGE_RUNTIME_PATH,
   pageReply,
@@ -33,7 +34,6 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
-import { followStream } from "../query/follow-stream";
 import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
@@ -263,48 +263,18 @@ export function usePageSourceReader(
   const reader = useMemo(() => {
     if (pageId === undefined || version === undefined) return undefined;
     const mine = {};
-    const follows = new Map<string, () => void>();
-    const feeds = new Map<string, ReturnType<typeof createPageSourceFeed>>();
-    const read = (id: string): Promise<SourceReading> =>
-      readPageSource(rpc, { id: pageId, version }, id).then((result) =>
-        current.current === mine ? result : { error: "failed" },
-      );
-    const follow = (id: string, push: (reading: SourceReading) => void) => {
-      if (follows.has(id)) return;
-      const feed = feeds.get(id) ?? createPageSourceFeed();
-      feeds.set(id, feed);
-      follows.set(
-        id,
+    const follower = createPageSourceFollower({
+      read: (id) => readPageSource(rpc, { id: pageId, version }, id),
+      follow: (id, onFrame, onEnded) =>
         followStream(
           (signal) => rpc.pages.followSource({ pageId, version, sourceId: id }, { signal }),
-          (frame) => {
-            if (frame.type !== "tick" || current.current !== mine) return;
-            if (!feed.acts(frame.everySeconds ?? 60, document.hidden)) return;
-            feed.begin(false);
-            void read(id).then((reading) => {
-              feed.end("error" in reading ? reading.error : undefined);
-              push(reading);
-            });
-          },
+          onFrame,
+          onEnded,
         ),
-      );
-    };
-    return {
-      mine,
-      stop: () => {
-        for (const stop of follows.values()) stop();
-        follows.clear();
-      },
-      read: (id: string, push?: (reading: SourceReading) => void) => {
-        const feed = feeds.get(id) ?? createPageSourceFeed();
-        feeds.set(id, feed);
-        feed.begin(true);
-        const reading = read(id);
-        void reading.then((result) => feed.end("error" in result ? result.error : undefined));
-        if (push) follow(id, push);
-        return reading;
-      },
-    };
+      current: () => current.current === mine,
+      hidden: () => document.hidden,
+    });
+    return { mine, stop: follower.stop, read: follower.read };
   }, [rpc, pageId, version]);
   useEffect(() => {
     current.current = reader?.mine ?? null;

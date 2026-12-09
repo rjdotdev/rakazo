@@ -13,6 +13,8 @@ const host = vi.hoisted(() => ({
   opened: [] as string[],
   asked: [] as string[],
   sourced: [] as unknown[],
+  pushSource: undefined as ((reading: object) => void) | undefined,
+  sourceSignal: undefined as AbortSignal | undefined,
   t: (text: string) => text,
   routes: [] as { name: string; params?: object }[],
   went: [] as unknown[],
@@ -160,12 +162,17 @@ vi.mock("./page-ask", () => ({
   },
 }));
 vi.mock("./page-source", () => ({
-  readPageSource: async (_page: unknown, id: string) => {
-    host.sourced.push(id);
-    return id === "mine"
-      ? { value: [1], asOf: "2026-01-01T00:00:00.000Z" }
-      : { error: "not_connected" };
-  },
+  createPageSourceReader:
+    (_page: unknown, signal: AbortSignal) =>
+    async (id: string, push?: (reading: object) => void) => {
+      host.sourced.push(id);
+      host.pushSource = push;
+      host.sourceSignal = signal;
+      if (signal.aborted) return { error: "failed" };
+      return id === "mine"
+        ? { value: [1], asOf: "2026-01-01T00:00:00.000Z" }
+        : { error: "not_connected" };
+    },
 }));
 vi.mock("../native/native", () => ({
   useMobileTokens: () => ({}),
@@ -320,6 +327,33 @@ it("answers a page's live source reads with only the source id it named, no tap 
     { type: "rakazo-page:source", id: "other", ok: false, error: "not_connected" },
   ]);
   await act(async () => root.unmount());
+});
+
+it("passes a reading made on the server's signal to the page that asked, and ends the source with the screen", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const answers: object[] = [];
+  await act(async () => {
+    host.message?.(JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" }), (answer) =>
+      answers.push(answer),
+    );
+    await flush();
+  });
+  answers.length = 0;
+  host.pushSource?.({ value: [2], asOf: "2026-01-02T00:00:00.000Z" });
+  expect(answers).toEqual([
+    {
+      type: "rakazo-page:source",
+      id: "mine",
+      ok: true,
+      value: [2],
+      asOf: "2026-01-02T00:00:00.000Z",
+    },
+  ]);
+  expect(host.sourceSignal?.aborted).toBe(false);
+  await act(async () => root.unmount());
+  expect(host.sourceSignal?.aborted).toBe(true);
 });
 
 it("does not let a page that reloads right after a tap act on that tap", async () => {

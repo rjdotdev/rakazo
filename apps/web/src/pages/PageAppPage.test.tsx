@@ -17,7 +17,10 @@ vi.mock("../lib/pages/pages", () => ({
 vi.mock("../lib/pages/page-state", () => ({
   usePageStateSaver: () => ({ save: () => undefined, failed: false }),
 }));
-vi.mock("../lib/query/follow-stream", () => ({ followStream: () => () => undefined }));
+vi.mock("@rakazo/core", async (original) => ({
+  ...(await original<typeof import("@rakazo/core")>()),
+  followStream: () => () => undefined,
+}));
 const read = vi.hoisted(() => ({ fails: false }));
 vi.mock("../lib/query/query", () => ({
   useSpaceQueries: () => ({

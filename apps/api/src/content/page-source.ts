@@ -203,12 +203,7 @@ export function createPageSourceReader(
       ...(requested.version === undefined ? {} : { version: requested.version }),
     };
     if (reads(`${viewer.spaceId}:${viewer.userId}`) > perMinute) throw refuse("rate_limited");
-    let binding: PageLiveBinding | null;
-    try {
-      binding = await deps.binding(viewer, input);
-    } catch {
-      throw refuse("forbidden");
-    }
+    const binding = await declaredSource(deps.binding, viewer, input);
     if (!binding) throw refuse("forbidden");
     const key = JSON.stringify([
       viewer.userId,
@@ -264,26 +259,50 @@ export async function* followPageSource(
   signal: AbortSignal,
   wait: (ms: number, signal: AbortSignal) => Promise<void> = abortableDelay,
 ): AsyncGenerator<{ type: "tick"; everySeconds: number }> {
-  const input: PageSourceReadInput = {
-    pageId: requested.pageId,
-    sourceId: requested.sourceId,
-    ...(requested.version === undefined ? {} : { version: requested.version }),
-  };
-  const declared = async () => {
-    try {
-      return await binding(viewer, input);
-    } catch {
-      return null;
-    }
-  };
-  const first = await declared();
-  const everySeconds = pageLiveRefreshSeconds(first?.refreshSeconds);
-  if (everySeconds === undefined) throw refuse("forbidden");
+  const input = followedInput(requested);
+  const everySeconds = await pageSourceTickSeconds(binding, viewer, input);
   while (!signal.aborted) {
     await wait(everySeconds * 1000, signal);
     if (signal.aborted) return;
     // Access can end while the page is open; the stream ends with it.
-    if (!(await declared())) throw refuse("forbidden");
+    if (!(await declaredSource(binding, viewer, input))) throw refuse("forbidden");
     yield { type: "tick", everySeconds };
   }
+}
+
+function followedInput(requested: PageSourceReadInput): PageSourceReadInput {
+  return {
+    pageId: requested.pageId,
+    sourceId: requested.sourceId,
+    ...(requested.version === undefined ? {} : { version: requested.version }),
+  };
+}
+
+async function declaredSource(
+  binding: PageSourceDeps["binding"],
+  viewer: Viewer,
+  input: PageSourceReadInput,
+) {
+  try {
+    return await binding(viewer, input);
+  } catch (error) {
+    // Only a viewer without access is refused; a failed lookup surfaces so the client retries it.
+    if (error instanceof IsolationError) return null;
+    throw error;
+  }
+}
+
+/**
+ * How often a live source ticks for this viewer, in seconds. A source that is not live, or that
+ * the viewer cannot read, is refused, so a stream can be refused before it opens.
+ */
+export async function pageSourceTickSeconds(
+  binding: PageSourceDeps["binding"],
+  viewer: Viewer,
+  requested: PageSourceReadInput,
+): Promise<number> {
+  const first = await declaredSource(binding, viewer, followedInput(requested));
+  const everySeconds = pageLiveRefreshSeconds(first?.refreshSeconds);
+  if (everySeconds === undefined) throw refuse("forbidden");
+  return everySeconds;
 }

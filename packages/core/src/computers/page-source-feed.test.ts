@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { createPageSourceFeed } from "./page-source-feed.js";
+import { describe, expect, it, vi } from "vitest";
+import { createPageSourceFeed, createPageSourceFollower } from "./page-source-feed.js";
 
 function setup() {
   const clock = { at: 1_000_000 };
@@ -81,5 +81,37 @@ describe("a live source's feed", () => {
     feed.end();
     clock.at += 60_000;
     expect(feed.acts(60, false)).toBe(true);
+  });
+});
+
+describe("a page's live-source follower", () => {
+  function setup() {
+    const opened: { id: string; end: () => void; stop: ReturnType<typeof vi.fn> }[] = [];
+    const follower = createPageSourceFollower({
+      read: async () => ({ value: 1 }),
+      follow: (id, _onFrame, onEnded) => {
+        const stop = vi.fn();
+        opened.push({ id, end: onEnded, stop });
+        return stop;
+      },
+      current: () => true,
+      hidden: () => false,
+    });
+    return { opened, follower };
+  }
+
+  it("follows a source once while its stream is open", async () => {
+    const { opened, follower } = setup();
+    await follower.read("sales", () => {});
+    await follower.read("sales", () => {});
+    expect(opened).toHaveLength(1);
+  });
+
+  it("follows again on a later read once the stream has ended", async () => {
+    const { opened, follower } = setup();
+    await follower.read("sales", () => {});
+    opened[0]!.end();
+    await follower.read("sales", () => {});
+    expect(opened).toHaveLength(2);
   });
 });

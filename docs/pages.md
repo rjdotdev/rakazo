@@ -31,12 +31,13 @@ how often it refreshes. The snapshot shows first and stays on screen if a refres
 Live data is read for whoever is looking at the page, with their own connected apps and
 permissions, never the page owner's or someone else's. A person who has not connected the app, or
 who cannot open the page, sees the snapshot and a prompt to connect. Each reader can refresh by
-hand. On web the page also refreshes at the interval it declares: while the page is open, the
-server sends that reader, and only that reader, a signal with no data in it, and the app then reads
-the source again as that reader. The app ignores signals while it is hidden and after errors, so
+hand. On web, desktop and mobile the page also refreshes at the interval it declares: while the
+page is open, the server sends that reader, and only that reader, a signal with no data in it, and
+the app then reads the source again as that reader. The app ignores signals while it is hidden and after errors, so
 a source is never read more often than it declares, and a page you return to catches up at once.
-The page itself runs no timer. A failed refresh keeps the last value. Desktop and mobile read when
-the page opens, on refresh and when you return to it, but do not refresh on their own yet.
+The page itself runs no timer. A failed refresh keeps the last value. Each app uses the signal
+stream of the person using it: desktop through the installed app's own sign-in, mobile through the
+signed-in session, and mobile also pauses it while the app is in the background.
 
 - Only read-only tools run, and the tool and its arguments are fixed when the page is saved. A
   page cannot choose them while it is open. A page declares at most 8 live sources, refreshing
@@ -44,7 +45,7 @@ the page opens, on refresh and when you return to it, but do not refresh on thei
 - Readings are not saved on the page, its revisions, share links, reviews, PDFs or exports. Each
   reading is limited to 256 KB and a reader's refreshes are rate limited.
 - Pages opened from a shared link, previews, reviews and PDFs show the snapshot.
-- Live data is read on web, desktop and mobile; automatic refresh is web only. Rakazo Exact shows
+- Live data is read, and refreshed automatically, on web, desktop and mobile. Rakazo Exact shows
   the snapshot.
 
 ## Find your pages

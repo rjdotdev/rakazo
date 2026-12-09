@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { PageAbility, PageAppView, PageState } from "@rakazo/contracts";
 import {
   abortableDelay,
+  createPageSourceFollower,
   deadlineSignal,
+  followStream,
   pageAskAnswer,
   pageCopyResult,
   pageSourceAnswer,
@@ -39,6 +41,10 @@ export type PageAppHost = {
   notify: (title: string, body: string) => void;
   openLink: (url: string) => void;
   copy: (text: string) => boolean;
+  /** Whether the window is on screen; signals for live sources are ignored while it is not. */
+  visible: () => boolean;
+  /** Posts a reading to the frame at this address, if that frame is still the one shown. */
+  pushSource: (frame: string, message: object) => void;
   /** The token no longer works: the app was removed. */
   removed: () => void;
   /** The view changed, so menus that depend on it can update. */
@@ -103,6 +109,9 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
   let gestureKey = "";
   let usedGesture: string | null = null;
   let consenting = false;
+  /** The live sources of the shown frame, read again on the server's signals. */
+  let sources: { frame: number; follower: ReturnType<typeof sourceFollower> } | null = null;
+  stopped.signal.addEventListener("abort", () => sources?.follower.stop(), { once: true });
 
   function show(next: PageAppScreen) {
     screen = next;
@@ -186,6 +195,8 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
       ask,
     });
     gestureKey = randomUUID();
+    sources?.follower.stop();
+    sources = null;
     frame = {
       id: frame.id + 1,
       document: withSandboxedArtifactCsp(
@@ -307,16 +318,45 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     return true;
   }
 
-  /** A live reading as the app's owner. The page named only the source; the server does the rest. */
+  /** One live reading as the app's owner, or an error code. */
+  async function readSource(id: string, version: number) {
+    try {
+      return await api.source(id, version, stopped.signal);
+    } catch (error) {
+      if (isRemoved(error)) fail(error);
+      return { error: "failed" };
+    }
+  }
+
+  function sourceFollower(version: number, frameId: number) {
+    return createPageSourceFollower({
+      read: (id) => readSource(id, version),
+      follow: (id, onFrame, onEnded) =>
+        followStream(
+          (signal) => Promise.resolve(api.followSource(id, version, signal)),
+          onFrame,
+          onEnded,
+        ),
+      current: () => !stopped.signal.aborted && frame.id === frameId,
+      hidden: () => !host.visible(),
+    });
+  }
+
+  /**
+   * A live reading as the app's owner. The page named only the source; the server does the rest.
+   * Later readings, made on the server's signals, go to the frame that asked.
+   */
   async function source(id: string) {
     const version = view?.page.version;
     if (version === undefined) return pageSourceAnswer(id, null);
-    try {
-      return pageSourceAnswer(id, await api.source(id, version, stopped.signal));
-    } catch (error) {
-      if (isRemoved(error)) fail(error);
-      return pageSourceAnswer(id, null);
+    const asked = frame.id;
+    if (sources?.frame !== asked) {
+      sources?.follower.stop();
+      sources = { frame: asked, follower: sourceFollower(version, asked) };
     }
+    const push = (reading: object) =>
+      host.pushSource(`${FRAME_ORIGIN}/${asked}`, pageSourceAnswer(id, reading));
+    return pageSourceAnswer(id, await sources.follower.read(id, push));
   }
 
   async function answer(request: FrameRequest, gesture: unknown): Promise<unknown> {

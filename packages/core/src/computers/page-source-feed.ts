@@ -42,3 +42,73 @@ export function createPageSourceFeed(now: () => number = Date.now) {
     },
   };
 }
+
+type SourceFrame = { type: string; everySeconds?: number };
+
+/**
+ * What a host keeps for the live sources of one open page: it reads a source as its viewer, and
+ * follows the server's signals for it so each tick it acts on reads again and passes the reading
+ * to the page. The three hosts share this; each brings only how it reads and how it follows the
+ * server's stream. Nothing here schedules a read, and a reading that lands once the page is no
+ * longer `current` is dropped.
+ */
+export function createPageSourceFollower<Reading extends object>(options: {
+  read: (id: string) => Promise<Reading>;
+  /**
+   * Follows the server's stream for one source until the returned function is called. Calls
+   * `onEnded` if the stream ends for good (a refusal), so a later read can follow again.
+   */
+  follow: (id: string, onFrame: (frame: SourceFrame) => void, onEnded: () => void) => () => void;
+  current: () => boolean;
+  hidden: () => boolean;
+}) {
+  const follows = new Map<string, () => void>();
+  const feeds = new Map<string, ReturnType<typeof createPageSourceFeed>>();
+  const feedOf = (id: string) => {
+    const feed = feeds.get(id) ?? createPageSourceFeed();
+    feeds.set(id, feed);
+    return feed;
+  };
+  const errorOf = (reading: object) =>
+    "error" in reading && typeof reading.error === "string" ? reading.error : undefined;
+  const read = async (id: string): Promise<Reading | { error: "failed" }> => {
+    const reading = await options.read(id);
+    return options.current() ? reading : { error: "failed" };
+  };
+  return {
+    /** Stops following every source; reading afterwards follows again. */
+    stop() {
+      for (const stop of follows.values()) stop();
+      follows.clear();
+    },
+    /**
+     * The page's own read. Given `push`, the source is also followed, and each reading a tick
+     * causes goes to `push`.
+     */
+    read(id: string, push?: (reading: Reading | { error: "failed" }) => void) {
+      const feed = feedOf(id);
+      feed.begin(true);
+      const reading = read(id);
+      void reading.then((result) => feed.end(errorOf(result)));
+      if (push && !follows.has(id)) {
+        follows.set(
+          id,
+          options.follow(
+            id,
+            (frame) => {
+              if (frame.type !== "tick" || !options.current()) return;
+              if (!feed.acts(frame.everySeconds ?? 60, options.hidden())) return;
+              feed.begin(false);
+              void read(id).then((result) => {
+                feed.end(errorOf(result));
+                push(result);
+              });
+            },
+            () => follows.delete(id),
+          ),
+        );
+      }
+      return reading;
+    },
+  };
+}

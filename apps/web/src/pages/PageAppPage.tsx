@@ -4,6 +4,7 @@ import {
   pageWebAppIconUrl,
   pageWebAppManifestUrl,
 } from "@rakazo/contracts";
+import { followStream } from "@rakazo/core";
 import { Button, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +20,6 @@ import {
   usePageSourceReader,
   useReviewedPageContent,
 } from "../lib/pages/pages";
-import { followStream } from "../lib/query/follow-stream";
 import { useSpaceQueries } from "../lib/query/query";
 import { spaceChanged } from "../lib/query/space-changes";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";

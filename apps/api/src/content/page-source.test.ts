@@ -12,7 +12,12 @@ import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { createPageSourceReader, followPageSource, storedPageBinding } from "./page-source.js";
+import {
+  createPageSourceReader,
+  followPageSource,
+  pageSourceTickSeconds,
+  storedPageBinding,
+} from "./page-source.js";
 
 const ALICE = { userId: "alice", spaceId: "space-1" };
 const BOB = { userId: "bob", spaceId: "space-1" };
@@ -453,5 +458,39 @@ describe("following a live source", () => {
     waits[0]!.release.resolve();
     expect(await revoked.ended).toBeInstanceOf(ClientError);
     expect(revoked.frames).toEqual([]);
+  });
+
+  it("lets a failed binding lookup surface to be retried, and still refuses a viewer without access", async () => {
+    const { waits, wait } = clock();
+    const failing = new Error("connection reset");
+    let outage = false;
+    const flaky = follow(
+      ALICE,
+      vi.fn(async () => {
+        if (outage) throw failing;
+        return { tool: "t", refreshSeconds: 60 };
+      }),
+      wait,
+    );
+    await flush();
+    outage = true;
+    waits[0]!.release.resolve();
+    expect(await flaky.ended).toBe(failing);
+
+    const denied = follow(ALICE, vi.fn().mockRejectedValue(new IsolationError()), wait);
+    expect(await denied.ended).toBeInstanceOf(ClientError);
+    await expect(
+      pageSourceTickSeconds(vi.fn().mockRejectedValue(failing), ALICE, INPUT),
+    ).rejects.toBe(failing);
+  });
+
+  it("tells an installed app's stream its interval before it opens, and refuses what is not live", async () => {
+    await expect(pageSourceTickSeconds(declared(1), ALICE, INPUT)).resolves.toBe(15);
+    await expect(pageSourceTickSeconds(declared(), ALICE, INPUT)).rejects.toBeInstanceOf(
+      ClientError,
+    );
+    await expect(
+      pageSourceTickSeconds(declared(60), { userId: "carol", spaceId: "space-1" }, INPUT),
+    ).rejects.toBeInstanceOf(ClientError);
   });
 });

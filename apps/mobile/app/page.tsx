@@ -25,7 +25,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
-import { readPageSource } from "../lib/pages/page-source";
+import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
   getLatestPage,
@@ -98,10 +98,13 @@ export default function PageScreen() {
   }, [pageId, theme, t, attempt]);
 
   // Questions a page is still waiting on end when it reloads or closes.
+  // The same end closes the page's live sources, and their stream with them.
   const asking = useRef<AbortController | null>(null);
+  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     asking.current = controller;
+    sources.current = null;
     return () => controller.abort();
   }, [pageId, attempt]);
 
@@ -132,9 +135,11 @@ export default function PageScreen() {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        void readPageSource(page, source.id, signal).then((result) => {
-          answer(pageSourceAnswer(source.id, signal.aborted ? { error: "failed" } : result));
-        });
+        sources.current ??= createPageSourceReader(page, signal);
+        // `push` carries the readings made on the server's signals, to this page alone.
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
+          answer(pageSourceAnswer(source.id, result));
+        void sources.current(source.id, push).then(push);
         return;
       }
       const ask = pageAskRequest(message);
