@@ -12,9 +12,14 @@ import type {
   PageSourceRead,
   PageSourceReadInput,
 } from "@rakazo/contracts";
-import { PAGE_LIVE_RESULT_MAX_BYTES, PAGE_SOURCE_ERROR_CODES } from "@rakazo/contracts";
+import {
+  PAGE_LIVE_RESULT_MAX_BYTES,
+  PAGE_SOURCE_ERROR_CODES,
+  pageLiveRefreshSeconds,
+} from "@rakazo/contracts";
 import type { ActionApprovalRule, ClientErrorKind } from "@rakazo/core";
 import {
+  abortableDelay,
   ClientError,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
@@ -242,4 +247,43 @@ export function pageSourceReader(deps: { prisma: PrismaClient; connectors: Reade
     readers.set(deps.prisma, reader);
   }
   return reader;
+}
+
+/**
+ * The signals of one viewer's open live source: a content-free tick every declared interval
+ * (clamped to 15 seconds .. 24 hours), only for as long as the stream is open and the viewer may
+ * still read the page. Each stream belongs to the viewer who opened it, and nothing about the
+ * source's value or the viewer travels with a tick. The first read is the host's own; the first
+ * tick comes one interval after the stream opens. A source that is not live, or that the viewer
+ * cannot read, refuses the stream.
+ */
+export async function* followPageSource(
+  binding: PageSourceDeps["binding"],
+  viewer: Viewer,
+  requested: PageSourceReadInput,
+  signal: AbortSignal,
+  wait: (ms: number, signal: AbortSignal) => Promise<void> = abortableDelay,
+): AsyncGenerator<{ type: "tick"; everySeconds: number }> {
+  const input: PageSourceReadInput = {
+    pageId: requested.pageId,
+    sourceId: requested.sourceId,
+    ...(requested.version === undefined ? {} : { version: requested.version }),
+  };
+  const declared = async () => {
+    try {
+      return await binding(viewer, input);
+    } catch {
+      return null;
+    }
+  };
+  const first = await declared();
+  const everySeconds = pageLiveRefreshSeconds(first?.refreshSeconds);
+  if (everySeconds === undefined) throw refuse("forbidden");
+  while (!signal.aborted) {
+    await wait(everySeconds * 1000, signal);
+    if (signal.aborted) return;
+    // Access can end while the page is open; the stream ends with it.
+    if (!(await declared())) throw refuse("forbidden");
+    yield { type: "tick", everySeconds };
+  }
 }

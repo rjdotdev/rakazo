@@ -9,6 +9,7 @@ import type {
 } from "@rakazo/contracts";
 import { pageSourceErrorOf } from "@rakazo/contracts";
 import {
+  createPageSourceFeed,
   ensureAiDataConsent,
   newClientId,
   PAGE_RUNTIME_PATH,
@@ -32,6 +33,7 @@ import {
 } from "react";
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
+import { followStream } from "../query/follow-stream";
 import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
@@ -239,32 +241,76 @@ export async function readPageSource(
   }
 }
 
+type SourceReading = Awaited<ReturnType<typeof readPageSource>>;
+
 /**
  * The live-source reader of an open page. A reading that lands after the page, version or space
  * it was asked for has changed, or after the page closed, is dropped.
+ *
+ * Given `push`, a read also follows the source: the server signals at the interval the page
+ * declares, only while this page is open, and each signal this person's app acts on is read again
+ * and pushed to the page. Signals are ignored while the app is hidden and after errors; nothing
+ * here schedules a read. The page's first read, its own refreshes and catching up on return stay
+ * the page's.
  */
 export function usePageSourceReader(
   rpc: RpcClient,
   page: { id: string; version: number } | undefined,
-): ((id: string) => ReturnType<typeof readPageSource>) | undefined {
+): ((id: string, push?: (reading: SourceReading) => void) => Promise<SourceReading>) | undefined {
   const pageId = page?.id;
   const version = page?.version;
   const current = useRef<object | null>(null);
   const reader = useMemo(() => {
     if (pageId === undefined || version === undefined) return undefined;
     const mine = {};
+    const follows = new Map<string, () => void>();
+    const feeds = new Map<string, ReturnType<typeof createPageSourceFeed>>();
+    const read = (id: string): Promise<SourceReading> =>
+      readPageSource(rpc, { id: pageId, version }, id).then((result) =>
+        current.current === mine ? result : { error: "failed" },
+      );
+    const follow = (id: string, push: (reading: SourceReading) => void) => {
+      if (follows.has(id)) return;
+      const feed = feeds.get(id) ?? createPageSourceFeed();
+      feeds.set(id, feed);
+      follows.set(
+        id,
+        followStream(
+          (signal) => rpc.pages.followSource({ pageId, version, sourceId: id }, { signal }),
+          (frame) => {
+            if (frame.type !== "tick" || current.current !== mine) return;
+            if (!feed.acts(frame.everySeconds ?? 60, document.hidden)) return;
+            feed.begin(false);
+            void read(id).then((reading) => {
+              feed.end("error" in reading ? reading.error : undefined);
+              push(reading);
+            });
+          },
+        ),
+      );
+    };
     return {
       mine,
-      read: (id: string) =>
-        readPageSource(rpc, { id: pageId, version }, id).then((result) =>
-          current.current === mine ? result : { error: "failed" },
-        ),
+      stop: () => {
+        for (const stop of follows.values()) stop();
+        follows.clear();
+      },
+      read: (id: string, push?: (reading: SourceReading) => void) => {
+        const feed = feeds.get(id) ?? createPageSourceFeed();
+        feeds.set(id, feed);
+        feed.begin(true);
+        const reading = read(id);
+        void reading.then((result) => feed.end("error" in result ? result.error : undefined));
+        if (push) follow(id, push);
+        return reading;
+      },
     };
   }, [rpc, pageId, version]);
   useEffect(() => {
     current.current = reader?.mine ?? null;
     return () => {
       current.current = null;
+      reader?.stop();
     };
   }, [reader]);
   return reader?.read;

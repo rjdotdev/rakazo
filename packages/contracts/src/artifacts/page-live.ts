@@ -45,6 +45,16 @@ export type PageSourceReadInput = z.infer<typeof PageSourceReadInputSchema>;
 /** An installed app names only the source and version it shows; its page is its token's. */
 export const PageAppSourceBodySchema = PageSourceReadInputSchema.omit({ pageId: true });
 
+/**
+ * One signal of a viewer's open live source: read it again. It carries no value and nothing about
+ * the viewer; `everySeconds` is the clamped interval the page declared, which the host uses to
+ * slow down after errors. A heartbeat only keeps the stream alive.
+ */
+export const PageSourceTickSchema = z.strictObject({
+  type: z.enum(["tick", "heartbeat"]),
+  everySeconds: z.number().int().optional(),
+});
+
 export const PageSourceReadSchema = z.strictObject({
   value: z.json(),
   asOf: IsoDate,

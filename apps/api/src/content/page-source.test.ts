@@ -8,10 +8,11 @@ import type { PageLiveBinding } from "@rakazo/contracts";
 import { PAGE_LIVE_RESULT_MAX_BYTES, PAGE_SOURCE_ERROR_CODES } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { ClientError } from "@rakazo/core";
-import { deferred } from "@rakazo/core/test-async";
+import type { Deferred } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import { IsolationError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { createPageSourceReader, storedPageBinding } from "./page-source.js";
+import { createPageSourceReader, followPageSource, storedPageBinding } from "./page-source.js";
 
 const ALICE = { userId: "alice", spaceId: "space-1" };
 const BOB = { userId: "bob", spaceId: "space-1" };
@@ -358,5 +359,99 @@ describe("the stored binding", () => {
     expect(await storedPageBinding(fakePrisma({ source: null }).prisma)(ALICE, INPUT)).toBeNull();
     const bad = fakePrisma({ source: source({ tool: 4 }) });
     expect(await storedPageBinding(bad.prisma)(ALICE, INPUT)).toBeNull();
+  });
+});
+
+describe("following a live source", () => {
+  /** A wait the test releases by hand, one interval at a time. */
+  function clock() {
+    const waits: { ms: number; release: Deferred }[] = [];
+    const wait = (ms: number, signal: AbortSignal) => {
+      const release = deferred();
+      waits.push({ ms, release });
+      signal.addEventListener("abort", () => release.resolve(), { once: true });
+      return release.promise;
+    };
+    return { waits, wait };
+  }
+
+  function follow(
+    viewer: { userId: string; spaceId: string },
+    binding: Parameters<typeof followPageSource>[0],
+    wait: ReturnType<typeof clock>["wait"],
+    controller = new AbortController(),
+  ) {
+    const frames: unknown[] = [];
+    const ended = (async () => {
+      try {
+        for await (const frame of followPageSource(binding, viewer, INPUT, controller.signal, wait))
+          frames.push(frame);
+      } catch (error) {
+        return error;
+      }
+      return null;
+    })();
+    return { frames, ended, controller };
+  }
+
+  const declared = (refreshSeconds?: number) =>
+    vi.fn(async (viewer: { userId: string }) =>
+      viewer.userId === "carol"
+        ? null
+        : { tool: "stripe_list_charges", ...(refreshSeconds ? { refreshSeconds } : {}) },
+    );
+
+  it("ticks only the viewer who follows, with nothing but the interval", async () => {
+    const { waits, wait } = clock();
+    const alice = follow(ALICE, declared(60), wait);
+    await flush();
+    const bob = follow(BOB, declared(60), wait);
+    await flush();
+    expect(alice.frames).toEqual([]);
+    waits[0]!.release.resolve();
+    await flush();
+    expect(alice.frames).toEqual([{ type: "tick", everySeconds: 60 }]);
+    expect(bob.frames).toEqual([]);
+    alice.controller.abort();
+    bob.controller.abort();
+  });
+
+  it("keeps the interval within 15 seconds and 24 hours", async () => {
+    const { waits, wait } = clock();
+    const fast = follow(ALICE, declared(1), wait);
+    const slow = follow(BOB, declared(10_000_000), wait);
+    await flush();
+    expect(waits.map((entry) => entry.ms)).toEqual([15_000, 86_400_000]);
+    fast.controller.abort();
+    slow.controller.abort();
+  });
+
+  it("stops when the viewer unsubscribes", async () => {
+    const { waits, wait } = clock();
+    const run = follow(ALICE, declared(30), wait);
+    await flush();
+    run.controller.abort();
+    expect(await run.ended).toBeNull();
+    expect(run.frames).toEqual([]);
+    expect(waits).toHaveLength(1);
+  });
+
+  it("refuses a source that is not live, and ends once the viewer loses the page", async () => {
+    const { waits, wait } = clock();
+    const none = follow(ALICE, declared(), wait);
+    expect(await none.ended).toBeInstanceOf(ClientError);
+    expect(waits).toEqual([]);
+
+    let allowed = true;
+    const revoked = follow(
+      ALICE,
+      vi.fn(async () => (allowed ? { tool: "t", refreshSeconds: 60 } : null)),
+      wait,
+    );
+    await flush();
+    allowed = false;
+    waits[0]!.release.resolve();
+    expect(await revoked.ended).toBeInstanceOf(ClientError);
+    expect(revoked.frames).toEqual([]);
   });
 });

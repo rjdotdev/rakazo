@@ -126,7 +126,6 @@ describe("useSource", () => {
   it("cannot be made to send a tool or arguments, by the page or by what it declares", () => {
     const id = declare(live({ tool: "gmail.send", args: { to: "x" } }));
     mount(id, { refreshSeconds: 20, tool: "gmail.send", args: { to: "x" } } as never);
-    advance(25_000);
     expect(posted.length).toBeGreaterThan(0);
     for (const message of posted) expect(Object.keys(message).sort()).toEqual(["id", "type"]);
   });
@@ -156,81 +155,60 @@ describe("useSource", () => {
     expect(posted).toHaveLength(2);
   });
 
-  it("refreshes on its declared interval and the option overrides it", () => {
+  it("times nothing itself: no timer runs, and no request follows an answer however long it waits", () => {
+    const timeout = vi.spyOn(globalThis, "setTimeout");
+    const interval = vi.spyOn(globalThis, "setInterval");
     const id = declare(live({ refreshSeconds: 30 }));
     mount(id);
     answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
-    advance(29_000);
-    expect(posted).toHaveLength(1);
-    advance(1_000);
-    expect(posted).toHaveLength(2);
-
-    const other = declare(live({ refreshSeconds: 30 }));
-    mount(other, { refreshSeconds: 120 });
-    answer({ type: "rakazo-page:source", id: other, ok: true, value: 1 });
-    advance(60_000);
-    expect(posted.filter((message) => message.id === other)).toHaveLength(1);
-    advance(60_000);
-    expect(posted.filter((message) => message.id === other)).toHaveLength(2);
-  });
-
-  it("does not refresh by itself when no interval is declared", () => {
-    const id = declare({ snapshot: 1, live: {} });
-    mount(id);
-    answer({ type: "rakazo-page:source", id, ok: true, value: 2 });
     advance(24 * 60 * 60_000);
     expect(posted).toHaveLength(1);
+    expect(timeout).not.toHaveBeenCalled();
+    expect(interval).not.toHaveBeenCalled();
   });
 
-  it("pauses while the page is hidden and catches up when it shows again", () => {
+  it("takes a reading the host pushes when the server signals, without having asked", () => {
+    const id = declare(live({ refreshSeconds: 30 }));
+    const { seen } = mount(id);
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    answer({
+      type: "rakazo-page:source",
+      id,
+      ok: true,
+      value: 2,
+      asOf: "2026-10-31T12:01:00Z",
+    });
+    expect(posted).toHaveLength(1);
+    expect(seen.now).toMatchObject({ status: "live", value: 2, asOf: "2026-10-31T12:01:00Z" });
+    answer({ type: "rakazo-page:source", id, ok: false, error: "rate_limited" });
+    expect(seen.now).toMatchObject({ status: "error", value: 2, error: "rate_limited" });
+  });
+
+  it("catches up when the page shows again only if a reading is due", () => {
     const id = declare(live({ refreshSeconds: 30 }));
     mount(id);
     answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
     setHidden(true);
+    advance(10_000);
+    setHidden(false);
+    expect(posted).toHaveLength(1);
+    setHidden(true);
     advance(10 * 60_000);
     expect(posted).toHaveLength(1);
     setHidden(false);
-    advance(0);
     expect(posted).toHaveLength(2);
   });
 
-  it("backs off exponentially after errors and resets after a success", () => {
-    const id = declare(live({ refreshSeconds: 30 }));
-    mount(id);
-    answer({ type: "rakazo-page:source", id, ok: false, error: "failed" });
-    advance(59_000);
-    expect(posted).toHaveLength(1);
-    advance(1_000);
-    expect(posted).toHaveLength(2);
-    answer({ type: "rakazo-page:source", id, ok: false, error: "failed" });
-    advance(119_000);
-    expect(posted).toHaveLength(2);
-    advance(1_000);
-    expect(posted).toHaveLength(3);
-    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
-    advance(30_000);
-    expect(posted).toHaveLength(4);
-  });
-
-  it("stops retrying a refusal until the reader refreshes by hand", () => {
-    const id = declare(live({ refreshSeconds: 30 }));
-    const { seen } = mount(id);
-    answer({ type: "rakazo-page:source", id, ok: false, error: "not_connected" });
-    advance(60 * 60_000);
-    expect(posted).toHaveLength(1);
-    expect(seen.now).toMatchObject({ status: "error", error: "not_connected" });
-    act(() => seen.now?.refresh());
-    expect(posted).toHaveLength(2);
-  });
-
-  it("fails a request the host never answers", () => {
+  it("starts after it is first shown when the page mounts hidden", () => {
     const id = declare(live());
-    const { seen } = mount(id);
-    advance(30_000);
-    expect(seen.now).toMatchObject({ status: "error", error: "failed", updating: false });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    mount(id);
+    expect(posted).toEqual([]);
+    setHidden(false);
+    expect(posted).toHaveLength(1);
   });
 
-  it("ignores answers from other frames, for other sources, or not in flight", () => {
+  it("ignores answers from other frames and for other sources", () => {
     const id = declare(live());
     const other = declare(live());
     const { seen } = mount(id);
@@ -240,30 +218,20 @@ describe("useSource", () => {
     answer({ type: "rakazo-page:source", id: other, ok: true, value: "elsewhere" });
     expect(seen.now).toMatchObject({ status: "loading", value: { total: 4 } });
     answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
-    answer({ type: "rakazo-page:source", id, ok: true, value: "late" });
     expect(seen.now?.value).toBe(1);
     frame.remove();
   });
 
-  it("stops everything on unmount", () => {
+  it("stops listening on unmount", () => {
     const id = declare(live({ refreshSeconds: 30 }));
     const { unmount } = mount(id);
     answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
-    const removed = vi.spyOn(document, "removeEventListener");
+    const removedDocument = vi.spyOn(document, "removeEventListener");
+    const removedWindow = vi.spyOn(window, "removeEventListener");
     unmount();
-    expect(removed).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    expect(removedDocument).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    expect(removedWindow).toHaveBeenCalledWith("message", expect.any(Function));
     advance(60 * 60_000);
-    expect(posted).toHaveLength(1);
-  });
-
-  it("stops waiting on a request when the page goes away mid-flight", () => {
-    const id = declare(live());
-    const { unmount } = mount(id);
-    unmount();
-    const added = vi.spyOn(window, "addEventListener");
-    advance(30_000);
-    advance(60 * 60_000);
-    expect(added).not.toHaveBeenCalledWith("message", expect.anything());
     expect(posted).toHaveLength(1);
   });
 

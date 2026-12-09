@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { flush } from "@rakazo/core/test-async";
+import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -206,7 +207,10 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
         ? { error: "not_connected" }
         : { error: "Alice's token abc failed" },
   );
-  const render = async (props: { interactive?: boolean; onSource?: typeof onSource }) => {
+  const render = async (props: {
+    interactive?: boolean;
+    onSource?: ComponentProps<typeof PageFrame>["onSource"];
+  }) => {
     const container = document.body.appendChild(document.createElement("div"));
     const root = createRoot(container);
     await act(async () => root.render(<PageFrame document="<p>x</p>" title="Sales" {...props} />));
@@ -232,13 +236,33 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   await live.send({ type: "rakazo-page:source-fetch", id: "other" });
   await live.send({ type: "rakazo-page:source-fetch", id: "sales" }, window);
   await live.send({ type: "rakazo-page:source-fetch", id: 4 });
-  expect(onSource.mock.calls).toEqual([["sales"], ["mail"], ["other"]]);
+  expect(onSource.mock.calls.map(([id]) => id)).toEqual(["sales", "mail", "other"]);
   expect(live.answers()).toEqual([
     { type: "rakazo-page:source", id: "sales", ok: true, value: [1, 2], asOf },
     { type: "rakazo-page:source", id: "mail", ok: false, error: "not_connected" },
     { type: "rakazo-page:source", id: "other", ok: false, error: "failed" },
   ]);
   await act(async () => live.root.unmount());
+
+  // A reading the host makes on a server signal reaches the page through the same rebuilt answer.
+  let push: ((result: object) => void) | undefined;
+  const pushing = await render({
+    interactive: true,
+    onSource: vi.fn(async (_id: string, send: (result: object) => void) => {
+      push = send;
+      return { value: 1 };
+    }),
+  });
+  await pushing.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  await act(async () => push?.({ value: 2, asOf, owner: "acct_9" }));
+  expect(pushing.answers().at(-1)).toEqual({
+    type: "rakazo-page:source",
+    id: "sales",
+    ok: true,
+    value: 2,
+    asOf,
+  });
+  await act(async () => pushing.root.unmount());
 
   const failing = await render({
     interactive: true,
