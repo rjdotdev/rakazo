@@ -18,7 +18,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import type { ProviderSettingsDraft } from "../../components/models/ProviderSettingsForm";
 import { ProviderSettingsForm } from "../../components/models/ProviderSettingsForm";
 import { Notice } from "../../components/Notice";
-import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
+import { SETTINGS_CONTENT_WIDTH, SettingsCard } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
 import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
@@ -238,7 +238,7 @@ export function MemoryProviderSettings({
           {/* Every save on this page acts on the provider, so its failures show here. */}
           {error ? <Notice tone="error">{error}</Notice> : null}
           {config ? (
-            <div className="rounded-xl bg-muted/50 p-4">
+            <SettingsCard>
               <p className="text-body font-medium text-foreground">{nameOf(config.provider)}</p>
               <p className="mt-1 text-body-sm text-muted-foreground">
                 {config.connectionLabel ?? config.provider}
@@ -297,9 +297,9 @@ export function MemoryProviderSettings({
                   ) : null}
                 </FormActions>
               )}
-            </div>
+            </SettingsCard>
           ) : !addingProvider ? null : descriptor ? (
-            <div className="rounded-xl bg-muted/50 p-4">
+            <SettingsCard>
               <SectionHeading id={providerSelectId} variant="label">
                 <Trans>Provider</Trans>
               </SectionHeading>
@@ -353,7 +353,7 @@ export function MemoryProviderSettings({
                       }
                 }
               />
-            </div>
+            </SettingsCard>
           ) : (
             <Notice tone="error">
               <Trans>The selected memory provider is not available in this build.</Trans>

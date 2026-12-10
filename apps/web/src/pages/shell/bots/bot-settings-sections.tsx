@@ -72,7 +72,7 @@ export function PanelSection({
 
 /** Rows of one card. */
 export function SettingsCard({ children }: { children: ReactNode }) {
-  return <div className="rounded-xl bg-muted/50 px-4 py-1">{children}</div>;
+  return <div className="rounded-xl border border-border px-4 py-1">{children}</div>;
 }
 
 export function SwitchRow({

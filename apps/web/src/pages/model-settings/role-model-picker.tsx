@@ -15,6 +15,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@rakazo/ui-web";
+import { ChevronRight } from "lucide-react";
 import type { ReactElement } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelCatalogEntry } from "../../lib/models/model-auth";
@@ -33,10 +34,16 @@ export function rolePickerTrigger(label: string, sub?: string) {
   return (
     <button
       type="button"
-      className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      className="group/picker flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md py-1 text-start outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/50"
     >
-      <span className="truncate text-body-lg text-foreground">{label}</span>
-      {sub ? <span className="truncate text-body-sm text-muted-foreground">{sub}</span> : null}
+      <span className="flex min-w-0 items-baseline gap-2">
+        <span className="truncate text-body font-medium text-foreground">{label}</span>
+        {sub ? <span className="truncate text-body-sm text-muted-foreground">{sub}</span> : null}
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/picker:text-foreground rtl:rotate-180"
+      />
     </button>
   );
 }

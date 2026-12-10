@@ -60,7 +60,7 @@ export function MemorySuggestionsSection({ botId }: { botId: string }) {
       <SectionHeading variant="label" className="mb-2">
         <Trans>Suggestions</Trans>
       </SectionHeading>
-      <div className="rounded-xl bg-muted/50 p-4">
+      <div className="rounded-xl border border-border p-4">
         {suggestions.map((suggestion) => (
           <div
             key={suggestion.id}

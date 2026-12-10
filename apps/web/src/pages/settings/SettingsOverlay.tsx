@@ -375,7 +375,7 @@ export function SettingsOverlay({
                   </Button>
                 ) : null}
                 <div className="min-w-0">
-                  <DialogTitle className="break-words text-heading2 font-medium text-foreground">
+                  <DialogTitle className="break-words text-heading2 font-semibold text-foreground">
                     {sectionTitle}
                   </DialogTitle>
                   {sectionDescription ? (
