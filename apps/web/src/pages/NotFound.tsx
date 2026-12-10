@@ -18,9 +18,8 @@ export function NotFoundPage() {
           <span className="h-5 w-2.5 translate-x-1.5 -translate-y-1 rounded-full bg-primary-foreground sm:h-6 sm:w-[11px]" />
         </div>
         <div className="flex flex-col items-center gap-3">
-          <p className="text-body-lg tracking-[0.2em] text-muted-foreground">404</p>
-          {/* off-scale: 404 hero display title */}
-          <h1 className="text-[40px] leading-tight tracking-[-0.03em] text-foreground sm:text-[52px]">
+          <p className="text-label font-medium text-muted-foreground tabular-nums">404</p>
+          <h1 className="text-display font-semibold text-foreground">
             <Trans>Page not found</Trans>
           </h1>
         </div>

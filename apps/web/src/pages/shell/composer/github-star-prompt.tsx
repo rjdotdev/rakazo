@@ -53,10 +53,10 @@ function GitHubStarPrompt() {
   return (
     <aside
       aria-label={t`Star on GitHub`}
-      className="w-full rounded-xl border border-warning bg-popover p-3 text-popover-foreground shadow-lg"
+      className="w-full rounded-xl border border-border bg-popover p-3 text-popover-foreground shadow-lg"
     >
       <p className="flex items-center gap-2 text-body font-medium">
-        <Star aria-hidden className="size-4 fill-current text-warning" strokeWidth={1.75} />
+        <Star aria-hidden className="size-4 fill-current text-foreground" strokeWidth={1.75} />
         <Trans>Enjoying Rakazo?</Trans>
       </p>
       <FormActions className="mt-3">

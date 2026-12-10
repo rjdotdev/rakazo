@@ -130,7 +130,7 @@ export function OnboardingChecklist({
         </Button>
       </div>
 
-      <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted">
+      <div className="mt-2 h-0.5 w-full overflow-hidden rounded-full bg-foreground/20">
         <div
           className="h-full rounded-full bg-foreground transition-[width] duration-300"
           style={{ width: `${progressPercent}%` }}
@@ -157,20 +157,18 @@ export function OnboardingChecklist({
                   className={cn(
                     "grid size-4 shrink-0 place-items-center rounded-full border",
                     step.completed
-                      ? "border-transparent bg-success text-background"
+                      ? "border-transparent bg-foreground text-background"
                       : "border-muted-foreground/40",
                   )}
                 >
                   {step.completed ? <Check className="size-2.5 stroke-[3]" /> : null}
                 </span>
-                <span className={cn("min-w-0 flex-1 truncate", step.completed && "line-through")}>
-                  {labels[step.id]}
-                </span>
+                <span className="min-w-0 flex-1 truncate">{labels[step.id]}</span>
                 {step.rewardCents > 0 ? (
                   <span
                     className={cn(
                       "shrink-0 tabular-nums",
-                      step.completed ? "font-medium text-success" : "text-muted-foreground",
+                      step.completed ? "font-medium text-foreground" : "text-muted-foreground",
                     )}
                   >
                     {t`+${step.rewardCents} credits`}

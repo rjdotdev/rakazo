@@ -145,7 +145,7 @@ export function ByokIntervalToggle({
       </ToggleGroupItem>
       <ToggleGroupItem value="year">
         <Trans>Yearly</Trans>
-        {savings > 0 ? <span className="text-success">−{savings}%</span> : null}
+        {savings > 0 ? <span className="text-muted-foreground">−{savings}%</span> : null}
       </ToggleGroupItem>
     </ToggleGroup>
   );
