@@ -27,7 +27,7 @@ import {
 import type { GroupAvatarMember } from "@rakazo/ui-web";
 import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown } from "lucide-react";
-import type { CSSProperties, RefObject } from "react";
+import type { RefObject } from "react";
 import {
   Fragment,
   memo,
@@ -711,14 +711,8 @@ export const Transcript = memo(function Transcript({
             }
           }}
           className={`rk-scroll isolate flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto scroll-pt-(--chat-top-clearance) scroll-pb-7 pt-(--chat-top-clearance) pb-12 md:pb-13 ${TRANSCRIPT_CONTENT_PADDING}`}
-          style={
-            userBubble
-              ? ({
-                  "--chat-user": userBubble.background,
-                  "--chat-user-foreground": userBubble.foreground,
-                } as CSSProperties)
-              : undefined
-          }
+          // Default user bubbles to the monochrome --chat-user ink token instead of per-bot hue.
+          data-user-bubble-tint={userBubble ? "neutral" : undefined}
         >
           {olderCursor != null && !showTail ? (
             <Button
