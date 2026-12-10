@@ -350,7 +350,7 @@ export function ShellSidebar({
         >
           {archived}
         </div>
-        <div className={mini ? "hidden" : "contents"}>
+        <div className={mini ? "hidden" : "flex flex-col gap-2"}>
           <OnboardingChecklist
             onWriteMessage={() => setMobileOpen(false)}
             onOpenIntegrations={() => {
@@ -429,6 +429,7 @@ function ShellSidebarFooter({
   const [accounts, setAccounts] = useState<SwitchableAccount[] | null>(null);
   const [droppedAccount, setDroppedAccount] = useState<SwitchableAccount | null>(null);
   const [servers, setServers] = useState<string[]>([]);
+  const [quitAndStopBots, setQuitAndStopBots] = useState(false);
   useEffect(() => {
     if (!menuOpen) return;
     let current = true;
@@ -439,6 +440,11 @@ function ShellSidebarFooter({
       ?.server?.saved?.()
       .then((found) => {
         if (current) setServers(found);
+      });
+    void desktopBridge()
+      ?.bots?.quitAndStopAvailable()
+      .then((available) => {
+        if (current) setQuitAndStopBots(available);
       });
     return () => {
       current = false;
@@ -569,6 +575,14 @@ function ShellSidebarFooter({
           setMenuOpen(false);
           void desktopBridge()?.server?.switch?.(serverUrl);
         }}
+        onQuitAndStopBots={
+          quitAndStopBots
+            ? () => {
+                setMenuOpen(false);
+                void desktopBridge()?.bots?.quitAndStop();
+              }
+            : undefined
+        }
       />
       {droppedAccount && userId ? (
         <ConfirmDialog

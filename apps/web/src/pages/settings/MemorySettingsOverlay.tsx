@@ -8,7 +8,8 @@ import {
   OptionSelect,
   SectionHeading,
   Spinner,
-  Toggle,
+  ToggleGroup,
+  ToggleGroupItem,
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
@@ -20,7 +21,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
-import { SharedNotesSettings } from "../space/KnowledgeSection";
+import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
 
@@ -45,35 +46,60 @@ function ScopePicker({
       <FieldLabel id={labelId}>
         <Trans>Default scope</Trans>
       </FieldLabel>
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-        {(["isolated", "shared"] as const).map((option) => (
-          <Toggle
-            key={option}
-            pressed={value === option}
-            disabled={disabled}
-            onPressedChange={() => onChange(option)}
-            variant="segmented"
-          >
-            {option === "isolated" ? <Trans>Isolated</Trans> : <Trans>Shared</Trans>}
-          </Toggle>
-        ))}
-      </div>
+      <ToggleGroup
+        variant="segmented"
+        spacing={1}
+        className="grid w-full grid-cols-2"
+        value={[value]}
+        disabled={disabled}
+        onValueChange={(next) => {
+          const picked = next[0];
+          if (picked === "isolated" || picked === "shared") onChange(picked);
+        }}
+      >
+        <ToggleGroupItem value="isolated">
+          <Trans>Isolated</Trans>
+        </ToggleGroupItem>
+        <ToggleGroupItem value="shared">
+          <Trans>Shared</Trans>
+        </ToggleGroupItem>
+      </ToggleGroup>
     </Field>
   );
 }
 
-/** Settings › Memory: the provider every Space follows, then each Space's shared notes. */
+/** Settings › Memory: each Space's shared notes, then the optional external memory provider. */
 export function MemorySettingsOverlay({
   onBusyChange,
 }: {
   onBusyChange?: (busy: boolean) => void;
 }) {
+  const [openSpace, setOpenSpace] = useState<{ id: string; name: string } | null>(null);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [notesBusy, setNotesBusy] = useState(false);
+
+  useEffect(() => {
+    onBusyChange?.(providerBusy || notesBusy);
+    return () => onBusyChange?.(false);
+  }, [providerBusy, notesBusy, onBusyChange]);
+
   return (
     <div data-testid="memory-settings" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="rk-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 pt-6 sm:px-8 sm:pb-8">
         <div className={`space-y-8 ${SETTINGS_CONTENT_WIDTH}`}>
-          <MemoryProviderSettings scope="account" onBusyChange={onBusyChange} />
-          <SharedNotesSettings />
+          {openSpace ? (
+            <SpaceSharedNotesPage
+              space={openSpace}
+              onBack={() => setOpenSpace(null)}
+              onBusyChange={setNotesBusy}
+            />
+          ) : (
+            <SharedNotesSettings onOpenSpace={setOpenSpace} />
+          )}
+          {/* Keep the provider panel mounted while viewing shared memory so drafts and in-flight saves persist. */}
+          <div className={openSpace ? "hidden" : undefined}>
+            <MemoryProviderSettings scope="account" onBusyChange={setProviderBusy} />
+          </div>
         </div>
       </div>
     </div>
@@ -315,6 +341,16 @@ export function MemoryProviderSettings({
                   <div className="mt-4">
                     <ScopePicker value={defaultScope} disabled={busy} onChange={setDefaultScope} />
                   </div>
+                }
+                onCancel={
+                  inSpace
+                    ? undefined
+                    : () => {
+                        setAddingProvider(false);
+                        setSelectedProvider(undefined);
+                        setDefaultScope("isolated");
+                        change.reset();
+                      }
                 }
               />
             </div>
