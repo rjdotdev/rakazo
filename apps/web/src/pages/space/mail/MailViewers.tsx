@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailMailboxDto, MailThreadDetailDto } from "@rakazo/contracts";
 import {
+  AppPageHeader,
   Badge,
   Button,
   Checkbox,
@@ -17,7 +18,6 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  SectionHeading,
   Textarea,
   toast,
 } from "@rakazo/ui-web";
@@ -123,99 +123,100 @@ export function ThreadViewer({
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between gap-3 border-b border-border px-6 py-3.5">
-        <div className="flex min-w-0 items-center gap-2">
+      <AppPageHeader
+        draggable={false}
+        className="px-6"
+        title={detail.subject || t`(No subject)`}
+        leading={
           <IconTooltip label={t`Back (Esc)`}>
             <Button variant="ghost" size="icon" aria-label={t`Back`} onClick={onBack}>
               <ArrowLeft className="size-4" />
             </Button>
           </IconTooltip>
-          <SectionHeading variant="heading" className="truncate">
-            {detail.subject || t`(No subject)`}
-          </SectionHeading>
-        </div>
-
-        {latest ? (
-          <div className="flex shrink-0 items-center gap-1">
-            <IconTooltip label={isArchived ? t`Move to inbox` : t`Archive`}>
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={statePending}
-                aria-label={isArchived ? t`Move to inbox` : t`Archive`}
-                onClick={() => onToggleArchive(!isArchived, latest.id)}
-              >
-                {isArchived ? (
-                  <ArchiveRestore className="size-4" />
-                ) : (
-                  <Archive className="size-4" />
-                )}
-              </Button>
-            </IconTooltip>
-            <IconTooltip label={hasUnread ? t`Mark as read` : t`Mark as unread`}>
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={statePending}
-                aria-label={hasUnread ? t`Mark as read` : t`Mark as unread`}
-                onClick={() => onToggleRead(hasUnread, latest.id)}
-              >
-                {hasUnread ? <MailOpen className="size-4" /> : <MailIcon className="size-4" />}
-              </Button>
-            </IconTooltip>
-            {allLabels.length > 0 ? (
-              <Popover>
-                <PopoverTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      disabled={labelsPending}
-                      aria-label={t`Labels`}
-                    />
-                  }
+        }
+        actions={
+          latest ? (
+            <div className="flex shrink-0 items-center gap-1">
+              <IconTooltip label={isArchived ? t`Move to inbox` : t`Archive`}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={statePending}
+                  aria-label={isArchived ? t`Move to inbox` : t`Archive`}
+                  onClick={() => onToggleArchive(!isArchived, latest.id)}
                 >
-                  <Tag className="size-4" />
-                </PopoverTrigger>
-                <PopoverContent align="end" className="w-52 p-2">
-                  <div className="space-y-1">
-                    {allLabels.map((label) => {
-                      const checked = currentLabelIds.has(label.id);
-                      const checkboxId = `mail-thread-label-${label.id}`;
-                      return (
-                        <div
-                          key={label.id}
-                          className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent ${
-                            labelsPending ? "pointer-events-none opacity-50" : ""
-                          }`}
-                        >
-                          <Checkbox
-                            id={checkboxId}
-                            checked={checked}
-                            disabled={labelsPending}
-                            onCheckedChange={(next) => {
-                              const updated = next
-                                ? [...currentLabelIds, label.id]
-                                : [...currentLabelIds].filter((id) => id !== label.id);
-                              onUpdateLabels(updated);
-                            }}
-                          />
-                          <label
-                            htmlFor={checkboxId}
-                            className="min-w-0 flex-1 cursor-pointer truncate"
+                  {isArchived ? (
+                    <ArchiveRestore className="size-4" />
+                  ) : (
+                    <Archive className="size-4" />
+                  )}
+                </Button>
+              </IconTooltip>
+              <IconTooltip label={hasUnread ? t`Mark as read` : t`Mark as unread`}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={statePending}
+                  aria-label={hasUnread ? t`Mark as read` : t`Mark as unread`}
+                  onClick={() => onToggleRead(hasUnread, latest.id)}
+                >
+                  {hasUnread ? <MailOpen className="size-4" /> : <MailIcon className="size-4" />}
+                </Button>
+              </IconTooltip>
+              {allLabels.length > 0 ? (
+                <Popover>
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        disabled={labelsPending}
+                        aria-label={t`Labels`}
+                      />
+                    }
+                  >
+                    <Tag className="size-4" />
+                  </PopoverTrigger>
+                  <PopoverContent align="end" className="w-52 p-2">
+                    <div className="space-y-1">
+                      {allLabels.map((label) => {
+                        const checked = currentLabelIds.has(label.id);
+                        const checkboxId = `mail-thread-label-${label.id}`;
+                        return (
+                          <div
+                            key={label.id}
+                            className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-body-sm hover:bg-accent ${
+                              labelsPending ? "pointer-events-none opacity-50" : ""
+                            }`}
                           >
-                            {label.name}
-                          </label>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </PopoverContent>
-              </Popover>
-            ) : null}
-          </div>
-        ) : null}
-      </header>
+                            <Checkbox
+                              id={checkboxId}
+                              checked={checked}
+                              disabled={labelsPending}
+                              onCheckedChange={(next) => {
+                                const updated = next
+                                  ? [...currentLabelIds, label.id]
+                                  : [...currentLabelIds].filter((id) => id !== label.id);
+                                onUpdateLabels(updated);
+                              }}
+                            />
+                            <label
+                              htmlFor={checkboxId}
+                              className="min-w-0 flex-1 cursor-pointer truncate"
+                            >
+                              {label.name}
+                            </label>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              ) : null}
+            </div>
+          ) : null
+        }
+      />
 
       <div className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
         {detail.labels.length > 0 ? (

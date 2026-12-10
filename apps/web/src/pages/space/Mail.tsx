@@ -9,6 +9,7 @@ import { MAIL_FOLDERS } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
+  AppPageHeader,
   Button,
   Empty,
   EmptyDescription,
@@ -388,24 +389,23 @@ export function MailPage() {
     <div className="flex h-full min-w-0 bg-background" data-testid="mail-page">
       {!sidebarCollapsed ? (
         <aside className="hidden w-56 shrink-0 flex-col border-e border-border bg-sidebar md:flex">
-          <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
-            <div className="flex items-center gap-2">
-              {desktopBridge() && !rail ? <WindowChrome /> : null}
-              <SectionHeading variant="heading">
-                <Trans>Mail</Trans>
-              </SectionHeading>
-            </div>
-            {activeMailbox ? (
-              <Button
-                size="sm"
-                onClick={() => setComposing(true)}
-                data-testid="mail-compose-button"
-              >
-                <SquarePen className="size-3.5" data-icon="inline-start" />
-                <Trans>Compose</Trans>
-              </Button>
-            ) : null}
-          </div>
+          <AppPageHeader
+            title={<Trans>Mail</Trans>}
+            leading={desktopBridge() && !rail ? <WindowChrome /> : undefined}
+            className="border-b-0"
+            actions={
+              activeMailbox ? (
+                <Button
+                  size="sm"
+                  onClick={() => setComposing(true)}
+                  data-testid="mail-compose-button"
+                >
+                  <SquarePen className="size-3.5" data-icon="inline-start" />
+                  <Trans>Compose</Trans>
+                </Button>
+              ) : undefined
+            }
+          />
 
           {mailboxes.length > 1 ? (
             <div className="px-3 pb-3">

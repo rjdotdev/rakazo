@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CalendarEntry, CalendarEntryStatus } from "@rakazo/contracts";
 import { ClientError, followStream } from "@rakazo/core";
 import {
+  AppPageHeader,
   Badge,
   Button,
   buttonVariants,
@@ -20,7 +21,6 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
-  SectionHeading,
   Spinner,
   Switch,
   Textarea,
@@ -199,79 +199,80 @@ export function CalendarPage() {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
-      <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
-          <IconTooltip label={t`Back`}>
-            <Link
-              to="/app"
-              aria-label={t`Back`}
-              className={buttonVariants({
-                variant: "ghost",
-                size: "icon",
-                className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
-              })}
-            >
-              <ChevronLeft />
-            </Link>
-          </IconTooltip>
-          <SectionHeading as="h2" variant="title">
-            <Trans>Calendar</Trans>
-          </SectionHeading>
-          <span className="ms-2 text-body-sm text-muted-foreground">{headerRangeLabel}</span>
-        </div>
+      <AppPageHeader
+        title={<Trans>Calendar</Trans>}
+        meta={headerRangeLabel}
+        leading={
+          <>
+            {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+            <IconTooltip label={t`Back`}>
+              <Link
+                to="/app"
+                aria-label={t`Back`}
+                className={buttonVariants({
+                  variant: "ghost",
+                  size: "icon",
+                  className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
+                })}
+              >
+                <ChevronLeft />
+              </Link>
+            </IconTooltip>
+          </>
+        }
+        actions={
+          <>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setAnchor(startOfDayLocal(new Date()))}
+              >
+                <Trans>Today</Trans>
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t`Previous`}
+                onClick={() => stepRange(-1)}
+              >
+                <ChevronLeft />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t`Next`}
+                onClick={() => stepRange(1)}
+              >
+                <ChevronRight />
+              </Button>
+            </div>
 
-        <div className="app-no-drag flex items-center gap-2">
-          <div className="flex items-center gap-1">
-            <Button
-              variant="secondary"
+            <ToggleGroup
+              variant="segmented"
               size="sm"
-              onClick={() => setAnchor(startOfDayLocal(new Date()))}
+              spacing={1}
+              value={[mode]}
+              onValueChange={(values) => {
+                const next = values[0];
+                if (next === "month" || next === "agenda") setMode(next);
+              }}
             >
-              <Trans>Today</Trans>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t`Previous`}
-              onClick={() => stepRange(-1)}
-            >
-              <ChevronLeft />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={t`Next`}
-              onClick={() => stepRange(1)}
-            >
-              <ChevronRight />
-            </Button>
-          </div>
+              <ToggleGroupItem value="month">
+                <Trans>Month</Trans>
+              </ToggleGroupItem>
+              <ToggleGroupItem value="agenda">
+                <Trans>Agenda</Trans>
+              </ToggleGroupItem>
+            </ToggleGroup>
 
-          <ToggleGroup
-            variant="segmented"
-            size="sm"
-            spacing={1}
-            value={[mode]}
-            onValueChange={(values) => {
-              const next = values[0];
-              if (next === "month" || next === "agenda") setMode(next);
-            }}
-          >
-            <ToggleGroupItem value="month">
-              <Trans>Month</Trans>
-            </ToggleGroupItem>
-            <ToggleGroupItem value="agenda">
-              <Trans>Agenda</Trans>
-            </ToggleGroupItem>
-          </ToggleGroup>
-
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus data-icon="inline-start" aria-hidden="true" />
-            <Trans>New</Trans>
-          </Button>
-        </div>
-      </header>
+            <Button size="sm" onClick={() => setCreating(true)}>
+              <Plus data-icon="inline-start" aria-hidden="true" />
+              <Trans>New</Trans>
+            </Button>
+          </>
+        }
+      />
 
       <main
         className={

@@ -12,6 +12,7 @@ import {
 import { followStream } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
 import {
+  AppPageHeader,
   Button,
   buttonVariants,
   Dialog,
@@ -28,7 +29,7 @@ import {
   toast,
 } from "@rakazo/ui-web";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle, Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { IconTooltip } from "../../components/IconTooltip";
@@ -95,70 +96,78 @@ export function BoardPage() {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
-      <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
-          <IconTooltip label={t`Back`}>
-            <Link
-              to="/app"
-              aria-label={t`Back`}
-              className={buttonVariants({
-                variant: "ghost",
-                size: "icon",
-                className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
-              })}
-            >
-              <ChevronLeft />
-            </Link>
-          </IconTooltip>
-          <h1 className="font-medium">
-            <Trans>Board</Trans>
-          </h1>
-        </div>
-        <OptionSelect<TicketListScope>
-          aria-label={t`Filter tickets`}
-          className="app-no-drag w-auto max-w-full"
-          value={scope}
-          onValueChange={(value) => {
-            const next = new URLSearchParams(params);
-            if (value === "board") next.delete("tickets");
-            else next.set("tickets", value);
-            setSelectedId(null);
-            setParams(next, { replace: true });
-          }}
-          options={[
-            { value: "board", label: t`All tickets` },
-            { value: "open", label: t`Open tickets` },
-            { value: "archived", label: t`Archived` },
-          ]}
-        />
-        {scope !== "archived" ? (
+      <AppPageHeader
+        title={<Trans>Board</Trans>}
+        leading={
           <>
-            <OptionSelect
-              aria-label={t`Board view`}
-              className="app-no-drag w-auto max-w-full"
-              value={view}
+            {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+            <IconTooltip label={t`Back`}>
+              <Link
+                to="/app"
+                aria-label={t`Back`}
+                className={buttonVariants({
+                  variant: "ghost",
+                  size: "icon",
+                  className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
+                })}
+              >
+                <ChevronLeft />
+              </Link>
+            </IconTooltip>
+          </>
+        }
+        actions={
+          <>
+            <OptionSelect<TicketListScope>
+              size="sm"
+              aria-label={t`Filter tickets`}
+              className="w-auto max-w-full"
+              value={scope}
               onValueChange={(value) => {
                 const next = new URLSearchParams(params);
-                if (value === "table") next.set("view", "table");
-                else next.delete("view");
+                if (value === "board") next.delete("tickets");
+                else next.set("tickets", value);
+                setSelectedId(null);
                 setParams(next, { replace: true });
               }}
               options={[
-                { value: "kanban", label: t`Kanban` },
-                { value: "table", label: t`Table` },
+                { value: "board", label: t`All tickets` },
+                { value: "open", label: t`Open tickets` },
+                { value: "archived", label: t`Archived` },
               ]}
             />
-            <Button
-              className="app-no-drag max-w-full whitespace-normal"
-              onClick={() => setSelectedId("new")}
-              disabled={bots.length === 0}
-            >
-              <Trans>New ticket</Trans>
-            </Button>
+            {scope !== "archived" ? (
+              <>
+                <OptionSelect
+                  size="sm"
+                  aria-label={t`Board view`}
+                  className="w-auto max-w-full"
+                  value={view}
+                  onValueChange={(value) => {
+                    const next = new URLSearchParams(params);
+                    if (value === "table") next.set("view", "table");
+                    else next.delete("view");
+                    setParams(next, { replace: true });
+                  }}
+                  options={[
+                    { value: "kanban", label: t`Kanban` },
+                    { value: "table", label: t`Table` },
+                  ]}
+                />
+                <Button
+                  size="sm"
+                  className="max-w-full whitespace-normal"
+                  onClick={() => setSelectedId("new")}
+                  disabled={bots.length === 0}
+                >
+                  <Plus data-icon="inline-start" aria-hidden="true" />
+                  <Trans>New ticket</Trans>
+                </Button>
+              </>
+            ) : null}
           </>
-        ) : null}
-      </header>
+        }
+      />
       {error ? (
         <Notice tone="error" className="mx-4 mt-3">
           {error}

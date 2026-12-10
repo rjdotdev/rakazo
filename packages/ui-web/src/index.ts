@@ -1,4 +1,5 @@
 export { AppMarkStack } from "./app-mark-stack.js";
+export { AppPageHeader } from "./app-page-header.js";
 export {
   BOT_COLORS,
   BOT_MASCOT_SHAPES,

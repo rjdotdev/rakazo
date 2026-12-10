@@ -8,6 +8,7 @@ import type {
 import { defaultCollectionFields } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import {
+  AppPageHeader,
   Badge,
   Button,
   buttonVariants,
@@ -27,7 +28,6 @@ import {
   Input,
   ListSearchInput,
   OptionSelect,
-  SectionHeading,
   Sheet,
   SheetContent,
   SheetHeader,
@@ -158,45 +158,44 @@ export function CollectionsPage() {
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-background text-foreground">
-      <header className="app-drag flex flex-wrap items-center gap-2 border-b px-3 py-3 sm:gap-3 sm:px-4">
-        {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
-        <div className="flex min-w-fit flex-1 items-center gap-1">
-          {activeCollection ? (
-            <IconTooltip label={t`Back to CRM`}>
-              <Link
-                to="/app/collections"
-                aria-label={t`Back to CRM`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: "app-no-drag text-muted-foreground",
-                })}
-              >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
-          ) : (
-            <IconTooltip label={t`Back`}>
-              <Link
-                to="/app"
-                aria-label={t`Back`}
-                className={buttonVariants({
-                  variant: "ghost",
-                  size: "icon",
-                  className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
-                })}
-              >
-                <ChevronLeft />
-              </Link>
-            </IconTooltip>
-          )}
-          <SectionHeading as="h2" variant="title" className="truncate">
-            {activeCollection ? activeCollection.name : <Trans>CRM</Trans>}
-          </SectionHeading>
-        </div>
-
-        <div className="app-no-drag flex items-center gap-2">
-          {activeCollection ? (
+      <AppPageHeader
+        title={activeCollection ? activeCollection.name : <Trans>CRM</Trans>}
+        leading={
+          <>
+            {desktopBridge() ? <WindowChrome className={rail ? "md:hidden" : undefined} /> : null}
+            {activeCollection ? (
+              <IconTooltip label={t`Back to CRM`}>
+                <Link
+                  to="/app/collections"
+                  aria-label={t`Back to CRM`}
+                  className={buttonVariants({
+                    variant: "ghost",
+                    size: "icon",
+                    className: "app-no-drag text-muted-foreground",
+                  })}
+                >
+                  <ChevronLeft />
+                </Link>
+              </IconTooltip>
+            ) : (
+              <IconTooltip label={t`Back`}>
+                <Link
+                  to="/app"
+                  aria-label={t`Back`}
+                  className={buttonVariants({
+                    variant: "ghost",
+                    size: "icon",
+                    className: `app-no-drag text-muted-foreground ${rail ? "md:hidden" : ""}`,
+                  })}
+                >
+                  <ChevronLeft />
+                </Link>
+              </IconTooltip>
+            )}
+          </>
+        }
+        actions={
+          activeCollection ? (
             <>
               <ToggleGroup
                 variant="segmented"
@@ -257,9 +256,9 @@ export function CollectionsPage() {
               <Plus data-icon="inline-start" aria-hidden="true" />
               <Trans>New list</Trans>
             </Button>
-          )}
-        </div>
-      </header>
+          )
+        }
+      />
 
       <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {listQuery.error ? (
