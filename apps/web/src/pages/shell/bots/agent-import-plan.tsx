@@ -493,9 +493,7 @@ export function AgentImportPlanReview({
                 {plan.skipped.map((entry, index) => (
                   <li key={`${index}:${entry.path}`} className="py-1">
                     <span>{skippedLabel(entry)}</span>
-                    <span className="ml-2 text-muted-foreground/70">
-                      {skipReason(entry.reason)}
-                    </span>
+                    <span className="ml-2 text-faint-foreground">{skipReason(entry.reason)}</span>
                   </li>
                 ))}
               </ul>

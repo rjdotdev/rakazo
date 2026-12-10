@@ -26,7 +26,7 @@ export function OptionRow({
       className={cn(
         "-mx-2 h-auto w-[calc(100%+1rem)] min-w-0 justify-start gap-3 whitespace-normal px-2 py-2 text-start text-body-lg font-normal",
         (selected || dimmed) && "disabled:opacity-100",
-        dimmed && "text-foreground/40",
+        dimmed && "text-faint-foreground",
       )}
     >
       <span
@@ -34,7 +34,7 @@ export function OptionRow({
         className={cn(
           "grid size-7 shrink-0 place-items-center rounded-md border border-border bg-muted text-body-sm text-muted-foreground",
           selected && "border-transparent bg-primary text-primary-foreground",
-          dimmed && "bg-foreground/5 text-foreground/40",
+          dimmed && "bg-foreground/5 text-faint-foreground",
         )}
       >
         {letter}

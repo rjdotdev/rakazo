@@ -152,7 +152,7 @@ function HostComputerDialog({
                 bots work with your local files and tools.
               </Trans>
             </span>
-            <span className="block text-label text-muted-foreground/80">
+            <span className="block text-label text-muted-foreground">
               <Trans>
                 Local access lets bots run commands without asking. Avoid it on shared or public
                 servers.

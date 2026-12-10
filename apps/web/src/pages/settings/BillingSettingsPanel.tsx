@@ -67,7 +67,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
             <Skeleton className="h-5 w-24" />
           )}
           {price ? (
-            <p className="mt-3 flex flex-wrap gap-x-2 text-body text-foreground/75">
+            <p className="mt-3 flex flex-wrap gap-x-2 text-body text-muted-foreground">
               <span>{price}</span>
               {seats > 1 ? (
                 <span className="text-muted-foreground">
@@ -77,7 +77,7 @@ export function BillingSettingsPanel({ client }: { client: RpcClient }) {
             </p>
           ) : null}
           {dateLabel ? (
-            <p className="mt-2 text-body-sm text-muted-foreground/80">{dateLabel}</p>
+            <p className="mt-2 text-body-sm text-muted-foreground">{dateLabel}</p>
           ) : null}
         </div>
         {status?.canManage && status.hasCustomer ? (

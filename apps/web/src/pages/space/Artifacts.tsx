@@ -243,7 +243,7 @@ export function ArtifactsPage() {
   );
 
   return (
-    <div className="flex h-full min-w-0 flex-col bg-background text-foreground/90">
+    <div className="flex h-full min-w-0 flex-col bg-background text-foreground">
       <header className="app-drag flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-3">
         {desktopBridge() ? <WindowChrome /> : null}
         <div className="flex min-w-fit flex-1 items-center gap-1">
@@ -419,7 +419,7 @@ function BrowsingPane({
 }) {
   if (items === null) {
     return (
-      <div className="grid flex-1 place-items-center text-body text-muted-foreground/80">
+      <div className="grid flex-1 place-items-center text-body text-muted-foreground">
         {loadError ?? <Spinner aria-label={t`Loading…`} />}
       </div>
     );
@@ -549,7 +549,7 @@ function ArtifactStackArt() {
         <FileCode2 className="size-5" strokeWidth={1.6} />
       </div>
       <div className={`${sheet} inset-x-0 mx-auto h-22 w-17 gap-1.5 p-2.5 shadow-md`}>
-        <FileText className="mb-1 size-4 text-foreground/80" strokeWidth={1.8} />
+        <FileText className="mb-1 size-4 text-muted-foreground" strokeWidth={1.8} />
         <span className="h-1 w-full rounded-full bg-muted-foreground/25" />
         <span className="h-1 w-4/5 rounded-full bg-muted-foreground/25" />
         <span className="h-1 w-full rounded-full bg-muted-foreground/25" />
@@ -696,7 +696,7 @@ function IndexPane({
   return (
     <aside className="flex w-[320px] shrink-0 flex-col overflow-y-auto border-e border-border">
       {items === null ? (
-        <div className="grid flex-1 place-items-center p-6 text-center text-body text-muted-foreground/80">
+        <div className="grid flex-1 place-items-center p-6 text-center text-body text-muted-foreground">
           {loadError ?? <Spinner aria-label={t`Loading…`} />}
         </div>
       ) : items.length === 0 ? (
@@ -1029,7 +1029,7 @@ function PreviewPane({
 
       <div className="min-h-0 flex-1 p-5">
         {state.status === "loading" ? (
-          <div className="grid h-full place-items-center text-body text-muted-foreground/80">
+          <div className="grid h-full place-items-center text-body text-muted-foreground">
             <Spinner aria-label={t`Loading…`} />
           </div>
         ) : state.status === "error" ? (
@@ -1104,7 +1104,7 @@ function ArtifactPreview({
       return <ImagePreview bytes={bytes} mimeType={artifact.mimeType} name={artifact.name} />;
     case "none":
       return (
-        <div className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80">
+        <div className="grid h-full place-items-center px-6 text-center text-body text-muted-foreground">
           <Trans>Preview isn't available for this file type. Download it to view it.</Trans>
         </div>
       );

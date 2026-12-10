@@ -67,7 +67,7 @@ export function ImportSetupCard({
 
   return (
     <BuiCard data-testid="import-setup-card" className="w-[420px] max-w-full px-[18px] py-[14px]">
-      <p className="text-body-lg text-foreground/90">
+      <p className="text-body-lg text-foreground">
         <Trans>Finish setting up</Trans>
       </p>
       <ul className="mt-2 divide-y divide-border">

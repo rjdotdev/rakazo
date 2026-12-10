@@ -308,7 +308,7 @@ export function PluginBrowse({
       !showFeatured &&
       !pluginMatches.length &&
       !brandMatches.length ? (
-        <p className="pt-6 text-center text-body text-muted-foreground/80" role="status">
+        <p className="pt-6 text-center text-body text-muted-foreground" role="status">
           {browsePublic && !searchingPublic ? (
             <Trans>No matches in your current catalogs.</Trans>
           ) : (

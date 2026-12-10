@@ -286,7 +286,7 @@ export const MessageView = memo(function MessageView({
               data-testid="message-user-bubble"
               className={cn(
                 "max-w-full rounded-2xl p-2 text-body-lg",
-                author ? "bg-muted text-foreground/90" : "bg-chat-user text-chat-user-foreground",
+                author ? "bg-muted text-foreground" : "bg-chat-user text-chat-user-foreground",
               )}
             >
               {quoteWells}
@@ -706,9 +706,7 @@ export const MessageView = memo(function MessageView({
                   data-quote-message-id={quoteMessageId}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
-                    author
-                      ? "bg-muted text-foreground/90"
-                      : "bg-chat-user text-chat-user-foreground",
+                    author ? "bg-muted text-foreground" : "bg-chat-user text-chat-user-foreground",
                   )}
                   dir="auto"
                 >

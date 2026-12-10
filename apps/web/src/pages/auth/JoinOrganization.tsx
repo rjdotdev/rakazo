@@ -69,7 +69,7 @@ export function JoinOrganizationPage() {
 
   if (state.kind === "loading") {
     return (
-      <div className="grid h-full place-items-center text-muted-foreground/80">
+      <div className="grid h-full place-items-center text-muted-foreground">
         <Trans>Loading…</Trans>
       </div>
     );

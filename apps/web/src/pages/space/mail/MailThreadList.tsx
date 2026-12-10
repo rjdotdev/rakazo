@@ -117,9 +117,7 @@ export function MailThreadList({
                   ) : null}
                   <span
                     className={`w-44 shrink-0 truncate text-body-sm ${
-                      item.unread
-                        ? "font-semibold text-foreground"
-                        : "font-medium text-foreground/85"
+                      item.unread ? "font-semibold text-foreground" : "font-medium text-foreground"
                     }`}
                   >
                     {item.fromName || item.fromAddress}

@@ -446,7 +446,10 @@ export function SidebarRoster({
                       </span>
                     ) : null}
                     {tiles && item.woke ? (
-                      <span data-roster-woke className="text-label font-medium text-foreground/75">
+                      <span
+                        data-roster-woke
+                        className="text-label font-medium text-muted-foreground"
+                      >
                         <Trans>Woke</Trans>
                       </span>
                     ) : !tiles && !mini ? (
@@ -472,7 +475,7 @@ export function SidebarRoster({
                             {item.woke ? (
                               <span
                                 data-roster-woke
-                                className="text-label font-medium text-foreground/75"
+                                className="text-label font-medium text-muted-foreground"
                               >
                                 <Trans>Woke</Trans>
                               </span>
@@ -509,7 +512,7 @@ export function SidebarRoster({
                                   ? "font-medium text-destructive"
                                   : workStatusLabel
                                     ? "font-semibold text-status-working"
-                                    : "font-medium text-foreground/75"
+                                    : "font-medium text-muted-foreground"
                               }`}
                             >
                               {rowError ? <CircleAlert size={12} aria-hidden="true" /> : null}
@@ -524,7 +527,7 @@ export function SidebarRoster({
                               workStatusLabel
                                 ? "font-semibold text-status-working"
                                 : item.chat.unread
-                                  ? "font-medium text-foreground/75"
+                                  ? "font-medium text-muted-foreground"
                                   : "text-muted-foreground"
                             }`}
                           >

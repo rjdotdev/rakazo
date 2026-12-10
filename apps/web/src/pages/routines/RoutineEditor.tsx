@@ -210,7 +210,7 @@ export function RoutineEditor({
               readOnly ? onSetActive(active) : onChange({ ...draft, active })
             }
           />
-          <FieldLabel htmlFor={`${fieldId}-active`} className="font-normal text-foreground/75">
+          <FieldLabel htmlFor={`${fieldId}-active`} className="font-normal text-muted-foreground">
             <Trans>Active</Trans>
           </FieldLabel>
         </Field>
@@ -266,7 +266,7 @@ export function RoutineEditor({
         <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
             <Trans>When to run</Trans>
-            <span className="text-label text-muted-foreground/70">{timezone}</span>
+            <span className="text-label text-faint-foreground">{timezone}</span>
             <RoutineModelSettings
               draft={draft}
               onChange={onChange}

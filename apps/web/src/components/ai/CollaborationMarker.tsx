@@ -26,7 +26,7 @@ export function CollaborationMarker({
         data-testid="peer-receipt-chip"
         aria-label={label}
         onClick={onClick}
-        className="inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-body-sm text-muted-foreground transition-colors hover:text-foreground/75 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
+        className="inline-flex max-w-full items-center gap-1 rounded-full px-2.5 py-1 text-body-sm text-muted-foreground transition-colors hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2"
       >
         {parts.before ? <span className="whitespace-pre-wrap">{parts.before}</span> : null}
         <BotAvatar avatarSet={avatarSet} color={color} identity={identity} size={16} />

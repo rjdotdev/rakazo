@@ -40,7 +40,7 @@ function CopyGlyph() {
 function OwnerImage({ initial, image }: { initial: string | null; image: string | null }) {
   if (image) return <img src={image} alt="" className="size-8 rounded-full object-cover" />;
   return (
-    <span className="grid size-8 place-items-center rounded-full bg-foreground/[0.08] text-label font-medium text-foreground/60">
+    <span className="grid size-8 place-items-center rounded-full bg-foreground/[0.08] text-label font-medium text-muted-foreground">
       {initial}
     </span>
   );
@@ -89,13 +89,13 @@ export function SharePopover({
           : visibility === "people"
             ? t`Removes everyone you added`
             : undefined,
-      icon: <Lock className="size-4 text-foreground/70!" strokeWidth={1.5} />,
+      icon: <Lock className="size-4 text-muted-foreground!" strokeWidth={1.5} />,
     },
     {
       value: "people",
       title: t`Specific people`,
       detail: visibility === "link" ? t`The shared link stops working` : undefined,
-      icon: <Users className="size-4 text-foreground/70!" strokeWidth={1.5} />,
+      icon: <Users className="size-4 text-muted-foreground!" strokeWidth={1.5} />,
     },
     {
       value: "link",
@@ -104,7 +104,7 @@ export function SharePopover({
         visibility === "people"
           ? t`Anyone can view. Removes people you added.`
           : t`Can view without signing in`,
-      icon: <Globe className="size-4 text-foreground/70!" strokeWidth={1.5} />,
+      icon: <Globe className="size-4 text-muted-foreground!" strokeWidth={1.5} />,
     },
   ];
   return (
@@ -153,7 +153,7 @@ export function SharePopover({
             <span className="min-w-0 flex-1 truncate text-body tracking-[0.14px]">
               {shownOwner.label}
             </span>
-            <span className="px-2 text-label text-foreground/60">
+            <span className="px-2 text-label text-muted-foreground">
               <Trans>Owner</Trans>
             </span>
           </div>
@@ -174,7 +174,9 @@ export function SharePopover({
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-body tracking-[0.14px]">{option.title}</span>
                   {option.detail ? (
-                    <span className="truncate text-label text-foreground/60">{option.detail}</span>
+                    <span className="truncate text-label text-muted-foreground">
+                      {option.detail}
+                    </span>
                   ) : null}
                 </span>
                 <RadioGroupItem value={option.value} className="me-1.5" />
@@ -224,7 +226,7 @@ export function ManualCopy({ url }: { url: string }) {
   const { t } = useLingui();
   const id = useId();
   return (
-    <div className="flex flex-col gap-1 text-label text-foreground/70">
+    <div className="flex flex-col gap-1 text-label text-muted-foreground">
       <label htmlFor={id} role="alert">
         <Trans>Couldn't copy. Select the link and copy it.</Trans>
       </label>

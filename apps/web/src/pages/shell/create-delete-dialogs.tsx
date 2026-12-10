@@ -158,7 +158,7 @@ export function NewSpaceDialog({
           </DialogTitle>
         </DialogHeader>
         <Field>
-          <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+          <FieldLabel htmlFor={nameId} className="font-normal text-muted-foreground">
             <Trans>Name</Trans>
           </FieldLabel>
           <Input
@@ -232,7 +232,7 @@ export function NewBotSectionDialog({
             </DialogDescription>
           </DialogHeader>
           <Field>
-            <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+            <FieldLabel htmlFor={nameId} className="font-normal text-muted-foreground">
               <Trans>Name</Trans>
             </FieldLabel>
             <Input
@@ -296,7 +296,7 @@ export function RenameBotSectionDialog({
             </DialogTitle>
           </DialogHeader>
           <Field>
-            <FieldLabel htmlFor={nameId} className="font-normal text-foreground/75">
+            <FieldLabel htmlFor={nameId} className="font-normal text-muted-foreground">
               <Trans>Name</Trans>
             </FieldLabel>
             <Input
@@ -421,7 +421,7 @@ export function DeleteBotDialog({
       confirmLabel={deleting ? <Trans>Deleting…</Trans> : <Trans>Delete</Trans>}
     >
       <div className="space-y-2">
-        <p id={memoriesLabelId} className="mb-2 text-body text-foreground/75">
+        <p id={memoriesLabelId} className="mb-2 text-body text-muted-foreground">
           <Trans>What about its memories?</Trans>
         </p>
         <RadioGroup

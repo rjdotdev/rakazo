@@ -201,7 +201,7 @@ export function HoldToTalkStrip({ talk }: { talk: ReturnType<typeof useHoldToTal
         aria-hidden="true"
         className="size-2 shrink-0 animate-pulse rounded-full bg-destructive"
       />
-      <span className="shrink-0 tabular-nums text-foreground/80">
+      <span className="shrink-0 tabular-nums text-muted-foreground">
         {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
       </span>
       <span
@@ -277,7 +277,7 @@ export function HoldToTalkControls({
           disabled={disabled}
           {...talk.buttonProps}
           className={cn(
-            "shrink-0 touch-none select-none rounded-full text-foreground/75 [-webkit-touch-callout:none]",
+            "shrink-0 touch-none select-none rounded-full text-muted-foreground [-webkit-touch-callout:none]",
             // The pointer is over the button while holding, so the outline variant's hover
             // colours (a grey fill in dark, dark text) must not win over the recording red.
             recording &&

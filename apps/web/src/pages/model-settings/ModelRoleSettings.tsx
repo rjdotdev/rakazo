@@ -524,7 +524,7 @@ export function ModelRoleSettings({
                 <>
                   <GripVertical
                     aria-hidden
-                    className={`size-3.5 shrink-0 text-muted-foreground/60 ${rows.length > 1 ? "cursor-grab" : "invisible"}`}
+                    className={`size-3.5 shrink-0 text-faint-foreground ${rows.length > 1 ? "cursor-grab" : "invisible"}`}
                   />
                   {number(index + offset)}
                 </>

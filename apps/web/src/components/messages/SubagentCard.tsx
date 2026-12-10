@@ -109,7 +109,7 @@ export function SubagentCard({
           <CollapsibleContent>
             <div
               data-testid="subagent-body"
-              className="mt-2.5 text-body-lg leading-[1.5] text-foreground/75"
+              className="mt-2.5 text-body-lg leading-[1.5] text-muted-foreground"
             >
               <ChatMarkdown streaming={running}>{body}</ChatMarkdown>
             </div>

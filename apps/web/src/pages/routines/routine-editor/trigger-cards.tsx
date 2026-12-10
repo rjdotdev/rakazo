@@ -299,7 +299,7 @@ export function WatchTriggerCard({
       {status ? (
         <p
           data-testid="routine-watch-status"
-          className={`mt-2 text-body-sm ${state?.outcome === "failed" ? "text-destructive" : "text-muted-foreground/80"}`}
+          className={`mt-2 text-body-sm ${state?.outcome === "failed" ? "text-destructive" : "text-muted-foreground"}`}
         >
           {status}
         </p>
@@ -336,7 +336,7 @@ export function MessageTriggerCard({
           <X />
         </Button>
       </div>
-      <p className="mt-2.5 text-body text-muted-foreground/70">
+      <p className="mt-2.5 text-body text-faint-foreground">
         <Trans>Runs when this bot receives a verified message from this provider.</Trans>
       </p>
       {children}
@@ -550,7 +550,7 @@ function CopyRow({
   return (
     <div className="flex items-center gap-0.5 rounded-lg bg-muted py-0.5 pr-0.5 pl-2.5">
       <span className="w-14 shrink-0 text-label text-muted-foreground">{label}</span>
-      <span className="min-w-0 flex-1 truncate font-mono text-label text-foreground/75">
+      <span className="min-w-0 flex-1 truncate font-mono text-label text-muted-foreground">
         {value}
       </span>
       {children}

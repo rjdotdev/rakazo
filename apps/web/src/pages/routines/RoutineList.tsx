@@ -202,7 +202,7 @@ function RoutineListRow({
           <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
             {routine.name}
           </span>
-          <span className="flex min-w-0 flex-wrap gap-x-2 text-body-sm text-muted-foreground/80">
+          <span className="flex min-w-0 flex-wrap gap-x-2 text-body-sm text-muted-foreground">
             <span className="truncate">
               {routineTriggerSummary(routine, scheduleLabels, i18n.locale)}
             </span>

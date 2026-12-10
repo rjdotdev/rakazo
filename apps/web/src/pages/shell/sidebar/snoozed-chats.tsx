@@ -55,7 +55,7 @@ export function SnoozedChats({
             ) : (
               <GroupAvatar members={chat.members} size={28} />
             )}
-            <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
+            <span className="min-w-0 flex-1 truncate text-body text-muted-foreground" dir="auto">
               {chat.name}
             </span>
             <span className="shrink-0 text-label text-faint-foreground tabular-nums group-focus-within/shelf:hidden group-hover/shelf:hidden">

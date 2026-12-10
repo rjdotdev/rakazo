@@ -161,11 +161,11 @@ export function PeerMessagesOverlay({
           </div>
         ) : null}
         {!historyReady ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground">
             <Spinner aria-label={t`Loading…`} />
           </div>
         ) : historyFailed ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground">
             <div className="flex flex-col items-center gap-3">
               <Trans>Could not load this chat.</Trans>
               <Button variant="secondary" size="sm" onClick={() => void history.refetch()}>
@@ -174,7 +174,7 @@ export function PeerMessagesOverlay({
             </div>
           </div>
         ) : !conversation || conversation.messages.length === 0 ? (
-          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground/80">
+          <div className="grid flex-1 place-items-center px-8 text-center text-body text-muted-foreground">
             <Trans>No messages with {peerBotName} yet.</Trans>
           </div>
         ) : (
@@ -205,7 +205,7 @@ export function PeerMessagesOverlay({
                     >
                       {sent ? botName : peerBotName}
                     </div>
-                    <div className="text-body-lg leading-[1.5] text-foreground/90" dir="auto">
+                    <div className="text-body-lg leading-[1.5] text-foreground" dir="auto">
                       <ChatMarkdown>{peerMessage.text}</ChatMarkdown>
                       {peerMessage.blocks?.map((block, index) =>
                         block.kind === "image" ? (

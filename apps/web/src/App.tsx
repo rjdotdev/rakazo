@@ -607,7 +607,7 @@ function SessionUnavailable({ refetch }: { refetch: () => Promise<void> }) {
     <div className="grid h-full place-items-center bg-background px-6 text-center">
       <div className="flex flex-col items-center">
         <LoadingState label={t`Reconnecting`} />
-        <p className="mt-3 text-body text-muted-foreground/80">
+        <p className="mt-3 text-body text-muted-foreground">
           <Trans>Can&apos;t reach the server.</Trans>
         </p>
         <div className="mt-4">
@@ -628,7 +628,7 @@ function AppFailed() {
       data-rakazo-app-state="failed"
     >
       <div className="flex flex-col items-center">
-        <p className="text-body text-muted-foreground/80">
+        <p className="text-body text-muted-foreground">
           <Trans>Something went wrong. Try again.</Trans>
         </p>
         <div className="mt-4">

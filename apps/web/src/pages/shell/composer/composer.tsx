@@ -785,9 +785,7 @@ const ComposerBody = memo(function Composer({
           {selectedSkill ? (
             <ComposerChip
               data-testid="skill-chip"
-              icon={
-                <Box size={13} strokeWidth={1.7} className="shrink-0 text-muted-foreground/70" />
-              }
+              icon={<Box size={13} strokeWidth={1.7} className="shrink-0 text-faint-foreground" />}
               label={selectedSkill.name}
               removeLabel={t`Remove skill ${selectedSkill.name}`}
               onRemove={removeSkill}

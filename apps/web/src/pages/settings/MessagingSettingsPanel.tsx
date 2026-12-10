@@ -53,7 +53,7 @@ const NO_INSTALLATIONS: MessagingInstallationsStatus = { available: false, insta
 
 function Row({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
-    <li className="flex items-center justify-between gap-3 text-body text-foreground/75">
+    <li className="flex items-center justify-between gap-3 text-body text-muted-foreground">
       <span className="min-w-0 truncate">{children}</span>
       <span className="flex shrink-0 gap-2">{actions}</span>
     </li>
@@ -70,7 +70,7 @@ function RequestRow({
 }) {
   const id = useId();
   return (
-    <li className="flex items-center justify-between gap-3 text-body text-foreground/75">
+    <li className="flex items-center justify-between gap-3 text-body text-muted-foreground">
       <span id={id} className="min-w-0 break-words">
         {children}
       </span>
@@ -92,7 +92,7 @@ function RequestRow({
 }
 
 function Meta({ children }: { children: ReactNode }) {
-  return <span className="ml-2 text-label text-muted-foreground/70">{children}</span>;
+  return <span className="ml-2 text-label text-faint-foreground">{children}</span>;
 }
 
 function InviteText({ channel, agent }: { channel: MessagingChannelMembership; agent: string }) {
@@ -566,7 +566,7 @@ export function MessagingSettingsPanel() {
               >
                 <Trans>Open {app}</Trans>
               </a>
-              <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+              <p className="mt-2 text-body text-muted-foreground" data-testid="messaging-link-code">
                 {isTelegram ? (
                   <Trans>
                     Tap Start within 10 minutes, or send{" "}
@@ -584,7 +584,7 @@ export function MessagingSettingsPanel() {
             </div>
           </div>
         ) : (
-          <p className="mt-2 text-body text-foreground/75" data-testid="messaging-link-code">
+          <p className="mt-2 text-body text-muted-foreground" data-testid="messaging-link-code">
             {address ? (
               <Trans>
                 Send <span className="font-mono text-foreground">{code}</span> to{" "}
@@ -815,7 +815,7 @@ export function MessagingSettingsPanel() {
             {externalConversations.map((conversation) => {
               const open = settingsConversationId === conversation.id;
               return (
-                <li key={conversation.id} className="text-body text-foreground/75">
+                <li key={conversation.id} className="text-body text-muted-foreground">
                   <div className="flex items-center justify-between gap-3">
                     <span className="min-w-0 truncate">
                       {conversation.displayName || t`External conversation`}

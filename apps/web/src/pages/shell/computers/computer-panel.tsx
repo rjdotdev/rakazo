@@ -115,7 +115,7 @@ function ComputerPreview({
             size={44}
             className="opacity-50 grayscale"
           />
-          <span className="absolute -end-3 -top-2 text-caption font-medium leading-none text-muted-foreground/70">
+          <span className="absolute -end-3 -top-2 text-caption font-medium leading-none text-faint-foreground">
             z<sup>z</sup>
           </span>
         </span>
@@ -146,13 +146,13 @@ function ComputerPreview({
       >
         {computerOpen ? (
           <div
-            className={`grid h-full place-items-center text-body text-muted-foreground/80 ${hideOnHover}`}
+            className={`grid h-full place-items-center text-body text-muted-foreground ${hideOnHover}`}
           >
             <Trans>Open in full window</Trans>
           </div>
         ) : runsOnUserMachine(computer) ? (
           <DesktopKindEmptyState
-            className={`grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80 ${hideOnHover}`}
+            className={`grid h-full place-items-center px-6 text-center text-body text-muted-foreground ${hideOnHover}`}
           />
         ) : computer?.state === "running" && embeddedScreenUrl && !computerScreenError ? (
           screenFrames(screenFrameKey, embeddedScreenUrl, heldScreen).map((frame) => (
@@ -171,7 +171,7 @@ function ComputerPreview({
           ))
         ) : (
           <div
-            className={`grid h-full place-items-center px-6 text-center text-body text-muted-foreground/80 ${hideOnHover}`}
+            className={`grid h-full place-items-center px-6 text-center text-body text-muted-foreground ${hideOnHover}`}
           >
             {computerScreenError ??
               (showComputerRecoveryHint ? (

@@ -42,7 +42,7 @@ export function ToolSteps({
         return (
           <Fragment key={index}>
             {step.note ? (
-              <div className="py-1 text-body-sm text-foreground/75" data-testid="tool-step-note">
+              <div className="py-1 text-body-sm text-muted-foreground" data-testid="tool-step-note">
                 <ChatMarkdown>{step.note}</ChatMarkdown>
               </div>
             ) : null}
@@ -99,8 +99,8 @@ export function ToolActivityDisclosure({
       className="group"
     >
       <CollapsibleTrigger
-        className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-foreground/75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
-          live ? "text-foreground/75" : "text-muted-foreground"
+        className={`flex min-h-6 w-fit cursor-pointer list-none items-center gap-1 rounded-md py-0.5 pe-1.5 text-body-sm font-medium outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+          live ? "text-muted-foreground" : "text-muted-foreground"
         }`}
       >
         <ChevronRight

@@ -252,7 +252,7 @@ function SwitchField({
         onCheckedChange={onCheckedChange}
       />
       <FieldContent>
-        <FieldLabel id={labelId} htmlFor={id} className="font-normal text-foreground/75">
+        <FieldLabel id={labelId} htmlFor={id} className="font-normal text-muted-foreground">
           {label}
         </FieldLabel>
         {description ? <FieldDescription id={descriptionId}>{description}</FieldDescription> : null}

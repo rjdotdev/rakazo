@@ -305,7 +305,7 @@ export function SkillsDialog({
           directoryResults.length === 0 &&
           !waitingForDirectory &&
           !(directorySearch.requested && directory.isError) ? (
-            <p role="status" className="text-muted-foreground/80">
+            <p role="status" className="text-muted-foreground">
               <Trans>No skills match your search.</Trans>
             </p>
           ) : null}

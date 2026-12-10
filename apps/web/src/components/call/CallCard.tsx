@@ -167,7 +167,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
             </p>
           ))}
           {call.caption || call.heard ? (
-            <p className="truncate text-muted-foreground/70" dir="auto">
+            <p className="truncate text-faint-foreground" dir="auto">
               {call.caption || call.heard}
             </p>
           ) : null}

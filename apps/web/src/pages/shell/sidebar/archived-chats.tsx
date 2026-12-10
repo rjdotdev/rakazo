@@ -59,7 +59,7 @@ export function ArchivedChats({
       <ContextMenu key={key}>
         <ContextMenuTrigger className="group/shelf flex items-center gap-2 rounded-lg px-2.5 py-2 hover:bg-sidebar-accent">
           {avatar}
-          <span className="min-w-0 flex-1 truncate text-body text-foreground/75" dir="auto">
+          <span className="min-w-0 flex-1 truncate text-body text-muted-foreground" dir="auto">
             {name}
           </span>
           <Button

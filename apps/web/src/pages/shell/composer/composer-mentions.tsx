@@ -29,7 +29,7 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-foreground/75"
+        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-muted-foreground"
       >
         G
       </span>
@@ -39,7 +39,7 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-foreground/75"
+        className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-accent text-[9px] text-muted-foreground"
       >
         @
       </span>
@@ -57,16 +57,16 @@ export function MentionOptionIcon({ mention }: { mention: ComposerMention }) {
 
 function MentionCardIcon({ mention }: { mention: ComposerMention }) {
   if (mention.kind === "routine") {
-    return <Clock size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
+    return <Clock size={12} strokeWidth={1.7} className="text-faint-foreground" />;
   }
   if (mention.kind === "connector") {
-    return <Puzzle size={12} strokeWidth={1.7} className="text-muted-foreground/70" />;
+    return <Puzzle size={12} strokeWidth={1.7} className="text-faint-foreground" />;
   }
   if (mention.kind === "group" || mention.kind === "everyone") {
     return (
       <span
         // off-scale: glyph must fit the small icon dot
-        className="grid size-3 place-items-center rounded-full bg-accent text-[9px] leading-none text-foreground/75"
+        className="grid size-3 place-items-center rounded-full bg-accent text-[9px] leading-none text-muted-foreground"
       >
         {mention.kind === "group" ? "G" : "@"}
       </span>

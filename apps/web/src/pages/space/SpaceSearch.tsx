@@ -64,7 +64,7 @@ export function SpaceSearchResults({
               <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
                 {hit.title}
               </span>
-              <span className="shrink-0 text-label uppercase tracking-wide text-muted-foreground/80">
+              <span className="shrink-0 text-label uppercase tracking-wide text-muted-foreground">
                 {searchKindLabel(hit)}
               </span>
             </div>
@@ -72,7 +72,7 @@ export function SpaceSearchResults({
               className="mt-0.5 flex min-w-0 gap-2 text-body-sm text-muted-foreground"
               dir="auto"
             >
-              <span className="max-w-[40%] shrink-0 truncate text-foreground/75">
+              <span className="max-w-[40%] shrink-0 truncate text-muted-foreground">
                 {hit.groupName ?? hit.botName}
               </span>
               <span className="truncate">{hit.snippet}</span>
