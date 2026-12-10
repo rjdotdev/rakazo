@@ -41,18 +41,21 @@
 }
 
 .rk-chat-markdown h1 {
-  font-size: 1.35em;
+  font-size: var(--text-heading2);
+  line-height: var(--text-heading2--line-height);
 }
 
 .rk-chat-markdown h2 {
-  font-size: 1.2em;
+  font-size: var(--text-heading3);
+  line-height: var(--text-heading3--line-height);
 }
 
 .rk-chat-markdown h3,
 .rk-chat-markdown h4,
 .rk-chat-markdown h5,
 .rk-chat-markdown h6 {
-  font-size: 1.05em;
+  font-size: var(--text-body-lg);
+  line-height: var(--text-body-lg--line-height);
 }
 
 .rk-chat-markdown ul,
@@ -118,8 +121,8 @@
   color: var(--foreground);
   padding: 0.25em 0.6em;
   font: inherit;
-  font-size: 0.92em;
-  line-height: 1.4;
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
   vertical-align: middle;
   cursor: pointer;
 }
@@ -269,7 +272,7 @@
   max-width: 100%;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 0.92em;
+  font-size: var(--text-body-sm);
 }
 
 .rk-chat-markdown th,

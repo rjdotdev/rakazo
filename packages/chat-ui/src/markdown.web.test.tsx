@@ -956,7 +956,11 @@ describe("web markdown streaming", () => {
 
   it("keeps a streamed table's sort when text before it changes", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const table = "| Item | Qty |\n| --- | --- |\n| a | 2 |\n| b | 1 |";
+    const table = [
+      "| Item | Qty |",
+      "| --- | --- |",
+      ...Array.from({ length: 10 }, (_, index) => `| item-${index} | ${10 - index} |`),
+    ].join("\n");
     const container = document.createElement("div");
     const root = createRoot(container);
     await act(async () => {

@@ -159,6 +159,8 @@ export const TableCard = memo(function TableCard({
     window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
   };
 
+  const showTableChrome = sortedRows.length >= TABLE_PAGE_SIZE;
+
   const tableView = (mode: "card" | "dialog") => (
     <TableView
       columns={columns}
@@ -171,6 +173,7 @@ export const TableCard = memo(function TableCard({
       renderedRows={renderedRowsBySource}
       rowKeys={rowKeys}
       expanded={mode === "dialog"}
+      showChrome={mode === "dialog" || showTableChrome}
       sort={sort}
       onToggleSort={toggleSort}
     />
@@ -182,22 +185,23 @@ export const TableCard = memo(function TableCard({
     announce(copy.pageOf(next + 1, pageCount));
   };
 
-  const pager = showPagination ? (
-    <TablePager
-      range={copy.rowRange(
-        safePage * TABLE_PAGE_SIZE + 1,
-        Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
-        sortedRows.length,
-      )}
-      page={safePage}
-      pageCount={pageCount}
-      onPage={goToPage}
-    />
-  ) : (
-    <div className="rk-table-footer">
-      <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
-    </div>
-  );
+  const renderPager = (mode: "card" | "dialog") =>
+    showPagination ? (
+      <TablePager
+        range={copy.rowRange(
+          safePage * TABLE_PAGE_SIZE + 1,
+          Math.min((safePage + 1) * TABLE_PAGE_SIZE, sortedRows.length),
+          sortedRows.length,
+        )}
+        page={safePage}
+        pageCount={pageCount}
+        onPage={goToPage}
+      />
+    ) : mode === "dialog" || showTableChrome ? (
+      <div className="rk-table-footer">
+        <span className="rk-table-range">{copy.rowCount(sortedRows.length)}</span>
+      </div>
+    ) : null;
 
   const tools = (mode: "card" | "dialog") => (
     <div className="rk-table-head">
@@ -262,7 +266,7 @@ export const TableCard = memo(function TableCard({
         <section className="rk-table-scroll" aria-label={copy.table} tabIndex={0}>
           {tableView("card")}
         </section>
-        {pager}
+        {renderPager("card")}
       </div>
       <DialogContent
         showCloseButton={false}
@@ -284,7 +288,7 @@ export const TableCard = memo(function TableCard({
           {tableView("dialog")}
         </section>
         {/* biome-ignore-end lint/a11y/noNoninteractiveTabindex: end of scrollable region. */}
-        {pager}
+        {renderPager("dialog")}
       </DialogContent>
     </Dialog>
   );
@@ -360,6 +364,7 @@ function TableView({
   renderedRows,
   rowKeys,
   expanded,
+  showChrome,
   sort,
   onToggleSort,
 }: {
@@ -373,6 +378,7 @@ function TableView({
   renderedRows: Map<string[], ReactNode[] | undefined>;
   rowKeys: Map<string[], string>;
   expanded: boolean;
+  showChrome: boolean;
   sort: SortState;
   onToggleSort: (column: number) => void;
 }) {
@@ -389,30 +395,36 @@ function TableView({
     <table className="rk-table" aria-label={copy.markdownTable}>
       <thead>
         <tr>
-          <th className="rk-table-gutter" scope="col" aria-label={copy.row} />
-          {columns.map((column, i) => (
-            <SortableColumnHeader
-              key={i}
-              column={sortLabel(i)}
-              content={renderedHeaders?.[i] ?? column}
-              direction={sort?.column === i ? sort.direction : null}
-              className={alignClass(i)}
-              onToggleSort={() => onToggleSort(i)}
-            />
-          ))}
+          {showChrome ? <th className="rk-table-gutter" scope="col" aria-label={copy.row} /> : null}
+          {columns.map((column, i) =>
+            showChrome ? (
+              <SortableColumnHeader
+                key={i}
+                column={sortLabel(i)}
+                content={renderedHeaders?.[i] ?? column}
+                direction={sort?.column === i ? sort.direction : null}
+                className={alignClass(i)}
+                onToggleSort={() => onToggleSort(i)}
+              />
+            ) : (
+              <th key={i} scope="col" className={alignClass(i)}>
+                {renderedHeaders?.[i] ?? column}
+              </th>
+            ),
+          )}
         </tr>
       </thead>
       <tbody>
         {rows.length === 0 ? (
           <tr>
-            <td colSpan={columns.length + 1} className="rk-table-empty">
+            <td colSpan={columns.length + (showChrome ? 1 : 0)} className="rk-table-empty">
               {copy.noRows}
             </td>
           </tr>
         ) : (
           rows.map((row, rowIndex) => (
             <tr key={rowKeys.get(row)}>
-              <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td>
+              {showChrome ? <td className="rk-table-gutter">{rowOffset + rowIndex + 1}</td> : null}
               {columns.map((_, columnIndex) => {
                 const value = row[columnIndex] ?? "";
                 return (

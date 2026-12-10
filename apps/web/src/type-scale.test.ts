@@ -11,9 +11,12 @@ const dirs = ["apps/web/src", "packages/ui-web/src", "packages/chat-ui/src"];
 const OFF_SCALE_SIZE = /(?<![\w-])text-\[(?:\d|length:|var\()/;
 const RETIRED_SIZE = /(?<![\w-])text-(?:xs|sm|base|lg|xl|[2-9]xl|body1|body2)(?![\w-])/;
 
-function sourceFiles(dir: string): string[] {
+const CSS_FONT_SIZE = /\bfont-size\s*:\s*([^;]+);/;
+const CSS_ALLOWED_FONT_SIZE = /^(?:var\(--text-[a-z0-9-]+\)|inherit)$/;
+
+function sourceFiles(dir: string, ext: RegExp): string[] {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
+    .filter((entry) => entry.isFile() && ext.test(entry.name))
     .filter((entry) => !/\.test\.tsx?$/.test(entry.name))
     .map((entry) => path.join(entry.parentPath, entry.name));
 }
@@ -22,7 +25,7 @@ describe("web type scale", () => {
   it("sizes text from the scale, or says why not", () => {
     const problems: string[] = [];
     for (const dir of dirs) {
-      for (const file of sourceFiles(path.join(root, dir))) {
+      for (const file of sourceFiles(path.join(root, dir), /\.tsx?$/)) {
         const lines = readFileSync(file, "utf8").split("\n");
         lines.forEach((line, index) => {
           const explained = /off-scale:/.test(line) || /off-scale:/.test(lines[index - 1] ?? "");
@@ -30,6 +33,29 @@ describe("web type scale", () => {
           if (RETIRED_SIZE.test(line)) problems.push(`${where} uses a size outside the scale`);
           else if (OFF_SCALE_SIZE.test(line) && !explained) {
             problems.push(`${where} sets an off-scale size without an off-scale: comment`);
+          }
+        });
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("sizes CSS font-size declarations from --text-* tokens, or says why not", () => {
+    const problems: string[] = [];
+    for (const dir of dirs) {
+      for (const file of sourceFiles(path.join(root, dir), /\.css$/)) {
+        if (file.endsWith(path.join("packages", "ui-web", "src", "styles.css"))) continue;
+        const lines = readFileSync(file, "utf8").split("\n");
+        lines.forEach((line, index) => {
+          const match = CSS_FONT_SIZE.exec(line);
+          if (!match) return;
+          const value = match[1]!.trim();
+          if (CSS_ALLOWED_FONT_SIZE.test(value)) return;
+          const explained = /off-scale:/.test(line) || /off-scale:/.test(lines[index - 1] ?? "");
+          if (!explained) {
+            problems.push(
+              `${path.relative(root, file)}:${index + 1} sets font-size: ${value} without a --text-* token or off-scale: comment`,
+            );
           }
         });
       }

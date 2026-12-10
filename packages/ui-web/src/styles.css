@@ -22,10 +22,13 @@
   --text-label--line-height: 16px;
   --text-body-sm: 13px;
   --text-body-sm--line-height: 18px;
+  --text-body-sm--letter-spacing: -0.01em;
   --text-body: 14px;
   --text-body--line-height: 20px;
+  --text-body--letter-spacing: -0.01em;
   --text-body-lg: 15px;
   --text-body-lg--line-height: 22px;
+  --text-body-lg--letter-spacing: -0.01em;
   --text-heading3: 17px;
   --text-heading3--line-height: 24px;
   --text-heading3--letter-spacing: -0.008em;
