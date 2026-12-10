@@ -23,7 +23,7 @@ import { skippedImageLabel } from "@rakazo/i18n/image-skip";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import { BotAvatar, cn, resolvePersonaColorDef } from "@rakazo/ui-web";
 import { UserRound } from "lucide-react";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { CollaborationMarker } from "../../../components/ai/CollaborationMarker";
 import { BuiCard } from "../../../components/ai/primitives";
 import { ComputerCard } from "../../../components/computers/ComputerCard";
@@ -237,6 +237,17 @@ export const MessageView = memo(function MessageView({
     message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
+  const [touchRevealed, setTouchRevealed] = useState(false);
+  const toggleTouchReveal = (event: React.PointerEvent<HTMLElement>) => {
+    if (event.pointerType !== "touch") return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("a, button, input, textarea, select, [role='button']")
+    ) {
+      return;
+    }
+    setTouchRevealed((open) => !open);
+  };
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
   const hoverActions = peerReceipt ? null : (
     <MessageHoverActions
@@ -248,6 +259,7 @@ export const MessageView = memo(function MessageView({
       markedUnread={markedUnread}
       skipImageTarget={meId && message.author?.id === meId ? artifactTarget : undefined}
       onReact={onReact}
+      touchRevealed={touchRevealed}
       speech={
         voiceReady && !isLive && canReadAloud && message.role !== "user"
           ? { speaking, disabled: callHoldsSpeaker && !speaking, onSpeak: () => onSpeak(message) }
@@ -704,6 +716,7 @@ export const MessageView = memo(function MessageView({
                 <div
                   data-testid="message-user-bubble"
                   data-quote-message-id={quoteMessageId}
+                  onPointerUp={toggleTouchReveal}
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
                     author
@@ -729,6 +742,7 @@ export const MessageView = memo(function MessageView({
                   data-testid="message-bot-bubble"
                   className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
+                  onPointerUp={toggleTouchReveal}
                 >
                   <div data-quote-message-id={quoteMessageId}>
                     <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>

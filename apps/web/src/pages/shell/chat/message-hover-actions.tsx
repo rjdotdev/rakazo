@@ -54,6 +54,7 @@ type MessageHoverActionsProps = {
   skipImageTarget?: ArtifactTarget;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
+  touchRevealed?: boolean;
 };
 
 export function MessageHoverActions(props: MessageHoverActionsProps) {
@@ -106,6 +107,7 @@ function MessageActions({
   skipImage,
   onReact,
   speech,
+  touchRevealed = false,
 }: MessageHoverActionsProps & {
   skipImage?: {
     run: (artifactId: string) => void;
@@ -156,7 +158,7 @@ function MessageActions({
 
   return (
     <MessageHoverMetadata
-      pinned={moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}
+      pinned={touchRevealed || moreOpen || reactionsOpen || copied || Boolean(speech?.speaking)}
       side={side}
     >
       {/* biome-ignore lint/a11y/useSemanticElements: a fieldset brings form styling the rail does not want */}

@@ -9,10 +9,11 @@ export function MessageHoverMetadata({
   pinned?: boolean;
   children: ReactNode;
 }) {
-  // Touch shows the rail in-flow below the bubble; hover-capable pointers reveal it beside the bubble on demand.
+  // Touch hides the 44px action row by default to keep transcripts calm, revealing it on tap/long-press
+  // (pinned) or focus; hover-capable pointers reveal it beside the bubble on hover/focus.
   const reveal = pinned
-    ? "pointer-events-auto opacity-100"
-    : "pointer-events-auto opacity-100 [@media(hover:hover)_and_(pointer:fine)]:pointer-events-none [@media(hover:hover)_and_(pointer:fine)]:opacity-0 [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100";
+    ? "pointer-events-auto opacity-100 [@media(hover:none)]:flex"
+    : "pointer-events-none opacity-0 [@media(hover:none)]:hidden [@media(hover:none)]:focus-within:flex [@media(hover:none)]:focus-within:pointer-events-auto [@media(hover:none)]:focus-within:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:group-hover/message:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:focus-within:pointer-events-auto [@media(hover:hover)_and_(pointer:fine)]:focus-within:opacity-100";
 
   return (
     <div
