@@ -9,8 +9,16 @@
 /* Web type: the system font and one type scale, so sizes stay consistent and a theme can change
    them in one place. Tailwind's default sizes are switched off; use these. A size off the scale
    needs an `off-scale:` comment saying why (see type-scale.test.ts). Mobile sets its own type. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
 @theme {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono:
     ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New",
     monospace;

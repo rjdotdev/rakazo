@@ -52,7 +52,7 @@ export function TimeSeparator({ createdAt, locale }: { createdAt: string; locale
     <SectionHeading
       variant="label"
       data-testid="time-separator"
-      className="mt-5 select-none text-center font-normal"
+      className="mt-5 select-none text-center font-normal tabular-nums"
     >
       {formatTimeSeparator(createdAt, locale, { today: t`Today`, yesterday: t`Yesterday` })}
     </SectionHeading>
