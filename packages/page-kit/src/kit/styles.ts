@@ -37,16 +37,16 @@ body{font-size:1rem}
 .rk-page[data-width="wide"]{max-width:calc(1280px + 6rem)}
 .rk-page[data-width="full"]{max-width:none}
 .rk-header{display:flex;flex-direction:column;gap:.75rem;margin-bottom:1.75rem}
-.rk-title{margin:0;font-size:1.875rem;line-height:1.2;font-weight:600;letter-spacing:-0.012em;overflow-wrap:anywhere}
+.rk-title{margin:0;font-size:1.75rem;line-height:1.25;font-weight:600;letter-spacing:-0.02em;overflow-wrap:anywhere}
 .rk-summary{margin:0;font-size:1rem;line-height:1.5}
 .rk-section{min-width:0;display:flex;flex-direction:column;gap:0.9rem}
 .rk-page>.rk-section{margin-bottom:.5rem}
 .rk-page>:not(.rk-header)+.rk-section[data-headed]{margin-top:1.25rem}
 .rk-section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.6rem 1.2rem}
 .rk-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.5rem 1rem}
-.rk-heading{margin:0;font-size:1.5rem;line-height:1.25;font-weight:500;letter-spacing:-0.01em}
-.rk-section .rk-section .rk-heading{font-size:1.25rem}
-.rk-section[data-card]{padding:1.125rem 1.125rem 1.25rem;border:1px solid var(--rk-line);border-radius:16px;gap:0.96rem}
+.rk-heading{margin:0;font-size:1.0625rem;line-height:1.4;font-weight:600;letter-spacing:-0.008em}
+.rk-section .rk-section .rk-heading{font-size:0.9375rem}
+.rk-section[data-card]{padding:1.125rem 1.125rem 1.25rem;border:0;box-shadow:0 0 0 0.5px var(--rk-line),0 2px 8px var(--rk-card-shadow-far);border-radius:16px;gap:0.96rem}
 .rk-section[data-card]>.rk-section-head .rk-heading{font-size:1rem;line-height:1.3;font-weight:600;letter-spacing:0}
 .rk-caption{margin:-.4rem 0 0;font-size:.875rem;line-height:1.4;color:var(--rk-secondary)}
 .rk-grid{display:grid;gap:1rem;align-items:stretch;grid-template-columns:repeat(var(--rk-columns),minmax(0,1fr))}
@@ -82,7 +82,7 @@ body{font-size:1rem}
 .rk-status[class*="rk-tone-"] .rk-status-dot{background:currentColor}
 .rk-status-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rk-properties{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:.5rem .75rem;margin:0}
-.rk-properties[data-card]{padding:1rem 1.125rem;border:1px solid var(--rk-line);border-radius:16px}
+.rk-properties[data-card]{padding:1rem 1.125rem;border:0;box-shadow:0 0 0 0.5px var(--rk-line),0 2px 8px var(--rk-card-shadow-far);border-radius:16px}
 .rk-property{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline;font-size:.875rem;line-height:1.25rem;letter-spacing:.006em}
 .rk-property dt{min-width:6rem;color:var(--rk-secondary);overflow-wrap:anywhere}
 .rk-property dd{margin:0;min-width:0;overflow-wrap:anywhere}

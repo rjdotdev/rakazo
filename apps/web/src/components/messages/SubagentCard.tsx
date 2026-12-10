@@ -31,10 +31,7 @@ export function SubagentCard({
   const running = block.status === "running";
   const { stopped, failed, body } = helperCardState(block);
   return (
-    <BuiCard
-      data-testid="subagent-card"
-      className="w-[420px] max-w-full border border-border px-[18px] py-4"
-    >
+    <BuiCard data-testid="subagent-card" className="w-[420px] max-w-full px-[18px] py-4">
       <Collapsible
         open={open}
         onOpenChange={(next) => {
@@ -45,7 +42,7 @@ export function SubagentCard({
       >
         <CollapsibleTrigger className="block w-full min-w-0 cursor-pointer rounded-md text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card">
           <span className="flex items-center justify-between gap-3">
-            <span className="flex min-w-0 flex-1 items-center text-body-lg font-medium text-foreground">
+            <span className="flex min-w-0 flex-1 items-center text-body font-medium text-foreground">
               <span className="truncate" dir="auto">
                 {block.name}
               </span>

@@ -249,7 +249,7 @@ export function PageCard({
     <div
       data-testid="page-card"
       data-deleted={onOpen === undefined || undefined}
-      className="group/page-card relative w-full max-w-[561px] overflow-hidden pointer-coarse:min-[900px]:max-w-[639px] rounded-[24px] bg-card ring-[0.5px] ring-border has-focus-visible:ring-2 has-focus-visible:ring-ring data-deleted:bg-transparent data-deleted:opacity-70"
+      className="group/page-card relative w-full max-w-[561px] overflow-hidden pointer-coarse:min-[900px]:max-w-[639px] rounded-2xl bg-card ring-[0.5px] ring-border shadow-[0_2px_8px_rgb(0_0_0/0.06)] dark:shadow-[0_2px_10px_rgb(0_0_0/0.35)] has-focus-visible:ring-2 has-focus-visible:ring-ring data-deleted:bg-transparent data-deleted:opacity-70"
     >
       {onOpen ? (
         <PagePreview document={document} title={title} failed={failed} onOpen={onOpen} />
@@ -259,10 +259,10 @@ export function PageCard({
       >
         <PageTileIcon />
         <div className="min-w-0">
-          <div className="relative top-[1px] truncate text-body-lg leading-[21px] text-foreground">
+          <div className="relative top-[1px] truncate text-body font-medium text-foreground">
             {title}
           </div>
-          <div className="truncate text-body text-muted-foreground">
+          <div className="truncate text-body-sm text-muted-foreground">
             {onOpen === undefined ? (
               <Trans>Page · Deleted</Trans>
             ) : updated ? (

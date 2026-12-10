@@ -440,7 +440,7 @@ export const CALENDAR_CSS = `
 .rk-cal-column{position:relative;min-width:0;border-right:1px solid var(--rk-hairline)}
 .rk-cal-column[data-today]{background:color-mix(in srgb,var(--rk-c1) 4%,transparent)}
 .rk-cal-event{position:absolute;left:3px;right:3px;display:flex;flex-direction:column;gap:1px;padding:3px 7px;overflow:hidden;border-radius:6px;background:color-mix(in srgb,var(--rk-c1) 22%,transparent);color:color-mix(in srgb,var(--rk-c1) 55%,var(--foreground));font-size:12px;line-height:16px}
-.rk-cal-event-title{font-weight:500;overflow-wrap:break-word;hyphens:auto}
+.rk-cal-event-title{font-weight:500;overflow-wrap:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .rk-cal-event-time{font-size:11px;opacity:.8;white-space:nowrap}
 .rk-cal-event:has(.rk-cal-event-time){flex-direction:row;align-items:baseline;gap:8px}
 .rk-cal-event[data-done]{opacity:.72}

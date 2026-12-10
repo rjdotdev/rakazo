@@ -74,11 +74,11 @@ export function ChoiceCard({
             <X size={16} strokeWidth={1.8} />
           </Button>
         ) : null}
-        <div className="pe-8 text-body-lg text-foreground/90">
+        <div className="pe-8 text-body font-medium text-foreground">
           <OnboardingFocusQuestion question={block.question} />
         </div>
         {block.subtitle ? (
-          <div className="mt-0.5 text-body-sm text-foreground/75">{block.subtitle}</div>
+          <div className="mt-0.5 text-body-sm text-muted-foreground">{block.subtitle}</div>
         ) : null}
         <div className="mt-2.5 space-y-0.5">
           {block.options.map((option) => (
