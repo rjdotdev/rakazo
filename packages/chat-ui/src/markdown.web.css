@@ -152,7 +152,7 @@
 .rk-chat-markdown code {
   border: 1px solid var(--border);
   border-radius: 0.35em;
-  background: var(--secondary);
+  background: var(--background);
   color: var(--foreground);
   padding: 0.08em 0.32em;
   font-family: var(--font-mono);
@@ -166,7 +166,7 @@
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: 0.75em;
-  background: var(--secondary);
+  background: var(--background);
   padding: 0.8em 0.9em;
   direction: ltr;
   unicode-bidi: isolate;

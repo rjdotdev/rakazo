@@ -333,7 +333,7 @@ export const MessageView = memo(function MessageView({
           <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
             <div
               data-testid="message-bot-bubble"
-              className="max-w-full space-y-2.5 rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+              className="max-w-full space-y-2.5 rounded-2xl bg-foreground/[0.045] dark:bg-foreground/[0.06] px-4 py-2.5 text-body-lg text-foreground"
               dir="auto"
             >
               {visibleNarrationBlocks.map((block, i) => {
@@ -483,7 +483,7 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+                  className="max-w-full rounded-2xl bg-foreground/[0.045] dark:bg-foreground/[0.06] px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
                   <ChatMarkdown streaming renderMention={renderMention} onOpenPage={openPage}>
@@ -707,7 +707,7 @@ export const MessageView = memo(function MessageView({
                   className={cn(
                     "max-w-full whitespace-pre-wrap wrap-anywhere rounded-2xl px-4 py-2.5 text-body-lg",
                     author
-                      ? "bg-muted text-foreground/90"
+                      ? "bg-foreground/[0.045] dark:bg-foreground/[0.06] text-foreground/90"
                       : "bg-chat-user text-chat-user-foreground",
                   )}
                   dir="auto"
@@ -727,7 +727,7 @@ export const MessageView = memo(function MessageView({
               >
                 <div
                   data-testid="message-bot-bubble"
-                  className="max-w-full rounded-2xl bg-muted px-4 py-2.5 text-body-lg text-foreground"
+                  className="max-w-full rounded-2xl bg-foreground/[0.045] dark:bg-foreground/[0.06] px-4 py-2.5 text-body-lg text-foreground"
                   dir="auto"
                 >
                   <div data-quote-message-id={quoteMessageId}>
@@ -743,7 +743,7 @@ export const MessageView = memo(function MessageView({
           if (block.kind === "card") {
             return (
               <div key={i} className="flex justify-start">
-                <div className="flex flex-col gap-2 rounded-2xl bg-muted px-5 py-4">
+                <div className="flex flex-col gap-2 rounded-2xl bg-card ring-1 ring-border px-5 py-4">
                   {block.lines.map((line) => (
                     <div key={line.k} className="flex items-baseline gap-2.5 text-body-lg">
                       <span className="text-success">✓</span>
