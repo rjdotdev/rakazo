@@ -20,6 +20,7 @@ import {
   FieldLabel,
   Input,
   OptionSelect,
+  resolvePersonaColorDef,
   SectionHeading,
   Spinner,
   Switch,
@@ -96,28 +97,19 @@ function entryPillClasses(entry: CalendarEntry): string {
   if (entry.status === "cancelled" || entry.status === "done") {
     return "border-s-2 border-muted-foreground/40 bg-muted/60 text-muted-foreground line-through hover:bg-muted";
   }
-  switch (entry.source) {
-    case "routine":
-      return "border-s-2 border-violet-500 bg-violet-500/12 text-violet-700 hover:bg-violet-500/20 dark:text-violet-300";
-    case "meeting":
-    case "meeting_booking":
-      return "border-s-2 border-emerald-500 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300";
-    default:
-      return "border-s-2 border-blue-500 bg-blue-500/12 text-blue-700 hover:bg-blue-500/20 dark:text-blue-300";
-  }
+  return "border-s-2 border-foreground/40 bg-accent text-foreground hover:bg-accent/80";
 }
 
 function entryDotClasses(entry: CalendarEntry): string {
   if (entry.status === "cancelled" || entry.status === "done") return "bg-muted-foreground/40";
-  switch (entry.source) {
-    case "routine":
-      return "bg-violet-500";
-    case "meeting":
-    case "meeting_booking":
-      return "bg-emerald-500";
-    default:
-      return "bg-blue-500";
+  return "bg-foreground/50";
+}
+
+function defaultCalendarMode(): CalendarMode {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    return window.matchMedia("(max-width: 767px)").matches ? "agenda" : "month";
   }
+  return "month";
 }
 
 export function CalendarPage() {
@@ -127,7 +119,19 @@ export function CalendarPage() {
   const collectionsEnabled = workspaceApps.some((app) => app.id === "collections");
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<CalendarMode>("month");
+  const [mode, setMode] = useState<CalendarMode>(defaultCalendarMode);
+  const botsQuery = useQuery(queries.bots.list.queryOptions());
+  const botColorById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const bot of botsQuery.data ?? []) {
+      map.set(bot.id, resolvePersonaColorDef(bot.id, bot.color).hex);
+    }
+    return map;
+  }, [botsQuery.data]);
+  const entryTintColor = (entry: CalendarEntry): string | undefined => {
+    if (entry.status === "cancelled" || entry.status === "done" || !entry.botId) return undefined;
+    return botColorById.get(entry.botId);
+  };
   const [anchor, setAnchor] = useState(() => startOfDayLocal(new Date()));
   const [selectedEntry, setSelectedEntry] = useState<CalendarEntry | null>(null);
   const [creating, setCreating] = useState(false);
@@ -320,16 +324,20 @@ export function CalendarPage() {
                       </span>
                     </div>
                     <div className="flex flex-col gap-1">
-                      {dayEntries.slice(0, 4).map((entry) => (
-                        <button
-                          key={entry.id}
-                          type="button"
-                          onClick={() => setSelectedEntry(entry)}
-                          className={`flex items-center gap-1 truncate rounded-sm px-1.5 py-0.5 text-start text-caption font-medium transition-colors ${entryPillClasses(entry)}`}
-                        >
-                          <span className="truncate">{entry.title}</span>
-                        </button>
-                      ))}
+                      {dayEntries.slice(0, 4).map((entry) => {
+                        const tint = entryTintColor(entry);
+                        return (
+                          <button
+                            key={entry.id}
+                            type="button"
+                            onClick={() => setSelectedEntry(entry)}
+                            style={tint ? { borderInlineStartColor: tint } : undefined}
+                            className={`flex items-center gap-1 truncate rounded-sm px-1.5 py-0.5 text-start text-caption font-medium transition-colors ${entryPillClasses(entry)}`}
+                          >
+                            <span className="truncate">{entry.title}</span>
+                          </button>
+                        );
+                      })}
                       {dayEntries.length > 4 ? (
                         <span className="px-1 text-caption text-muted-foreground">
                           +{dayEntries.length - 4}
@@ -383,6 +391,11 @@ export function CalendarPage() {
                         <div className="flex min-w-0 items-center gap-2.5">
                           <span
                             aria-hidden="true"
+                            style={
+                              entryTintColor(entry)
+                                ? { backgroundColor: entryTintColor(entry) }
+                                : undefined
+                            }
                             className={`size-2 shrink-0 rounded-full ${entryDotClasses(entry)}`}
                           />
                           <div className="min-w-0">
