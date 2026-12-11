@@ -110,6 +110,7 @@ import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import { organizationSwitchEpoch, subscribeOrganizationSwitch } from "../lib/spaces/organizations";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
+import { useWidgetSnapshot } from "../lib/widgets/use-widget-snapshot";
 
 /** A row counts as on screen as soon as any of it shows. */
 const AVATAR_VIEWABILITY = { itemVisiblePercentThreshold: 1 };
@@ -189,6 +190,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     loadFailure,
     refreshing,
     badgeLoad,
+    inboxRead,
+    setInboxRead,
     inboxRequestId,
     inboxLoaded,
     creatingFirstBot,
@@ -434,6 +437,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     if (badgeCount === null || badgeLoad === null) return;
     void syncInboxAppBadge(badgeCount, badgeLoad.generation);
   }, [badgeCount, badgeLoad]);
+  useWidgetSnapshot(inboxSpaces, me?.userId ?? null, inboxRead, snoozeNow);
   const initials = accountDisplay(me ?? {}, t`You`).initial ?? "?";
   const organizeSpace = organizeTarget
     ? organizeTarget.spaceId === me?.spaceId
@@ -548,6 +552,8 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           // A space seen before opens as it was saved; polling stays off until it is painted.
           const saved = await loadSavedInbox().catch(() => null);
           if (saved?.me.spaceId === spaceId) {
+            // Saved rows are not a live read, so the widgets wait for the refresh below.
+            setInboxRead(null);
             setBots(saved.bots);
             setBotSections(saved.botSections);
             setGroups(saved.groups);
@@ -571,7 +577,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         setSpaceBusy(false);
       }
     },
-    [refreshBots, loadActivity, onSelectSpace, t],
+    [refreshBots, loadActivity, onSelectSpace, setInboxRead, t],
   );
 
   const deleteInboxSpace = useCallback(
