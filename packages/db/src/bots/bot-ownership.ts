@@ -19,6 +19,7 @@ import {
 import { lockSpacePolicy, readSpacePolicy } from "../spaces/space-policy.js";
 import { lockSpaceDeletion } from "../spaces/spaces.js";
 import { appendEventInTransaction } from "../threads/events.js";
+import { handOverThreads } from "../threads/thread-handover.js";
 import { activeRunStatuses } from "../threads/thread-listing.js";
 import { isPrivateBot } from "./member-threads.js";
 import { handedOverRoutine } from "./routine-handover.js";
@@ -197,10 +198,12 @@ export async function transferBotOwnership(
               });
             }
             // Its own chat follows it; members' private chats with it stay theirs.
-            await tx.thread.updateMany({
-              where: { spaceId, botId: input.botId, memberUserId: null, userId: from },
-              data: { userId: to },
-            });
+            await handOverThreads(
+              prisma,
+              tx,
+              { spaceId, botId: input.botId, memberUserId: null, userId: from },
+              to,
+            );
             // A routine made in a group chat stays with its maker, who is still in the group.
             const routines = await tx.routine.updateMany({
               where: {

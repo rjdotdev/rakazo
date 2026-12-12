@@ -642,6 +642,42 @@ describePostgres("shared spaces: invites and membership (PostgreSQL)", () => {
     expect(notify).toHaveBeenCalledWith(thread.id, expect.any(Number));
   });
 
+  it("keeps a removed member's chat summary readable for the owner", async () => {
+    const owner = await person("owner");
+    const invitee = await person("invitee");
+    const home = await sharedSpace(owner, "Home");
+    await call(invitee.actor, "spaces/invites/accept", { token: await invite(owner, home) });
+    const bot = await system.bot.create({
+      data: { spaceId: home, userId: invitee.id, name: "Planner", color: "test" },
+    });
+    const thread = await system.thread.create({
+      data: { spaceId: home, botId: bot.id, userId: invitee.id },
+    });
+    await system.thread.update({
+      where: { id: thread.id },
+      data: { historyCompactionSummary: "Booked the train to Lyon" },
+    });
+
+    const removed = await call(inSpace(owner.actor, home), "spaces/members/remove", {
+      spaceId: home,
+      userId: invitee.id,
+    });
+    expect(removed).toEqual({ status: 200, json: { ok: true } });
+
+    const elsewhere = createDb(process.env.DATABASE_URL!);
+    try {
+      await expect(
+        asSystem(elsewhere.prisma).thread.findUniqueOrThrow({ where: { id: thread.id } }),
+      ).resolves.toMatchObject({
+        userId: owner.id,
+        historyCompactionSummary: "Booked the train to Lyon",
+      });
+    } finally {
+      await elsewhere.prisma.$disconnect();
+      await elsewhere.pool.end();
+    }
+  });
+
   it("answers another member's waiting message once the busy member is removed", async () => {
     const owner = await person("owner");
     const busy = await person("busy");

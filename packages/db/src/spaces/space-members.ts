@@ -15,6 +15,7 @@ import { runAsSystem } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import { appendEventInTransaction } from "../threads/events.js";
+import { handOverThreads } from "../threads/thread-handover.js";
 import { activeRunStatuses } from "../threads/thread-listing.js";
 import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
@@ -553,10 +554,7 @@ async function departSpace(
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
           await tx.bot.updateMany(reassign);
           // Their private chats stay theirs, unread by anyone, and are never handed over.
-          await tx.thread.updateMany({
-            ...reassign,
-            where: { ...reassign.where, memberUserId: null },
-          });
+          await handOverThreads(prisma, tx, { spaceId, userId, memberUserId: null }, ownerId);
           await tx.chatGroup.updateMany(reassign);
           // A screen they hold is no one's to release now: end the lease so others can take it.
           // Found before their computers change hands, so a lease from before holders were

@@ -601,4 +601,55 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
       userId: maker.id,
     });
   });
+
+  it("keeps its chat's summary readable for the new owner", async () => {
+    const { maker, other, spaceId, at } = await team("summary");
+    const bot = await botOf(maker, spaceId);
+    await system.thread.update({
+      where: { id: bot.threadId },
+      data: { historyCompactionSummary: "Booked the train to Lyon" },
+    });
+    const before = await system.thread.findUniqueOrThrow({ where: { id: bot.threadId } });
+
+    expect((await transfer(at(maker), bot.id, other.id)).status).toBe(200);
+    await expect(
+      system.thread.updateMany({
+        where: {
+          id: bot.threadId,
+          historyCompactionGeneration: before.historyCompactionGeneration,
+        },
+        data: { historyCompactionSummary: "Summed up for the last owner" },
+      }),
+    ).resolves.toEqual({ count: 0 });
+
+    const elsewhere = createDb(process.env.DATABASE_URL!);
+    try {
+      await expect(
+        asSystem(elsewhere.prisma).thread.findUniqueOrThrow({ where: { id: bot.threadId } }),
+      ).resolves.toMatchObject({
+        userId: other.id,
+        historyCompactionSummary: "Booked the train to Lyon",
+      });
+    } finally {
+      await elsewhere.prisma.$disconnect();
+      await elsewhere.pool.end();
+    }
+    const compacting = await system.thread.findUniqueOrThrow({ where: { id: bot.threadId } });
+    await system.thread.updateMany({
+      where: {
+        id: bot.threadId,
+        historyCompactionGeneration: compacting.historyCompactionGeneration,
+      },
+      data: { historyCompactionSummary: "Moved the train to Friday" },
+    });
+    const later = createDb(process.env.DATABASE_URL!);
+    try {
+      await expect(
+        asSystem(later.prisma).thread.findUniqueOrThrow({ where: { id: bot.threadId } }),
+      ).resolves.toMatchObject({ historyCompactionSummary: "Moved the train to Friday" });
+    } finally {
+      await later.prisma.$disconnect();
+      await later.pool.end();
+    }
+  });
 });
