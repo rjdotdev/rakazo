@@ -76,6 +76,8 @@ export const SpaceMemberSchema = PersonSchema.extend({
   role: SpaceRoleSchema,
   /** From outside the Space's organization: they see only the Spaces they were added to. */
   guest: z.boolean().optional(),
+  /** Their account is switched off; they stay only in Spaces they own. */
+  deactivated: z.boolean().optional(),
 });
 export type SpaceMember = z.infer<typeof SpaceMemberSchema>;
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   allowedSpaceToolIds,
+  botTransferRecipients,
   canonicalSpaceToolKey,
   memberLimits,
   NO_SPACE_POLICY,
@@ -67,5 +68,52 @@ describe("member limits", () => {
       botsLocked: false,
       toolsLimited: false,
     });
+  });
+});
+
+describe("botTransferRecipients", () => {
+  const owner = { userId: "owner", role: "owner" };
+  const maker = { userId: "maker", role: "member" };
+  const other = { userId: "other", role: "member" };
+
+  it("offers everyone in the Space but the bot's owner", () => {
+    expect(
+      botTransferRecipients([owner, maker, other], {
+        ownerId: "maker",
+        viewerId: "maker",
+        botsLocked: false,
+      }),
+    ).toEqual([owner, other]);
+  });
+
+  it("offers only the Space's owners while members may not make bots", () => {
+    expect(
+      botTransferRecipients([owner, maker, other], {
+        ownerId: "maker",
+        viewerId: "maker",
+        botsLocked: true,
+      }),
+    ).toEqual([owner]);
+  });
+
+  it("offers no one whose account is switched off", () => {
+    const away = { userId: "away", role: "owner", deactivated: true };
+    expect(
+      botTransferRecipients([away, maker, other], {
+        ownerId: "maker",
+        viewerId: "maker",
+        botsLocked: false,
+      }),
+    ).toEqual([other]);
+  });
+
+  it("leaves out a Space owner handing on someone else's bot", () => {
+    expect(
+      botTransferRecipients([owner, maker, other], {
+        ownerId: "maker",
+        viewerId: "owner",
+        botsLocked: false,
+      }),
+    ).toEqual([other]);
   });
 });

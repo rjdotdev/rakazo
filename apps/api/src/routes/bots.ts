@@ -4,6 +4,7 @@ import {
   archiveBot,
   carriedBotModelPin,
   defaultVaultItemTitle,
+  expireComputerControl,
   forgetBotSecret,
   forgetPageShareSecrets,
   groupsRemovedByDeletingBot,
@@ -61,6 +62,7 @@ import {
   recordSecurityEvent,
   runAsSystem,
   settingsTarget,
+  transferBotOwnership,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { requireIdentityConfirmation } from "../auth/identity-confirmation.js";
@@ -298,6 +300,15 @@ export function botsRoutes(ctx: RouterContext) {
   // Bot templates for everyone on this server, so open lists read again.
   const templateListingChanged = async (shared: boolean) => {
     if (shared) await deps.events.publishSpaceChange?.(deploymentModelChangesScope, "botTemplates");
+  };
+  const keyNotSaved = async (botId: string, userId: string): Promise<never> => {
+    const now = await deps.prisma.bot.findUnique({
+      where: { id: botId },
+      select: { userId: true },
+    });
+    if (now && now.userId !== userId)
+      throw new ClientError("CONFLICT", "This bot has a new owner.");
+    throw new ClientError("NOT_FOUND", "Not Found");
   };
   return {
     bots: {
@@ -565,6 +576,36 @@ export function botsRoutes(ctx: RouterContext) {
         await templateListingChanged(await anySharedAsTemplate(deps.prisma, [bot.id]));
         return { ok: true as const };
       }),
+      transferOwnership: authed.bots.transferOwnership.handler(async ({ context, input }) => {
+        // Found when archived too, so the transfer can say to restore it first.
+        const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        const moved = await transferBotOwnership(deps.prisma, context.actor, {
+          botId: bot.id,
+          toUserId: input.userId,
+        });
+        if (moved.changed) {
+          const { spaceId } = context.actor;
+          const { heldControl } = moved;
+          await Promise.all([
+            ...moved.events.map(({ threadId, seq }) =>
+              bestEffort("bot.updated realtime notification", deps.events.notify(threadId, seq)),
+            ),
+            heldControl &&
+              bestEffort(
+                "release the last owner's screen control",
+                expireComputerControl(deps, heldControl.computerId, heldControl.leaseId),
+              ),
+            // Its routines, its browser routing and its mailbox, which only its owner reads, moved.
+            ...(["routines", "browserRouting", "mail"] as const).map((kind) =>
+              bestEffort(
+                "bot transfer change signal",
+                deps.events.publishSpaceChange?.(spaceId, kind),
+              ),
+            ),
+          ]);
+        }
+        return { ok: true as const };
+      }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
         await assertCanChangeBot(deps.prisma, context.actor, bot);
@@ -615,7 +656,7 @@ export function botsRoutes(ctx: RouterContext) {
           },
           { replace: true },
         );
-        if (!plaintext) throw new ClientError("NOT_FOUND", "Not Found");
+        if (!plaintext) return keyNotSaved(bot.id, context.actor.userId);
         return {
           secret: plaintext,
           path: botInboundPath(bot.id, "webhook"),
@@ -661,12 +702,12 @@ export function botsRoutes(ctx: RouterContext) {
             metadata: { procedure: "bots.ensureWebhookSecret", kind: "webhook", botId: bot.id },
           });
         } else {
-          // Nothing saved: the bot kept its key, or was deleted while the new one was sealed.
+          // Nothing saved: the bot kept its key, or changed hands or was deleted meanwhile.
           const current = await deps.prisma.bot.findUnique({
             where: { id: bot.id },
             select: { webhookSecretId: true },
           });
-          if (!current?.webhookSecretId) throw new ClientError("NOT_FOUND", "Not Found");
+          if (!current?.webhookSecretId) await keyNotSaved(bot.id, context.actor.userId);
         }
         return {
           ...(created ? { secret: created } : {}),

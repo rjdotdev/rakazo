@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
+import { handedOverRoutine } from "../bots/routine-handover.js";
 import type { RetiredMemberComputer } from "../computers/computers.js";
 import {
   computerScopeKey,
@@ -132,7 +133,10 @@ export async function listSpaceMembers(
         select: { name: true, organizationId: true, organization: { select: { name: true } } },
       },
       member: {
-        select: { role: true, user: { select: { name: true, email: true, image: true } } },
+        select: {
+          role: true,
+          user: { select: { name: true, email: true, image: true, deactivatedAt: true } },
+        },
       },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -147,6 +151,7 @@ export async function listSpaceMembers(
       image: row.member.user.image,
       role: isOwnerRole(row.role) ? ("owner" as const) : ("member" as const),
       guest: row.member.role === GUEST_ROLE,
+      ...(row.member.user.deactivatedAt && { deactivated: true }),
     }))
     .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
   const canManage = isOwnerRole(self.role);
@@ -604,19 +609,9 @@ async function departSpace(
             where: { spaceId, memberUserId: userId },
             data: { active: false, nextRunAt: null, resumeOnRestore: false },
           });
-          // Paused: the owner's accounts must not start running someone else's prompt unasked.
           await tx.routine.updateMany({
             where: { spaceId, userId, memberUserId: null },
-            // A watch restarts from the owner's accounts, not the departed person's results.
-            // Backoff earned on their accounts does not hold the owner back either.
-            data: {
-              userId: ownerId,
-              active: false,
-              nextRunAt: null,
-              watchState: Prisma.DbNull,
-              accountFailures: 0,
-              resumeOnRestore: false,
-            },
+            data: handedOverRoutine(ownerId),
           });
 
           const own = { spaceId, userId };

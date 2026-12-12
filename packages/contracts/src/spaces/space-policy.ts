@@ -72,6 +72,25 @@ export function allowedSpaceToolIds(
     .map((key) => key.slice(prefix.length));
 }
 
+/**
+ * Who a bot can go to: anyone in its Space but its owner and the person handing it on, whose
+ * account is on, and only the Space's owners while `memberLimits(view).botsLocked`.
+ */
+export function botTransferRecipients<
+  T extends { userId: string; role: string; deactivated?: boolean },
+>(
+  members: readonly T[],
+  bot: { ownerId: string | null | undefined; viewerId: string; botsLocked: boolean },
+): T[] {
+  return members.filter(
+    (member) =>
+      member.userId !== bot.ownerId &&
+      member.userId !== bot.viewerId &&
+      !member.deactivated &&
+      (!bot.botsLocked || member.role === "owner"),
+  );
+}
+
 /** What a Space's policy keeps this member from doing; an owner is held only to its model. */
 export function memberLimits(view: SpacePolicyView | null | undefined) {
   const member = view ? !view.canEdit : false;

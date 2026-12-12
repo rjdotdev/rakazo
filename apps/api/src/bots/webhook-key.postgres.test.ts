@@ -20,10 +20,13 @@ describe.skipIf(!enabled)("making a bot's webhook key (PostgreSQL)", () => {
   let callers = 0;
   const bothStoring = deferred();
   const deleted: string[] = [];
+  // Runs while a key is sealed, before it is saved.
+  let whileSealing: (() => Promise<unknown>) | null = null;
   const secrets = {
     put: async () => {
-      if (++callers === 2) bothStoring.resolve();
-      await bothStoring.promise;
+      if (whileSealing) await whileSealing();
+      else if (++callers === 2) bothStoring.resolve();
+      if (!whileSealing) await bothStoring.promise;
       const ref = `sealed-${randomUUID()}`;
       return { id: randomUUID(), ciphertext: ref, ref };
     },
@@ -78,5 +81,25 @@ describe.skipIf(!enabled)("making a bot's webhook key (PostgreSQL)", () => {
     const again = await client().bots.ensureWebhookSecret({ botId: bot.id });
     expect(again.secret).toBeUndefined();
     expect((await keys()).map(({ id }) => id)).toEqual([key!.id]);
+  });
+
+  it("says the bot has a new owner when it changed hands while its key was made", async () => {
+    const heir = `${userId}-heir`;
+    await system.user.create({
+      data: { id: heir, name: heir, email: `${heir}@rakazo.test`, emailVerified: false },
+    });
+    try {
+      const bot = await system.bot.create({
+        data: { spaceId: actor.spaceId, userId, name: "Courier", color: "blue" },
+      });
+      whileSealing = () => system.bot.update({ where: { id: bot.id }, data: { userId: heir } });
+      await expect(client().bots.rotateWebhookSecret({ botId: bot.id })).rejects.toMatchObject({
+        code: "CONFLICT",
+        message: "This bot has a new owner.",
+      });
+    } finally {
+      whileSealing = null;
+      await system.user.deleteMany({ where: { id: heir } });
+    }
   });
 });

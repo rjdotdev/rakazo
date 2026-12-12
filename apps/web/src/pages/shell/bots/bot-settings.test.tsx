@@ -24,6 +24,12 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
     },
     me: vi.fn(async () => ({})),
+    // Read only by someone who may hand the bot to another member.
+    spaces: {
+      members: {
+        list: vi.fn(async () => ({ spaceName: "Team", members: [], canManage: false })),
+      },
+    },
     spacePolicy: {
       get: vi.fn(async () => ({
         model: null,
@@ -589,4 +595,115 @@ it("offers Share as template only to the member who made the bot", async () => {
   );
   expect(offered()).toBe(true);
   rpc.me.mockResolvedValue({});
+});
+
+it("offers Transfer ownership only to those who may, once someone else is in the Space", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { spaces: { members: { list: ReturnType<typeof vi.fn> } } };
+  };
+  const list = rpc.spaces.members.list;
+  const offered = () =>
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Transfer ownership",
+    );
+  const owner = { userId: "user-1", name: "Ada Lovelace", email: "ada@example.com", role: "owner" };
+  const other = { userId: "user-2", name: "Grace Hopper", email: "gh@example.com", role: "member" };
+  list.mockClear();
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    {
+      ...bot,
+      ownerId: "user-1",
+      canChangeConversationMode: false,
+    },
+  );
+  expect(offered()).toBe(false);
+  expect(list).not.toHaveBeenCalled();
+
+  list.mockResolvedValue({ spaceName: "Team", members: [owner], canManage: true });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    {
+      ...bot,
+      ownerId: "user-1",
+      canChangeConversationMode: true,
+    },
+  );
+  await act(flush);
+  expect(list).toHaveBeenCalledWith({ spaceId: "space-1" }, expect.anything());
+  expect(offered()).toBe(false);
+
+  list.mockResolvedValue({ spaceName: "Team", members: [owner, other], canManage: true });
+  await act(async () => root.unmount());
+  queryClient.clear();
+  root = createRoot(container);
+  await renderSettings(
+    vi.fn(async () => undefined),
+    {
+      ...bot,
+      ownerId: "user-1",
+      canChangeConversationMode: true,
+    },
+  );
+  await vi.waitFor(() => expect(offered()).toBe(true));
+  list.mockResolvedValue({ spaceName: "Team", members: [], canManage: false });
+});
+
+it("offers no transfer for an archived bot", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: { spaces: { members: { list: ReturnType<typeof vi.fn> } } };
+  };
+  rpc.spaces.members.list.mockClear();
+  queryClient.clear();
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    {
+      ...bot,
+      ownerId: "user-1",
+      canChangeConversationMode: true,
+      archivedAt: "2026-12-01T00:00:00.000Z",
+    },
+  );
+  await act(flush);
+  expect(rpc.spaces.members.list).not.toHaveBeenCalled();
+  expect(
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Transfer ownership",
+    ),
+  ).toBe(false);
+});
+
+it("offers no one to transfer to until the Space's rules have loaded", async () => {
+  const { rpc } = (await import("../../../lib/query/rpc")) as unknown as {
+    rpc: {
+      spaces: { members: { list: ReturnType<typeof vi.fn> } };
+      spacePolicy: { get: ReturnType<typeof vi.fn> };
+    };
+  };
+  const owner = { userId: "user-1", name: "Ada Lovelace", email: "ada@example.com", role: "owner" };
+  const other = { userId: "user-2", name: "Grace Hopper", email: "gh@example.com", role: "member" };
+  rpc.spaces.members.list.mockResolvedValue({
+    spaceName: "Team",
+    members: [owner, other],
+    canManage: true,
+  });
+  rpc.spacePolicy.get.mockReturnValueOnce(new Promise(() => {}));
+  queryClient.clear();
+
+  await renderSettings(
+    vi.fn(async () => undefined),
+    { ...bot, ownerId: "user-1", canChangeConversationMode: true },
+  );
+  await act(flush);
+  expect(rpc.spaces.members.list).toHaveBeenCalled();
+  expect(
+    [...document.querySelectorAll("button, [role='menuitem']")].some(
+      (item) => item.textContent?.trim() === "Transfer ownership",
+    ),
+  ).toBe(false);
+  rpc.spaces.members.list.mockResolvedValue({ spaceName: "Team", members: [], canManage: false });
 });

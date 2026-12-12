@@ -34,6 +34,12 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn().mockResolvedValue([]),
     },
     me: vi.fn().mockResolvedValue(null),
+    // Read only by someone who may hand the bot to another member.
+    spaces: {
+      members: {
+        list: vi.fn(async () => ({ spaceName: "Team", members: [], canManage: false })),
+      },
+    },
     spacePolicy: {
       get: vi.fn(async () => ({
         model: null,

@@ -342,6 +342,36 @@ describePostgres("messaging workspace installation (PostgreSQL)", () => {
     );
     expect(await asSystem(prisma).bot.count({ where: { id: personal.id } })).toBe(1);
   });
+  it("disconnects a workspace whose bot was handed to someone else when that bot is deleted", async () => {
+    const actor = actors[0]!;
+    const heir = `heir-${randomUUID()}`;
+    await asSystem(prisma).user.create({
+      data: { id: heir, name: "Heir", email: `${heir}@example.test`, emailVerified: true },
+    });
+    try {
+      const handed = await asSystem(prisma).bot.create({
+        data: { spaceId: actor.spaceId, userId: actor.userId, name: "Handed", color: "ink" },
+      });
+      const installation = await asSystem(prisma).messagingInstallation.create({
+        data: {
+          provider: "slack",
+          workspaceId: "T-HANDED",
+          workspaceName: "Example workspace",
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          botId: handed.id,
+          ciphertext: "fake-unused-ciphertext",
+        },
+      });
+      await asSystem(prisma).bot.update({ where: { id: handed.id }, data: { userId: heir } });
+      await manager.removeForBot({ id: handed.id, spaceId: actor.spaceId, userId: heir });
+      expect(
+        await asSystem(prisma).messagingInstallation.count({ where: { id: installation.id } }),
+      ).toBe(0);
+    } finally {
+      await asSystem(prisma).user.deleteMany({ where: { id: heir } });
+    }
+  });
   it("commits a disconnected credential's cleanup with the removal and deletes it from the job", async () => {
     const actor = actors[0]!;
     const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2 });

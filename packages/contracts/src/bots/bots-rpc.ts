@@ -133,6 +133,10 @@ export const botsRpc = {
       .output(z.object({ available: z.boolean(), setting: BrowserEgressSettings.nullable() })),
     clearBrowserEgress: oc.input(botId).output(z.null()),
     archive: oc.input(botId).output(z.object({ ok: z.literal(true) })),
+    /** Make another member of the bot's Space its owner. Only its owner or a Space owner may. */
+    transferOwnership: oc
+      .input(z.object({ botId: Id, userId: Id }))
+      .output(z.object({ ok: z.literal(true) })),
     restore: oc.input(botId).output(z.object({ ok: z.literal(true) })),
     remove: oc
       .input(z.object({ botId: Id, deleteMemories: z.boolean().default(false) }))

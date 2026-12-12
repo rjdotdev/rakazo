@@ -31,6 +31,7 @@ import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
+import { TransferBotRow } from "../components/bots/transfer-bot-row";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
@@ -867,6 +868,12 @@ function BotSettings() {
                   />
                 }
                 onPress={() => exportBot.run()}
+              />
+              <TransferBotRow
+                bot={bot}
+                viewerId={me?.userId}
+                disabled={pending}
+                onFailed={setError}
               />
               <SettingsRow
                 accessibilityRole="button"
