@@ -85,7 +85,7 @@ export async function expireStuckRun(
     }
     return null;
   }
-  await clearEndedRunState(tx, [input.runId]);
+  await clearEndedRunState(tx, [input.runId], "expired");
 
   await tx.attempt.updateMany({
     where: {

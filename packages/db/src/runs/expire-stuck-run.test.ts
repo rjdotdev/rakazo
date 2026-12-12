@@ -24,7 +24,7 @@ function tx(options?: {
     space: { findUnique: vi.fn(async () => null) },
     externalEffect: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      updateManyAndReturn: vi.fn(async () => []),
     },
     run: {
       updateMany: vi.fn(async () => {
@@ -255,9 +255,10 @@ describe("expireStuckRun", () => {
       updatedAt,
       now,
     });
-    expect(client.externalEffect.updateMany).toHaveBeenCalledWith({
+    expect(client.externalEffect.updateManyAndReturn).toHaveBeenCalledWith({
       where: { id: { in: ["effect-1"] }, runId: { in: ["run-1"] }, status: { in: ["intended"] } },
       data: { status: "denied" },
+      select: { id: true },
     });
   });
 

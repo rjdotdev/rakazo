@@ -19,6 +19,7 @@ import {
   tryFlushPendingTools,
   withReplyToolOutcomes,
 } from "../lifecycle/run-progress.js";
+import { auditToolCall } from "../tools/run-tool-audit.js";
 import { applyTool } from "../tools/run-tools.js";
 import type { RuntimeEvent } from "./run-turn.js";
 import {
@@ -211,6 +212,12 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
   await enqueueConversationRetention(ctx, answeredMessageIds);
   const stoppedForOverLimit = overLimit >= MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS;
   const loop = loopGuardStop(ctx.state.toolCallStreak);
+  const reason = stoppedForOverLimit
+    ? "over_limit_actions"
+    : loop.kind === "same_result"
+      ? "repeated_results"
+      : "repeated_calls";
+  const count = stoppedForOverLimit ? overLimit : loop.count;
   logLoopGuardStop(
     {
       spaceId: run.spaceId,
@@ -221,16 +228,19 @@ async function stopStuckToolLoop(ctx: RunContext, toolName: string, refusal?: To
     },
     {
       tool: toolName,
-      reason: stoppedForOverLimit
-        ? "over_limit_actions"
-        : loop.kind === "same_result"
-          ? "repeated_results"
-          : "repeated_calls",
-      count: stoppedForOverLimit ? overLimit : loop.count,
+      reason,
+      count,
       failures: ctx.state.toolCallStreak.failures ?? 0,
       ...(refusal ? { refusal } : {}),
     },
     ctx.secrets,
+  );
+  await auditToolCall(
+    ctx,
+    toolName,
+    "denied",
+    { detector: reason, count },
+    { action: "guardrail.loop_detected" },
   );
   ctx.stopHeartbeatAfterCompletion();
   if (run.trigger === "routine" && run.routineId) {

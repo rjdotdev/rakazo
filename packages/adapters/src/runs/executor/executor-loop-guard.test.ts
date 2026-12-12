@@ -106,6 +106,12 @@ async function runLoop(
   if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
   vi.stubEnv("RAKAZO_LOCAL_MODELS_URL", `http://127.0.0.1:${address.port}/v1`);
   vi.resetModules();
+  // The audit log the executor writes to, which the fresh module graph below shares.
+  const audit = vi.fn(async (_rows: { data: unknown[] }) => ({ count: 1 }));
+  (await import("@rakazo/db")).installAuditEventStore({
+    auditEvent: { createMany: audit },
+    space: { findUnique: async () => ({ organizationId: "org-1", name: "Home" }) },
+  } as never);
   const { PiAgentRuntime } = await import("../../runtime/pi/pi-runtime.js");
   const { createRunExecutor } = await import("./executor.js");
 
@@ -340,7 +346,8 @@ async function runLoop(
   const finalText = finalBlocks
     .map((block) => (block as { kind: string; text?: string }).text ?? "")
     .join("");
-  return { requests, act, finalizeRun, finalText, enqueue };
+  const audited = audit.mock.calls.flatMap(([{ data }]) => data);
+  return { requests, act, finalizeRun, finalText, enqueue, audited };
 }
 
 /** Every answer is a computer_act call. `sizes` gives the batch size per request; the last repeats. */
@@ -359,7 +366,28 @@ const unreadable = () => {
   throw new Error("permission denied");
 };
 
-function expectStoppedAt(calls: number, run: { requests: unknown[]; finalText: string }) {
+/** The organization's audit log names the stop with the guard that made it. */
+function expectLoopAudited(
+  run: { audited: unknown[] },
+  tool: string,
+  detector: string,
+  count: number,
+) {
+  expect(run.audited).toContainEqual(
+    expect.objectContaining({
+      action: "guardrail.loop_detected",
+      actorType: "bot",
+      targetId: tool,
+      outcome: "denied",
+      metadata: { detector, count },
+    }),
+  );
+}
+
+function expectStoppedAt(
+  calls: number,
+  run: { requests: unknown[]; finalText: string; audited: unknown[] },
+) {
   // The stop lands while the runtime may already be sending the next request.
   expect(run.requests.length).toBeGreaterThanOrEqual(calls);
   expect(run.requests.length).toBeLessThanOrEqual(calls + 1);
@@ -367,6 +395,7 @@ function expectStoppedAt(calls: number, run: { requests: unknown[]; finalText: s
     new RegExp(`^I got stuck calling List files with the same input ${calls} times`),
   );
   expect(isLoopGuardStopText(run.finalText)).toBe(true);
+  expectLoopAudited(run, "list_files", "repeated_calls", calls);
 }
 
 describe("over-limit computer_act batches through the run loop", () => {
@@ -392,7 +421,8 @@ describe("over-limit computer_act batches through the run loop", () => {
   );
 
   it("ends the run after four refused batches in a row", async () => {
-    const { requests, act, finalizeRun, finalText, enqueue } = await runWithBatches([30]);
+    const run = await runWithBatches([30]);
+    const { requests, act, finalizeRun, finalText, enqueue } = run;
 
     expect(requests).toHaveLength(MAX_CONSECUTIVE_OVER_LIMIT_ACTION_CALLS);
     expect(act).not.toHaveBeenCalled();
@@ -408,6 +438,7 @@ describe("over-limit computer_act batches through the run loop", () => {
       expect(toolResultTexts(request.messages).at(-1)).toContain(REFUSAL);
     }
     expect(toolResultTexts(requests[3]!.messages)).toHaveLength(3);
+    expectLoopAudited(run, "computer_act", "over_limit_actions", 4);
   }, 30_000);
 
   it("starts the count over after a batch within the limit", async () => {
@@ -504,6 +535,7 @@ describe("one tool getting the same answer through the run loop", () => {
       /^I got stuck calling Message user with the same result 25 times in a row/,
     );
     expect(isLoopGuardStopText(run.finalText)).toBe(true);
+    expectLoopAudited(run, "message_user", "repeated_results", 25);
   }, 30_000);
 
   it("keeps writing different files", async () => {

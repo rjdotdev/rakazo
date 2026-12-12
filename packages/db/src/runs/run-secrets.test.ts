@@ -48,7 +48,7 @@ describe("clearEndedRunState", () => {
 
   it("denies only effects behind an unanswered approval card", async () => {
     const prisma = {
-      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
+      externalEffect: { deleteMany: vi.fn(), updateManyAndReturn: vi.fn(async () => []) },
       message: {
         findMany: vi.fn(async () => [
           { blocks: [{ kind: "text", text: "Sending now" }, card("effect-open", "pending")] },
@@ -60,20 +60,21 @@ describe("clearEndedRunState", () => {
     };
     await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
     // An effect with no card may belong to a tool that is still running; it keeps its status.
-    expect(prisma.externalEffect.updateMany).toHaveBeenCalledOnce();
-    expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
+    expect(prisma.externalEffect.updateManyAndReturn).toHaveBeenCalledOnce();
+    expect(prisma.externalEffect.updateManyAndReturn).toHaveBeenCalledWith({
       where: {
         id: { in: ["effect-open"] },
         runId: { in: ["run-1"] },
         status: { in: ["intended"] },
       },
       data: { status: "denied" },
+      select: { id: true },
     });
   });
 
   it("finds an open card when another block in its message does not parse", async () => {
     const prisma = {
-      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
+      externalEffect: { deleteMany: vi.fn(), updateManyAndReturn: vi.fn(async () => []) },
       message: {
         findMany: vi.fn(async () => [
           {
@@ -86,25 +87,26 @@ describe("clearEndedRunState", () => {
       secret: { deleteMany: vi.fn() },
     };
     await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
-    expect(prisma.externalEffect.updateMany).toHaveBeenCalledWith({
+    expect(prisma.externalEffect.updateManyAndReturn).toHaveBeenCalledWith({
       where: {
         id: { in: ["effect-open"] },
         runId: { in: ["run-1"] },
         status: { in: ["intended"] },
       },
       data: { status: "denied" },
+      select: { id: true },
     });
   });
 
   it("leaves effects alone when no card is open", async () => {
     const prisma = {
-      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn() },
+      externalEffect: { deleteMany: vi.fn(), updateManyAndReturn: vi.fn() },
       message: { findMany: vi.fn(async () => [{ blocks: [{ kind: "text", text: "Done" }] }]) },
       run: { findMany: vi.fn(async () => []) },
       secret: { deleteMany: vi.fn() },
     };
     await clearEndedRunState(prisma as unknown as PrismaClient, ["run-1"]);
-    expect(prisma.externalEffect.updateMany).not.toHaveBeenCalled();
+    expect(prisma.externalEffect.updateManyAndReturn).not.toHaveBeenCalled();
   });
 
   it("does nothing without runs", async () => {

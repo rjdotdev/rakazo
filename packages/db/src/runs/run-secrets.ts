@@ -1,6 +1,9 @@
 import { approvalEffectStatusSources } from "@rakazo/core";
+import type { AuditEventTx } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readMessageBlocks } from "../threads/message-blocks.js";
+import type { ApprovalWaitEnd } from "./approval-audit.js";
+import { recordApprovalWaitEndInTransaction } from "./approval-audit.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";
 
 /** A secret card's answer waits under this kind until the resumed run reads it once. */
@@ -60,8 +63,9 @@ function runSecretsWhere(runs: ReadonlyArray<{ id: string; userId: string; space
  * by id read each run's user and space here for the secrets index.
  */
 export async function clearEndedRunState(
-  prisma: Pick<PrismaClient, "run" | "externalEffect" | "secret" | "message">,
+  prisma: Pick<PrismaClient, "run" | "externalEffect" | "secret" | "message"> & AuditEventTx,
   runIds: readonly string[],
+  end: Extract<ApprovalWaitEnd, "expired" | "interrupted"> = "interrupted",
 ): Promise<void> {
   if (runIds.length === 0) return;
   await clearRunTurnCheckpoints(prisma, runIds);
@@ -70,24 +74,33 @@ export async function clearEndedRunState(
   // in the same message, or a cancelled run would leave its effect waiting for a person forever.
   const messages = await prisma.message.findMany({
     where: { runId: { in: [...runIds] }, role: "bot" },
-    select: { id: true, blocks: true },
+    select: { id: true, blocks: true, createdAt: true },
   });
-  const openCards = messages.flatMap((message) =>
-    readMessageBlocks(message).blocks.flatMap((block) =>
-      block.kind === "ask" && block.status !== "answered" && block.approvalEffectId
-        ? [block.approvalEffectId]
-        : [],
+  const openCards = new Map(
+    messages.flatMap((message) =>
+      readMessageBlocks(message).blocks.flatMap((block) =>
+        block.kind === "ask" && block.status !== "answered" && block.approvalEffectId
+          ? [[block.approvalEffectId, message.createdAt] as const]
+          : [],
+      ),
     ),
   );
-  if (openCards.length > 0) {
-    await prisma.externalEffect.updateMany({
+  if (openCards.size > 0) {
+    const ended = await prisma.externalEffect.updateManyAndReturn({
       where: {
-        id: { in: openCards },
+        id: { in: [...openCards.keys()] },
         runId: { in: [...runIds] },
         status: approvalEffectStatusSources("denied"),
       },
       data: { status: "denied" },
+      select: { id: true },
     });
+    const endedIds = new Set(ended.map((effect) => effect.id));
+    // Only the waits this call ended: a repeated cancel finds them denied and adds no row.
+    for (const [effectId, askedAt] of openCards) {
+      if (endedIds.has(effectId))
+        await recordApprovalWaitEndInTransaction(prisma, effectId, end, askedAt);
+    }
   }
   const runs = await prisma.run.findMany({
     where: { id: { in: [...runIds] } },

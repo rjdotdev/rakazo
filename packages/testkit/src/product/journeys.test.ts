@@ -3900,6 +3900,20 @@ describeJourneys("required product journeys", () => {
       where: { runId: sent.runId, kind: "destination.write" },
     });
     expect(effect.status).toBe("denied");
+    // The organization's audit log pairs the card with the stop that ended its wait.
+    expect(
+      await prisma.auditEvent.findMany({
+        where: { runId: sent.runId, action: { startsWith: "guardrail." } },
+        orderBy: { createdAt: "asc" },
+        select: { action: true, metadata: true },
+      }),
+    ).toMatchObject([
+      { action: "guardrail.tool_escalation", metadata: { effectId: effect.id } },
+      {
+        action: "guardrail.interrupted",
+        metadata: { effectId: effect.id, resolution: "abandoned" },
+      },
+    ]);
   });
 
   it("20: always allow runs a tool without a card, and a block refuses it in every mode", async () => {
