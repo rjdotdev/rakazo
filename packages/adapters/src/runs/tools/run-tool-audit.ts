@@ -9,13 +9,14 @@ export async function auditToolCall(
   tool: string,
   outcome: "success" | "failure" | "denied",
   metadata: AuditEventInput["metadata"],
-  recorded: Pick<AuditEventInput, "action" | "actor"> = {
-    action: "tool.call",
-    actor: { type: "bot", id: ctx.bot.id, label: ctx.bot.name },
-  },
+  {
+    action = "tool.call",
+    actor = { type: "bot", id: ctx.bot.id, label: ctx.bot.name },
+  }: Partial<Pick<AuditEventInput, "action" | "actor">> = {},
 ): Promise<void> {
   await recordAuditEvent({
-    ...recorded,
+    action,
+    actor,
     spaceId: ctx.run.spaceId,
     target: { type: "tool", id: tool, label: humanizeToolName(tool) },
     outcome,

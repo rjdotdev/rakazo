@@ -1,4 +1,5 @@
 import { BACKGROUND_HELPER_TRIGGER, runStatusSources } from "@rakazo/core";
+import type { AuditEventTx } from "../account/audit-events.js";
 import type { Prisma } from "../database/client.js";
 import { clearEndedRunState } from "./run-secrets.js";
 
@@ -12,7 +13,8 @@ export async function cancelRunsInTransaction<
   tx: Pick<
     Prisma.TransactionClient,
     "run" | "attempt" | "task" | "externalEffect" | "secret" | "message"
-  >,
+  > &
+    AuditEventTx,
   runs: ReadonlyArray<Run>,
   cancelledAt: Date,
 ): Promise<Run[]> {

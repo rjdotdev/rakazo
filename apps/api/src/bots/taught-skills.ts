@@ -146,21 +146,23 @@ async function cancelActiveRuns(
   actor: Actor,
   botId: string,
 ): Promise<void> {
-  const activeRuns = await deps.prisma.run.updateManyAndReturn({
-    where: {
-      botId,
-      userId: actor.userId,
-      status: runStatusSources("cancelled"),
-      ...computerUsingRuns(),
-    },
-    data: { status: "cancelled", completedAt: new Date() },
-    select: { id: true },
-  });
-  const runIds = activeRuns.map((run) => run.id);
-  await clearEndedRunState(deps.prisma, runIds);
-  await expireComputerExecutionLeases(deps.prisma, { botId, runId: { in: runIds } });
-  await deps.prisma.event.deleteMany({
-    where: { type: "thread.progress", runId: { in: runIds } },
+  await deps.prisma.$transaction(async (tx) => {
+    const activeRuns = await tx.run.updateManyAndReturn({
+      where: {
+        botId,
+        userId: actor.userId,
+        status: runStatusSources("cancelled"),
+        ...computerUsingRuns(),
+      },
+      data: { status: "cancelled", completedAt: new Date() },
+      select: { id: true },
+    });
+    const runIds = activeRuns.map((run) => run.id);
+    await clearEndedRunState(tx, runIds);
+    await expireComputerExecutionLeases(tx, { botId, runId: { in: runIds } });
+    await tx.event.deleteMany({
+      where: { type: "thread.progress", runId: { in: runIds } },
+    });
   });
 }
 
