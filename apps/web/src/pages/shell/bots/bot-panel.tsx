@@ -6,9 +6,16 @@ import type {
   ConversationMode,
   ModelCatalogEntry,
   ReplyMode,
+  SpaceMember,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
+import {
+  BOT_NAME_MAX_LENGTH,
+  botTransferRecipients,
+  isBuiltinToolName,
+  memberLimits,
+  resolveBotAvatarSet,
+} from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
@@ -63,6 +70,10 @@ const ShareBotTemplateDialog = lazyOverlay(() =>
   import("../../../components/bot-templates/share-bot-template-dialog").then(
     (module) => module.ShareBotTemplateDialog,
   ),
+);
+
+const TransferBotDialog = lazyOverlay(() =>
+  import("./transfer-bot-dialog").then((module) => module.TransferBotDialog),
 );
 
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
@@ -199,6 +210,7 @@ export function BotSettings({
     setChangedBefore(changed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [transferring, setTransferring] = useState(false);
   useEffect(() => {
     if (!settingsOpen || !modelFocusPending.current) return;
     modelFocusPending.current = false;
@@ -234,6 +246,24 @@ export function BotSettings({
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
   const catalog = catalogQuery.data ?? NO_CATALOG;
   const me = meQuery.data ?? null;
+  const canTransfer = Boolean(bot.canChangeConversationMode) && !bot.archivedAt;
+  const membersQuery = useQuery({
+    ...queries.spaces.members.list.queryOptions({ input: { spaceId: bot.spaceId } }),
+    enabled: canTransfer,
+  });
+  const policyQuery = useQuery({
+    ...queries.spacePolicy.get.queryOptions(),
+    enabled: canTransfer,
+  });
+  // Nobody is offered until the Space's rules load: they may bar some members.
+  const recipients =
+    policyQuery.data && me
+      ? botTransferRecipients(membersQuery.data?.members ?? NO_MEMBERS, {
+          ownerId: bot.ownerId,
+          viewerId: me.userId,
+          botsLocked: memberLimits(policyQuery.data).botsLocked,
+        })
+      : NO_MEMBERS;
   // A failed catalog load must not clear an existing thinkingLevel override on save.
   const modelMetaReady =
     credentialsQuery.data !== undefined &&
@@ -611,6 +641,11 @@ export function BotSettings({
                   <Trans>Share as template</Trans>
                 </DropdownMenuItem>
               ) : null}
+              {canTransfer && recipients.length > 0 ? (
+                <DropdownMenuItem onClick={() => setTransferring(true)}>
+                  <Trans>Transfer ownership</Trans>
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem variant="destructive" onClick={onClear}>
                 <Trans>Clear conversation</Trans>
               </DropdownMenuItem>
@@ -880,11 +915,21 @@ export function BotSettings({
           <ShareBotTemplateDialog botId={bot.id} onClose={() => setSharing(false)} />
         </Suspense>
       ) : null}
+      {transferring ? (
+        <Suspense fallback={null}>
+          <TransferBotDialog
+            bot={bot}
+            members={recipients}
+            onClose={() => setTransferring(false)}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }
 
 const NO_CREDENTIALS: never[] = [];
+const NO_MEMBERS: SpaceMember[] = [];
 const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {

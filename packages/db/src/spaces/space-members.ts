@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import { ClientError, displayName } from "@rakazo/core";
 import { GUEST_ROLE, isOwnerRole } from "../billing/billing.js";
+import { handedOverRoutine } from "../bots/routine-handover.js";
 import type { RetiredMemberComputer } from "../computers/computers.js";
 import {
   computerScopeKey,
@@ -14,6 +15,7 @@ import { runAsSystem } from "../database/row-security.js";
 import { withTransactionRetry } from "../database/transaction-retry.js";
 import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import { appendEventInTransaction } from "../threads/events.js";
+import { handOverThreads } from "../threads/thread-handover.js";
 import { activeRunStatuses } from "../threads/thread-listing.js";
 import { createPendingSteeringRun } from "../threads/thread-steering.js";
 import type { RunTeardownTarget } from "./groups.js";
@@ -132,7 +134,10 @@ export async function listSpaceMembers(
         select: { name: true, organizationId: true, organization: { select: { name: true } } },
       },
       member: {
-        select: { role: true, user: { select: { name: true, email: true, image: true } } },
+        select: {
+          role: true,
+          user: { select: { name: true, email: true, image: true, deactivatedAt: true } },
+        },
       },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -147,6 +152,7 @@ export async function listSpaceMembers(
       image: row.member.user.image,
       role: isOwnerRole(row.role) ? ("owner" as const) : ("member" as const),
       guest: row.member.role === GUEST_ROLE,
+      ...(row.member.user.deactivatedAt && { deactivated: true }),
     }))
     .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
   const canManage = isOwnerRole(self.role);
@@ -548,10 +554,7 @@ async function departSpace(
           const reassign = { where: { spaceId, userId }, data: { userId: ownerId } };
           await tx.bot.updateMany(reassign);
           // Their private chats stay theirs, unread by anyone, and are never handed over.
-          await tx.thread.updateMany({
-            ...reassign,
-            where: { ...reassign.where, memberUserId: null },
-          });
+          await handOverThreads(prisma, tx, { spaceId, userId, memberUserId: null }, ownerId);
           await tx.chatGroup.updateMany(reassign);
           // A screen they hold is no one's to release now: end the lease so others can take it.
           // Found before their computers change hands, so a lease from before holders were
@@ -604,19 +607,9 @@ async function departSpace(
             where: { spaceId, memberUserId: userId },
             data: { active: false, nextRunAt: null, resumeOnRestore: false },
           });
-          // Paused: the owner's accounts must not start running someone else's prompt unasked.
           await tx.routine.updateMany({
             where: { spaceId, userId, memberUserId: null },
-            // A watch restarts from the owner's accounts, not the departed person's results.
-            // Backoff earned on their accounts does not hold the owner back either.
-            data: {
-              userId: ownerId,
-              active: false,
-              nextRunAt: null,
-              watchState: Prisma.DbNull,
-              accountFailures: 0,
-              resumeOnRestore: false,
-            },
+            data: handedOverRoutine(ownerId),
           });
 
           const own = { spaceId, userId };

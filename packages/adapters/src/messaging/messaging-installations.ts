@@ -319,8 +319,10 @@ export class MessagingInstallations implements MessagingInstallationStore {
 
   async removeForBot(bot: { id: string; spaceId: string; userId: string }): Promise<void> {
     await runAsSystem("disconnect deleted bot messaging installations", async () => {
+      // A bot handed to someone else can still be a workspace's own bot for the member who
+      // connected it.
       const installations = await this.prisma.messagingInstallation.findMany({
-        where: { spaceId: bot.spaceId, userId: bot.userId },
+        where: { spaceId: bot.spaceId, OR: [{ userId: bot.userId }, { botId: bot.id }] },
       });
       for (const installation of installations) {
         if (installation.botId === bot.id) await this.removeOwned(installation);
