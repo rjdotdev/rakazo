@@ -3900,7 +3900,6 @@ describeJourneys("required product journeys", () => {
       where: { runId: sent.runId, kind: "destination.write" },
     });
     expect(effect.status).toBe("denied");
-    // The organization's audit log pairs the card with the stop that ended its wait.
     expect(
       await prisma.auditEvent.findMany({
         where: { runId: sent.runId, action: { startsWith: "guardrail." } },

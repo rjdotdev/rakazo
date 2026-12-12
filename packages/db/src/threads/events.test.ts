@@ -2781,8 +2781,8 @@ describe("eligibleWaitingTextAnswer in a shared group", () => {
   });
 });
 
-/** The effect's run and bot, read to record the end of an approval card's wait. */
 const auditedEffect = {
+  id: "effect-1",
   kind: "connector_write",
   spaceId: "workspace-1",
   runId: "run-1",
@@ -2822,7 +2822,7 @@ describe("answerRunInput approvals", () => {
       task: { update: vi.fn(), updateMany: vi.fn() },
       space: { findUnique: vi.fn().mockResolvedValue(null) },
       externalEffect: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue(auditedEffect),
+        findMany: vi.fn().mockResolvedValue([auditedEffect]),
         findFirst: vi
           .fn()
           .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
@@ -2907,7 +2907,7 @@ describe("answerRunInput approvals", () => {
       task: { update: vi.fn(), updateMany: vi.fn() },
       space: { findUnique: vi.fn().mockResolvedValue(null) },
       externalEffect: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue(auditedEffect),
+        findMany: vi.fn().mockResolvedValue([auditedEffect]),
         findFirst: vi
           .fn()
           .mockResolvedValue({ id: "effect-1", kind: "connector_write", status: "intended" }),
@@ -3165,7 +3165,7 @@ describe("answerRunInput approvals", () => {
         task: { update: vi.fn(), updateMany: vi.fn() },
         space: { findUnique: vi.fn().mockResolvedValue(null) },
         externalEffect: {
-          findUniqueOrThrow: vi.fn().mockResolvedValue(auditedEffect),
+          findMany: vi.fn().mockResolvedValue([auditedEffect]),
           findFirst: vi.fn().mockResolvedValue({
             id: "effect-1",
             status: "intended",
@@ -3336,7 +3336,7 @@ describe("answerRunInput approvals", () => {
       task: { update: vi.fn(), updateMany: vi.fn() },
       space: { findUnique: vi.fn().mockResolvedValue(null) },
       externalEffect: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue(auditedEffect),
+        findMany: vi.fn().mockResolvedValue([auditedEffect]),
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
@@ -3431,7 +3431,7 @@ describe("answerRunInput approvals", () => {
       task: { update: vi.fn(), updateMany: vi.fn() },
       space: { findUnique: vi.fn().mockResolvedValue(null) },
       externalEffect: {
-        findUniqueOrThrow: vi.fn().mockResolvedValue(auditedEffect),
+        findMany: vi.fn().mockResolvedValue([auditedEffect]),
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
@@ -6378,7 +6378,8 @@ describe("held instruction answers", () => {
           kind: "update_bot",
           request,
         })),
-        findUniqueOrThrow: vi.fn(async () => ({ ...auditedEffect, kind: "update_bot", request })),
+        findUniqueOrThrow: vi.fn(async () => ({ request })),
+        findMany: vi.fn(async () => [{ ...auditedEffect, kind: "update_bot" }]),
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         update: vi.fn(),
       },

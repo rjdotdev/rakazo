@@ -3,7 +3,7 @@ import type { AuditEventTx } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { readMessageBlocks } from "../threads/message-blocks.js";
 import type { ApprovalWaitEnd } from "./approval-audit.js";
-import { recordApprovalWaitEndInTransaction } from "./approval-audit.js";
+import { recordApprovalWaitsEndedInTransaction } from "./approval-audit.js";
 import { clearRunTurnCheckpoints } from "./run-turn-checkpoint.js";
 
 /** A secret card's answer waits under this kind until the resumed run reads it once. */
@@ -97,10 +97,8 @@ export async function clearEndedRunState(
     });
     const endedIds = new Set(ended.map((effect) => effect.id));
     // Only the waits this call ended: a repeated cancel finds them denied and adds no row.
-    for (const [effectId, askedAt] of openCards) {
-      if (endedIds.has(effectId))
-        await recordApprovalWaitEndInTransaction(prisma, effectId, end, askedAt);
-    }
+    const waits = new Map([...openCards].filter(([effectId]) => endedIds.has(effectId)));
+    if (waits.size > 0) await recordApprovalWaitsEndedInTransaction(prisma, waits, end);
   }
   const runs = await prisma.run.findMany({
     where: { id: { in: [...runIds] } },

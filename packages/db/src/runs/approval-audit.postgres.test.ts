@@ -26,7 +26,6 @@ describePostgres("approval guardrail audit (PostgreSQL)", () => {
 
   const asOwner = <T>(work: () => Promise<T>) => runAsTenant({ spaceId, userId }, work);
 
-  /** A run that asked its owner to approve sending an email, as the tool gate does. */
   async function askToSendEmail() {
     const task = await system.task.create({
       data: { spaceId, botId, threadId, userId, prompt: "email the landlord", status: "running" },
@@ -58,28 +57,30 @@ describePostgres("approval guardrail audit (PostgreSQL)", () => {
         request: { to: "landlord@example.com", body: "The boiler is broken again." },
       },
     });
-    await pauseRunForInput(system, {
-      spaceId,
-      threadId,
-      botId,
-      runId: run.id,
-      attemptId: attempt.id,
-      leaseOwner: "worker-1",
-      leaseFence: 1,
-      onPaused: (tx) => recordApprovalAskedInTransaction(tx, effect.id),
-      blocks: [
-        {
-          kind: "ask",
-          approvalEffectId: effect.id,
-          text: "Send the email to the landlord?",
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Allow once" },
-            { id: "deny", label: "Deny" },
-          ],
-        },
-      ],
-    });
+    await asOwner(() =>
+      pauseRunForInput(prisma, {
+        spaceId,
+        threadId,
+        botId,
+        runId: run.id,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        onPaused: (tx) => recordApprovalAskedInTransaction(tx, effect.id),
+        blocks: [
+          {
+            kind: "ask",
+            approvalEffectId: effect.id,
+            text: "Send the email to the landlord?",
+            status: "pending",
+            actions: [
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
+            ],
+          },
+        ],
+      }),
+    );
     const card = await system.message.findFirstOrThrow({
       where: { runId: run.id, role: "bot" },
       select: { id: true },
@@ -144,7 +145,7 @@ describePostgres("approval guardrail audit (PostgreSQL)", () => {
     }
   });
 
-  it("records the ask and the answer that ended its wait under the effect's id", async () => {
+  it("records the ask and the answer under the effect's id, without the request", async () => {
     const { run, effectId, answer } = await askToSendEmail();
     expect(await answer({ answer: "allow" })).toBe(true);
 
@@ -165,13 +166,11 @@ describePostgres("approval guardrail audit (PostgreSQL)", () => {
       },
       expect.objectContaining({ action: "approval.decided", actorType: "user", actorId: userId }),
     ]);
-    // Nothing of the request reaches the log: the effect's id stands in for it.
     expect(JSON.stringify(rows)).not.toMatch(/landlord|boiler/);
   });
 
-  it("ends an expired wait once, as nobody's decision", async () => {
+  it("ends an expired wait once when the expiry job is redelivered, as nobody's decision", async () => {
     const { run, effectId, answer } = await askToSendEmail();
-    // The expiry job is delivered at least once.
     expect(await answer({ answer: "deny", expired: true })).toBe(true);
     expect(await answer({ answer: "deny", expired: true })).toBe(false);
 

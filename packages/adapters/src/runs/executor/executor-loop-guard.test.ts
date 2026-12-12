@@ -106,7 +106,7 @@ async function runLoop(
   if (!address || typeof address === "string") throw new Error("Fixture endpoint unavailable");
   vi.stubEnv("RAKAZO_LOCAL_MODELS_URL", `http://127.0.0.1:${address.port}/v1`);
   vi.resetModules();
-  // The audit log the executor writes to, which the fresh module graph below shares.
+  // Installed on the @rakazo/db that the executor loads after resetModules.
   const audit = vi.fn(async (_rows: { data: unknown[] }) => ({ count: 1 }));
   (await import("@rakazo/db")).installAuditEventStore({
     auditEvent: { createMany: audit },
@@ -366,7 +366,6 @@ const unreadable = () => {
   throw new Error("permission denied");
 };
 
-/** The organization's audit log names the stop with the guard that made it. */
 function expectLoopAudited(
   run: { audited: unknown[] },
   tool: string,

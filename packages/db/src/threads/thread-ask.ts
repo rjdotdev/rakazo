@@ -47,7 +47,7 @@ import {
 } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
-import { recordApprovalWaitEndInTransaction } from "../runs/approval-audit.js";
+import { recordApprovalWaitsEndedInTransaction } from "../runs/approval-audit.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import {
   RUN_TURN_CHECKPOINT_KIND,
@@ -88,7 +88,7 @@ export interface PauseRunForInput {
    * (not in message blocks) so clients still see redacted labels.
    */
   offeredActions?: Array<{ id: string; label: string }>;
-  /** Commits with the pause: jobs that must exist once the run waits, and its audit row. */
+  /** Commits with the pause, as a job that must exist once the run waits. */
   onPaused?: (tx: Prisma.TransactionClient) => Promise<void>;
 }
 
@@ -504,11 +504,10 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
-    await recordApprovalWaitEndInTransaction(
+    await recordApprovalWaitsEndedInTransaction(
       tx,
-      approvalEffect!.id,
+      new Map([[approvalEffect!.id, message.createdAt]]),
       expired ? "expired" : decided,
-      message.createdAt,
     );
     if (standingApproval) {
       const { site, tools } = standingApproval;
@@ -655,7 +654,6 @@ export async function answerRunInput(
       : await commit();
 
   if (!committed) return false;
-  // An expired card was decided by nobody; its wait's end is the whole record.
   if (committed.approval && !input.expired) {
     await recordSecurityEvent({
       type: "approval.decided",

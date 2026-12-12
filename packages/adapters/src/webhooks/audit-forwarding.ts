@@ -9,8 +9,8 @@ import {
 import { getLogger } from "@rakazo/logging";
 
 /**
- * Rows are written outside transactions, but instances commit a moment apart. Forwarding only
- * events older than this keeps a late commit from landing behind the cursor.
+ * A row commits a moment after its time, and instances commit apart. Forwarding only events
+ * older than this keeps a late commit from landing behind the cursor.
  */
 const SETTLE_MS = 60_000;
 const BATCH_SIZE = 500;
