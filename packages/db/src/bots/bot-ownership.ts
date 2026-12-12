@@ -125,7 +125,6 @@ export async function transferBotOwnership(
             if (!acting) throw new IsolationError();
             const actingOwner = isOwnerRole(acting.role);
             if (bot.userId !== actor.userId && !actingOwner) throw new BotOwnerRequiredError();
-            // Asked again once it has moved, nothing changes.
             if (bot.userId === input.toUserId) return { changed: false };
             if (input.toUserId === actor.userId) throw new BotTakeoverError();
             if (bot.archivedAt) throw new ArchivedBotTransferError();

@@ -72,10 +72,6 @@ export function allowedSpaceToolIds(
     .map((key) => key.slice(prefix.length));
 }
 
-/**
- * Who a bot can go to: anyone in its Space but its owner and the person handing it on, whose
- * account is on, and only the Space's owners while `memberLimits(view).botsLocked`.
- */
 export function botTransferRecipients<
   T extends { userId: string; role: string; deactivated?: boolean },
 >(

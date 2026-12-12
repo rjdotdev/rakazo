@@ -3,7 +3,13 @@ import { onError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, createThreadEvents, installAuditEventStore } from "@rakazo/db";
+import {
+  asSystem,
+  computerScopeKey,
+  createDb,
+  createThreadEvents,
+  installAuditEventStore,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -83,7 +89,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
     return { owner, maker, other, spaceId, at };
   }
 
-  /** A bot with a computer of its own, keyed as the app keys it. */
   async function botWithComputer(
     someone: Person,
     spaceId: string,
@@ -95,7 +100,12 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
         spaceId,
         userId: someone.id,
         scope: "dedicated",
-        scopeKey: `bot:${bot.id}`,
+        scopeKey: computerScopeKey({
+          mode: "dedicated",
+          spaceId,
+          userId: someone.id,
+          botId: bot.id,
+        }),
         homeKey: `home-${bot.id}`,
         kind: "docker",
         ...computer,
@@ -198,7 +208,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
       userId: maker.id,
     });
 
-    // A Space owner can move a member's bot without being its owner, but not to themselves.
     expect((await transfer(at(owner), bot.id, owner.id)).status).toBe(403);
     expect((await transfer(at(owner), bot.id, other.id)).status).toBe(200);
     await expect(system.bot.findUniqueOrThrow({ where: { id: bot.id } })).resolves.toMatchObject({
@@ -221,7 +230,20 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
       const refused = await transfer(at(maker), bot.id, userId);
       expect(refused.status).toBe(400);
     }
-    // The picker reads the members list, which marks a switched-off account.
+    await expect(system.bot.findUniqueOrThrow({ where: { id: bot.id } })).resolves.toMatchObject({
+      userId: maker.id,
+    });
+  });
+
+  it("marks a switched-off account in the members list", async () => {
+    const { owner, maker, spaceId, at } = await team("listed");
+    const deactivated = await person("listed-deactivated", owner.organizationId);
+    await join(spaceId, deactivated, "member");
+    await system.user.update({
+      where: { id: deactivated.id },
+      data: { deactivatedAt: new Date() },
+    });
+
     const listed = await call(at(maker), "spaces/members/list", { spaceId });
     expect(listed.json.members).toContainEqual(
       expect.objectContaining({ userId: deactivated.id, deactivated: true }),
@@ -229,9 +251,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
     expect(listed.json.members).toContainEqual(
       expect.not.objectContaining({ deactivated: expect.anything() }),
     );
-    await expect(system.bot.findUniqueOrThrow({ where: { id: bot.id } })).resolves.toMatchObject({
-      userId: maker.id,
-    });
   });
 
   it("changes nothing when the bot already belongs to that member", async () => {
@@ -268,7 +287,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
     await system.spacePolicy.create({ data: { spaceId, membersCreateBots: false } });
 
     expect((await transfer(at(maker), bot.id, other.id)).status).toBe(403);
-    // Back to the owner is fine, and the owner may give it to anyone in the Space.
     expect((await transfer(at(maker), bot.id, owner.id)).status).toBe(200);
     expect((await transfer(at(owner), bot.id, other.id)).status).toBe(200);
     await expect(system.bot.findUniqueOrThrow({ where: { id: bot.id } })).resolves.toMatchObject({
@@ -323,7 +341,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
       accountFailures: 0,
       resumeOnRestore: false,
     });
-    // Their private chat stays theirs, and what ran there as the owner's stops.
     await expect(
       system.routine.findUniqueOrThrow({ where: { id: privateChat.id } }),
     ).resolves.toMatchObject({ userId: maker.id, memberUserId: maker.id, active: false });
@@ -530,7 +547,6 @@ describePostgres("bots: transfer ownership (PostgreSQL)", () => {
     await expect(transfer(at(maker), bot.id, other.id)).resolves.toMatchObject({ status: 409 });
 
     await system.steeringMessage.delete({ where: { id: queued.id } });
-    // Work in the owner's own private chat with it counts as much.
     const ownChat = await system.thread.create({
       data: { spaceId, userId: maker.id, memberBotId: bot.id, memberUserId: maker.id },
     });

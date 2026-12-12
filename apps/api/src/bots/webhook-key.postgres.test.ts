@@ -20,7 +20,6 @@ describe.skipIf(!enabled)("making a bot's webhook key (PostgreSQL)", () => {
   let callers = 0;
   const bothStoring = deferred();
   const deleted: string[] = [];
-  // Runs while a key is sealed, before it is saved.
   let whileSealing: (() => Promise<unknown>) | null = null;
   const secrets = {
     put: async () => {
