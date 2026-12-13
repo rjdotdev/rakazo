@@ -1,5 +1,11 @@
 import type { PhoneCallService } from "@rakazo/adapters";
-import { PHONE_CALL_ROUTES, PHONE_LINE_INBOUND_MESSAGE } from "@rakazo/adapters";
+import {
+  addDoNotCall,
+  listDoNotCall,
+  PHONE_CALL_ROUTES,
+  PHONE_LINE_INBOUND_MESSAGE,
+  removeDoNotCall,
+} from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
 import type { Hono } from "hono";
 import { readBoundedBody } from "../http/http-body.js";
@@ -24,6 +30,25 @@ export function phoneCallRoutes({ authed, deps }: RouterContext) {
       ),
       say: authed.phoneCalls.say.handler(({ input, context }) =>
         requirePhoneCalls().say(actorOf(context), input.callId, input.text),
+      ),
+      doNotCallList: authed.phoneCalls.doNotCallList.handler(({ context }) =>
+        listDoNotCall(deps.prisma, context.actor.userId),
+      ),
+      doNotCallAdd: authed.phoneCalls.doNotCallAdd.handler(({ input, context }) =>
+        addDoNotCall(
+          deps.prisma,
+          {
+            userId: context.actor.userId,
+            number: input.number,
+            label: input.label,
+            reason: input.reason,
+            source: "manual",
+          },
+          deps.events,
+        ),
+      ),
+      doNotCallRemove: authed.phoneCalls.doNotCallRemove.handler(({ input, context }) =>
+        removeDoNotCall(deps.prisma, context.actor.userId, input.number, deps.events),
       ),
     },
   };

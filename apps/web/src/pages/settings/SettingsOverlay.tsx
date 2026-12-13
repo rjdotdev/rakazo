@@ -29,6 +29,7 @@ import {
 } from "../../components/computers/PhonePairingSettings";
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
+import { DoNotCallSettings } from "../../components/settings/DoNotCallSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
@@ -515,12 +516,15 @@ export function SettingsOverlay({
                     <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
                   ) : null}
                   {section === "voice" ? (
-                    <VoiceSettingsOverlay
-                      embedded
-                      scope="account"
-                      onClose={requestClose}
-                      onBusyChange={setVoiceBusy}
-                    />
+                    <div className="space-y-8">
+                      <VoiceSettingsOverlay
+                        embedded
+                        scope="account"
+                        onClose={requestClose}
+                        onBusyChange={setVoiceBusy}
+                      />
+                      <DoNotCallSettings />
+                    </div>
                   ) : null}
                 </div>
               </div>

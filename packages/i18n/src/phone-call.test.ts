@@ -9,6 +9,7 @@ it.each([
   [{ status: "on_hold" }, 3_725, "On hold · 1:02:05"],
   [{ status: "ended", endReason: "completed", durationSeconds: 724 }, 0, "Call ended · 12 min"],
   [{ status: "ended", endReason: "completed", durationSeconds: 40 }, 0, "Call ended · 40 sec"],
+  [{ status: "ended", endReason: "do_not_call" }, 0, "Asked not to be called"],
 ] as const)("shows %o after %i s as %s", (block, seconds, expected) => {
   expect(phoneCallStatusLine(block, seconds)).toBe(expected);
 });

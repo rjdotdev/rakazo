@@ -39,6 +39,8 @@ export function phoneCallStatusLine(
       return t`You ended the call`;
     case "time_limit":
       return t`Reached the time limit`;
+    case "do_not_call":
+      return t`Asked not to be called`;
     case "completed":
     case undefined: {
       const total = block.durationSeconds;

@@ -14,6 +14,7 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
+import { listDoNotCall } from "./phone-do-not-call.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -231,5 +232,65 @@ postgres("phone call bridge (PostgreSQL)", () => {
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     await bridge.drain();
+  });
+
+  it("records callee opt-out on record_do_not_call, hangs up, and blocks retries", async () => {
+    const { run, calls, bridge, telephony, callId, externalId, started } = await connect();
+    const session = await started();
+
+    session.emit({
+      type: "tool_call",
+      callId: "tool-dnc",
+      name: "record_do_not_call",
+      arguments: JSON.stringify({
+        reason: "Stop calling me",
+        outcome: "Recipient asked not to be called again.",
+      }),
+    });
+    await bridge.drain();
+
+    expect(telephony.calls.get(externalId)?.status).toBe("completed");
+    expect(await db.row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "do_not_call",
+      outcome: "Recipient asked not to be called again.",
+    });
+    const dnc = await listDoNotCall(db.prisma, run.userId);
+    expect(dnc).toHaveLength(1);
+    expect(dnc[0]).toMatchObject({
+      number: "+14155550100",
+      label: "Corner Bistro",
+      source: "callee_opt_out",
+      reason: "Stop calling me",
+      callId,
+    });
+
+    // Any subsequent attempt to call that number is refused before dialing.
+    const retry = await db.place(calls, run);
+    expect("error" in retry).toBe(true);
+    if ("error" in retry) expect(retry.error).toContain("Do Not Call");
+  });
+
+  it("catches 'stop calling me' in the party transcript even if the callee hangs up immediately", async () => {
+    const { run, calls, bridge, socket, callId, externalId, started } = await connect();
+    const session = await started();
+
+    session.emit({ type: "transcript", speaker: "party", text: "Stop calling me!" });
+    socket.receive({ event: "stop" });
+    await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
+    await bridge.drain();
+    await calls.observe({ externalId, status: "completed", durationSeconds: 8 });
+
+    expect(await db.row(callId)).toMatchObject({
+      status: "ended",
+      endReason: "do_not_call",
+    });
+    const dnc = await listDoNotCall(db.prisma, run.userId);
+    expect(dnc).toHaveLength(1);
+    expect(dnc[0]).toMatchObject({
+      number: "+14155550100",
+      source: "callee_opt_out",
+      callId,
+    });
   });
 });

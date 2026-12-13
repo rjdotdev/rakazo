@@ -72,6 +72,7 @@ async function follow(signal: AbortSignal) {
             void refreshRpcQueries("models/organizationConnections/available");
             void refreshRpcQueries("models/credentials");
             void refreshRpcQueries("models/list");
+            void refreshRpcQueries("phoneCalls/doNotCallList");
           }
           if (kind === "integrations") {
             void refreshRpcQueries("connections/catalog");

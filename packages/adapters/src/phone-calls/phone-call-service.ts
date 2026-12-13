@@ -13,6 +13,7 @@ import type {
   PhoneCallLine,
   PhoneCallStatus,
   PhoneCallTranscript,
+  PhoneDoNotCallEntry,
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
@@ -28,6 +29,7 @@ import { z } from "zod";
 import { advisoryLock } from "../locks/advisory-lock.js";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
+import { refusal } from "../runs/turn/tool-refusal.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { phoneCallWakePrompt } from "../runs/wakeups/wakes.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
@@ -38,6 +40,7 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { addDoNotCall, doNotCallRefusalMessage, findDoNotCall } from "./phone-do-not-call.js";
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -76,7 +79,7 @@ export interface TelephonyLimits {
 
 export interface PhoneCallServiceDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "notify">;
+  events: Pick<ThreadEvents, "notify"> & Partial<Pick<ThreadEvents, "publishSpaceChange">>;
   jobs: JobPublisher;
   realtime?: Pick<RealtimeFanout, "publish">;
   notifications?: NotificationProvider;
@@ -225,6 +228,52 @@ export class PhoneCallService {
     return !line;
   }
 
+  /** Refusal if `to` is on the user's Do Not Call list, or undefined when allowed. */
+  async doNotCallRefusal(userId: string, to: string): Promise<{ error: string } | undefined> {
+    const canonical = callableNumber(to);
+    if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
+    const entry = await runAsSystem("check a user's do-not-call list", () =>
+      findDoNotCall(this.deps.prisma, userId, canonical.number),
+    );
+    if (!entry) return undefined;
+    return refusal("place_call_do_not_call", doNotCallRefusalMessage(entry));
+  }
+
+  /**
+   * Records a callee opt-out on the user's Do Not Call list and marks the live call's end reason
+   * so any racing hang-up preserves `do_not_call`.
+   */
+  async recordOptOut(
+    call: { id: string; userId: string; toNumber: string; toLabel: string },
+    input: { reason?: string; outcome?: string } = {},
+  ): Promise<PhoneDoNotCallEntry> {
+    const entry = await addDoNotCall(
+      this.deps.prisma,
+      {
+        userId: call.userId,
+        number: call.toNumber,
+        label: call.toLabel,
+        source: "callee_opt_out",
+        reason: input.reason,
+        callId: call.id,
+      },
+      this.deps.events,
+    );
+    await runAsSystem("mark a call opted out", async () => {
+      await this.deps.prisma.phoneCall.updateMany({
+        where: { id: call.id, status: { not: "ended" }, endReason: null },
+        data: { endReason: "do_not_call" },
+      });
+      if (input.outcome) {
+        await this.deps.prisma.phoneCall.update({
+          where: { id: call.id },
+          data: { outcome: sliceWellFormed(input.outcome, 2000) },
+        });
+      }
+    });
+    return entry;
+  }
+
   /** Places an approved call. Returns what the bot should know, never throws for a refusal. */
   async place(
     run: PlaceCallRun,
@@ -233,12 +282,17 @@ export class PhoneCallService {
     executor: Pick<ExecutorDeps, "runLease">,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
+    const canonical = callableNumber(input.to);
+    if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
+    const to = canonical.number;
     const callId = callIdFor(effectKey);
     const existing = await runAsSystem("find a placed call", () =>
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
     );
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
     // Checked again under the lock below; this keeps a refused call from buying a number.
+    const blocked = await this.doNotCallRefusal(run.userId, to);
+    if (blocked) return blocked;
     const refused = await runAsSystem("count a user's calls today", () =>
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
@@ -250,7 +304,7 @@ export class PhoneCallService {
     const block: PhoneCallBlock = {
       kind: "phone_call",
       callId,
-      to: input.to,
+      to,
       toLabel: input.name,
       goal: input.goal,
       status: "dialing",
@@ -270,6 +324,8 @@ export class PhoneCallService {
             select: { status: true },
           });
           if (placed) return placed;
+          const dnc = await findDoNotCall(tx, run.userId, to);
+          if (dnc) return refusal("place_call_do_not_call", doNotCallRefusalMessage(dnc));
           const refused = await this.dailyLimitRefusal(tx, run.userId);
           if (refused) return refused;
           await tx.phoneCall.create({
@@ -282,7 +338,7 @@ export class PhoneCallService {
               runId: run.id,
               lineId: line.id,
               provider: this.deps.providerId,
-              toNumber: input.to,
+              toNumber: to,
               toLabel: input.name,
               goal: input.goal,
               facts: input.facts,
@@ -338,7 +394,7 @@ export class PhoneCallService {
       placed = await this.deps.telephony.placeCall(
         {
           from: line.number,
-          to: input.to,
+          to,
           stream: { url: this.streamUrl(), parameters: { callId, token } },
           statusUrl: this.statusUrl(),
           timeLimitSeconds: maxSeconds,
@@ -772,6 +828,7 @@ export class PhoneCallService {
       goal: call.goal,
       status: call.status,
       endReason: call.endReason ?? undefined,
+      addedToDoNotCall: call.endReason === "do_not_call" ? true : undefined,
       outcome: call.outcome ?? undefined,
       durationSeconds:
         call.connectedAt && call.endedAt

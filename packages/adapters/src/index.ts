@@ -216,6 +216,14 @@ export {
   PHONE_LINE_INBOUND_MESSAGE,
   PhoneCallService,
 } from "./phone-calls/phone-call-service.js";
+export {
+  addDoNotCall,
+  doNotCallRefusalMessage,
+  findDoNotCall,
+  listDoNotCall,
+  normalizeDoNotCallNumber,
+  removeDoNotCall,
+} from "./phone-calls/phone-do-not-call.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";
 export * from "./providers/billing/stripe/stripe-billing.js";
 export * from "./providers/cloud-agent/cursor/cursor-cloud-agent.js";

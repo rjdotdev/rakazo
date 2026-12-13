@@ -10,13 +10,14 @@ import type {
 } from "@rakazo/adapter-kit";
 import { phoneCallRecoverJob } from "@rakazo/adapter-kit";
 import type { PhoneCallLine } from "@rakazo/contracts";
-import { retry } from "@rakazo/core";
+import { abortableDelay, detectCallOptOut, retry } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { WebSocket } from "ws";
 import { WebSocketServer } from "ws";
 import {
+  CALL_AGENT_OPT_OUT_NOTICE,
   CALL_AGENT_TIME_WARNING,
   CALL_AGENT_TOOL_REPLIES,
   callAgentInstructions,
@@ -55,6 +56,10 @@ const EARLY_EVENTS = 500;
 const TAKE_LEASE_ATTEMPTS = 10;
 /** Lets the call agent's goodbye play out before the line drops. */
 const GOODBYE_MS = 2_500;
+/** Maximum grace period after a transcript opt-out before the bridge forces a hang-up. */
+const OPT_OUT_HANGUP_MS = 6_000;
+const DEFAULT_OPT_OUT_OUTCOME =
+  "That person asked not to be called again and was added to the Do Not Call list.";
 
 type MediaListener = (event: PhoneMediaEvent) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
@@ -68,6 +73,7 @@ type LoadedCall = {
   threadId: string;
   status: string;
   externalId: string | null;
+  toNumber: string;
   toLabel: string;
   goal: string;
   facts: unknown;
@@ -241,6 +247,7 @@ export class PhoneCallBridge {
           threadId: true,
           status: true,
           externalId: true,
+          toNumber: true,
           toLabel: true,
           goal: true,
           facts: true,
@@ -281,6 +288,8 @@ export class PhoneCallBridge {
     const atMs = () => Math.max(0, Date.now() - startedAt);
     let onHold = call.status === "on_hold";
     let ended = false;
+    let optOutRecorded = false;
+    let optOutHangupTimer: ReturnType<typeof setTimeout> | undefined;
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
     let handingOver = false;
     const done = new AbortController();
@@ -296,6 +305,39 @@ export class PhoneCallBridge {
 
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
+    const waitGoodbye = () => abortableDelay(GOODBYE_MS, done.signal);
+    const finishAndHangUp = async (
+      reason: "completed" | "do_not_call",
+      outcome: string | undefined,
+    ) => {
+      if (call.externalId) {
+        await bestEffort(
+          "hang up a finished call",
+          service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
+        );
+      }
+      await service.finish(call.id, { reason, outcome });
+      stop();
+    };
+    const handleTranscriptOptOut = async (phrase: string) => {
+      const outcome = DEFAULT_OPT_OUT_OUTCOME;
+      await bestEffort(
+        "record do-not-call opt-out",
+        service.recordOptOut(call, { reason: phrase, outcome }),
+      );
+      await record([{ speaker: "note", text: "Added to Do Not Call list", atMs: atMs() }]);
+      if (ended || done.signal.aborted) return;
+      session?.instruct(CALL_AGENT_OPT_OUT_NOTICE);
+      optOutHangupTimer = setTimeout(() => {
+        if (ended || done.signal.aborted) return;
+        ended = true;
+        toolCalls.push(
+          finishAndHangUp("do_not_call", outcome).catch((error: unknown) =>
+            getLogger().error("phone_call.opt_out_hangup_failed", { callId: call.id, error }),
+          ),
+        );
+      }, OPT_OUT_HANGUP_MS);
+    };
     const onEvent = (event: RealtimeVoiceEvent) => {
       switch (event.type) {
         case "audio":
@@ -304,11 +346,23 @@ export class PhoneCallBridge {
         case "speech_started":
           if (!onHold) send(codec.clear(streamId));
           return;
-        case "transcript":
+        case "transcript": {
           // Hold announcements would fill the transcript before the conversation that matters.
           if (onHold) return;
           void record([{ speaker: event.speaker, text: event.text, atMs: atMs() }]);
+          if (event.speaker === "party" && !optOutRecorded && !ended) {
+            const match = detectCallOptOut(event.text);
+            if (match.matched) {
+              optOutRecorded = true;
+              toolCalls.push(
+                handleTranscriptOptOut(match.phrase).catch((error: unknown) =>
+                  getLogger().error("phone_call.opt_out_failed", { callId: call.id, error }),
+                ),
+              );
+            }
+          }
           return;
+        }
         case "tool_call":
           toolCalls.push(
             handleTool(event.callId, event.name, event.arguments).catch((error: unknown) =>
@@ -360,26 +414,44 @@ export class PhoneCallBridge {
           reply(CALL_AGENT_TOOL_REPLIES.asked, true);
           return;
         }
+        case "record_do_not_call": {
+          const reason =
+            typeof args.reason === "string" && args.reason.trim() ? args.reason.trim() : undefined;
+          const outcome =
+            (typeof args.outcome === "string" && args.outcome.trim()) || DEFAULT_OPT_OUT_OUTCOME;
+          const firstOptOut = !optOutRecorded;
+          optOutRecorded = true;
+          ended = true;
+          if (optOutHangupTimer) {
+            clearTimeout(optOutHangupTimer);
+            optOutHangupTimer = undefined;
+          }
+          await bestEffort(
+            "record do-not-call opt-out",
+            service.recordOptOut(call, { reason, outcome }),
+          );
+          if (firstOptOut) {
+            await record([{ speaker: "note", text: "Added to Do Not Call list", atMs: atMs() }]);
+          }
+          reply(CALL_AGENT_TOOL_REPLIES.optedOut, false);
+          await waitGoodbye();
+          await finishAndHangUp("do_not_call", outcome);
+          return;
+        }
         case "end_call": {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
           ended = true;
+          if (optOutHangupTimer) {
+            clearTimeout(optOutHangupTimer);
+            optOutHangupTimer = undefined;
+          }
           // Saved first: the other side may hang up during the goodbye, and whichever end
           // settles the call keeps it.
           if (outcome)
             await bestEffort("save a call's outcome", service.saveOutcome(call.id, outcome));
           reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
-          await new Promise<void>((resolve) => {
-            setTimeout(resolve, GOODBYE_MS);
-            done.signal.addEventListener("abort", () => resolve(), { once: true });
-          });
-          if (call.externalId) {
-            await bestEffort(
-              "hang up a finished call",
-              service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
-            );
-          }
-          await service.finish(call.id, { reason: "completed", outcome });
-          stop();
+          await waitGoodbye();
+          await finishAndHangUp(optOutRecorded ? "do_not_call" : "completed", outcome);
           return;
         }
         default:
@@ -490,6 +562,7 @@ export class PhoneCallBridge {
     } finally {
       listen(undefined);
       if (warning) clearTimeout(warning);
+      if (optOutHangupTimer) clearTimeout(optOutHangupTimer);
       clearInterval(sweep);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());

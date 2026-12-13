@@ -3,6 +3,7 @@ import { ClientError } from "@rakazo/core";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import type { PlaceCallRun } from "./phone-call-service.js";
+import { addDoNotCall, listDoNotCall, removeDoNotCall } from "./phone-do-not-call.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 
@@ -167,5 +168,34 @@ postgres("phone calls (PostgreSQL)", () => {
       endReason: "failed",
     });
     expect(await wakes(run)).toHaveLength(1);
+  });
+
+  it("blocks outbound calls to Do Not Call numbers before buying a line or dialing", async () => {
+    const run = await seed();
+    const { calls, telephony } = service();
+    const buy = vi.spyOn(telephony, "buyNumber");
+    const dial = vi.spyOn(telephony, "placeCall");
+
+    await addDoNotCall(db.prisma, {
+      userId: run.userId,
+      number: "(415) 555-0100",
+      label: "Corner Bistro",
+      source: "manual",
+    });
+
+    const refused = await place(calls, run);
+    expect("error" in refused).toBe(true);
+    if ("error" in refused) expect(refused.error).toContain("Do Not Call");
+    expect(buy).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
+    expect(await fixture(() => db.prisma.phoneCall.count({ where: { userId: run.userId } }))).toBe(
+      0,
+    );
+
+    // Removing the number allows the call to proceed.
+    expect(await removeDoNotCall(db.prisma, run.userId, "+14155550100")).toEqual({ removed: true });
+    expect(await listDoNotCall(db.prisma, run.userId)).toEqual([]);
+    expect(await place(calls, run)).toMatchObject({ ok: true, status: "dialing" });
+    expect(dial).toHaveBeenCalledOnce();
   });
 });

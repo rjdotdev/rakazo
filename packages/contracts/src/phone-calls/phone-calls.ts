@@ -19,6 +19,8 @@ export const PhoneCallEndReason = z.enum([
   "ended_by_user",
   /** It reached the deployment's longest call. */
   "time_limit",
+  /** The person on the call asked not to be called again; number added to Do Not Call list. */
+  "do_not_call",
 ]);
 export type PhoneCallEndReason = z.infer<typeof PhoneCallEndReason>;
 
@@ -56,6 +58,25 @@ const call = z.object({ callId: z.uuid() });
 
 export const PHONE_CALL_SAY_MAX_CHARS = 1000;
 
+export const PHONE_DNC_MAX_LABEL_CHARS = 80;
+export const PHONE_DNC_MAX_REASON_CHARS = 200;
+export const PHONE_DNC_MAX_LIST = 500;
+
+export const PhoneDoNotCallSource = z.enum(["manual", "callee_opt_out"]);
+export type PhoneDoNotCallSource = z.infer<typeof PhoneDoNotCallSource>;
+
+export const PhoneDoNotCallEntry = z.object({
+  id: z.string(),
+  /** Canonical E.164 phone number. */
+  number: z.string(),
+  label: z.string().nullable(),
+  source: PhoneDoNotCallSource,
+  reason: z.string().nullable(),
+  callId: z.string().nullable(),
+  createdAt: z.string(),
+});
+export type PhoneDoNotCallEntry = z.infer<typeof PhoneDoNotCallEntry>;
+
 export const phoneCallsRpc = {
   phoneCalls: {
     /** The call's transcript so far; re-read when the card's `lines` count changes. */
@@ -66,5 +87,21 @@ export const phoneCallsRpc = {
     say: oc
       .input(call.extend({ text: z.string().trim().min(1).max(PHONE_CALL_SAY_MAX_CHARS) }))
       .output(z.void()),
+    /** Numbers this user's bots must never call again, newest first. */
+    doNotCallList: oc.input(z.object({}).optional()).output(z.array(PhoneDoNotCallEntry)),
+    /** Adds a phone number to the user's Do Not Call list (idempotent). */
+    doNotCallAdd: oc
+      .input(
+        z.object({
+          number: z.string().trim().min(1).max(40),
+          label: z.string().trim().max(PHONE_DNC_MAX_LABEL_CHARS).optional(),
+          reason: z.string().trim().max(PHONE_DNC_MAX_REASON_CHARS).optional(),
+        }),
+      )
+      .output(PhoneDoNotCallEntry),
+    /** Removes a phone number from the user's Do Not Call list (idempotent). */
+    doNotCallRemove: oc
+      .input(z.object({ number: z.string().trim().min(1).max(40) }))
+      .output(z.object({ removed: z.boolean() })),
   },
 };
