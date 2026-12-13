@@ -35,6 +35,10 @@ export type CartSummary = {
   groups: CartStoreGroup[];
   totalQuantity: number;
   storeCount: number;
+  /** True when any item is checking out or waiting on user input. */
+  hasActiveCheckout: boolean;
+  /** True when any item is waiting on user input during checkout. */
+  hasNeedsInput: boolean;
   /** Single-currency estimated total across all stores, omitted when currencies mix or none parse. */
   total?: CartSubtotal;
 };
@@ -128,12 +132,26 @@ const ISO_CURRENCIES = new Set([
   "SGD",
   "HKD",
   "KRW",
+  "ISK",
   "PLN",
   "CZK",
+  "HUF",
+  "RON",
+  "TRY",
+  "ILS",
   "ZAR",
   "AED",
   "SAR",
+  "THB",
+  "TWD",
+  "PHP",
+  "MYR",
+  "IDR",
+  "VND",
 ]);
+
+/** Non-ISO short currency label that appears without a symbol (e.g. "299 kr", "kr 299"). */
+const GENERIC_KRONA_CODE = "KR";
 
 function parseNumericAmount(raw: string): number | undefined {
   const cleaned = raw.replaceAll(/\s+/g, "");
@@ -199,19 +217,34 @@ export function parseCartPrice(price: string | undefined): ParsedCartPrice | und
   let currency: string | undefined;
   let rest = text;
 
-  // Check prefix currency code (e.g. "USD 24.00")
-  const prefixCode = rest.match(/^([A-Za-z]{3})\s+(.+)$/);
+  // Check prefix currency code (e.g. "USD 24.00", "CHF 49.00", "CHF49.00", "SEK 299")
+  const prefixCode = rest.match(/^([A-Za-z]{3})\s*(?=\d)(.+)$/);
   if (prefixCode && ISO_CURRENCIES.has(prefixCode[1]!.toUpperCase())) {
     currency = prefixCode[1]!.toUpperCase();
     rest = prefixCode[2]!.trim();
   }
 
-  // Check suffix currency code (e.g. "24.00 EUR")
+  // Check suffix currency code (e.g. "24.00 EUR", "299 SEK", "49.00CHF")
   if (!currency) {
-    const suffixCode = rest.match(/^(.+?)\s+([A-Za-z]{3})$/);
+    const suffixCode = rest.match(/^(.+?)\s*([A-Za-z]{3})$/);
     if (suffixCode && ISO_CURRENCIES.has(suffixCode[2]!.toUpperCase())) {
       currency = suffixCode[2]!.toUpperCase();
       rest = suffixCode[1]!.trim();
+    }
+  }
+
+  // Check generic Nordic krona suffix/prefix ("299 kr", "299 kr.", "kr 299", "kr. 299")
+  if (!currency) {
+    const suffixKr = rest.match(/^(.+?)\s*kr\.?$/i);
+    if (suffixKr) {
+      currency = GENERIC_KRONA_CODE;
+      rest = suffixKr[1]!.trim();
+    } else {
+      const prefixKr = rest.match(/^kr\.?\s*(?=\d)(.+)$/i);
+      if (prefixKr) {
+        currency = GENERIC_KRONA_CODE;
+        rest = prefixKr[1]!.trim();
+      }
     }
   }
 
@@ -240,13 +273,22 @@ export function parseCartPrice(price: string | undefined): ParsedCartPrice | und
 /** Formats a parsed cart total using Intl.NumberFormat for the reader's locale. */
 export function formatCartTotal(total: CartSubtotal, locale = "en"): string {
   let formatted: string;
-  try {
-    formatted = new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: total.currency,
+  if (total.currency === GENERIC_KRONA_CODE) {
+    const isWhole = Math.abs(total.amount - Math.round(total.amount)) < 1e-6;
+    const number = new Intl.NumberFormat(locale, {
+      minimumFractionDigits: isWhole ? 0 : 2,
+      maximumFractionDigits: 2,
     }).format(total.amount);
-  } catch {
-    formatted = `${total.currency} ${total.amount.toFixed(2)}`;
+    formatted = `${number} kr`;
+  } else {
+    try {
+      formatted = new Intl.NumberFormat(locale, {
+        style: "currency",
+        currency: total.currency,
+      }).format(total.amount);
+    } catch {
+      formatted = `${total.currency} ${total.amount.toFixed(2)}`;
+    }
   }
   return total.complete ? formatted : `${formatted}+`;
 }
@@ -303,10 +345,15 @@ export function summarizeCart(items: readonly CartItem[]): CartSummary {
   });
 
   const total = subtotalFor(items);
+  const hasNeedsInput = items.some((item) => item.checkoutStatus === "needs_input");
+  const hasActiveCheckout =
+    hasNeedsInput || items.some((item) => item.checkoutStatus === "checking_out");
   return {
     groups,
     totalQuantity,
     storeCount: groups.length,
+    hasActiveCheckout,
+    hasNeedsInput,
     ...(total ? { total } : {}),
   };
 }

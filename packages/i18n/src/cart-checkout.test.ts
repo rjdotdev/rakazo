@@ -10,6 +10,8 @@ const base: CartItem = {
   price: "$24.00",
   href: "https://trailsupply.example.test/tumbler",
   quantity: 2,
+  checkoutStatus: "idle",
+  expiresAt: "2026-12-27T00:00:00.000Z",
   createdAt: "2026-12-13T00:00:00.000Z",
   updatedAt: "2026-12-13T00:00:00.000Z",
 };

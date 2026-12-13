@@ -13,7 +13,7 @@ for (const width of [1280, 375]) {
       isMobile: touch,
     });
     for (const theme of ["light", "dark"]) {
-      test(`adds items across stores, adjusts quantities, and checks out in ${theme}`, async ({
+      test(`adds items across stores, uses menus, checks out, and handles Needs your input + Cancel checkout in ${theme}`, async ({
         page,
       }, testInfo) => {
         await page.route("https://images.example.test/**", async (route) =>
@@ -33,21 +33,17 @@ for (const width of [1280, 375]) {
           .click();
         await expect(page.getByTestId("chat-cart-button")).toBeVisible();
         await expect(page.getByTestId("chat-cart-button")).toContainText("1");
-        await expect(
-          page.getByRole("button", { name: /Trail tumbler 30 oz with straw lid in cart/ }),
-        ).toBeVisible();
 
         const mug = cards.filter({ hasText: "Metro travel mug 16 oz" });
         await mug.evaluate((el) => el.scrollIntoView({ inline: "center", block: "nearest" }));
         await page.getByRole("button", { name: "Add Metro travel mug 16 oz to cart" }).click();
         await expect(page.getByTestId("chat-cart-button")).toContainText("2");
 
-        // Scroll back to start so both Buy + In cart and Buy + Add to cart are visible together.
         await carousel.evaluate((el) => el.scrollTo({ left: 0 }));
         expect(await cards.evaluateAll(overflowing)).toBe(0);
         await captureScreenshot(page, testInfo, `cart-cards-${width}-${theme}`);
 
-        // Open the cart sheet and check grouping across stores and totals.
+        // Open the cart sheet and check grouping across stores, menus, and totals.
         await page.getByTestId("chat-cart-button").click();
         const sheet = page.getByTestId("chat-cart-sheet");
         await expect(sheet).toBeVisible();
@@ -62,12 +58,35 @@ for (const width of [1280, 375]) {
         await expect(page.getByTestId("cart-estimated-total")).toHaveText("$78.00");
         await captureScreenshot(page, testInfo, `cart-sheet-${width}-${theme}`);
 
-        // Trigger checkout and verify the structured multi-store message lands in chat.
+        // Verify per-item menu holds Remove.
+        await sheet.getByRole("button", { name: "Actions for Metro travel mug 16 oz" }).click();
+        await expect(page.getByRole("menuitem", { name: "Remove" })).toBeVisible();
+        await page.keyboard.press("Escape");
+
+        // Trigger checkout — closes sheet directly back to chat and sends multi-store request.
         await page.getByTestId("cart-checkout-button").click();
         await expect(sheet).toHaveCount(0);
         await expect(
           page.getByText(/Check out my cart \(3 items across 2 stores\):/),
         ).toBeVisible();
+
+        // Header Cart button shows Needs your input indicator; reopen cart to verify status & Cancel checkout menu.
+        await expect(page.getByTestId("chat-cart-needs-input-dot")).toBeVisible();
+        await page.getByTestId("chat-cart-button").click();
+        await expect(sheet).toContainText("Needs your input");
+        await expect(sheet).toContainText("Checking out…");
+        await expect(page.getByTestId("cart-return-to-chat-button")).toBeVisible();
+
+        // Open header overflow menu showing Cancel checkout & Clear cart.
+        await page.getByTestId("cart-header-menu-trigger").click();
+        await expect(page.getByTestId("cart-cancel-checkout-item")).toBeVisible();
+        await expect(page.getByTestId("cart-clear-item")).toBeVisible();
+        await captureScreenshot(page, testInfo, `cart-needs-input-${width}-${theme}`);
+
+        // Cancel checkout resets items back to editable idle state.
+        await page.getByTestId("cart-cancel-checkout-item").click();
+        await expect(sheet).not.toContainText("Needs your input");
+        await expect(page.getByTestId("cart-checkout-button")).toBeVisible();
       });
     }
   });

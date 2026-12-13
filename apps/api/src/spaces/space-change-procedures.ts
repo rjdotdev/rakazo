@@ -20,6 +20,8 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "threads.updateCartItem": ["cart"],
   "threads.removeCartItem": ["cart"],
   "threads.clearCart": ["cart"],
+  "threads.startCartCheckout": ["cart"],
+  "threads.cancelCartCheckout": ["cart"],
   "threads.clear": ["messagePins", "cart"],
   "threads.endCall": ["runs"],
   "threads.followUp": ["runs"],

@@ -14,7 +14,9 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useContext, useMemo, useState } from "react";
 import { Alert, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSheetPadding } from "../../../lib/layout/side-insets";
-import { useMobileTokens } from "../../../lib/native/native";
+import { presentMessageActionSheet } from "../../../lib/messages/message-action-sheet";
+import { useMobileTokens, useResolvedAppearance } from "../../../lib/native/native";
+import { GlassIconButton } from "../../native/glass-icon-button";
 import { NativeActionButton } from "../../native/native-action-button";
 import { NativeSymbol } from "../../native/native-symbol";
 import { SheetBar, SheetBarClose } from "../../native/sheet-bar";
@@ -23,8 +25,8 @@ import type { ThreadCartModel } from "./use-thread-cart";
 export function CartSheet({ cart }: { cart: ThreadCartModel }) {
   const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
+  const colorScheme = useResolvedAppearance();
   const sheetPadding = useSheetPadding();
-  const [checkingOut, setCheckingOut] = useState(false);
   const summary = useMemo(() => summarizeCart(cart.items), [cart.items]);
 
   const itemCountLabel = plural(summary.totalQuantity, { one: "# item", other: "# items" });
@@ -37,37 +39,51 @@ export function CartSheet({ cart }: { cart: ThreadCartModel }) {
     ]);
   };
 
-  const handleCheckout = async () => {
-    if (!cart.checkout || checkingOut) return;
-    setCheckingOut(true);
-    try {
-      await cart.checkout();
-    } finally {
-      setCheckingOut(false);
+  const openHeaderMenu = () => {
+    const actions: Array<{ text: string; onPress: () => void }> = [];
+    if (summary.hasActiveCheckout && cart.cancelCheckout) {
+      actions.push({ text: t`Cancel checkout`, onPress: () => cart.cancelCheckout?.() });
     }
+    if (cart.clearCart) {
+      actions.push({ text: t`Clear cart`, onPress: confirmClear });
+    }
+    if (actions.length === 0) return;
+    presentMessageActionSheet({
+      title: t`Cart`,
+      colorScheme,
+      cancel: t`Cancel`,
+      more: t`More`,
+      actions,
+    });
   };
+
+  const hasHeaderMenu =
+    summary.totalQuantity > 0 &&
+    Boolean(cart.clearCart || (summary.hasActiveCheckout && cart.cancelCheckout));
 
   return (
     <Modal
       visible={cart.open}
       animationType="slide"
       presentationStyle="pageSheet"
-      onRequestClose={() => cart.setOpen(false)}
+      onRequestClose={cart.returnToChat}
     >
       <View
         accessibilityViewIsModal
         style={[styles.container, { backgroundColor: tokens.background }, sheetPadding]}
       >
         <SheetBar
-          leading={<SheetBarClose label={t`Close`} onPress={() => cart.setOpen(false)} />}
+          leading={<SheetBarClose label={t`Close`} onPress={cart.returnToChat} />}
           trailing={
-            summary.totalQuantity > 0 && cart.clearCart ? (
-              <NativeActionButton
-                label={t`Clear`}
-                prominence="destructive"
-                variant="text"
-                disabled={cart.busy || checkingOut}
-                onPress={confirmClear}
+            hasHeaderMenu ? (
+              <GlassIconButton
+                accessibilityLabel={t`Cart actions`}
+                ios="ellipsis"
+                android="ellipsis-horizontal"
+                size={44}
+                fallbackStyle={{ backgroundColor: tokens.muted }}
+                disabled={cart.busy}
+                onPress={openHeaderMenu}
               />
             ) : undefined
           }
@@ -141,8 +157,10 @@ export function CartSheet({ cart }: { cart: ThreadCartModel }) {
                       key={item.id}
                       item={item}
                       tokens={tokens}
-                      disabled={cart.busy || checkingOut}
+                      colorScheme={colorScheme}
+                      disabled={cart.busy}
                       onUpdateQuantity={cart.updateQuantity}
+                      onRemove={cart.removeItem}
                     />
                   ))}
                 </View>
@@ -163,14 +181,23 @@ export function CartSheet({ cart }: { cart: ThreadCartModel }) {
                 </Text>
               </View>
             ) : null}
-            <NativeActionButton
-              label={t`Checkout`}
-              prominence="primary"
-              fill
-              busy={checkingOut}
-              disabled={!cart.checkout || cart.busy}
-              onPress={() => void handleCheckout()}
-            />
+            {summary.hasNeedsInput ? (
+              <NativeActionButton
+                label={t`Back to chat`}
+                prominence="primary"
+                fill
+                onPress={cart.returnToChat}
+              />
+            ) : (
+              <NativeActionButton
+                label={summary.hasActiveCheckout ? t`Checking out…` : t`Checkout`}
+                prominence="primary"
+                fill
+                busy={cart.busy && !summary.hasActiveCheckout}
+                disabled={!cart.checkout || cart.busy || summary.hasActiveCheckout}
+                onPress={() => cart.checkout?.()}
+              />
+            )}
           </View>
         ) : null}
       </View>
@@ -181,13 +208,17 @@ export function CartSheet({ cart }: { cart: ThreadCartModel }) {
 function CartItemRow({
   item,
   tokens,
+  colorScheme,
   disabled,
   onUpdateQuantity,
+  onRemove,
 }: {
   item: CartItem;
   tokens: ColorTokens;
+  colorScheme: "light" | "dark";
   disabled: boolean;
   onUpdateQuantity?: (itemId: string, quantity: number) => void;
+  onRemove?: (itemId: string) => void;
 }) {
   const { t } = useLingui();
   const open = useNativeLinkConfirm();
@@ -198,6 +229,18 @@ function CartItemRow({
   const showImage = Boolean(
     safeImage && !failed && remoteImageRenders(safeImage, loadRemote, false),
   );
+  const locked = disabled || item.checkoutStatus !== "idle";
+
+  const openItemMenu = () => {
+    if (!onRemove || locked) return;
+    presentMessageActionSheet({
+      title: item.title,
+      colorScheme,
+      cancel: t`Cancel`,
+      more: t`More`,
+      actions: [{ text: t`Remove`, onPress: () => onRemove(item.id) }],
+    });
+  };
 
   return (
     <View style={[styles.row, { borderTopColor: tokens.border }]}>
@@ -233,45 +276,74 @@ function CartItemRow({
         )}
       </Pressable>
       <View style={styles.rowText}>
-        <Pressable
-          accessibilityRole={safeHref ? "link" : undefined}
-          disabled={!safeHref}
-          onPress={() => safeHref && open(safeHref)}
-        >
-          <Text numberOfLines={2} style={[styles.itemTitle, { color: tokens.foreground }]}>
-            {item.title}
+        <View style={styles.rowTop}>
+          <Pressable
+            accessibilityRole={safeHref ? "link" : undefined}
+            disabled={!safeHref}
+            onPress={() => safeHref && open(safeHref)}
+            style={styles.titlePress}
+          >
+            <Text numberOfLines={2} style={[styles.itemTitle, { color: tokens.foreground }]}>
+              {item.title}
+            </Text>
+          </Pressable>
+          {onRemove ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t`Actions for ${ph({ title: item.title })}`}
+              disabled={locked}
+              hitSlop={8}
+              onPress={openItemMenu}
+              style={[styles.menuButton, locked && styles.disabledControl]}
+            >
+              <NativeSymbol
+                ios="ellipsis"
+                android="ellipsis-horizontal"
+                size={16}
+                color={tokens.mutedForeground}
+              />
+            </Pressable>
+          ) : null}
+        </View>
+        {item.checkoutStatus === "needs_input" ? (
+          <View style={styles.statusRow}>
+            <View style={[styles.statusDot, { backgroundColor: tokens.warning }]} />
+            <Text style={[styles.statusText, { color: tokens.warning }]}>
+              {t`Needs your input`}
+            </Text>
+          </View>
+        ) : item.checkoutStatus === "checking_out" ? (
+          <Text style={[styles.statusText, { color: tokens.mutedForeground }]}>
+            {t`Checking out…`}
           </Text>
-        </Pressable>
+        ) : null}
         <View style={styles.rowBottom}>
           <Text numberOfLines={1} style={[styles.itemPrice, { color: tokens.mutedForeground }]}>
             {item.price ?? ""}
           </Text>
           {onUpdateQuantity ? (
-            <View style={[styles.stepper, { borderColor: tokens.border }]}>
+            <View
+              style={[
+                styles.stepper,
+                { borderColor: tokens.border },
+                locked && styles.disabledControl,
+              ]}
+            >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={
-                  item.quantity <= 1
-                    ? t`Remove ${ph({ title: item.title })}`
-                    : t`Decrease quantity of ${ph({ title: item.title })}`
-                }
-                disabled={disabled}
+                accessibilityLabel={t`Decrease quantity of ${ph({ title: item.title })}`}
+                disabled={locked || item.quantity <= 1}
                 hitSlop={6}
                 onPress={() => onUpdateQuantity(item.id, item.quantity - 1)}
-                style={styles.stepButton}
+                style={[styles.stepButton, item.quantity <= 1 && styles.disabledControl]}
               >
-                <NativeSymbol
-                  ios={item.quantity <= 1 ? "trash" : "minus"}
-                  android={item.quantity <= 1 ? "trash-outline" : "remove"}
-                  size={15}
-                  color={item.quantity <= 1 ? tokens.mutedForeground : tokens.foreground}
-                />
+                <NativeSymbol ios="minus" android="remove" size={15} color={tokens.foreground} />
               </Pressable>
               <Text style={[styles.qtyText, { color: tokens.foreground }]}>{item.quantity}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={t`Increase quantity of ${ph({ title: item.title })}`}
-                disabled={disabled || item.quantity >= CART_MAX_QUANTITY}
+                disabled={locked || item.quantity >= CART_MAX_QUANTITY}
                 hitSlop={6}
                 onPress={() => onUpdateQuantity(item.id, item.quantity + 1)}
                 style={styles.stepButton}
@@ -385,7 +457,14 @@ const styles = StyleSheet.create({
     padding: 5,
   },
   thumbImage: { width: "100%", height: "100%" },
-  rowText: { flex: 1, gap: 8 },
+  rowText: { flex: 1, gap: 6 },
+  rowTop: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  titlePress: { flex: 1 },
+  menuButton: { width: 24, height: 24, alignItems: "center", justifyContent: "center" },
+  disabledControl: { opacity: 0.4 },
+  statusRow: { flexDirection: "row", alignItems: "center", gap: 5 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusText: { ...typeScale.footnote, fontWeight: fontWeight.medium },
   rowBottom: {
     flexDirection: "row",
     alignItems: "center",

@@ -84,6 +84,7 @@ import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { SelectTextSheet } from "../messages/select-text-sheet";
+import { CartComposerBar } from "./cart/cart-composer-bar";
 import { CartSheet } from "./cart/cart-sheet";
 import { ThreadCartContext, useThreadCart } from "./cart/use-thread-cart";
 import { FailedSendBubble } from "./failed-send-bubble";
@@ -499,8 +500,6 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     composingBots,
     onShowPins: pins.show,
-    cartCount: cart.totalQuantity,
-    onShowCart: () => cart.setOpen(true),
     onCleared: history.clear,
   });
 
@@ -722,6 +721,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             onDismissReply={() => replyToMessage(null)}
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
+            cartBar={cart.totalQuantity > 0 ? <CartComposerBar cart={cart} /> : undefined}
             selectionBar={
               selection.ids ? (
                 <SelectionBar

@@ -35,6 +35,8 @@ const items: CartItem[] = [
     price: "$24.00",
     href: "https://trailsupply.example.test/tumbler",
     quantity: 2,
+    checkoutStatus: "idle",
+    expiresAt: "2026-12-27T00:00:00.000Z",
     createdAt: "2026-12-13T00:00:00.000Z",
     updatedAt: "2026-12-13T00:00:00.000Z",
   },
@@ -46,6 +48,8 @@ const items: CartItem[] = [
     price: "$30.00",
     href: "https://metrogoods.example.test/mug",
     quantity: 1,
+    checkoutStatus: "idle",
+    expiresAt: "2026-12-27T00:00:00.000Z",
     createdAt: "2026-12-13T00:00:01.000Z",
     updatedAt: "2026-12-13T00:00:01.000Z",
   },
@@ -70,14 +74,18 @@ function renderSheet(overrides: Partial<ChatCartValue> = {}) {
   const value: ChatCartValue = {
     items,
     totalQuantity: 3,
+    hasActiveCheckout: false,
+    hasNeedsInput: false,
     open: true,
     setOpen: vi.fn(),
+    returnToChat: vi.fn(),
     busy: false,
     quantityFor: () => 0,
     updateQuantity: vi.fn(),
     removeItem: vi.fn(),
     clearCart: vi.fn(),
     checkout: vi.fn(async () => {}),
+    cancelCheckout: vi.fn(),
     ...overrides,
   };
   act(() =>
@@ -91,7 +99,7 @@ function renderSheet(overrides: Partial<ChatCartValue> = {}) {
 }
 
 describe("ChatCartSheet", () => {
-  it("groups items by store, displays per-store subtotals and overall total, and wires actions", async () => {
+  it("groups items by store, displays totals, stepper, menus, and wires Checkout", async () => {
     const value = renderSheet();
     const sheet = document.body.querySelector('[data-testid="chat-cart-sheet"]');
     expect(sheet?.textContent).toContain("Trail Supply");
@@ -101,18 +109,16 @@ describe("ChatCartSheet", () => {
     expect(document.body.querySelector('[data-testid="cart-estimated-total"]')?.textContent).toBe(
       "$78.00",
     );
+    expect(document.body.querySelector('[data-testid="cart-header-menu-trigger"]')).not.toBeNull();
+    expect(
+      document.body.querySelector('[aria-label="Actions for Metro travel mug"]'),
+    ).not.toBeNull();
 
     const inc = document.body.querySelector<HTMLButtonElement>(
       '[aria-label="Increase quantity of Trail tumbler 30 oz"]',
     );
     act(() => inc!.click());
     expect(value.updateQuantity).toHaveBeenCalledWith("c1", 3);
-
-    const removeSingle = document.body.querySelector<HTMLButtonElement>(
-      '[aria-label="Remove Metro travel mug"]',
-    );
-    act(() => removeSingle!.click());
-    expect(value.updateQuantity).toHaveBeenCalledWith("c2", 0);
 
     const checkoutBtn = document.body.querySelector<HTMLButtonElement>(
       '[data-testid="cart-checkout-button"]',
@@ -121,6 +127,27 @@ describe("ChatCartSheet", () => {
       checkoutBtn!.click();
     });
     expect(value.checkout).toHaveBeenCalledOnce();
+  });
+
+  it("shows Needs your input line status and Back to chat button while waiting on user", () => {
+    const value = renderSheet({
+      items: [
+        { ...items[0]!, checkoutStatus: "checking_out" },
+        { ...items[1]!, checkoutStatus: "needs_input" },
+      ],
+      hasActiveCheckout: true,
+      hasNeedsInput: true,
+    });
+    const sheet = document.body.querySelector('[data-testid="chat-cart-sheet"]');
+    expect(sheet?.textContent).toContain("Needs your input");
+    expect(sheet?.textContent).toContain("Checking out…");
+
+    const backBtn = document.body.querySelector<HTMLButtonElement>(
+      '[data-testid="cart-return-to-chat-button"]',
+    );
+    expect(backBtn?.textContent).toContain("Back to chat");
+    act(() => backBtn!.click());
+    expect(value.returnToChat).toHaveBeenCalledOnce();
   });
 
   it("renders the empty state when there are no items", () => {

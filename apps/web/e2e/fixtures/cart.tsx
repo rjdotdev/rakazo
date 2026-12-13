@@ -1,7 +1,7 @@
 import { I18nProvider } from "@lingui/react";
 import { RemoteImagesContext } from "@rakazo/chat-ui/web";
-import type { CartItem, ProductItem, ThreadMessage } from "@rakazo/contracts";
-import { cartItemFromProduct, cartItemKey } from "@rakazo/core";
+import type { CartCheckoutStatus, CartItem, ProductItem, ThreadMessage } from "@rakazo/contracts";
+import { cartItemFromProduct, cartItemKey, summarizeCart } from "@rakazo/core";
 import { cartCheckoutText } from "@rakazo/i18n/cart-checkout";
 import { BotAvatar, Button, Toaster, toast } from "@rakazo/ui-web";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -22,25 +22,28 @@ import { BOT, FixtureTranscript } from "./thread-fixture";
 
 const params = new URLSearchParams(location.search);
 const theme: ResolvedAppearance = params.get("theme") === "light" ? "light" : "dark";
-const prefilled = params.get("prefilled") === "1";
+const stateParam = params.get("state");
 const initiallyOpen = params.get("open") === "1";
 
 function seedItems(): CartItem[] {
-  if (!prefilled || productCards.kind !== "products") return [];
-  const chosen = [
-    { item: productCards.items[0]!, qty: 2 },
-    { item: productCards.items[2]!, qty: 1 },
-    { item: productCards.items[5]!, qty: 1 },
+  if (stateParam !== "needs_input" || productCards.kind !== "products") return [];
+  const chosen: Array<{ item: ProductItem; qty: number; status: CartCheckoutStatus }> = [
+    { item: productCards.items[0]!, qty: 2, status: "checking_out" },
+    { item: productCards.items[2]!, qty: 1, status: "needs_input" },
   ];
-  return chosen.map(({ item, qty }, index) => {
+  return chosen.map(({ item, qty, status }, index) => {
     const payload = cartItemFromProduct(item)!;
     return {
       id: `cart-${index + 1}`,
       itemKey: cartItemKey(payload),
       ...payload,
       quantity: qty,
+      checkoutStatus: status,
+      checkoutId: "checkout-1",
+      checkoutStartedAt: "2026-12-13T09:02:00.000Z",
+      expiresAt: "2026-12-27T09:00:00.000Z",
       createdAt: "2026-12-13T09:00:00.000Z",
-      updatedAt: "2026-12-13T09:00:00.000Z",
+      updatedAt: "2026-12-13T09:02:00.000Z",
     };
   });
 }
@@ -84,13 +87,13 @@ function CartFixtureApp() {
     applyResolvedAppearance(theme);
   }, []);
 
+  const summary = useMemo(() => summarizeCart(items), [items]);
+
   const quantitiesByKey = useMemo(() => {
     const map = new Map<string, number>();
     for (const item of items) map.set(item.itemKey, item.quantity);
     return map;
   }, [items]);
-
-  const totalQuantity = useMemo(() => items.reduce((sum, item) => sum + item.quantity, 0), [items]);
 
   const quantityFor = useCallback(
     (product: ProductItem) => {
@@ -118,6 +121,8 @@ function CartFixtureApp() {
           itemKey: key,
           ...payload,
           quantity: 1,
+          checkoutStatus: "idle",
+          expiresAt: "2026-12-27T09:02:00.000Z",
           createdAt: "2026-12-13T09:02:00.000Z",
           updatedAt: "2026-12-13T09:02:00.000Z",
         },
@@ -142,9 +147,33 @@ function CartFixtureApp() {
     setItems([]);
   }, []);
 
+  const cancelCheckout = useCallback(() => {
+    setItems((current) =>
+      current.map((entry) => ({
+        ...entry,
+        checkoutStatus: "idle",
+        checkoutId: undefined,
+        checkoutStartedAt: undefined,
+      })),
+    );
+    toast.success("Checkout cancelled");
+  }, []);
+
+  const returnToChat = useCallback(() => {
+    setOpen(false);
+  }, [setOpen]);
+
   const checkout = useCallback(async () => {
     const text = cartCheckoutText(items);
     if (!text) return;
+    setItems((current) =>
+      current.map((entry, idx) => ({
+        ...entry,
+        checkoutStatus: idx === 1 ? "needs_input" : "checking_out",
+        checkoutId: "checkout-1",
+        checkoutStartedAt: "2026-12-13T09:03:00.000Z",
+      })),
+    );
     setMessages((current) => [
       ...current,
       {
@@ -156,15 +185,18 @@ function CartFixtureApp() {
         createdAt: "2026-12-13T09:03:00.000Z",
       },
     ]);
-    setOpen(false);
-  }, [items]);
+    returnToChat();
+  }, [items, returnToChat]);
 
   const value = useMemo(
     () => ({
       items,
-      totalQuantity,
+      totalQuantity: summary.totalQuantity,
+      hasActiveCheckout: summary.hasActiveCheckout,
+      hasNeedsInput: summary.hasNeedsInput,
       open,
       setOpen,
+      returnToChat,
       busy: false,
       quantityFor,
       addProduct,
@@ -172,17 +204,23 @@ function CartFixtureApp() {
       removeItem,
       clearCart,
       checkout,
+      cancelCheckout,
     }),
     [
       items,
-      totalQuantity,
+      summary.totalQuantity,
+      summary.hasActiveCheckout,
+      summary.hasNeedsInput,
       open,
+      setOpen,
+      returnToChat,
       quantityFor,
       addProduct,
       updateQuantity,
       removeItem,
       clearCart,
       checkout,
+      cancelCheckout,
     ],
   );
 

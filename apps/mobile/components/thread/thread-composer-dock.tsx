@@ -43,6 +43,7 @@ export function ThreadComposerDock({
   attachmentNotice,
   attachments,
   onRemoveAttachment,
+  cartBar,
   selectionBar,
   children,
 }: {
@@ -65,6 +66,8 @@ export function ThreadComposerDock({
   attachmentNotice: string | null;
   attachments: readonly PendingAttachment[];
   onRemoveAttachment: (id: string) => void;
+  /** Shown right above the message field once the chat's cart holds items. */
+  cartBar?: ReactNode;
   /** Takes the composer's place while messages are being chosen; the composer stays mounted. */
   selectionBar?: ReactNode;
   children: ReactNode;
@@ -246,6 +249,7 @@ export function ThreadComposerDock({
                 ))}
               </View>
             ) : null}
+            {cartBar}
             {children}
           </View>
         </View>

@@ -11,6 +11,10 @@ import { CART_MAX_QUANTITY } from "@rakazo/contracts";
 import { cartStoreName, formatCartTotal, productLinkHref, summarizeCart } from "@rakazo/core";
 import {
   Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -24,7 +28,7 @@ import {
   SheetTitle,
 } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { Minus, MoreHorizontal, Plus, ShoppingCart, Trash2, XCircle } from "lucide-react";
 import { useContext, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "../../../../components/ConfirmDialog";
 import { useChatCart } from "./chat-cart-context";
@@ -42,6 +46,9 @@ export function ChatCartSheet() {
 
   const itemCountLabel = plural(summary.totalQuantity, { one: "# item", other: "# items" });
   const storeCountLabel = plural(summary.storeCount, { one: "# store", other: "# stores" });
+  const hasHeaderMenu =
+    summary.totalQuantity > 0 &&
+    Boolean(cart.clearCart || (summary.hasActiveCheckout && cart.cancelCheckout));
 
   async function handleCheckout() {
     if (!cart?.checkout || checkingOut) return;
@@ -61,16 +68,51 @@ export function ChatCartSheet() {
           data-testid="chat-cart-sheet"
           className="gap-0 bg-dialog p-0 data-[side=right]:w-full sm:data-[side=right]:max-w-md"
         >
-          <SheetHeader className="border-b border-border px-5 py-4 pe-12">
-            <SheetTitle>
-              <Trans>Cart</Trans>
-            </SheetTitle>
-            {summary.totalQuantity > 0 ? (
-              <SheetDescription>
-                {summary.storeCount > 1
-                  ? t`${itemCountLabel} across ${storeCountLabel}`
-                  : itemCountLabel}
-              </SheetDescription>
+          <SheetHeader className="flex-row items-start justify-between gap-2 border-b border-border px-5 py-4 pe-12">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <SheetTitle>
+                <Trans>Cart</Trans>
+              </SheetTitle>
+              {summary.totalQuantity > 0 ? (
+                <SheetDescription>
+                  {summary.storeCount > 1
+                    ? t`${itemCountLabel} across ${storeCountLabel}`
+                    : itemCountLabel}
+                </SheetDescription>
+              ) : null}
+            </div>
+            {hasHeaderMenu ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  data-testid="cart-header-menu-trigger"
+                  aria-label={t`Cart actions`}
+                  disabled={cart.busy || checkingOut}
+                  render={<Button type="button" variant="ghost" size="icon-sm" />}
+                >
+                  <MoreHorizontal className="size-4" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-auto min-w-44 whitespace-nowrap">
+                  {summary.hasActiveCheckout && cart.cancelCheckout ? (
+                    <DropdownMenuItem
+                      data-testid="cart-cancel-checkout-item"
+                      onClick={() => cart.cancelCheckout?.()}
+                    >
+                      <XCircle aria-hidden="true" />
+                      <Trans>Cancel checkout</Trans>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {cart.clearCart ? (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      data-testid="cart-clear-item"
+                      onClick={() => setConfirmClear(true)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                      <Trans>Clear cart</Trans>
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : null}
           </SheetHeader>
 
@@ -126,6 +168,7 @@ export function ChatCartSheet() {
                             item={item}
                             disabled={cart.busy || checkingOut}
                             onUpdateQuantity={cart.updateQuantity}
+                            onRemove={cart.removeItem}
                           />
                         ))}
                       </ul>
@@ -152,32 +195,34 @@ export function ChatCartSheet() {
                   </span>
                 </div>
               ) : null}
-              <div className="flex items-center justify-between gap-2">
-                {cart.clearCart ? (
-                  <Button
-                    type="button"
-                    variant="destructive-secondary"
-                    size="default"
-                    disabled={cart.busy || checkingOut}
-                    onClick={() => setConfirmClear(true)}
-                  >
-                    <Trash2 data-icon="inline-start" aria-hidden="true" />
-                    <Trans>Clear</Trans>
-                  </Button>
-                ) : (
-                  <div />
-                )}
+              {summary.hasNeedsInput ? (
+                <Button
+                  type="button"
+                  variant="default"
+                  size="default"
+                  data-testid="cart-return-to-chat-button"
+                  onClick={() => cart.returnToChat()}
+                  className="w-full"
+                >
+                  <Trans>Back to chat</Trans>
+                </Button>
+              ) : (
                 <Button
                   type="button"
                   variant="default"
                   size="default"
                   data-testid="cart-checkout-button"
-                  disabled={!cart.checkout || cart.busy || checkingOut}
+                  disabled={!cart.checkout || cart.busy || checkingOut || summary.hasActiveCheckout}
                   onClick={() => void handleCheckout()}
+                  className="w-full"
                 >
-                  <Trans>Checkout</Trans>
+                  {summary.hasActiveCheckout || checkingOut ? (
+                    <Trans>Checking out…</Trans>
+                  ) : (
+                    <Trans>Checkout</Trans>
+                  )}
                 </Button>
-              </div>
+              )}
             </SheetFooter>
           ) : null}
         </SheetContent>
@@ -203,10 +248,12 @@ function CartItemRow({
   item,
   disabled,
   onUpdateQuantity,
+  onRemove,
 }: {
   item: CartItem;
   disabled: boolean;
   onUpdateQuantity?: (itemId: string, quantity: number) => void;
+  onRemove?: (itemId: string) => void;
 }) {
   const { t } = useLingui();
   const loadRemote = useContext(RemoteImagesContext);
@@ -216,6 +263,7 @@ function CartItemRow({
   const showImage = Boolean(
     safeImage && !imageFailed && remoteImageRenders(safeImage, loadRemote, false),
   );
+  const locked = disabled || item.checkoutStatus !== "idle";
 
   return (
     <li className="flex items-start gap-3 px-3.5 py-3">
@@ -246,28 +294,68 @@ function CartItemRow({
         )}
       </div>
 
-      <div className="min-w-0 flex-1 space-y-2">
-        {safeHref ? (
-          <a
-            href={safeHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            dir="auto"
-            title={item.title}
-            className="line-clamp-2 text-body font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {item.title}
-          </a>
-        ) : (
-          <span
-            dir="auto"
-            title={item.title}
-            className="line-clamp-2 text-body font-medium text-foreground"
-          >
-            {item.title}
-          </span>
-        )}
-        <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex items-start justify-between gap-2">
+          {safeHref ? (
+            <a
+              href={safeHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="auto"
+              title={item.title}
+              className="line-clamp-2 text-body font-medium text-foreground outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {item.title}
+            </a>
+          ) : (
+            <span
+              dir="auto"
+              title={item.title}
+              className="line-clamp-2 text-body font-medium text-foreground"
+            >
+              {item.title}
+            </span>
+          )}
+          {onRemove ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                aria-label={t`Actions for ${item.title}`}
+                disabled={locked}
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="shrink-0 text-muted-foreground"
+                  />
+                }
+              >
+                <MoreHorizontal className="size-3.5" aria-hidden="true" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-auto min-w-32 whitespace-nowrap">
+                <DropdownMenuItem variant="destructive" onClick={() => onRemove(item.id)}>
+                  <Trash2 aria-hidden="true" />
+                  <Trans>Remove</Trans>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+        </div>
+
+        {item.checkoutStatus === "needs_input" ? (
+          <div className="flex items-center gap-1.5 text-label font-medium text-warning">
+            <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" />
+            <span>
+              <Trans>Needs your input</Trans>
+            </span>
+          </div>
+        ) : item.checkoutStatus === "checking_out" ? (
+          <div className="text-label text-muted-foreground">
+            <Trans>Checking out…</Trans>
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-between gap-2 pt-0.5">
           <span className="truncate text-body-sm text-muted-foreground" dir="auto">
             {item.price ?? ""}
           </span>
@@ -277,24 +365,11 @@ function CartItemRow({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                disabled={disabled}
-                aria-label={
-                  item.quantity <= 1
-                    ? t`Remove ${item.title}`
-                    : t`Decrease quantity of ${item.title}`
-                }
+                disabled={locked || item.quantity <= 1}
+                aria-label={t`Decrease quantity of ${item.title}`}
                 onClick={() => onUpdateQuantity(item.id, item.quantity - 1)}
-                className={
-                  item.quantity <= 1
-                    ? "text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    : undefined
-                }
               >
-                {item.quantity <= 1 ? (
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                ) : (
-                  <Minus className="size-3.5" aria-hidden="true" />
-                )}
+                <Minus className="size-3.5" aria-hidden="true" />
               </Button>
               <output
                 aria-label={t`Quantity ${item.quantity}`}
@@ -306,7 +381,7 @@ function CartItemRow({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                disabled={disabled || item.quantity >= CART_MAX_QUANTITY}
+                disabled={locked || item.quantity >= CART_MAX_QUANTITY}
                 aria-label={t`Increase quantity of ${item.title}`}
                 onClick={() => onUpdateQuantity(item.id, item.quantity + 1)}
               >

@@ -17,6 +17,8 @@ function item(overrides: Partial<CartItem> = {}): CartItem {
     price: "$24.00",
     href: "https://trailsupply.example.test/tumbler",
     quantity: 1,
+    checkoutStatus: "idle",
+    expiresAt: "2026-12-27T00:00:00.000Z",
     createdAt: "2026-12-13T00:00:00.000Z",
     updatedAt: "2026-12-13T00:00:00.000Z",
     ...overrides,
@@ -81,7 +83,7 @@ describe("cartItemFromProduct", () => {
 });
 
 describe("parseCartPrice", () => {
-  it("parses symbols, ISO codes, and US/EU decimal separators", () => {
+  it("parses symbols, ISO codes, symbol-less currencies, and US/EU decimal separators", () => {
     expect(parseCartPrice("$24.00")).toEqual({ currency: "USD", amount: 24 });
     expect(parseCartPrice("$1,299.99")).toEqual({ currency: "USD", amount: 1299.99 });
     expect(parseCartPrice("€19,50")).toEqual({ currency: "EUR", amount: 19.5 });
@@ -90,6 +92,22 @@ describe("parseCartPrice", () => {
     expect(parseCartPrice("CA$45.00")).toEqual({ currency: "CAD", amount: 45 });
     expect(parseCartPrice("¥3,000")).toEqual({ currency: "JPY", amount: 3000 });
     expect(parseCartPrice("₹1,499")).toEqual({ currency: "INR", amount: 1499 });
+    expect(parseCartPrice("CHF 49.00")).toEqual({ currency: "CHF", amount: 49 });
+    expect(parseCartPrice("CHF49.50")).toEqual({ currency: "CHF", amount: 49.5 });
+    expect(parseCartPrice("SEK 299")).toEqual({ currency: "SEK", amount: 299 });
+    expect(parseCartPrice("NOK 299")).toEqual({ currency: "NOK", amount: 299 });
+    expect(parseCartPrice("DKK 299")).toEqual({ currency: "DKK", amount: 299 });
+    expect(parseCartPrice("299 kr")).toEqual({ currency: "KR", amount: 299 });
+    expect(parseCartPrice("kr. 149,50")).toEqual({ currency: "KR", amount: 149.5 });
+  });
+
+  it("formats generic kr totals cleanly", () => {
+    expect(formatCartTotal({ currency: "KR", amount: 449, complete: true }, "en-US")).toBe(
+      "449 kr",
+    );
+    expect(formatCartTotal({ currency: "KR", amount: 449.5, complete: false }, "en-US")).toBe(
+      "449.50 kr+",
+    );
   });
 
   it("rejects ranges, recurring rates, and free-text labels", () => {
@@ -102,7 +120,7 @@ describe("parseCartPrice", () => {
 });
 
 describe("summarizeCart", () => {
-  it("groups items across stores in first-seen order with exact subtotals and total", () => {
+  it("groups items across stores in first-seen order with exact subtotals, total, and checkout flags", () => {
     const summary = summarizeCart([
       item({ id: "1", store: "Trail Supply", price: "$24.00", quantity: 2 }),
       item({
@@ -113,6 +131,7 @@ describe("summarizeCart", () => {
         price: "$30.00",
         href: "https://metrogoods.example.test/mug",
         quantity: 1,
+        checkoutStatus: "needs_input",
       }),
       item({
         id: "3",
@@ -122,11 +141,14 @@ describe("summarizeCart", () => {
         price: "$28.00",
         href: "https://trailsupply.example.test/ceramic",
         quantity: 1,
+        checkoutStatus: "checking_out",
       }),
     ]);
 
     expect(summary.totalQuantity).toBe(4);
     expect(summary.storeCount).toBe(2);
+    expect(summary.hasActiveCheckout).toBe(true);
+    expect(summary.hasNeedsInput).toBe(true);
     expect(summary.groups.map((g) => g.storeName)).toEqual(["Trail Supply", "Metro Goods"]);
     expect(summary.groups[0]?.subtotal).toEqual({ currency: "USD", amount: 76, complete: true });
     expect(summary.groups[1]?.subtotal).toEqual({ currency: "USD", amount: 30, complete: true });
@@ -139,6 +161,8 @@ describe("summarizeCart", () => {
       item({ id: "1", price: "$10.00", quantity: 1 }),
       item({ id: "2", itemKey: "k2", price: undefined, quantity: 1 }),
     ]);
+    expect(partial.hasActiveCheckout).toBe(false);
+    expect(partial.hasNeedsInput).toBe(false);
     expect(partial.total).toEqual({ currency: "USD", amount: 10, complete: false });
     expect(formatCartTotal(partial.total!, "en-US")).toBe("$10.00+");
 

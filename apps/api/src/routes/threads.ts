@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
+import { createAdapterContext, purchasePollJob, runJobKey } from "@rakazo/adapter-kit";
 import {
   claimNativeCalendar,
   finishNativeCalendar,
@@ -24,6 +24,7 @@ import {
   addThreadCartItem,
   answerToolQuestion,
   appendEventInTransaction,
+  cancelThreadCartCheckout,
   clearThreadCart,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
@@ -33,11 +34,13 @@ import {
   loadMessageAuthor,
   lockSpaceGroup,
   removeThreadCartItem,
+  startThreadCartCheckout,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
   updateThreadCartItem,
   withTransactionRetry,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {
@@ -206,6 +209,25 @@ export function threadsRoutes(ctx: RouterContext) {
       clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
         return clearThreadCart(deps.prisma, { threadId });
+      }),
+      startCartCheckout: authed.threads.startCartCheckout.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return startThreadCartCheckout(deps.prisma, { threadId });
+      }),
+      cancelCartCheckout: authed.threads.cancelCartCheckout.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        const { cart, canceledPurchaseIds } = await cancelThreadCartCheckout(deps.prisma, {
+          threadId,
+        });
+        await Promise.all(
+          canceledPurchaseIds.map((purchaseId) => {
+            const key = purchasePollJob(purchaseId).replaceKey;
+            return key
+              ? bestEffort("cancel purchase poll", deps.jobs.cancel(key))
+              : Promise.resolve();
+          }),
+        );
+        return cart;
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {

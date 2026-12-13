@@ -1495,24 +1495,31 @@ model Thread {
 }
 
 model ThreadCartItem {
-  id            String   @id @default(cuid())
-  spaceId       String
-  space         Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  threadId      String
-  thread        Thread   @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  itemKey       String
-  title         String
-  store         String?
-  price         String?
-  image         String?
-  href          String?
-  quantity      Int      @default(1)
-  addedByUserId String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id                String    @id @default(cuid())
+  spaceId           String
+  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  threadId          String
+  thread            Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  itemKey           String
+  title             String
+  store             String?
+  price             String?
+  image             String?
+  href              String?
+  quantity          Int       @default(1)
+  checkoutStatus    String    @default("idle")
+  checkoutId        String?
+  checkoutStartedAt DateTime?
+  paidAt            DateTime?
+  paidCheckoutId    String?
+  expiresAt         DateTime
+  addedByUserId     String?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@unique([threadId, itemKey])
   @@index([threadId, createdAt])
+  @@index([threadId, expiresAt])
   @@index([spaceId])
   @@map("thread_cart_items")
 }

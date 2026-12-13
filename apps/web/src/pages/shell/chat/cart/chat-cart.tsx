@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import type { CartAddItemInput, ProductItem, ThreadCart } from "@rakazo/contracts";
-import { cartItemFromProduct, cartItemKey, newClientId } from "@rakazo/core";
+import { cartItemFromProduct, cartItemKey, newClientId, summarizeCart } from "@rakazo/core";
 import { cartCheckoutText } from "@rakazo/i18n/cart-checkout";
 import { Badge, Button, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { IconTooltip } from "../../../../components/IconTooltip";
 import { composerDraftKey, offerComposerText } from "../../../../lib/composer/composer-draft";
 import type { ChatTarget } from "../../../../lib/query/query";
 import { queryClient, useSave, useSpaceQueries } from "../../../../lib/query/query";
+import { useSpaceRpc } from "../../../../lib/query/space-rpc";
 import { errorText } from "../../../../lib/query/user-error";
 import { ChatCartContext, useChatCart } from "./chat-cart-context";
 import { ChatCartSheet } from "./chat-cart-sheet";
@@ -22,15 +23,19 @@ export { ChatCartSheet } from "./chat-cart-sheet";
 export function ChatCartProvider({
   target,
   onSendMessage,
+  onReturnToChat,
   children,
 }: {
   target?: ChatTarget;
   /** Sends the checkout message in chat; falls back to offering it in the composer. */
   onSendMessage?: (text: string, mentions: never[], clientNonce: string) => Promise<boolean>;
+  /** Closes any open overlays underneath so Checkout and Back land directly in chat. */
+  onReturnToChat?: () => void;
   children: ReactNode;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
+  const rpc = useSpaceRpc();
   const [open, setOpenState] = useState(false);
   const setOpen = useCallback((next: boolean) => {
     if (next) toast.dismiss("cart-added");
@@ -55,8 +60,8 @@ export function ChatCartProvider({
   );
 
   const add = useSave<CartAddItemInput>({
-    save: async (item, rpc) => {
-      const next = await rpc.threads.addToCart({ ...target, item });
+    save: async (item, client) => {
+      const next = await client.threads.addToCart({ ...target, item });
       syncCart(next);
     },
     stale: [read.queryKey],
@@ -65,8 +70,8 @@ export function ChatCartProvider({
   });
 
   const update = useSave<{ itemId: string; quantity: number }>({
-    save: async ({ itemId, quantity }, rpc) => {
-      const next = await rpc.threads.updateCartItem({ ...target, itemId, quantity });
+    save: async ({ itemId, quantity }, client) => {
+      const next = await client.threads.updateCartItem({ ...target, itemId, quantity });
       syncCart(next);
     },
     stale: [read.queryKey],
@@ -74,8 +79,8 @@ export function ChatCartProvider({
   });
 
   const remove = useSave<string>({
-    save: async (itemId, rpc) => {
-      const next = await rpc.threads.removeCartItem({ ...target, itemId });
+    save: async (itemId, client) => {
+      const next = await client.threads.removeCartItem({ ...target, itemId });
       syncCart(next);
     },
     stale: [read.queryKey],
@@ -83,12 +88,22 @@ export function ChatCartProvider({
   });
 
   const clear = useSave<void>({
-    save: async (_input, rpc) => {
-      const next = await rpc.threads.clearCart({ ...target });
+    save: async (_input, client) => {
+      const next = await client.threads.clearCart({ ...target });
       syncCart(next);
     },
     stale: [read.queryKey],
     onFailed: (error) => toast.error(errorText(error, t`Could not clear cart`)),
+  });
+
+  const cancel = useSave<void>({
+    save: async (_input, client) => {
+      const next = await client.threads.cancelCartCheckout({ ...target });
+      syncCart(next);
+    },
+    stale: [read.queryKey],
+    onSaved: () => toast.success(t`Checkout cancelled`),
+    onFailed: (error) => toast.error(errorText(error, t`Could not cancel checkout`)),
   });
 
   const addRun = useRef(add.run);
@@ -99,11 +114,17 @@ export function ChatCartProvider({
   removeRun.current = remove.run;
   const clearRun = useRef(clear.run);
   clearRun.current = clear.run;
+  const cancelRun = useRef(cancel.run);
+  cancelRun.current = cancel.run;
   const onSendRef = useRef(onSendMessage);
   onSendRef.current = onSendMessage;
+  const onReturnRef = useRef(onReturnToChat);
+  onReturnRef.current = onReturnToChat;
 
   const items = data?.items ?? [];
-  const busy = add.pending || update.pending || remove.pending || clear.pending;
+  const busy = add.pending || update.pending || remove.pending || clear.pending || cancel.pending;
+
+  const summary = useMemo(() => summarizeCart(items), [items]);
 
   const quantitiesByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -112,8 +133,6 @@ export function ChatCartProvider({
     }
     return map;
   }, [items]);
-
-  const totalQuantity = useMemo(() => items.reduce((sum, item) => sum + item.quantity, 0), [items]);
 
   const quantityFor = useCallback(
     (item: ProductItem) => {
@@ -124,20 +143,36 @@ export function ChatCartProvider({
     [quantitiesByKey],
   );
 
-  const checkout = useCallback(async () => {
-    const text = cartCheckoutText(items);
-    if (!text || !target) return;
-    const sent = onSendRef.current ? await onSendRef.current(text, [], newClientId()) : false;
-    if (!sent) offerComposerText(composerDraftKey(target), text);
+  const returnToChat = useCallback(() => {
     setOpen(false);
-  }, [items, target]);
+    onReturnRef.current?.();
+  }, [setOpen]);
+
+  const checkout = useCallback(async () => {
+    if (!target || items.length === 0) return;
+    try {
+      const started = await rpc.threads.startCartCheckout(target);
+      syncCart(started.cart);
+      const text = cartCheckoutText(started.cart.items);
+      returnToChat();
+      if (!started.alreadyActive && text) {
+        const sent = onSendRef.current ? await onSendRef.current(text, [], newClientId()) : false;
+        if (!sent) offerComposerText(composerDraftKey(target), text);
+      }
+    } catch (error) {
+      toast.error(errorText(error, t`Could not start checkout`));
+    }
+  }, [items.length, target, rpc, syncCart, returnToChat, t]);
 
   const value = useMemo(
     () => ({
       items,
-      totalQuantity,
+      totalQuantity: summary.totalQuantity,
+      hasActiveCheckout: summary.hasActiveCheckout,
+      hasNeedsInput: summary.hasNeedsInput,
       open,
       setOpen,
+      returnToChat,
       busy,
       quantityFor,
       addProduct: target
@@ -152,8 +187,21 @@ export function ChatCartProvider({
       removeItem: target ? (itemId: string) => removeRun.current(itemId) : undefined,
       clearCart: target ? () => clearRun.current() : undefined,
       checkout: target ? checkout : undefined,
+      cancelCheckout: target ? () => cancelRun.current() : undefined,
     }),
-    [items, totalQuantity, open, busy, quantityFor, target, checkout],
+    [
+      items,
+      summary.totalQuantity,
+      summary.hasActiveCheckout,
+      summary.hasNeedsInput,
+      open,
+      setOpen,
+      returnToChat,
+      busy,
+      quantityFor,
+      target,
+      checkout,
+    ],
   );
 
   return (
@@ -170,7 +218,10 @@ export function ChatCartButton() {
   const cart = useChatCart();
   if (!cart || cart.totalQuantity <= 0) return null;
   const count = cart.totalQuantity;
-  const label = t`Cart (${plural(count, { one: "# item", other: "# items" })})`;
+  const countLabel = plural(count, { one: "# item", other: "# items" });
+  const label = cart.hasNeedsInput
+    ? t`Cart (${countLabel}, needs your input)`
+    : t`Cart (${countLabel})`;
   return (
     <IconTooltip label={label}>
       <Button
@@ -184,12 +235,22 @@ export function ChatCartButton() {
         className="app-no-drag gap-1.5 px-3"
       >
         <ShoppingCart strokeWidth={1.75} className="size-4.5" aria-hidden="true" />
+        <span className="hidden text-body-sm font-medium sm:inline">
+          <Trans>Cart</Trans>
+        </span>
         <Badge
           variant="secondary"
           className="h-5 min-w-5 justify-center rounded-full px-1.5 text-caption font-semibold tabular-nums"
         >
           {count}
         </Badge>
+        {cart.hasNeedsInput ? (
+          <span
+            data-testid="chat-cart-needs-input-dot"
+            className="size-2 rounded-full bg-warning"
+            aria-hidden="true"
+          />
+        ) : null}
       </Button>
     </IconTooltip>
   );

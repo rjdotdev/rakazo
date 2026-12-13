@@ -500,6 +500,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/updateCartItem", { botId: "missing-bot", itemId: "missing-item", quantity: 2 }],
       ["threads/removeCartItem", { botId: "missing-bot", itemId: "missing-item" }],
       ["threads/clearCart", { botId: "missing-bot" }],
+      ["threads/startCartCheckout", { botId: "missing-bot" }],
+      ["threads/cancelCartCheckout", { botId: "missing-bot" }],
       ["threads/subscribe", { botId: "missing-bot", cursor: -1 }],
       ["threads/send", { botId: "missing-bot", text: "Nope" }],
       [
@@ -989,6 +991,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/updateCartItem", { botId: ownerBot.id, itemId: "missing-item", quantity: 2 }],
       ["threads/removeCartItem", { botId: ownerBot.id, itemId: "missing-item" }],
       ["threads/clearCart", { botId: ownerBot.id }],
+      ["threads/startCartCheckout", { botId: ownerBot.id }],
+      ["threads/cancelCartCheckout", { botId: ownerBot.id }],
       ["threads/subscribe", { botId: ownerBot.id, cursor: -1 }],
       ["threads/send", { botId: ownerBot.id, text: "intruder message" }],
       ["threads/send", { botId: ownerBot.id, artifactIds: [ownerArtifact.id] }],

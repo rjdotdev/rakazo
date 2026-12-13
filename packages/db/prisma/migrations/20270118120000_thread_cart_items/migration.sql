@@ -9,6 +9,12 @@ CREATE TABLE "thread_cart_items" (
     "image" TEXT,
     "href" TEXT,
     "quantity" INTEGER NOT NULL DEFAULT 1,
+    "checkoutStatus" TEXT NOT NULL DEFAULT 'idle',
+    "checkoutId" TEXT,
+    "checkoutStartedAt" TIMESTAMP(3),
+    "paidAt" TIMESTAMP(3),
+    "paidCheckoutId" TEXT,
+    "expiresAt" TIMESTAMP(3) NOT NULL DEFAULT (CURRENT_TIMESTAMP + INTERVAL '14 days'),
     "addedByUserId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -21,6 +27,7 @@ CREATE TABLE "thread_cart_items" (
 
 CREATE UNIQUE INDEX "thread_cart_items_threadId_itemKey_key" ON "thread_cart_items"("threadId", "itemKey");
 CREATE INDEX "thread_cart_items_threadId_createdAt_idx" ON "thread_cart_items"("threadId", "createdAt");
+CREATE INDEX "thread_cart_items_threadId_expiresAt_idx" ON "thread_cart_items"("threadId", "expiresAt");
 CREATE INDEX "thread_cart_items_spaceId_idx" ON "thread_cart_items"("spaceId");
 
 ALTER TABLE "thread_cart_items" ENABLE ROW LEVEL SECURITY;
