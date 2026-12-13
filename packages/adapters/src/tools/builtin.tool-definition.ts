@@ -1,6 +1,5 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { FLEET_TOOL_NAMES } from "@rakazo/contracts";
-import { shoppingCartTool } from "../cart/shopping-cart.tool-definition.js";
 import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
@@ -24,7 +23,6 @@ export const DELEGATION_TOOL_NAMES = new Set<string>([
 export const builtinAgentTools: ConnectorTool[] = [
   ...computerTools,
   ...conversationTools,
-  shoppingCartTool,
   meetingTranscriptTool,
   routineItemsTool,
   ...serviceTools,

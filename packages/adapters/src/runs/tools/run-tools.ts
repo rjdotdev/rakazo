@@ -5,8 +5,6 @@ import {
   isTerminatingReplyResult,
 } from "../../approvals/approval-effect.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
-import { runShoppingCartTool } from "../../cart/shopping-cart.js";
-import { SHOPPING_CART_TOOL } from "../../cart/shopping-cart.tool-definition.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
@@ -75,7 +73,6 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(pageTools),
   ...Object.entries(memoryTools),
   [ROUTINE_ITEMS_TOOL, runRoutineItemsTool],
-  [SHOPPING_CART_TOOL, runShoppingCartTool],
   [
     READ_MEETING_TRANSCRIPT,
     async (ctx, call) => {

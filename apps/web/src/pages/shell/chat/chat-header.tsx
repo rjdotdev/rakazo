@@ -10,7 +10,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
-import { ChatCartButton } from "./cart/chat-cart";
+import { ChatCartButton } from "./chat-cart";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));

@@ -90,10 +90,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
       name.startsWith("generate_") || ["render_plot", "show_products", "save_page"].includes(name),
   ],
   ["cloud agents", (name) => name.startsWith("cloud_agent_")],
-  [
-    "purchases",
-    (name) => name.includes("purchase") || name === "paid_request" || name === "shopping_cart",
-  ],
+  ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
   ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],
 ];

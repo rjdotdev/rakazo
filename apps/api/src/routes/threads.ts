@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { createAdapterContext, purchasePollJob, runJobKey } from "@rakazo/adapter-kit";
+import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
 import {
   claimNativeCalendar,
   finishNativeCalendar,
@@ -21,26 +21,18 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   AnswerTooLongError,
-  addThreadCartItem,
   answerToolQuestion,
   appendEventInTransaction,
-  cancelThreadCartCheckout,
-  clearThreadCart,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
-  listThreadCart,
   loadMessageAuthor,
   lockSpaceGroup,
-  removeThreadCartItem,
-  startThreadCartCheckout,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
-  updateThreadCartItem,
   withTransactionRetry,
 } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import {
@@ -49,6 +41,7 @@ import {
   routineTestTarget,
 } from "../routines/routines.js";
 import { exportChat } from "../threads/chat-export.js";
+import { clearThreadCart, listThreadCart, setThreadCartItem } from "../threads/thread-cart.js";
 import { skipThreadImage } from "../threads/thread-images.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import {
@@ -185,49 +178,15 @@ export function threadsRoutes(ctx: RouterContext) {
         });
         return listThreadCart(deps.prisma, threadId);
       }),
-      addToCart: authed.threads.addToCart.handler(async ({ context, input }) => {
+      setCartItem: authed.threads.setCartItem.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return addThreadCartItem(deps.prisma, {
-          spaceId: context.actor.spaceId,
-          threadId,
-          item: input.item,
-          addedByUserId: context.actor.userId,
-        });
-      }),
-      updateCartItem: authed.threads.updateCartItem.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return updateThreadCartItem(deps.prisma, {
-          threadId,
-          itemId: input.itemId,
-          quantity: input.quantity,
-        });
-      }),
-      removeCartItem: authed.threads.removeCartItem.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return removeThreadCartItem(deps.prisma, { threadId, itemId: input.itemId });
+        await setThreadCartItem(deps.prisma, threadId, input);
+        return { ok: true };
       }),
       clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return clearThreadCart(deps.prisma, { threadId });
-      }),
-      startCartCheckout: authed.threads.startCartCheckout.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        return startThreadCartCheckout(deps.prisma, { threadId });
-      }),
-      cancelCartCheckout: authed.threads.cancelCartCheckout.handler(async ({ context, input }) => {
-        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        const { cart, canceledPurchaseIds } = await cancelThreadCartCheckout(deps.prisma, {
-          threadId,
-        });
-        await Promise.all(
-          canceledPurchaseIds.map((purchaseId) => {
-            const key = purchasePollJob(purchaseId).replaceKey;
-            return key
-              ? bestEffort("cancel purchase poll", deps.jobs.cancel(key))
-              : Promise.resolve();
-          }),
-        );
-        return cart;
+        await clearThreadCart(deps.prisma, threadId);
+        return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {

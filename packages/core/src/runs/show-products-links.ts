@@ -14,10 +14,3 @@ export function productLinks(args: Record<string, unknown>): string[] {
     ])
     .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
 }
-
-/** The addresses a shopping_cart call writes into a cart item's link or photo. */
-export function cartToolLinks(args: Record<string, unknown>): string[] {
-  return [args.href, args.image].filter(
-    (link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link),
-  );
-}

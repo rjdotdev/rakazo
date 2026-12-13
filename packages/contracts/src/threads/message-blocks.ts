@@ -62,7 +62,7 @@ export const ProductItemSchema = z.strictObject({
   reviews: z.number().int().nonnegative().optional(),
 });
 
-const MAX_PRODUCTS = 10;
+export const MAX_PRODUCTS = 10;
 export const ProductsInputSchema = z.strictObject({
   items: z.array(ProductItemSchema).min(1).max(MAX_PRODUCTS),
 });

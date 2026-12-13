@@ -12,7 +12,6 @@
     "./avatar-set-request": "./src/avatar-set-request.prompt.ts",
     "./billing": "./src/billing.ts",
     "./bot-removal": "./src/bot-removal.ts",
-    "./cart-checkout": "./src/cart-checkout.ts",
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
     "./cron": "./src/cron.ts",

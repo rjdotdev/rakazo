@@ -7,7 +7,7 @@ import {
   useLinkFavicon,
   useNativeLinkConfirm,
 } from "@rakazo/chat-ui/native";
-import type { ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem } from "@rakazo/contracts";
 import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
 import { productBuyText } from "@rakazo/i18n/product-buy";
 import type { ColorTokens } from "@rakazo/ui-tokens";
@@ -29,8 +29,8 @@ import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
-import { useThreadCartContext } from "./cart/use-thread-cart";
 import type { MessageActionProps } from "./message-bubble";
+import { useThreadCartItems } from "./thread-cart";
 
 const CARD_GAP = 12;
 const CARD_MAX_WIDTH = 280;
@@ -40,15 +40,22 @@ export function ProductsBlockView({
   items,
   actionProps,
   target,
+  cart: { messageId, before },
 }: {
   items: readonly ProductItem[];
   actionProps: MessageActionProps;
   /** The chat whose composer an item's purchase is offered to. */
   target: { botId: string } | { groupId: string };
+  /** The message, and its blocks before these: cart positions count the product items before. */
+  cart: { messageId: string; before: readonly MessageBlock[] };
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
-  const cart = useThreadCartContext();
+  const cartItems = useThreadCartItems();
+  const offset = before.reduce(
+    (total, block) => total + (block.kind === "products" ? block.items.length : 0),
+    0,
+  );
   const onBuy = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -100,9 +107,11 @@ export function ProductsBlockView({
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
             onBuy={onBuy}
-            onAddToCart={readOnly ? undefined : cart?.addProduct}
-            inCartCount={cart?.quantityFor(item) ?? 0}
-            onOpenCart={cart ? () => cart.setOpen(true) : undefined}
+            inCart={cartItems ? cartItems.has(messageId, offset + index) : undefined}
+            onCart={
+              cartItems?.set &&
+              ((inCart) => cartItems.set?.({ messageId, index: offset + index, inCart }))
+            }
           />
         ))}
       </ScrollView>
@@ -130,9 +139,8 @@ function ProductCard({
   loads,
   onFail,
   onBuy,
-  onAddToCart,
-  inCartCount = 0,
-  onOpenCart,
+  inCart,
+  onCart,
 }: {
   item: ProductItem;
   width: number;
@@ -141,17 +149,14 @@ function ProductCard({
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
   onBuy?: (item: ProductItem) => void;
-  onAddToCart?: (item: ProductItem) => void;
-  inCartCount?: number;
-  onOpenCart?: () => void;
+  /** Absent where the chat has no cart. */
+  inCart?: boolean;
+  onCart?: (inCart: boolean) => void;
 }) {
   const { t } = useLingui();
   const open = useNativeLinkConfirm();
   const order = productLinkHref(item.orderHref);
-  const buyable = Boolean(productBuyTarget(item));
-  const buy = buyable ? onBuy : undefined;
-  const addToCart = buyable ? onAddToCart : undefined;
-  const inCart = inCartCount > 0;
+  const buy = productBuyTarget(item) ? onBuy : undefined;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
@@ -219,40 +224,27 @@ function ProductCard({
           style={styles.action}
         />
       ) : (
-        (buy || addToCart) && (
-          <View style={styles.actionsRow}>
-            {buy && (
+        buy && (
+          <View style={styles.actions}>
+            <NativeActionButton
+              label={t`Buy`}
+              accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
+              prominence="secondary"
+              size="compact"
+              onPress={() => buy(item)}
+            />
+            {inCart !== undefined && (
               <NativeActionButton
-                label={t`Buy`}
-                accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
-                prominence="secondary"
-                size="compact"
-                onPress={() => buy(item)}
-              />
-            )}
-            {addToCart && (
-              <NativeActionButton
-                label={
-                  inCart
-                    ? inCartCount > 1
-                      ? t`In cart (${ph({ count: inCartCount })})`
-                      : t`In cart`
-                    : t`Add to cart`
-                }
+                label={inCart ? t`In cart` : t`Add to cart`}
                 accessibilityLabel={
                   inCart
-                    ? t`${ph({ title: item.title })} in cart (${ph({ count: inCartCount })}), open cart`
+                    ? t`Remove ${ph({ title: item.title })} from cart`
                     : t`Add ${ph({ title: item.title })} to cart`
-                }
-                icon={
-                  inCart
-                    ? { ios: "checkmark", android: "checkmark" }
-                    : { ios: "cart.badge.plus", android: "cart-outline" }
                 }
                 prominence="secondary"
                 size="compact"
-                selected={inCart}
-                onPress={() => (inCart && onOpenCart ? onOpenCart() : addToCart(item))}
+                disabled={!onCart}
+                onPress={() => onCart?.(!inCart)}
               />
             )}
           </View>
@@ -370,7 +362,7 @@ const styles = StyleSheet.create({
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
   action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
-  actionsRow: {
+  actions: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,

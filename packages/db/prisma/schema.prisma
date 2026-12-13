@@ -987,7 +987,6 @@ model Space {
   botSections                 BotSection[]
   botDeletions                BotDeletion[]
   threads                     Thread[]
-  threadCartItems             ThreadCartItem[]
   events                      Event[]
   tasks                       Task[]
   runs                        Run[]
@@ -1486,42 +1485,11 @@ model Thread {
   runs                        Run[]
   routines                    Routine[]
   phoneCalls                  PhoneCall[]
-  cartItems                   ThreadCartItem[]
 
   @@index([spaceId])
   @@index([spaceId, userId])
   @@index([helperBotId])
   @@map("threads")
-}
-
-model ThreadCartItem {
-  id                String    @id @default(cuid())
-  spaceId           String
-  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  threadId          String
-  thread            Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
-  itemKey           String
-  title             String
-  store             String?
-  price             String?
-  image             String?
-  href              String?
-  quantity          Int       @default(1)
-  checkoutStatus    String    @default("idle")
-  checkoutId        String?
-  checkoutStartedAt DateTime?
-  paidAt            DateTime?
-  paidCheckoutId    String?
-  expiresAt         DateTime
-  addedByUserId     String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
-
-  @@unique([threadId, itemKey])
-  @@index([threadId, createdAt])
-  @@index([threadId, expiresAt])
-  @@index([spaceId])
-  @@map("thread_cart_items")
 }
 
 /// One member's personal state for a chat: how far they've read, and whether they've snoozed
@@ -1573,6 +1541,9 @@ model Message {
   externalTranscriptFor  ExternalMessage?
   steeringMessages SteeringMessage[]
   pinnedAt         DateTime?
+  /// Positions of this product card's items in the chat's cart, added at cartedAt.
+  cartItems        Int[]     @default([])
+  cartedAt         DateTime?
   createdAt        DateTime  @default(now())
 
   @@unique([threadId, seq])
@@ -1580,7 +1551,8 @@ model Message {
   @@index([replyToMessageId])
   @@index([runId, seq])
   @@index([searchTokens], type: Gin)
-  // Partial indexes messages_tool_work_idx and messages_thread_pins_idx are created in SQL.
+  // Partial indexes messages_tool_work_idx, messages_thread_pins_idx and messages_thread_cart_idx
+  // are created in SQL.
   @@map("messages")
 }
 

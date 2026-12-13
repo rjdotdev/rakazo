@@ -2,12 +2,6 @@ import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
-import {
-  CART_MAX_QUANTITY,
-  CartAddItemInputSchema,
-  CartCheckoutResultSchema,
-  ThreadCartSchema,
-} from "../cart/cart.js";
 import { Id } from "../ids.js";
 import {
   TOOL_QUESTION_FIELDS_MAX,
@@ -26,10 +20,11 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { MAX_PRODUCTS } from "./message-blocks.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
-import { PinnedMessageSchema } from "./thread-message.js";
+import { CartItemSchema, PinnedMessageSchema } from "./thread-message.js";
 import {
   threadSendInput,
   threadSendOutput,
@@ -134,22 +129,21 @@ export const threadsRpc = {
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
-    cart: oc.input(threadTarget).output(ThreadCartSchema),
-    addToCart: oc
-      .input(threadTarget.safeExtend({ item: CartAddItemInputSchema }))
-      .output(ThreadCartSchema),
-    updateCartItem: oc
+    cart: oc.input(threadTarget).output(z.array(CartItemSchema)),
+    setCartItem: oc
       .input(
         threadTarget.safeExtend({
-          itemId: Id,
-          quantity: z.number().int().min(0).max(CART_MAX_QUANTITY),
+          messageId: Id,
+          index: z
+            .number()
+            .int()
+            .min(0)
+            .max(MAX_PRODUCTS - 1),
+          inCart: z.boolean(),
         }),
       )
-      .output(ThreadCartSchema),
-    removeCartItem: oc.input(threadTarget.safeExtend({ itemId: Id })).output(ThreadCartSchema),
-    clearCart: oc.input(threadTarget).output(ThreadCartSchema),
-    startCartCheckout: oc.input(threadTarget).output(CartCheckoutResultSchema),
-    cancelCartCheckout: oc.input(threadTarget).output(ThreadCartSchema),
+      .output(z.object({ ok: z.literal(true) })),
+    clearCart: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
         threadTarget.safeExtend({

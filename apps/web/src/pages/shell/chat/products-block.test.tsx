@@ -67,20 +67,11 @@ afterEach(() => {
 });
 
 // Most cases read as someone who turned on loading web images.
-const render = (
-  items: ProductItem[],
-  loadRemote = true,
-  onBuy?: (item: ProductItem) => void,
-  cart?: {
-    onAddToCart?: (item: ProductItem) => void;
-    cartQuantity?: (item: ProductItem) => number;
-    onOpenCart?: () => void;
-  },
-) =>
+const render = (items: ProductItem[], loadRemote = true, onBuy?: (item: ProductItem) => void) =>
   act(() =>
     root.render(
       <RemoteImagesContext.Provider value={loadRemote}>
-        <ProductsBlockView items={items} onBuy={onBuy} {...cart} />
+        <ProductsBlockView items={items} onBuy={onBuy} />
       </RemoteImagesContext.Provider>,
     ),
   );
@@ -257,39 +248,4 @@ it("offers to buy a linked item, and opens an ordered item's order instead", () 
   expect(order?.getAttribute("href")).toBe(orderHref);
   expect(order?.getAttribute("aria-label")).toBe("View order for Metro mug");
   expect(unlinked!.textContent).not.toContain("Buy");
-});
-
-it("offers Add to cart alongside Buy, reflects in-cart state, and opens cart when already added", () => {
-  const onBuy = vi.fn();
-  const onAddToCart = vi.fn();
-  const onOpenCart = vi.fn();
-  const orderedItem = {
-    ...tumbler,
-    title: "Pocket thermos",
-    orderHref: "https://shop.example.test/orders/1",
-  };
-  const secondItem = { ...tumbler, title: "Metro mug", href: "https://shop.example.test/mug" };
-  render([tumbler, secondItem, orderedItem], true, onBuy, {
-    onAddToCart,
-    cartQuantity: (item) => (item.title === "Metro mug" ? 2 : 0),
-    onOpenCart,
-  });
-
-  const [first, second, ordered] = container.querySelectorAll("li");
-  const addBtn = first!.querySelector<HTMLButtonElement>(
-    `[aria-label="Add ${tumbler.title} to cart"]`,
-  );
-  expect(addBtn?.textContent).toContain("Add to cart");
-  act(() => addBtn!.click());
-  expect(onAddToCart).toHaveBeenCalledWith(tumbler);
-
-  const inCartBtn = second!.querySelector<HTMLButtonElement>(
-    '[aria-label="Metro mug in cart (2), open cart"]',
-  );
-  expect(inCartBtn?.textContent).toContain("In cart (2)");
-  expect(inCartBtn?.getAttribute("aria-pressed")).toBe("true");
-  act(() => inCartBtn!.click());
-  expect(onOpenCart).toHaveBeenCalledOnce();
-
-  expect(ordered!.textContent).not.toContain("Add to cart");
 });

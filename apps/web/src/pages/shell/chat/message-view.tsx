@@ -57,7 +57,7 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
-import { useChatCart } from "./cart/chat-cart-context";
+import { useChatCart } from "./chat-cart";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -546,7 +546,8 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products")
+          if (block.kind === "products") {
+            const offset = productOffset(blocks, i);
             return (
               <ProductsBlockView
                 key={i}
@@ -555,11 +556,16 @@ export const MessageView = memo(function MessageView({
                   const text = productBuyText(item);
                   if (text) offerComposerText(composerDraftKey(artifactTarget), text);
                 }}
-                onAddToCart={cart?.addProduct}
-                cartQuantity={cart?.quantityFor}
-                onOpenCart={cart ? () => cart.setOpen(true) : undefined}
+                inCart={cart ? (index) => cart.has(message.id, offset + index) : undefined}
+                onCart={
+                  cart?.setItem
+                    ? (index, inCart) =>
+                        cart.setItem?.({ messageId: message.id, index: offset + index, inCart })
+                    : undefined
+                }
               />
             );
+          }
           if (block.kind === "chart") {
             return (
               <div key={i} className="flex justify-start">
@@ -855,4 +861,11 @@ function BotMention({
       {name}
     </button>
   );
+}
+
+/** Where a products block's items start among the message's product items: a cart position. */
+function productOffset(blocks: readonly MessageBlock[], blockIndex: number) {
+  return blocks
+    .slice(0, blockIndex)
+    .reduce((total, block) => total + (block.kind === "products" ? block.items.length : 0), 0);
 }

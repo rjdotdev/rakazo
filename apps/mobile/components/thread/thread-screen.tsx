@@ -84,13 +84,11 @@ import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { SelectTextSheet } from "../messages/select-text-sheet";
-import { CartComposerBar } from "./cart/cart-composer-bar";
-import { CartSheet } from "./cart/cart-sheet";
-import { ThreadCartContext, useThreadCart } from "./cart/use-thread-cart";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
 import { SelectionBar } from "./selection-bar";
+import { ThreadCartContext, useThreadCart } from "./thread-cart";
 import { ThreadComposerDock } from "./thread-composer-dock";
 import { ThreadEdgeFade } from "./thread-edge-fade";
 import { ThreadErrorNotice, ThreadFetchErrorNotice } from "./thread-error-notice";
@@ -479,13 +477,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     readOnly,
     jump,
   });
-
   const cart = useThreadCart({
     target: groupId ? { groupId } : { botId },
     enabled: Boolean(botId || groupId),
     focused,
     readOnly,
-    onCheckedOut: () => void bestEffort("refresh after cart checkout", refresh()),
   });
 
   const headerOptions = useThreadHeader({
@@ -500,6 +496,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     composingBots,
     onShowPins: pins.show,
+    onShowCart: cart.show,
+    cartCount: cart.count,
     onCleared: history.clear,
   });
 
@@ -652,24 +650,24 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   );
 
   return (
-    <Animated.View style={[{ flex: 1 }, androidKeyboardPadding]}>
-      <Stack.Screen options={headerOptions} />
-      <KeyboardAvoidingView
-        enabled={!isAndroid && avoidKeyboard}
-        // Padding always settles to zero. "height" stays shrunk when the keyboard hides without
-        // move frames, such as when a pushed screen closes with its own keyboard up.
-        behavior="padding"
-        keyboardVerticalOffset={threadKeyboardVerticalOffset({
-          os: Platform.OS,
-          floatingHeader: threadHeaderFloats(),
-          nativeHeaderHeight,
-        })}
-        style={{ flex: 1, backgroundColor: tokens.background }}
-      >
-        {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
-        <View style={{ flex: 1 }}>
-          <NewestPageCards.Provider value={newestPages}>
-            <ThreadCartContext.Provider value={cart}>
+    <ThreadCartContext value={cart.context}>
+      <Animated.View style={[{ flex: 1 }, androidKeyboardPadding]}>
+        <Stack.Screen options={headerOptions} />
+        <KeyboardAvoidingView
+          enabled={!isAndroid && avoidKeyboard}
+          // Padding always settles to zero. "height" stays shrunk when the keyboard hides without
+          // move frames, such as when a pushed screen closes with its own keyboard up.
+          behavior="padding"
+          keyboardVerticalOffset={threadKeyboardVerticalOffset({
+            os: Platform.OS,
+            floatingHeader: threadHeaderFloats(),
+            nativeHeaderHeight,
+          })}
+          style={{ flex: 1, backgroundColor: tokens.background }}
+        >
+          {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
+          <View style={{ flex: 1 }}>
+            <NewestPageCards.Provider value={newestPages}>
               <ThreadMessageList
                 scroll={scroll}
                 pinnedListHandlers={paging.pinnedListHandlers}
@@ -688,108 +686,106 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
                 loadingNewer={paging.loadingNewer}
                 showLatest={showLatest}
               />
-            </ThreadCartContext.Provider>
-          </NewestPageCards.Provider>
-          {headerHeight > 0 ? (
-            // Ends halfway down the floating header's 44pt pills.
-            <ThreadEdgeFade
-              edge="top"
-              style={{ height: headerHeight - THREAD_HEADER_PILL_BOTTOM_INSET - 22 }}
+            </NewestPageCards.Provider>
+            {headerHeight > 0 ? (
+              // Ends halfway down the floating header's 44pt pills.
+              <ThreadEdgeFade
+                edge="top"
+                style={{ height: headerHeight - THREAD_HEADER_PILL_BOTTOM_INSET - 22 }}
+              />
+            ) : null}
+            {/* Shrinks (the suggestion lists scroll) so the input and Send stay above the keyboard. */}
+            <ThreadComposerDock
+              hidden={readOnly}
+              keyboardProgress={keyboard.progress}
+              columnPadding={columnPadding}
+              notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
+              onHeight={setDockHeight}
+              replyTarget={replyTarget}
+              authorOf={(message) =>
+                messageAuthorName(
+                  message ?? {},
+                  userId,
+                  (replyBotId) =>
+                    botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
+                  { you: t`You`, bot: t`Bot` },
+                )
+              }
+              replyQuotes={replyQuotes}
+              onRemoveQuote={composer.removeQuote}
+              onCommentQuote={composer.setQuoteComment}
+              threadTarget={artifactTarget}
+              onDismissReply={() => replyToMessage(null)}
+              attachmentNotice={attachments.attachmentNotice}
+              attachments={attachments.activePendingAttachments}
+              selectionBar={
+                selection.ids ? (
+                  <SelectionBar
+                    count={selection.count}
+                    onCancel={selection.cancel}
+                    onCopy={() => void selection.copy()}
+                  />
+                ) : undefined
+              }
+              onRemoveAttachment={(id) =>
+                attachments.setPendingAttachments((current) =>
+                  current.filter((item) => item.id !== id),
+                )
+              }
+            >
+              <ThreadComposer
+                key={threadKey}
+                ref={composer.composerRef}
+                draftScope={draftScope}
+                agentSkills={agentSkills}
+                composerMentionTargets={composerMentionTargets}
+                onMentionRequested={onMentionRequested}
+                composerPrompt={composerPrompt}
+                replyTargetId={replyTarget?.id}
+                replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
+                  messageId: message.id,
+                  text,
+                  ...(comment ? { comment } : {}),
+                }))}
+                attachmentIds={attachments.activePendingAttachments.map(
+                  (attachment) => attachment.id,
+                )}
+                botId={botId}
+                onCall={onCall}
+                sending={attachments.shareImporting}
+                styles={styles}
+                attachActions={attachments.attachActions}
+                attachFrom={attachments.attachFrom}
+                send={composer.send}
+                startVoiceCall={startVoiceCall}
+                onSlashAction={composer.runSlashAction}
+                onEmptied={composer.composerEmptied}
+                model={composerModel}
+              />
+            </ThreadComposerDock>
+          </View>
+          {selectableText !== null ? (
+            <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
+          ) : null}
+          <RunErrorSheet
+            details={detailsOpen ? runError : null}
+            summary={normalizedRunError?.summary}
+            onClose={() => setDetailsOpen(false)}
+            action={runErrorAction}
+            retry={visibleRetry}
+          />
+          {quoteTarget ? (
+            <QuoteSheet
+              message={quoteTarget}
+              onCancel={() => setQuoteTarget(null)}
+              onQuote={(excerpt) => {
+                composer.addQuote(quoteTarget, excerpt);
+                setQuoteTarget(null);
+              }}
             />
           ) : null}
-          {/* Shrinks (the suggestion lists scroll) so the input and Send stay above the keyboard. */}
-          <ThreadComposerDock
-            hidden={readOnly}
-            keyboardProgress={keyboard.progress}
-            columnPadding={columnPadding}
-            notice={<ThreadFetchErrorNotice error={error} showingSaved={showingSaved} />}
-            onHeight={setDockHeight}
-            replyTarget={replyTarget}
-            authorOf={(message) =>
-              messageAuthorName(
-                message ?? {},
-                userId,
-                (replyBotId) =>
-                  botDisplayName(snap?.members, mentionBots, replyBotId) ?? displayName,
-                { you: t`You`, bot: t`Bot` },
-              )
-            }
-            replyQuotes={replyQuotes}
-            onRemoveQuote={composer.removeQuote}
-            onCommentQuote={composer.setQuoteComment}
-            threadTarget={artifactTarget}
-            onDismissReply={() => replyToMessage(null)}
-            attachmentNotice={attachments.attachmentNotice}
-            attachments={attachments.activePendingAttachments}
-            cartBar={cart.totalQuantity > 0 ? <CartComposerBar cart={cart} /> : undefined}
-            selectionBar={
-              selection.ids ? (
-                <SelectionBar
-                  count={selection.count}
-                  onCancel={selection.cancel}
-                  onCopy={() => void selection.copy()}
-                />
-              ) : undefined
-            }
-            onRemoveAttachment={(id) =>
-              attachments.setPendingAttachments((current) =>
-                current.filter((item) => item.id !== id),
-              )
-            }
-          >
-            <ThreadComposer
-              key={threadKey}
-              ref={composer.composerRef}
-              draftScope={draftScope}
-              agentSkills={agentSkills}
-              composerMentionTargets={composerMentionTargets}
-              onMentionRequested={onMentionRequested}
-              composerPrompt={composerPrompt}
-              replyTargetId={replyTarget?.id}
-              replyQuotes={replyQuotes.map(({ message, text, comment }) => ({
-                messageId: message.id,
-                text,
-                ...(comment ? { comment } : {}),
-              }))}
-              attachmentIds={attachments.activePendingAttachments.map(
-                (attachment) => attachment.id,
-              )}
-              botId={botId}
-              onCall={onCall}
-              sending={attachments.shareImporting}
-              styles={styles}
-              attachActions={attachments.attachActions}
-              attachFrom={attachments.attachFrom}
-              send={composer.send}
-              startVoiceCall={startVoiceCall}
-              onSlashAction={composer.runSlashAction}
-              onEmptied={composer.composerEmptied}
-              model={composerModel}
-            />
-          </ThreadComposerDock>
-        </View>
-        {selectableText !== null ? (
-          <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
-        ) : null}
-        <CartSheet cart={cart} />
-        <RunErrorSheet
-          details={detailsOpen ? runError : null}
-          summary={normalizedRunError?.summary}
-          onClose={() => setDetailsOpen(false)}
-          action={runErrorAction}
-          retry={visibleRetry}
-        />
-        {quoteTarget ? (
-          <QuoteSheet
-            message={quoteTarget}
-            onCancel={() => setQuoteTarget(null)}
-            onQuote={(excerpt) => {
-              composer.addQuote(quoteTarget, excerpt);
-              setQuoteTarget(null);
-            }}
-          />
-        ) : null}
-      </KeyboardAvoidingView>
-    </Animated.View>
+        </KeyboardAvoidingView>
+      </Animated.View>
+    </ThreadCartContext>
   );
 }

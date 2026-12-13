@@ -513,11 +513,6 @@ export function userTurnInstructions(parts: {
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
-      "shopping_cart",
-      "Use shopping_cart to view or edit the chat's cart across stores. When checking out, read the cart, group items by store, confirm items, shipping and totals before paying, mark lines needs_input whenever waiting on the user, never buy a line already paid, and call complete_items as each store's order succeeds.",
-    ),
-    offeredBuiltinClause(
-      parts.disabledBuiltinTools,
       "save_page",
       'For a dashboard, report, tracker or comparison, build a page with save_page (load it with find_tool, then call it with {"help": true} for the kit guide). To change a page, pass its pageId with edits or new source instead of making a new page. {"list": true} lists your pages with their pageIds. In your reply, mention the page by its title; never paste its source.',
     ),
