@@ -64,7 +64,7 @@ import {
   vaultRow,
 } from "./vault-access.js";
 import { findCommandVariableConflict } from "./vault-commands.js";
-import { findBotSecret } from "./vault-items.js";
+import { findBotSecret, findSiteLogins } from "./vault-items.js";
 import { passwordRedactionForms } from "./vault-redaction.js";
 import { isUnreadableVaultValue, openVaultValue, sealVaultValue } from "./vault-values.js";
 
@@ -395,7 +395,7 @@ export async function generateBotSecret(input: {
       .join("; ");
     return { result: { error: `Invalid secret — ${detail}` } };
   }
-  const { name, type, origin, username } = parsed.data;
+  const { name, type, origin, username, allowExistingSite } = parsed.data;
   // The same normalization as request_secret, so a sign-up page URL saves its origin.
   const { destination, error } = resolveRequestSecretDestination({
     credential: { name, origin, auth: { type } },
@@ -419,6 +419,34 @@ export async function generateBotSecret(input: {
           }
         : { error: "A credential with this name already exists. Use another name." },
     };
+  }
+  if (type === "login" && !allowExistingSite) {
+    const matches = await findSiteLogins(
+      input.prisma,
+      input.secretStore,
+      input.scope,
+      destination.origin,
+    );
+    if (!("error" in matches)) {
+      if (matches.exact.length > 0) {
+        return {
+          result: {
+            error:
+              "A login is already saved for this site; fill it with browser_act fill_secret, or confirm with the user and pass allowExistingSite: true to create another account.",
+            existingLogins: matches.exact,
+          },
+        };
+      }
+      if (matches.related.length > 0) {
+        return {
+          result: {
+            error:
+              "A login is already saved for a related site on this domain; check with the user whether they already have an account here, or pass allowExistingSite: true to create a new account.",
+            relatedLogins: matches.related,
+          },
+        };
+      }
+    }
   }
   const commandFound = command && (await findBotSecret(input.prisma, input.scope, command.name));
   if (commandFound) {

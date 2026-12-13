@@ -41,6 +41,7 @@ import {
   vaultFields,
   vaultRow,
 } from "./vault-access.js";
+import { normalizeSiteAccountOrigin, relatedSiteKey, siteMatchKind } from "./vault-site-match.js";
 import { itemBotsInEverySpace } from "./vault-spaces.js";
 import { openVaultValue } from "./vault-values.js";
 
@@ -84,6 +85,116 @@ export async function findSiteLogin(prisma: PrismaClient, scope: BotSecretScope,
   return found.length === 1 ? found[0] : null;
 }
 
+type ListedSecretRow = {
+  id: string;
+  userId: string;
+  spaceId: string | null;
+  ciphertext: string;
+  name: string;
+  origin: string;
+  auth: unknown;
+  title: string;
+  note: string;
+  alsoOn: string[];
+};
+
+async function formatBotSecretRow(
+  prisma: PrismaClient,
+  secretStore: Pick<SecretStore, "load">,
+  { id, userId, spaceId, ciphertext, title, note, alsoOn, ...row }: ListedSecretRow,
+) {
+  // Opened once for the preview and the provider listing.
+  let opened: Promise<string> | undefined;
+  const read = () =>
+    (opened ??= openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }));
+  const preview = await itemPreview(
+    prisma,
+    secretStore,
+    { id, userId, spaceId, ciphertext, auth: row.auth },
+    read,
+  );
+  const view = botSecretToolView({ name: row.name, origin: row.origin, auth: row.auth });
+  return {
+    ...view,
+    ...loginHints(alsoOn, preview),
+    ...(await providerLoginListing(row.auth, read)),
+    ...(title ? { title } : {}),
+    ...(note ? { note } : {}),
+    ...(preview?.card
+      ? {
+          card: {
+            ...preview.card,
+            expiry: cardExpiry(preview.card),
+            // The bot picks another card, or asks, before a checkout declines this one.
+            ...(cardExpired(preview.card, new Date()) ? { expired: true } : {}),
+          },
+        }
+      : preview?.contact
+        ? { contact: preview.contact }
+        : {}),
+  };
+}
+
+/**
+ * Checks the usable vault logins for `site`, returning non-secret listings separated into:
+ * - `exact`: saved logins matching this exact normalized HTTPS origin (or its `alsoOn` sites)
+ * - `related`: saved logins on another host of the same registrable site (never auto-filled)
+ */
+export async function findSiteLogins(
+  prisma: PrismaClient,
+  secretStore: Pick<SecretStore, "load">,
+  scope: BotSecretScope,
+  site: string,
+) {
+  const origin = normalizeSiteAccountOrigin(site);
+  if (!origin) {
+    return {
+      error: "A valid HTTPS site address or domain is required, such as https://www.example.com.",
+    };
+  }
+  const rows = await prisma.vaultCredential.findMany({
+    where: await usableVaultFields(prisma, scope),
+    select: { ...metadata, ...labels, ...vaultRow, alsoOn: true },
+    orderBy: { name: "asc" },
+  });
+  const exactRows: ListedSecretRow[] = [];
+  const relatedRows: ListedSecretRow[] = [];
+  for (const row of rows) {
+    let loginOrigin: string;
+    try {
+      const normalized = normalizeSecretDestination(row);
+      if (normalized.auth.type !== "login") continue;
+      loginOrigin = normalized.origin;
+    } catch {
+      continue;
+    }
+    const match = siteMatchKind(origin, loginOrigin, row.alsoOn);
+    if (match === "exact") exactRows.push(row);
+    else if (match === "related") relatedRows.push(row);
+  }
+  // Own-origin logins appear before logins that only list this site under alsoOn.
+  exactRows.sort((a, b) => {
+    const aOwn = a.origin === origin ? 0 : 1;
+    const bOwn = b.origin === origin ? 0 : 1;
+    return aOwn - bOwn || a.name.localeCompare(b.name);
+  });
+  const [exact, related] = await Promise.all([
+    mapConcurrent(exactRows, VAULT_UNLOCK_CONCURRENCY, (row) =>
+      formatBotSecretRow(prisma, secretStore, row),
+    ),
+    mapConcurrent(relatedRows, VAULT_UNLOCK_CONCURRENCY, (row) =>
+      formatBotSecretRow(prisma, secretStore, row),
+    ),
+  ]);
+  const siteKey = relatedSiteKey(origin);
+  return {
+    origin,
+    ...(siteKey ? { site: siteKey } : {}),
+    exact,
+    related,
+  };
+}
+
 /**
  * What list_secrets shows. A contact is shown in full, since the bot types it into forms; a card
  * only as its brand, last four digits, expiry and name, never its number or security code.
@@ -99,41 +210,8 @@ export async function listBotSecrets(
     orderBy: { name: "asc" },
   });
   // Each preview may be a remote store read: a full Vault reads a few at a time.
-  return mapConcurrent(
-    rows,
-    VAULT_UNLOCK_CONCURRENCY,
-    async ({ id, userId, spaceId, ciphertext, title, note, alsoOn, ...row }) => {
-      // Opened once for the preview and the provider listing.
-      let opened: Promise<string> | undefined;
-      const read = () =>
-        (opened ??= openVaultValue(prisma, secretStore, { id, userId, spaceId, ciphertext }));
-      const preview = await itemPreview(
-        prisma,
-        secretStore,
-        { id, userId, spaceId, ciphertext, auth: row.auth },
-        read,
-      );
-      const view = botSecretToolView({ name: row.name, origin: row.origin, auth: row.auth });
-      return {
-        ...view,
-        ...loginHints(alsoOn, preview),
-        ...(await providerLoginListing(row.auth, read)),
-        ...(title ? { title } : {}),
-        ...(note ? { note } : {}),
-        ...(preview?.card
-          ? {
-              card: {
-                ...preview.card,
-                expiry: cardExpiry(preview.card),
-                // The bot picks another card, or asks, before a checkout declines this one.
-                ...(cardExpired(preview.card, new Date()) ? { expired: true } : {}),
-              },
-            }
-          : preview?.contact
-            ? { contact: preview.contact }
-            : {}),
-      };
-    },
+  return mapConcurrent(rows, VAULT_UNLOCK_CONCURRENCY, (row) =>
+    formatBotSecretRow(prisma, secretStore, row),
   );
 }
 
