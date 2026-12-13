@@ -509,3 +509,32 @@ describe("computer file helpers without a computer", () => {
     expect(get).not.toHaveBeenCalled();
   });
 });
+
+describe("show_restaurants", () => {
+  beforeEach(() => vi.mocked(publishMessage).mockReset());
+  const showRestaurants = (args: unknown, secrets: string[] = []) =>
+    fileTools.show_restaurants!(
+      { run, deps, secrets } as RunContext,
+      { args, finish: async (result: unknown) => result } as unknown as ToolCall,
+    );
+  const card = {
+    partySize: 4,
+    date: "2026-12-18",
+    venues: [{ name: "Lantern Room", url: "https://lantern.example.test/book", times: ["19:15"] }],
+  };
+
+  it("shows nothing for an impossible date or time, or a date that is a secret", async () => {
+    const venue = card.venues[0]!;
+    for (const [bad, secrets] of [
+      [{ date: "2026-02-30" }, []],
+      [{ venues: [{ ...venue, times: ["25:00"] }] }, []],
+      [{ venues: [{ ...venue, url: "http://lantern.example.test" }] }, []],
+      [{}, ["2026-12-18"]],
+      [{ venues: [venue, { ...venue, name: "Pot" }] }, ["Lantern Room, Pot"]],
+      [{ venues: [{ ...venue, name: "Lantern`s" }] }, ["Lantern's"]],
+    ] as const) {
+      expect(await showRestaurants({ ...card, ...bad }, [...secrets])).toHaveProperty("error");
+    }
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+});

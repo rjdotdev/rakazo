@@ -49,6 +49,7 @@ export {
   matchesArtifactDateFilter,
   matchesArtifactQuery,
 } from "../messages/attachments.js";
+export { diningTextLines } from "../messages/dining-text.js";
 export { previewSnippet } from "../messages/markdown-plain.js";
 export { projectMessageReactions } from "../messages/message-reactions.js";
 export {

@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
 import type { LoginFieldInput, MessageBlock } from "@rakazo/contracts";
-import { isAttachmentAudioMimeType } from "@rakazo/contracts";
+import { isAttachmentAudioMimeType, isResultCard } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import { isApprovalAskBlock, isQuestionAskBlock, messagingProviderLabel } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -62,6 +62,7 @@ import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskBlock } from "./ask-block";
+import { DiningBlockView } from "./dining-blocks";
 import { McpAppCard } from "./mcp-app-card";
 import type { MessageRowActions } from "./message-row";
 import { PeerReceiptLine } from "./peer-receipt-line";
@@ -135,7 +136,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
   return (
     isSpecialMessageBlock(block) ||
     block.kind === "page" ||
-    block.kind === "products" ||
+    isResultCard(block) ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
     block.kind === "tool_question"
@@ -182,6 +183,10 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           actionProps={props.actionProps}
           target={target}
         />
+      );
+    if (first.kind === "dining")
+      return (
+        <DiningBlockView key={`dining-${index}`} block={first} message={message} target={target} />
       );
     if (first.kind === "app")
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;

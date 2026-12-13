@@ -2,6 +2,7 @@ import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   BotSecretName,
   botSecretDestinationSchema,
+  DiningInputSchema,
   GenerateSecretInput,
   LOGIN_FIELD_LIMIT,
   MEMORY_INDEX_PATH,
@@ -266,6 +267,12 @@ export const conversationTools: ConnectorTool[] = [
     description:
       "Show product cards when the answer is a set of products to compare or buy. Use real product photos (images, best first) and links (href) from what you found. Each product needs at least one photo. Never invent prices. Set inStock: false for sold-out items. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
+  },
+  {
+    name: "show_restaurants",
+    description:
+      "Show restaurants with the open times you saw on their booking pages (url) for one party and date. Tapping a time drafts a request to book it.",
+    inputSchema: z.toJSONSchema(DiningInputSchema, { io: "input" }),
   },
   {
     name: "save_page",

@@ -9,7 +9,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { consecutiveImageRun } from "@rakazo/contracts";
+import { consecutiveImageRun, isResultCard } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
@@ -62,6 +62,7 @@ import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
+import { DiningBlockView } from "./dining-blocks";
 import type { GalleryImage } from "./image-gallery";
 import { MessageImageRow } from "./image-gallery";
 import {
@@ -240,7 +241,7 @@ export const MessageView = memo(function MessageView({
   const textAnchorIndex = firstTextIndex;
   const canReadAloud =
     textAnchorIndex !== -1 ||
-    message.blocks.some((block) => block.kind === "feedback_receipt" || block.kind === "products");
+    message.blocks.some((block) => block.kind === "feedback_receipt" || isResultCard(block));
   const hoverAnchorIndex =
     textAnchorIndex === -1 ? blocks.findIndex((block) => block.kind === "ask") : textAnchorIndex;
   const peerReceipt = isPeerReceiptBlocks(message.blocks);
@@ -582,6 +583,17 @@ export const MessageView = memo(function MessageView({
                 onNotifyRestock={(item) => {
                   const text = restockNotifyText(item);
                   if (text) offerComposerText(composerDraftKey(artifactTarget), text);
+                }}
+              />
+            );
+          if (block.kind === "dining")
+            return (
+              <DiningBlockView
+                key={i}
+                block={block}
+                onBook={(offer) => {
+                  offerComposerText(composerDraftKey(artifactTarget), offer);
+                  onReply(message);
                 }}
               />
             );

@@ -7,6 +7,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { isQuestionAskBlock } from "../asks/ask-kind.js";
 import { blocksToAgentHistoryText } from "./attachments.js";
+import { diningCard } from "./dining-text.js";
 import {
   compactReplyExcerpt,
   MAX_QUOTABLE_SOURCE_LENGTH,
@@ -196,6 +197,8 @@ function replyBlockText(block: MessageBlock): string {
     case "chart":
     case "routine_event":
       return block.name;
+    case "dining":
+      return (diningCard(block)?.venues ?? []).map((venue) => venue.name).join(", ");
     case "products":
       return block.items.map((item) => item.title).join(", ");
     case "app":

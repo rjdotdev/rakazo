@@ -337,6 +337,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "remember",
   "render_plot",
   "show_products",
+  "show_restaurants",
   "request_secret",
   "save_memory",
   "save_page",
@@ -490,6 +491,7 @@ function whatCouldSend(
     case "launch_app":
       return String(args.uri ?? "").trim() ? "other" : undefined;
     case "show_products":
+    case "show_restaurants":
       return productLinks(args).length > 0 ? "other" : undefined;
     default:
       return undefined;

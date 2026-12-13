@@ -71,6 +71,32 @@ export const ProductsInputSchema = z.strictObject({
 export const ProductsBlock = ProductsInputSchema.extend({ kind: z.literal("products") });
 export type ProductItem = z.infer<typeof ProductItemSchema>;
 
+export const DiningInputSchema = z.strictObject({
+  partySize: z.number().int().min(1).max(20),
+  date: z.iso.date(),
+  venues: z
+    .array(
+      z.strictObject({
+        name: z.string().trim().min(1).max(200),
+        url: z.string().max(2_048),
+        times: z
+          .array(z.iso.time({ precision: -1 }))
+          .min(1)
+          .max(8),
+      }),
+    )
+    .min(1)
+    .max(10),
+});
+export const DiningBlockSchema = DiningInputSchema.extend({ kind: z.literal("dining") });
+export type DiningBlock = z.infer<typeof DiningBlockSchema>;
+
+export const RESULT_CARD_KINDS = ["products", "dining"] as const;
+export const isResultCard = (block: {
+  kind: unknown;
+}): block is Extract<MessageBlock, { kind: (typeof RESULT_CARD_KINDS)[number] }> =>
+  RESULT_CARD_KINDS.includes(block.kind as never);
+
 /** What a routine row in the chat says happened. */
 export const RoutineEventChange = z.enum([
   "created",
@@ -297,6 +323,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     lines: z.number().int().nonnegative(),
     durationSeconds: z.number().int().nonnegative().optional(),
   }),
+  DiningBlockSchema,
   z.object({ kind: z.literal("meta"), text: z.string() }),
   z.object({
     kind: z.literal("feedback_receipt"),

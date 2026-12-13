@@ -1,7 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/native";
+import { isResultCard } from "@rakazo/contracts";
 import type { PeerConversation } from "@rakazo/core";
 import {
+  diningTextLines,
   displayName,
   loadPeerHistory,
   newestPageCards,
@@ -206,10 +208,13 @@ export default function PeerChat() {
                     );
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
-                  if (block.kind === "products")
+                  if (isResultCard(block))
                     return (
                       <Text key={index} style={styles.muted}>
-                        {productTextLines(block).join("\n")}
+                        {(block.kind === "products"
+                          ? productTextLines(block)
+                          : diningTextLines(block, { links: false })
+                        ).join("\n")}
                       </Text>
                     );
                   if (block.kind !== "file" && block.kind !== "image") return null;

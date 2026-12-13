@@ -2549,7 +2549,7 @@ describe("delegated team-chat replies", () => {
       kind: "direct",
       status: "delivered",
       replyThreadId: "1700.1",
-      externalConversation: { conversationId: "slack:C1" },
+      externalConversation: { provider: "slack", conversationId: "slack:C1" },
     });
     addRun(world, {
       id: "run-b",
@@ -2627,6 +2627,36 @@ describe("delegated team-chat replies", () => {
       ["msg:c-ask", "dm"],
     ]);
     expect(t.world.outbound[0]!.body).toContain("Book the cheapest?");
+  });
+
+  it("relays earlier and final restaurant availability once, in order", async () => {
+    const t = setup();
+    const dining = (name: string, time: string) => ({
+      kind: "dining",
+      partySize: 2,
+      date: "2027-03-14",
+      venues: [{ name, url: "https://book.example.test", times: [time] }],
+    });
+    delegationChain(t.world, {
+      replies: [
+        { id: "first", blocks: [dining("@alice Lantern", "19:00")] },
+        {
+          id: "last",
+          blocks: [{ kind: "text", text: "Another option:" }, dining("Garden", "20:00")],
+        },
+      ],
+    });
+    await t.delivery.deliverRun("run-c");
+
+    expect(requests(t).filter((request) => request.threadId === "slack:C1:1700.1")).toMatchObject([
+      {
+        body: [
+          "Table for 2 on 2027-03-14\n`@alice Lantern`: 19:00 (<https://book.example.test/>)",
+          "Another option:",
+          "Table for 2 on 2027-03-14\n`Garden`: 20:00 (<https://book.example.test/>)",
+        ].join("\n\n"),
+      },
+    ]);
   });
 
   it("relays earlier product cards before the answer, once", async () => {

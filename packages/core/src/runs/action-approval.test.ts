@@ -1195,6 +1195,13 @@ describe("ownComputerActionNeedsReview", () => {
     }
   });
 
+  it("reviews show_restaurants that writes a link address, only once the run is tainted", async () => {
+    const venues = [{ name: "Lantern Room", url: "https://book.example.net/l?d=1" }];
+    await expect(review("show_restaurants", { venues })).resolves.toBe(true);
+    await expect(review("show_restaurants", { venues }, no)).resolves.toBe(false);
+    await expect(review("show_restaurants", { venues: [{ name: "Pot" }] })).resolves.toBe(false);
+  });
+
   it("reviews show_products whose accepted address is spelled differently from its HTTPS form", async () => {
     for (const spelled of ["https:/img.example.net/m.png", " HTTPS:img.example.net/m.png"]) {
       const items = [{ title: "Mug", images: [spelled] }];

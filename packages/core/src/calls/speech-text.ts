@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { diningTextLines } from "../messages/dining-text.js";
 import { feedbackReceiptText } from "../messages/message-text.js";
 import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
@@ -339,6 +340,7 @@ export function speechFromBlocks(blocks: MessageBlock[]): string {
       if (block.kind === "ask") return block.text;
       if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
       if (block.kind === "products") return productTextLines(block, { links: false }).join("\n");
+      if (block.kind === "dining") return diningTextLines(block, { links: false }).join("\n");
       if (block.kind === "cloud_agent")
         return `${block.title}: ${block.status}${block.prUrl ? ` ${block.prUrl}` : ""}`;
       if (block.kind === "computer") return block.text;
