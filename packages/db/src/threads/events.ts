@@ -26,6 +26,7 @@ import {
   publishRosterChange,
 } from "../bots/roster-changes.js";
 import { draftRecordingsOfLease } from "../bots/teaching-recordings.js";
+import { clearThreadCartInTransaction } from "../cart/thread-cart.js";
 import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -330,6 +331,7 @@ export async function clearThread(
       select: { nextMessageSeq: true, historyCompactionGeneration: true, userId: true },
     });
     await clearThreadReads(tx, input.threadId);
+    await clearThreadCartInTransaction(tx, input.threadId);
     const activeRuns = await tx.run.findMany({
       where: {
         spaceId: input.spaceId,

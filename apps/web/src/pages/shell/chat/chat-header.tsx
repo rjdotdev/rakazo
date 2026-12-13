@@ -10,6 +10,7 @@ import { IconTooltip } from "../../../components/IconTooltip";
 import { InviteDialog } from "../../../components/spaces/InviteDialog";
 import { WindowChrome } from "../../../components/WindowChrome";
 import { desktopBridge, windowChromeKind } from "../../../lib/platform/desktop";
+import { ChatCartButton } from "./cart/chat-cart";
 import { MessagePinsMenu } from "./message-pins";
 
 const MeetingsDialog = lazy(() => import("../meetings/meetings-dialog"));
@@ -101,6 +102,7 @@ export function ChatHeader({
         <div />
       )}
       <div className="flex items-center justify-self-end gap-2">
+        <ChatCartButton />
         {phoneCallsEnabled && !inGroup && active ? (
           <IconTooltip label={inCall ? t`Open call` : t`Call`}>
             <Button

@@ -48,6 +48,7 @@ export const BUILTIN_TOOL_NAMES = [
   "forget_secret",
   "render_plot",
   "show_products",
+  "shopping_cart",
   "save_page",
   "generate_image",
   "generate_video",

@@ -2,6 +2,7 @@ import { eventIterator, oc } from "@orpc/contract";
 import * as z from "zod";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
+import { CART_MAX_QUANTITY, CartAddItemInputSchema, ThreadCartSchema } from "../cart/cart.js";
 import { Id } from "../ids.js";
 import {
   TOOL_QUESTION_FIELDS_MAX,
@@ -128,6 +129,20 @@ export const threadsRpc = {
     setPin: oc
       .input(threadTarget.safeExtend({ messageId: Id, pinned: z.boolean() }))
       .output(z.object({ ok: z.literal(true) })),
+    cart: oc.input(threadTarget).output(ThreadCartSchema),
+    addToCart: oc
+      .input(threadTarget.safeExtend({ item: CartAddItemInputSchema }))
+      .output(ThreadCartSchema),
+    updateCartItem: oc
+      .input(
+        threadTarget.safeExtend({
+          itemId: Id,
+          quantity: z.number().int().min(0).max(CART_MAX_QUANTITY),
+        }),
+      )
+      .output(ThreadCartSchema),
+    removeCartItem: oc.input(threadTarget.safeExtend({ itemId: Id })).output(ThreadCartSchema),
+    clearCart: oc.input(threadTarget).output(ThreadCartSchema),
     react: oc
       .input(
         threadTarget.safeExtend({

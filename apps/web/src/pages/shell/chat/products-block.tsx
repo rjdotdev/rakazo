@@ -11,7 +11,7 @@ import type { ProductItem } from "@rakazo/contracts";
 import { productBuyTarget, productLinkHref, productPhotos, productStoreName } from "@rakazo/core";
 import { Badge, Button, buttonVariants } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
-import { ChevronLeftIcon, ChevronRightIcon, ImageIcon } from "lucide-react";
+import { Check, ChevronLeftIcon, ChevronRightIcon, ImageIcon, ShoppingCart } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -21,10 +21,19 @@ type RowEdges = { start: boolean; end: boolean; rtl: boolean };
 export function ProductsBlockView({
   items,
   onBuy,
+  onAddToCart,
+  cartQuantity,
+  onOpenCart,
 }: {
   items: readonly ProductItem[];
   /** Offers to buy an item; absent where the reader cannot write in the chat. */
   onBuy?: (item: ProductItem) => void;
+  /** Adds an item to this chat's cart; absent where cart writes are unavailable. */
+  onAddToCart?: (item: ProductItem) => void;
+  /** Quantity of an item currently in this chat's cart. */
+  cartQuantity?: (item: ProductItem) => number;
+  /** Opens this chat's cart when tapping an item already in the cart. */
+  onOpenCart?: () => void;
 }) {
   const { t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
@@ -86,7 +95,15 @@ export function ProductsBlockView({
           className="flex list-none snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none]"
         >
           {items.map((item, index) => (
-            <ProductCard key={`${item.title}-${index}`} item={item} loads={loads} onBuy={onBuy} />
+            <ProductCard
+              key={`${item.title}-${index}`}
+              item={item}
+              loads={loads}
+              onBuy={onBuy}
+              onAddToCart={onAddToCart}
+              inCartCount={cartQuantity?.(item) ?? 0}
+              onOpenCart={onOpenCart}
+            />
           ))}
         </ul>
         {edges.start && (
@@ -159,15 +176,24 @@ function ProductCard({
   item,
   loads,
   onBuy,
+  onAddToCart,
+  inCartCount = 0,
+  onOpenCart,
 }: {
   item: ProductItem;
   loads: (src: string) => boolean;
   onBuy?: (item: ProductItem) => void;
+  onAddToCart?: (item: ProductItem) => void;
+  inCartCount?: number;
+  onOpenCart?: () => void;
 }) {
   const { t } = useLingui();
   const { title } = item;
   const order = productLinkHref(item.orderHref);
-  const buy = productBuyTarget(item) ? onBuy : undefined;
+  const buyable = Boolean(productBuyTarget(item));
+  const buy = buyable ? onBuy : undefined;
+  const addToCart = buyable ? onAddToCart : undefined;
+  const inCart = inCartCount > 0;
   const track = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
@@ -255,17 +281,42 @@ function ProductCard({
           </a>
         </div>
       ) : (
-        buy && (
-          <div className="px-4 pb-4">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label={t`Buy ${title}`}
-              onClick={() => buy(item)}
-            >
-              {t`Buy`}
-            </Button>
+        (buy || addToCart) && (
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+            {buy && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-label={t`Buy ${title}`}
+                onClick={() => buy(item)}
+              >
+                {t`Buy`}
+              </Button>
+            )}
+            {addToCart && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-pressed={inCart || undefined}
+                aria-label={
+                  inCart ? t`${title} in cart (${inCartCount}), open cart` : t`Add ${title} to cart`
+                }
+                onClick={() => (inCart && onOpenCart ? onOpenCart() : addToCart(item))}
+              >
+                {inCart ? (
+                  <Check data-icon="inline-start" aria-hidden="true" />
+                ) : (
+                  <ShoppingCart data-icon="inline-start" aria-hidden="true" />
+                )}
+                {inCart
+                  ? inCartCount > 1
+                    ? t`In cart (${inCartCount})`
+                    : t`In cart`
+                  : t`Add to cart`}
+              </Button>
+            )}
           </div>
         )
       )}

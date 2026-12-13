@@ -57,6 +57,7 @@ import { useOpenPage } from "../../../lib/pages/pages";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { ImportSetupCard } from "../bots/import-setup-card";
+import { useChatCart } from "./cart/chat-cart-context";
 import { QuoteWells, ReplyLine } from "./chat-context";
 import { FALLBACK_BOT_COLOR, previewMessageText } from "./chat-shared";
 import type { GalleryImage } from "./image-gallery";
@@ -168,6 +169,7 @@ export const MessageView = memo(function MessageView({
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
 }) {
   const { t } = useLingui();
+  const cart = useChatCart();
   const isNarration =
     message.role === "bot" &&
     message.blocks.length > 0 &&
@@ -553,6 +555,9 @@ export const MessageView = memo(function MessageView({
                   const text = productBuyText(item);
                   if (text) offerComposerText(composerDraftKey(artifactTarget), text);
                 }}
+                onAddToCart={cart?.addProduct}
+                cartQuantity={cart?.quantityFor}
+                onOpenCart={cart ? () => cart.setOpen(true) : undefined}
               />
             );
           if (block.kind === "chart") {

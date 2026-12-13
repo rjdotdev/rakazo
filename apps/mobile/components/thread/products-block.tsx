@@ -29,6 +29,7 @@ import { offerComposerText } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
+import { useThreadCartContext } from "./cart/use-thread-cart";
 import type { MessageActionProps } from "./message-bubble";
 
 const CARD_GAP = 12;
@@ -47,6 +48,7 @@ export function ProductsBlockView({
 }) {
   const { t } = useLingui();
   const readOnly = useThreadReadOnly();
+  const cart = useThreadCartContext();
   const onBuy = readOnly
     ? undefined
     : (item: ProductItem) => {
@@ -98,6 +100,9 @@ export function ProductsBlockView({
             loads={loads}
             onFail={(src) => setFailed((current) => new Set(current).add(src))}
             onBuy={onBuy}
+            onAddToCart={readOnly ? undefined : cart?.addProduct}
+            inCartCount={cart?.quantityFor(item) ?? 0}
+            onOpenCart={cart ? () => cart.setOpen(true) : undefined}
           />
         ))}
       </ScrollView>
@@ -125,6 +130,9 @@ function ProductCard({
   loads,
   onFail,
   onBuy,
+  onAddToCart,
+  inCartCount = 0,
+  onOpenCart,
 }: {
   item: ProductItem;
   width: number;
@@ -133,11 +141,17 @@ function ProductCard({
   loads: (src: string) => boolean;
   onFail: (src: string) => void;
   onBuy?: (item: ProductItem) => void;
+  onAddToCart?: (item: ProductItem) => void;
+  inCartCount?: number;
+  onOpenCart?: () => void;
 }) {
   const { t } = useLingui();
   const open = useNativeLinkConfirm();
   const order = productLinkHref(item.orderHref);
-  const buy = productBuyTarget(item) ? onBuy : undefined;
+  const buyable = Boolean(productBuyTarget(item));
+  const buy = buyable ? onBuy : undefined;
+  const addToCart = buyable ? onAddToCart : undefined;
+  const inCart = inCartCount > 0;
   // Swiping between a product's photos would fight the swipe between products, so the card shows
   // the first photo that loads.
   const photo = productPhotos(item).find(loads);
@@ -205,15 +219,43 @@ function ProductCard({
           style={styles.action}
         />
       ) : (
-        buy && (
-          <NativeActionButton
-            label={t`Buy`}
-            accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
-            prominence="secondary"
-            size="compact"
-            onPress={() => buy(item)}
-            style={styles.action}
-          />
+        (buy || addToCart) && (
+          <View style={styles.actionsRow}>
+            {buy && (
+              <NativeActionButton
+                label={t`Buy`}
+                accessibilityLabel={t`Buy ${ph({ title: item.title })}`}
+                prominence="secondary"
+                size="compact"
+                onPress={() => buy(item)}
+              />
+            )}
+            {addToCart && (
+              <NativeActionButton
+                label={
+                  inCart
+                    ? inCartCount > 1
+                      ? t`In cart (${ph({ count: inCartCount })})`
+                      : t`In cart`
+                    : t`Add to cart`
+                }
+                accessibilityLabel={
+                  inCart
+                    ? t`${ph({ title: item.title })} in cart (${ph({ count: inCartCount })}), open cart`
+                    : t`Add ${ph({ title: item.title })} to cart`
+                }
+                icon={
+                  inCart
+                    ? { ios: "checkmark", android: "checkmark" }
+                    : { ios: "cart.badge.plus", android: "cart-outline" }
+                }
+                prominence="secondary"
+                size="compact"
+                selected={inCart}
+                onPress={() => (inCart && onOpenCart ? onOpenCart() : addToCart(item))}
+              />
+            )}
+          </View>
         )
       )}
     </View>
@@ -328,6 +370,13 @@ const styles = StyleSheet.create({
   card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   link: { flexGrow: 1 },
   action: { alignSelf: "flex-start", marginHorizontal: 16, marginBottom: 16 },
+  actionsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 16,
+  },
   photo: { alignItems: "center", justifyContent: "center", padding: 12 },
   photoImage: { width: "100%", height: "100%" },
   badge: {

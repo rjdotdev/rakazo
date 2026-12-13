@@ -84,6 +84,8 @@ import { liveEndRunError } from "../../lib/thread/thread-window";
 import { RunErrorSheet } from "../cards/run-error-sheet";
 import { ThreadComposer } from "../composer/thread-composer";
 import { SelectTextSheet } from "../messages/select-text-sheet";
+import { CartSheet } from "./cart/cart-sheet";
+import { ThreadCartContext, useThreadCart } from "./cart/use-thread-cart";
 import { FailedSendBubble } from "./failed-send-bubble";
 import { createThreadHeaderStyles } from "./header/thread-header-styles";
 import { QuoteSheet } from "./quote-sheet";
@@ -477,6 +479,14 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     jump,
   });
 
+  const cart = useThreadCart({
+    target: groupId ? { groupId } : { botId },
+    enabled: Boolean(botId || groupId),
+    focused,
+    readOnly,
+    onCheckedOut: () => void bestEffort("refresh after cart checkout", refresh()),
+  });
+
   const headerOptions = useThreadHeader({
     botId,
     groupId,
@@ -489,6 +499,8 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     currentBotStatus,
     composingBots,
     onShowPins: pins.show,
+    cartCount: cart.totalQuantity,
+    onShowCart: () => cart.setOpen(true),
     onCleared: history.clear,
   });
 
@@ -658,24 +670,26 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         {/* The keyboard's padding shrinks this, so the floating composer rides above it. */}
         <View style={{ flex: 1 }}>
           <NewestPageCards.Provider value={newestPages}>
-            <ThreadMessageList
-              scroll={scroll}
-              pinnedListHandlers={paging.pinnedListHandlers}
-              threadKey={threadKey}
-              headerClearance={headerClearance}
-              bottomInset={bottomInset}
-              columnPadding={columnPadding}
-              visibleMessages={visibleMessages}
-              liveItems={liveItems}
-              renderItem={renderItem}
-              renderMessageRow={renderMessageRow}
-              loadEarlierControl={loadEarlierControl}
-              failedSendBubbles={failedSendBubbles}
-              errorNotice={errorNotice}
-              workingFooter={workingFooter}
-              loadingNewer={paging.loadingNewer}
-              showLatest={showLatest}
-            />
+            <ThreadCartContext.Provider value={cart}>
+              <ThreadMessageList
+                scroll={scroll}
+                pinnedListHandlers={paging.pinnedListHandlers}
+                threadKey={threadKey}
+                headerClearance={headerClearance}
+                bottomInset={bottomInset}
+                columnPadding={columnPadding}
+                visibleMessages={visibleMessages}
+                liveItems={liveItems}
+                renderItem={renderItem}
+                renderMessageRow={renderMessageRow}
+                loadEarlierControl={loadEarlierControl}
+                failedSendBubbles={failedSendBubbles}
+                errorNotice={errorNotice}
+                workingFooter={workingFooter}
+                loadingNewer={paging.loadingNewer}
+                showLatest={showLatest}
+              />
+            </ThreadCartContext.Provider>
           </NewestPageCards.Provider>
           {headerHeight > 0 ? (
             // Ends halfway down the floating header's 44pt pills.
@@ -757,6 +771,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
         {selectableText !== null ? (
           <SelectTextSheet text={selectableText} onClose={() => setSelectableText(null)} />
         ) : null}
+        <CartSheet cart={cart} />
         <RunErrorSheet
           details={detailsOpen ? runError : null}
           summary={normalizedRunError?.summary}

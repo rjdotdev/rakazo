@@ -33,6 +33,8 @@ export function useThreadHeader({
   composingBots,
   onCleared,
   onShowPins,
+  cartCount = 0,
+  onShowCart,
 }: {
   botId?: string;
   groupId?: string;
@@ -49,6 +51,8 @@ export function useThreadHeader({
   /** Runs once the server has cleared the conversation, from the bot's profile. */
   onCleared: () => void;
   onShowPins?: () => void;
+  cartCount?: number;
+  onShowCart?: () => void;
 }) {
   const { foreground } = useMobileTokens();
   const { t } = useLingui();
@@ -62,6 +66,9 @@ export function useThreadHeader({
   const showPins = useRef(onShowPins);
   showPins.current = onShowPins;
   const hasPins = Boolean(onShowPins);
+  const showCart = useRef(onShowCart);
+  showCart.current = onShowCart;
+  const hasCart = Boolean(onShowCart) && cartCount > 0;
 
   const cleared = useRef(onCleared);
   cleared.current = onCleared;
@@ -125,6 +132,7 @@ export function useThreadHeader({
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
         onInvite: canInvite && botId ? () => openInvite(router) : undefined,
         onShowPins: hasPins ? () => showPins.current?.() : undefined,
+        cart: hasCart ? { count: cartCount, onPress: () => showCart.current?.() } : undefined,
         restore: readOnly
           ? { onPress: () => void restoreConversation(), pending: restoring }
           : undefined,
@@ -139,6 +147,8 @@ export function useThreadHeader({
       canInvite,
       botId,
       hasPins,
+      hasCart,
+      cartCount,
       restoreConversation,
       restoring,
     ],

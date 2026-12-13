@@ -5,7 +5,7 @@ export { isSecretAskBlock } from "../asks/ask-kind.js";
 
 import { isRecord } from "../primitives/records.js";
 import { argumentGiven, writesRoutinePrompt } from "./given-arguments.js";
-import { HTTP_LINK, productLinks } from "./show-products-links.js";
+import { cartToolLinks, HTTP_LINK, productLinks } from "./show-products-links.js";
 
 const APPROVAL_EXEMPT_TOOLS = new Set([
   "computer_observe",
@@ -328,6 +328,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "remember",
   "render_plot",
   "show_products",
+  "shopping_cart",
   "request_secret",
   "save_memory",
   "save_page",
@@ -481,6 +482,8 @@ function whatCouldSend(
       return String(args.uri ?? "").trim() ? "other" : undefined;
     case "show_products":
       return productLinks(args).length > 0 ? "other" : undefined;
+    case "shopping_cart":
+      return cartToolLinks(args).length > 0 ? "other" : undefined;
     default:
       return undefined;
   }

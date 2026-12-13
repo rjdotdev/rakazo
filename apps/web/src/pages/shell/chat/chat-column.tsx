@@ -4,6 +4,7 @@ import { CallReturnBar } from "../../../components/call/CallCard";
 import { AttachmentPlaybackPausedContext } from "../../../lib/pages/attachment-playback-context";
 import type { ChatTarget } from "../../../lib/query/query";
 import { FileDropZoneContext } from "../composer/use-composer-file-drop";
+import { ChatCartProvider } from "./cart/chat-cart";
 import { ChatFindBar } from "./chat-find-bar";
 import { MessagePinsProvider } from "./message-pins";
 import "./chat-top-fade.css";
@@ -18,6 +19,7 @@ export function ChatColumn({
   header,
   pinTarget,
   onJumpToMessage,
+  onSendCartCheckout,
   children,
   composer,
 }: {
@@ -31,6 +33,7 @@ export function ChatColumn({
   header: ReactNode;
   pinTarget?: ChatTarget;
   onJumpToMessage?: (messageId: string) => void;
+  onSendCartCheckout?: (text: string, mentions: never[], clientNonce: string) => Promise<boolean>;
   children: ReactNode;
   composer: ReactNode;
 }) {
@@ -74,10 +77,12 @@ export function ChatColumn({
           </div>
         ) : null}
         <MessagePinsProvider target={pinTarget} onJump={onJumpToMessage}>
-          {header}
-          <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
-            {children}
-          </AttachmentPlaybackPausedContext>
+          <ChatCartProvider target={pinTarget} onSendMessage={onSendCartCheckout}>
+            {header}
+            <AttachmentPlaybackPausedContext value={drawerOpen || covered}>
+              {children}
+            </AttachmentPlaybackPausedContext>
+          </ChatCartProvider>
         </MessagePinsProvider>
       </div>
       <FileDropZoneContext value={dropZone}>{composer}</FileDropZoneContext>

@@ -21,16 +21,21 @@ import {
 import type { Prisma } from "@rakazo/db";
 import {
   AnswerTooLongError,
+  addThreadCartItem,
   answerToolQuestion,
   appendEventInTransaction,
+  clearThreadCart,
   createExternalConversationRepos,
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
+  listThreadCart,
   loadMessageAuthor,
   lockSpaceGroup,
+  removeThreadCartItem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
+  updateThreadCartItem,
   withTransactionRetry,
 } from "@rakazo/db";
 import { HANG_UP_PROMPT } from "../bots/hidden-turns.prompt.js";
@@ -170,6 +175,37 @@ export function threadsRoutes(ctx: RouterContext) {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
         await setMessagePin(deps.prisma, threadId, input.messageId, input.pinned);
         return { ok: true };
+      }),
+      cart: authed.threads.cart.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
+          includeArchived: true,
+        });
+        return listThreadCart(deps.prisma, threadId);
+      }),
+      addToCart: authed.threads.addToCart.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return addThreadCartItem(deps.prisma, {
+          spaceId: context.actor.spaceId,
+          threadId,
+          item: input.item,
+          addedByUserId: context.actor.userId,
+        });
+      }),
+      updateCartItem: authed.threads.updateCartItem.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return updateThreadCartItem(deps.prisma, {
+          threadId,
+          itemId: input.itemId,
+          quantity: input.quantity,
+        });
+      }),
+      removeCartItem: authed.threads.removeCartItem.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return removeThreadCartItem(deps.prisma, { threadId, itemId: input.itemId });
+      }),
+      clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
+        const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
+        return clearThreadCart(deps.prisma, { threadId });
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {
