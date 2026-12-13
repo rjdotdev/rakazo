@@ -85,9 +85,34 @@ export async function setThreadCartItem(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
-export async function clearThreadCart(prisma: PrismaClient, threadId: string) {
-  await prisma.message.updateMany({
-    where: { threadId, cartedAt: { not: null } },
-    data: { cartItems: [], cartedAt: null },
-  });
+/** Empties the cart, or removes only the named items so one added meanwhile stays. */
+export async function clearThreadCart(
+  prisma: PrismaClient,
+  threadId: string,
+  only?: ReadonlyArray<{ messageId: string; index: number }>,
+) {
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR NO KEY UPDATE`;
+    if (!only) {
+      await tx.message.updateMany({
+        where: { threadId, cartedAt: { not: null } },
+        data: { cartItems: [], cartedAt: null },
+      });
+      return;
+    }
+    const rows = await tx.message.findMany({
+      where: { threadId, id: { in: [...new Set(only.map((item) => item.messageId))] } },
+      select: { id: true, cartItems: true, cartedAt: true },
+    });
+    for (const row of rows) {
+      const removed = new Set(
+        only.filter((item) => item.messageId === row.id).map((item) => item.index),
+      );
+      const rest = row.cartItems.filter((index) => !removed.has(index));
+      await tx.message.update({
+        where: { id: row.id },
+        data: { cartItems: rest, cartedAt: rest.length ? row.cartedAt : null },
+      });
+    }
+  }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }

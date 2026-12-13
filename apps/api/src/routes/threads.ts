@@ -185,7 +185,7 @@ export function threadsRoutes(ctx: RouterContext) {
       }),
       clearCart: authed.threads.clearCart.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input);
-        await clearThreadCart(deps.prisma, threadId);
+        await clearThreadCart(deps.prisma, threadId, input.only);
         return { ok: true };
       }),
       messages: authed.threads.messages.handler(async ({ context, input }) => {

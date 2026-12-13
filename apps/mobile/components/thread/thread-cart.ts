@@ -47,7 +47,11 @@ export function useThreadCart({
     onFailed,
   });
   const clear = useSave({
-    save: (_: undefined, send) => send("threads/clearCart", target),
+    save: (only: readonly CartItem[] | undefined, send) =>
+      send("threads/clearCart", {
+        ...target,
+        ...(only ? { only: only.map(({ messageId, index }) => ({ messageId, index })) } : {}),
+      }),
     stale: [read.queryKey],
     onFailed,
   });
@@ -62,7 +66,7 @@ export function useThreadCart({
       const text = items.flatMap((entry) => productBuyText(entry.item) ?? []).join("\n");
       const key = target.groupId ?? target.botId;
       if (text && key) offerComposerText(key, text);
-      clear.run(undefined);
+      clear.run(items);
     };
     presentMessageActionSheet({
       title: t`Cart (${items.length})`,

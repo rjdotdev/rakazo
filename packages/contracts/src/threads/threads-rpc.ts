@@ -143,7 +143,26 @@ export const threadsRpc = {
         }),
       )
       .output(z.object({ ok: z.literal(true) })),
-    clearCart: oc.input(threadTarget).output(z.object({ ok: z.literal(true) })),
+    clearCart: oc
+      .input(
+        threadTarget.safeExtend({
+          /** Only these items, the ones a checkout handed off; omitted empties the cart. */
+          only: z
+            .array(
+              z.object({
+                messageId: Id,
+                index: z
+                  .number()
+                  .int()
+                  .min(0)
+                  .max(MAX_PRODUCTS - 1),
+              }),
+            )
+            .max(50)
+            .optional(),
+        }),
+      )
+      .output(z.object({ ok: z.literal(true) })),
     react: oc
       .input(
         threadTarget.safeExtend({

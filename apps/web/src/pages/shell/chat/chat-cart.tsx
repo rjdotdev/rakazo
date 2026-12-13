@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { CartItem, ProductItem } from "@rakazo/contracts";
 import { productLinkHref, productStoreName } from "@rakazo/core";
 import { productBuyText } from "@rakazo/i18n/product-buy";
@@ -47,7 +48,11 @@ export function ChatCartProvider({
     failed,
   });
   const clear = useSave({
-    save: (_: undefined, rpc) => rpc.threads.clearCart({ ...target }),
+    save: (only: readonly CartItem[] | undefined, rpc) =>
+      rpc.threads.clearCart({
+        ...target,
+        ...(only ? { only: only.map(({ messageId, index }) => ({ messageId, index })) } : {}),
+      }),
     stale: [read.queryKey],
     failed,
   });
@@ -71,7 +76,7 @@ export function ChatCartProvider({
               const text = items.flatMap((entry) => productBuyText(entry.item) ?? []).join("\n");
               if (text) offerComposerText(composerDraftKey(target), text);
               setOpen(false);
-              actions.current.clear(undefined);
+              actions.current.clear(items);
             }
           : undefined,
     };
@@ -125,7 +130,7 @@ function ChatCartSheet() {
             <Trans>Cart</Trans>
           </SheetTitle>
         </SheetHeader>
-        <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4">
+        <CartList>
           {cart.items.map((entry) => (
             <CartRow
               key={`${entry.messageId}:${entry.index}`}
@@ -142,7 +147,7 @@ function ChatCartSheet() {
               }
             />
           ))}
-        </ul>
+        </CartList>
         <SheetFooter className="flex-row justify-end border-t border-border">
           <Button variant="ghost" disabled={!cart.clear} onClick={() => cart.clear?.()}>
             <Trans>Clear</Trans>
@@ -157,6 +162,20 @@ function ChatCartSheet() {
         </SheetFooter>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** Product links go through the same confirmation as links in the chat; the sheet sits outside it. */
+function CartList({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLUListElement>(null);
+  const linkDialog = useLinkPrompt(list);
+  return (
+    <>
+      <ul ref={list} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4">
+        {children}
+      </ul>
+      {linkDialog}
+    </>
   );
 }
 

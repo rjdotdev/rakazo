@@ -85,6 +85,9 @@ describe.skipIf(!enabled)("chat cart (PostgreSQL)", () => {
       await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 2, inCart: false });
       expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([0]);
 
+      await setThreadCartItem(prisma, threadId, { messageId: cards.id, index: 1, inCart: true });
+      await clearThreadCart(prisma, threadId, [{ messageId: cards.id, index: 0 }]);
+      expect((await listThreadCart(prisma, threadId)).map((entry) => entry.index)).toEqual([1]);
       await clearThreadCart(prisma, threadId);
       await expect(listThreadCart(prisma, threadId)).resolves.toEqual([]);
     });
