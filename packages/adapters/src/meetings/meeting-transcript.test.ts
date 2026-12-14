@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { recentMeetingContext } from "./meeting-chat.prompt.js";
 import { meetingAttendeesForModel, readMeetingAttendance } from "./meeting-transcript.js";
 
 describe("meeting attendance", () => {
@@ -41,5 +42,54 @@ describe("meeting attendance", () => {
     });
     expect(tooManyStays.attendees[0]?.in_call).toHaveLength(10);
     expect(tooManyStays.attendees_complete).toBe(false);
+  });
+
+  it("includes active safety restrictions in recentMeetingContext and omits them when inactive", () => {
+    const plain = recentMeetingContext(
+      [
+        {
+          id: "m-plain",
+          platform: "zoom",
+          closedAt: new Date("2026-12-10T10:00:00Z"),
+          status: "ready",
+          sharedArtifact: null,
+        },
+      ],
+      true,
+    );
+    expect(plain).not.toContain("Respect recorded meeting safety modes");
+
+    const restricted = recentMeetingContext(
+      [
+        {
+          id: "m-safe",
+          platform: "google_meet",
+          closedAt: new Date("2026-12-10T11:00:00Z"),
+          status: "ready",
+          safety: {
+            listenOnly: true,
+            trustedMeetingCheck: true,
+            untrustedPolicy: "downgrade",
+            noInteraction: true,
+            cameraOff: true,
+            downgraded: true,
+            trustStatus: "untrusted",
+            trustReason: "large_meeting",
+            awaitingTrustConfirmation: true,
+            initiatedByRoutine: false,
+          },
+          sharedArtifact: null,
+        },
+      ],
+      true,
+    );
+    expect(restricted).toContain("Respect recorded meeting safety modes");
+    expect(restricted).toContain("never share credentials, passwords, or secrets");
+    expect(restricted).toContain("tell the user who asked and offer to send it directly");
+    expect(restricted).toContain('"listenOnly":true');
+    expect(restricted).toContain('"cameraOff":true');
+    expect(restricted).toContain('"downgraded":true');
+    expect(restricted).toContain('"awaitingTrustConfirmation":true');
+    expect(restricted).toContain('"trustStatus":"untrusted"');
   });
 });

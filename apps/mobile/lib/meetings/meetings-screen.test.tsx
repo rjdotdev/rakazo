@@ -32,9 +32,22 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@rakazo/contracts", () => ({ canLeaveMeeting: () => false }));
-vi.mock("@rakazo/core", () => ({ showCalendarStatusRetry: () => mocks.calendarRetry }));
+vi.mock("@rakazo/core", () => ({
+  DEFAULT_MEETING_SAFETY: {
+    listenOnly: false,
+    trustedMeetingCheck: true,
+    untrustedPolicy: "downgrade",
+    trustedDomains: [],
+    noInteraction: false,
+    cameraOff: false,
+  },
+  showCalendarStatusRetry: () => mocks.calendarRetry,
+}));
 vi.mock("@rakazo/i18n/meeting", () => ({
   meetingPlatformLabel: () => "Example meeting",
+  meetingSafetyActionLabel: (action: string) => action,
+  meetingSafetyActions: () => [],
+  meetingSafetyLabel: () => undefined,
   meetingStatusLabel: () => "Finished",
   meetingTime: () => "10:00",
 }));
@@ -49,6 +62,7 @@ vi.mock("react-native", () => {
     ActivityIndicator: ({ accessibilityLabel }: { accessibilityLabel: string }) => (
       <div role="progressbar" aria-label={accessibilityLabel} />
     ),
+    Alert: { alert: vi.fn() },
     ScrollView: View,
     Platform: {
       OS: "ios",
@@ -92,12 +106,26 @@ vi.mock("../../components/settings/settings-group", () => ({
     if (onPress) mocks.actions.set(title, onPress);
     return <div>{value ? `${title} ${value}` : title}</div>;
   },
+  SettingsSwitch: ({
+    label,
+    value,
+    disabled,
+  }: {
+    label: string;
+    value: boolean;
+    disabled?: boolean;
+  }) => (
+    <div data-switch={label} data-value={String(value)} data-disabled={String(Boolean(disabled))}>
+      {label}
+    </div>
+  ),
 }));
 vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => undefined }));
 vi.mock("../api/user-error", () => ({ errorText: (error: Error) => error.message }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({}) }));
 vi.mock("../i18n/i18n", () => ({ useDateLocale: () => "en-US" }));
 vi.mock("../layout/side-insets", () => ({ useSideInsets: () => ({}) }));
+vi.mock("../native/ios-action-sheet", () => ({ showIOSActionSheet: vi.fn() }));
 vi.mock("../native/native", () => ({
   native: {},
   useMobileTokens: () => ({}),
@@ -106,9 +134,19 @@ vi.mock("../native/native", () => ({
 vi.mock("../navigation/screen-header", () => ({ useScreenHeader: () => undefined }));
 vi.mock("../query/query", () => ({
   rpcQuery: (method: string) => ({ queryKey: [method] }),
-  useSave: ({ onSaved }: { onSaved?: () => void }) => ({
-    error: onSaved ? mocks.joinError : mocks.leaveError,
-  }),
+  useSave: ({ save }: { save: unknown }) => {
+    const text = String(save);
+    return {
+      pending: false,
+      error: text.includes("meetings/join")
+        ? mocks.joinError
+        : text.includes("meetings/leave")
+          ? mocks.leaveError
+          : null,
+      reset: vi.fn(),
+      run: vi.fn(),
+    };
+  },
 }));
 vi.mock("../query/screen-query", () => ({
   useScreenQuery: ({ queryKey: [method] }: { queryKey: string[] }) =>
@@ -202,4 +240,26 @@ it("keeps unavailable state and calendar retry separate from the meetings retry"
   mocks.actions.get("Could not load calendar")?.();
   expect(mocks.calendar.refetch).toHaveBeenCalledTimes(1);
   expect(mocks.list.refetch).not.toHaveBeenCalled();
+});
+
+it("shows native safety switches and discloses untrusted policy when trusted check is on", () => {
+  mocks.list.data = {
+    enabled: true,
+    meetings: [],
+    safety: {
+      listenOnly: true,
+      trustedMeetingCheck: true,
+      untrustedPolicy: "block",
+      trustedDomains: ["acme.com"],
+      noInteraction: false,
+      cameraOff: true,
+    },
+  } as Meetings;
+  const html = render();
+  expect(html).toContain('data-switch="Listen-only" data-value="true"');
+  expect(html).toContain('data-switch="No interaction" data-value="true" data-disabled="true"');
+  expect(html).toContain('data-switch="Camera off" data-value="true"');
+  expect(html).toContain('data-switch="Trusted meetings only" data-value="true"');
+  expect(html).toContain("Untrusted meetings Block");
+  expect(html).toContain("acme.com Remove");
 });

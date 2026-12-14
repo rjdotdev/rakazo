@@ -21,6 +21,7 @@ import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
+import { meetingReplyPrompt } from "./meeting-reply.prompt.js";
 
 vi.mock("../../calls/voice.js", () => ({
   loadDefaultVoiceCredential: vi.fn(),
@@ -334,6 +335,44 @@ describe("meeting microphone readiness", () => {
       expect(await meetingVoiceReady(deployed, actor, "emulator-bot")).toBe(true);
     },
   );
+});
+
+describe("meeting reply safety prompt", () => {
+  it("includes active safety restrictions in the prompt payload and omits them when unrestricted", () => {
+    const plain = meetingReplyPrompt({
+      participantName: "Atlas",
+      earlierMeeting: "",
+      latestUtterance: "Hello",
+    });
+    expect(JSON.parse(plain.prompt)).not.toHaveProperty("safety");
+    expect(plain.instructions).toContain("listenOnly");
+
+    const restricted = meetingReplyPrompt({
+      participantName: "Atlas",
+      earlierMeeting: "",
+      latestUtterance: "Atlas, answer this",
+      safety: {
+        listenOnly: true,
+        trustedMeetingCheck: true,
+        untrustedPolicy: "downgrade",
+        noInteraction: true,
+        cameraOff: true,
+        downgraded: true,
+        trustStatus: "untrusted",
+        trustReason: "unverified_link",
+        awaitingTrustConfirmation: true,
+        initiatedByRoutine: false,
+      },
+    });
+    expect(JSON.parse(restricted.prompt)).toMatchObject({
+      safety: {
+        listenOnly: true,
+        noInteraction: true,
+        cameraOff: true,
+        trustStatus: "untrusted",
+      },
+    });
+  });
 });
 
 function actorForRun() {

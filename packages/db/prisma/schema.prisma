@@ -1346,6 +1346,8 @@ model SpaceVoicePreference {
 model Bot {
   organizationLoginGrants OrganizationLoginGrant[]
   meetingSessions MeetingSession[]
+  /// Default meeting safety configuration (MeetingSafetyConfig JSON); null uses defaults.
+  meetingSafety   Json?
   screenGeneration Int @default(0)
   id                String            @id @default(cuid())
   spaceId           String
@@ -3908,6 +3910,8 @@ model MeetingSession {
   transcript   String?   @db.Text
   /// Who the provider saw in the call (MeetingAttendance JSON), kept and deleted with the transcript.
   attendees    String?   @db.Text
+  /// Effective meeting safety snapshot enforced for this session (MeetingSessionSafety JSON).
+  safety       Json?
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
   error        String?
@@ -4039,6 +4043,7 @@ model MeetingCalendarRule {
   eventStartsAt DateTime?
   seriesId      String?
   shareTranscript Boolean @default(false)
+  safety        Json?
 
   @@id([connectionId, scope, targetId])
   @@map("meeting_calendar_rules")
@@ -4053,6 +4058,7 @@ model MeetingCalendarBooking {
   linked       Boolean                   @default(false)
   configDigest String
   shareTranscript Boolean @default(false)
+  safety       Json?
 
   @@id([connectionId, eventId])
   @@index([sessionId])

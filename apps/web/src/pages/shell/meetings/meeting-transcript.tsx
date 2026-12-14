@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { meetingAttendeesLabel, transcriptTime } from "@rakazo/i18n/meeting";
+import { meetingAttendeesLabel, meetingSafetyLabel, transcriptTime } from "@rakazo/i18n/meeting";
 import { Button } from "@rakazo/ui-web";
 import type { QueryKey } from "@tanstack/react-query";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -50,6 +50,7 @@ export function MeetingTranscript({
     );
   }
   const attendees = meetingAttendeesLabel(transcript.data);
+  const safety = meetingSafetyLabel(transcript.data.safety);
   return (
     <div className="flex flex-col gap-4">
       {attendees ? (
@@ -57,6 +58,7 @@ export function MeetingTranscript({
           {attendees}
         </p>
       ) : null}
+      {safety ? <p className="text-body-sm text-muted-foreground">{safety}</p> : null}
       <ol
         aria-label={t`Transcript turns`}
         className="flex max-h-[min(38vh,28rem)] flex-col gap-4 overflow-auto"

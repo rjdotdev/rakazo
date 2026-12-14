@@ -247,4 +247,30 @@ describe("meeting media bridge", () => {
       warn.mockRestore();
     }
   });
+
+  it("blocks voice in listen-only/no-interaction and refuses camera page when camera-off", async () => {
+    const { emulator, session, turn } = fixture();
+    const base = {
+      listenOnly: false,
+      trustedMeetingCheck: false,
+      untrustedPolicy: "downgrade" as const,
+      noInteraction: false,
+      cameraOff: false,
+      downgraded: false,
+      trustStatus: "unchecked" as const,
+      trustReason: "check_disabled" as const,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+    };
+    for (const override of [{ listenOnly: true, noInteraction: true }, { noInteraction: true }]) {
+      emulator.session.safety = { ...base, ...override };
+      expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: false });
+      expect((await turn()).status).toBe(401);
+    }
+    emulator.session.safety = { ...base, cameraOff: true };
+    expect((await session()).status).toBe(401);
+    expect((await turn()).status).toBe(401);
+    expect(emulator.readinessChecks).toBe(0);
+    expect(emulator.received).toHaveLength(0);
+  });
 });

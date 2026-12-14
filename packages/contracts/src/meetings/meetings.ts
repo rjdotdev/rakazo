@@ -63,6 +63,61 @@ export const MeetingAttendanceSchema = z.object({
 });
 export type MeetingAttendance = z.infer<typeof MeetingAttendanceSchema>;
 
+const MeetingUntrustedPolicySchema = z.enum(["downgrade", "block"]);
+export type MeetingUntrustedPolicy = z.infer<typeof MeetingUntrustedPolicySchema>;
+
+export const MeetingTrustStatusSchema = z.enum(["trusted", "untrusted", "unchecked"]);
+export type MeetingTrustStatus = z.infer<typeof MeetingTrustStatusSchema>;
+
+const MeetingTrustReasonSchema = z.enum([
+  "check_disabled",
+  "trusted_domain",
+  "self_organized",
+  "trusted_host",
+  "large_meeting",
+  "unverified_link",
+  "missing_organizer",
+  "untrusted_organizer",
+  "external_attendees",
+  "unverified_organizer",
+]);
+export type MeetingTrustReason = z.infer<typeof MeetingTrustReasonSchema>;
+
+/** Configurable meeting safety modes for a bot or individual join. */
+export const MeetingSafetyConfigSchema = z.object({
+  /** Join silently to observe and transcribe only (no speaking, chat, or interaction). */
+  listenOnly: z.boolean().default(false),
+  /** Verify meeting trust (large/external calls) before joining or allowing interactive capabilities. */
+  trustedMeetingCheck: z.boolean().default(true),
+  /** Whether untrusted meetings are downgraded to listen-only or blocked outright. */
+  untrustedPolicy: MeetingUntrustedPolicySchema.default("downgrade"),
+  /** Trusted organizer email domains or dedicated vanity meeting hosts (falls back to org allowedDomains). */
+  trustedDomains: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  /** Prevent speaking, chat messages, reactions, and interactive bot actions while in a meeting. */
+  noInteraction: z.boolean().default(false),
+  /** Enforce camera disabled on join and refuse enabling camera output. */
+  cameraOff: z.boolean().default(false),
+});
+export type MeetingSafetyConfig = z.infer<typeof MeetingSafetyConfigSchema>;
+export type MeetingSafetyInput = z.input<typeof MeetingSafetyConfigSchema>;
+
+/** Effective safety state enforced for one meeting session after trust evaluation and composition. */
+export const MeetingSessionSafetySchema = z.object({
+  listenOnly: z.boolean(),
+  trustedMeetingCheck: z.boolean(),
+  untrustedPolicy: MeetingUntrustedPolicySchema,
+  noInteraction: z.boolean(),
+  cameraOff: z.boolean(),
+  downgraded: z.boolean(),
+  trustStatus: MeetingTrustStatusSchema,
+  trustReason: MeetingTrustReasonSchema,
+  /** True when a large or external call joined listen-only awaiting user trust confirmation. */
+  awaitingTrustConfirmation: z.boolean().default(false),
+  /** True when a routine sent the bot to the meeting (always listen-only, never answers in chat). */
+  initiatedByRoutine: z.boolean().default(false),
+});
+export type MeetingSessionSafety = z.infer<typeof MeetingSessionSafetySchema>;
+
 const meeting = z.object({
   id: z.string(),
   platform: MeetingPlatformSchema,
@@ -70,6 +125,7 @@ const meeting = z.object({
   createdAt: z.number(),
   transcriptAvailable: z.boolean(),
   error: z.string().optional(),
+  safety: MeetingSessionSafetySchema.optional(),
 });
 
 const session = z.object({ id: z.string().min(1).max(128) });
@@ -80,14 +136,39 @@ const transcript = z.object({
   /** Absent when the provider reported nobody, as for meetings recorded before this existed. */
   attendees: z.array(MeetingAttendeeSchema).optional(),
   attendeesComplete: z.boolean().optional(),
+  safety: MeetingSessionSafetySchema.optional(),
 });
 
 export const meetingsRpc = {
   meetings: {
-    list: oc.input(bot).output(z.object({ enabled: z.boolean(), meetings: z.array(meeting) })),
+    list: oc.input(bot).output(
+      z.object({
+        enabled: z.boolean(),
+        meetings: z.array(meeting),
+        safety: MeetingSafetyConfigSchema.optional(),
+        organizationTrustedDomains: z.array(z.string()).optional(),
+      }),
+    ),
+    updateSafety: oc
+      .input(bot.extend({ safety: MeetingSafetyConfigSchema }))
+      .output(MeetingSafetyConfigSchema),
+    setInteractivity: oc
+      .input(session.extend({ enabled: z.boolean() }))
+      .output(MeetingSessionSafetySchema),
+    turnOffCamera: oc.input(session).output(MeetingSessionSafetySchema),
+    confirmTrust: oc.input(session).output(
+      z.object({
+        safety: MeetingSessionSafetySchema,
+        requiresRejoin: z.boolean(),
+      }),
+    ),
     join: oc
       .input(
-        bot.extend({ url: z.string().min(1).max(2048), shareTranscript: z.boolean().optional() }),
+        bot.extend({
+          url: z.string().min(1).max(2048),
+          shareTranscript: z.boolean().optional(),
+          safety: MeetingSafetyConfigSchema.partial().optional(),
+        }),
       )
       .output(z.void()),
     leave: oc.input(session).output(z.void()),

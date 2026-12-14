@@ -4,13 +4,16 @@ import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
+import type { MeetingCalendarAction, MeetingSafetyAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
   meetingPlatformLabel,
+  meetingSafetyActionLabel,
+  meetingSafetyActions,
+  meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
@@ -24,7 +27,10 @@ import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-type Action = { kind: "connect" | "disconnect" } | { kind: MeetingCalendarAction; eventId: string };
+type Action =
+  | { kind: "connect" | "disconnect" }
+  | { kind: MeetingCalendarAction; eventId: string }
+  | { kind: MeetingSafetyAction; sessionId: string };
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -72,6 +78,14 @@ export default function MeetingCalendarScreen() {
         }
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
+        case "disableInteractivity":
+          return send("meetings/setInteractivity", { id: action.sessionId, enabled: false });
+        case "enableInteractivity":
+          return send("meetings/setInteractivity", { id: action.sessionId, enabled: true });
+        case "turnOffCamera":
+          return send("meetings/turnOffCamera", { id: action.sessionId });
+        case "confirmTrust":
+          return send("meetings/confirmTrust", { id: action.sessionId });
         case "skip":
           return send("meetingCalendar/skip", { botId, eventId: action.eventId });
         case "removeSeries":
@@ -97,11 +111,19 @@ export default function MeetingCalendarScreen() {
   function pick(event: UpcomingEvent, title: string) {
     const availableActions = meetingCalendarActions(event);
     const message = meetingCalendarSharingNotice(availableActions);
-    const actions = availableActions.map((kind) => ({
-      kind,
-      label: meetingCalendarActionLabel(kind),
-    }));
-    const dispatch = (kind: MeetingCalendarAction) => save.run({ kind, eventId: event.id });
+    const sessionId = event.scheduled ? event.sessionId : undefined;
+    const actions: Array<{ label: string; run: () => void }> = [
+      ...(sessionId
+        ? meetingSafetyActions("scheduled", event.safety).map((kind) => ({
+            label: meetingSafetyActionLabel(kind),
+            run: () => save.run({ kind, sessionId }),
+          }))
+        : []),
+      ...availableActions.map((kind) => ({
+        label: meetingCalendarActionLabel(kind),
+        run: () => save.run({ kind, eventId: event.id }),
+      })),
+    ];
     if (Platform.OS === "ios") {
       showIOSActionSheet(
         {
@@ -111,14 +133,13 @@ export default function MeetingCalendarScreen() {
           cancelButtonIndex: actions.length,
         },
         (index) => {
-          const action = actions[index];
-          if (action) dispatch(action.kind);
+          actions[index]?.run();
         },
       );
     } else {
       Alert.alert(title, message, [
         { text: t`Cancel`, style: "cancel" },
-        ...actions.map(({ label, kind }) => ({ text: label, onPress: () => dispatch(kind) })),
+        ...actions.map(({ label, run }) => ({ text: label, onPress: run })),
       ]);
     }
   }
@@ -161,11 +182,15 @@ export default function MeetingCalendarScreen() {
               data.events.map((event) => {
                 const title = event.title || t`Untitled meeting`;
                 const value = meetingCalendarStatusLabel(event);
+                const safetySummary = event.scheduled
+                  ? meetingSafetyLabel(event.safety)
+                  : undefined;
+                const baseDetail = `${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`;
                 return (
                   <SettingsRow
                     key={event.id}
                     title={title}
-                    detail={`${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`}
+                    detail={safetySummary ? `${baseDetail}, ${safetySummary}` : baseDetail}
                     value={value}
                     chevron="right"
                     disabled={save.pending}

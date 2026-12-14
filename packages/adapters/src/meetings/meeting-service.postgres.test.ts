@@ -193,6 +193,65 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect((await service.transcript(actor, privateSession)).artifactAvailable).toBe(false);
         await service.shareTranscript(actor, privateSession);
         expect((await service.transcript(actor, privateSession)).artifactAvailable).toBe(true);
+
+        // Enforce trusted-meeting check: block untrusted links when untrustedPolicy is "block".
+        await service.updateSafety(actor, botId, {
+          trustedMeetingCheck: true,
+          untrustedPolicy: "block",
+          trustedDomains: ["acme.example"],
+        });
+        await expect(
+          service.join(actor, botId, "https://meet.google.com/zzz-yyyy-xxx", true),
+        ).rejects.toMatchObject({ kind: "FORBIDDEN" });
+
+        // Downgrade untrusted links to listen-only awaiting trust confirmation when policy is "downgrade".
+        await service.updateSafety(actor, botId, {
+          trustedMeetingCheck: true,
+          untrustedPolicy: "downgrade",
+          trustedDomains: ["acme.example"],
+        });
+        const joinSpy = vi.spyOn(provider, "join");
+        await service.join(actor, botId, "https://meet.google.com/zzz-yyyy-xxx", true);
+        expect(joinSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            safety: expect.objectContaining({
+              listenOnly: true,
+              noInteraction: true,
+              cameraOff: false,
+              downgraded: true,
+              awaitingTrustConfirmation: true,
+              trustStatus: "untrusted",
+            }),
+          }),
+          expect.anything(),
+        );
+        const downgraded = (await service.list(actor, botId)).meetings[0]!;
+        expect(downgraded.safety).toMatchObject({
+          listenOnly: true,
+          noInteraction: true,
+          cameraOff: false,
+          downgraded: true,
+          awaitingTrustConfirmation: true,
+          trustStatus: "untrusted",
+        });
+        // Cannot re-enable interactivity once already joined; Turn Off Camera works live.
+        await expect(service.setInteractivity(actor, downgraded.id, true)).rejects.toMatchObject({
+          kind: "CONFLICT",
+        });
+        const camOff = await service.turnOffCamera(actor, downgraded.id);
+        expect(camOff.cameraOff).toBe(true);
+        const confirmed = await service.confirmTrust(actor, downgraded.id);
+        expect(confirmed.requiresRejoin).toBe(true);
+        expect(confirmed.safety.trustStatus).toBe("trusted");
+        await service.leave(actor, downgraded.id);
+        await service.work({ sessionId: downgraded.id, action: "transcript-check" });
+        const modelRead = await readChatMeeting(prisma, { ...actor, botId }, downgraded.id, 0);
+        expect(modelRead?.safety).toMatchObject({
+          listenOnly: true,
+          cameraOff: true,
+          downgraded: true,
+          trustStatus: "trusted",
+        });
       });
     } finally {
       await jobs.close();

@@ -1,6 +1,9 @@
 import { createHmac } from "node:crypto";
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
+import { meetingSafetyCapabilities } from "@rakazo/core";
 import { resolveMeetingSigningKey } from "@rakazo/core/node/secrets-guard";
+
+export { readMeetingSessionSafety } from "./meeting-safety.js";
 
 export const MEETING_MEDIA_PATH = "/api/meetings/media";
 
@@ -35,10 +38,19 @@ export function configuredMeetingMedia(source = process.env) {
     ...options,
     voice,
     buildJoin(input: MeetingJoinRequest) {
+      const caps = meetingSafetyCapabilities(input.safety);
+      if (!caps.allowCamera) {
+        return {
+          ...input,
+          liveVoice: false,
+          mediaUrl: undefined,
+        };
+      }
+      const effectiveVoice = voice && caps.allowVoice;
       return {
         ...input,
-        liveVoice: voice,
-        mediaUrl: meetingMediaPageUrl(options, input.sessionId, input.expiresAt, voice),
+        liveVoice: effectiveVoice,
+        mediaUrl: meetingMediaPageUrl(options, input.sessionId, input.expiresAt, effectiveVoice),
       };
     },
   };

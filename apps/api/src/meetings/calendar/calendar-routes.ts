@@ -78,6 +78,7 @@ export function meetingCalendarRoutes(ctx: RouterContext) {
           input.eventId,
           input.scope,
           input.shareTranscript,
+          input.safety,
         );
       }),
       skip: authed.meetingCalendar.skip.handler(async ({ context: { actor }, input }) => {

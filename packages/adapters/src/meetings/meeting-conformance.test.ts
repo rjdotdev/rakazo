@@ -435,3 +435,50 @@ it.each([
     expect(body).toMatchObject({ recording_config: { include_bot_in_recording: { audio: true } } });
   else expect(body).not.toHaveProperty("recording_config.include_bot_in_recording");
 });
+
+it("enforces listen-only, no-interaction, and camera-off safety modes in media grants and Recall bot config", async () => {
+  const media = configuredMeetingMedia({
+    MEETING_PUBLIC_ORIGIN: "https://api.example.test",
+    MEETING_SIGNING_KEY: "2a".repeat(32),
+    MEETING_LIVE_VOICE: "true",
+  })!;
+  const baseSafety = {
+    listenOnly: false,
+    trustedMeetingCheck: false,
+    untrustedPolicy: "downgrade" as const,
+    noInteraction: false,
+    cameraOff: false,
+    downgraded: false,
+    trustStatus: "unchecked" as const,
+    trustReason: "check_disabled" as const,
+    awaitingTrustConfirmation: false,
+    initiatedByRoutine: false,
+  };
+
+  const listenOnlyJoin = media.buildJoin({
+    ...input,
+    safety: { ...baseSafety, listenOnly: true, noInteraction: true },
+  });
+  expect(listenOnlyJoin.liveVoice).toBe(false);
+  expect(new URL(listenOnlyJoin.mediaUrl!).hash.split(".")[2]).toBe("camera");
+  const listenOnlyEmulator = new RecallMeetingEmulator();
+  await real(listenOnlyEmulator).join(listenOnlyJoin, signal);
+  expect(listenOnlyEmulator.requests[0]?.body).not.toHaveProperty("chat");
+  expect(listenOnlyEmulator.requests[0]?.body).toHaveProperty("output_media.camera");
+
+  const cameraOffJoin = media.buildJoin({ ...input, safety: { ...baseSafety, cameraOff: true } });
+  expect(cameraOffJoin.mediaUrl).toBeUndefined();
+  expect(cameraOffJoin.liveVoice).toBe(false);
+  const cameraOffEmulator = new RecallMeetingEmulator();
+  await real(cameraOffEmulator).join(
+    {
+      ...cameraOffJoin,
+      mediaUrl: "https://api.example.test/api/meetings/media#fake",
+      liveVoice: true,
+    },
+    signal,
+  );
+  expect(cameraOffEmulator.requests[0]?.body).not.toHaveProperty("output_media");
+  expect(cameraOffEmulator.requests[0]?.body).not.toHaveProperty("variant");
+  expect(cameraOffEmulator.requests[0]?.body).toHaveProperty("chat.on_bot_join");
+});

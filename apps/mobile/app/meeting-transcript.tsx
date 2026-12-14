@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { meetingAttendeesLabel, transcriptTime } from "@rakazo/i18n/meeting";
+import { meetingAttendeesLabel, meetingSafetyLabel, transcriptTime } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { ActivityIndicator, Alert, FlatList, StyleSheet, Text, View } from "react-native";
 import { SettingsGroup, SettingsRow } from "../components/settings/settings-group";
@@ -44,6 +44,7 @@ export default function MeetingTranscriptScreen() {
   });
   const turns = transcript.error ? undefined : transcript.data?.turns;
   const attendees = turns && transcript.data ? meetingAttendeesLabel(transcript.data) : undefined;
+  const safety = turns && transcript.data ? meetingSafetyLabel(transcript.data.safety) : undefined;
   const confirmDelete = () =>
     Alert.alert(t`Delete this transcript?`, t`The transcript will be removed from Rakazo.`, [
       { text: t`Cancel`, style: "cancel" },
@@ -89,6 +90,7 @@ export default function MeetingTranscriptScreen() {
               {attendees}
             </Text>
           ) : null}
+          {safety ? <Text style={styles.attendees}>{safety}</Text> : null}
           {transcript.error ? (
             <LoadFailure
               message={errorText(transcript.error, t`Could not open the transcript`)}

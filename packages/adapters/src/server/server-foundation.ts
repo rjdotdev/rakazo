@@ -250,14 +250,9 @@ export async function createMeetingServices(input: {
   const { prisma, jobs, events } = input;
   const { meeting: provider, calendar: calendarProvider } = await configuredMeetingProviders();
   const media = provider && configuredMeetingMedia();
-  const meetings = new MeetingService({
-    prisma,
-    jobs,
-    events,
-    provider,
-    spaceIds: provider && configuredMeetingSpaces(provider),
-    buildJoin: media?.buildJoin,
-  });
+  const spaceIds = provider && configuredMeetingSpaces(provider);
+  const meetingsEnabled = (spaceId: string) =>
+    Boolean(provider) && (spaceIds?.has(spaceId) ?? true);
   const calendar =
     calendarProvider &&
     new MeetingCalendarService({
@@ -266,12 +261,27 @@ export async function createMeetingServices(input: {
       provider: calendarProvider,
       webOrigin: input.webOrigin,
       oauthStateKey: resolveMeetingSigningKey(),
-      enabled: (spaceId) => meetings.enabled(spaceId),
+      enabled: meetingsEnabled,
       buildJoin: media?.buildJoin ?? ((join) => join),
       publish: async ({ spaceId, userId }) => {
         await events.publishSpaceChange?.(meetingCalendarScope(spaceId, userId), "meetingCalendar");
       },
     });
+  const meetings = new MeetingService({
+    prisma,
+    jobs,
+    events,
+    provider,
+    spaceIds,
+    buildJoin: media?.buildJoin,
+    resolveCalendarEvent: calendar
+      ? (actor, meetingKey) => calendar.findEventByMeetingKey(actor, meetingKey)
+      : undefined,
+    onSafetyUpdated: calendar ? (owner) => calendar.syncOwner(owner) : undefined,
+    onSessionSafetyUpdated: calendar
+      ? (owner, sessionId, safety) => calendar.syncOwner(owner, { sessionId, safety })
+      : undefined,
+  });
   return { provider, media, meetings, calendar };
 }
 
