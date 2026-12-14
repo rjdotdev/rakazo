@@ -1,4 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
@@ -21,13 +20,14 @@ import {
   SettingsRow,
 } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
+import { RowMenu } from "../components/ui/row-menu";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { mobileTokens } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
-import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
+import { native, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
@@ -40,7 +40,6 @@ export default function MeetingsScreen() {
   const [url, setUrl] = useState("");
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
-  const appearance = useResolvedAppearance();
   const read = rpcQuery("meetings/list", { botId });
   const list = useScreenQuery(read, { enabled: Boolean(botId) });
   const calendar = useScreenQuery(rpcQuery("meetingCalendar/status", { botId }), {
@@ -202,21 +201,17 @@ export default function MeetingsScreen() {
               />
             );
             return menu ? (
-              <MenuView
+              <RowMenu
                 key={meeting.id}
-                colorScheme={appearance}
-                actions={actions.map((action, index) => ({
-                  id: action,
-                  title: options[index]!,
-                  attributes: { disabled: busy },
-                }))}
-                onPressAction={({ nativeEvent }) => {
-                  const action = actions.find((item) => item === nativeEvent.event);
+                disabled={busy}
+                actions={actions.map((action, index) => ({ id: action, title: options[index]! }))}
+                onAction={(id) => {
+                  const action = actions.find((item) => item === id);
                   if (action) control.run({ id: meeting.id, action });
                 }}
               >
                 {row}
-              </MenuView>
+              </RowMenu>
             ) : (
               row
             );

@@ -1,4 +1,3 @@
-import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { RpcOutput } from "@rakazo/contracts";
 import {
@@ -15,6 +14,7 @@ import {
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
 import { SettingsFooter, SettingsGroup, SettingsRow } from "../components/settings/settings-group";
+import { RowMenu } from "../components/ui/row-menu";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { useDateLocale } from "../lib/i18n/i18n";
@@ -22,7 +22,6 @@ import { useSideInsets } from "../lib/layout/side-insets";
 import type { MeetingCalendarScreenAction } from "../lib/meetings/meeting-calendar-actions";
 import { meetingCalendarRowActions } from "../lib/meetings/meeting-calendar-actions";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
-import { useResolvedAppearance } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
@@ -94,7 +93,6 @@ export default function MeetingCalendarScreen() {
   });
   useScreenHeader({ title: t`Auto-join` });
   const sideInsets = useSideInsets();
-  const appearance = useResolvedAppearance();
   const format = new Intl.DateTimeFormat(dateLocale, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -174,15 +172,14 @@ export default function MeetingCalendarScreen() {
                 if (android) {
                   const actions = eventActions(event);
                   return (
-                    <MenuView
+                    <RowMenu
                       key={event.id}
-                      colorScheme={appearance}
+                      disabled={save.pending}
                       actions={actions.map(({ label }, index) => ({
                         id: String(index),
                         title: label,
-                        attributes: { disabled: save.pending },
                       }))}
-                      onPressAction={({ nativeEvent }) => actions[Number(nativeEvent.event)]?.run()}
+                      onAction={(id) => actions[Number(id)]?.run()}
                     >
                       <SettingsRow
                         title={title}
@@ -192,7 +189,7 @@ export default function MeetingCalendarScreen() {
                         disabled={save.pending}
                         accessibilityRole="button"
                       />
-                    </MenuView>
+                    </RowMenu>
                   );
                 }
                 return (
