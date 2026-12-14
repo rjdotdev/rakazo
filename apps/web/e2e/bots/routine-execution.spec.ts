@@ -29,6 +29,7 @@ test(
     await openRoutineEditor(page, activeBotId(page), {
       name: "한국어 웹훅 확인",
       prompt: "웹훅을 확인합니다.",
+      removeScheduleLabel: "일정 제거",
     });
     await page.getByRole("button", { name: "트리거 추가" }).click();
     await page.getByRole("menuitem", { name: "웹훅", exact: true }).click();

@@ -207,7 +207,10 @@ describe("a routine with an end", () => {
 });
 
 describe("routine device availability", () => {
-  it("pauses and explains when a Mac routine wakes with no connected computer", async () => {
+  it.each([
+    ["no paired computer", []],
+    ["only an offline computer", [{ deviceId: "mac-1", name: "Mac", connected: false }]],
+  ])("pauses and explains when a Mac routine wakes with %s", async (_case, devices) => {
     const { prisma, tx, scheduledAt } = pendingTimerFixture(false, {
       name: "Daily Mac backup",
       computerPromptHash: "hash-1",
@@ -224,7 +227,7 @@ describe("routine device availability", () => {
     const cancel = vi.fn(async () => undefined);
     const executor = createRunExecutor({
       prisma: prisma as never,
-      userDevices: { list: vi.fn(async () => []) } as never,
+      userDevices: { list: vi.fn(async () => devices) } as never,
       events: { notify: vi.fn(async () => undefined) } as never,
       jobs: {
         enqueue: vi.fn(async () => undefined),

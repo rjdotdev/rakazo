@@ -111,7 +111,6 @@ const ComposerBody = memo(function Composer({
   onSlashOpen,
   onSlashAction,
   draftKey,
-  prefill,
   enterToSend,
   sendColors,
   modelPicker,
@@ -159,7 +158,6 @@ const ComposerBody = memo(function Composer({
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
   draftKey: string;
-  prefill?: { id: number; text: string } | null;
   enterToSend: boolean;
   /** The bot's color, as your messages to it wear it; the send button matches them. */
   sendColors?: { background: string; foreground: string };
@@ -252,7 +250,6 @@ const ComposerBody = memo(function Composer({
     pendingCaret,
     markEdited,
     commitComposition,
-    prefill,
     onSlashOpen,
     onSlashAction,
   });

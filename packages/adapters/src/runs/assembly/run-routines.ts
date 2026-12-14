@@ -183,7 +183,8 @@ async function pauseIfDeviceUnavailable(
       "check connected computers before routine run",
       deps.userDevices.list(routine.userId),
     );
-    if (devices && devices.length === 0) {
+    // A paired computer that is offline can't run the routine either.
+    if (devices && !devices.some((device) => device.connected)) {
       reason = `Paused "${routine.name}" because your Mac isn't connected right now. Reconnect your computer in Rakazo and resume the routine when it's back online.`;
     }
   }

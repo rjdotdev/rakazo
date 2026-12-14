@@ -205,6 +205,70 @@ describe("checkRoutineConnectors", () => {
   });
 });
 
+describe("checkRoutineConnectors bot and trigger scope", () => {
+  const linearServer = {
+    id: "srv-linear",
+    slug: "linear",
+    name: "Linear",
+    transport: "http",
+    endpoint: "https://mcp.linear.app/mcp",
+    secretId: "secret-linear",
+    allBots: false,
+    enabled: true,
+    healthStatus: "ok",
+    spaceId: "space-1",
+  };
+  const linearRoutine = { name: "Issue triage", prompt: "Triage new Linear issues each morning" };
+
+  it("counts an MCP app only when its server is on every bot or assigned to the routine's bot", async () => {
+    const unassigned = await checkRoutineConnectors(
+      makeDeps({ mcpServers: [linearServer] }),
+      undefined,
+      actor,
+      "bot-1",
+      linearRoutine,
+    );
+    expect(unassigned.ready).toBe(false);
+    expect(unassigned.connectors).toEqual([
+      expect.objectContaining({ name: "Linear", status: "missing" }),
+    ]);
+
+    const assigned = await checkRoutineConnectors(
+      makeDeps({ mcpServers: [linearServer], botMcpServers: [{ serverId: "srv-linear" }] }),
+      undefined,
+      actor,
+      "bot-1",
+      linearRoutine,
+    );
+    expect(assigned.ready).toBe(true);
+
+    const everyBot = await checkRoutineConnectors(
+      makeDeps({ mcpServers: [{ ...linearServer, allBots: true }] }),
+      undefined,
+      actor,
+      "bot-1",
+      linearRoutine,
+    );
+    expect(everyBot.ready).toBe(true);
+  });
+
+  it("does not ask for the GitHub app when GitHub's webhook starts the routine", async () => {
+    const routine = {
+      name: "GitHub notifications",
+      prompt: "Summarize each GitHub event I get",
+    };
+    const onWebhook = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
+      ...routine,
+      githubEnabled: true,
+    });
+    expect(onWebhook).toEqual({ ready: true, connectors: [] });
+
+    const onSchedule = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", routine);
+    expect(onSchedule.ready).toBe(false);
+    expect(onSchedule.connectors).toEqual([expect.objectContaining({ name: "GitHub" })]);
+  });
+});
+
 describe("formatChatMissingConnectorsRefusal", () => {
   it("guides connect_app for connectable apps and Integrations otherwise", () => {
     const appMsg = formatChatMissingConnectorsRefusal({

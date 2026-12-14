@@ -81,6 +81,7 @@ import { useThreadSnapshot } from "../../lib/thread/thread-history";
 import { useThreadMentionCatalog } from "../../lib/thread/thread-mention-catalog";
 import { botDisplayName } from "../../lib/thread/thread-message-text";
 import { useThreadPaging } from "../../lib/thread/thread-paging";
+import { threadPrefillTarget } from "../../lib/thread/thread-prefill";
 import { useThreadRead } from "../../lib/thread/thread-read";
 import { useThreadSelection } from "../../lib/thread/thread-selection";
 import { threadGroupMembers } from "../../lib/thread/thread-snapshot";
@@ -470,13 +471,26 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
+  const prefillThreadId = threadPrefillTarget({
+    prefill,
+    readOnly,
+    botId,
+    snapshot: snap,
+    showingSaved,
+    loadFailed: Boolean(error),
+    shownThreadId,
+  });
   const appliedPrefillRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!focused || readOnly || !prefill || appliedPrefillRef.current === prefill) return;
-    if (!composer.composerRef.current) return;
+    if (!focused || !prefill || !prefillThreadId || appliedPrefillRef.current === prefill) return;
+    // The composer is keyed by the thread, so this is the one showing prefillThreadId.
+    const handle = composer.composerRef.current;
+    if (!handle) return;
+    handle.insert(prefill);
     appliedPrefillRef.current = prefill;
-    composer.composerRef.current.insert(prefill);
-  }, [focused, readOnly, prefill, composer.composerRef]);
+    // Used up, so the screen coming back does not add it to the draft again.
+    router.setParams({ prefill: undefined });
+  }, [focused, prefill, prefillThreadId, composer.composerRef, router]);
   useIncomingShareImport({
     attachments,
     composerRef: composer.composerRef,

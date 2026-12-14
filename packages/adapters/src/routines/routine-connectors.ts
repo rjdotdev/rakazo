@@ -34,6 +34,8 @@ type RoutineConnectorCheckInput = {
   prompt?: string;
   messageProvider?: string | null;
   watch?: RoutineWatch | null;
+  /** A GitHub repo webhook trigger, which delivers its events without a connected app. */
+  githubEnabled?: boolean;
 };
 
 type RoutineConnectorActor = {
@@ -174,7 +176,7 @@ export async function checkRoutineConnectors(
   const hasMcp = typeof deps.prisma.mcpServer?.findMany === "function";
   const hasInstalls = typeof deps.prisma.capabilityInstall?.findMany === "function";
 
-  const [connections, servers, assignments, managedCatalog, presetCatalog] = await Promise.all([
+  const [connections, servers, assignments, managedCatalog] = await Promise.all([
     typeof deps.prisma.connection?.findMany === "function"
       ? (async () =>
           deps.prisma.connection.findMany({
@@ -218,13 +220,20 @@ export async function checkRoutineConnectors(
           ),
         ).then((lists) => lists.flat())
       : Promise.resolve([] as ConnectorCatalogItem[]),
-    hasMcp && hasInstalls && presets.length > 0
-      ? mcpPresetCatalogItems(deps.prisma, actor, presets)
-      : Promise.resolve([] as ConnectorCatalogItem[]),
   ]);
 
-  const allCatalog = appendPresetsOutsideCatalog(managedCatalog, presetCatalog);
   const assignedIds = new Set(assignments.map((r) => r.serverId));
+  // An MCP server only serves the routine's bot when it is on every bot or assigned to this one.
+  const presetCatalog =
+    hasMcp && hasInstalls && presets.length > 0
+      ? await mcpPresetCatalogItems(
+          deps.prisma,
+          actor,
+          presets,
+          (server) => server.allBots || assignedIds.has(server.id),
+        )
+      : [];
+  const allCatalog = appendPresetsOutsideCatalog(managedCatalog, presetCatalog);
   const connectors: Requirement[] = [];
   const seen = new Set<string>();
   const push = (r: Requirement) => {
@@ -304,6 +313,8 @@ export async function checkRoutineConnectors(
 
   if (text) {
     for (const app of KNOWN_APPS) {
+      // A routine that runs on GitHub's webhook names GitHub for its events, not for the app.
+      if (input.githubEnabled && sameProvider(app.slug, "github")) continue;
       if (app.terms.some((term) => hasTerm(text, term))) checkApp(app.slug, app.name);
     }
   }

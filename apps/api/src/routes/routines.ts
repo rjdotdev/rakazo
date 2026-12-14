@@ -106,6 +106,7 @@ export function routinesRoutes(ctx: RouterContext) {
       prompt?: string;
       messageProvider?: string | null;
       watch?: RoutineWatch | null;
+      githubEnabled?: boolean;
     },
     signal?: AbortSignal,
   ) {
@@ -417,6 +418,7 @@ export function routinesRoutes(ctx: RouterContext) {
           (input.active === true && !existing.active) ||
           input.prompt !== undefined ||
           input.messageProvider !== undefined ||
+          input.githubEnabled !== undefined ||
           input.watch !== undefined;
         if (existing.userId === context.actor.userId && active && connectorFieldsChanged) {
           await assertRoutineConnectorsReady(
@@ -427,6 +429,7 @@ export function routinesRoutes(ctx: RouterContext) {
               prompt: input.prompt ?? existing.prompt,
               messageProvider,
               watch,
+              githubEnabled,
             },
             context.signal,
           );

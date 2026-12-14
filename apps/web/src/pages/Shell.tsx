@@ -512,7 +512,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     inGroup,
     activeBotId,
     refreshThread,
-    createRoutine: composer.prefillRoutineSetup,
+    createRoutine: () => composer.prefillRoutineSetup(focusComposer),
     startRoutine,
     stopRun,
     setSendError: composer.setSendError,

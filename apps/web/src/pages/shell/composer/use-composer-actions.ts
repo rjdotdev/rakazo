@@ -23,6 +23,7 @@ import {
   attachmentsForThread,
   canRetryRun,
   chatThreadKey,
+  composerDraftKey,
   foldPeerReplies,
   inferAttachmentMimeType,
   isImageInputConfirmation,
@@ -35,7 +36,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readSeenRunErrorIds, rememberSeenRunErrorId } from "../../../lib/chat/run-error-storage";
-import { setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
+import { offerComposerText, setComposerUnsavedWork } from "../../../lib/composer/composer-draft";
 import { scheduleFocusPrompt } from "../../../lib/composer/focus-prompt";
 import {
   revokePendingAttachmentPreviews,
@@ -126,10 +127,14 @@ export function useComposerActions({
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
-  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
+  // Handed once to the composer on screen, like a card's offer, so no later chat's draft gets it.
   const prefillRoutineSetup = useCallback(
-    () => setPrefill((cur) => ({ id: (cur?.id ?? 0) + 1, text: t`Set up a routine to ` })),
-    [t],
+    (focus: () => void) => {
+      if (!activeId) return;
+      offerComposerText(composerDraftKey({ botId: activeId }), t`Set up a routine to `);
+      focus();
+    },
+    [activeId, t],
   );
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
@@ -864,7 +869,6 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending ? retryRun : undefined,
     startFocusPrompt,
-    prefill,
     prefillRoutineSetup,
   };
 }

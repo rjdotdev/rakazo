@@ -74,13 +74,34 @@ function parseToolWatchArg(value: unknown): RoutineWatch | null {
   return parseRoutineWatch(value);
 }
 
-function messageProviderFromToolOn(value: unknown): string | null | undefined {
+/** The chat app and GitHub webhook a tool's `on` asks for; undefined when it sets neither. */
+function triggersFromToolOn(
+  value: unknown,
+): { messageProvider: string | null; githubEnabled: boolean } | undefined {
   if (!isScheduleValueProvided(value)) return undefined;
   const parsed = toolEventsFromArg(value);
   if ("error" in parsed) return undefined;
-  return typeof parsed.on.chat === "string" && parsed.on.chat.trim()
-    ? parsed.on.chat.trim().toLowerCase()
-    : null;
+  return {
+    messageProvider:
+      typeof parsed.on.chat === "string" && parsed.on.chat.trim()
+        ? parsed.on.chat.trim().toLowerCase()
+        : null,
+    githubEnabled: Boolean(parsed.on.git),
+  };
+}
+
+/** What `schedule_create` asks of the routine's connectors. */
+function createConnectorDraft(
+  args: Record<string, unknown>,
+  fields: { name?: string; prompt?: string },
+) {
+  return {
+    name: fields.name,
+    prompt: fields.prompt,
+    messageProvider: null,
+    ...triggersFromToolOn(args.on),
+    watch: parseToolWatchArg(args.watch),
+  };
 }
 
 /**
@@ -95,6 +116,7 @@ async function scheduleConnectorRefusal(
     prompt?: string;
     messageProvider?: string | null;
     watch?: RoutineWatch | null;
+    githubEnabled?: boolean;
   },
 ): Promise<string | undefined> {
   const { deps, run } = ctx;
@@ -128,17 +150,27 @@ async function scheduleUpdateConnectorRefusal(
     typeof ctx.deps.prisma.routine?.findFirst === "function"
       ? await ctx.deps.prisma.routine.findFirst({
           where: { id: planned.routineId, spaceId: ctx.run.spaceId, botId: target.botId },
-          select: { prompt: true, messageProvider: true, watch: true },
+          select: {
+            userId: true,
+            prompt: true,
+            messageProvider: true,
+            watch: true,
+            githubEnabled: true,
+          },
         })
       : null;
+  // The routine runs with its owner's accounts. Another member may only pause or resume it, and
+  // their own connections say nothing about whether it can run, as routines.update also leaves.
+  if (existing && existing.userId !== ctx.run.userId) return undefined;
   const prompt =
     typeof planned.changes.prompt?.after === "string"
       ? planned.changes.prompt.after
       : isScheduleValueProvided(args.prompt)
         ? String(args.prompt)
         : existing?.prompt;
-  const parsedOn = messageProviderFromToolOn(args.on);
-  const messageProvider = parsedOn !== undefined ? parsedOn : (existing?.messageProvider ?? null);
+  const triggers = triggersFromToolOn(args.on);
+  const messageProvider = triggers ? triggers.messageProvider : (existing?.messageProvider ?? null);
+  const githubEnabled = triggers ? triggers.githubEnabled : Boolean(existing?.githubEnabled);
   const watch = isScheduleValueProvided(args.watch)
     ? parseToolWatchArg(args.watch)
     : parseRoutineWatch(existing?.watch);
@@ -147,6 +179,7 @@ async function scheduleUpdateConnectorRefusal(
     prompt,
     messageProvider,
     watch,
+    githubEnabled,
   });
 }
 
@@ -170,12 +203,7 @@ export async function scheduleCreateRefusal(
       memberUserId: ctx.privateMemberUserId,
       ...fields,
     })) ??
-    (await scheduleConnectorRefusal(ctx, bot.id, {
-      name: fields.name,
-      prompt: fields.prompt,
-      messageProvider: messageProviderFromToolOn(args.on) ?? null,
-      watch: parseToolWatchArg(args.watch),
-    }));
+    (await scheduleConnectorRefusal(ctx, bot.id, createConnectorDraft(args, fields)));
   return error ? { error } : undefined;
 }
 
@@ -357,12 +385,7 @@ export const taskTools: ToolHandlers = {
     const fields = scheduleCreateFields(args);
     const refusal =
       commandWatchGuardError(ctx, args.watch) ??
-      (await scheduleConnectorRefusal(ctx, bot.id, {
-        name: fields.name,
-        prompt: fields.prompt,
-        messageProvider: messageProviderFromToolOn(args.on) ?? null,
-        watch: parseToolWatchArg(args.watch),
-      }));
+      (await scheduleConnectorRefusal(ctx, bot.id, createConnectorDraft(args, fields)));
     if (refusal) return call.finish({ error: refusal });
     const created = await createScheduleFromTool(deps, {
       spaceId: run.spaceId,
