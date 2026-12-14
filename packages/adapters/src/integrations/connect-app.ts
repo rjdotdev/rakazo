@@ -51,12 +51,14 @@ function installPresetId(config: unknown): string | null {
  * Built-in MCP presets as catalog entries, marked connected when the user (or their organization)
  * already has a matching install or MCP server with a saved credential (any saved one for a preset
  * that needs no credential). Fixed-URL presets match by endpoint; editable-URL presets match by
- * default endpoint, saved preset id, or server name/slug.
+ * default endpoint, saved preset id, or server name/slug. With `serverUsable`, an MCP server counts
+ * only when it passes, such as when it is on one bot; an install serves every bot.
  */
 export async function mcpPresetCatalogItems(
   prisma: Pick<PrismaClient, "capabilityInstall" | "mcpServer">,
   scope: { spaceId: string; userId: string },
   presets: readonly McpSourcePreset[],
+  serverUsable?: (server: { id: string; allBots: boolean }) => boolean,
 ): Promise<ConnectorCatalogItem[]> {
   if (presets.length === 0) return [];
   const where = personalOrOrganizationItemIn(scope);
@@ -67,7 +69,7 @@ export async function mcpPresetCatalogItems(
     }),
     prisma.mcpServer.findMany({
       where: { ...where, enabled: true, endpoint: { not: null } },
-      select: { endpoint: true, secretId: true, name: true, slug: true },
+      select: { id: true, allBots: true, endpoint: true, secretId: true, name: true, slug: true },
     }),
   ]);
   const saved = [
@@ -78,13 +80,15 @@ export async function mcpPresetCatalogItems(
       nameKey: null as string | null,
       slugKey: null as string | null,
     })),
-    ...servers.map((row) => ({
-      url: normalizeEndpoint(row.endpoint),
-      secretId: row.secretId,
-      presetId: null as string | null,
-      nameKey: row.name ? presetKey(row.name) : null,
-      slugKey: row.slug ? presetKey(row.slug) : null,
-    })),
+    ...servers
+      .filter((row) => !serverUsable || serverUsable(row))
+      .map((row) => ({
+        url: normalizeEndpoint(row.endpoint),
+        secretId: row.secretId,
+        presetId: null as string | null,
+        nameKey: row.name ? presetKey(row.name) : null,
+        slugKey: row.slug ? presetKey(row.slug) : null,
+      })),
   ];
   const eligibleRows = (noAuth: boolean) =>
     noAuth ? saved : saved.filter((row) => Boolean(row.secretId));
