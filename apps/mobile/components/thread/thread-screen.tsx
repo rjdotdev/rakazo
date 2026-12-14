@@ -20,7 +20,15 @@ import { imageSkipFailedLabel } from "@rakazo/i18n/image-skip";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Alert, I18nManager, Platform, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -143,6 +151,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId,
     threadId,
     readOnly: readOnlyParam,
+    prefill,
   } = useLocalSearchParams<{
     botId?: string;
     groupId?: string;
@@ -150,6 +159,7 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     messageId?: string;
     threadId?: string;
     readOnly?: string;
+    prefill?: string;
   }>();
   const readOnly = readOnlyParam === "1";
   const requestedThreadId = typeof threadId === "string" && threadId ? threadId : undefined;
@@ -460,6 +470,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
+  const appliedPrefillRef = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focused || readOnly || !prefill || appliedPrefillRef.current === prefill) return;
+    if (!composer.composerRef.current) return;
+    appliedPrefillRef.current = prefill;
+    composer.composerRef.current.insert(prefill);
+  }, [focused, readOnly, prefill, composer.composerRef]);
   useIncomingShareImport({
     attachments,
     composerRef: composer.composerRef,

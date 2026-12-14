@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import {
   botsWithEventRoutines,
+  checkRoutineConnectors,
   eventFiltersAfterUpdate,
   firstWatchCheck,
   hasRoutineEvents,
@@ -37,8 +38,10 @@ import {
   ACTIVE_RUN_STATUSES,
   ClientError,
   expandSkillReferencesInPrompt,
+  formatMissingConnectorsMessage,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
+  missingRoutineConnectors,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -94,7 +97,27 @@ async function readMcpEvents<T>(read: () => Promise<T>): Promise<T> {
 }
 
 export function routinesRoutes(ctx: RouterContext) {
-  const { deps, repos, announceRoutine, codexCatalog, agentSkills, authed } = ctx;
+  const { deps, repos, announceRoutine, codexCatalog, agentSkills, mcpOAuth, authed } = ctx;
+
+  async function assertRoutineConnectorsReady(
+    actor: Actor,
+    botId: string,
+    draft: {
+      name?: string;
+      prompt?: string;
+      messageProvider?: string | null;
+      watch?: RoutineWatch | null;
+    },
+    signal?: AbortSignal,
+  ) {
+    const check = await checkRoutineConnectors(deps, mcpOAuth, actor, botId, draft, signal);
+    if (!check.ready) {
+      throw new ClientError(
+        "BAD_REQUEST",
+        formatMissingConnectorsMessage(missingRoutineConnectors(check)),
+      );
+    }
+  }
 
   async function validateWatch(
     watch: RoutineWatch,
@@ -164,6 +187,17 @@ export function routinesRoutes(ctx: RouterContext) {
 
   return {
     routines: {
+      checkConnectors: authed.routines.checkConnectors.handler(async ({ context, input }) => {
+        await repos.getBot(context.actor, input.botId);
+        return checkRoutineConnectors(
+          deps,
+          mcpOAuth,
+          context.actor,
+          input.botId,
+          input,
+          context.signal,
+        );
+      }),
       mcpEventServers: authed.routines.mcpEventServers.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
         return deps.mcpEvents?.servers({ ...context.actor, botId: input.botId }) ?? [];
@@ -271,6 +305,9 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
+        if (input.active && !input.allowMissingConnectors) {
+          await assertRoutineConnectorsReady(context.actor, bot.id, input, context.signal);
+        }
         const data = routineRowData(
           context.actor,
           input,
@@ -387,6 +424,29 @@ export function routinesRoutes(ctx: RouterContext) {
             : input.thinkingLevel;
         if (modelChanged) {
           await assertRoutineModel(deps, context.actor, { modelProvider, modelId }, codexCatalog);
+        }
+        const connectorFieldsChanged =
+          (input.active === true && !existing.active) ||
+          input.prompt !== undefined ||
+          input.messageProvider !== undefined ||
+          input.watch !== undefined;
+        if (
+          existing.userId === context.actor.userId &&
+          active &&
+          !input.allowMissingConnectors &&
+          connectorFieldsChanged
+        ) {
+          await assertRoutineConnectorsReady(
+            context.actor,
+            bot.id,
+            {
+              name: input.name ?? existing.name,
+              prompt: input.prompt ?? existing.prompt,
+              messageProvider,
+              watch,
+            },
+            context.signal,
+          );
         }
         // A stored watch that no longer reads is still the routine's trigger until it is replaced.
         const keepsUnreadableWatch = input.watch === undefined && existing.watch != null && !watch;

@@ -16,10 +16,17 @@ import {
   RoutineEventFiltersSchema,
   RoutineSchema,
 } from "./routine.js";
+import {
+  CheckRoutineConnectorsInput,
+  RoutineConnectorCheckResultSchema,
+} from "./routine-connectors.js";
 import { McpRoutineEventTypeSchema, RoutineWatchSchema } from "./routine-watch.js";
 
 export const routinesRpc = {
   routines: {
+    checkConnectors: oc
+      .input(CheckRoutineConnectorsInput)
+      .output(RoutineConnectorCheckResultSchema),
     mcpEventServers: oc.input(botId).output(z.array(z.object({ id: Id, name: z.string() }))),
     mcpEventTypes: oc
       .input(z.object({ botId: Id, serverId: Id }))
@@ -83,6 +90,8 @@ export const routinesRpc = {
             /** Null removes the change trigger. */
             watch: RoutineWatchSchema.nullable().optional(),
             endsAt: IsoDate.nullable().optional(),
+            /** Caller confirmed saving even while required connectors are not yet connected. */
+            allowMissingConnectors: z.boolean().optional(),
           })
           .superRefine((value, ctx) => {
             if (

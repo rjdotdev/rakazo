@@ -29,6 +29,10 @@ import { routineRunModelPin } from "../../models/model-selection.js";
 import { protectedComputerLifecycleRefusal } from "../../providers/computer/desktop/desktop-command-guard.js";
 import { findPendingRoutineTick, routineTimerNonce } from "../../routines/routine-coalescing.js";
 import {
+  checkRoutineDeviceAvailability,
+  pauseRoutineForUnavailableDevice,
+} from "../../routines/routine-device-availability.js";
+import {
   deleteEndedRoutine,
   deleteSpentRoutine,
   endRoutinePastItsEnd,
@@ -205,6 +209,17 @@ export async function wakeRoutine(deps: ExecutorDeps, routineId: string, schedul
   const homeThreadId = await routineHomeThreadId(deps.prisma, routine, bot);
   if (!homeThreadId) return skipOccurrence();
   const thread = { id: homeThreadId };
+  const unavailableDevice = await checkRoutineDeviceAvailability(deps, routine);
+  if (unavailableDevice) {
+    await pauseRoutineForUnavailableDevice(
+      deps,
+      routine,
+      thread.id,
+      scheduledAt,
+      unavailableDevice,
+    );
+    return;
+  }
   const mcpEvent = parseRoutineWatch(routine.watch)?.mcpEvent;
   // A change trigger checks first, without a model; only news becomes a run.
   const watchTick =

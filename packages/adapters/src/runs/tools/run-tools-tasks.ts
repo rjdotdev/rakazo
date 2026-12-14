@@ -1,3 +1,4 @@
+import type { RoutineWatch } from "@rakazo/contracts";
 import { redactSecrets, textEditsGiven } from "@rakazo/core";
 import { isPrivateBot, routineVisibleWhere } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
@@ -8,7 +9,13 @@ import {
   desktopGuardRefusalMessage,
   protectedComputerLifecycleRefusal,
 } from "../../providers/computer/desktop/desktop-command-guard.js";
+import {
+  checkRoutineConnectors,
+  formatChatMissingConnectorsRefusal,
+} from "../../routines/routine-connectors.js";
 import { findRoutinesTarget } from "../../routines/routine-target.js";
+import { toolEventsFromArg } from "../../routines/routine-triggers.js";
+import { parseRoutineWatch } from "../../routines/routine-watch.js";
 import {
   addScratchpadItemFromTool,
   completeScratchpadItemFromTool,
@@ -55,6 +62,94 @@ function commandWatchGuardError(ctx: RunContext, watch: unknown): string | undef
   return desktopGuardApplies(ctx.computer) && refusal ? desktopGuardRefusalMessage() : undefined;
 }
 
+function parseToolWatchArg(value: unknown): RoutineWatch | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "string") {
+    try {
+      return parseRoutineWatch(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  return parseRoutineWatch(value);
+}
+
+function messageProviderFromToolOn(value: unknown): string | null | undefined {
+  if (!isScheduleValueProvided(value)) return undefined;
+  const parsed = toolEventsFromArg(value);
+  if ("error" in parsed) return undefined;
+  return typeof parsed.on.chat === "string" && parsed.on.chat.trim()
+    ? parsed.on.chat.trim().toLowerCase()
+    : null;
+}
+
+/**
+ * Pre-save connector check for chat schedule tools: verifies apps, MCP servers, and chat
+ * channels named in the routine are connected before saving an active routine.
+ */
+async function scheduleConnectorRefusal(
+  ctx: RunContext,
+  botId: string,
+  draft: {
+    name?: string;
+    prompt?: string;
+    messageProvider?: string | null;
+    watch?: RoutineWatch | null;
+  },
+): Promise<string | undefined> {
+  const { deps, run } = ctx;
+  const check = await checkRoutineConnectors(
+    deps,
+    deps.mcpOAuth,
+    { spaceId: run.spaceId, userId: run.userId },
+    botId,
+    draft,
+    ctx.context?.signal,
+  );
+  return formatChatMissingConnectorsRefusal(check, {
+    canConnectApp: !ctx.tools?.disabled?.has("connect_app"),
+  });
+}
+
+async function scheduleUpdateConnectorRefusal(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  planned: {
+    routineId: string;
+    name: string;
+    active: boolean;
+    changes: { prompt?: { after?: unknown } };
+  },
+): Promise<string | undefined> {
+  if (!planned.active) return undefined;
+  const target = await routinesTarget(ctx, "schedule_update", args);
+  if ("error" in target) return undefined;
+  const existing =
+    typeof ctx.deps.prisma.routine?.findFirst === "function"
+      ? await ctx.deps.prisma.routine.findFirst({
+          where: { id: planned.routineId, spaceId: ctx.run.spaceId, botId: target.botId },
+          select: { prompt: true, messageProvider: true, watch: true },
+        })
+      : null;
+  const prompt =
+    typeof planned.changes.prompt?.after === "string"
+      ? planned.changes.prompt.after
+      : isScheduleValueProvided(args.prompt)
+        ? String(args.prompt)
+        : existing?.prompt;
+  const parsedOn = messageProviderFromToolOn(args.on);
+  const messageProvider = parsedOn !== undefined ? parsedOn : (existing?.messageProvider ?? null);
+  const watch = isScheduleValueProvided(args.watch)
+    ? parseToolWatchArg(args.watch)
+    : parseRoutineWatch(existing?.watch);
+  return scheduleConnectorRefusal(ctx, target.botId, {
+    name: planned.name,
+    prompt,
+    messageProvider,
+    watch,
+  });
+}
+
 /**
  * What `schedule_create` refuses before saving anything. Checked before the approval gate,
  * so a routine that cannot be saved returns its error and shows no card; the handler checks again.
@@ -64,6 +159,7 @@ export async function scheduleCreateRefusal(
   args: Record<string, unknown>,
 ): Promise<{ error: string } | undefined> {
   const { deps, run, bot, thread } = ctx;
+  const fields = scheduleCreateFields(args);
   const error =
     commandWatchGuardError(ctx, args.watch) ??
     (await scheduleCreateError(deps, {
@@ -72,7 +168,13 @@ export async function scheduleCreateRefusal(
       userId: run.userId,
       threadId: thread.id,
       memberUserId: ctx.privateMemberUserId,
-      ...scheduleCreateFields(args),
+      ...fields,
+    })) ??
+    (await scheduleConnectorRefusal(ctx, bot.id, {
+      name: fields.name,
+      prompt: fields.prompt,
+      messageProvider: messageProviderFromToolOn(args.on) ?? null,
+      watch: parseToolWatchArg(args.watch),
     }));
   return error ? { error } : undefined;
 }
@@ -252,7 +354,15 @@ export const taskTools: ToolHandlers = {
   async schedule_create(ctx, call) {
     const { deps, run, bot, thread } = ctx;
     const { args } = call;
-    const refusal = commandWatchGuardError(ctx, args.watch);
+    const fields = scheduleCreateFields(args);
+    const refusal =
+      commandWatchGuardError(ctx, args.watch) ??
+      (await scheduleConnectorRefusal(ctx, bot.id, {
+        name: fields.name,
+        prompt: fields.prompt,
+        messageProvider: messageProviderFromToolOn(args.on) ?? null,
+        watch: parseToolWatchArg(args.watch),
+      }));
     if (refusal) return call.finish({ error: refusal });
     const created = await createScheduleFromTool(deps, {
       spaceId: run.spaceId,
@@ -260,11 +370,17 @@ export const taskTools: ToolHandlers = {
       userId: run.userId,
       threadId: thread.id,
       memberUserId: ctx.privateMemberUserId,
-      ...scheduleCreateFields(args),
+      ...fields,
     });
     return call.finish(created);
   },
   async schedule_update(ctx, call) {
+    const planned = await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
+      updateScheduleFromTool(deps, input, { preview: true }),
+    );
+    if ("error" in planned) return call.finish(planned);
+    const connectorError = await scheduleUpdateConnectorRefusal(ctx, call.args, planned);
+    if (connectorError) return call.finish({ error: connectorError });
     const saved = await onScheduleUpdateCall(ctx, call.args, (deps, input) =>
       updateScheduleFromTool(deps, input),
     );
@@ -484,6 +600,8 @@ export async function scheduleUpdatePreview(
     updateScheduleFromTool(deps, input, { preview: true }),
   );
   if ("error" in planned) return planned;
+  const connectorError = await scheduleUpdateConnectorRefusal(ctx, args, planned);
+  if (connectorError) return { error: connectorError };
   // The routine as the preview read it. A field the call rewrites is in `changes` with its stored
   // value; one it writes unchanged is not, and then holds what the call sent.
   const { changes } = planned;

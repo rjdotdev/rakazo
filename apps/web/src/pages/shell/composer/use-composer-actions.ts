@@ -24,6 +24,7 @@ import {
   canRetryRun,
   chatThreadKey,
   foldPeerReplies,
+  GUIDED_ROUTINE_SETUP_PROMPT,
   inferAttachmentMimeType,
   isImageInputConfirmation,
   newClientId,
@@ -859,5 +860,6 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending ? retryRun : undefined,
     startFocusPrompt,
+    startGuidedRoutine: () => sendMessage(GUIDED_ROUTINE_SETUP_PROMPT, [], newClientId()),
   };
 }
