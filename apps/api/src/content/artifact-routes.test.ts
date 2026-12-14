@@ -51,10 +51,16 @@ function createHarness(maxUploadSizeBytes = 64) {
     $transaction: async <T>(fn: (tx: unknown) => Promise<T>) => fn(prisma),
     $queryRaw: vi.fn().mockResolvedValue([]),
     $executeRaw: vi.fn().mockResolvedValue(1),
+    space: { findUnique: vi.fn().mockResolvedValue({}) },
+    spaceMember: {
+      findUnique: vi.fn().mockResolvedValue({ userId: actor.userId }),
+      count: vi.fn().mockResolvedValue(2),
+    },
+    thread: { findUnique: vi.fn().mockResolvedValue({ memberUserId: null }) },
     bot: {
       findFirst: vi.fn(async ({ where }: { where: { id?: string; spaceId?: string } }) =>
         where.id === "bot-1" && where.spaceId === "space-1"
-          ? { id: "bot-1", spaceId: "space-1" }
+          ? { id: "bot-1", spaceId: "space-1", thread: { id: "thread-1" } }
           : null,
       ),
     },
@@ -119,6 +125,26 @@ function createHarness(maxUploadSizeBytes = 64) {
 }
 
 describe("artifact streaming HTTP routes", () => {
+  it("stores a screen crop only for a chat no one else reads", async () => {
+    const { setup, rows, prisma } = createHarness();
+    const { app, artifacts } = await setup();
+    const stored = vi.spyOn(artifacts, "putStream");
+    const upload = () =>
+      app.request(
+        `${ARTIFACT_HTTP_PATH}?botId=bot-1&expectedThreadId=thread-1&mimeType=image/png&pointSource=1`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "crop.png" },
+          body: "crop",
+        },
+      );
+    expect((await upload()).status).toBe(400);
+    expect(stored).not.toHaveBeenCalled();
+    vi.mocked(prisma.spaceMember.count).mockResolvedValue(1);
+    expect((await upload()).status).toBe(200);
+    expect(rows[0]?.standalone).toBe(true);
+  });
+
   it("streams upload bytes to storage, computes sha256, and streams downloads with safe headers", async () => {
     const harness = createHarness(1024);
     const { app } = await harness.setup();
