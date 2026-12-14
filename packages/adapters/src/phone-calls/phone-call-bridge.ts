@@ -60,6 +60,11 @@ const GOODBYE_MS = 2_500;
 const OPT_OUT_HANGUP_MS = 6_000;
 const DEFAULT_OPT_OUT_OUTCOME =
   "That person asked not to be called again and was added to the Do Not Call list.";
+const UNSAVED_OPT_OUT_OUTCOME =
+  "That person asked not to be called again, but their number could not be added to the Do Not Call list. Do not call them again.";
+const OPT_OUT_SAVE_ATTEMPTS = 4;
+/** How long a hang-up waits for the far end's last words to be transcribed. */
+const LAST_WORDS_MS = 3_000;
 
 type MediaListener = (event: PhoneMediaEvent) => void;
 /** Starts or stops handing the socket's media events to `listener`; held ones go first. */
@@ -294,7 +299,20 @@ export class PhoneCallBridge {
     const done = new AbortController();
     const stop = () => done.abort();
     signal.addEventListener("abort", stop, { once: true });
-    socket.once("close", stop);
+    // The far end hung up: what it said last may ask not to be called again, so hear it out first.
+    let farEndGone = false;
+    const hearOutFarEnd = () => {
+      if (farEndGone || done.signal.aborted) return;
+      farEndGone = true;
+      if (!session || ended) {
+        stop();
+        return;
+      }
+      void bestEffort("hear the far end's last words", session.finishInput(LAST_WORDS_MS)).then(
+        stop,
+      );
+    };
+    socket.once("close", hearOutFarEnd);
 
     const record = (lines: PhoneCallLine[]) =>
       bestEffort("record call transcript", service.addLines(call, lines));
@@ -315,13 +333,29 @@ export class PhoneCallBridge {
       await service.finish(call.id, { reason: "completed", outcome });
       stop();
     };
-    const handleTranscriptOptOut = async (phrase: string) => {
-      const outcome = DEFAULT_OPT_OUT_OUTCOME;
-      await bestEffort(
-        "record do-not-call opt-out",
-        service.recordOptOut(call, { reason: phrase, outcome }),
-      );
+    let optOutSaved = false;
+    /** Saves the opt-out, trying again after a passing failure; false when it could not be. */
+    const saveOptOut = async (reason: string | undefined, outcome: string) => {
+      if (optOutSaved) return true;
+      try {
+        await retry(() => service.recordOptOut(call, { reason, outcome }), {
+          attempts: OPT_OUT_SAVE_ATTEMPTS,
+        });
+      } catch (error) {
+        getLogger().error("phone_call.opt_out_save_failed", { callId: call.id, error });
+        await record([
+          { speaker: "note", text: "Could not add to Do Not Call list", atMs: atMs() },
+        ]);
+        return false;
+      }
+      optOutSaved = true;
       await record([{ speaker: "note", text: "Added to Do Not Call list", atMs: atMs() }]);
+      return true;
+    };
+    const handleTranscriptOptOut = async (phrase: string) => {
+      const outcome = (await saveOptOut(phrase, DEFAULT_OPT_OUT_OUTCOME))
+        ? DEFAULT_OPT_OUT_OUTCOME
+        : UNSAVED_OPT_OUT_OUTCOME;
       if (ended || done.signal.aborted) return;
       session?.instruct(CALL_AGENT_OPT_OUT_NOTICE);
       void abortableDelay(OPT_OUT_HANGUP_MS, done.signal).then(() => {
@@ -413,19 +447,16 @@ export class PhoneCallBridge {
         case "record_do_not_call": {
           const reason =
             typeof args.reason === "string" && args.reason.trim() ? args.reason.trim() : undefined;
-          const outcome =
+          const given =
             (typeof args.outcome === "string" && args.outcome.trim()) || DEFAULT_OPT_OUT_OUTCOME;
-          const firstOptOut = !optOutRecorded;
           optOutRecorded = true;
           ended = true;
-          await bestEffort(
-            "record do-not-call opt-out",
-            service.recordOptOut(call, { reason, outcome }),
+          const saved = await saveOptOut(reason, given);
+          const outcome = saved ? given : UNSAVED_OPT_OUT_OUTCOME;
+          reply(
+            saved ? CALL_AGENT_TOOL_REPLIES.optedOut : CALL_AGENT_TOOL_REPLIES.optOutUnsaved,
+            false,
           );
-          if (firstOptOut) {
-            await record([{ speaker: "note", text: "Added to Do Not Call list", atMs: atMs() }]);
-          }
-          reply(CALL_AGENT_TOOL_REPLIES.optedOut, false);
           await waitGoodbye();
           await finishAndHangUp(outcome);
           return;
@@ -539,7 +570,7 @@ export class PhoneCallBridge {
     if (this.draining) handOver();
     listen((event) => {
       if (event.type === "audio") session?.appendAudio(event.payload);
-      else if (event.type === "stop") stop();
+      else if (event.type === "stop") hearOutFarEnd();
     });
     try {
       if (!done.signal.aborted) {

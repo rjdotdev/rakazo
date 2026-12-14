@@ -1,33 +1,42 @@
 /**
- * High-precision patterns for when the person on an outbound call explicitly asks not to be
- * called again. Used as a deterministic safety net alongside the call agent's `record_do_not_call`
- * tool, including when the callee hangs up immediately after speaking.
+ * Whole sentences in which the person on an outbound call plainly asks not to be called again.
+ * A deterministic safety net beside the call agent's `record_do_not_call` tool: it matches only
+ * a sentence that is nothing but the request, so a mention ("I'm not on a do-not-call list") or a
+ * limit ("don't call me again until tomorrow") is left to the agent.
  */
-const OPT_OUT_PATTERNS: readonly RegExp[] = [
-  /\b(?:stop|quit|cease)\s+calling\b(?:\s+(?:me|us|here|this\s+(?:phone\s+)?number))?/i,
-  /\bno\s+more\s+(?:phone\s+)?calls\b/i,
-  /\bnever\s+call\s+(?:me|us|here|this\s+(?:phone\s+)?number|again)\b/i,
-  /\b(?:do\s+not\s+call|dnc)\s+(?:list|registry)\b/i,
-  /\b(?:put|add|place)\s+(?:me|us|my\s+(?:phone\s+)?number|this\s+(?:phone\s+)?number)\s+on\s+(?:your\s+|the\s+)?(?:do\s+not\s+call|dnc)\b/i,
-  /\b(?:take|remove|delete)\s+(?:me|us|my\s+(?:phone\s+)?number|this\s+(?:phone\s+)?number)\s+(?:off|from)\s+(?:your\s+|the\s+)?(?:call(?:ing)?\s+)?(?:list|system|database|records)\b/i,
-  /\b(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+)?number\b/i,
-  /\b(?:opt\s+(?:me|us)\s+out|unsubscribe\s+(?:me|us)\s+from\s+(?:phone\s+)?calls)\b/i,
-  /\b(?:don't|do\s+not)\s+(?:ever\s+)?call\s+(?:me|us|here|this\s+(?:phone\s+)?number)\b(?![\s,]*(?:before|after|until|till|on|at|between|during|unless|if|when|while|about|regarding|for|to)\b)/i,
+const NUMBER = "(?:me|us|here|this (?:phone )?number|my (?:phone )?number)";
+const OPT_OUT_SENTENCES: readonly RegExp[] = [
+  new RegExp(`^(?:stop|quit|cease) calling(?: ${NUMBER})?$`),
+  /^no more (?:phone )?calls$/,
+  new RegExp(`^never call(?: ${NUMBER})?$`),
+  new RegExp(`^(?:don't|do not)(?: ever)? call ${NUMBER}(?: back)?$`),
+  new RegExp(
+    `^(?:put|add|place) ${NUMBER} (?:on|to) (?:your |the )?(?:do not call|dnc) (?:list|registry)$`,
+  ),
+  new RegExp(
+    `^(?:take|remove|delete) ${NUMBER} (?:off|from) (?:your |the )?(?:call(?:ing)? )?(?:list|system|database|records)$`,
+  ),
+  /^(?:opt (?:me|us) out|unsubscribe (?:me|us))(?: (?:of|from) (?:these |your |the )?(?:phone )?calls)?$/,
 ];
+/** Words around a request that do not change it: "please", "seriously", "thank you", "again". */
+const LEADING = /^(?:(?:please|just|look|listen|hey|okay|ok|seriously|no,|yes,|sir|ma'am)[\s,]+)+/;
+const TRAILING =
+  /(?:[\s,]+(?:please|thank you|thanks|right now|anymore|any more|ever again|again|ok|okay|goodbye|bye))+$/;
 
 type CallOptOutMatch = { matched: true; phrase: string } | { matched: false };
 
-/** Detects explicit callee opt-out requests in a spoken transcript line. */
+/** Detects an explicit callee opt-out request in a spoken transcript line. */
 export function detectCallOptOut(text: string): CallOptOutMatch {
   const normalized = text
-    .replace(/[\u2018\u2019\u02bc]/g, "'")
-    .replace(/[\u2010-\u2015-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (!normalized) return { matched: false };
-  for (const pattern of OPT_OUT_PATTERNS) {
-    const match = pattern.exec(normalized);
-    if (match) return { matched: true, phrase: match[0].trim() };
+    .toLowerCase()
+    .replace(/[‘’ʼ]/g, "'")
+    .replace(/[‐-―-]/g, " ")
+    .replace(/\s+/g, " ");
+  for (const sentence of normalized.split(/[.!?;]+/)) {
+    const core = sentence.trim().replace(LEADING, "").replace(TRAILING, "").trim();
+    if (core && OPT_OUT_SENTENCES.some((pattern) => pattern.test(core))) {
+      return { matched: true, phrase: sentence.trim() };
+    }
   }
   return { matched: false };
 }

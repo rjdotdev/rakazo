@@ -8,6 +8,7 @@ import { runAsSystem } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
+import { CALL_AGENT_TOOL_REPLIES } from "./call-agent.prompt.js";
 import {
   CALLER_NAME,
   fakeJobs,
@@ -49,6 +50,8 @@ class FakeSession implements RealtimeVoiceSession {
   readonly instructions: string[] = [];
   readonly toolResults: { callId: string; output: string; respond: boolean }[] = [];
   closed = false;
+  /** What the far end said last, transcribed only after it hung up. */
+  lastWords?: string;
 
   constructor(readonly request: Omit<RealtimeVoiceSessionRequest, "apiKey">) {}
 
@@ -62,6 +65,10 @@ class FakeSession implements RealtimeVoiceSession {
 
   toolResult(callId: string, output: string, respond: boolean) {
     this.toolResults.push({ callId, output, respond });
+  }
+
+  async finishInput() {
+    if (this.lastWords) this.emit({ type: "transcript", speaker: "party", text: this.lastWords });
   }
 
   async close() {
@@ -271,11 +278,11 @@ postgres("phone call bridge (PostgreSQL)", () => {
     if ("error" in retry) expect(retry.error).toContain("that person asked not to be called");
   });
 
-  it("catches 'stop calling me' in the party transcript even if the callee hangs up immediately", async () => {
+  it("catches 'stop calling me' transcribed after the callee hangs up", async () => {
     const { run, calls, bridge, socket, callId, externalId, started } = await connect();
     const session = await started();
 
-    session.emit({ type: "transcript", speaker: "party", text: "Stop calling me!" });
+    session.lastWords = "Stop calling me!";
     socket.receive({ event: "stop" });
     await vi.waitFor(() => expect(socket.closedWith).toBe(1000));
     await bridge.drain();
@@ -294,5 +301,26 @@ postgres("phone call bridge (PostgreSQL)", () => {
       number: "+14155550100",
       callId,
     });
+  });
+
+  it("does not claim an opt-out it could not save", async () => {
+    const { calls, bridge, callId, started } = await connect();
+    const session = await started();
+    vi.spyOn(calls, "recordOptOut").mockRejectedValue(
+      Object.assign(new Error("refused"), { status: 400 }),
+    );
+
+    session.emit({
+      type: "tool_call",
+      callId: "tool-dnc",
+      name: "record_do_not_call",
+      arguments: JSON.stringify({ outcome: "Added to the Do Not Call list." }),
+    });
+    await bridge.drain();
+
+    expect(session.toolResults).toEqual([
+      { callId: "tool-dnc", output: CALL_AGENT_TOOL_REPLIES.optOutUnsaved, respond: false },
+    ]);
+    expect((await db.row(callId)).outcome).toContain("could not be added to the Do Not Call list");
   });
 });

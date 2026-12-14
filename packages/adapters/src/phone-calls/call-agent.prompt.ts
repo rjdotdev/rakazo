@@ -59,7 +59,7 @@ export const CALL_AGENT_TIME_WARNING =
 
 /** Sent when the transcript shows the callee asked not to be called again. */
 export const CALL_AGENT_OPT_OUT_NOTICE =
-  "The person asked not to be called again and their number has been added to the Do Not Call list. Apologize briefly, confirm you will not call again, and call record_do_not_call right away.";
+  "The person asked not to be called again. Apologize briefly, confirm you will not call again, and call record_do_not_call right away.";
 
 /** What each call agent tool tells the agent once it has run. */
 export const CALL_AGENT_TOOL_REPLIES = {
@@ -70,6 +70,7 @@ export const CALL_AGENT_TOOL_REPLIES = {
   asked:
     "Asked. Their answer will arrive as a message from them. Meanwhile tell the other side you are checking.",
   optedOut: "Added to Do Not Call list. Hanging up.",
+  optOutUnsaved: "Could not add this number to the Do Not Call list. Hanging up.",
   hangingUp: "Hanging up.",
   unknown: (name: string) => `Unknown tool ${name}.`,
 };
