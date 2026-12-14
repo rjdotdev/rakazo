@@ -96,6 +96,23 @@ const GITHUB_ACTION = new RegExp(
   "gi",
 );
 
+/** Words an instruction's verb can follow inside its clause. */
+const INSTRUCTION_LEAD = new Set([
+  "and",
+  "then",
+  "to",
+  "please",
+  "also",
+  "just",
+  "should",
+  "must",
+  "will",
+  "can",
+  "always",
+  "automatically",
+  "immediately",
+]);
+
 /** Whether the routine asks to change something on GitHub rather than in another named app. */
 function actsOnGithub(text: string): boolean {
   const otherTerms = KNOWN_APPS.filter((app) => !sameProvider(app.slug, "github")).flatMap(
@@ -103,6 +120,18 @@ function actsOnGithub(text: string): boolean {
   );
   for (const match of text.matchAll(GITHUB_ACTION)) {
     const start = match.index ?? 0;
+    // An instruction starts its clause or follows a word like "and" or "please"; the same word
+    // after "each", "request" or "they" describes an incoming event instead.
+    const clause =
+      text
+        .slice(0, start)
+        .split(/[.,;:!?\n]/)
+        .at(-1)
+        ?.trim() ?? "";
+    const before = clause.split(/\s+/).at(-1)?.toLowerCase() ?? "";
+    if (clause && !INSTRUCTION_LEAD.has(before)) continue;
+    // "when they merge and close it" still describes the event.
+    if (/\b(?:when|whenever|after|once|if|before|until|while)\b/i.test(clause)) continue;
     // The action's own object, up to where the sentence turns to something else.
     const object =
       text.slice(start, start + match[0].length + 30).split(/[.,;:\n]|\s(?:and|then)\s/i)[0] ?? "";

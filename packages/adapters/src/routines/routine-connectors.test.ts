@@ -273,6 +273,8 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
     "Comment on each new pull request with a checklist",
     "Close stale issues and tell me in Slack",
     "When a release is published, open an issue to update the docs",
+    "Read each new issue and please label it as triaged",
+    "Automatically close stale pull requests",
   ])("asks a webhook routine for GitHub when it acts there: %s", async (prompt) => {
     const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
       name: "Repo helper",
@@ -287,6 +289,11 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
     "Tell me when a pull request is merged or closed",
     "Summarize new GitHub issues and their labels",
     "Open a Linear issue for each new GitHub issue",
+    "Summarize GitHub pull request merge events",
+    "Tell me when they merge or close a pull request",
+    "Ping me after someone reviews and merges a pull request",
+    "List open issues and each push to main",
+    "Summarize each comment on new pull requests",
   ])("does not ask a webhook routine for GitHub when it only reads events: %s", async (prompt) => {
     const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
       name: "Repo watcher",
