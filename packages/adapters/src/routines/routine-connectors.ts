@@ -130,8 +130,14 @@ function actsOnGithub(text: string): boolean {
         ?.trim() ?? "";
     const before = clause.split(/\s+/).at(-1)?.toLowerCase() ?? "";
     if (clause && !INSTRUCTION_LEAD.has(before)) continue;
-    // "when they merge and close it" still describes the event.
-    if (/\b(?:when|whenever|after|once|if|before|until|while)\b/i.test(clause)) continue;
+    // "when they merge and close it" still describes the event, but "if it is spam then close
+    // it" asks for the action once its condition holds.
+    const condition = clause.split(/\bthen\b/i).at(-1) ?? "";
+    if (
+      before === "and" &&
+      /\b(?:when|whenever|after|once|if|before|until|while)\b/i.test(condition)
+    )
+      continue;
     // The action's own object, up to where the sentence turns to something else.
     const object =
       text.slice(start, start + match[0].length + 30).split(/[.,;:\n]|\s(?:and|then)\s/i)[0] ?? "";

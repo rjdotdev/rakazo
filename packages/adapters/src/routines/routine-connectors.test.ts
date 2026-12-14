@@ -275,6 +275,8 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
     "When a release is published, open an issue to update the docs",
     "Read each new issue and please label it as triaged",
     "Automatically close stale pull requests",
+    "For each new GitHub issue, if it is spam then close it",
+    "If an issue has no label then add a needs-triage label and assign it to me",
   ])("asks a webhook routine for GitHub when it acts there: %s", async (prompt) => {
     const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
       name: "Repo helper",
