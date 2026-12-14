@@ -70,6 +70,14 @@ export function openOpenAIRealtimeSession(
   let closedOnPurpose = false;
   let closeReported = false;
   let lastError: string | undefined;
+  // Far-end speech committed but not yet transcribed, and waiters for it to settle.
+  let untranscribed = 0;
+  let committing = false;
+  const inputWaiters = new Set<() => void>();
+  const settleInput = (force = false) => {
+    if (!force && (committing || untranscribed > 0)) return;
+    for (const resolve of inputWaiters) resolve();
+  };
 
   const send = (event: Record<string, unknown>) => {
     if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(event));
@@ -94,6 +102,23 @@ export function openOpenAIRealtimeSession(
       });
       send({ type: "response.create" });
     },
+    finishInput: (timeoutMs) =>
+      new Promise<void>((resolve) => {
+        if (ws.readyState !== WebSocket.OPEN) {
+          resolve();
+          return;
+        }
+        const timer = setTimeout(finish, timeoutMs);
+        function finish() {
+          clearTimeout(timer);
+          inputWaiters.delete(finish);
+          resolve();
+        }
+        inputWaiters.add(finish);
+        // Speech cut off by the hang-up has not been committed by turn detection yet.
+        committing = true;
+        send({ type: "input_audio_buffer.commit" });
+      }),
     toolResult: (callId, output, respond) => {
       send({
         type: "conversation.item.create",
@@ -176,6 +201,10 @@ export function openOpenAIRealtimeSession(
         case "response.audio.delta":
           if (event.delta) emit({ type: "audio", payload: event.delta });
           return;
+        case "input_audio_buffer.committed":
+          committing = false;
+          untranscribed += 1;
+          return;
         case "input_audio_buffer.speech_started":
           emit({ type: "speech_started" });
           return;
@@ -188,8 +217,14 @@ export function openOpenAIRealtimeSession(
         case "conversation.item.input_audio_transcription.completed": {
           const text = event.transcript?.trim();
           if (text) emit({ type: "transcript", speaker: "party", text });
+          untranscribed = Math.max(0, untranscribed - 1);
+          settleInput();
           return;
         }
+        case "conversation.item.input_audio_transcription.failed":
+          untranscribed = Math.max(0, untranscribed - 1);
+          settleInput();
+          return;
         case "response.done":
           for (const item of event.response?.output ?? []) {
             if (item.type !== "function_call" || !item.call_id || !item.name) continue;
@@ -204,6 +239,10 @@ export function openOpenAIRealtimeSession(
         case "error": {
           const { type, code, message } = event.error ?? {};
           log.warn("OpenAI realtime error", { errorType: type, errorCode: code });
+          if (code === "input_audio_buffer_commit_empty") {
+            committing = false;
+            settleInput();
+          }
           if (!opened) {
             lastError = message || code || "The voice service refused the call.";
             ws.close(1000);
@@ -220,6 +259,7 @@ export function openOpenAIRealtimeSession(
 
     ws.on("close", (code) => {
       clearTimeout(openTimer);
+      settleInput(true);
       for (const signal of signals) signal.removeEventListener("abort", onAbort);
       if (!opened) {
         reject(
