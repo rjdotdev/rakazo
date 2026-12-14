@@ -1,11 +1,10 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { canLeaveMeeting } from "@rakazo/contracts";
-import { DEFAULT_MEETING_SAFETY } from "@rakazo/core";
-import type { MeetingSafetyAction } from "@rakazo/i18n/meeting";
+import type { MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingPlatformLabel,
-  meetingSafetyActionLabel,
-  meetingSafetyActions,
   meetingSafetyLabel,
   meetingStatusLabel,
   meetingTime,
@@ -28,10 +27,7 @@ import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { MeetingCalendar } from "./meeting-calendar";
-import { MeetingSafety } from "./meeting-safety";
 import { MeetingTranscript } from "./meeting-transcript";
-
-type MeetingRowAction = { action: MeetingSafetyAction; id: string };
 
 export default function MeetingsDialog({
   botId,
@@ -62,30 +58,14 @@ export default function MeetingsDialog({
     save: (id: string, rpc) => rpc.meetings.leave({ id }),
     stale: [read.queryKey],
   });
-  const control = useSave<MeetingRowAction, { requiresRejoin?: boolean } | unknown>({
-    save: ({ action, id }, rpc) => {
-      switch (action) {
-        case "disableInteractivity":
-          return rpc.meetings.setInteractivity({ id, enabled: false });
-        case "enableInteractivity":
-          return rpc.meetings.setInteractivity({ id, enabled: true });
-        case "turnOffCamera":
-          return rpc.meetings.turnOffCamera({ id });
-        case "confirmTrust":
-          return rpc.meetings.confirmTrust({ id });
-      }
-    },
+  const control = useSave<
+    { id: string; action: MeetingControlAction },
+    { requiresRejoin: boolean }
+  >({
+    save: (input, rpc) => rpc.meetings.control(input),
     stale: [read.queryKey],
-    onSaved: (saved, { action }) => {
-      if (
-        action === "confirmTrust" &&
-        typeof saved === "object" &&
-        saved !== null &&
-        "requiresRejoin" in saved &&
-        saved.requiresRejoin
-      ) {
-        setRejoinNotice(true);
-      }
+    onSaved: (saved) => {
+      if (saved.requiresRejoin) setRejoinNotice(true);
     },
   });
   const busy = join.pending || leave.pending || control.pending;
@@ -185,8 +165,8 @@ export default function MeetingsDialog({
                 const platform = meetingPlatformLabel(meeting.platform);
                 const time = canRead || !canLeave ? meetingTime(meeting.createdAt) : "";
                 const safetySummary = meetingSafetyLabel(meeting.safety);
-                const safetyActions = canLeave
-                  ? meetingSafetyActions(meeting.status, meeting.safety)
+                const actions = canLeave
+                  ? meetingControlActions(meeting.status, meeting.safety)
                   : [];
                 return (
                   <li key={meeting.id} className="flex items-center justify-between gap-3 py-3">
@@ -218,7 +198,7 @@ export default function MeetingsDialog({
                       </Button>
                     ) : canLeave ? (
                       <div className="flex items-center gap-1.5">
-                        {safetyActions.length > 0 ? (
+                        {actions.length > 0 ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger
                               aria-label={t`Meeting actions`}
@@ -228,12 +208,12 @@ export default function MeetingsDialog({
                               <Ellipsis className="size-4" />
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-max">
-                              {safetyActions.map((action) => (
+                              {actions.map((action) => (
                                 <DropdownMenuItem
                                   key={action}
-                                  onClick={() => control.run({ action, id: meeting.id })}
+                                  onClick={() => control.run({ id: meeting.id, action })}
                                 >
-                                  {meetingSafetyActionLabel(action)}
+                                  {meetingControlActionLabel(action)}
                                 </DropdownMenuItem>
                               ))}
                             </DropdownMenuContent>
@@ -252,14 +232,6 @@ export default function MeetingsDialog({
                 );
               })}
             </ul>
-          ) : null}
-          {list.data?.enabled ? (
-            <MeetingSafety
-              botId={botId}
-              safety={list.data.safety ?? DEFAULT_MEETING_SAFETY}
-              organizationTrustedDomains={list.data.organizationTrustedDomains ?? []}
-              listKey={read.queryKey}
-            />
           ) : null}
           {list.data?.enabled ? (
             <MeetingCalendar botId={botId} initiallyOpen={showCalendar} />

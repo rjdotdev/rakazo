@@ -1,21 +1,22 @@
 import { i18n } from "@lingui/core";
 import type {
+  MeetingControlAction,
   MeetingPlatform,
-  MeetingSafetyConfig,
   MeetingSessionSafety,
   MeetingStatus,
 } from "@rakazo/contracts";
-import type { MeetingCalendarAction, MeetingSafetyAction } from "@rakazo/core";
+import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 import {
   meetingCalendarActionMessages,
   meetingCalendarStatusMessage,
-  meetingSafetyActionMessages,
+  meetingControlActionMessages,
   meetingStatusMessages,
 } from "./meeting-status.js";
 
-export type { MeetingCalendarAction, MeetingSafetyAction } from "@rakazo/core";
-export { meetingCalendarActions, meetingSafetyActions, transcriptTime } from "@rakazo/core";
+export type { MeetingControlAction } from "@rakazo/contracts";
+export type { MeetingCalendarAction } from "@rakazo/core";
+export { meetingCalendarActions, meetingControlActions, transcriptTime } from "@rakazo/core";
 
 export function meetingPlatformLabel(platform: MeetingPlatform): string {
   return meetingPlatformNames[platform];
@@ -53,44 +54,19 @@ export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
   return i18n._(meetingCalendarActionMessages[action]);
 }
 
-export function meetingSafetyActionLabel(action: MeetingSafetyAction) {
-  return i18n._(meetingSafetyActionMessages[action]);
+export function meetingControlActionLabel(action: MeetingControlAction) {
+  return i18n._(meetingControlActionMessages[action]);
 }
 
 export function meetingSafetyLabel(safety?: MeetingSessionSafety | null): string | undefined {
   if (!safety) return undefined;
   const parts: string[] = [];
-  if (safety.listenOnly || safety.noInteraction) {
-    parts.push(i18n._({ id: "Muted", message: "Muted" }));
-  }
-  if (safety.cameraOff) {
-    parts.push(i18n._({ id: "Camera off", message: "Camera off" }));
-  }
+  if (safety.muted) parts.push(i18n._({ id: "Muted", message: "Muted" }));
+  if (safety.cameraOff) parts.push(i18n._({ id: "Camera off", message: "Camera off" }));
   if (safety.awaitingTrustConfirmation) {
     parts.push(i18n._({ id: "Trust check needed", message: "Trust check needed" }));
   }
-  if (parts.length === 0) return undefined;
-  return parts.join(", ");
-}
-
-export function meetingSafetyConfigSummary(
-  config?: MeetingSafetyConfig | null,
-): string | undefined {
-  if (!config) return undefined;
-  const parts: string[] = [];
-  if (config.listenOnly) {
-    parts.push(i18n._({ id: "Listen-only", message: "Listen-only" }));
-  } else if (config.noInteraction) {
-    parts.push(i18n._({ id: "No interaction", message: "No interaction" }));
-  }
-  if (config.cameraOff) {
-    parts.push(i18n._({ id: "Camera off", message: "Camera off" }));
-  }
-  if (config.trustedMeetingCheck) {
-    parts.push(i18n._({ id: "Trusted only", message: "Trusted only" }));
-  }
-  if (parts.length === 0) return undefined;
-  return parts.join(", ");
+  return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
 export function meetingAttendeesLabel(

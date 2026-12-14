@@ -9,15 +9,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingsDialog from "./meetings-dialog";
 
-const { list, savedSafety, setInteractivity, turnOffCamera, confirmTrust, toggleGroupPick } =
-  vi.hoisted(() => ({
-    list: vi.fn(),
-    savedSafety: vi.fn(),
-    setInteractivity: vi.fn(),
-    turnOffCamera: vi.fn(),
-    confirmTrust: vi.fn(),
-    toggleGroupPick: { current: undefined as ((values: string[]) => void) | undefined },
-  }));
+const { list, control } = vi.hoisted(() => ({ list: vi.fn(), control: vi.fn() }));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -28,39 +20,16 @@ vi.mock("../../../lib/query/query", () => ({
         }),
       },
     },
-    meetingCalendar: {
-      upcoming: {
-        queryKey: ({ input }: { input: { botId: string } }) => ["calendar", input.botId],
-      },
-    },
   }),
   useSave: ({
     save,
   }: {
-    save: (
-      input: unknown,
-      rpc: {
-        meetings: {
-          updateSafety: typeof savedSafety;
-          setInteractivity: typeof setInteractivity;
-          turnOffCamera: typeof turnOffCamera;
-          confirmTrust: typeof confirmTrust;
-        };
-      },
-    ) => unknown;
+    save: (input: unknown, rpc: { meetings: { control: typeof control } }) => unknown;
   }) => ({
     pending: false,
     error: null,
     reset: vi.fn(),
-    run: (input: unknown) =>
-      save(input, {
-        meetings: {
-          updateSafety: savedSafety,
-          setInteractivity,
-          turnOffCamera,
-          confirmTrust,
-        },
-      }),
+    run: (input: unknown) => save(input, { meetings: { control } }),
   }),
 }));
 vi.mock("@rakazo/ui-web", () => {
@@ -76,7 +45,6 @@ vi.mock("@rakazo/ui-web", () => {
     }) => <button {...props} />,
     Dialog: Container,
     DialogClose: Container,
-    cn: (...parts: Array<string | false | null | undefined>) => parts.filter(Boolean).join(" "),
     DialogContent: Container,
     DialogHeader: Container,
     DialogTitle: Container,
@@ -98,65 +66,7 @@ vi.mock("@rakazo/ui-web", () => {
         {children}
       </button>
     ),
-    Input: ({ size: _size, ...props }: ComponentProps<"input"> & { size?: string }) => (
-      <input {...props} />
-    ),
-    Label: ({ children, htmlFor, ...props }: ComponentProps<"label">) => (
-      <label htmlFor={htmlFor} {...props}>
-        {children}
-      </label>
-    ),
-    SectionHeading: ({ children, className }: { children?: ReactNode; className?: string }) => (
-      <div className={className}>{children}</div>
-    ),
-    Switch: ({
-      id,
-      checked,
-      disabled,
-      onCheckedChange,
-    }: {
-      id?: string;
-      checked?: boolean;
-      disabled?: boolean;
-      onCheckedChange?: (checked: boolean) => void;
-    }) => (
-      <input
-        id={id}
-        type="checkbox"
-        role="switch"
-        aria-checked={Boolean(checked)}
-        checked={Boolean(checked)}
-        disabled={disabled}
-        onChange={(event) => onCheckedChange?.(event.target.checked)}
-      />
-    ),
-    ToggleGroup: ({
-      children,
-      value,
-      onValueChange,
-      "aria-label": ariaLabel,
-    }: {
-      children?: ReactNode;
-      value?: string[];
-      onValueChange?: (values: string[]) => void;
-      "aria-label"?: string;
-    }) => {
-      toggleGroupPick.current = onValueChange;
-      return (
-        <fieldset aria-label={ariaLabel} data-value={value?.[0] ?? ""}>
-          {children}
-        </fieldset>
-      );
-    },
-    ToggleGroupItem: ({ value, children }: { value: string; children?: ReactNode }) => (
-      <button
-        type="button"
-        data-item-value={value}
-        onClick={() => toggleGroupPick.current?.([value])}
-      >
-        {children}
-      </button>
-    ),
+    Input: (props: ComponentProps<"input">) => <input {...props} />,
   };
 });
 vi.mock("./meeting-calendar", () => ({
@@ -253,18 +163,18 @@ it.each(["en", "fr"])("names transcripts using their platform and %s row date", 
   expect(list).toHaveBeenCalledExactlyOnceWith({ botId: "offline-bot" });
 });
 
-it("renders meeting safety controls, enforces listen-only precedence, and saves changes", async () => {
+it("shows Muted and per-row Grok meeting controls without Enable interactivity on live calls", async () => {
+  control.mockResolvedValue({
+    safety: {
+      muted: true,
+      cameraOff: false,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+    },
+    requiresRejoin: false,
+  });
   list.mockResolvedValue({
     enabled: true,
-    safety: {
-      listenOnly: true,
-      trustedMeetingCheck: true,
-      untrustedPolicy: "downgrade",
-      trustedDomains: ["acme.com"],
-      noInteraction: false,
-      cameraOff: true,
-    },
-    organizationTrustedDomains: ["org.example"],
     meetings: [
       {
         id: "safe-call",
@@ -273,33 +183,21 @@ it("renders meeting safety controls, enforces listen-only precedence, and saves 
         transcriptAvailable: false,
         createdAt: firstTime,
         safety: {
-          listenOnly: true,
-          trustedMeetingCheck: true,
-          untrustedPolicy: "downgrade",
-          noInteraction: true,
+          muted: true,
           cameraOff: true,
-          downgraded: true,
-          trustStatus: "untrusted",
-          trustReason: "unverified_link",
           awaitingTrustConfirmation: true,
           initiatedByRoutine: false,
         },
       },
       {
-        id: "live-interactive",
+        id: "live-call",
         platform: "zoom",
         status: "joined",
         transcriptAvailable: false,
         createdAt: secondTime,
         safety: {
-          listenOnly: false,
-          trustedMeetingCheck: true,
-          untrustedPolicy: "downgrade",
-          noInteraction: false,
+          muted: false,
           cameraOff: false,
-          downgraded: false,
-          trustStatus: "trusted",
-          trustReason: "trusted_domain",
           awaitingTrustConfirmation: false,
           initiatedByRoutine: false,
         },
@@ -317,51 +215,13 @@ it("renders meeting safety controls, enforces listen-only precedence, and saves 
   await act(flush);
 
   expect(host.textContent).toContain("Muted, Camera off, Trust check needed");
-  expect(host.textContent).toContain("Listen-only, Camera off, Trusted only");
-  // Active calls offer Disable interactivity, Turn Off Camera, and Trust meeting, never Enable interactivity.
-  expect(host.textContent).toContain("Disable interactivity");
-  expect(host.textContent).toContain("Turn Off Camera");
-  expect(host.textContent).toContain("Trust meeting");
   expect(host.textContent).not.toContain("Enable interactivity");
 
-  const disableItem = [...host.querySelectorAll('[role="menuitem"]')].find((b) =>
-    b.textContent?.includes("Disable interactivity"),
-  ) as HTMLButtonElement | undefined;
-  await act(async () => disableItem?.click());
-  expect(setInteractivity).toHaveBeenCalledWith({ id: "live-interactive", enabled: false });
-
-  const cameraOffItem = [...host.querySelectorAll('[role="menuitem"]')].find((b) =>
-    b.textContent?.includes("Turn Off Camera"),
-  ) as HTMLButtonElement | undefined;
-  await act(async () => cameraOffItem?.click());
-  expect(turnOffCamera).toHaveBeenCalledWith({ id: "live-interactive" });
-
-  const trustItem = [...host.querySelectorAll('[role="menuitem"]')].find((b) =>
-    b.textContent?.includes("Trust meeting"),
-  ) as HTMLButtonElement | undefined;
-  await act(async () => trustItem?.click());
-  expect(confirmTrust).toHaveBeenCalledWith({ id: "safe-call" });
-
-  const safetyToggle = [...host.querySelectorAll("button")].find((b) =>
-    b.textContent?.includes("Safety"),
-  );
-  await act(async () => safetyToggle?.click());
-
-  const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
-  expect(switches).toHaveLength(4);
-  // Listen-only forces No interaction checked and disabled.
-  expect(switches[0]?.checked).toBe(true);
-  expect(switches[1]?.checked).toBe(true);
-  expect(switches[1]?.disabled).toBe(true);
-  expect(switches[2]?.checked).toBe(true);
-  expect(switches[3]?.checked).toBe(true);
-
-  const blockButton = [...host.querySelectorAll("button")].find(
-    (b) => b.getAttribute("data-item-value") === "block",
-  );
-  await act(async () => blockButton?.click());
-  expect(savedSafety).toHaveBeenCalledWith({
-    botId: "bot-1",
-    safety: expect.objectContaining({ untrustedPolicy: "block" }),
-  });
+  const items = [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  await act(async () => items.find((b) => b.textContent === "Disable interactivity")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "live-call", action: "disableInteractivity" });
+  await act(async () => items.find((b) => b.textContent === "Turn Off Camera")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "live-call", action: "turnOffCamera" });
+  await act(async () => items.find((b) => b.textContent === "Trust meeting")?.click());
+  expect(control).toHaveBeenCalledWith({ id: "safe-call", action: "confirmTrust" });
 });

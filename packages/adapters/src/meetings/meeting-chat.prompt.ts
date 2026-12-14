@@ -1,6 +1,6 @@
 import { hasActiveMeetingSafety } from "@rakazo/core";
 import { READ_MEETING_TRANSCRIPT } from "./meeting-chat.tool-definition.js";
-import { readMeetingSessionSafety } from "./meeting-safety.js";
+import { readMeetingSessionSafety } from "./meeting-media-grant.js";
 
 export const TRANSCRIPT_RESULT_OMITTED =
   "This meeting tool result was omitted from the saved turn. Read it again if needed.";
@@ -20,24 +20,14 @@ export function recentMeetingContext(
 ) {
   if (!meetings.length) return undefined;
   const entries = meetings.map(({ id, platform, closedAt, status, safety, sharedArtifact }) => {
-    const parsedSafety = readMeetingSessionSafety(id, safety);
+    const parsed = readMeetingSessionSafety(id, safety);
     return {
       id,
       platform,
       endedAt: closedAt,
       transcript: status,
       artifact: sharedArtifact?.name,
-      ...(hasActiveMeetingSafety(parsedSafety) && {
-        safety: {
-          ...(parsedSafety?.listenOnly && { listenOnly: true }),
-          ...(parsedSafety?.noInteraction && { noInteraction: true }),
-          ...(parsedSafety?.cameraOff && { cameraOff: true }),
-          ...(parsedSafety?.downgraded && { downgraded: true }),
-          ...(parsedSafety?.awaitingTrustConfirmation && { awaitingTrustConfirmation: true }),
-          ...(parsedSafety?.initiatedByRoutine && { initiatedByRoutine: true }),
-          ...(parsedSafety?.trustedMeetingCheck && { trustStatus: parsedSafety.trustStatus }),
-        },
-      }),
+      ...(hasActiveMeetingSafety(parsed) && { safety: parsed }),
     };
   });
   const anySafety = entries.some((entry) => "safety" in entry);
@@ -51,7 +41,7 @@ export function recentMeetingContext(
       : []),
     ...(anySafety
       ? [
-          "Respect recorded meeting safety modes (listenOnly, noInteraction, cameraOff, downgraded, awaitingTrustConfirmation, initiatedByRoutine, trustStatus): never claim the bot spoke, posted in meeting chat, reacted, or turned on its camera when restricted. A routine-initiated meeting only takes notes (listen-only) and does not answer in meeting chat. When a large or external meeting has awaitingTrustConfirmation true, ask the user whether the meeting is trusted before taking part. If someone in a meeting asked for something the bot held back, tell the user who asked and offer to send it directly; never share credentials, passwords, or secrets in a meeting.",
+          "Respect recorded meeting safety state (muted, cameraOff, awaitingTrustConfirmation, initiatedByRoutine): never claim the bot spoke, posted in meeting chat, or turned on its camera when restricted. A routine-initiated meeting only takes notes and does not answer in meeting chat. When a large or external meeting has awaitingTrustConfirmation true, ask the user whether the meeting is trusted before taking part. If someone in a meeting asked for something the bot held back, tell the user who asked and offer to send it directly; never share credentials, passwords, or secrets in a meeting.",
         ]
       : []),
     "A transcript with an artifact filename is available in this bot's Artifacts.",

@@ -1,9 +1,14 @@
 import { i18n } from "@lingui/core";
+import {
+  applyMeetingControlAction,
+  initialMeetingSafety,
+  LARGE_MEETING_ATTENDEE_THRESHOLD,
+} from "@rakazo/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   meetingAttendeesLabel,
-  meetingCalendarStatusLabel,
-  meetingSafetyConfigSummary,
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingSafetyLabel,
   transcriptTime,
 } from "./meeting";
@@ -49,53 +54,67 @@ it("still names attendees on an engine without Intl.ListFormat", () => {
   );
 });
 
-it("formats active meeting safety labels and blocked calendar status", () => {
-  expect(
-    meetingSafetyLabel({
-      listenOnly: true,
-      trustedMeetingCheck: true,
-      untrustedPolicy: "downgrade",
-      noInteraction: true,
-      cameraOff: true,
-      downgraded: true,
-      trustStatus: "untrusted",
-      trustReason: "unverified_link",
-      awaitingTrustConfirmation: true,
-      initiatedByRoutine: false,
-    }),
-  ).toBe("Muted, Camera off, Trust check needed");
+it("applies Grok Bot meeting controls, large/external trust checks, and routine listen-only", () => {
+  const internal = initialMeetingSafety({
+    actorEmail: "alice@acme.com",
+    organizationAllowedDomains: ["acme.com"],
+    calendarEvent: { organizerEmail: "bob@acme.com", attendeeEmails: ["alice@acme.com"] },
+  });
+  expect(internal).toEqual({
+    muted: false,
+    cameraOff: false,
+    awaitingTrustConfirmation: false,
+    initiatedByRoutine: false,
+  });
+  expect(meetingSafetyLabel(internal)).toBeUndefined();
 
-  expect(
-    meetingSafetyLabel({
-      listenOnly: false,
-      trustedMeetingCheck: false,
-      untrustedPolicy: "downgrade",
-      noInteraction: true,
-      cameraOff: false,
-      downgraded: false,
-      trustStatus: "unchecked",
-      trustReason: "check_disabled",
-      awaitingTrustConfirmation: false,
-      initiatedByRoutine: false,
-    }),
-  ).toBe("Muted");
+  const large = initialMeetingSafety({
+    actorEmail: "p0@acme.com",
+    organizationAllowedDomains: ["acme.com"],
+    calendarEvent: {
+      organizerEmail: "p0@acme.com",
+      attendeeEmails: Array.from(
+        { length: LARGE_MEETING_ATTENDEE_THRESHOLD },
+        (_, i) => `p${i}@acme.com`,
+      ),
+    },
+  });
+  expect(large).toMatchObject({ muted: true, awaitingTrustConfirmation: true });
+  expect(meetingSafetyLabel({ ...large, cameraOff: true })).toBe(
+    "Muted, Camera off, Trust check needed",
+  );
 
-  expect(
-    meetingSafetyConfigSummary({
-      listenOnly: false,
-      trustedMeetingCheck: true,
-      untrustedPolicy: "block",
-      trustedDomains: ["acme.com"],
-      noInteraction: false,
-      cameraOff: true,
-    }),
-  ).toBe("Camera off, Trusted only");
+  expect(meetingControlActions("scheduled", large).map(meetingControlActionLabel)).toEqual([
+    "Enable interactivity",
+    "Turn Off Camera",
+    "Trust meeting",
+  ]);
+  expect(meetingControlActions("joined", large).map(meetingControlActionLabel)).toEqual([
+    "Turn Off Camera",
+    "Trust meeting",
+  ]);
 
-  expect(
-    meetingCalendarStatusLabel({
-      selection: "none",
-      scheduled: false,
-      blockedBySafety: true,
-    }),
-  ).toBe("Untrusted");
+  expect(applyMeetingControlAction("scheduled", large, "enableInteractivity").safety.muted).toBe(
+    false,
+  );
+  expect(() => applyMeetingControlAction("joined", large, "enableInteractivity")).toThrow(
+    "Interactivity cannot be re-enabled once the bot is joining or in the meeting.",
+  );
+  expect(applyMeetingControlAction("joined", large, "confirmTrust")).toMatchObject({
+    requiresRejoin: true,
+    safety: { muted: true, awaitingTrustConfirmation: false },
+  });
+  expect(applyMeetingControlAction("joined", internal, "disableInteractivity").safety.muted).toBe(
+    true,
+  );
+  expect(applyMeetingControlAction("joined", internal, "turnOffCamera").safety.cameraOff).toBe(
+    true,
+  );
+
+  const routine = initialMeetingSafety({}, { source: "routine" });
+  expect(routine).toMatchObject({ muted: true, initiatedByRoutine: true });
+  expect(meetingControlActions("scheduled", routine)).toEqual(["turnOffCamera"]);
+  expect(() => applyMeetingControlAction("scheduled", routine, "enableInteractivity")).toThrow(
+    "Meetings started by a routine stay listen-only.",
+  );
 });

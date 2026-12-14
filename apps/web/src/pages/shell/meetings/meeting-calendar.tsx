@@ -1,14 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { showCalendarStatusRetry } from "@rakazo/core";
-import type { MeetingCalendarAction, MeetingSafetyAction } from "@rakazo/i18n/meeting";
+import type { MeetingCalendarAction, MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingPlatformLabel,
-  meetingSafetyActionLabel,
-  meetingSafetyActions,
   meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
 import {
@@ -34,7 +34,7 @@ import { useEventListener } from "../../../lib/use-event-listener";
 type Selection = { eventId: string; action: MeetingCalendarAction };
 type Action =
   | Selection
-  | { action: MeetingSafetyAction; sessionId: string }
+  | { action: "control"; sessionId: string; control: MeetingControlAction }
   | { action: "connect" | "disconnect" };
 
 export function MeetingCalendar({
@@ -72,14 +72,8 @@ export function MeetingCalendar({
         }
         case "disconnect":
           return rpc.meetingCalendar.disconnect({});
-        case "disableInteractivity":
-          return rpc.meetings.setInteractivity({ id: input.sessionId, enabled: false });
-        case "enableInteractivity":
-          return rpc.meetings.setInteractivity({ id: input.sessionId, enabled: true });
-        case "turnOffCamera":
-          return rpc.meetings.turnOffCamera({ id: input.sessionId });
-        case "confirmTrust":
-          return rpc.meetings.confirmTrust({ id: input.sessionId });
+        case "control":
+          return rpc.meetings.control({ id: input.sessionId, action: input.control });
         case "skip":
           return rpc.meetingCalendar.skip({ botId, eventId: input.eventId });
         case "removeSeries":
@@ -169,8 +163,8 @@ export function MeetingCalendar({
                     const safetySummary = event.scheduled
                       ? meetingSafetyLabel(event.safety)
                       : undefined;
-                    const safetyActions = sessionId
-                      ? meetingSafetyActions("scheduled", event.safety)
+                    const controls = sessionId
+                      ? meetingControlActions("scheduled", event.safety)
                       : [];
                     return (
                       <li key={event.id} className="flex items-center justify-between gap-4 py-2">
@@ -203,12 +197,14 @@ export function MeetingCalendar({
                                 </DropdownMenuLabel>
                               ) : null}
                               {sessionId
-                                ? safetyActions.map((action) => (
+                                ? controls.map((control) => (
                                     <DropdownMenuItem
-                                      key={action}
-                                      onClick={() => save.run({ action, sessionId })}
+                                      key={control}
+                                      onClick={() =>
+                                        save.run({ action: "control", sessionId, control })
+                                      }
                                     >
-                                      {meetingSafetyActionLabel(action)}
+                                      {meetingControlActionLabel(control)}
                                     </DropdownMenuItem>
                                   ))
                                 : null}

@@ -436,37 +436,38 @@ it.each([
   else expect(body).not.toHaveProperty("recording_config.include_bot_in_recording");
 });
 
-it("enforces listen-only, no-interaction, and camera-off safety modes in media grants and Recall bot config", async () => {
+it("enforces muted and camera-off controls in media grants and Recall bot config", async () => {
   const media = configuredMeetingMedia({
     MEETING_PUBLIC_ORIGIN: "https://api.example.test",
     MEETING_SIGNING_KEY: "2a".repeat(32),
     MEETING_LIVE_VOICE: "true",
   })!;
-  const baseSafety = {
-    listenOnly: false,
-    trustedMeetingCheck: false,
-    untrustedPolicy: "downgrade" as const,
-    noInteraction: false,
-    cameraOff: false,
-    downgraded: false,
-    trustStatus: "unchecked" as const,
-    trustReason: "check_disabled" as const,
-    awaitingTrustConfirmation: false,
-    initiatedByRoutine: false,
-  };
 
-  const listenOnlyJoin = media.buildJoin({
+  const mutedJoin = media.buildJoin({
     ...input,
-    safety: { ...baseSafety, listenOnly: true, noInteraction: true },
+    safety: {
+      muted: true,
+      cameraOff: false,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+    },
   });
-  expect(listenOnlyJoin.liveVoice).toBe(false);
-  expect(new URL(listenOnlyJoin.mediaUrl!).hash.split(".")[2]).toBe("camera");
-  const listenOnlyEmulator = new RecallMeetingEmulator();
-  await real(listenOnlyEmulator).join(listenOnlyJoin, signal);
-  expect(listenOnlyEmulator.requests[0]?.body).not.toHaveProperty("chat");
-  expect(listenOnlyEmulator.requests[0]?.body).toHaveProperty("output_media.camera");
+  expect(mutedJoin.liveVoice).toBe(false);
+  expect(new URL(mutedJoin.mediaUrl!).hash.split(".")[2]).toBe("camera");
+  const mutedEmulator = new RecallMeetingEmulator();
+  await real(mutedEmulator).join(mutedJoin, signal);
+  expect(mutedEmulator.requests[0]?.body).not.toHaveProperty("chat");
+  expect(mutedEmulator.requests[0]?.body).toHaveProperty("output_media.camera");
 
-  const cameraOffJoin = media.buildJoin({ ...input, safety: { ...baseSafety, cameraOff: true } });
+  const cameraOffJoin = media.buildJoin({
+    ...input,
+    safety: {
+      muted: false,
+      cameraOff: true,
+      awaitingTrustConfirmation: false,
+      initiatedByRoutine: false,
+    },
+  });
   expect(cameraOffJoin.mediaUrl).toBeUndefined();
   expect(cameraOffJoin.liveVoice).toBe(false);
   const cameraOffEmulator = new RecallMeetingEmulator();

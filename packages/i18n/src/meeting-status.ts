@@ -15,7 +15,6 @@ export const meetingStatusMessages = {
 const calendarStatus = {
   anotherBot: /* i18n */ { id: "Another bot", message: "Another bot" },
   skipped: /* i18n */ { id: "Skipped", message: "Skipped" },
-  blockedBySafety: /* i18n */ { id: "Untrusted", message: "Untrusted" },
   quotaReached: /* i18n */ { id: "Space limit reached", message: "Space limit reached" },
   selected: /* i18n */ { id: "Selected", message: "Selected" },
 };
@@ -24,15 +23,10 @@ export function meetingCalendarStatusMessage({
   selection,
   scheduled,
   quotaReached,
-  blockedBySafety,
-}: Pick<
-  MeetingCalendarOccurrence,
-  "selection" | "scheduled" | "quotaReached" | "blockedBySafety"
->) {
+}: Pick<MeetingCalendarOccurrence, "selection" | "scheduled" | "quotaReached">) {
   if (selection === "another_bot") return calendarStatus.anotherBot;
   if (selection === "skipped") return calendarStatus.skipped;
   if (scheduled) return meetingStatusMessages.scheduled;
-  if (blockedBySafety) return calendarStatus.blockedBySafety;
   if (quotaReached) return calendarStatus.quotaReached;
   return selection === "none" ? undefined : calendarStatus.selected;
 }
@@ -44,7 +38,7 @@ export const meetingCalendarActionMessages = {
   removeSeries: /* i18n */ { id: "Stop joining this series", message: "Stop joining this series" },
 };
 
-export const meetingSafetyActionMessages = {
+export const meetingControlActionMessages = {
   disableInteractivity: /* i18n */ {
     id: "Disable interactivity",
     message: "Disable interactivity",

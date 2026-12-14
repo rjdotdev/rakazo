@@ -8,37 +8,25 @@ import type {
   MeetingProvider,
 } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
-import type {
-  Actor,
-  MeetingSafetyConfig,
-  MeetingSafetyInput,
-  MeetingSessionSafety,
-} from "@rakazo/contracts";
+import type { Actor, MeetingControlAction } from "@rakazo/contracts";
 import {
+  canLeaveMeeting,
   hasLeftMeeting,
   MEETING_LEFT_STATUSES,
   MeetingPlatformSchema,
   MeetingStatusSchema,
 } from "@rakazo/contracts";
-import type { MeetingSafetyAction, MeetingTrustCalendarContext } from "@rakazo/core";
-import { ClientError, deadlineSignal, parseMeetingSafety } from "@rakazo/core";
+import {
+  applyMeetingControlAction,
+  ClientError,
+  deadlineSignal,
+  initialMeetingSafety,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import {
-  countSpaceMeetingsForDay,
-  countSpaceMeetingsInPastDay,
-  keepDeletedBotMeetingsCounted,
-  meetingUtcDayStart,
-} from "./meeting-allowance.js";
 import { parseMeetingUrl } from "./meeting-link.js";
-import {
-  loadOrganizationAllowedDomains,
-  persistSessionSafetyAction,
-  readBotMeetingSafety,
-  readMeetingSessionSafety,
-  resolveMeetingJoinSafety,
-} from "./meeting-safety.js";
+import { readMeetingSessionSafety } from "./meeting-media-grant.js";
 import {
   meetingTranscriptArtifact,
   readMeetingAttendance,
@@ -46,6 +34,7 @@ import {
 } from "./meeting-transcript.js";
 
 const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
 const WORK_TIMEOUT = 25_000;
 const BACKUP_AFTER = WORK_TIMEOUT + 5_000;
 /** Well inside WORK_TIMEOUT, so waiting on attendance never costs the transcript. */
@@ -90,16 +79,7 @@ export class MeetingService {
       events: ThreadEvents;
       spaceIds?: ReadonlySet<string>;
       buildJoin?: (input: MeetingJoinRequest) => Promise<MeetingJoinRequest> | MeetingJoinRequest;
-      resolveCalendarEvent?: (
-        actor: Pick<Actor, "spaceId" | "userId">,
-        meetingKey: string,
-      ) => Promise<MeetingTrustCalendarContext | null>;
-      onSafetyUpdated?: (owner: Pick<Actor, "spaceId" | "userId">) => Promise<void>;
-      onSessionSafetyUpdated?: (
-        owner: Pick<Actor, "spaceId" | "userId">,
-        sessionId: string,
-        safety: MeetingSessionSafety,
-      ) => Promise<void>;
+      onSessionUpdated?: (owner: Pick<Actor, "spaceId" | "userId">) => Promise<void>;
     },
   ) {
     this.providerId = deps.provider?.describe().id;
@@ -127,26 +107,21 @@ export class MeetingService {
   }
 
   async list(actor: Actor, botId: string) {
-    const bot = await this.bot(actor, botId);
-    const [rows, organizationTrustedDomains] = await Promise.all([
-      this.deps.prisma.meetingSession.findMany({
-        where: {
-          spaceId: actor.spaceId,
-          userId: actor.userId,
-          botId,
-          // Upcoming calendar reservations have their own view. Show only calls the
-          // provider has started reporting, so skipping a reservation adds no history.
-          OR: [{ scheduledFor: null }, { receivedAt: { not: null }, status: { not: "scheduled" } }],
-        },
-        orderBy: { createdAt: "desc" },
-        take: 50,
-      }),
-      loadOrganizationAllowedDomains(this.deps.prisma, actor.spaceId),
-    ]);
+    await this.bot(actor, botId);
+    const rows = await this.deps.prisma.meetingSession.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        userId: actor.userId,
+        botId,
+        // Upcoming calendar reservations have their own view. Show only calls the
+        // provider has started reporting, so skipping a reservation adds no history.
+        OR: [{ scheduledFor: null }, { receivedAt: { not: null }, status: { not: "scheduled" } }],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 50,
+    });
     return {
       enabled: this.enabled(actor.spaceId),
-      safety: readBotMeetingSafety(bot.id, bot.meetingSafety),
-      organizationTrustedDomains,
       meetings: rows.map((row) => ({
         id: row.id,
         platform: MeetingPlatformSchema.parse(row.platform),
@@ -159,90 +134,56 @@ export class MeetingService {
     };
   }
 
-  async updateSafety(
-    actor: Actor,
-    botId: string,
-    input: Partial<MeetingSafetyInput>,
-  ): Promise<MeetingSafetyConfig> {
-    const bot = await this.bot(actor, botId);
-    const current = readBotMeetingSafety(bot.id, bot.meetingSafety);
-    const next = parseMeetingSafety(input, current);
-    await this.deps.prisma.bot.update({
-      where: { id: bot.id },
-      data: { meetingSafety: next },
+  async control(actor: Actor, sessionId: string, action: MeetingControlAction) {
+    const row = await this.session(actor, sessionId);
+    const status = MeetingStatusSchema.parse(row.status);
+    const outcome = applyMeetingControlAction(
+      status,
+      readMeetingSessionSafety(row.id, row.safety),
+      action,
+    );
+    await this.deps.prisma.meetingSession.update({
+      where: { id: row.id },
+      data: { safety: outcome.safety },
     });
-    await this.notify(actor.spaceId);
-    if (this.deps.onSafetyUpdated) {
+    if (
+      action === "turnOffCamera" &&
+      row.externalId &&
+      row.provider === this.providerId &&
+      canLeaveMeeting(status) &&
+      this.deps.provider?.disableCamera
+    ) {
       await bestEffort(
-        "sync meeting calendar after safety update",
-        this.deps.onSafetyUpdated({ spaceId: actor.spaceId, userId: actor.userId }),
+        "disable live meeting camera",
+        this.deps.provider.disableCamera(row.externalId, deadlineSignal(10_000)),
       );
     }
-    return next;
-  }
-
-  private async applySafetyAction(actor: Actor, sessionId: string, action: MeetingSafetyAction) {
-    return persistSessionSafetyAction({
-      prisma: this.deps.prisma,
-      actor,
-      row: await this.session(actor, sessionId),
-      provider: this.deps.provider,
-      providerId: this.providerId,
-      action,
-      notify: (spaceId) => this.notify(spaceId),
-      onSessionSafetyUpdated: this.deps.onSessionSafetyUpdated,
-    });
-  }
-
-  async setInteractivity(actor: Actor, sessionId: string, enabled: boolean) {
-    return (
-      await this.applySafetyAction(
-        actor,
-        sessionId,
-        enabled ? "enableInteractivity" : "disableInteractivity",
-      )
-    ).safety;
-  }
-
-  async turnOffCamera(actor: Actor, sessionId: string) {
-    return (await this.applySafetyAction(actor, sessionId, "turnOffCamera")).safety;
-  }
-
-  confirmTrust(actor: Actor, sessionId: string) {
-    return this.applySafetyAction(actor, sessionId, "confirmTrust");
+    await this.notify(actor.spaceId);
+    if (status === "scheduled" && this.deps.onSessionUpdated) {
+      await bestEffort(
+        "sync scheduled meeting after safety update",
+        this.deps.onSessionUpdated({ spaceId: actor.spaceId, userId: actor.userId }),
+      );
+    }
+    return outcome;
   }
 
   async join(
     actor: Actor,
     botId: string,
     input: string,
-    options:
-      | boolean
-      | {
-          shareTranscript?: boolean;
-          safety?: Partial<MeetingSafetyInput>;
-          source?: "user" | "routine";
-        } = false,
+    options: boolean | { shareTranscript?: boolean; source?: "user" | "routine" } = false,
   ) {
-    this.requireEnabled(actor.spaceId);
     const shareTranscript =
       typeof options === "boolean" ? options : Boolean(options.shareTranscript);
-    const safetyOverride = typeof options === "boolean" ? undefined : options.safety;
     const source = typeof options === "boolean" ? "user" : (options.source ?? "user");
+    this.requireEnabled(actor.spaceId);
     const bot = await this.bot(actor, botId);
     const meeting = parseMeetingUrl(input);
     if (!this.provider().describe().capabilities.platforms.includes(meeting.platform)) {
       throw new ClientError("BAD_REQUEST", "This meeting platform is unavailable.");
     }
-    const sessionSafety = await resolveMeetingJoinSafety({
-      prisma: this.deps.prisma,
-      actor,
-      bot,
-      meeting,
-      safetyOverride,
-      source,
-      resolveCalendarEvent: this.deps.resolveCalendarEvent,
-    });
+    const safety = initialMeetingSafety({ actorEmail: actor.email }, { source });
     const { prisma, jobs } = this.deps;
     const activeKey = createHash("sha256")
       .update(JSON.stringify([actor.spaceId, bot.id, meeting.platform, meeting.key]))
@@ -279,8 +220,8 @@ export class MeetingService {
               platform: meeting.platform,
               provider: this.provider().describe().id,
               meetingUrl: meeting.url,
+              safety,
               shareTranscript,
-              safety: sessionSafety,
               status: "joining",
               activeKey,
               expiresAt,
@@ -339,7 +280,6 @@ export class MeetingService {
       throw new ClientError("NOT_FOUND", "The meeting transcript is unavailable.");
     }
     const attendance = readMeetingAttendance(row.id, row.attendees);
-    const safety = readMeetingSessionSafety(row.id, row.safety);
     return {
       botId: row.botId,
       turns: readMeetingTurns(row.id, row.transcript),
@@ -347,7 +287,6 @@ export class MeetingService {
         attendees: attendance.attendees,
         attendeesComplete: attendance.complete,
       }),
-      ...(safety && { safety }),
       artifactAvailable:
         row.shareTranscript &&
         Boolean(
@@ -587,14 +526,13 @@ export class MeetingService {
       await this.finish(row, "failed", errors.join);
       return;
     }
-    const safety = readMeetingSessionSafety(row.id, row.safety);
     const input: MeetingJoinRequest = {
       sessionId: row.id,
       meetingUrl: row.meetingUrl,
       platform: MeetingPlatformSchema.parse(row.platform),
       botName: meetingBotName(bot.name),
       expiresAt: row.expiresAt,
-      ...(safety && { safety }),
+      safety: readMeetingSessionSafety(row.id, row.safety),
     };
     const { count } = await prisma.meetingSession.updateMany({
       // The per-session lease owns dispatch. Save when the create was sent so recovery knows
@@ -837,7 +775,7 @@ export class MeetingService {
   private async bot(actor: Actor, botId: string) {
     const bot = await this.deps.prisma.bot.findFirst({
       where: { id: botId, spaceId: actor.spaceId, archivedAt: null },
-      select: { id: true, name: true, meetingSafety: true },
+      select: { id: true, name: true },
     });
     if (!bot) throw new ClientError("NOT_FOUND", "Bot not found.");
     return bot;
@@ -932,12 +870,90 @@ function nextObservation(
   };
 }
 
-export {
-  countSpaceMeetingsForDay,
-  countSpaceMeetingsInPastDay,
-  keepDeletedBotMeetingsCounted,
-  meetingUtcDayStart,
-};
+type MeetingQuotaReader = Pick<Prisma.TransactionClient, "meetingSession" | "meetingAllowanceUse">;
+
+export function meetingUtcDayStart(timestamp: number) {
+  return Math.floor(timestamp / DAY_MS) * DAY_MS;
+}
+
+/** Count paid usage and outstanding reservations together on the same UTC day. */
+export function countSpaceMeetingsForDay(prisma: MeetingQuotaReader, spaceId: string, date: Date) {
+  const start = meetingUtcDayStart(date.getTime());
+  return countSpaceMeetings(prisma, spaceId, {
+    gte: new Date(start),
+    lt: new Date(start + DAY_MS),
+  });
+}
+
+/** Manual admission also limits recent usage across UTC midnight. */
+export function countSpaceMeetingsInPastDay(
+  prisma: MeetingQuotaReader,
+  spaceId: string,
+  now: Date,
+) {
+  return countSpaceMeetings(prisma, spaceId, {
+    gt: new Date(now.getTime() - DAY_MS),
+    lte: now,
+  });
+}
+
+type MeetingTime = { gte: Date; lt: Date } | { gt: Date; lte: Date } | { gte: Date; lte: Date };
+
+function countedMeetings(time: MeetingTime) {
+  return [
+    { scheduledFor: null, createdAt: time },
+    {
+      scheduledFor: time,
+      OR: [{ status: { not: "ended" } }, { receivedAt: { not: null } }],
+    },
+  ] satisfies Prisma.MeetingSessionWhereInput[];
+}
+
+async function countSpaceMeetings(prisma: MeetingQuotaReader, spaceId: string, time: MeetingTime) {
+  const sessions = await prisma.meetingSession.count({
+    where: { spaceId, OR: countedMeetings(time) },
+  });
+  const deletedBotUses = await prisma.meetingAllowanceUse.count({
+    where: { spaceId, countedAt: time },
+  });
+  return sessions + deletedBotUses;
+}
+
+/**
+ * Deleting a bot deletes its meetings, so the ones the allowance still counts are kept as uses.
+ * Its upcoming reservations are not, unless the meeting already started early.
+ */
+export async function keepDeletedBotMeetingsCounted(
+  tx: Prisma.TransactionClient,
+  bot: { spaceId: string; id: string },
+  now = new Date(),
+) {
+  // Both counters look back at most to the start of the previous UTC day.
+  const since = new Date(meetingUtcDayStart(now.getTime()) - DAY_MS);
+  await runAsSystemInTransaction(tx, "keep deleted bot meetings counted", async () => {
+    const used = await tx.meetingSession.findMany({
+      where: {
+        botId: bot.id,
+        spaceId: bot.spaceId,
+        OR: [
+          ...countedMeetings({ gte: since, lte: now }),
+          { scheduledFor: { gt: now }, receivedAt: { not: null } },
+        ],
+      },
+      select: { createdAt: true, scheduledFor: true },
+    });
+    await tx.meetingAllowanceUse.deleteMany({
+      where: { spaceId: bot.spaceId, countedAt: { lt: since } },
+    });
+    if (used.length === 0) return;
+    await tx.meetingAllowanceUse.createMany({
+      data: used.map((row) => ({
+        spaceId: bot.spaceId,
+        countedAt: row.scheduledFor ?? row.createdAt,
+      })),
+    });
+  });
+}
 
 /** The name the bot shows in a call, so its own seat can be told apart from the people in it. */
 function meetingBotName(name: string) {

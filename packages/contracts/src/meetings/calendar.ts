@@ -1,11 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
-import {
-  MeetingPlatformSchema,
-  MeetingSafetyConfigSchema,
-  MeetingSessionSafetySchema,
-  MeetingTrustStatusSchema,
-} from "./meetings.js";
+import { MeetingPlatformSchema, MeetingSessionSafetySchema } from "./meetings.js";
 
 export const MEETING_CALENDAR_CALLBACK_PATH = "/api/meetings/calendar/oauth/callback";
 export const MEETING_CALENDAR_RETURN_PARAM = "meeting-calendar";
@@ -30,11 +25,8 @@ const MeetingCalendarOccurrenceSchema = z.object({
   recurring: z.boolean(),
   selection: z.enum(["none", "once", "series", "skipped", "another_bot"]),
   scheduled: z.boolean(),
-  /** Linked scheduled meeting session id, for per-meeting controls before join. */
   sessionId: z.string().optional(),
   quotaReached: z.boolean().optional(),
-  trustStatus: MeetingTrustStatusSchema.optional(),
-  blockedBySafety: z.boolean().optional(),
   safety: MeetingSessionSafetySchema.optional(),
 });
 
@@ -83,7 +75,6 @@ export const meetingCalendarRpc = {
         event.extend({
           scope: z.enum(["once", "series"]),
           shareTranscript: z.boolean().optional(),
-          safety: MeetingSafetyConfigSchema.partial().optional(),
         }),
       )
       .output(z.void()),

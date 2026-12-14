@@ -345,32 +345,21 @@ describe("meeting reply safety prompt", () => {
       latestUtterance: "Hello",
     });
     expect(JSON.parse(plain.prompt)).not.toHaveProperty("safety");
-    expect(plain.instructions).toContain("listenOnly");
+    expect(plain.instructions).toContain("muted");
 
     const restricted = meetingReplyPrompt({
       participantName: "Atlas",
       earlierMeeting: "",
       latestUtterance: "Atlas, answer this",
       safety: {
-        listenOnly: true,
-        trustedMeetingCheck: true,
-        untrustedPolicy: "downgrade",
-        noInteraction: true,
+        muted: true,
         cameraOff: true,
-        downgraded: true,
-        trustStatus: "untrusted",
-        trustReason: "unverified_link",
         awaitingTrustConfirmation: true,
         initiatedByRoutine: false,
       },
     });
     expect(JSON.parse(restricted.prompt)).toMatchObject({
-      safety: {
-        listenOnly: true,
-        noInteraction: true,
-        cameraOff: true,
-        trustStatus: "untrusted",
-      },
+      safety: { muted: true, cameraOff: true, awaitingTrustConfirmation: true },
     });
   });
 });

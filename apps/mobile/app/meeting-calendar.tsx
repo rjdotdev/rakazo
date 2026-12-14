@@ -4,15 +4,15 @@ import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import type { MeetingCalendarAction, MeetingSafetyAction } from "@rakazo/i18n/meeting";
+import type { MeetingCalendarAction, MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingPlatformLabel,
-  meetingSafetyActionLabel,
-  meetingSafetyActions,
   meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
@@ -30,7 +30,7 @@ import { useScreenQuery } from "../lib/query/screen-query";
 type Action =
   | { kind: "connect" | "disconnect" }
   | { kind: MeetingCalendarAction; eventId: string }
-  | { kind: MeetingSafetyAction; sessionId: string };
+  | { kind: "control"; sessionId: string; control: MeetingControlAction };
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -78,14 +78,8 @@ export default function MeetingCalendarScreen() {
         }
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
-        case "disableInteractivity":
-          return send("meetings/setInteractivity", { id: action.sessionId, enabled: false });
-        case "enableInteractivity":
-          return send("meetings/setInteractivity", { id: action.sessionId, enabled: true });
-        case "turnOffCamera":
-          return send("meetings/turnOffCamera", { id: action.sessionId });
-        case "confirmTrust":
-          return send("meetings/confirmTrust", { id: action.sessionId });
+        case "control":
+          return send("meetings/control", { id: action.sessionId, action: action.control });
         case "skip":
           return send("meetingCalendar/skip", { botId, eventId: action.eventId });
         case "removeSeries":
@@ -114,9 +108,9 @@ export default function MeetingCalendarScreen() {
     const sessionId = event.scheduled ? event.sessionId : undefined;
     const actions: Array<{ label: string; run: () => void }> = [
       ...(sessionId
-        ? meetingSafetyActions("scheduled", event.safety).map((kind) => ({
-            label: meetingSafetyActionLabel(kind),
-            run: () => save.run({ kind, sessionId }),
+        ? meetingControlActions("scheduled", event.safety).map((control) => ({
+            label: meetingControlActionLabel(control),
+            run: () => save.run({ kind: "control", sessionId, control }),
           }))
         : []),
       ...availableActions.map((kind) => ({
@@ -132,9 +126,7 @@ export default function MeetingCalendarScreen() {
           options: [...actions.map(({ label }) => label), t`Cancel`],
           cancelButtonIndex: actions.length,
         },
-        (index) => {
-          actions[index]?.run();
-        },
+        (index) => actions[index]?.run(),
       );
     } else {
       Alert.alert(title, message, [

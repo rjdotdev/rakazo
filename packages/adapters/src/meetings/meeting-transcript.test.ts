@@ -57,7 +57,7 @@ describe("meeting attendance", () => {
       ],
       true,
     );
-    expect(plain).not.toContain("Respect recorded meeting safety modes");
+    expect(plain).not.toContain("Respect recorded meeting safety state");
 
     const restricted = recentMeetingContext(
       [
@@ -67,14 +67,8 @@ describe("meeting attendance", () => {
           closedAt: new Date("2026-12-10T11:00:00Z"),
           status: "ready",
           safety: {
-            listenOnly: true,
-            trustedMeetingCheck: true,
-            untrustedPolicy: "downgrade",
-            noInteraction: true,
+            muted: true,
             cameraOff: true,
-            downgraded: true,
-            trustStatus: "untrusted",
-            trustReason: "large_meeting",
             awaitingTrustConfirmation: true,
             initiatedByRoutine: false,
           },
@@ -83,13 +77,10 @@ describe("meeting attendance", () => {
       ],
       true,
     );
-    expect(restricted).toContain("Respect recorded meeting safety modes");
+    expect(restricted).toContain("Respect recorded meeting safety state");
     expect(restricted).toContain("never share credentials, passwords, or secrets");
-    expect(restricted).toContain("tell the user who asked and offer to send it directly");
-    expect(restricted).toContain('"listenOnly":true');
+    expect(restricted).toContain('"muted":true');
     expect(restricted).toContain('"cameraOff":true');
-    expect(restricted).toContain('"downgraded":true');
     expect(restricted).toContain('"awaitingTrustConfirmation":true');
-    expect(restricted).toContain('"trustStatus":"untrusted"');
   });
 });

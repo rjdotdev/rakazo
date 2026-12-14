@@ -16,31 +16,19 @@ export function meetingRoutes({ authed, deps }: RouterContext) {
         ({ input, context }) =>
           service?.list(context.actor, input.botId) ?? { enabled: false, meetings: [] },
       ),
-      updateSafety: authed.meetings.updateSafety.handler(({ input, context }) =>
-        requireMeetings().updateSafety(context.actor, input.botId, input.safety),
-      ),
-      setInteractivity: authed.meetings.setInteractivity.handler(({ input, context }) =>
-        requireMeetings().setInteractivity(context.actor, input.id, input.enabled),
-      ),
-      turnOffCamera: authed.meetings.turnOffCamera.handler(({ input, context }) =>
-        requireMeetings().turnOffCamera(context.actor, input.id),
-      ),
-      confirmTrust: authed.meetings.confirmTrust.handler(({ input, context }) =>
-        requireMeetings().confirmTrust(context.actor, input.id),
-      ),
       join: authed.meetings.join.handler(({ input, context }) =>
-        requireMeetings().join(context.actor, input.botId, input.url, {
-          shareTranscript: input.shareTranscript,
-          safety: input.safety,
-        }),
+        requireMeetings().join(context.actor, input.botId, input.url, input.shareTranscript),
       ),
       leave: authed.meetings.leave.handler(({ input, context }) =>
         requireMeetings().leave(context.actor, input.id),
       ),
+      control: authed.meetings.control.handler(({ input, context }) =>
+        requireMeetings().control(context.actor, input.id, input.action),
+      ),
       transcript: authed.meetings.transcript.handler(async ({ input, context }) => {
-        const { turns, artifactAvailable, attendees, attendeesComplete, safety } =
+        const { turns, artifactAvailable, attendees, attendeesComplete } =
           await requireMeetings().transcript(context.actor, input.id);
-        return { turns, artifactAvailable, attendees, attendeesComplete, safety };
+        return { turns, artifactAvailable, attendees, attendeesComplete };
       }),
       shareTranscript: authed.meetings.shareTranscript.handler(({ input, context }) =>
         requireMeetings().shareTranscript(context.actor, input.id),

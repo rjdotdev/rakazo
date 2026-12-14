@@ -1,7 +1,7 @@
 import { hasActiveMeetingSafety } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
-import { readMeetingSessionSafety } from "./meeting-safety.js";
+import { readMeetingSessionSafety } from "./meeting-media-grant.js";
 import {
   meetingAttendeesForModel,
   meetingTranscriptText,

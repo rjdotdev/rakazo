@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import type { MeetingSafetyConfig } from "@rakazo/contracts";
 import { canLeaveMeeting } from "@rakazo/contracts";
-import { DEFAULT_MEETING_SAFETY, showCalendarStatusRetry } from "@rakazo/core";
-import type { MeetingSafetyAction } from "@rakazo/i18n/meeting";
+import { showCalendarStatusRetry } from "@rakazo/core";
+import type { MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
+  meetingControlActionLabel,
+  meetingControlActions,
   meetingPlatformLabel,
-  meetingSafetyActionLabel,
-  meetingSafetyActions,
   meetingSafetyLabel,
   meetingStatusLabel,
   meetingTime,
@@ -19,7 +18,6 @@ import {
   SettingsGroup,
   SettingsInputRow,
   SettingsRow,
-  SettingsSwitch,
 } from "../components/settings/settings-group";
 import { LoadFailure } from "../components/ui/load-failure";
 import { useSpaceChanges } from "../lib/api/roster-signals";
@@ -39,7 +37,6 @@ export default function MeetingsScreen() {
   const router = useRouter();
   const { botId = "" } = useLocalSearchParams<{ botId?: string }>();
   const [url, setUrl] = useState("");
-  const [domainInput, setDomainInput] = useState("");
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
   const read = rpcQuery("meetings/list", { botId });
@@ -64,50 +61,14 @@ export default function MeetingsScreen() {
     save: (id: string, send) => send("meetings/leave", { id }),
     stale: [read.queryKey],
   });
-  const saveSafety = useSave<{ safety: MeetingSafetyConfig; clearDomain?: boolean }>({
-    save: ({ safety: next }, send) => send("meetings/updateSafety", { botId, safety: next }),
-    stale: [read.queryKey, rpcQuery("meetingCalendar/upcoming", { botId }).queryKey],
-    onSaved: (_saved, input) => {
-      if (input.clearDomain) setDomainInput("");
-    },
-  });
-  const safety = list.data?.safety ?? DEFAULT_MEETING_SAFETY;
-  const organizationTrustedDomains = list.data?.organizationTrustedDomains ?? [];
-  const updateSafety = (patch: Partial<MeetingSafetyConfig>) =>
-    saveSafety.run({ safety: { ...safety, ...patch } });
-  const addDomain = () => {
-    const trimmed = domainInput.trim();
-    if (!trimmed || saveSafety.pending) return;
-    saveSafety.run({
-      safety: { ...safety, trustedDomains: [...safety.trustedDomains, trimmed] },
-      clearDomain: true,
-    });
-  };
   const control = useSave<
-    { action: MeetingSafetyAction; id: string },
-    { requiresRejoin?: boolean } | unknown
+    { id: string; action: MeetingControlAction },
+    { requiresRejoin: boolean }
   >({
-    save: ({ action, id }, send) => {
-      switch (action) {
-        case "disableInteractivity":
-          return send("meetings/setInteractivity", { id, enabled: false });
-        case "enableInteractivity":
-          return send("meetings/setInteractivity", { id, enabled: true });
-        case "turnOffCamera":
-          return send("meetings/turnOffCamera", { id });
-        case "confirmTrust":
-          return send("meetings/confirmTrust", { id });
-      }
-    },
+    save: (input, send) => send("meetings/control", input),
     stale: [read.queryKey],
-    onSaved: (saved, { action }) => {
-      if (
-        action === "confirmTrust" &&
-        typeof saved === "object" &&
-        saved !== null &&
-        "requiresRejoin" in saved &&
-        saved.requiresRejoin
-      ) {
+    onSaved: (saved) => {
+      if (saved.requiresRejoin) {
         Alert.alert(
           t`Trust confirmed`,
           t`Interactivity cannot be re-enabled during a live call. Leave the meeting and add the bot again to turn it back on.`,
@@ -115,8 +76,8 @@ export default function MeetingsScreen() {
       }
     },
   });
-  const busy = join.pending || leave.pending || saveSafety.pending || control.pending;
-  const error = join.error ?? leave.error ?? saveSafety.error ?? control.error ?? list.error;
+  const busy = join.pending || leave.pending || control.pending;
+  const error = join.error ?? leave.error ?? control.error ?? list.error;
   const errorMessage = error ? errorText(error, t`Could not update meetings`) : "";
   useScreenHeader({ title: t`Meetings` });
 
@@ -153,92 +114,6 @@ export default function MeetingsScreen() {
             disabled={busy || !url.trim()}
             onPress={() => join.run(url.trim())}
           />
-          <SettingsGroup label={t`Safety`}>
-            <SettingsSwitch
-              key="listen-only"
-              label={t`Listen-only`}
-              detail={t`Join silently to transcribe only.`}
-              value={safety.listenOnly}
-              disabled={busy}
-              onChange={(listenOnly) => updateSafety({ listenOnly })}
-            />
-            <SettingsSwitch
-              key="no-interaction"
-              label={t`No interaction`}
-              detail={t`Block speaking, chat, and reactions.`}
-              value={safety.listenOnly || safety.noInteraction}
-              disabled={busy || safety.listenOnly}
-              onChange={(noInteraction) => updateSafety({ noInteraction })}
-            />
-            <SettingsSwitch
-              key="camera-off"
-              label={t`Camera off`}
-              detail={t`Keep the bot camera disabled.`}
-              value={safety.cameraOff}
-              disabled={busy}
-              onChange={(cameraOff) => updateSafety({ cameraOff })}
-            />
-            <SettingsSwitch
-              key="trusted-only"
-              label={t`Trusted meetings only`}
-              detail={t`Verify organizer and domain before joining.`}
-              value={safety.trustedMeetingCheck}
-              disabled={busy}
-              onChange={(trustedMeetingCheck) => updateSafety({ trustedMeetingCheck })}
-            />
-            {safety.trustedMeetingCheck ? (
-              <SettingsRow
-                key="untrusted-policy"
-                title={t`Untrusted meetings`}
-                value={safety.untrustedPolicy === "block" ? t`Block` : t`Downgrade`}
-                disabled={busy}
-                onPress={() =>
-                  updateSafety({
-                    untrustedPolicy: safety.untrustedPolicy === "block" ? "downgrade" : "block",
-                  })
-                }
-              />
-            ) : null}
-          </SettingsGroup>
-          {safety.trustedMeetingCheck ? (
-            <SettingsGroup
-              label={t`Trusted domains`}
-              footer={
-                safety.trustedDomains.length === 0 && organizationTrustedDomains.length > 0
-                  ? t`Using organization domains: ${organizationTrustedDomains.join(", ")}`
-                  : undefined
-              }
-            >
-              <SettingsInputRow
-                key="trusted-domain-input"
-                accessibilityLabel={t`Trusted domain`}
-                placeholder="example.com"
-                autoCorrect={false}
-                autoCapitalize="none"
-                returnKeyType="done"
-                editable={!busy}
-                value={domainInput}
-                onChangeText={(value) => {
-                  saveSafety.reset();
-                  setDomainInput(value);
-                }}
-                onSubmitEditing={addDomain}
-              />
-              {safety.trustedDomains.map((domain) => (
-                <SettingsRow
-                  key={domain}
-                  title={domain}
-                  value={t`Remove`}
-                  disabled={busy}
-                  onPress={() =>
-                    updateSafety({
-                      trustedDomains: safety.trustedDomains.filter((item) => item !== domain),
-                    })
-                  }
-                />
-              ))}
-            </SettingsGroup>
-          ) : null}
         </>
       ) : list.isFetching ? (
         <ActivityIndicator accessibilityLabel={t`Loading meetings…`} />
@@ -270,32 +145,30 @@ export default function MeetingsScreen() {
               baseDetail && safetySummary
                 ? `${baseDetail} (${safetySummary})`
                 : (baseDetail ?? safetySummary);
-            const safetyActions = canLeave
-              ? meetingSafetyActions(meeting.status, meeting.safety)
-              : [];
-            const openRowActions = () => {
-              if (!safetyActions.length) return;
+            const actions = canLeave ? meetingControlActions(meeting.status, meeting.safety) : [];
+            const openActions = () => {
+              if (!actions.length) return;
               const title = meetingPlatformLabel(meeting.platform);
-              const options = safetyActions.map(meetingSafetyActionLabel);
+              const options = actions.map(meetingControlActionLabel);
               if (Platform.OS === "ios") {
                 showIOSActionSheet(
                   { title, options: [...options, t`Cancel`], cancelButtonIndex: options.length },
                   (index) => {
-                    const picked = safetyActions[index];
-                    if (picked) control.run({ action: picked, id: meeting.id });
+                    const action = actions[index];
+                    if (action) control.run({ id: meeting.id, action });
                   },
                 );
                 return;
               }
               Alert.alert(title, undefined, [
-                ...safetyActions.map((action, index) => ({
+                ...actions.map((action, index) => ({
                   text: options[index]!,
-                  onPress: () => control.run({ action, id: meeting.id }),
+                  onPress: () => control.run({ id: meeting.id, action }),
                 })),
                 { text: t`Cancel`, style: "cancel" },
               ]);
             };
-            const pressable = canRead || safetyActions.length > 0;
+            const pressable = canRead || actions.length > 0;
             return (
               <SettingsRow
                 key={meeting.id}
@@ -314,8 +187,8 @@ export default function MeetingsScreen() {
                           pathname: "/meeting-transcript",
                           params: { id: meeting.id, botId },
                         })
-                    : safetyActions.length > 0
-                      ? openRowActions
+                    : actions.length > 0
+                      ? openActions
                       : undefined
                 }
                 trailing={
