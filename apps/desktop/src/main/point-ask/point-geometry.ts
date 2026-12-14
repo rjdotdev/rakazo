@@ -101,6 +101,8 @@ export function placeTopCentre(size: { width: number; height: number }, workArea
   };
 }
 
+export const PLACED_SLACK = 2;
+
 export function sameFrame(actual: Rect, expected: Rect, slack: number): boolean {
   return (
     Math.abs(actual.x - expected.x) <= slack &&
@@ -108,6 +110,11 @@ export function sameFrame(actual: Rect, expected: Rect, slack: number): boolean 
     Math.abs(actual.width - expected.width) <= slack &&
     Math.abs(actual.height - expected.height) <= slack
   );
+}
+
+export function overlayInPlace(actual: Rect, expected: Rect, placed: boolean | null): boolean {
+  if (placed === null) return sameFrame(actual, expected, 0);
+  return placed && sameFrame({ ...actual, x: expected.x, y: expected.y }, expected, PLACED_SLACK);
 }
 
 export function placeBeneath(

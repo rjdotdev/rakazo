@@ -15,10 +15,10 @@ export async function pointSendInput(
   },
 ) {
   const sources: PointSourceInput[] = [];
+  const created: string[] = [];
   const drop = (): undefined => {
-    for (const { imageArtifactId } of sources)
-      if (imageArtifactId)
-        void bestEffort("point.crop.remove", artifacts.remove({ artifactId: imageArtifactId }));
+    for (const artifactId of created)
+      void bestEffort("point.crop.remove", artifacts.remove({ artifactId }));
   };
   for (const { key, source, crop } of picked.sources) {
     if (!crop) {
@@ -43,6 +43,7 @@ export async function pointSendInput(
         drop();
         throw error;
       });
+    if (!artifact.replayed) created.push(artifact.id);
     sources.push({ ...source, imageArtifactId: artifact.id });
     if (!current()) return drop();
   }

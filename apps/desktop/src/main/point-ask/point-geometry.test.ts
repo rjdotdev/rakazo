@@ -10,6 +10,7 @@ import {
   displayLayout,
   frameOf,
   inside,
+  overlayInPlace,
   overlayToGlobal,
   PANEL_SIZE,
   PROMPT_BAR_SIZE,
@@ -124,6 +125,16 @@ describe("display changes during a session", () => {
     expect(sameFrame({ ...bounds, x: 0 }, bounds, 2)).toBe(false);
     expect(sameFrame({ ...bounds, width: 1532 }, bounds, 0)).toBe(false);
   });
+
+  it("accepts an overlay the compositor placed on a second display though Electron reports the origin", () => {
+    const second = box(1536, 0, 1536, 864);
+    const reported = box(0, 0, 1536, 864);
+    expect(overlayInPlace(reported, second, true)).toBe(true);
+    expect(overlayInPlace(reported, second, false)).toBe(false);
+    expect(overlayInPlace(box(0, 0, 1200, 864), second, true)).toBe(false);
+    expect(overlayInPlace(reported, second, null)).toBe(false);
+    expect(overlayInPlace(second, second, null)).toBe(true);
+  });
 });
 
 describe("regions", () => {
@@ -212,6 +223,13 @@ describe("regions", () => {
       mixed: false,
     });
     expect(hit).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an element's region when accessibility cannot confirm its window", async () => {
+    const hit = vi.fn(async () => ({ status: "denied" as const }));
+    const { result, capture } = region({}, hit, undefined, { windowKey: "3:mail" });
+    expect(await result).toEqual({ ok: false, reason: "denied" });
+    expect(capture).not.toHaveBeenCalled();
   });
 
   const text = async () => ({

@@ -104,7 +104,7 @@ export async function createOwnedArtifactStream(
     ? null
     : await privateMemberFor(deps.prisma, actor, input.botId);
   const replayed = await findReplayedArtifact(deps.prisma, actor, input, memberUserId);
-  if (replayed) return createdArtifact(replayed);
+  if (replayed) return { ...createdArtifact(replayed), replayed: true };
   const mimeType = resolveOwnedAttachmentMimeType(input.name, input.mimeType);
   const storedName = attachmentStoredName(input.name, mimeType);
   const context = {
@@ -368,7 +368,7 @@ async function persistOwnedArtifactRow(
     throw error;
   });
   if (replay) await deps.artifacts.remove(stored.storageKey, context).catch(() => undefined);
-  return createdArtifact(row);
+  return replay ? { ...createdArtifact(row), replayed: true } : createdArtifact(row);
 }
 
 export async function privateMemberFor(

@@ -173,7 +173,8 @@ describe("artifact streaming HTTP routes", () => {
       },
     );
     expect(replay.status).toBe(200);
-    expect(await replay.json()).toEqual(created);
+    expect(created).not.toHaveProperty("replayed");
+    expect(await replay.json()).toEqual({ ...created, replayed: true });
     expect(harness.rows).toHaveLength(1);
 
     const download = await app.request(`${ARTIFACT_HTTP_PATH}/${created.id}?botId=bot-1`);
@@ -195,6 +196,21 @@ describe("artifact streaming HTTP routes", () => {
     expect(cached.status).toBe(304);
     expect(cached.headers.get("etag")).toBe(etag);
     expect(cached.headers.get("cache-control")).toBe("private, no-cache");
+  });
+
+  it("marks an upload as replayed when a racing retry created the artifact first", async () => {
+    const harness = createHarness(1024);
+    const { app } = await harness.setup();
+    const upload = () =>
+      app.request(`${ARTIFACT_HTTP_PATH}?botId=bot-1&mimeType=image/png&clientNonce=nonce-2`, {
+        method: "POST",
+        headers: { "content-type": "application/octet-stream", "x-rakazo-file-name": "crop.png" },
+        body: "crop",
+      });
+    const created = (await (await upload()).json()) as { id: string };
+    vi.mocked(harness.prisma.artifact.findFirst).mockResolvedValueOnce(null);
+    expect(await (await upload()).json()).toEqual({ ...created, replayed: true });
+    expect(harness.rows).toHaveLength(1);
   });
 
   it("downloads a file by id alone, as artifacts.getById does, but never uploads without a chat", async () => {

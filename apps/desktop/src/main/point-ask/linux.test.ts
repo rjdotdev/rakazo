@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   hyprctl,
   hyprlandWindows,
@@ -21,6 +21,7 @@ import {
 } from "./linux.js";
 import {
   checkHyprctlBatch,
+  createLinuxPlacer,
   findHyprlandWindow,
   findSwayWindow,
   focusedWindow,
@@ -346,6 +347,46 @@ describe("placing point windows on Hyprland", () => {
     expect(fromLayout({ x: 9000, y: 0 }, displays, monitors)).toBeNull();
     expect(fromLayout({ x: "1", y: 0 }, displays, monitors)).toBeNull();
     expect(fromLayout(null, displays, monitors)).toBeNull();
+  });
+});
+
+describe("confirming where the compositor put an overlay", () => {
+  const title = "Rakazo Point 1.2";
+  const second = { x: 1536, y: 0, width: 1536, height: 864 };
+  const monitors = [
+    { x: 0, y: 0, width: 2560, height: 1440, scale: 1.6666666, transform: 0 },
+    { x: 1536, y: 0, width: 2560, height: 1440, scale: 1.6666666, transform: 0 },
+  ];
+  async function placeOn(moves: boolean) {
+    const at = { at: [0, 0], size: [1536, 864] };
+    const dir = await serve("hypr/sig/.socket.sock", (request, socket) => {
+      const asked = String(request);
+      const move = /movewindowpixel exact (-?\d+) (-?\d+),/.exec(asked);
+      if (move && moves) at.at = [Number(move[1]), Number(move[2])];
+      if (asked === "j/clients")
+        socket.end(JSON.stringify([{ pid: 7, title, address: "0x1", ...at }]));
+      else if (asked === "j/monitors") socket.end(JSON.stringify(monitors));
+      else
+        socket.end(
+          asked
+            .split(" ; ")
+            .map(() => "ok")
+            .join("\n"),
+        );
+    });
+    vi.stubEnv("XDG_RUNTIME_DIR", dir);
+    vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "sig");
+    cleanups.push(() => vi.unstubAllEnvs());
+    const placement = { kind: "overlay", rect: second, display: second, focus: false } as const;
+    return createLinuxPlacer("hyprland", 7)!.place(title, placement, Promise.resolve(null));
+  }
+
+  it("reports an overlay Hyprland moved onto a second display as placed", async () => {
+    expect(await placeOn(true)).toBe(true);
+  });
+
+  it("reports an overlay Hyprland left on another display as not placed", async () => {
+    expect(await placeOn(false)).toBe(false);
   });
 });
 

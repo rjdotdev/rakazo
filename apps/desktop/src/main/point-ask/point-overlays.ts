@@ -6,7 +6,7 @@ import type { IpcCaller } from "../ipc/ipc.js";
 import type { LinuxPlacer } from "./linux-placer.js";
 import { floatingWindow } from "./point-ask-window.js";
 import type { Point, PointDisplay, Rect } from "./point-geometry.js";
-import { sameFrame } from "./point-geometry.js";
+import { overlayInPlace, sameFrame } from "./point-geometry.js";
 
 type OverlayKey = "Escape" | "Tab" | "ShiftTab" | "Enter" | "Type";
 
@@ -53,6 +53,8 @@ type Overlay = {
   display: PointDisplay;
   title: string;
   loaded: boolean;
+  placing: Promise<boolean> | null;
+  placed: boolean;
   unregister: () => void;
 };
 
@@ -89,19 +91,24 @@ export function createPointOverlays(deps: {
   function place(overlay: Overlay, focus: boolean, at: Promise<unknown>) {
     const { placer } = deps;
     if (!placer || overlay.win.isDestroyed()) return;
+    const { bounds } = overlay.display;
+    const placing = placer.place(
+      overlay.title,
+      { kind: "overlay", rect: bounds, display: bounds, focus },
+      at,
+    );
+    overlay.placing = placing;
     void bestEffort(
       "point.overlay.place",
-      placer.place(
-        overlay.title,
-        {
-          kind: "overlay",
-          rect: overlay.display.bounds,
-          display: overlay.display.bounds,
-          focus,
-        },
-        at,
-      ),
+      placing.then((placed) => {
+        if (overlay.placing === placing) overlay.placed = placed;
+      }),
     );
+  }
+  function conceal(overlay: Overlay) {
+    overlay.placing = null;
+    overlay.placed = false;
+    overlay.win.hide();
   }
   function warp(at: Promise<unknown>) {
     if (deps.placer) void bestEffort("point.overlay.warp", deps.placer.warp(at));
@@ -151,7 +158,15 @@ export function createPointOverlays(deps: {
     contents.setWindowOpenHandler(() => ({ action: "deny" }));
     contents.on("will-navigate", (event) => event.preventDefault());
     const unregister = registerPointOverlay(contents, url);
-    const overlay: Overlay = { win, display, title, loaded: false, unregister };
+    const overlay: Overlay = {
+      win,
+      display,
+      title,
+      loaded: false,
+      placing: null,
+      placed: false,
+      unregister,
+    };
     pool.set(display.id, overlay);
     win.once("closed", () => {
       unregister();
@@ -193,10 +208,10 @@ export function createPointOverlays(deps: {
     active = false;
     shown = false;
     if (!wasActive) return;
-    for (const { win } of pool.values()) {
-      if (win.isDestroyed()) continue;
-      win.webContents.send("desktop.pointOverlay.frame", IDLE_FRAME);
-      win.hide();
+    for (const overlay of pool.values()) {
+      if (overlay.win.isDestroyed()) continue;
+      overlay.win.webContents.send("desktop.pointOverlay.frame", IDLE_FRAME);
+      conceal(overlay);
     }
   }
 
@@ -214,9 +229,8 @@ export function createPointOverlays(deps: {
       for (const overlay of live())
         if (overlay.win.webContents === contents) {
           const actual = overlay.win.getContentBounds();
-          return sameFrame(actual, overlay.display.bounds, deps.placer ? 2 : 0)
-            ? overlay.display
-            : null;
+          const placed = deps.placer ? overlay.placed : null;
+          return overlayInPlace(actual, overlay.display.bounds, placed) ? overlay.display : null;
         }
       return null;
     },
@@ -241,7 +255,7 @@ export function createPointOverlays(deps: {
       const shown = live().filter(({ win }) => win.isVisible());
       const focused = shown.find(({ win }) => win.isFocused());
       const at = cursor();
-      for (const overlay of shown) overlay.win.hide();
+      for (const overlay of shown) conceal(overlay);
       return () => {
         for (const overlay of shown) {
           if (overlay.win.isDestroyed() || !active) continue;

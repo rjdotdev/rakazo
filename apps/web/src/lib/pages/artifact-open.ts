@@ -24,7 +24,7 @@ export async function uploadArtifactFile(
     pointSource?: "1";
   },
   spaceId: string | null,
-): Promise<{ id: string }> {
+): Promise<{ id: string; replayed?: boolean }> {
   const { name, ...rest } = meta;
   const params = new URLSearchParams({ ...target, ...rest });
   return readArtifactResponse(

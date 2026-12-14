@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LineHelper } from "./point-backend.js";
 import { helperBackend } from "./point-backend.js";
+import { regionVerdict } from "./point-capture.js";
 import type { Rect } from "./point-geometry.js";
 import type { RawHit } from "./point-target.js";
 import { acceptHit, sourceRole } from "./point-target.js";
@@ -103,6 +104,36 @@ describe("acceptHit", () => {
         kind: "refused",
         reason: "private",
       });
+  });
+
+  it.each([
+    ["firefox", "Bank — Mozilla Firefox (Privater Modus)"],
+    ["firefox", "Bank — Mozilla Firefox Privater Modus"],
+    ["firefox", "Banque — Navigation privée de Mozilla Firefox"],
+    ["org.mozilla.firefox", "Banque — Navigation prive\u0301e"],
+    ["firefox", "銀行 — Mozilla Firefox プライベートブラウジング"],
+    ["firefox", "Банк — Приватный просмотр Mozilla Firefox"],
+    ["google-chrome", "Bank - Google Chrome (anonym)"],
+    ["chromium", "Banco - Chromium (Modo anônimo)"],
+    ["google-chrome", "銀行 - Google Chrome（シークレット モード）"],
+    ["chromium", "银行 - Chromium（无痕）"],
+  ])("refuses a localized private %s window as an element and as a region", (appId, title) => {
+    const surface = { ...window, appId, title };
+    expect(acceptHit(hit({ window: surface }), context)).toMatchObject({
+      kind: "refused",
+      reason: "private",
+    });
+    expect(regionVerdict([surface])).toEqual({ ok: false, reason: "private" });
+  });
+
+  it.each([
+    "Bank — Mozilla Firefox",
+    "Anonym surfen: so geht es - Google Chrome",
+    "Samaran (band) - Wikipedia - Google Chrome",
+  ])("still offers an ordinary browser window titled %s", (title) => {
+    const surface = { ...window, appId: "firefox", title };
+    expect(acceptHit(hit({ window: surface }), context)).toMatchObject({ kind: "target" });
+    expect(regionVerdict([surface])).toMatchObject({ ok: true });
   });
 
   it("refuses text that looks like a key, and an uncertain or ambiguous top window", () => {
