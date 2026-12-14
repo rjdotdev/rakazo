@@ -84,9 +84,6 @@ vi.mock("../../components/ui/menu-picker", () => ({
   ),
 }));
 vi.mock("../../components/native/native-switch", () => ({ NativeSwitch: () => null }));
-vi.mock("../../components/settings/do-not-call-group", () => ({
-  DoNotCallSettingsGroup: () => null,
-}));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));

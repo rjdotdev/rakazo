@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import type { PhoneDoNotCallEntry } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, useEffect } from "react";
@@ -48,11 +47,7 @@ vi.mock("../calls/call-sounds", () => ({
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => "space-fixture",
-  captureApiRequestContext: async () => ({
-    apiBase: "https://app.example.test",
-    headers: {},
-    sessionGeneration: 1,
-  }),
+  captureApiRequestContext: async () => ({ apiBase: "https://app.example.test", headers: {} }),
   rpc: async (method: string, input?: unknown) => {
     if (mocks.rpc) return mocks.rpc(method, input);
     if (mocks.failStatus && method === "voice/status") throw new Error("offline");
@@ -69,34 +64,9 @@ vi.mock("./device-voice", () => ({
 }));
 vi.mock("./voice", () => ({ speakText: vi.fn() }));
 vi.mock("../appearance/appearance", () => ({ mobileTokens: () => ({ destructive: "red" }) }));
-vi.mock("@expo/ui/community/menu", () => ({
-  MenuView: ({
-    children,
-    actions,
-    onPressAction,
-  }: {
-    children?: ReactNode;
-    actions: Array<{ id: string; title: string }>;
-    onPressAction?: (event: { nativeEvent: { event: string } }) => void;
-  }) => (
-    <div>
-      {children}
-      {actions.map((action) => (
-        <button
-          key={action.id}
-          type="button"
-          onClick={() => onPressAction?.({ nativeEvent: { event: action.id } })}
-        >
-          {action.title}
-        </button>
-      ))}
-    </div>
-  ),
-}));
 vi.mock("../native/native", () => ({
   native: {},
   useMobileTokens: () => ({ destructive: "red" }),
-  useResolvedAppearance: () => "light",
   useThemedStyles: (factory: () => unknown) => factory(),
 }));
 vi.mock("../../components/ui/row-accessories", () => ({
@@ -160,10 +130,6 @@ vi.mock("../../components/native/native-switch", () => ({
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
-    Alert: { alert: vi.fn() },
-    AppState: { currentState: "active", addEventListener: () => ({ remove: () => undefined }) },
-    KeyboardAvoidingView: View,
-    Modal: View,
     View,
     ScrollView: View,
     Text: View,
@@ -504,56 +470,4 @@ it("lists This device after voice providers and warns about quality only when se
   mocks.focused = true;
   await render();
   expect(container.textContent).toContain("System voice quality varies by device");
-});
-
-it("lists, adds, and removes Do Not Call numbers in account voice settings", async () => {
-  let entries: PhoneDoNotCallEntry[] = [
-    {
-      id: "dnc-1",
-      number: "+14155550100",
-      label: "Corner Bistro",
-      source: "callee_opt_out",
-      reason: "Stop calling me",
-      callId: "call-1",
-      createdAt: "2026-12-13T12:00:00.000Z",
-    },
-  ];
-  mocks.rpc = async (method, input) => {
-    if (method === "voice/catalog")
-      return [{ id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true }];
-    if (method === "voice/status") return { configured: false, ready: false, provider: null };
-    if (method === "phoneCalls/doNotCallList") return entries;
-    if (method === "phoneCalls/doNotCallAdd") {
-      const next: PhoneDoNotCallEntry = {
-        id: "dnc-2",
-        number: "+18005550199",
-        label: null,
-        source: "manual",
-        reason: null,
-        callId: null,
-        createdAt: "2026-12-13T12:05:00.000Z",
-      };
-      entries = [next, ...entries];
-      return next;
-    }
-    if (method === "phoneCalls/doNotCallRemove") {
-      const target = (input as { number: string }).number;
-      entries = entries.filter((entry) => entry.number !== target);
-      return { removed: true };
-    }
-    return [];
-  };
-  await render();
-  await vi.waitFor(() => expect(container.textContent).toContain("(415) 555-0100"));
-  expect(container.textContent).toContain("Asked not to be called");
-
-  const button = (label: string) =>
-    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
-  await act(async () => button("Add number")!.click());
-  await act(async () => mocks.typed["Phone number"]?.("(800) 555-0199"));
-  await act(async () => button("Add")!.click());
-  await vi.waitFor(() => expect(container.textContent).toContain("(800) 555-0199"));
-
-  await act(async () => button("Remove")!.click());
-  await vi.waitFor(() => expect(container.textContent).not.toContain("(800) 555-0199"));
 });

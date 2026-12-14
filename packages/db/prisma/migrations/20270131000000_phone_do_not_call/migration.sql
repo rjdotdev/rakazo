@@ -3,18 +3,14 @@ CREATE TABLE "phone_do_not_call" (
     "id" TEXT NOT NULL,
     "userId" TEXT NOT NULL,
     "number" TEXT NOT NULL,
-    "label" TEXT,
-    "source" TEXT NOT NULL,
     "reason" TEXT,
     "callId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "phone_do_not_call_pkey" PRIMARY KEY ("id")
 );
 
 CREATE UNIQUE INDEX "phone_do_not_call_userId_number_key" ON "phone_do_not_call"("userId", "number");
-CREATE INDEX "phone_do_not_call_userId_createdAt_idx" ON "phone_do_not_call"("userId", "createdAt");
 CREATE INDEX "phone_do_not_call_callId_idx" ON "phone_do_not_call"("callId");
 
 ALTER TABLE "phone_do_not_call"

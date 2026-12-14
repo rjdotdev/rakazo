@@ -64,9 +64,6 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
   ),
 }));
 vi.mock("./SpaceSettingOverrides", () => ({ SpaceSettingOverrides: () => null }));
-vi.mock("../../components/settings/DoNotCallSettings", () => ({
-  DoNotCallSettings: () => null,
-}));
 vi.mock("./SpaceSettingsPanel", () => ({
   SpaceSettingsPanel: ({
     space,

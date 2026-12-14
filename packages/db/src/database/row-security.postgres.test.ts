@@ -108,7 +108,6 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
       {
         userId: t.userId,
         number: tag === "fixture" ? "+14155550100" : "+14155550101",
-        source: "manual",
       },
     ],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],

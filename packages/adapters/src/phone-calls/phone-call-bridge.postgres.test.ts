@@ -4,6 +4,7 @@ import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
 } from "@rakazo/adapter-kit";
+import { runAsSystem } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { InMemoryRealtimeFanout } from "../notifications/realtime.js";
@@ -14,7 +15,6 @@ import {
   postgresOnly,
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
-import { listDoNotCall } from "./phone-do-not-call.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -252,15 +252,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
     expect(telephony.calls.get(externalId)?.status).toBe("completed");
     expect(await db.row(callId)).toMatchObject({
       status: "ended",
-      endReason: "do_not_call",
+      endReason: "completed",
       outcome: "Recipient asked not to be called again.",
     });
-    const dnc = await listDoNotCall(db.prisma, run.userId);
+    const dnc = await runAsSystem("read do-not-call rows", () =>
+      db.prisma.phoneDoNotCall.findMany({ where: { userId: run.userId } }),
+    );
     expect(dnc).toHaveLength(1);
     expect(dnc[0]).toMatchObject({
       number: "+14155550100",
-      label: "Corner Bistro",
-      source: "callee_opt_out",
       reason: "Stop calling me",
       callId,
     });
@@ -268,7 +268,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
     // Any subsequent attempt to call that number is refused before dialing.
     const retry = await db.place(calls, run);
     expect("error" in retry).toBe(true);
-    if ("error" in retry) expect(retry.error).toContain("Do Not Call");
+    if ("error" in retry) expect(retry.error).toContain("that person asked not to be called");
   });
 
   it("catches 'stop calling me' in the party transcript even if the callee hangs up immediately", async () => {
@@ -283,13 +283,15 @@ postgres("phone call bridge (PostgreSQL)", () => {
 
     expect(await db.row(callId)).toMatchObject({
       status: "ended",
-      endReason: "do_not_call",
+      endReason: "completed",
+      outcome: "That person asked not to be called again and was added to the Do Not Call list.",
     });
-    const dnc = await listDoNotCall(db.prisma, run.userId);
+    const dnc = await runAsSystem("read do-not-call rows", () =>
+      db.prisma.phoneDoNotCall.findMany({ where: { userId: run.userId } }),
+    );
     expect(dnc).toHaveLength(1);
     expect(dnc[0]).toMatchObject({
       number: "+14155550100",
-      source: "callee_opt_out",
       callId,
     });
   });

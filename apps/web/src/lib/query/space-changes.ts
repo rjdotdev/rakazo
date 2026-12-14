@@ -46,7 +46,6 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["voice", "status"],
     ["voice", "voices"],
     ["voice", "models"],
-    ["phoneCalls", "doNotCallList"],
   ],
   runs: [
     ["runs", "list"],

@@ -13,7 +13,6 @@ import type {
   PhoneCallLine,
   PhoneCallStatus,
   PhoneCallTranscript,
-  PhoneDoNotCallEntry,
 } from "@rakazo/contracts";
 import { PhoneCallFact as PhoneCallFactSchema } from "@rakazo/contracts";
 import { ClientError, callableNumber, displayPhoneNumber, sliceWellFormed } from "@rakazo/core";
@@ -40,7 +39,6 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
-import { addDoNotCall, doNotCallRefusalFor } from "./phone-do-not-call.js";
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -79,7 +77,7 @@ export interface TelephonyLimits {
 
 export interface PhoneCallServiceDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "notify"> & Partial<Pick<ThreadEvents, "publishSpaceChange">>;
+  events: Pick<ThreadEvents, "notify">;
   jobs: JobPublisher;
   realtime?: Pick<RealtimeFanout, "publish">;
   notifications?: NotificationProvider;
@@ -228,44 +226,56 @@ export class PhoneCallService {
     return !line;
   }
 
+  private async doNotCallRefusalFor(
+    client: Pick<PrismaClient, "phoneDoNotCall">,
+    userId: string,
+    canonicalNumber: string,
+  ): Promise<{ error: string } | undefined> {
+    const row = await client.phoneDoNotCall.findUnique({
+      where: { userId_number: { userId, number: canonicalNumber } },
+      select: { number: true },
+    });
+    if (!row) return undefined;
+    return refusal(
+      "place_call_do_not_call",
+      `${displayPhoneNumber(row.number)} is on the Do Not Call list because that person asked not to be called. Tell the user that person asked not to be called and do not retry.`,
+    );
+  }
+
   /** Refusal if `to` is on the user's Do Not Call list, or undefined when allowed. */
   async doNotCallRefusal(userId: string, to: string): Promise<{ error: string } | undefined> {
     const canonical = callableNumber(to);
     if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
-    const message = await runAsSystem("check a user's do-not-call list", () =>
-      doNotCallRefusalFor(this.deps.prisma, userId, canonical.number),
+    return runAsSystem("check a user's do-not-call list", () =>
+      this.doNotCallRefusalFor(this.deps.prisma, userId, canonical.number),
     );
-    return message ? refusal("place_call_do_not_call", message) : undefined;
   }
 
-  /**
-   * Records a callee opt-out on the user's Do Not Call list and marks the live call's end reason
-   * so any racing hang-up preserves `do_not_call`.
-   */
+  /** Records a callee opt-out on the user's Do Not Call list and saves the call's outcome. */
   async recordOptOut(
-    call: { id: string; userId: string; toNumber: string; toLabel: string },
+    call: { id: string; userId: string; toNumber: string },
     input: { reason?: string; outcome?: string } = {},
-  ): Promise<PhoneDoNotCallEntry> {
-    const entry = await addDoNotCall(
-      this.deps.prisma,
-      {
-        userId: call.userId,
-        number: call.toNumber,
-        label: call.toLabel,
-        source: "callee_opt_out",
-        reason: input.reason,
-        callId: call.id,
-      },
-      this.deps.events,
-    );
-    await runAsSystem("mark a call opted out", () =>
-      this.deps.prisma.phoneCall.updateMany({
-        where: { id: call.id, status: { not: "ended" }, endReason: null },
-        data: { endReason: "do_not_call" },
+  ): Promise<void> {
+    const canonical = callableNumber(call.toNumber);
+    if ("error" in canonical) return;
+    const trimmed = input.reason?.trim();
+    const reason = trimmed ? sliceWellFormed(trimmed, 200) : undefined;
+    await runAsSystem("record a do-not-call opt-out", () =>
+      this.deps.prisma.phoneDoNotCall.upsert({
+        where: { userId_number: { userId: call.userId, number: canonical.number } },
+        create: {
+          userId: call.userId,
+          number: canonical.number,
+          reason: reason ?? null,
+          callId: call.id,
+        },
+        update: {
+          ...(reason !== undefined ? { reason } : {}),
+          callId: call.id,
+        },
       }),
     );
     if (input.outcome) await this.saveOutcome(call.id, input.outcome);
-    return entry;
   }
 
   /** Places an approved call. Returns what the bot should know, never throws for a refusal. */
@@ -286,9 +296,9 @@ export class PhoneCallService {
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
     // Checked again under the lock below; this keeps a refused call from buying a number.
     const blocked = await runAsSystem("check a user's do-not-call list", () =>
-      doNotCallRefusalFor(this.deps.prisma, run.userId, to),
+      this.doNotCallRefusalFor(this.deps.prisma, run.userId, to),
     );
-    if (blocked) return refusal("place_call_do_not_call", blocked);
+    if (blocked) return blocked;
     const refused = await runAsSystem("count a user's calls today", () =>
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
@@ -320,8 +330,8 @@ export class PhoneCallService {
             select: { status: true },
           });
           if (placed) return placed;
-          const dnc = await doNotCallRefusalFor(tx, run.userId, to);
-          if (dnc) return refusal("place_call_do_not_call", dnc);
+          const dnc = await this.doNotCallRefusalFor(tx, run.userId, to);
+          if (dnc) return dnc;
           const refused = await this.dailyLimitRefusal(tx, run.userId);
           if (refused) return refused;
           await tx.phoneCall.create({
@@ -824,7 +834,6 @@ export class PhoneCallService {
       goal: call.goal,
       status: call.status,
       endReason: call.endReason ?? undefined,
-      addedToDoNotCall: call.endReason === "do_not_call" ? true : undefined,
       outcome: call.outcome ?? undefined,
       durationSeconds:
         call.connectedAt && call.endedAt

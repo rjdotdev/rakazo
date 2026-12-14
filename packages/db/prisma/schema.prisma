@@ -3992,26 +3992,20 @@ model PhoneCall {
   @@map("phone_calls")
 }
 
-/// A phone number a user's bots must never call again, either added manually by the user or
-/// recorded when the person on a call asked not to be called. Applies across every Space.
+/// A phone number whose recipient asked not to be called again. Applies across every Space.
 model PhoneDoNotCall {
   id        String     @id @default(cuid())
   userId    String
   user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Canonical E.164 phone number matching callableNumber.
   number    String
-  label     String?
-  /// "manual" or "callee_opt_out".
-  source    String
   reason    String?
-  /// The call that recorded an opt-out; kept null on thread/call deletion so DNC survives.
+  /// The call that recorded the opt-out; kept null on thread/call deletion so DNC survives.
   callId    String?
   call      PhoneCall? @relation(fields: [callId], references: [id], onDelete: SetNull)
   createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
 
   @@unique([userId, number])
-  @@index([userId, createdAt])
   @@index([callId])
   @@map("phone_do_not_call")
 }

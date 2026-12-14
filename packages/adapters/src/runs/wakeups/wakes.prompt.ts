@@ -20,8 +20,5 @@ export function cloudAgentWakePrompt(agentId: string, status: string): string {
 export const CLOUD_AGENT_OPEN_PR = "When you finish, open a pull request with your changes.";
 
 export function phoneCallWakePrompt(callId: string, toLabel: string, reason: string): string {
-  if (reason === "do_not_call") {
-    return `Your phone call ${callId} to ${toLabel} ended because that person asked not to be called again (${reason}). Their number was added to the user's Do Not Call list. Read it with read_phone_call, tell the user that person asked not to be called and was added to the Do Not Call list, and do not retry the call.`;
-  }
   return `Your phone call ${callId} to ${toLabel} ended (${reason}). Read it with read_phone_call, then tell the user the outcome and any next steps.`;
 }

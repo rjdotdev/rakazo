@@ -305,17 +305,14 @@ export class PhoneCallBridge {
     const toolCalls: Promise<void>[] = [];
     let session: RealtimeVoiceSession | undefined;
     const waitGoodbye = () => abortableDelay(GOODBYE_MS, done.signal);
-    const finishAndHangUp = async (
-      reason: "completed" | "do_not_call",
-      outcome: string | undefined,
-    ) => {
+    const finishAndHangUp = async (outcome: string | undefined) => {
       if (call.externalId) {
         await bestEffort(
           "hang up a finished call",
           service.telephony.hangUp(call.externalId, AbortSignal.timeout(15_000)),
         );
       }
-      await service.finish(call.id, { reason, outcome });
+      await service.finish(call.id, { reason: "completed", outcome });
       stop();
     };
     const handleTranscriptOptOut = async (phrase: string) => {
@@ -331,7 +328,7 @@ export class PhoneCallBridge {
         if (ended || done.signal.aborted) return;
         ended = true;
         toolCalls.push(
-          finishAndHangUp("do_not_call", outcome).catch((error: unknown) =>
+          finishAndHangUp(outcome).catch((error: unknown) =>
             getLogger().error("phone_call.opt_out_hangup_failed", { callId: call.id, error }),
           ),
         );
@@ -430,7 +427,7 @@ export class PhoneCallBridge {
           }
           reply(CALL_AGENT_TOOL_REPLIES.optedOut, false);
           await waitGoodbye();
-          await finishAndHangUp("do_not_call", outcome);
+          await finishAndHangUp(outcome);
           return;
         }
         case "end_call": {
@@ -442,7 +439,7 @@ export class PhoneCallBridge {
             await bestEffort("save a call's outcome", service.saveOutcome(call.id, outcome));
           reply(CALL_AGENT_TOOL_REPLIES.hangingUp, false);
           await waitGoodbye();
-          await finishAndHangUp(optOutRecorded ? "do_not_call" : "completed", outcome);
+          await finishAndHangUp(outcome);
           return;
         }
         default:
