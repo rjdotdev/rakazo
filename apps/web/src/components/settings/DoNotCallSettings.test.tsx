@@ -20,7 +20,6 @@ vi.mock("../../lib/query/rpc", () => ({
   createSpaceRpc: () => rpcMock,
   selectedSpaceId: () => null,
 }));
-const toastError = vi.hoisted(() => vi.fn());
 vi.mock("@rakazo/ui-web", () => ({
   Button: ({
     variant: _variant,
@@ -35,7 +34,7 @@ vi.mock("@rakazo/ui-web", () => ({
   FormActions: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   Input: (props: ComponentProps<"input">) => <input {...props} />,
   SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
-  toast: { error: toastError },
+  toast: { error: vi.fn() },
 }));
 
 import { QueryUserProvider } from "../../lib/query/query";

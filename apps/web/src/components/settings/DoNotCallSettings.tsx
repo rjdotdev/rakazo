@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { PHONE_DNC_MAX_LABEL_CHARS } from "@rakazo/contracts";
 import { displayPhoneNumber } from "@rakazo/core";
-import { Button, Field, FieldGroup, FieldLabel, FormActions, Input, toast } from "@rakazo/ui-web";
+import { Button, Field, FieldGroup, FieldLabel, FormActions, Input } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -26,25 +26,19 @@ function DoNotCallList() {
   const list = useQuery(queries.phoneCalls.doNotCallList.queryOptions());
   const numberId = useId();
   const labelId = useId();
-  const [adding, setAdding] = useState(false);
-  const [number, setNumber] = useState("");
-  const [label, setLabel] = useState("");
+  const [draft, setDraft] = useState<{ number: string; label: string } | null>(null);
   const stale = [queries.phoneCalls.doNotCallList.queryKey()];
 
   const add = useSave({
     save: (input: { number: string; label?: string }, rpc) => rpc.phoneCalls.doNotCallAdd(input),
     stale,
-    onSaved: () => {
-      setAdding(false);
-      setNumber("");
-      setLabel("");
-    },
+    onSaved: () => setDraft(null),
   });
 
   const remove = useSave({
     save: (target: string, rpc) => rpc.phoneCalls.doNotCallRemove({ number: target }),
     stale,
-    onFailed: (error) => toast.error(errorText(error, t`Could not remove number`)),
+    failed: t`Could not remove number`,
   });
 
   const addError = add.error ? errorText(add.error, t`Could not add number`) : null;
@@ -55,13 +49,13 @@ function DoNotCallList() {
       <SettingsRow
         label={<Trans>Numbers your bots must never call</Trans>}
         control={
-          adding ? null : (
+          draft ? null : (
             <Button
               variant="secondary"
               size="sm"
               onClick={() => {
                 add.reset();
-                setAdding(true);
+                setDraft({ number: "", label: "" });
               }}
             >
               <Trans>Add number</Trans>
@@ -69,14 +63,14 @@ function DoNotCallList() {
           )
         }
       >
-        {adding ? (
+        {draft ? (
           <form
             className="mt-2"
             onSubmit={(event) => {
               event.preventDefault();
-              const trimmed = number.trim();
+              const trimmed = draft.number.trim();
               if (!trimmed) return;
-              add.run({ number: trimmed, label: label.trim() || undefined });
+              add.run({ number: trimmed, label: draft.label.trim() || undefined });
             }}
           >
             <FieldGroup>
@@ -89,13 +83,13 @@ function DoNotCallList() {
                   type="tel"
                   autoComplete="off"
                   placeholder={t`(800) 555-0199`}
-                  value={number}
+                  value={draft.number}
                   maxLength={40}
                   autoFocus
                   disabled={add.pending}
                   onChange={(event) => {
                     if (add.error) add.reset();
-                    setNumber(event.target.value);
+                    setDraft((prev) => (prev ? { ...prev, number: event.target.value } : prev));
                   }}
                 />
               </Field>
@@ -107,10 +101,12 @@ function DoNotCallList() {
                   id={labelId}
                   autoComplete="off"
                   placeholder={t`Business or person`}
-                  value={label}
+                  value={draft.label}
                   maxLength={PHONE_DNC_MAX_LABEL_CHARS}
                   disabled={add.pending}
-                  onChange={(event) => setLabel(event.target.value)}
+                  onChange={(event) =>
+                    setDraft((prev) => (prev ? { ...prev, label: event.target.value } : prev))
+                  }
                 />
               </Field>
               {addError ? <Notice tone="error">{addError}</Notice> : null}
@@ -122,14 +118,12 @@ function DoNotCallList() {
                   disabled={add.pending}
                   onClick={() => {
                     add.reset();
-                    setAdding(false);
-                    setNumber("");
-                    setLabel("");
+                    setDraft(null);
                   }}
                 >
                   <Trans>Cancel</Trans>
                 </Button>
-                <Button type="submit" size="sm" disabled={add.pending || !number.trim()}>
+                <Button type="submit" size="sm" disabled={add.pending || !draft.number.trim()}>
                   <Trans>Add</Trans>
                 </Button>
               </FormActions>

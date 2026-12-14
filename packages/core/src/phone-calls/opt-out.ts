@@ -12,7 +12,6 @@ const OPT_OUT_PATTERNS: readonly RegExp[] = [
   /\b(?:take|remove|delete)\s+(?:me|us|my\s+(?:phone\s+)?number|this\s+(?:phone\s+)?number)\s+(?:off|from)\s+(?:your\s+|the\s+)?(?:call(?:ing)?\s+)?(?:list|system|database|records)\b/i,
   /\b(?:remove|delete)\s+(?:my|this)\s+(?:phone\s+)?number\b/i,
   /\b(?:opt\s+(?:me|us)\s+out|unsubscribe\s+(?:me|us)\s+from\s+(?:phone\s+)?calls)\b/i,
-  /\b(?:don't|do\s+not)\s+(?:ever\s+)?call\s+(?:me|us|here|this\s+(?:phone\s+)?number)\s+(?:again|anymore|any\s+more|ever|back)\b/i,
   /\b(?:don't|do\s+not)\s+(?:ever\s+)?call\s+(?:me|us|here|this\s+(?:phone\s+)?number)\b(?![\s,]*(?:before|after|until|till|on|at|between|during|unless|if|when|while|about|regarding|for|to)\b)/i,
 ];
 

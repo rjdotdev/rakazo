@@ -21,6 +21,20 @@ type AddDoNotCallInput = {
 type DoNotCallClient = Pick<PrismaClient, "phoneDoNotCall">;
 type PreferencesSignal = Partial<Pick<ThreadEvents, "publishSpaceChange">>;
 
+const ENTRY_SELECT = {
+  id: true,
+  number: true,
+  label: true,
+  source: true,
+  reason: true,
+  callId: true,
+  createdAt: true,
+} as const;
+
+function toSource(source: string): PhoneDoNotCallSource {
+  return source === "callee_opt_out" ? "callee_opt_out" : "manual";
+}
+
 function toEntry(row: {
   id: string;
   number: string;
@@ -30,60 +44,41 @@ function toEntry(row: {
   callId: string | null;
   createdAt: Date;
 }): PhoneDoNotCallEntry {
-  return {
-    id: row.id,
-    number: row.number,
-    label: row.label,
-    source: row.source === "callee_opt_out" ? "callee_opt_out" : "manual",
-    reason: row.reason,
-    callId: row.callId,
-    createdAt: row.createdAt.toISOString(),
-  };
+  return { ...row, source: toSource(row.source), createdAt: row.createdAt.toISOString() };
 }
 
 function cleanOptionalText(value: string | null | undefined, maxChars: number): string | undefined {
   const trimmed = value?.trim();
-  if (!trimmed) return undefined;
-  return sliceWellFormed(trimmed, maxChars);
+  return trimmed ? sliceWellFormed(trimmed, maxChars) : undefined;
 }
 
-/** Normalizes a phone number for the Do Not Call list, throwing a ClientError if invalid. */
-export function normalizeDoNotCallNumber(input: string): string {
+function parseNumber(input: string): string {
   const canonical = callableNumber(input);
   if ("error" in canonical) throw new ClientError("BAD_REQUEST", canonical.error);
   return canonical.number;
 }
 
-/** Looks up one canonical E.164 number on a user's Do Not Call list. */
-export async function findDoNotCall(
+async function signalChange(events: PreferencesSignal | undefined, userId: string): Promise<void> {
+  if (!events?.publishSpaceChange) return;
+  await bestEffort(
+    "signal a do-not-call list change",
+    events.publishSpaceChange(accountPreferencesChangesScope(userId), "preferences"),
+  );
+}
+
+/** Human- and model-readable refusal if `canonicalNumber` is on the user's Do Not Call list. */
+export async function doNotCallRefusalFor(
   client: DoNotCallClient,
   userId: string,
   canonicalNumber: string,
-): Promise<{
-  id: string;
-  number: string;
-  label: string | null;
-  source: PhoneDoNotCallSource;
-  reason: string | null;
-} | null> {
+): Promise<string | undefined> {
   const row = await client.phoneDoNotCall.findUnique({
     where: { userId_number: { userId, number: canonicalNumber } },
-    select: { id: true, number: true, label: true, source: true, reason: true },
+    select: { number: true, source: true },
   });
-  if (!row) return null;
-  return {
-    ...row,
-    source: row.source === "callee_opt_out" ? "callee_opt_out" : "manual",
-  };
-}
-
-/** Human- and model-readable refusal when an outbound call targets a Do Not Call number. */
-export function doNotCallRefusalMessage(entry: {
-  number: string;
-  source: PhoneDoNotCallSource;
-}): string {
-  const shown = displayPhoneNumber(entry.number);
-  if (entry.source === "callee_opt_out") {
+  if (!row) return undefined;
+  const shown = displayPhoneNumber(row.number);
+  if (toSource(row.source) === "callee_opt_out") {
     return `${shown} is on the Do Not Call list because that person asked not to be called. Tell the user that person asked not to be called and do not retry.`;
   }
   return `${shown} is on the Do Not Call list and cannot be called. Tell the user that number is on the Do Not Call list and do not retry.`;
@@ -99,15 +94,7 @@ export async function listDoNotCall(
       where: { userId },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: PHONE_DNC_MAX_LIST,
-      select: {
-        id: true,
-        number: true,
-        label: true,
-        source: true,
-        reason: true,
-        callId: true,
-        createdAt: true,
-      },
+      select: ENTRY_SELECT,
     }),
   );
   return rows.map(toEntry);
@@ -122,7 +109,7 @@ export async function addDoNotCall(
   input: AddDoNotCallInput,
   events?: PreferencesSignal,
 ): Promise<PhoneDoNotCallEntry> {
-  const number = normalizeDoNotCallNumber(input.number);
+  const number = parseNumber(input.number);
   const label = cleanOptionalText(input.label, PHONE_DNC_MAX_LABEL_CHARS);
   const reason = cleanOptionalText(input.reason, PHONE_DNC_MAX_REASON_CHARS);
   const callId = input.callId ?? undefined;
@@ -130,7 +117,7 @@ export async function addDoNotCall(
   const saved = await runAsSystem("add a do-not-call number", async () => {
     const existing = await prisma.phoneDoNotCall.findUnique({
       where: { userId_number: { userId: input.userId, number } },
-      select: { id: true, source: true },
+      select: { id: true },
     });
     if (!existing && input.source === "manual") {
       const count = await prisma.phoneDoNotCall.count({ where: { userId: input.userId } });
@@ -157,24 +144,11 @@ export async function addDoNotCall(
         ...(callId !== undefined ? { callId } : {}),
         ...(input.source === "callee_opt_out" ? { source: "callee_opt_out" } : {}),
       },
-      select: {
-        id: true,
-        number: true,
-        label: true,
-        source: true,
-        reason: true,
-        callId: true,
-        createdAt: true,
-      },
+      select: ENTRY_SELECT,
     });
   });
 
-  if (events?.publishSpaceChange) {
-    await bestEffort(
-      "signal a do-not-call list change",
-      events.publishSpaceChange(accountPreferencesChangesScope(input.userId), "preferences"),
-    );
-  }
+  await signalChange(events, input.userId);
   return toEntry(saved);
 }
 
@@ -185,15 +159,10 @@ export async function removeDoNotCall(
   rawNumber: string,
   events?: PreferencesSignal,
 ): Promise<{ removed: boolean }> {
-  const number = normalizeDoNotCallNumber(rawNumber);
+  const number = parseNumber(rawNumber);
   const result = await runAsSystem("remove a do-not-call number", () =>
     prisma.phoneDoNotCall.deleteMany({ where: { userId, number } }),
   );
-  if (result.count > 0 && events?.publishSpaceChange) {
-    await bestEffort(
-      "signal a do-not-call list change",
-      events.publishSpaceChange(accountPreferencesChangesScope(userId), "preferences"),
-    );
-  }
+  if (result.count > 0) await signalChange(events, userId);
   return { removed: result.count > 0 };
 }

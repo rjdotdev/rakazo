@@ -16,18 +16,14 @@ export function DoNotCallSettingsGroup() {
   const colorScheme = useResolvedAppearance();
   const listRead = accountRpcQuery("phoneCalls/doNotCallList");
   const list = useScreenQuery(listRead);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<string | null>(null);
   const stale = [listRead.queryKey];
 
   const add = useSave({
     target: { scope: "account" },
     save: (number: string, send) => send("phoneCalls/doNotCallAdd", { number }),
     stale,
-    onSaved: () => {
-      setDialogOpen(false);
-      setDraft("");
-    },
+    onSaved: () => setDraft(null),
   });
 
   const remove = useSave({
@@ -85,12 +81,11 @@ export function DoNotCallSettingsGroup() {
           onPress={() => {
             add.reset();
             setDraft("");
-            setDialogOpen(true);
           }}
           title={t`Add number`}
         />
       </SettingsGroup>
-      {dialogOpen ? (
+      {draft !== null ? (
         <TextFieldDialog
           title={t`Add to Do Not Call`}
           label={t`Phone number`}
@@ -111,7 +106,7 @@ export function DoNotCallSettingsGroup() {
           onSubmit={(value) => add.run(value.trim())}
           onClose={() => {
             add.reset();
-            setDialogOpen(false);
+            setDraft(null);
           }}
         />
       ) : null}

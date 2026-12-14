@@ -289,7 +289,6 @@ export class PhoneCallBridge {
     let onHold = call.status === "on_hold";
     let ended = false;
     let optOutRecorded = false;
-    let optOutHangupTimer: ReturnType<typeof setTimeout> | undefined;
     let deliveredUserLines = earlier.filter((line) => line.speaker === "user").length;
     let handingOver = false;
     const done = new AbortController();
@@ -328,7 +327,7 @@ export class PhoneCallBridge {
       await record([{ speaker: "note", text: "Added to Do Not Call list", atMs: atMs() }]);
       if (ended || done.signal.aborted) return;
       session?.instruct(CALL_AGENT_OPT_OUT_NOTICE);
-      optOutHangupTimer = setTimeout(() => {
+      void abortableDelay(OPT_OUT_HANGUP_MS, done.signal).then(() => {
         if (ended || done.signal.aborted) return;
         ended = true;
         toolCalls.push(
@@ -336,7 +335,7 @@ export class PhoneCallBridge {
             getLogger().error("phone_call.opt_out_hangup_failed", { callId: call.id, error }),
           ),
         );
-      }, OPT_OUT_HANGUP_MS);
+      });
     };
     const onEvent = (event: RealtimeVoiceEvent) => {
       switch (event.type) {
@@ -422,10 +421,6 @@ export class PhoneCallBridge {
           const firstOptOut = !optOutRecorded;
           optOutRecorded = true;
           ended = true;
-          if (optOutHangupTimer) {
-            clearTimeout(optOutHangupTimer);
-            optOutHangupTimer = undefined;
-          }
           await bestEffort(
             "record do-not-call opt-out",
             service.recordOptOut(call, { reason, outcome }),
@@ -441,10 +436,6 @@ export class PhoneCallBridge {
         case "end_call": {
           const outcome = typeof args.outcome === "string" ? args.outcome : undefined;
           ended = true;
-          if (optOutHangupTimer) {
-            clearTimeout(optOutHangupTimer);
-            optOutHangupTimer = undefined;
-          }
           // Saved first: the other side may hang up during the goodbye, and whichever end
           // settles the call keeps it.
           if (outcome)
@@ -562,7 +553,6 @@ export class PhoneCallBridge {
     } finally {
       listen(undefined);
       if (warning) clearTimeout(warning);
-      if (optOutHangupTimer) clearTimeout(optOutHangupTimer);
       clearInterval(sweep);
       this.live.delete(call.id);
       await bestEffort("stop listening for call messages", unsubscribe?.());
