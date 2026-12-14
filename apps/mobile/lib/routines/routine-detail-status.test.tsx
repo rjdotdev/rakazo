@@ -12,17 +12,11 @@ const state = vi.hoisted(() => ({
   useBotRoutines: vi.fn(),
   saveBotRoutine: vi.fn(),
   removeBotRoutine: vi.fn(),
-  rpc: vi.fn(),
-  push: vi.fn(),
   back: vi.fn(),
   alert: vi.fn(),
   blur: undefined as (() => void) | undefined,
   hardwareBack: undefined as (() => boolean) | undefined,
-  params: { botId: "bot-1", routineId: "routine-1", origin: "profile" } as {
-    botId: string;
-    routineId?: string;
-    origin: string;
-  },
+  params: { botId: "bot-1", routineId: "routine-1", origin: "profile" },
 }));
 const element =
   (tag: string) =>
@@ -37,12 +31,7 @@ vi.mock("./routine-store", () => ({
 }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../api/api", () => ({
-  rpc: state.rpc,
-  captureApiRequestContext: async () => ({
-    apiBase: "http://api.test",
-    sessionGeneration: 1,
-    headers: { "x-rakazo-space-id": "space-1" },
-  }),
+  rpc: vi.fn(),
   currentApiBase: () => "http://api.test",
   selectedSpaceId: () => "space-1",
 }));
@@ -147,7 +136,7 @@ vi.mock("expo-router", () => ({
       if (blur) state.blur = blur;
       return blur;
     }, [effect]),
-  useRouter: () => ({ push: state.push, back: state.back }),
+  useRouter: () => ({ push: vi.fn(), back: state.back }),
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
@@ -180,8 +169,6 @@ const routine = {
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   state.back.mockReset();
-  state.push.mockReset();
-  state.rpc.mockReset();
   state.alert.mockReset();
   state.removeBotRoutine.mockReset();
   state.saveBotRoutine.mockReset().mockImplementation(async () => routine);
@@ -382,67 +369,4 @@ it("still leaves the detail when the store removes the editor before completion"
   await act(async () => root.render(createElement(RoutineDetail)));
   await act(async () => resolve());
   expect(state.back).toHaveBeenCalledTimes(1);
-});
-
-it("guides new routine creation from Quick start, surfaces missing connectors, and prompts before active save", async () => {
-  state.rpc.mockImplementation(async (proc: string) =>
-    proc === "routines/checkConnectors"
-      ? {
-          ready: false,
-          connectors: [
-            {
-              key: "app:gmail",
-              name: "Gmail",
-              logo: null,
-              kind: "app",
-              status: "missing",
-              source: "instruction",
-              connectTarget: { kind: "mcp_preset", presetId: "gmail" },
-            },
-          ],
-        }
-      : undefined,
-  );
-  state.params = { botId: "bot-1", origin: "profile" };
-  state.useBotRoutines.mockReturnValue({ routines: [], readSinceShown: true });
-  await act(async () => root.render(createElement(RoutineDetail)));
-
-  expect(container.textContent).toContain("Quick start");
-  await press("Daily inbox brief");
-  await vi.waitFor(() => {
-    expect(container.textContent).toContain("GmailConnect");
-  });
-
-  await press("GmailConnect");
-  expect(state.push).toHaveBeenCalledWith("/integrations");
-
-  await press("Save");
-  await vi.waitFor(() => {
-    expect(state.alert).toHaveBeenCalledWith(
-      "Missing connections",
-      "Connect Gmail before saving this active routine.",
-      expect.any(Array),
-    );
-  });
-  expect(state.saveBotRoutine).not.toHaveBeenCalled();
-
-  const alertButtons = state.alert.mock.calls.at(-1)?.[2] as Array<{
-    text: string;
-    onPress?: () => void;
-  }>;
-  await act(async () => {
-    alertButtons.find((item) => item.text === "Save paused")?.onPress?.();
-  });
-  await vi.waitFor(() => {
-    expect(state.saveBotRoutine).toHaveBeenCalledWith(
-      "bot-1",
-      {
-        create: expect.objectContaining({
-          active: false,
-          allowMissingConnectors: true,
-        }),
-      },
-      { addsWebhook: false },
-    );
-  });
 });

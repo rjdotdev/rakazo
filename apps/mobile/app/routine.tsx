@@ -10,29 +10,19 @@ import {
   defaultRoutineEndDay,
   draftFromRoutine,
   emptyRoutineDraft,
-  formatMissingConnectorsMessage,
   formatRoutineEnd,
-  GUIDED_ROUTINE_SETUP_PROMPT,
   isOneShotRoutineCrons,
-  missingRoutineConnectors,
   routineCanEnd,
   routineCopy,
   wallClock,
 } from "@rakazo/core";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, BackHandler, ScrollView, Text, View } from "react-native";
 import { useBotEmail } from "../components/bots/bot-email";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
-import {
-  RoutineConnectorCheck,
-  RoutineReviewSection,
-  RoutineStarterSection,
-  useMobileRoutineConnectorCheck,
-} from "../components/routines/routine-connector-check";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
@@ -382,7 +372,6 @@ function RoutineEditor({
 }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const router = useRouter();
   // The routine as it was when Edit opened; a save sends only what changed since.
   const [base] = useState(routine);
   const [draft, setDraft] = useState<MobileRoutineDraft>(() =>
@@ -411,15 +400,6 @@ function RoutineEditor({
     !locked &&
     routineCanEnd(draftCrons, Boolean(kept.watch), routineDraftEventTriggered(draft, source));
   const zone = draft.timezone ?? deviceTimeZone() ?? "UTC";
-  const guided = !base && !template;
-  const hasDraftContent = Boolean(
-    draft.name.trim() ||
-      draft.prompt.trim() ||
-      draft.schedules.length ||
-      draft.emailSenders ||
-      webTriggers.length,
-  );
-  const connectorCheck = useMobileRoutineConnectorCheck({ botId, draft, source });
 
   // On Android, back leaves the form for the routine instead of leaving the routine.
   useEffect(() => {
@@ -436,11 +416,10 @@ function RoutineEditor({
     setDraft((current) => ({ ...current, ...partial }));
   }
 
-  async function save(forcePaused = false) {
+  async function save() {
     if (busy.current) return;
     const timezone = deviceTimeZone() ?? "UTC";
-    const effectiveDraft = forcePaused ? { ...draft, active: false } : draft;
-    const request = routineSaveRequest(effectiveDraft, base, botId, timezone, template);
+    const request = routineSaveRequest(draft, base, botId, timezone, template);
     if ("error" in request) {
       setSaveError(
         request.error === "name"
@@ -460,27 +439,7 @@ function RoutineEditor({
     setSaving(true);
     setSaveError(null);
     try {
-      if (!forcePaused && effectiveDraft.active) {
-        const check = await bestEffort(
-          "check mobile routine connectors before save",
-          connectorCheck.recheck(),
-        );
-        if (check && !check.ready) {
-          const missing = missingRoutineConnectors(check);
-          Alert.alert(t`Missing connections`, formatMissingConnectorsMessage(missing), [
-            { text: t`Cancel`, style: "cancel" },
-            { text: t`Save paused`, onPress: () => void save(true) },
-            { text: t`Integrations`, onPress: () => router.push("/integrations") },
-          ]);
-          return;
-        }
-      }
-      const payload = forcePaused
-        ? "create" in request
-          ? { create: { ...request.create, allowMissingConnectors: true } }
-          : { update: { ...request.update, allowMissingConnectors: true } }
-        : request;
-      onSaved(await saveBotRoutine(botId, payload, { addsWebhook }));
+      onSaved(await saveBotRoutine(botId, request, { addsWebhook }));
     } catch (cause) {
       setSaveError(
         cause instanceof WebhookKeyForbiddenError
@@ -624,21 +583,6 @@ function RoutineEditor({
       {saveError ? (
         <Text style={{ color: tokens.destructive, fontSize: 15 }}>{saveError}</Text>
       ) : null}
-      {guided && !draft.name.trim() && !draft.prompt.trim() ? (
-        <RoutineStarterSection
-          onPick={(patch) => update(patch)}
-          onGuideInChat={() =>
-            router.push({
-              pathname: "/thread",
-              params: {
-                botId,
-                name: botName ?? t`Bot`,
-                prefill: GUIDED_ROUTINE_SETUP_PROMPT,
-              },
-            })
-          }
-        />
-      ) : null}
       <SettingsGroup>
         <SettingsInputRow
           key="name"
@@ -743,21 +687,6 @@ function RoutineEditor({
           senders={draft.emailSenders}
           onChange={(emailSenders) => update({ emailSenders })}
           onRemove={() => update({ emailSenders: null })}
-        />
-      ) : null}
-      <RoutineConnectorCheck
-        check={connectorCheck.data}
-        checking={connectorCheck.checking}
-        guided={guided}
-        hasDraftContent={hasDraftContent}
-        onOpenIntegrations={() => router.push("/integrations")}
-      />
-      {guided ? (
-        <RoutineReviewSection
-          draft={draft}
-          source={source}
-          check={connectorCheck.data}
-          checking={connectorCheck.checking}
         />
       ) : null}
       {!(draft.useComputer ?? base?.useComputer) ? (

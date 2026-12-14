@@ -24,7 +24,6 @@ import {
   canRetryRun,
   chatThreadKey,
   foldPeerReplies,
-  GUIDED_ROUTINE_SETUP_PROMPT,
   inferAttachmentMimeType,
   isImageInputConfirmation,
   newClientId,
@@ -127,6 +126,11 @@ export function useComposerActions({
   const [replyTarget, setReplyTarget] = useState<ThreadMessage | null>(null);
   const [replyQuotes, setReplyQuotes] = useState<readonly ArmedQuote[]>(NO_QUOTES);
   const [sending, setSending] = useState(false);
+  const [prefill, setPrefill] = useState<{ id: number; text: string } | null>(null);
+  const prefillRoutineSetup = useCallback(
+    () => setPrefill((cur) => ({ id: (cur?.id ?? 0) + 1, text: t`Set up a routine to ` })),
+    [t],
+  );
   const [pendingSends, setPendingSends] = useState<PendingSend[]>([]);
   const activeThreadKey = inGroup ? groupId : activeId;
   // Files wait in the thread on screen, so a bot that moves this person between its shared and
@@ -860,6 +864,7 @@ export function useComposerActions({
     dismissComposerError,
     retryRun: runRetryable && !retrySave.pending && !sending ? retryRun : undefined,
     startFocusPrompt,
-    startGuidedRoutine: () => sendMessage(GUIDED_ROUTINE_SETUP_PROMPT, [], newClientId()),
+    prefill,
+    prefillRoutineSetup,
   };
 }

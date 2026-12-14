@@ -5,6 +5,7 @@ import {
   checkRoutineConnectors,
   eventFiltersAfterUpdate,
   firstWatchCheck,
+  formatMissingConnectorsMessage,
   hasRoutineEvents,
   isMcpEventRetryable,
   listAgentSkillRecords,
@@ -38,10 +39,8 @@ import {
   ACTIVE_RUN_STATUSES,
   ClientError,
   expandSkillReferencesInPrompt,
-  formatMissingConnectorsMessage,
   hasMixedOneShotSchedule,
   isOneShotRoutineCrons,
-  missingRoutineConnectors,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -114,7 +113,7 @@ export function routinesRoutes(ctx: RouterContext) {
     if (!check.ready) {
       throw new ClientError(
         "BAD_REQUEST",
-        formatMissingConnectorsMessage(missingRoutineConnectors(check)),
+        formatMissingConnectorsMessage(check.connectors.filter((c) => c.status !== "connected")),
       );
     }
   }
@@ -187,17 +186,6 @@ export function routinesRoutes(ctx: RouterContext) {
 
   return {
     routines: {
-      checkConnectors: authed.routines.checkConnectors.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return checkRoutineConnectors(
-          deps,
-          mcpOAuth,
-          context.actor,
-          input.botId,
-          input,
-          context.signal,
-        );
-      }),
       mcpEventServers: authed.routines.mcpEventServers.handler(async ({ context, input }) => {
         await repos.getBot(context.actor, input.botId);
         return deps.mcpEvents?.servers({ ...context.actor, botId: input.botId }) ?? [];
@@ -305,7 +293,7 @@ export function routinesRoutes(ctx: RouterContext) {
           await assertEmailTrigger(deps.prisma, deps.env.inboundEmailDomain, bot.id);
         }
         await assertRoutineModel(deps, context.actor, input, codexCatalog);
-        if (input.active && !input.allowMissingConnectors) {
+        if (input.active) {
           await assertRoutineConnectorsReady(context.actor, bot.id, input, context.signal);
         }
         const data = routineRowData(
@@ -430,12 +418,7 @@ export function routinesRoutes(ctx: RouterContext) {
           input.prompt !== undefined ||
           input.messageProvider !== undefined ||
           input.watch !== undefined;
-        if (
-          existing.userId === context.actor.userId &&
-          active &&
-          !input.allowMissingConnectors &&
-          connectorFieldsChanged
-        ) {
+        if (existing.userId === context.actor.userId && active && connectorFieldsChanged) {
           await assertRoutineConnectorsReady(
             context.actor,
             bot.id,

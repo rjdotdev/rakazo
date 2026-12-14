@@ -17,7 +17,7 @@ import {
   removeComposerSlashQuery,
 } from "@rakazo/core";
 import type { RefObject } from "react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { slashActionLabel } from "./composer-mentions";
 
 type Composition = { text: string; bindings: ComposerMentionBinding[] };
@@ -36,6 +36,7 @@ export function useComposerTriggers({
   pendingCaret,
   markEdited,
   commitComposition,
+  prefill,
   onSlashOpen,
   onSlashAction,
 }: {
@@ -49,6 +50,7 @@ export function useComposerTriggers({
   pendingCaret: RefObject<ComposerMentionRange | null>;
   markEdited: () => void;
   commitComposition: (next: Composition) => void;
+  prefill?: { id: number; text: string } | null;
   onSlashOpen?: () => void;
   onSlashAction?: (action: SlashActionId) => void;
 }) {
@@ -63,6 +65,14 @@ export function useComposerTriggers({
     composerSlashQuery(draft, draft.length, draft.length, mentionBindings),
   );
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
+  const lastPrefillId = useRef(0);
+  useEffect(() => {
+    if (!prefill || prefill.id === lastPrefillId.current) return;
+    lastPrefillId.current = prefill.id;
+    pendingCaret.current = { start: prefill.text.length, end: prefill.text.length };
+    commitComposition({ text: prefill.text, bindings: [] });
+    getField()?.focus();
+  }, [prefill]);
   const mentionListboxId = useId();
   const slashListboxId = useId();
 

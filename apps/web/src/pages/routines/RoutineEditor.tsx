@@ -3,7 +3,6 @@ import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   Field,
@@ -18,7 +17,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, X } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { useIdentityConfirmation } from "../../components/account/ConfirmIdentityDialog";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -35,13 +34,6 @@ import { RoutineRunHistory } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
-import { RoutineConnectorCheck, useRoutineConnectorCheck } from "./routine-editor/connector-check";
-import type { RoutineGuideStep } from "./routine-editor/create-guide";
-import {
-  RoutineCreateSteps,
-  RoutineReviewSummary,
-  RoutineStarterTemplates,
-} from "./routine-editor/create-guide";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
 import {
   EmailTriggerCard,
@@ -64,14 +56,9 @@ export function RoutineEditor({
   saving,
   running,
   error,
-  isCopy = false,
-  integrationsOpen = false,
   onBack,
   onClose,
   onSave,
-  onSavePaused,
-  onOpenIntegrations,
-  onGuideInChat,
   onSetActive,
   onCopy,
   onTestRun,
@@ -85,10 +72,6 @@ export function RoutineEditor({
   draft: RoutineDraftState;
   onChange: (next: RoutineDraftState) => void;
   editing: Routine | null;
-  /** True when the draft started as a copy of another routine rather than a blank guided setup. */
-  isCopy?: boolean;
-  /** When true -> false, refreshes the required connector check. */
-  integrationsOpen?: boolean;
   timezone: string;
   webhook: { path: string; secret: string | null; configured: boolean };
   githubPath: string;
@@ -99,9 +82,6 @@ export function RoutineEditor({
   onBack: () => void;
   onClose: () => void;
   onSave: () => void;
-  onSavePaused?: () => void;
-  onOpenIntegrations?: () => void;
-  onGuideInChat?: () => void;
   /** Turns another member's routine on or off at once, since nothing else in it can be saved. */
   onSetActive: (active: boolean) => void;
   /** Opens a new routine like another member's, which runs as the viewer once saved. */
@@ -190,74 +170,6 @@ export function RoutineEditor({
     draft.watch !== null,
     routineDraftEventTriggered(draft),
   );
-  const guided = editing === null && !isCopy;
-  const intentDone = Boolean(draft.name.trim() && draft.prompt.trim());
-  const hasDraftContent = Boolean(draft.name.trim() || draft.prompt.trim() || hasTriggers);
-  const connectorCheck = useRoutineConnectorCheck({
-    botId: bot.id,
-    draft,
-    enabled: !readOnly,
-    integrationsOpen,
-  });
-  const [saveBlocked, setSaveBlocked] = useState(false);
-  const [checkingBeforeSave, setCheckingBeforeSave] = useState(false);
-  const [selectedStep, setSelectedStep] = useState<RoutineGuideStep | null>(null);
-  const intentRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const connectorsRef = useRef<HTMLDivElement>(null);
-  const reviewRef = useRef<HTMLDivElement>(null);
-
-  const connectorsMissing = connectorCheck.data?.ready === false;
-  const blockedByConnectors = saveBlocked && draft.active && connectorsMissing;
-  const computedStep: RoutineGuideStep = !intentDone
-    ? "intent"
-    : !hasTriggers
-      ? "trigger"
-      : connectorsMissing
-        ? "connectors"
-        : "review";
-  const activeStep = selectedStep ?? computedStep;
-
-  function scrollToStep(step: RoutineGuideStep) {
-    setSelectedStep(step);
-    const target =
-      step === "intent"
-        ? intentRef.current
-        : step === "trigger"
-          ? triggerRef.current
-          : step === "connectors"
-            ? connectorsRef.current
-            : reviewRef.current;
-    target?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-  }
-
-  async function handleSave() {
-    if (!draft.active || readOnly) {
-      setSaveBlocked(false);
-      onSave();
-      return;
-    }
-    if (connectorCheck.data && !connectorCheck.data.ready) {
-      setSaveBlocked(true);
-      scrollToStep("connectors");
-      return;
-    }
-    if (connectorCheck.checking) {
-      setCheckingBeforeSave(true);
-      const fresh = await bestEffort(
-        "verify routine connectors before saving",
-        connectorCheck.recheck(),
-      );
-      setCheckingBeforeSave(false);
-      if (fresh && !fresh.ready) {
-        setSaveBlocked(true);
-        scrollToStep("connectors");
-        return;
-      }
-    }
-    setSaveBlocked(false);
-    onSave();
-  }
 
   return (
     <div>
@@ -272,7 +184,7 @@ export function RoutineEditor({
           <ChevronLeft className="size-4.5" strokeWidth={1.75} />
         </Button>
         <div className="text-body-lg font-medium text-foreground">
-          {guided ? <Trans>New routine</Trans> : <Trans>Routine</Trans>}
+          <Trans>Routine</Trans>
         </div>
         <Button
           variant="ghost"
@@ -286,28 +198,6 @@ export function RoutineEditor({
       </PanelHeader>
 
       <RoutineOwnerNote routine={editing} />
-
-      {guided ? (
-        <RoutineCreateSteps
-          activeStep={activeStep}
-          onSelectStep={scrollToStep}
-          steps={[
-            { id: "intent", label: t`Intent`, done: intentDone },
-            { id: "trigger", label: t`Trigger`, done: hasTriggers },
-            {
-              id: "connectors",
-              label: t`Connectors`,
-              done: hasDraftContent && !connectorCheck.checking && !connectorsMissing,
-              attention: connectorsMissing,
-            },
-            {
-              id: "review",
-              label: t`Review`,
-              done: intentDone && hasTriggers && !connectorsMissing,
-            },
-          ]}
-        />
-      ) : null}
 
       <div className="mb-5 flex items-center justify-between gap-3">
         <Field orientation="horizontal" className="w-fit">
@@ -344,48 +234,36 @@ export function RoutineEditor({
       ) : null}
 
       <fieldset disabled={readOnly} className="min-w-0">
-        <div ref={intentRef}>
-          {guided && !draft.name.trim() && !draft.prompt.trim() ? (
-            <RoutineStarterTemplates
-              onGuideInChat={onGuideInChat}
-              onPick={(patch) => {
-                setSelectedStep(null);
-                setSaveBlocked(false);
-                onChange({ ...draft, ...patch });
-              }}
-            />
-          ) : null}
-          <Field>
-            <FieldLabel htmlFor={`${fieldId}-name`} className="font-normal text-muted-foreground">
-              <Trans>Name</Trans>
-            </FieldLabel>
-            <Input
-              id={`${fieldId}-name`}
-              value={draft.name}
-              maxLength={ROUTINE_NAME_MAX_LENGTH}
-              placeholder={t`Name this routine`}
-              onChange={(e) => onChange({ ...draft, name: e.target.value })}
-            />
-          </Field>
+        <Field>
+          <FieldLabel htmlFor={`${fieldId}-name`} className="font-normal text-muted-foreground">
+            <Trans>Name</Trans>
+          </FieldLabel>
+          <Input
+            id={`${fieldId}-name`}
+            value={draft.name}
+            maxLength={ROUTINE_NAME_MAX_LENGTH}
+            placeholder={t`Name this routine`}
+            onChange={(e) => onChange({ ...draft, name: e.target.value })}
+          />
+        </Field>
 
-          <Field className="mt-5">
-            <FieldLabel htmlFor={`${fieldId}-prompt`} className="font-normal text-muted-foreground">
-              <Trans>Instruction</Trans>
-            </FieldLabel>
-            <Textarea
-              id={`${fieldId}-prompt`}
-              value={draft.prompt}
-              placeholder={t`What should this routine do each time it runs?`}
-              onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
-              // Focus reveals a textarea's caret line, not its box, which would leave the top border
-              // under the panel header.
-              onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
-              rows={4}
-            />
-          </Field>
-        </div>
+        <Field className="mt-5">
+          <FieldLabel htmlFor={`${fieldId}-prompt`} className="font-normal text-muted-foreground">
+            <Trans>Instruction</Trans>
+          </FieldLabel>
+          <Textarea
+            id={`${fieldId}-prompt`}
+            value={draft.prompt}
+            placeholder={t`What should this routine do each time it runs?`}
+            onChange={(e) => onChange({ ...draft, prompt: e.target.value })}
+            // Focus reveals a textarea's caret line, not its box, which would leave the top border
+            // under the panel header.
+            onFocus={(e) => e.currentTarget.scrollIntoView({ block: "nearest" })}
+            rows={4}
+          />
+        </Field>
 
-        <div ref={triggerRef} className="mt-5 text-body text-muted-foreground">
+        <div className="mt-5 text-body text-muted-foreground">
           <div className="flex items-center gap-2">
             <Trans>When to run</Trans>
             <span className="text-label text-muted-foreground/70">{timezone}</span>
@@ -545,58 +423,19 @@ export function RoutineEditor({
         </div>
       </fieldset>
 
-      {readOnly ? null : (
-        <div ref={connectorsRef}>
-          <RoutineConnectorCheck
-            botId={bot.id}
-            check={connectorCheck.data}
-            checking={connectorCheck.checking}
-            error={connectorCheck.error}
-            blocked={blockedByConnectors}
-            readOnly={readOnly}
-            guided={guided}
-            hasDraftContent={hasDraftContent}
-            saving={saving}
-            onRecheck={connectorCheck.recheck}
-            onOpenIntegrations={onOpenIntegrations}
-            onSavePaused={
-              onSavePaused
-                ? () => {
-                    setSaveBlocked(false);
-                    onSavePaused();
-                  }
-                : undefined
-            }
-          />
-        </div>
-      )}
-
-      <div ref={reviewRef}>
-        {guided ? (
-          <RoutineReviewSummary
-            draft={draft}
-            connectorCheck={connectorCheck.data}
-            checkingConnectors={connectorCheck.checking}
-          />
-        ) : null}
-
-        <div className="mt-5">
-          {readOnly ? (
-            // A one-time routine is set up from chat, so it has no copy here.
-            isOneShotRoutineCrons(editing.crons) ? null : (
-              <Button variant="secondary" disabled={saving || running} onClick={onCopy}>
-                <Trans>Make a copy</Trans>
-              </Button>
-            )
-          ) : (
-            <Button
-              disabled={saving || running || checkingBeforeSave || !hasTriggers}
-              onClick={() => void handleSave()}
-            >
-              {saving || checkingBeforeSave ? t`Saving…` : t`Save`}
+      <div className="mt-5">
+        {readOnly ? (
+          // A one-time routine is set up from chat, so it has no copy here.
+          isOneShotRoutineCrons(editing.crons) ? null : (
+            <Button variant="secondary" disabled={saving || running} onClick={onCopy}>
+              <Trans>Make a copy</Trans>
             </Button>
-          )}
-        </div>
+          )
+        ) : (
+          <Button disabled={saving || running || !hasTriggers} onClick={onSave}>
+            {saving ? t`Saving…` : t`Save`}
+          </Button>
+        )}
       </div>
       {error ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">

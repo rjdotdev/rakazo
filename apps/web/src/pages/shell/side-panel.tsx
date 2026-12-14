@@ -49,7 +49,6 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   computerPanel,
   routineList,
   routineEditorProps,
-  onGuideRoutineInChat,
   openBot,
   modelFocusRequest,
   onClearBot,
@@ -73,7 +72,6 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   computerPanel: ReactNode;
   routineList: Omit<ComponentProps<typeof RoutineList>, "preview">;
   routineEditorProps: ComponentProps<typeof RoutineEditorComponent> | null;
-  onGuideRoutineInChat?: () => Promise<boolean>;
   openBot: (botId: string) => void;
   modelFocusRequest: number;
   onClearBot: (bot: Bot) => void;
@@ -244,17 +242,7 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                 />
               ) : null}
               {panel === "routine" && routineEditorProps ? (
-                <RoutineEditor
-                  {...routineEditorProps}
-                  onGuideInChat={
-                    onGuideRoutineInChat
-                      ? () => {
-                          setPanel(null);
-                          void onGuideRoutineInChat();
-                        }
-                      : undefined
-                  }
-                />
+                <RoutineEditor {...routineEditorProps} />
               ) : null}
             </Suspense>
           </ErrorBoundary>

@@ -286,8 +286,6 @@ export const CreateRoutineInput = z
     thinkingLevel: ThinkingLevelSchema.nullable().default(null),
     watch: RoutineWatchSchema.nullable().default(null),
     endsAt: IsoDate.nullable().default(null),
-    /** Caller confirmed saving even while required connectors are not yet connected. */
-    allowMissingConnectors: z.boolean().optional(),
   })
   .superRefine((value, ctx) => {
     routineModelIssues(value, ctx);

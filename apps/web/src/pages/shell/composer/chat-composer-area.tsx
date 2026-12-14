@@ -101,6 +101,7 @@ export function ChatComposerArea({
       <Composer
         key={draftKey}
         draftKey={draftKey}
+        prefill={composer.prefill}
         enterToSend={enterToSend}
         sendColors={sendColors}
         modelPicker={

@@ -58,14 +58,14 @@ function makeDeps(
 }
 
 describe("checkRoutineConnectors", () => {
-  it("reports connected, pending, needs_reconnect, and missing states across catalog and connections", async () => {
+  it("reports connected, pending, needs_reconnect, and missing states without false positives on generic words", async () => {
     const deps = makeDeps({
       catalog: [
         {
           connectorId: "composio",
           slug: "gmail",
           name: "Gmail",
-          logo: "https://cdn.example/gmail.png",
+          logo: null,
           connected: true,
           noAuth: false,
         },
@@ -73,7 +73,7 @@ describe("checkRoutineConnectors", () => {
           connectorId: "composio",
           slug: "slack",
           name: "Slack",
-          logo: "https://cdn.example/slack.png",
+          logo: null,
           connected: false,
           noAuth: false,
         },
@@ -81,6 +81,14 @@ describe("checkRoutineConnectors", () => {
           connectorId: "composio",
           slug: "notion",
           name: "Notion",
+          logo: null,
+          connected: false,
+          noAuth: false,
+        },
+        {
+          connectorId: "composio",
+          slug: "close",
+          name: "Close",
           logo: null,
           connected: false,
           noAuth: false,
@@ -110,25 +118,26 @@ describe("checkRoutineConnectors", () => {
         },
       ],
     });
+    const generic = await checkRoutineConnectors(deps, undefined, actor, "bot-1", {
+      name: "Daily",
+      prompt: "Check the inbox and close finished tasks.",
+    });
+    expect(generic).toEqual({ ready: true, connectors: [] });
+
     const result = await checkRoutineConnectors(deps, undefined, actor, "bot-1", {
       name: "Daily sync",
       prompt: "Check Gmail and Google Calendar, update Notion, and post to Slack.",
     });
     expect(result.ready).toBe(false);
     expect(result.connectors).toEqual([
-      expect.objectContaining({ name: "Gmail", status: "connected", connectTarget: null }),
+      expect.objectContaining({ name: "Gmail", status: "connected" }),
       expect.objectContaining({ name: "Google Calendar", status: "pending" }),
       expect.objectContaining({
         name: "Slack",
         status: "needs_reconnect",
-        connectTarget: {
-          kind: "catalog",
-          connectorId: "composio",
-          provider: "slack",
-          reconnectConnectionId: "conn-slack",
-        },
+        connectableViaAppTool: true,
       }),
-      expect.objectContaining({ name: "Notion", status: "missing" }),
+      expect.objectContaining({ name: "Notion", status: "missing", connectableViaAppTool: true }),
     ]);
   });
 
@@ -160,15 +169,7 @@ describe("checkRoutineConnectors", () => {
       "bot-1",
       { watch },
     );
-    expect(unassigned).toMatchObject({
-      ready: false,
-      connectors: [
-        {
-          status: "missing",
-          connectTarget: { kind: "mcp_server", serverId: "srv-1", needsAssignment: true },
-        },
-      ],
-    });
+    expect(unassigned).toMatchObject({ ready: false, connectors: [{ status: "missing" }] });
 
     const reconnect = await checkRoutineConnectors(
       makeDeps({
@@ -212,11 +213,9 @@ describe("formatChatMissingConnectorsRefusal", () => {
         {
           key: "app:gmail",
           name: "Gmail",
-          logo: null,
           kind: "app",
           status: "missing",
-          source: "instruction",
-          connectTarget: { kind: "catalog", connectorId: "composio", provider: "gmail" },
+          connectableViaAppTool: true,
         },
       ],
     });
@@ -226,15 +225,7 @@ describe("formatChatMissingConnectorsRefusal", () => {
     const mcpMsg = formatChatMissingConnectorsRefusal({
       ready: false,
       connectors: [
-        {
-          key: "mcp_server:srv-1",
-          name: "Linear MCP",
-          logo: null,
-          kind: "mcp_server",
-          status: "missing",
-          source: "trigger",
-          connectTarget: { kind: "mcp_server", serverId: "srv-1", needsAssignment: true },
-        },
+        { key: "mcp_server:srv-1", name: "Linear MCP", kind: "mcp_server", status: "missing" },
       ],
     });
     expect(mcpMsg).toContain("Linear MCP");

@@ -3,25 +3,19 @@ import type {
   ConnectorCatalogItem,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
-import type {
-  McpSourcePreset,
-  RoutineConnectorCheckResult,
-  RoutineConnectorRequirement,
-  RoutineWatch,
-} from "@rakazo/contracts";
-import type { RoutineConnectorCandidate } from "@rakazo/core";
+import type { McpSourcePreset, RoutineWatch } from "@rakazo/contracts";
 import {
-  canonicalConnectorKey,
+  connectorKindFromToolName,
   deadlineSignal,
-  extractRoutineConnectorCandidates,
+  FEATURED_CONNECTOR_ALIASES,
+  FEATURED_CONNECTOR_IDS,
+  FEATURED_CONNECTOR_LABELS,
   featuredConnectorProvidersMatch,
-  formatMissingConnectorsMessage,
-  hasRoutineConnectorSignal,
   matchConnectedAppCatalog,
-  mcpAppLogo,
+  matchFeaturedConnectorId,
   mcpSourcePresetsFor,
   messagingProviderName,
-  missingRoutineConnectors,
+  normalizeConnectorKey,
   withAbort,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -35,7 +29,7 @@ import { bestEffort } from "@rakazo/logging";
 import { mcpPresetCatalogItems } from "../integrations/connect-app.js";
 import type { McpOAuthBroker, McpOAuthSummary } from "../mcp/mcp-oauth.js";
 
-export type RoutineConnectorCheckInput = {
+type RoutineConnectorCheckInput = {
   name?: string;
   prompt?: string;
   messageProvider?: string | null;
@@ -70,48 +64,266 @@ export interface CheckRoutineConnectorsDeps {
   env?: { webOrigin?: string };
 }
 
-type SavedConnection = {
-  id: string;
-  connectorId: string;
-  provider: string;
-  displayName: string;
-  status: string;
-};
+type RoutineConnectorStatus =
+  | "connected"
+  | "missing"
+  | "needs_reconnect"
+  | "pending"
+  | "unavailable";
 
-type SavedMcpServer = {
-  id: string;
-  slug: string;
+type RoutineConnectorRequirement = {
+  key: string;
   name: string;
-  transport: string;
-  endpoint: string | null;
-  secretId: string | null;
-  allBots: boolean;
-  enabled: boolean;
-  healthStatus: string;
-  spaceId: string | null;
-  organizationId?: string | null;
+  kind: "app" | "mcp_preset" | "mcp_server" | "install" | "messaging";
+  status: RoutineConnectorStatus;
+  connectableViaAppTool?: boolean;
 };
 
-type SavedInstall = {
-  id: string;
-  kind: string;
-  name: string;
-  source: string;
-  secretId: string | null;
-  config: unknown;
+type RoutineConnectorCheckResult = {
+  ready: boolean;
+  connectors: RoutineConnectorRequirement[];
 };
 
-const req = (
-  base: Pick<RoutineConnectorRequirement, "key" | "name" | "logo" | "kind" | "source">,
-  status: RoutineConnectorRequirement["status"],
-  connectTarget: RoutineConnectorRequirement["connectTarget"] = null,
-): RoutineConnectorRequirement => ({ ...base, status, connectTarget });
+type Candidate =
+  | { kind: "messaging"; provider: string }
+  | { kind: "mcp_server"; serverId?: string; slug?: string; name?: string }
+  | { kind: "install"; installId: string; name: string }
+  | { kind: "app"; slug: string; name: string };
 
-function providersMatch(left: string, right: string): boolean {
-  return (
-    canonicalConnectorKey(left) === canonicalConnectorKey(right) ||
-    featuredConnectorProvidersMatch(left, right)
-  );
+const AMBIGUOUS_WORDS = new Set([
+  "agent",
+  "arc",
+  "bank",
+  "bot",
+  "box",
+  "build",
+  "cal",
+  "calendar",
+  "call",
+  "card",
+  "chat",
+  "close",
+  "cloud",
+  "code",
+  "craft",
+  "docs",
+  "drive",
+  "email",
+  "executor",
+  "files",
+  "form",
+  "forms",
+  "front",
+  "git",
+  "home",
+  "image",
+  "inbox",
+  "jam",
+  "loom",
+  "mail",
+  "make",
+  "meet",
+  "mercury",
+  "monday",
+  "music",
+  "neon",
+  "news",
+  "notes",
+  "otter",
+  "page",
+  "pages",
+  "pay",
+  "photo",
+  "photos",
+  "pitch",
+  "plain",
+  "prisma",
+  "ramp",
+  "ray",
+  "routine",
+  "search",
+  "server",
+  "sheets",
+  "shop",
+  "slides",
+  "socket",
+  "square",
+  "store",
+  "tasks",
+  "team",
+  "time",
+  "video",
+  "voice",
+  "web",
+  "work",
+]);
+
+const STATIC_APPS: readonly { slug: string; name: string; terms: readonly string[] }[] = [
+  ...FEATURED_CONNECTOR_IDS.map((id) => ({
+    slug: id,
+    name: FEATURED_CONNECTOR_LABELS[id],
+    terms: FEATURED_CONNECTOR_ALIASES[id],
+  })),
+  { slug: "google-docs", name: "Google Docs", terms: ["google docs"] },
+  { slug: "google-sheets", name: "Google Sheets", terms: ["google sheets"] },
+  { slug: "google-slides", name: "Google Slides", terms: ["google slides"] },
+  { slug: "github", name: "GitHub", terms: ["github"] },
+  { slug: "linear", name: "Linear", terms: ["linear"] },
+  { slug: "jira", name: "Jira", terms: ["jira"] },
+  { slug: "confluence", name: "Confluence", terms: ["confluence"] },
+  { slug: "atlassian", name: "Atlassian", terms: ["atlassian"] },
+];
+
+const canonicalKey = (value: string) =>
+  matchFeaturedConnectorId(value) ?? normalizeConnectorKey(value);
+const providersMatch = (a: string, b: string) =>
+  canonicalKey(a) === canonicalKey(b) || featuredConnectorProvidersMatch(a, b);
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function matchesTerm(text: string, term: string): boolean {
+  const escaped = escapeRe(term.trim());
+  if (!escaped) return false;
+  return new RegExp(
+    "(?<![A-Za-z0-9@._/-])" +
+      escaped +
+      "(?![A-Za-z0-9_-])|(?<![A-Za-z0-9])@" +
+      escaped +
+      "(?![A-Za-z0-9_-])",
+    "i",
+  ).test(text);
+}
+
+function matchesDynamicApp(text: string, name: string, site?: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  const words = trimmed.toLowerCase().split(/\s+/).filter(Boolean);
+  const ambiguous = words.length === 1 && (trimmed.length < 4 || AMBIGUOUS_WORDS.has(words[0]!));
+  if (!ambiguous && matchesTerm(text, trimmed)) return true;
+  if (new RegExp(`(?<![A-Za-z0-9])@${escapeRe(trimmed)}(?![A-Za-z0-9_-])`, "i").test(text))
+    return true;
+  if (site) {
+    try {
+      const host = new URL(site).hostname.replace(/^www\./i, "");
+      if (host && matchesTerm(text, host)) return true;
+    } catch {
+      // Ignore malformed URLs.
+    }
+  }
+  return false;
+}
+
+function extractCandidates(
+  input: RoutineConnectorCheckInput,
+  state: {
+    catalog: readonly ConnectorCatalogItem[];
+    connections: readonly { provider: string; displayName: string }[];
+    presets: readonly McpSourcePreset[];
+    servers: readonly { id: string; slug: string; name: string }[];
+    installs: readonly { id: string; name: string }[];
+  },
+): Candidate[] {
+  const out: Candidate[] = [];
+  const seen = new Set<string>();
+  const add = (key: string, candidate: Candidate) => {
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push(candidate);
+  };
+
+  const msg = input.messageProvider?.trim().toLowerCase();
+  if (msg) {
+    add(`messaging:${msg}`, { kind: "messaging", provider: msg });
+    seen.add(`app:${canonicalKey(msg)}`);
+  }
+  if (input.watch?.kind === "mcp" && input.watch.mcpEvent) {
+    const srv = state.servers.find((s) => s.id === input.watch?.mcpEvent?.serverId);
+    add(`mcp_server:${input.watch.mcpEvent.serverId}`, {
+      kind: "mcp_server",
+      serverId: input.watch.mcpEvent.serverId,
+      slug: srv?.slug,
+      name: srv?.name ?? "MCP server",
+    });
+  }
+  if (input.watch?.kind === "tool" && input.watch.tool) {
+    const tool = input.watch.tool.trim();
+    if (tool.startsWith("mcp__")) {
+      const slug = tool.slice(5).split("__")[0]?.trim();
+      if (slug) {
+        const srv = state.servers.find((s) => canonicalKey(s.slug) === canonicalKey(slug));
+        add(srv ? `mcp_server:${srv.id}` : `mcp_slug:${canonicalKey(slug)}`, {
+          kind: "mcp_server",
+          serverId: srv?.id,
+          slug: srv?.slug ?? slug,
+          name: srv?.name ?? slug,
+        });
+      }
+    } else if (tool.startsWith("installed__")) {
+      const id = tool.slice(11).split("__")[0]?.trim();
+      if (id) {
+        const inst = state.installs.find((i) => i.id === id);
+        add(`install:${id}`, {
+          kind: "install",
+          installId: id,
+          name: inst?.name ?? "Connected API",
+        });
+      }
+    } else {
+      const known = [
+        ...state.catalog.map((c) => c.slug),
+        ...state.connections.map((c) => c.provider),
+        ...state.presets.map((p) => p.id),
+      ];
+      const kind = connectorKindFromToolName(tool, known);
+      if (kind && kind !== "mcp" && kind !== "installed") {
+        const key = canonicalKey(kind);
+        const recognized =
+          matchFeaturedConnectorId(kind) !== null ||
+          STATIC_APPS.some((a) => canonicalKey(a.slug) === key) ||
+          known.some((p) => canonicalKey(p) === key);
+        if (recognized) add(`app:${key}`, { kind: "app", slug: kind, name: kind });
+      }
+    }
+  }
+
+  const text = [input.name?.trim(), input.prompt?.trim()].filter(Boolean).join("\n");
+  if (!text) return out;
+
+  for (const app of STATIC_APPS) {
+    if (app.terms.some((term) => matchesTerm(text, term))) {
+      add(`app:${canonicalKey(app.slug)}`, { kind: "app", slug: app.slug, name: app.name });
+    }
+  }
+  for (const preset of state.presets) {
+    if (matchesDynamicApp(text, preset.name, preset.site)) {
+      add(`app:${canonicalKey(preset.id)}`, { kind: "app", slug: preset.id, name: preset.name });
+    }
+  }
+  for (const item of state.catalog) {
+    if (matchesDynamicApp(text, item.name)) {
+      add(`app:${canonicalKey(item.slug)}`, { kind: "app", slug: item.slug, name: item.name });
+    }
+  }
+  for (const row of state.connections) {
+    if (matchesDynamicApp(text, row.displayName)) {
+      add(`app:${canonicalKey(row.provider)}`, {
+        kind: "app",
+        slug: row.provider,
+        name: row.displayName,
+      });
+    }
+  }
+  for (const server of state.servers) {
+    const key = `app:${canonicalKey(server.slug)}`;
+    if (!seen.has(key) && matchesDynamicApp(text, server.name)) {
+      add(`mcp_server:${server.id}`, {
+        kind: "mcp_server",
+        serverId: server.id,
+        slug: server.slug,
+        name: server.name,
+      });
+    }
+  }
+  return out;
 }
 
 function adapterContextFor(actor: RoutineConnectorActor, signal?: AbortSignal): AdapterContext {
@@ -125,22 +337,7 @@ function adapterContextFor(actor: RoutineConnectorActor, signal?: AbortSignal): 
   };
 }
 
-function effectiveMcpOAuthStatus(
-  server: Pick<SavedMcpServer, "transport" | "healthStatus">,
-  oauth: McpOAuthSummary,
-): McpOAuthSummary["status"] {
-  if (
-    oauth.status === "reconnect" &&
-    oauth.hasBearerToken &&
-    server.transport !== "stdio" &&
-    server.healthStatus === "ok"
-  ) {
-    return "none";
-  }
-  return oauth.status;
-}
-
-function defaultOAuthSummary(server: Pick<SavedMcpServer, "secretId">): McpOAuthSummary {
+function defaultOAuthSummary(server: { secretId: string | null }): McpOAuthSummary {
   return {
     status: "none",
     clientId: null,
@@ -151,121 +348,22 @@ function defaultOAuthSummary(server: Pick<SavedMcpServer, "secretId">): McpOAuth
   };
 }
 
-async function readManagedCatalog(
-  deps: Pick<CheckRoutineConnectorsDeps, "connectors">,
-  actor: RoutineConnectorActor,
-  requestSignal?: AbortSignal,
-): Promise<ConnectorCatalogItem[]> {
-  const providers = deps.connectors?.managedProviders?.() ?? [];
-  if (providers.length === 0) return [];
-  const signal = deadlineSignal(3_000, requestSignal);
-  const context = adapterContextFor(actor, signal);
-  const lists = await Promise.all(
-    providers.map(
-      async (provider) =>
-        (await bestEffort(
-          "load managed connector catalog for routine check",
-          withAbort(provider.catalog(context), signal),
-        )) ?? [],
-    ),
-  );
-  return lists.flat();
-}
-
-async function loadState(
-  deps: Pick<CheckRoutineConnectorsDeps, "prisma" | "connectors">,
-  actor: RoutineConnectorActor,
-  botId: string,
-  presets: readonly McpSourcePreset[],
-  signal?: AbortSignal,
-) {
-  const hasMcp = typeof deps.prisma.mcpServer?.findMany === "function";
-  const hasInstalls = typeof deps.prisma.capabilityInstall?.findMany === "function";
-  const [connections, servers, assignments, installs, catalog, presetCatalog] = await Promise.all([
-    typeof deps.prisma.connection?.findMany === "function"
-      ? (async () =>
-          deps.prisma.connection.findMany({
-            where:
-              typeof deps.prisma.space?.findFirst === "function"
-                ? await connectionListIn(deps.prisma, actor)
-                : connectionIn(actor),
-            select: {
-              id: true,
-              connectorId: true,
-              provider: true,
-              displayName: true,
-              status: true,
-            },
-          }))()
-      : Promise.resolve([] as SavedConnection[]),
-    hasMcp
-      ? deps.prisma.mcpServer.findMany({
-          where: personalOrOrganizationItemIn(actor),
-          select: {
-            id: true,
-            slug: true,
-            name: true,
-            transport: true,
-            endpoint: true,
-            secretId: true,
-            allBots: true,
-            enabled: true,
-            healthStatus: true,
-            spaceId: true,
-            organizationId: true,
-          },
-        })
-      : Promise.resolve([] as SavedMcpServer[]),
-    typeof deps.prisma.botMcpServer?.findMany === "function"
-      ? deps.prisma.botMcpServer.findMany({
-          where: { spaceId: actor.spaceId, userId: actor.userId, botId },
-          select: { serverId: true },
-        })
-      : Promise.resolve([] as { serverId: string }[]),
-    hasInstalls
-      ? deps.prisma.capabilityInstall.findMany({
-          where: {
-            ...personalOrOrganizationItemIn(actor),
-            kind: { in: ["mcp", "api", "graphql"] },
-          },
-          select: { id: true, kind: true, name: true, source: true, secretId: true, config: true },
-        })
-      : Promise.resolve([] as SavedInstall[]),
-    readManagedCatalog(deps, actor, signal),
-    hasMcp && hasInstalls && presets.length > 0
-      ? mcpPresetCatalogItems(deps.prisma, actor, presets)
-      : Promise.resolve([] as ConnectorCatalogItem[]),
-  ]);
-  return {
-    connections,
-    servers,
-    assignedIds: new Set(assignments.map((row) => row.serverId)),
-    installs,
-    catalog,
-    presetCatalog,
-  };
-}
-
-async function resolveMessagingProviders(
-  messaging: MessagingCheckSurface | undefined,
-): Promise<readonly string[]> {
-  if (!messaging) return [];
-  if (messaging.resolveProviders) return messaging.resolveProviders();
-  if (messaging.providers) return messaging.providers;
-  if (messaging.surface?.resolveProviders) return messaging.surface.resolveProviders();
-  if (messaging.surface?.providers) return messaging.surface.providers;
-  if (messaging.surface?.platforms) return messaging.surface.platforms().map((p) => p.provider);
-  return messaging.chatApps?.() ?? [];
-}
-
-async function checkMessagingProviderStatus(
+async function resolveMessagingStatus(
   deps: Pick<CheckRoutineConnectorsDeps, "prisma" | "messaging" | "messagingInstallations">,
   actor: RoutineConnectorActor,
   botId: string,
   provider: string,
-): Promise<RoutineConnectorRequirement["status"]> {
+): Promise<RoutineConnectorStatus> {
   if (!deps.messaging) return "unavailable";
-  if (!(await resolveMessagingProviders(deps.messaging)).includes(provider)) return "unavailable";
+  const providers =
+    (await deps.messaging.resolveProviders?.()) ??
+    deps.messaging.providers ??
+    (await deps.messaging.surface?.resolveProviders?.()) ??
+    deps.messaging.surface?.providers ??
+    deps.messaging.surface?.platforms?.().map((p) => p.provider) ??
+    deps.messaging.chatApps?.() ??
+    [];
+  if (!providers.includes(provider)) return "unavailable";
 
   const workspaceProvider = deps.messagingInstallations?.provider.provider;
   const [identity, installations, room] = await Promise.all([
@@ -293,9 +391,8 @@ async function checkMessagingProviderStatus(
         })
       : Promise.resolve(null),
   ]);
-
   if (workspaceProvider === provider) {
-    return installations.some((inst) => inst.botId === botId) || (installations.length > 0 && room)
+    return installations.some((i) => i.botId === botId) || (installations.length > 0 && room)
       ? "connected"
       : "missing";
   }
@@ -309,144 +406,42 @@ async function checkMessagingProviderStatus(
   return "missing";
 }
 
-async function resolveMcpServerRequirement(
-  server: SavedMcpServer | undefined,
-  fallbackName: string,
-  source: RoutineConnectorRequirement["source"],
+async function resolveMcpServerStatus(
+  server:
+    | {
+        id: string;
+        name: string;
+        transport: string;
+        secretId: string | null;
+        allBots: boolean;
+        enabled: boolean;
+        healthStatus: string;
+      }
+    | undefined,
   assignedIds: ReadonlySet<string>,
   actor: RoutineConnectorActor,
   mcpOAuth: Pick<McpOAuthBroker, "summaryFor"> | undefined,
-  key: string,
-): Promise<RoutineConnectorRequirement> {
-  const base = {
-    key,
-    name: server?.name ?? fallbackName,
-    logo: server ? mcpAppLogo(server.endpoint) : null,
-    kind: "mcp_server" as const,
-    source,
-  };
-  if (!server?.enabled) return req(base, "missing", { kind: "integrations" });
-  const assigned = server.allBots || assignedIds.has(server.id);
+): Promise<RoutineConnectorStatus> {
+  if (!server?.enabled) return "missing";
   const oauth =
     (mcpOAuth
       ? await bestEffort(
           "read MCP OAuth summary for routine check",
-          mcpOAuth.summaryFor(server, actor),
+          mcpOAuth.summaryFor(server as never, actor),
         )
       : undefined) ?? defaultOAuthSummary(server);
-  const oauthStatus = effectiveMcpOAuthStatus(server, oauth);
-  if (oauthStatus === "reconnect" || server.healthStatus === "error") {
-    return req(base, "needs_reconnect", {
-      kind: "mcp_server",
-      serverId: server.id,
-      needsOAuth: oauthStatus === "reconnect" || !oauth.credential,
-      needsAssignment: !assigned,
-    });
-  }
-  if (!assigned) {
-    return req(base, "missing", {
-      kind: "mcp_server",
-      serverId: server.id,
-      needsAssignment: true,
-    });
-  }
-  return req(base, "connected");
+  const effective =
+    oauth.status === "reconnect" &&
+    oauth.hasBearerToken &&
+    server.transport !== "stdio" &&
+    server.healthStatus === "ok"
+      ? "none"
+      : oauth.status;
+  if (effective === "reconnect" || server.healthStatus === "error") return "needs_reconnect";
+  return server.allBots || assignedIds.has(server.id) ? "connected" : "missing";
 }
 
-async function resolveAppCandidate(
-  candidate: Extract<RoutineConnectorCandidate, { kind: "app" }>,
-  state: Awaited<ReturnType<typeof loadState>> & {
-    actor: RoutineConnectorActor;
-    presets: readonly McpSourcePreset[];
-    mcpOAuth?: Pick<McpOAuthBroker, "summaryFor">;
-  },
-): Promise<RoutineConnectorRequirement> {
-  const key = `app:${canonicalConnectorKey(candidate.slug)}`;
-  const catalogItem =
-    matchConnectedAppCatalog(state.catalog, candidate.slug) ??
-    matchConnectedAppCatalog(state.catalog, candidate.name);
-  const matchingConnections = state.connections.filter(
-    (row) => providersMatch(row.provider, candidate.slug) && row.status !== "revoked",
-  );
-  const preset = state.presets.find(
-    (item) => providersMatch(item.id, candidate.slug) || providersMatch(item.name, candidate.name),
-  );
-  const base = {
-    key,
-    name: catalogItem?.name ?? preset?.name ?? candidate.name,
-    logo: catalogItem?.logo ?? preset?.logo ?? null,
-    kind: "app" as const,
-    source: candidate.source,
-  };
-
-  if (catalogItem?.connected || matchingConnections.some((row) => row.status === "connected")) {
-    return req(base, "connected");
-  }
-
-  const matchingServer = state.servers.find(
-    (server) =>
-      providersMatch(server.slug, candidate.slug) ||
-      providersMatch(server.name, candidate.name) ||
-      (preset?.url != null && server.endpoint === preset.url),
-  );
-  if (matchingServer) {
-    const serverReq = await resolveMcpServerRequirement(
-      matchingServer,
-      base.name,
-      candidate.source,
-      state.assignedIds,
-      state.actor,
-      state.mcpOAuth,
-      key,
-    );
-    return { ...serverReq, name: base.name, logo: base.logo ?? serverReq.logo };
-  }
-
-  if (preset && state.presetCatalog.some((entry) => entry.slug === preset.id && entry.connected)) {
-    return req({ ...base, kind: "mcp_preset" }, "connected");
-  }
-
-  if (state.installs.some((install) => providersMatch(install.name, candidate.name))) {
-    return req({ ...base, kind: "install" }, "connected");
-  }
-
-  const errored = matchingConnections.find((row) => row.status === "error");
-  if (errored) {
-    return req(base, "needs_reconnect", {
-      kind: "catalog",
-      connectorId: errored.connectorId,
-      provider: errored.provider,
-      reconnectConnectionId: errored.id,
-    });
-  }
-  const pending = matchingConnections.find((row) => row.status === "pending");
-  if (pending) {
-    return req(base, "pending", {
-      kind: "catalog",
-      connectorId: pending.connectorId,
-      provider: pending.provider,
-    });
-  }
-  if (catalogItem) {
-    return req(base, "missing", {
-      kind: "catalog",
-      connectorId: catalogItem.connectorId,
-      provider: catalogItem.slug,
-    });
-  }
-  if (preset) {
-    return req({ ...base, kind: "mcp_preset" }, "missing", {
-      kind: "mcp_preset",
-      presetId: preset.id,
-    });
-  }
-  return req(base, "missing", { kind: "integrations" });
-}
-
-/**
- * Inspect a routine draft's triggers and instruction, identify required connectors/integrations,
- * and check their live connection status for the actor and bot.
- */
+/** Check whether every connector/integration a routine draft needs is connected for this actor and bot. */
 export async function checkRoutineConnectors(
   deps: CheckRoutineConnectorsDeps,
   mcpOAuth: Pick<McpOAuthBroker, "summaryFor"> | undefined,
@@ -455,124 +450,226 @@ export async function checkRoutineConnectors(
   input: RoutineConnectorCheckInput,
   requestSignal?: AbortSignal,
 ): Promise<RoutineConnectorCheckResult> {
-  if (!hasRoutineConnectorSignal(input)) return { ready: true, connectors: [] };
+  const hasSignal = Boolean(
+    input.name?.trim() ||
+      input.prompt?.trim() ||
+      input.messageProvider ||
+      input.watch?.kind === "mcp" ||
+      input.watch?.kind === "tool",
+  );
+  if (!hasSignal) return { ready: true, connectors: [] };
 
   const oauthBroker = mcpOAuth ?? deps.mcpOAuth;
-  const configuredProviders =
-    deps.connectors?.managedProviders?.().map((provider) => provider.describe().id) ?? [];
+  const providers = deps.connectors?.managedProviders?.() ?? [];
   const fallbackPresets = () =>
-    mcpSourcePresetsFor(deps.env?.webOrigin || "http://localhost", configuredProviders);
+    mcpSourcePresetsFor(
+      deps.env?.webOrigin || "http://localhost",
+      providers.map((p) => p.describe().id),
+    );
   const presets = deps.mcpSourcePresets
     ? ((await bestEffort("load MCP presets for routine check", deps.mcpSourcePresets())) ??
       fallbackPresets())
     : fallbackPresets();
 
-  const state = await loadState(deps, actor, botId, presets, requestSignal);
-  const candidates = extractRoutineConnectorCandidates(input, {
-    catalog: state.catalog,
-    connections: state.connections.map((row) => ({
-      ...row,
-      status:
-        row.status === "connected" ||
-        row.status === "pending" ||
-        row.status === "revoked" ||
-        row.status === "error"
-          ? row.status
-          : "error",
-    })),
-    presets,
-    mcpServers: state.servers,
-    installs: state.installs,
-  });
+  const signal = deadlineSignal(3_000, requestSignal);
+  const context = adapterContextFor(actor, signal);
+  const hasMcp = typeof deps.prisma.mcpServer?.findMany === "function";
+  const hasInstalls = typeof deps.prisma.capabilityInstall?.findMany === "function";
+
+  const [connections, servers, assignments, installs, catalog, presetCatalog] = await Promise.all([
+    typeof deps.prisma.connection?.findMany === "function"
+      ? (async () =>
+          deps.prisma.connection.findMany({
+            where:
+              typeof deps.prisma.space?.findFirst === "function"
+                ? await connectionListIn(deps.prisma, actor)
+                : connectionIn(actor),
+            select: {
+              id: true,
+              connectorId: true,
+              provider: true,
+              displayName: true,
+              status: true,
+            },
+          }))()
+      : Promise.resolve([]),
+    hasMcp
+      ? deps.prisma.mcpServer.findMany({
+          where: personalOrOrganizationItemIn(actor),
+          select: {
+            id: true,
+            slug: true,
+            name: true,
+            transport: true,
+            endpoint: true,
+            secretId: true,
+            allBots: true,
+            enabled: true,
+            healthStatus: true,
+            spaceId: true,
+            organizationId: true,
+          },
+        })
+      : Promise.resolve([]),
+    typeof deps.prisma.botMcpServer?.findMany === "function"
+      ? deps.prisma.botMcpServer.findMany({
+          where: { spaceId: actor.spaceId, userId: actor.userId, botId },
+          select: { serverId: true },
+        })
+      : Promise.resolve([]),
+    hasInstalls
+      ? deps.prisma.capabilityInstall.findMany({
+          where: {
+            ...personalOrOrganizationItemIn(actor),
+            kind: { in: ["mcp", "api", "graphql"] },
+          },
+          select: { id: true, kind: true, name: true, source: true, secretId: true, config: true },
+        })
+      : Promise.resolve([]),
+    providers.length > 0
+      ? Promise.all(
+          providers.map(
+            async (p) =>
+              (await bestEffort(
+                "load managed connector catalog for routine check",
+                withAbort(p.catalog(context), signal),
+              )) ?? [],
+          ),
+        ).then((lists) => lists.flat())
+      : Promise.resolve([] as ConnectorCatalogItem[]),
+    hasMcp && hasInstalls && presets.length > 0
+      ? mcpPresetCatalogItems(deps.prisma, actor, presets)
+      : Promise.resolve([] as ConnectorCatalogItem[]),
+  ]);
+
+  const assignedIds = new Set(assignments.map((row) => row.serverId));
+  const candidates = extractCandidates(input, { catalog, connections, presets, servers, installs });
   if (candidates.length === 0) return { ready: true, connectors: [] };
 
   const connectors = await Promise.all(
     candidates.map(async (candidate): Promise<RoutineConnectorRequirement> => {
       if (candidate.kind === "messaging") {
-        const status = await checkMessagingProviderStatus(deps, actor, botId, candidate.provider);
-        return req(
-          {
-            key: `messaging:${candidate.provider}`,
-            name: messagingProviderName(candidate.provider),
-            logo: null,
-            kind: "messaging",
-            source: candidate.source,
-          },
+        const status = await resolveMessagingStatus(deps, actor, botId, candidate.provider);
+        return {
+          key: `messaging:${candidate.provider}`,
+          name: messagingProviderName(candidate.provider),
+          kind: "messaging",
           status,
-          status === "connected"
-            ? null
-            : status === "unavailable"
-              ? { kind: "integrations" }
-              : { kind: "messaging", provider: candidate.provider },
-        );
+        };
       }
       if (candidate.kind === "mcp_server") {
-        const server = candidate.serverId
-          ? state.servers.find((item) => item.id === candidate.serverId)
-          : state.servers.find(
-              (item) =>
+        const srv = candidate.serverId
+          ? servers.find((s) => s.id === candidate.serverId)
+          : servers.find(
+              (s) =>
                 candidate.slug !== undefined &&
-                canonicalConnectorKey(item.slug) === canonicalConnectorKey(candidate.slug),
+                canonicalKey(s.slug) === canonicalKey(candidate.slug),
             );
-        return resolveMcpServerRequirement(
-          server,
-          candidate.name ?? "MCP server",
-          candidate.source,
-          state.assignedIds,
-          actor,
-          oauthBroker,
-          candidate.serverId
+        const status = await resolveMcpServerStatus(srv, assignedIds, actor, oauthBroker);
+        return {
+          key: candidate.serverId
             ? `mcp_server:${candidate.serverId}`
-            : `mcp_slug:${canonicalConnectorKey(candidate.slug ?? "server")}`,
-        );
+            : `mcp_slug:${canonicalKey(candidate.slug ?? "server")}`,
+          name: srv?.name ?? candidate.name ?? "MCP server",
+          kind: "mcp_server",
+          status,
+        };
       }
       if (candidate.kind === "install") {
-        const install = state.installs.find((item) => item.id === candidate.installId);
-        return req(
-          {
-            key: `install:${candidate.installId}`,
-            name: install?.name ?? candidate.name,
-            logo: null,
-            kind: "install",
-            source: candidate.source,
-          },
-          install ? "connected" : "missing",
-          install ? null : { kind: "integrations" },
-        );
+        const inst = installs.find((i) => i.id === candidate.installId);
+        return {
+          key: `install:${candidate.installId}`,
+          name: inst?.name ?? candidate.name,
+          kind: "install",
+          status: inst ? "connected" : "missing",
+        };
       }
-      return resolveAppCandidate(candidate, { ...state, actor, presets, mcpOAuth: oauthBroker });
+      const key = `app:${canonicalKey(candidate.slug)}`;
+      const catalogItem =
+        matchConnectedAppCatalog(catalog, candidate.slug) ??
+        matchConnectedAppCatalog(catalog, candidate.name);
+      const matchingConns = connections.filter(
+        (r) => providersMatch(r.provider, candidate.slug) && r.status !== "revoked",
+      );
+      const preset = presets.find(
+        (p) => providersMatch(p.id, candidate.slug) || providersMatch(p.name, candidate.name),
+      );
+      const name = catalogItem?.name ?? preset?.name ?? candidate.name;
+
+      if (catalogItem?.connected || matchingConns.some((r) => r.status === "connected")) {
+        return { key, name, kind: "app", status: "connected" };
+      }
+      const srv = servers.find(
+        (s) =>
+          providersMatch(s.slug, candidate.slug) ||
+          providersMatch(s.name, candidate.name) ||
+          (preset?.url != null && s.endpoint === preset.url),
+      );
+      if (srv) {
+        return {
+          key,
+          name,
+          kind: "mcp_server",
+          status: await resolveMcpServerStatus(srv, assignedIds, actor, oauthBroker),
+        };
+      }
+      if (preset && presetCatalog.some((e) => e.slug === preset.id && e.connected)) {
+        return { key, name, kind: "mcp_preset", status: "connected" };
+      }
+      if (installs.some((i) => providersMatch(i.name, candidate.name))) {
+        return { key, name, kind: "install", status: "connected" };
+      }
+      if (matchingConns.some((r) => r.status === "error")) {
+        return { key, name, kind: "app", status: "needs_reconnect", connectableViaAppTool: true };
+      }
+      if (matchingConns.some((r) => r.status === "pending")) {
+        return { key, name, kind: "app", status: "pending", connectableViaAppTool: true };
+      }
+      return {
+        key,
+        name,
+        kind: preset && !catalogItem ? "mcp_preset" : "app",
+        status: "missing",
+        connectableViaAppTool: Boolean(catalogItem || preset),
+      };
     }),
   );
 
-  return {
-    ready: connectors.every((item) => item.status === "connected"),
-    connectors,
-  };
+  return { ready: connectors.every((c) => c.status === "connected"), connectors };
 }
 
-/**
- * Refusal returned to chat schedule tools when a routine requires connectors that are not yet
- * connected, guiding the agent to connect them first before saving.
- */
+export function formatMissingConnectorsMessage(
+  missing: readonly RoutineConnectorRequirement[],
+): string {
+  const names = missing.map((item) => item.name);
+  const list =
+    names.length <= 1
+      ? (names[0] ?? "required connectors")
+      : names.length === 2
+        ? `${names[0]} and ${names[1]}`
+        : `${names.slice(0, -1).join(", ")}, and ${names.at(-1)}`;
+  const verb = missing.every((item) => item.status === "needs_reconnect") ? "Reconnect" : "Connect";
+  return `${verb} ${list} before saving this active routine.`;
+}
+
 export function formatChatMissingConnectorsRefusal(
   check: RoutineConnectorCheckResult,
   options?: { canConnectApp?: boolean },
 ): string | undefined {
   if (check.ready) return undefined;
-  const missing = missingRoutineConnectors(check);
+  const missing = check.connectors.filter((c) => c.status !== "connected");
   if (missing.length === 0) return undefined;
   const base = formatMissingConnectorsMessage(missing);
-  const connectableApps = missing
-    .filter(
-      (item) =>
-        item.status !== "unavailable" &&
-        (item.kind === "app" || item.kind === "mcp_preset") &&
-        item.connectTarget !== null &&
-        item.connectTarget.kind !== "integrations",
-    )
-    .map((item) => item.name);
-  if (connectableApps.length > 0 && options?.canConnectApp !== false) {
-    return `${base} Call connect_app for ${connectableApps.join(", ")} first (or guide the user to connect it in Integrations), then retry saving the routine once connected.`;
+  const connectable = missing
+    .filter((c) => c.connectableViaAppTool && c.status !== "unavailable")
+    .map((c) => c.name);
+  if (connectable.length > 0 && options?.canConnectApp !== false) {
+    return (
+      base +
+      " Call connect_app for " +
+      connectable.join(", ") +
+      " first (or guide the user to connect it in Integrations), then retry saving the routine once connected."
+    );
   }
   return `${base} Guide the user to connect or enable it in Integrations before saving the routine.`;
 }

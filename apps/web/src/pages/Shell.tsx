@@ -314,8 +314,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
-    openIntegrations: () => setOverlay({ kind: "integrations" }),
-    integrationsOpen: overlay?.kind === "integrations",
     chatConnections,
     messagingProviders,
   });
@@ -514,6 +512,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     inGroup,
     activeBotId,
     refreshThread,
+    createRoutine: composer.prefillRoutineSetup,
     startRoutine,
     stopRun,
     setSendError: composer.setSendError,
@@ -887,7 +886,6 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
         }
         routineList={routineList}
         routineEditorProps={routineEditorProps}
-        onGuideRoutineInChat={composer.startGuidedRoutine}
         openBot={openBot}
         modelFocusRequest={modelFocusRequest}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}

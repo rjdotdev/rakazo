@@ -1185,16 +1185,6 @@ describe("creator-only inbound event triggers", () => {
       },
     );
 
-    const checked = await client.routines.checkConnectors({
-      botId: "bot-1",
-      name: "Inbox brief",
-      prompt: "Summarize unread Gmail messages.",
-    });
-    expect(checked).toMatchObject({
-      ready: false,
-      connectors: [{ name: "Gmail", status: "missing" }],
-    });
-
     await expect(
       client.routines.create({
         botId: "bot-1",
@@ -1228,13 +1218,5 @@ describe("creator-only inbound event triggers", () => {
       code: "BAD_REQUEST",
       message: "Connect Linear before saving this active routine.",
     });
-
-    await expect(
-      client.routines.update({
-        routineId: "routine-1",
-        prompt: "Check Linear issues every morning.",
-        allowMissingConnectors: true,
-      }),
-    ).resolves.toMatchObject({ prompt: "Check Linear issues every morning." });
   });
 });

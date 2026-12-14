@@ -45,8 +45,6 @@ export function useRoutineEditor({
   refreshThread,
   openGroup,
   setPanel,
-  openIntegrations,
-  integrationsOpen = false,
   chatConnections,
   messagingProviders,
 }: {
@@ -64,8 +62,6 @@ export function useRoutineEditor({
   refreshThread: (botId: string) => Promise<ThreadSnapshot>;
   openGroup: (groupId: string) => void;
   setPanel: (panel: Panel) => void;
-  openIntegrations?: () => void;
-  integrationsOpen?: boolean;
 }) {
   const { t } = useLingui();
   const [routineDraft, setRoutineDraft] = useState<RoutineDraftState>(emptyRoutineDraftState());
@@ -94,7 +90,6 @@ export function useRoutineEditor({
     nextHide,
   );
   const [editingRoutine, setEditingRoutine] = useState<Routine | null>(null);
-  const [isCopyDraft, setIsCopyDraft] = useState(false);
   const [deleteRoutineTarget, setDeleteRoutineTarget] = useState<Routine | null>(null);
   const [savingRoutine, setSavingRoutine] = useState(false);
   const [runningRoutine, setRunningRoutine] = useState(false);
@@ -159,13 +154,11 @@ export function useRoutineEditor({
     setRoutineDraft({ ...emptyRoutineDraftState(), name, prompt });
     setRevealedWebhookSecrets({});
     setEditingRoutine(null);
-    setIsCopyDraft(false);
     setPanel("routine");
   }, []);
 
   function restoreRoutine(routine: Routine | null) {
     setEditingRoutine(routine);
-    setIsCopyDraft(false);
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
   }
@@ -173,13 +166,11 @@ export function useRoutineEditor({
     setRoutineDraft(draftStateFromRoutine(routine));
     setRevealedWebhookSecrets({});
     setEditingRoutine(routine);
-    setIsCopyDraft(false);
   }
   function startRoutine(routine?: Routine) {
     setRoutineDraft(routine ? draftStateFromRoutine(routine) : emptyRoutineDraftState());
     setRevealedWebhookSecrets({});
     setEditingRoutine(routine ?? null);
-    setIsCopyDraft(false);
     setRoutineError(null);
     setPanel("routine");
   }
@@ -191,186 +182,12 @@ export function useRoutineEditor({
     routineSaveRequest.current += 1;
     setRoutineError(null);
   }
-  async function saveRoutine(options?: { forcePaused?: boolean }) {
-    if (!active || routineSavePending.current) return;
-    const targetBotId = active.id;
-    const targetRoutine = editingRoutine;
-    if (targetRoutine && targetRoutine.botId !== targetBotId) return;
-    if (
-      !routineDraft.schedules.length &&
-      !routineDraft.webhookEnabled &&
-      !routineDraft.githubEnabled &&
-      !routineDraft.messageProvider &&
-      !routineDraft.emailSenders &&
-      !routineDraft.watch
-    ) {
-      setRoutineError(t`Add a trigger to run this routine.`);
-      return;
-    }
-    const watchResult = routineDraft.watch ? watchFromDraft(routineDraft.watch) : null;
-    if (watchResult && "error" in watchResult) {
-      setRoutineError(watchResult.error);
-      return;
-    }
-    const watch = watchResult?.watch ?? null;
-    const conditions = eventFiltersFromDraft(routineDraft);
-    if ("error" in conditions) {
-      setRoutineError(conditions.error);
-      return;
-    }
-    const saveRequest = ++routineSaveRequest.current;
-    routineSavePending.current = true;
-    setSavingRoutine(true);
-    setRoutineError(null);
-    const forcePaused = options?.forcePaused === true;
-    const desiredActive = forcePaused ? false : routineDraft.active;
-    try {
-      if (
-        (routineDraft.webhookEnabled || routineDraft.githubEnabled) &&
-        !active.webhookConfigured &&
-        !routineWebhookSecret
-      ) {
-        await requestWebhookSecret(targetBotId, false).catch((error: unknown) => {
-          throw new Error(webhookErrorText(error, t`Could not create the webhook key`));
-        });
-      }
-      const crons = routineDraft.schedules.map(cronFromPreset);
-      const repeats = routineCanEnd(
-        crons,
-        watch !== null,
-        routineDraftEventTriggered(routineDraft),
-      );
-      const model = routineDraft.modelKey ? parseModelOptionKey(routineDraft.modelKey) : null;
-      const routineModel = {
-        modelProvider: model?.provider ?? null,
-        modelId: model?.modelId ?? null,
-        thinkingLevel: (model && routineDraft.thinkingLevel
-          ? routineDraft.thinkingLevel
-          : null) as ThinkingLevel | null,
-      };
-      let saved: Routine;
-      if (targetRoutine) {
-        const armOneShot = !forcePaused && routineNeedsOneShotArm(targetRoutine, crons);
-        let runAt: string | undefined;
-        if (armOneShot) {
-          if (!routineDraft.runAtLocal) {
-            setRoutineError(t`Add a run time for this one-shot.`);
-            return;
-          }
-          const parsed = new Date(routineDraft.runAtLocal);
-          if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
-            setRoutineError(t`Run time must be in the future.`);
-            return;
-          }
-          runAt = parsed.toISOString();
-        }
-        const name = routineDraft.name || routineDefaults().name;
-        const prompt = routineDraft.prompt || routineDefaults().prompt;
-        saved = await rpc.routines.update({
-          routineId: targetRoutine.id,
-          name,
-          prompt,
-          crons,
-          // Send on/off only when this save changes it, so a stale draft cannot undo a
-          // disable made elsewhere since the editor opened.
-          ...(armOneShot || desiredActive !== targetRoutine.active
-            ? { active: armOneShot ? true : desiredActive }
-            : {}),
-          webhookEnabled: routineDraft.webhookEnabled,
-          githubEnabled: routineDraft.githubEnabled,
-          messageProvider: routineDraft.messageProvider,
-          emailSenders: routineDraft.emailSenders,
-          // Sent only when edited: the server drops a removed trigger's condition itself.
-          ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
-          watch,
-          ...routineItemTrackingUpdate(routineDraft, targetRoutine),
-          ...(routineDraft.inChat !== targetRoutine.inChat ? { inChat: routineDraft.inChat } : {}),
-          ...routineComputerUpdate(targetRoutine, {
-            // The fallback prompt is not text the owner saw, so it is never approved.
-            useComputer: routineDraft.useComputer && Boolean(routineDraft.prompt),
-            name,
-            prompt,
-            eventTriggered: routineDraftEventTriggered(routineDraft),
-          }),
-          ...(routineModel.modelProvider !== targetRoutine.modelProvider ||
-          routineModel.modelId !== targetRoutine.modelId ||
-          routineModel.thinkingLevel !== targetRoutine.thinkingLevel
-            ? routineModel
-            : {}),
-          ...(runAt ? { runAt } : {}),
-          ...routineEndUpdate(targetRoutine, routineDraft.endsOn, repeats),
-          ...(forcePaused ? { allowMissingConnectors: true } : {}),
-        });
-      } else {
-        const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
-        saved = await rpc.routines.create({
-          botId: targetBotId,
-          name: routineDraft.name || routineDefaults().name,
-          prompt: routineDraft.prompt || routineDefaults().prompt,
-          crons,
-          timezone: createTimezone,
-          active: desiredActive,
-          notify: true,
-          webhookEnabled: routineDraft.webhookEnabled,
-          githubEnabled: routineDraft.githubEnabled,
-          messageProvider: routineDraft.messageProvider,
-          emailSenders: routineDraft.emailSenders,
-          eventFilters: conditions.filters,
-          watch,
-          inChat: routineDraft.inChat,
-          rememberItems: routineDraft.rememberItems,
-          endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
-          ...routineModel,
-          ...(forcePaused ? { allowMissingConnectors: true } : {}),
-        });
-      }
-      if (routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId) {
-        setEditingRoutine(saved);
-        setIsCopyDraft(false);
-        // Fields edited while the save was in flight keep the newer value.
-        const fresh = draftStateFromRoutine(saved);
-        setRoutineDraft(
-          (current) =>
-            Object.fromEntries(
-              Object.entries(fresh).map(([key, value]) => {
-                const field = key as keyof RoutineDraftState;
-                return [
-                  key,
-                  forcePaused && field === "active"
-                    ? value
-                    : current[field] === routineDraft[field]
-                      ? value
-                      : current[field],
-                ];
-              }),
-            ) as RoutineDraftState,
-        );
-      }
-    } catch (error) {
-      if (routineSaveRequest.current !== saveRequest || activeBotId.current !== targetBotId) {
-        return;
-      }
-      setRoutineError(errorText(error, t`Could not save routine`));
-      return;
-    } finally {
-      routineSavePending.current = false;
-      setSavingRoutine(false);
-    }
-    if (routineSaveRequest.current !== saveRequest || activeBotId.current !== targetBotId) {
-      return;
-    }
-    await refreshThread(targetBotId).catch(() => undefined);
-  }
-
   const editorProps = active
     ? ({
         bot: { id: active.id, name: active.name },
         draft: routineDraft,
         onChange: setRoutineDraft,
         editing: editingRoutine,
-        isCopy: isCopyDraft,
-        integrationsOpen,
-        onOpenIntegrations: openIntegrations,
         timezone: routineDraft.timezone ?? timezone ?? localTimezone(),
         webhook: {
           path: appBotInboundUrl(inboundOrigin, active.id, "webhook"),
@@ -414,8 +231,166 @@ export function useRoutineEditor({
           bumpWebhookKeyGeneration(active.id);
           hideWebhookSecret(active.id);
         },
-        onSave: () => saveRoutine(),
-        onSavePaused: () => saveRoutine({ forcePaused: true }),
+        onSave: async () => {
+          if (routineSavePending.current) return;
+          const targetBotId = active.id;
+          const targetRoutine = editingRoutine;
+          if (targetRoutine && targetRoutine.botId !== targetBotId) return;
+          if (
+            !routineDraft.schedules.length &&
+            !routineDraft.webhookEnabled &&
+            !routineDraft.githubEnabled &&
+            !routineDraft.messageProvider &&
+            !routineDraft.emailSenders &&
+            !routineDraft.watch
+          ) {
+            setRoutineError(t`Add a trigger to run this routine.`);
+            return;
+          }
+          const watchResult = routineDraft.watch ? watchFromDraft(routineDraft.watch) : null;
+          if (watchResult && "error" in watchResult) {
+            setRoutineError(watchResult.error);
+            return;
+          }
+          const watch = watchResult?.watch ?? null;
+          const conditions = eventFiltersFromDraft(routineDraft);
+          if ("error" in conditions) {
+            setRoutineError(conditions.error);
+            return;
+          }
+          const saveRequest = ++routineSaveRequest.current;
+          routineSavePending.current = true;
+          setSavingRoutine(true);
+          setRoutineError(null);
+          try {
+            if (
+              (routineDraft.webhookEnabled || routineDraft.githubEnabled) &&
+              !active.webhookConfigured &&
+              !routineWebhookSecret
+            ) {
+              await requestWebhookSecret(targetBotId, false).catch((error: unknown) => {
+                throw new Error(webhookErrorText(error, t`Could not create the webhook key`));
+              });
+            }
+            const crons = routineDraft.schedules.map(cronFromPreset);
+            const repeats = routineCanEnd(
+              crons,
+              watch !== null,
+              routineDraftEventTriggered(routineDraft),
+            );
+            const model = routineDraft.modelKey ? parseModelOptionKey(routineDraft.modelKey) : null;
+            const routineModel = {
+              modelProvider: model?.provider ?? null,
+              modelId: model?.modelId ?? null,
+              thinkingLevel: (model && routineDraft.thinkingLevel
+                ? routineDraft.thinkingLevel
+                : null) as ThinkingLevel | null,
+            };
+            let saved: Routine;
+            if (targetRoutine) {
+              const armOneShot = routineNeedsOneShotArm(targetRoutine, crons);
+              let runAt: string | undefined;
+              if (armOneShot) {
+                if (!routineDraft.runAtLocal) {
+                  setRoutineError(t`Add a run time for this one-shot.`);
+                  return;
+                }
+                const parsed = new Date(routineDraft.runAtLocal);
+                if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+                  setRoutineError(t`Run time must be in the future.`);
+                  return;
+                }
+                runAt = parsed.toISOString();
+              }
+              const name = routineDraft.name || routineDefaults().name;
+              const prompt = routineDraft.prompt || routineDefaults().prompt;
+              saved = await rpc.routines.update({
+                routineId: targetRoutine.id,
+                name,
+                prompt,
+                crons,
+                // Send on/off only when this save changes it, so a stale draft cannot undo a
+                // disable made elsewhere since the editor opened.
+                ...(armOneShot || routineDraft.active !== targetRoutine.active
+                  ? { active: armOneShot ? true : routineDraft.active }
+                  : {}),
+                webhookEnabled: routineDraft.webhookEnabled,
+                githubEnabled: routineDraft.githubEnabled,
+                messageProvider: routineDraft.messageProvider,
+                emailSenders: routineDraft.emailSenders,
+                // Sent only when edited: the server drops a removed trigger's condition itself.
+                ...(conditions.edited ? { eventFilters: conditions.filters } : {}),
+                watch,
+                ...routineItemTrackingUpdate(routineDraft, targetRoutine),
+                ...(routineDraft.inChat !== targetRoutine.inChat
+                  ? { inChat: routineDraft.inChat }
+                  : {}),
+                ...routineComputerUpdate(targetRoutine, {
+                  // The fallback prompt is not text the owner saw, so it is never approved.
+                  useComputer: routineDraft.useComputer && Boolean(routineDraft.prompt),
+                  name,
+                  prompt,
+                  eventTriggered: routineDraftEventTriggered(routineDraft),
+                }),
+                ...(routineModel.modelProvider !== targetRoutine.modelProvider ||
+                routineModel.modelId !== targetRoutine.modelId ||
+                routineModel.thinkingLevel !== targetRoutine.thinkingLevel
+                  ? routineModel
+                  : {}),
+                ...(runAt ? { runAt } : {}),
+                ...routineEndUpdate(targetRoutine, routineDraft.endsOn, repeats),
+              });
+            } else {
+              const createTimezone = routineDraft.timezone ?? timezone ?? localTimezone();
+              saved = await rpc.routines.create({
+                botId: targetBotId,
+                name: routineDraft.name || routineDefaults().name,
+                prompt: routineDraft.prompt || routineDefaults().prompt,
+                crons,
+                timezone: createTimezone,
+                active: routineDraft.active,
+                notify: true,
+                webhookEnabled: routineDraft.webhookEnabled,
+                githubEnabled: routineDraft.githubEnabled,
+                messageProvider: routineDraft.messageProvider,
+                emailSenders: routineDraft.emailSenders,
+                eventFilters: conditions.filters,
+                watch,
+                inChat: routineDraft.inChat,
+                rememberItems: routineDraft.rememberItems,
+                endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
+                ...routineModel,
+              });
+            }
+            if (routineSaveRequest.current === saveRequest && activeBotId.current === targetBotId) {
+              setEditingRoutine(saved);
+              // Fields edited while the save was in flight keep the newer value.
+              const fresh = draftStateFromRoutine(saved);
+              setRoutineDraft(
+                (current) =>
+                  Object.fromEntries(
+                    Object.entries(fresh).map(([key, value]) => {
+                      const field = key as keyof RoutineDraftState;
+                      return [key, current[field] === routineDraft[field] ? value : current[field]];
+                    }),
+                  ) as RoutineDraftState,
+              );
+            }
+          } catch (error) {
+            if (routineSaveRequest.current !== saveRequest || activeBotId.current !== targetBotId) {
+              return;
+            }
+            setRoutineError(errorText(error, t`Could not save routine`));
+            return;
+          } finally {
+            routineSavePending.current = false;
+            setSavingRoutine(false);
+          }
+          if (routineSaveRequest.current !== saveRequest || activeBotId.current !== targetBotId) {
+            return;
+          }
+          await refreshThread(targetBotId).catch(() => undefined);
+        },
         onSetActive: async (on) => {
           const targetBotId = active.id;
           const targetRoutine = editingRoutine;
@@ -452,7 +427,6 @@ export function useRoutineEditor({
           if (!copy) return;
           setRoutineDraft(draftStateFromRoutine(copy));
           setEditingRoutine(null);
-          setIsCopyDraft(true);
           setRoutineError(null);
         },
         onTestRun: async () => {
