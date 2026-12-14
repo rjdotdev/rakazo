@@ -35,7 +35,8 @@ test(
     await page.getByRole("menuitem", { name: "웹훅", exact: true }).click();
 
     await expect(page.getByText("웹훅이 실행될 때", { exact: true })).toBeVisible();
-    await expect(page.getByText("저장 후 사용 가능", { exact: true })).toBeVisible();
+    // The helper's routine is already saved, so its webhook URL and key can show before Save;
+    // the assertions after saving cover both orders.
     const saved = page.waitForResponse(
       (response) => response.url().includes("/rpc/routines/update") && response.ok(),
     );

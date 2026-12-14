@@ -82,6 +82,35 @@ const KNOWN_APPS: readonly { slug: string; name: string; terms: readonly string[
   { slug: "google-sheets", name: "Google Sheets", terms: ["google sheets"] },
 ];
 
+/** Wording that changes something on GitHub, which its webhook alone cannot do. */
+const GITHUB_ACTION = new RegExp(
+  [
+    String.raw`\b(?:comment|reply) on\b`,
+    String.raw`\b(?:close|reopen|merge|approve|assign|lock|unlock)\b`,
+    String.raw`\blabel (?:it|them|each|every|all|new|the|this|that|these|those)\b`,
+    String.raw`\b(?:add|apply|remove|set)\b[^.\n]{0,40}\blabels?\b`,
+    String.raw`\brequest (?:a )?reviews?\b`,
+    String.raw`\bpush (?:to|a|the)\b`,
+    String.raw`\b(?:open|create|file|raise|update|edit)\b[^.\n]{0,40}\b(?:issues?|pull requests?|prs?|branch(?:es)?|releases?|comments?)\b`,
+  ].join("|"),
+  "gi",
+);
+
+/** Whether the routine asks to change something on GitHub rather than in another named app. */
+function actsOnGithub(text: string): boolean {
+  const otherTerms = KNOWN_APPS.filter((app) => !sameProvider(app.slug, "github")).flatMap(
+    (app) => app.terms,
+  );
+  for (const match of text.matchAll(GITHUB_ACTION)) {
+    const start = match.index ?? 0;
+    // The action's own object, up to where the sentence turns to something else.
+    const object =
+      text.slice(start, start + match[0].length + 30).split(/[.,;:\n]|\s(?:and|then)\s/i)[0] ?? "";
+    if (!otherTerms.some((term) => hasTerm(object, term))) return true;
+  }
+  return false;
+}
+
 const keyOf = (v: string) => matchFeaturedConnectorId(v) ?? normalizeConnectorKey(v);
 const sameProvider = (a: string, b: string) =>
   keyOf(a) === keyOf(b) || featuredConnectorProvidersMatch(a, b);
@@ -313,8 +342,12 @@ export async function checkRoutineConnectors(
 
   if (text) {
     for (const app of KNOWN_APPS) {
-      // A routine that runs on GitHub's webhook names GitHub for its events, not for the app.
-      if (input.githubEnabled && sameProvider(app.slug, "github")) continue;
+      // GitHub's webhook delivers its events without the app, but changing anything on GitHub
+      // still needs it, so a webhook routine asks for GitHub only when it acts there.
+      if (input.githubEnabled && sameProvider(app.slug, "github")) {
+        if (actsOnGithub(text)) checkApp(app.slug, app.name);
+        continue;
+      }
       if (app.terms.some((term) => hasTerm(text, term))) checkApp(app.slug, app.name);
     }
   }

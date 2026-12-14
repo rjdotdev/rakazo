@@ -267,6 +267,34 @@ describe("checkRoutineConnectors bot and trigger scope", () => {
     expect(onSchedule.ready).toBe(false);
     expect(onSchedule.connectors).toEqual([expect.objectContaining({ name: "GitHub" })]);
   });
+
+  it.each([
+    "Add a triaged label to each new GitHub issue",
+    "Comment on each new pull request with a checklist",
+    "Close stale issues and tell me in Slack",
+    "When a release is published, open an issue to update the docs",
+  ])("asks a webhook routine for GitHub when it acts there: %s", async (prompt) => {
+    const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
+      name: "Repo helper",
+      prompt,
+      githubEnabled: true,
+    });
+    expect(check.ready).toBe(false);
+    expect(check.connectors).toContainEqual(expect.objectContaining({ name: "GitHub" }));
+  });
+
+  it.each([
+    "Tell me when a pull request is merged or closed",
+    "Summarize new GitHub issues and their labels",
+    "Open a Linear issue for each new GitHub issue",
+  ])("does not ask a webhook routine for GitHub when it only reads events: %s", async (prompt) => {
+    const check = await checkRoutineConnectors(makeDeps(), undefined, actor, "bot-1", {
+      name: "Repo watcher",
+      prompt,
+      githubEnabled: true,
+    });
+    expect(check.connectors.map((c) => c.name)).not.toContain("GitHub");
+  });
 });
 
 describe("formatChatMissingConnectorsRefusal", () => {
