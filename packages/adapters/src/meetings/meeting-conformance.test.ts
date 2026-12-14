@@ -450,6 +450,7 @@ it("enforces muted and camera-off controls in media grants and Recall bot config
       cameraOff: false,
       awaitingTrustConfirmation: false,
       initiatedByRoutine: false,
+      trustConfirmed: false,
     },
   });
   expect(mutedJoin.liveVoice).toBe(false);
@@ -466,6 +467,7 @@ it("enforces muted and camera-off controls in media grants and Recall bot config
       cameraOff: true,
       awaitingTrustConfirmation: false,
       initiatedByRoutine: false,
+      trustConfirmed: false,
     },
   });
   expect(cameraOffJoin.mediaUrl).toBeUndefined();

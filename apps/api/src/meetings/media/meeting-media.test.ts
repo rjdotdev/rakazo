@@ -356,6 +356,7 @@ describe("meeting reply safety prompt", () => {
         cameraOff: true,
         awaitingTrustConfirmation: true,
         initiatedByRoutine: false,
+        trustConfirmed: false,
       },
     });
     expect(JSON.parse(restricted.prompt)).toMatchObject({

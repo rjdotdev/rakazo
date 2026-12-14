@@ -3,6 +3,7 @@ import {
   applyMeetingControlAction,
   initialMeetingSafety,
   LARGE_MEETING_ATTENDEE_THRESHOLD,
+  reconcileMeetingSafety,
 } from "@rakazo/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
@@ -65,6 +66,7 @@ it("applies Grok Bot meeting controls, large/external trust checks, and routine 
     cameraOff: false,
     awaitingTrustConfirmation: false,
     initiatedByRoutine: false,
+    trustConfirmed: false,
   });
   expect(meetingSafetyLabel(internal)).toBeUndefined();
 
@@ -117,4 +119,35 @@ it("applies Grok Bot meeting controls, large/external trust checks, and routine 
   expect(() => applyMeetingControlAction("scheduled", routine, "enableInteractivity")).toThrow(
     "Meetings started by a routine stay listen-only.",
   );
+});
+
+it("asks again when a calendar edit makes a booked meeting large, unless it was trusted", () => {
+  const small = initialMeetingSafety({ calendarEvent: { organizerIsSelf: true } });
+  const large = initialMeetingSafety({
+    calendarEvent: { organizerIsSelf: true, attendeeCount: LARGE_MEETING_ATTENDEE_THRESHOLD },
+  });
+  expect(reconcileMeetingSafety(undefined, large)).toEqual(large);
+  expect(reconcileMeetingSafety(small, small)).toEqual(small);
+
+  // The bot could speak, and now the meeting is large: listen-only and a trust check.
+  const grown = reconcileMeetingSafety({ ...small, cameraOff: true }, large);
+  expect(grown).toEqual({
+    ...small,
+    cameraOff: true,
+    muted: true,
+    awaitingTrustConfirmation: true,
+  });
+
+  const trusted = applyMeetingControlAction("scheduled", large, "confirmTrust").safety;
+  expect(trusted).toMatchObject({ muted: false, trustConfirmed: true });
+  expect(reconcileMeetingSafety(trusted, large)).toEqual(trusted);
+  const enabled = applyMeetingControlAction("scheduled", large, "enableInteractivity").safety;
+  expect(reconcileMeetingSafety(enabled, large)).toEqual(enabled);
+
+  // A meeting the user muted stays as they set it, and a shrinking one is never loosened.
+  const muted = applyMeetingControlAction("scheduled", small, "disableInteractivity").safety;
+  expect(reconcileMeetingSafety(muted, large)).toEqual(muted);
+  expect(reconcileMeetingSafety(large, small)).toEqual(large);
+  const routine = initialMeetingSafety({}, { source: "routine" });
+  expect(reconcileMeetingSafety(routine, large)).toEqual(routine);
 });

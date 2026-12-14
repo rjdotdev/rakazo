@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarEvent,
@@ -6,12 +6,11 @@ import type {
   MeetingJoinRequest,
 } from "@rakazo/adapter-kit";
 import { MeetingCalendarScheduleRejected, RetryJobLaterError } from "@rakazo/adapter-kit";
-import type { Actor, MeetingCalendarUpcoming } from "@rakazo/contracts";
+import type { Actor, MeetingCalendarUpcoming, MeetingSessionSafety } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, initialMeetingSafety } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { readMeetingSessionSafety } from "../meeting-media-grant.js";
 
 import {
   countSpaceMeetingsForDay,
@@ -21,13 +20,18 @@ import {
 } from "../meeting-service.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import {
+  bookedMeetingSafety,
+  bookingConfigDigest,
+  calendarDigest,
   eligibleCalendarLink,
+  loadBookedSessionSafety,
   loadBookingSafety,
   loadCalendarTrustContext,
   matchCalendarConnectionRef,
   matchCalendarRule,
   meetingBookingKey,
   selectedCalendarRule,
+  settleBookedMeetingSafety,
   syncScheduledTranscriptSharing,
 } from "./calendar-rules.js";
 
@@ -107,7 +111,7 @@ export class MeetingCalendarService {
         where: { connectionId: connection.id, linked: true },
       }),
     ]);
-    const bookingSafety = await loadBookingSafety(prisma, bookings);
+    const bookingSafety = await loadBookingSafety(prisma, actor, bookings);
     for await (const event of provider.listEvents(
       connection.externalCalendarId,
       this.upcomingWindow(),
@@ -415,13 +419,11 @@ export class MeetingCalendarService {
                   where: { id: previous.sessionId },
                   select: { activeKey: true, closedAt: true, status: true, safety: true },
                 }));
-              const safety =
-                (prior && readMeetingSessionSafety(previous!.sessionId, prior.safety)) ??
-                initialMeetingSafety({ ...trustContext, calendarEvent: event });
-              const configDigest = createHmac("sha256", this.options.oauthStateKey)
-                .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString(), safety]))
-                .digest("base64url");
-              const reservation = { configDigest, expiresAt, key, safety };
+              const fresh = initialMeetingSafety({ ...trustContext, calendarEvent: event });
+              const { oauthStateKey } = this.options;
+              const digest = bookingConfigDigest(oauthStateKey, link.url, bot.name, event.startsAt);
+              const configDigest = digest(bookedMeetingSafety(previous?.sessionId, prior, fresh));
+              const reservation = { digest, expiresAt, key, fresh };
               if (previous) {
                 if (!prior || prior.closedAt || prior.status === "leaving") {
                   await this.cancelBooking(connectionId, previous, event, bot.id, lease);
@@ -429,6 +431,7 @@ export class MeetingCalendarService {
                 }
                 if (
                   prior.activeKey === key &&
+                  prior.safety !== null &&
                   previous.linked &&
                   previous.configDigest === configDigest
                 ) {
@@ -447,7 +450,7 @@ export class MeetingCalendarService {
                   await this.removeBooking(connectionId, previous, lease);
               }
 
-              const sessionId = await this.reserve(
+              const reserved = await this.reserve(
                 connection,
                 event,
                 bot.id,
@@ -455,7 +458,8 @@ export class MeetingCalendarService {
                 reservation,
                 lease,
               );
-              if (!sessionId) continue;
+              if (!reserved) continue;
+              const { id: sessionId, safety } = reserved;
 
               const booking = { eventId: event.id, sessionId, startsAt: event.startsAt };
               const request = await this.options.buildJoin({
@@ -690,15 +694,14 @@ export class MeetingCalendarService {
       prisma.meetingCalendarBooking.findMany({
         where: { connectionId: connection.id, linked: true },
         orderBy: { eventId: "asc" },
-        select: { eventId: true },
+        select: { eventId: true, sessionId: true },
       }),
     ]);
+    const sessions = await loadBookedSessionSafety(prisma, bookings);
     const visible = events
       .filter((event) => eligibleCalendarLink(event, this.upcomingWindow()))
       .sort((first, second) => first.id.localeCompare(second.id));
-    const digest = createHmac("sha256", this.options.oauthStateKey)
-      .update(JSON.stringify([visible, rules, bookings]))
-      .digest("base64url");
+    const digest = calendarDigest(this.options.oauthStateKey, [visible, rules, bookings, sessions]);
     if (connection.eventsDigest === digest) return;
 
     // Save the digest after publishing so the durable retry will send the signal
@@ -719,17 +722,17 @@ export class MeetingCalendarService {
     botId: string,
     platform: MeetingJoinRequest["platform"],
     {
-      configDigest,
+      digest,
       expiresAt,
+      fresh,
       key,
       linkedSessionId,
-      safety,
     }: {
       expiresAt: Date;
-      configDigest: string;
+      digest: (safety: MeetingSessionSafety) => string;
+      fresh: MeetingSessionSafety;
       key: string;
       linkedSessionId?: string;
-      safety?: ReturnType<typeof initialMeetingSafety>;
     },
     lease: HeldLease,
   ) {
@@ -766,6 +769,8 @@ export class MeetingCalendarService {
           }
           const id = existing?.id ?? randomUUID();
           if (existing) await syncScheduledTranscriptSharing(tx, connection, id, shareTranscript);
+          const safety = existing ? await settleBookedMeetingSafety(tx, id, fresh) : fresh;
+          const configDigest = digest(safety);
           if (!existing) {
             await tx.meetingSession.create({
               data: {
@@ -811,7 +816,7 @@ export class MeetingCalendarService {
               shareTranscript,
             },
           });
-          return id;
+          return { id, safety };
         }),
     );
   }

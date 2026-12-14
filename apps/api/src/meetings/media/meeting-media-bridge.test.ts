@@ -255,6 +255,7 @@ describe("meeting media bridge", () => {
       cameraOff: false,
       awaitingTrustConfirmation: false,
       initiatedByRoutine: false,
+      trustConfirmed: false,
     };
     expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: false });
     expect((await turn()).status).toBe(401);
@@ -264,6 +265,7 @@ describe("meeting media bridge", () => {
       cameraOff: true,
       awaitingTrustConfirmation: false,
       initiatedByRoutine: false,
+      trustConfirmed: false,
     };
     expect((await session()).status).toBe(401);
     expect((await turn()).status).toBe(401);

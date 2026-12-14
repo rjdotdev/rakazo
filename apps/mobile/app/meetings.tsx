@@ -1,3 +1,4 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import { showCalendarStatusRetry } from "@rakazo/core";
@@ -26,7 +27,7 @@ import { mobileTokens } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
-import { native, useThemedStyles } from "../lib/native/native";
+import { native, useResolvedAppearance, useThemedStyles } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
@@ -39,6 +40,7 @@ export default function MeetingsScreen() {
   const [url, setUrl] = useState("");
   const sideInsets = useSideInsets();
   const styles = useThemedStyles(createStyles);
+  const appearance = useResolvedAppearance();
   const read = rpcQuery("meetings/list", { botId });
   const list = useScreenQuery(read, { enabled: Boolean(botId) });
   const calendar = useScreenQuery(rpcQuery("meetingCalendar/status", { botId }), {
@@ -146,30 +148,25 @@ export default function MeetingsScreen() {
                 ? `${baseDetail} (${safetySummary})`
                 : (baseDetail ?? safetySummary);
             const actions = canLeave ? meetingControlActions(meeting.status, meeting.safety) : [];
+            const options = actions.map(meetingControlActionLabel);
             const openActions = () => {
               if (!actions.length) return;
-              const title = meetingPlatformLabel(meeting.platform);
-              const options = actions.map(meetingControlActionLabel);
-              if (Platform.OS === "ios") {
-                showIOSActionSheet(
-                  { title, options: [...options, t`Cancel`], cancelButtonIndex: options.length },
-                  (index) => {
-                    const action = actions[index];
-                    if (action) control.run({ id: meeting.id, action });
-                  },
-                );
-                return;
-              }
-              Alert.alert(title, undefined, [
-                ...actions.map((action, index) => ({
-                  text: options[index]!,
-                  onPress: () => control.run({ id: meeting.id, action }),
-                })),
-                { text: t`Cancel`, style: "cancel" },
-              ]);
+              showIOSActionSheet(
+                {
+                  title: meetingPlatformLabel(meeting.platform),
+                  options: [...options, t`Cancel`],
+                  cancelButtonIndex: options.length,
+                },
+                (index) => {
+                  const action = actions[index];
+                  if (action) control.run({ id: meeting.id, action });
+                },
+              );
             };
+            // An Android alert shows at most three buttons, so its actions go in a menu.
+            const menu = Platform.OS === "android" && !canRead && actions.length > 0;
             const pressable = canRead || actions.length > 0;
-            return (
+            const row = (
               <SettingsRow
                 key={meeting.id}
                 title={meetingPlatformLabel(meeting.platform)}
@@ -187,7 +184,7 @@ export default function MeetingsScreen() {
                           pathname: "/meeting-transcript",
                           params: { id: meeting.id, botId },
                         })
-                    : actions.length > 0
+                    : actions.length > 0 && !menu
                       ? openActions
                       : undefined
                 }
@@ -203,6 +200,25 @@ export default function MeetingsScreen() {
                   ) : undefined
                 }
               />
+            );
+            return menu ? (
+              <MenuView
+                key={meeting.id}
+                colorScheme={appearance}
+                actions={actions.map((action, index) => ({
+                  id: action,
+                  title: options[index]!,
+                  attributes: { disabled: busy },
+                }))}
+                onPressAction={({ nativeEvent }) => {
+                  const action = actions.find((item) => item === nativeEvent.event);
+                  if (action) control.run({ id: meeting.id, action });
+                }}
+              >
+                {row}
+              </MenuView>
+            ) : (
+              row
             );
           })}
         </SettingsGroup>

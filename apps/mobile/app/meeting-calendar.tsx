@@ -1,17 +1,14 @@
+import { MenuView } from "@expo/ui/community/menu";
 import { useLingui } from "@lingui/react/macro";
 import type { RpcOutput } from "@rakazo/contracts";
 import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import type { MeetingCalendarAction, MeetingControlAction } from "@rakazo/i18n/meeting";
 import {
-  meetingCalendarActionLabel,
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
-  meetingControlActionLabel,
-  meetingControlActions,
   meetingPlatformLabel,
   meetingSafetyLabel,
 } from "@rakazo/i18n/meeting";
@@ -22,15 +19,15 @@ import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
+import type { MeetingCalendarScreenAction } from "../lib/meetings/meeting-calendar-actions";
+import { meetingCalendarRowActions } from "../lib/meetings/meeting-calendar-actions";
 import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
+import { useResolvedAppearance } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
-type Action =
-  | { kind: "connect" | "disconnect" }
-  | { kind: MeetingCalendarAction; eventId: string }
-  | { kind: "control"; sessionId: string; control: MeetingControlAction };
+type Action = MeetingCalendarScreenAction;
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -97,44 +94,39 @@ export default function MeetingCalendarScreen() {
   });
   useScreenHeader({ title: t`Auto-join` });
   const sideInsets = useSideInsets();
+  const appearance = useResolvedAppearance();
   const format = new Intl.DateTimeFormat(dateLocale, {
     dateStyle: "medium",
     timeStyle: "short",
   });
 
-  function pick(event: UpcomingEvent, title: string) {
-    const availableActions = meetingCalendarActions(event);
-    const message = meetingCalendarSharingNotice(availableActions);
-    const sessionId = event.scheduled ? event.sessionId : undefined;
-    const actions: Array<{ label: string; run: () => void }> = [
-      ...(sessionId
-        ? meetingControlActions("scheduled", event.safety).map((control) => ({
-            label: meetingControlActionLabel(control),
-            run: () => save.run({ kind: "control", sessionId, control }),
-          }))
-        : []),
-      ...availableActions.map((kind) => ({
-        label: meetingCalendarActionLabel(kind),
-        run: () => save.run({ kind, eventId: event.id }),
-      })),
-    ];
-    if (Platform.OS === "ios") {
-      showIOSActionSheet(
-        {
-          title,
-          message,
-          options: [...actions.map(({ label }) => label), t`Cancel`],
-          cancelButtonIndex: actions.length,
-        },
-        (index) => actions[index]?.run(),
-      );
-    } else {
-      Alert.alert(title, message, [
-        { text: t`Cancel`, style: "cancel" },
-        ...actions.map(({ label, run }) => ({ text: label, onPress: run })),
-      ]);
-    }
+  function eventActions(event: UpcomingEvent) {
+    return meetingCalendarRowActions(event).map(({ label, action }) => ({
+      label,
+      run: () => save.run(action),
+    }));
   }
+
+  function pick(event: UpcomingEvent, title: string) {
+    const actions = eventActions(event);
+    showIOSActionSheet(
+      {
+        title,
+        message: meetingCalendarSharingNotice(meetingCalendarActions(event)),
+        options: [...actions.map(({ label }) => label), t`Cancel`],
+        cancelButtonIndex: actions.length,
+      },
+      (index) => actions[index]?.run(),
+    );
+  }
+
+  // An Android alert shows at most three buttons, so a row can need a menu for all its actions.
+  const android = Platform.OS === "android";
+  const sharingNotice = android
+    ? data?.events
+        .map((event) => meetingCalendarSharingNotice(meetingCalendarActions(event)))
+        .find(Boolean)
+    : undefined;
 
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={sideInsets}>
@@ -169,7 +161,7 @@ export default function MeetingCalendarScreen() {
         </SettingsGroup>
       ) : (
         <>
-          <SettingsGroup label={t`Upcoming meetings`}>
+          <SettingsGroup label={t`Upcoming meetings`} footer={sharingNotice}>
             {data.events.length ? (
               data.events.map((event) => {
                 const title = event.title || t`Untitled meeting`;
@@ -178,11 +170,36 @@ export default function MeetingCalendarScreen() {
                   ? meetingSafetyLabel(event.safety)
                   : undefined;
                 const baseDetail = `${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`;
+                const detail = safetySummary ? `${baseDetail}, ${safetySummary}` : baseDetail;
+                if (android) {
+                  const actions = eventActions(event);
+                  return (
+                    <MenuView
+                      key={event.id}
+                      colorScheme={appearance}
+                      actions={actions.map(({ label }, index) => ({
+                        id: String(index),
+                        title: label,
+                        attributes: { disabled: save.pending },
+                      }))}
+                      onPressAction={({ nativeEvent }) => actions[Number(nativeEvent.event)]?.run()}
+                    >
+                      <SettingsRow
+                        title={title}
+                        detail={detail}
+                        value={value}
+                        chevron="right"
+                        disabled={save.pending}
+                        accessibilityRole="button"
+                      />
+                    </MenuView>
+                  );
+                }
                 return (
                   <SettingsRow
                     key={event.id}
                     title={title}
-                    detail={safetySummary ? `${baseDetail}, ${safetySummary}` : baseDetail}
+                    detail={detail}
                     value={value}
                     chevron="right"
                     disabled={save.pending}

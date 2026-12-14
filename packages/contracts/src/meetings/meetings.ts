@@ -68,6 +68,8 @@ export const MeetingSessionSafetySchema = z.object({
   cameraOff: z.boolean().default(false),
   awaitingTrustConfirmation: z.boolean().default(false),
   initiatedByRoutine: z.boolean().default(false),
+  /** The user trusted this meeting, so calendar changes no longer ask again. */
+  trustConfirmed: z.boolean().default(false),
 });
 export type MeetingSessionSafety = z.infer<typeof MeetingSessionSafetySchema>;
 

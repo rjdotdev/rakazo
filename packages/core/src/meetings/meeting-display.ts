@@ -51,6 +51,7 @@ const DEFAULT_SESSION_SAFETY: MeetingSessionSafety = {
   cameraOff: false,
   awaitingTrustConfirmation: false,
   initiatedByRoutine: false,
+  trustConfirmed: false,
 };
 
 function isLargeOrExternalMeeting(context: {
@@ -95,6 +96,7 @@ export function initialMeetingSafety(
       cameraOff: false,
       awaitingTrustConfirmation: false,
       initiatedByRoutine: true,
+      trustConfirmed: false,
     };
   }
   if (isLargeOrExternalMeeting(context)) {
@@ -103,9 +105,25 @@ export function initialMeetingSafety(
       cameraOff: false,
       awaitingTrustConfirmation: true,
       initiatedByRoutine: false,
+      trustConfirmed: false,
     };
   }
   return { ...DEFAULT_SESSION_SAFETY };
+}
+
+/**
+ * Keeps a meeting's saved safety while its calendar event changes. A bot that can still speak
+ * goes listen-only and asks again when the event becomes large or external, unless the user
+ * already trusted this meeting. Saved choices are never loosened.
+ */
+export function reconcileMeetingSafety(
+  saved: MeetingSessionSafety | null | undefined,
+  fresh: MeetingSessionSafety,
+): MeetingSessionSafety {
+  if (!saved) return fresh;
+  if (saved.initiatedByRoutine || saved.trustConfirmed || saved.muted) return saved;
+  if (!fresh.awaitingTrustConfirmation) return saved;
+  return { ...saved, muted: true, awaitingTrustConfirmation: true };
 }
 
 export function meetingSafetyCapabilities(
@@ -175,7 +193,12 @@ export function applyMeetingControlAction(
         throw new ClientError("FORBIDDEN", "Meetings started by a routine stay listen-only.");
       }
       return {
-        safety: { ...base, muted: false, awaitingTrustConfirmation: false },
+        safety: {
+          ...base,
+          muted: false,
+          awaitingTrustConfirmation: false,
+          trustConfirmed: base.trustConfirmed || base.awaitingTrustConfirmation,
+        },
         requiresRejoin: false,
       };
     case "turnOffCamera":
@@ -186,12 +209,12 @@ export function applyMeetingControlAction(
       }
       if (status === "scheduled") {
         return {
-          safety: { ...base, muted: false, awaitingTrustConfirmation: false },
+          safety: { ...base, muted: false, awaitingTrustConfirmation: false, trustConfirmed: true },
           requiresRejoin: false,
         };
       }
       return {
-        safety: { ...base, awaitingTrustConfirmation: false },
+        safety: { ...base, awaitingTrustConfirmation: false, trustConfirmed: true },
         requiresRejoin: base.muted,
       };
   }
