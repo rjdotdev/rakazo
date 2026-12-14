@@ -8,12 +8,7 @@ import { PROVIDER_SAVE_FAILED } from "../credential-providers/external-login.pro
 import { findProviderLogin } from "../credential-providers/external-login-use.js";
 import { providerDatabase } from "../credential-providers/external-login-use.test-support.js";
 import type { NewProviderLogin } from "../credential-providers/provider-login-save.js";
-import {
-  generateBotSecret,
-  loadCommandVariables,
-  relabelVaultItem,
-  resolveLoginFill,
-} from "./bot-secrets.js";
+import { generateBotSecret, loadCommandVariables, resolveLoginFill } from "./bot-secrets.js";
 import { fakeDatabase } from "./bot-secrets.test-support.js";
 import { generateSecretValue } from "./secret-generator.js";
 import { EncryptedSecretStore } from "./secrets.js";
@@ -307,101 +302,5 @@ describe("generate_secret", () => {
     expect((await loadCommandVariables(db.prisma, secretStore, scope)).env).toEqual({
       DB_PASSWORD,
     });
-  });
-
-  it("refuses generating a duplicate login when an exact or related site login already exists unless allowExistingSite is true", async () => {
-    const db = fakeDatabase();
-    const first = await generate(db, signup);
-    expect(first.result).toMatchObject({ saved: true, name: "example_account" });
-    const firstPassword = (await savedPassword(db)).text;
-
-    const exactDup = await generate(db, {
-      ...signup,
-      name: "example_second",
-      origin: "https://www.example.test/register",
-    });
-    expect(exactDup.redactions).toBeUndefined();
-    expect(exactDup.result).toEqual({
-      error: expect.stringContaining("already saved for this site"),
-      existingLogins: [
-        {
-          name: "example_account",
-          origin: "https://www.example.test",
-          auth: { type: "login" },
-        },
-      ],
-    });
-    expect(JSON.stringify(exactDup)).not.toContain(firstPassword);
-
-    const relatedDup = await generate(db, {
-      ...signup,
-      name: "example_app",
-      origin: "https://app.example.test/signup",
-    });
-    expect(relatedDup.redactions).toBeUndefined();
-    expect(relatedDup.result).toEqual({
-      error: expect.stringContaining("related site on this domain"),
-      relatedLogins: [
-        {
-          name: "example_account",
-          origin: "https://www.example.test",
-          auth: { type: "login" },
-        },
-      ],
-    });
-    expect(JSON.stringify(relatedDup)).not.toContain(firstPassword);
-
-    // Explicit opt-in still lets a user create a second account on the same site.
-    const optedIn = await generate(db, {
-      ...signup,
-      name: "example_second",
-      allowExistingSite: true,
-    });
-    expect(optedIn.result).toMatchObject({ saved: true, name: "example_second" });
-
-    // Unrelated domain and shared-host sibling tenant are allowed without opt-in.
-    expect(
-      (
-        await generate(db, {
-          name: "alice_pages",
-          type: "login",
-          origin: "https://alice.github.io/signup",
-          username: "alice@example.test",
-        })
-      ).result,
-    ).toMatchObject({ saved: true, name: "alice_pages" });
-    expect(
-      (
-        await generate(db, {
-          name: "bob_pages",
-          type: "login",
-          origin: "https://bob.github.io/signup",
-          username: "bob@example.test",
-        })
-      ).result,
-    ).toMatchObject({ saved: true, name: "bob_pages" });
-
-    // allowExistingSite is rejected for command variables.
-    expect(
-      await generate(db, { name: "db-token", type: "command", allowExistingSite: true }),
-    ).toEqual({
-      result: { error: expect.stringMatching(/Only a login/) },
-    });
-  });
-
-  it("does not leak blocked or other-bot site logins during generate_secret", async () => {
-    const db = fakeDatabase();
-    await generate(db, signup);
-    await relabelVaultItem(db.prisma, scope, signup.name, {
-      bots: { allBots: false, botIds: ["bot-2"] },
-    });
-
-    const bot1 = await generateBotSecret({
-      prisma: db.prisma,
-      secretStore,
-      scope: { ...scope, botId: "bot-1" },
-      args: { ...signup, name: "example_for_bot1" },
-    });
-    expect(bot1.result).toMatchObject({ saved: true, name: "example_for_bot1" });
   });
 });

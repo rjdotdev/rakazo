@@ -488,8 +488,6 @@ export const GenerateSecretInput = z
     username: LegacyLoginSecretValue.shape.username.optional(),
     // A login's password also saved as the command variable `<name>-password`, for a CLI.
     command: z.boolean().optional(),
-    // Explicitly opt in to creating another login when one is already saved for the site.
-    allowExistingSite: z.boolean().optional(),
     rules: GeneratedSecretRules.optional(),
   })
   .superRefine((input, ctx) => {
@@ -499,13 +497,6 @@ export const GenerateSecretInput = z
           code: "custom",
           path: ["command"],
           message: "Only a login can also be saved as a command variable",
-        });
-      }
-      if (input.allowExistingSite !== undefined) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["allowExistingSite"],
-          message: "Only a login can check for an existing site",
         });
       }
       if (input.origin !== undefined || input.username !== undefined) {

@@ -111,7 +111,6 @@ export const secretTools: ToolHandlers = {
         error: "This run holds a login under this name that wasn't saved. Use another name.",
       });
     }
-    if (call.args.type === "login") await refreshLogins(ctx);
     const saveLogin =
       // A helper can't fill a provider login, so one it makes stays in the vault.
       call.args.type === "login" && !call.args.command && !isSubagentToolExecution(call.executionId)

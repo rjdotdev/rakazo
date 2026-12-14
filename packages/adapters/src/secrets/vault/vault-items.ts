@@ -14,6 +14,7 @@ import {
   decodeCardSecret,
   decodeContactSecret,
   decodeLoginSecret,
+  otherSiteOrigin,
 } from "@rakazo/contracts";
 import { mapConcurrent } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -41,7 +42,6 @@ import {
   vaultFields,
   vaultRow,
 } from "./vault-access.js";
-import { normalizeSiteAccountOrigin, relatedSiteKey, siteMatchKind } from "./vault-site-match.js";
 import { itemBotsInEverySpace } from "./vault-spaces.js";
 import { openVaultValue } from "./vault-values.js";
 
@@ -139,10 +139,17 @@ async function formatBotSecretRow(
   };
 }
 
+function siteLookupOrigin(site: string): string | undefined {
+  const trimmed = site.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.includes("://")) return otherSiteOrigin(trimmed);
+  if (/[\s/?#@\\*]/.test(trimmed) || !trimmed.includes(".")) return undefined;
+  return otherSiteOrigin(`https://${trimmed}`);
+}
+
 /**
- * Checks the usable vault logins for `site`, returning non-secret listings separated into:
- * - `exact`: saved logins matching this exact normalized HTTPS origin (or its `alsoOn` sites)
- * - `related`: saved logins on another host of the same registrable site (never auto-filled)
+ * Usable saved logins whose origin or `alsoOn` matches `site`'s normalized HTTPS origin,
+ * own-origin first, without secret values.
  */
 export async function findSiteLogins(
   prisma: PrismaClient,
@@ -150,49 +157,34 @@ export async function findSiteLogins(
   scope: BotSecretScope,
   site: string,
 ) {
-  const origin = normalizeSiteAccountOrigin(site);
+  const origin = siteLookupOrigin(site);
   if (!origin) {
     return {
       error: "A valid HTTPS site address or domain is required, such as https://www.example.com.",
     };
   }
   const rows = await usableVaultRows(prisma, scope);
-  const exactRows: typeof rows = [];
-  const relatedRows: typeof rows = [];
-  for (const row of rows) {
-    let loginOrigin: string;
+  const matched = rows.filter((row) => {
     try {
       const normalized = normalizeSecretDestination(row);
-      if (normalized.auth.type !== "login") continue;
-      loginOrigin = normalized.origin;
+      return (
+        normalized.auth.type === "login" &&
+        (normalized.origin === origin || (row.alsoOn ?? []).includes(origin))
+      );
     } catch {
-      continue;
+      return false;
     }
-    const match = siteMatchKind(origin, loginOrigin, row.alsoOn);
-    if (match === "exact") exactRows.push(row);
-    else if (match === "related") relatedRows.push(row);
-  }
+  });
   // Own-origin logins appear before logins that only list this site under alsoOn.
-  exactRows.sort((a, b) => {
+  matched.sort((a, b) => {
     const aOwn = a.origin === origin ? 0 : 1;
     const bOwn = b.origin === origin ? 0 : 1;
     return aOwn - bOwn || a.name.localeCompare(b.name);
   });
-  const [exact, related] = await Promise.all([
-    mapConcurrent(exactRows, VAULT_UNLOCK_CONCURRENCY, (row) =>
-      formatBotSecretRow(prisma, secretStore, row),
-    ),
-    mapConcurrent(relatedRows, VAULT_UNLOCK_CONCURRENCY, (row) =>
-      formatBotSecretRow(prisma, secretStore, row),
-    ),
-  ]);
-  const siteKey = relatedSiteKey(origin);
-  return {
-    origin,
-    ...(siteKey ? { site: siteKey } : {}),
-    exact,
-    related,
-  };
+  const logins = await mapConcurrent(matched, VAULT_UNLOCK_CONCURRENCY, (row) =>
+    formatBotSecretRow(prisma, secretStore, row),
+  );
+  return { origin, logins };
 }
 
 /**
