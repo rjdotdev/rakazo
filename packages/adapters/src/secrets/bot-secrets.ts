@@ -87,9 +87,4 @@ export {
   SAVED_LOGIN_UNREADABLE,
   storeBotSecret,
 } from "./vault/vault-save.js";
-export {
-  normalizeSiteAccountOrigin,
-  relatedSiteKey,
-  siteMatchKind,
-} from "./vault/vault-site-match.js";
 export { accountVaultSpaces } from "./vault/vault-spaces.js";

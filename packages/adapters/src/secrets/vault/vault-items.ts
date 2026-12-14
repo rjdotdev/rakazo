@@ -85,23 +85,27 @@ export async function findSiteLogin(prisma: PrismaClient, scope: BotSecretScope,
   return found.length === 1 ? found[0] : null;
 }
 
-type ListedSecretRow = {
-  id: string;
-  userId: string;
-  spaceId: string | null;
-  ciphertext: string;
-  name: string;
-  origin: string;
-  auth: unknown;
-  title: string;
-  note: string;
-  alsoOn: string[];
-};
+async function usableVaultRows(prisma: PrismaClient, scope: BotSecretScope) {
+  return prisma.vaultCredential.findMany({
+    where: await usableVaultFields(prisma, scope),
+    select: { ...metadata, ...labels, ...vaultRow, alsoOn: true },
+    orderBy: { name: "asc" },
+  });
+}
 
 async function formatBotSecretRow(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
-  { id, userId, spaceId, ciphertext, title, note, alsoOn, ...row }: ListedSecretRow,
+  {
+    id,
+    userId,
+    spaceId,
+    ciphertext,
+    title,
+    note,
+    alsoOn,
+    ...row
+  }: Awaited<ReturnType<typeof usableVaultRows>>[number],
 ) {
   // Opened once for the preview and the provider listing.
   let opened: Promise<string> | undefined;
@@ -152,13 +156,9 @@ export async function findSiteLogins(
       error: "A valid HTTPS site address or domain is required, such as https://www.example.com.",
     };
   }
-  const rows = await prisma.vaultCredential.findMany({
-    where: await usableVaultFields(prisma, scope),
-    select: { ...metadata, ...labels, ...vaultRow, alsoOn: true },
-    orderBy: { name: "asc" },
-  });
-  const exactRows: ListedSecretRow[] = [];
-  const relatedRows: ListedSecretRow[] = [];
+  const rows = await usableVaultRows(prisma, scope);
+  const exactRows: typeof rows = [];
+  const relatedRows: typeof rows = [];
   for (const row of rows) {
     let loginOrigin: string;
     try {
@@ -204,11 +204,7 @@ export async function listBotSecrets(
   secretStore: Pick<SecretStore, "load">,
   scope: BotSecretScope,
 ) {
-  const rows = await prisma.vaultCredential.findMany({
-    where: await usableVaultFields(prisma, scope),
-    select: { ...metadata, ...labels, ...vaultRow, alsoOn: true },
-    orderBy: { name: "asc" },
-  });
+  const rows = await usableVaultRows(prisma, scope);
   // Each preview may be a remote store read: a full Vault reads a few at a time.
   return mapConcurrent(rows, VAULT_UNLOCK_CONCURRENCY, (row) =>
     formatBotSecretRow(prisma, secretStore, row),
