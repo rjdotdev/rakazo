@@ -265,7 +265,6 @@ export * from "./providers/web/parallel/parallel-web.js";
 export * from "./routines/release-watch.js";
 export { releaseRoutineBackoffs } from "./routines/routine-backoff.js";
 export * from "./routines/routine-connectors.js";
-export * from "./routines/routine-device-availability.js";
 export {
   routineEndError,
   routineEnded,

@@ -167,6 +167,27 @@ export async function openBotPanel(page: Page) {
   }).toPass({ timeout: 20_000 });
 }
 
+/** Creates a routine via RPC and opens it in the existing routine editor. */
+export async function openRoutineEditor(
+  page: Page,
+  botId: string,
+  overrides: Partial<{ name: string; prompt: string; crons: string[]; active: boolean }> = {},
+) {
+  const name = overrides.name ?? "Draft routine";
+  const created = await rpc<{ id: string }>(page, "routines/create", {
+    botId,
+    name,
+    prompt: overrides.prompt ?? "Check status",
+    crons: overrides.crons ?? [],
+    active: overrides.active ?? true,
+  });
+  await openBotPanel(page);
+  const row = page.getByRole("button", { name: new RegExp(name) });
+  await expect(row).toBeVisible({ timeout: 10_000 });
+  await row.click();
+  return created;
+}
+
 /** Opens the bot panel and unfolds its Settings (model, switches, instructions, memory). */
 export async function openBotSettings(page: Page) {
   await openBotPanel(page);

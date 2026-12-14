@@ -213,7 +213,6 @@ describe("formatChatMissingConnectorsRefusal", () => {
         {
           key: "app:gmail",
           name: "Gmail",
-          kind: "app",
           status: "missing",
           connectableViaAppTool: true,
         },
@@ -224,9 +223,7 @@ describe("formatChatMissingConnectorsRefusal", () => {
 
     const mcpMsg = formatChatMissingConnectorsRefusal({
       ready: false,
-      connectors: [
-        { key: "mcp_server:srv-1", name: "Linear MCP", kind: "mcp_server", status: "missing" },
-      ],
+      connectors: [{ key: "mcp_server:srv-1", name: "Linear MCP", status: "missing" }],
     });
     expect(mcpMsg).toContain("Linear MCP");
     expect(mcpMsg).toContain("Integrations");
