@@ -34,6 +34,7 @@ import {
   swayCommand,
   toLayout,
 } from "./linux-placer.js";
+import { overlayInPlace } from "./point-geometry.js";
 
 const cleanups: (() => void)[] = [];
 afterEach(() => {
@@ -351,20 +352,32 @@ describe("placing point windows on Hyprland", () => {
 });
 
 describe("confirming where the compositor put an overlay", () => {
-  const title = "Rakazo Point 1.2";
-  const second = { x: 1536, y: 0, width: 1536, height: 864 };
+  const first = { id: 71, bounds: { x: 0, y: 0, width: 1536, height: 864 } };
+  const second = { id: 72, bounds: { x: 1536, y: 0, width: 1536, height: 864 } };
+  const reported = { x: 0, y: 0, width: 1536, height: 864 };
   const monitors = [
-    { x: 0, y: 0, width: 2560, height: 1440, scale: 1.6666666, transform: 0 },
-    { x: 1536, y: 0, width: 2560, height: 1440, scale: 1.6666666, transform: 0 },
+    { name: "WAYLAND-1", x: 0, y: 0, width: 2560, height: 1440, scale: 1.67, transform: 0 },
+    { name: "HEADLESS-2", x: 1536, y: 0, width: 2560, height: 1440, scale: 1.67, transform: 0 },
   ];
-  async function placeOn(moves: boolean) {
-    const at = { at: [0, 0], size: [1536, 864] };
+  async function placeOn({ id, bounds }: typeof first, moves = true) {
+    const title = `Rakazo Point ${id - 70}.${id}`;
+    const client = {
+      pid: 7,
+      title,
+      address: "0x1",
+      at: [200, 100],
+      size: [1536, 864],
+      monitor: 0,
+      floating: true,
+      pinned: true,
+      mapped: true,
+      hidden: false,
+    };
     const dir = await serve("hypr/sig/.socket.sock", (request, socket) => {
       const asked = String(request);
       const move = /movewindowpixel exact (-?\d+) (-?\d+),/.exec(asked);
-      if (move && moves) at.at = [Number(move[1]), Number(move[2])];
-      if (asked === "j/clients")
-        socket.end(JSON.stringify([{ pid: 7, title, address: "0x1", ...at }]));
+      if (move && moves) client.at = [Number(move[1]), Number(move[2])];
+      if (asked === "j/clients") socket.end(JSON.stringify([client]));
       else if (asked === "j/monitors") socket.end(JSON.stringify(monitors));
       else
         socket.end(
@@ -377,16 +390,29 @@ describe("confirming where the compositor put an overlay", () => {
     vi.stubEnv("XDG_RUNTIME_DIR", dir);
     vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "sig");
     cleanups.push(() => vi.unstubAllEnvs());
-    const placement = { kind: "overlay", rect: second, display: second, focus: false } as const;
-    return createLinuxPlacer("hyprland", 7)!.place(title, placement, Promise.resolve(null));
+    const placement = { kind: "overlay", rect: bounds, display: bounds, focus: false } as const;
+    const placed = await createLinuxPlacer("hyprland", 7)!.place(
+      title,
+      placement,
+      Promise.resolve(null),
+    );
+    return { client, accepted: overlayInPlace(reported, bounds, placed) };
   }
 
-  it("reports an overlay Hyprland moved onto a second display as placed", async () => {
-    expect(await placeOn(true)).toBe(true);
-  });
+  it.each([
+    ["the first display", first, [0, 0]],
+    ["a second display", second, [1536, 0]],
+  ])(
+    "accepts picks on %s when Hyprland prints a rounded scale and keeps the window's size",
+    async (_name, display, at) => {
+      const { client, accepted } = await placeOn(display);
+      expect([client.at, client.size]).toEqual([at, [1536, 864]]);
+      expect(accepted).toBe(true);
+    },
+  );
 
-  it("reports an overlay Hyprland left on another display as not placed", async () => {
-    expect(await placeOn(false)).toBe(false);
+  it("drops picks on an overlay Hyprland left away from its display", async () => {
+    expect((await placeOn(second, false)).accepted).toBe(false);
   });
 });
 

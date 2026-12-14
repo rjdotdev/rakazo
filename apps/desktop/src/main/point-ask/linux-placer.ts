@@ -4,7 +4,7 @@ import { bestEffort } from "@rakazo/logging";
 import type { LinuxDesktop, SwayNode } from "./linux.js";
 import { hyprctl, rect, SWAY_RUN, SWAY_TREE, swaymsg, toolOptions } from "./linux.js";
 import type { Point, Rect } from "./point-geometry.js";
-import { contains, PLACED_SLACK, sameFrame } from "./point-geometry.js";
+import { contains, PLACED_SLACK } from "./point-geometry.js";
 
 type Placement = { kind: "overlay" | "floating"; rect: Rect; display: Rect; focus: boolean };
 
@@ -304,7 +304,12 @@ export function createLinuxPlacer(desktop: LinuxDesktop, pid: number) {
           await dispatch(hyprlandCommands(window, rect, placement.focus, await lua, await cursor));
         }
         const now = await find(title);
-        return now !== null && sameFrame(now.frame, whole(rect), PLACED_SLACK);
+        const { x, y } = whole(rect);
+        return (
+          now !== null &&
+          Math.abs(now.frame.x - x) <= PLACED_SLACK &&
+          Math.abs(now.frame.y - y) <= PLACED_SLACK
+        );
       });
     },
     warp(cursor: Promise<unknown>): Promise<void> {
