@@ -6,16 +6,9 @@ import type {
   ConversationMode,
   ModelCatalogEntry,
   ReplyMode,
-  SpaceMember,
   ThinkingLevel,
 } from "@rakazo/contracts";
-import {
-  BOT_NAME_MAX_LENGTH,
-  botTransferRecipients,
-  isBuiltinToolName,
-  memberLimits,
-  resolveBotAvatarSet,
-} from "@rakazo/contracts";
+import { BOT_NAME_MAX_LENGTH, isBuiltinToolName, resolveBotAvatarSet } from "@rakazo/contracts";
 import { botModelKey, botModelState, composerDraftKey } from "@rakazo/core";
 import { localizeModelEntry } from "@rakazo/i18n/model-provider";
 import {
@@ -45,6 +38,7 @@ import { useLab } from "../../../lib/use-lab";
 import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
+import { BotAccessSection } from "./bot-access-section";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -55,6 +49,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { useBotTransfer } from "./bot-transfer";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
@@ -70,10 +65,6 @@ const ShareBotTemplateDialog = lazyOverlay(() =>
   import("../../../components/bot-templates/share-bot-template-dialog").then(
     (module) => module.ShareBotTemplateDialog,
   ),
-);
-
-const TransferBotDialog = lazyOverlay(() =>
-  import("./transfer-bot-dialog").then((module) => module.TransferBotDialog),
 );
 
 /** The fields saved together as soon as one changes, in the order their saved snapshot keeps them. */
@@ -104,6 +95,7 @@ export function BotSettings({
   onSave,
   onExport,
   onClear,
+  onConnectProvider,
   focusModel = 0,
 }: {
   bot: Bot;
@@ -135,6 +127,8 @@ export function BotSettings({
   }) => Promise<void>;
   onExport: () => Promise<void>;
   onClear: () => void;
+  /** Opens Settings → Models directly on a local CLI provider's setup form. */
+  onConnectProvider?: (provider: string) => void;
 }) {
   const { t } = useLingui();
   const ids = useId();
@@ -210,7 +204,6 @@ export function BotSettings({
     setChangedBefore(changed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [transferring, setTransferring] = useState(false);
   useEffect(() => {
     if (!settingsOpen || !modelFocusPending.current) return;
     modelFocusPending.current = false;
@@ -246,24 +239,7 @@ export function BotSettings({
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
   const catalog = catalogQuery.data ?? NO_CATALOG;
   const me = meQuery.data ?? null;
-  const canTransfer = Boolean(bot.canChangeConversationMode) && !bot.archivedAt;
-  const membersQuery = useQuery({
-    ...queries.spaces.members.list.queryOptions({ input: { spaceId: bot.spaceId } }),
-    enabled: canTransfer,
-  });
-  const policyQuery = useQuery({
-    ...queries.spacePolicy.get.queryOptions(),
-    enabled: canTransfer,
-  });
-  // Nobody is offered until the Space's rules load: they may bar some members.
-  const recipients =
-    policyQuery.data && me
-      ? botTransferRecipients(membersQuery.data?.members ?? NO_MEMBERS, {
-          ownerId: bot.ownerId,
-          viewerId: me.userId,
-          botsLocked: memberLimits(policyQuery.data).botsLocked,
-        })
-      : NO_MEMBERS;
+  const transfer = useBotTransfer(bot, me?.userId);
   // A failed catalog load must not clear an existing thinkingLevel override on save.
   const modelMetaReady =
     credentialsQuery.data !== undefined &&
@@ -334,6 +310,7 @@ export function BotSettings({
     selectedModel,
     shownKey,
     choices: modelChoices,
+    connectableCliProviders,
     thinkingLevels: thinkingOptions,
     defaultThinkingLevel,
     pickedModelKey,
@@ -593,6 +570,8 @@ export function BotSettings({
     </Button>
   );
 
+  const canEdit = bot.canEdit ?? true;
+  const canManageAccess = bot.canManageAccess ?? false;
   return (
     <div data-testid="bot-settings">
       {view !== "settings" ? (
@@ -641,14 +620,16 @@ export function BotSettings({
                   <Trans>Share as template</Trans>
                 </DropdownMenuItem>
               ) : null}
-              {canTransfer && recipients.length > 0 ? (
-                <DropdownMenuItem onClick={() => setTransferring(true)}>
+              {transfer.offered ? (
+                <DropdownMenuItem onClick={transfer.start}>
                   <Trans>Transfer ownership</Trans>
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem variant="destructive" onClick={onClear}>
-                <Trans>Clear conversation</Trans>
-              </DropdownMenuItem>
+              {canEdit || bot.conversationMode === "private" ? (
+                <DropdownMenuItem variant="destructive" onClick={onClear}>
+                  <Trans>Clear conversation</Trans>
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
           {headerButtons}
@@ -665,6 +646,7 @@ export function BotSettings({
               size={76}
               onGenerate={canGenerateAvatar ? askForPictures : undefined}
               avatarSet={avatarSet}
+              disabled={!canEdit}
               onChange={(newColor, nextAvatarSet) => {
                 setColor(newColor);
                 if (nextAvatarSet !== undefined) setAvatarSet(nextAvatarSet);
@@ -681,6 +663,7 @@ export function BotSettings({
             value={name}
             maxLength={BOT_NAME_MAX_LENGTH}
             className="text-heading2 font-semibold"
+            disabled={!canEdit}
             onCommit={(value) => {
               if (!value.trim()) return;
               setName(value.trim());
@@ -718,7 +701,7 @@ export function BotSettings({
                 )
               }
               action={
-                routineCount > 0 ? (
+                routineCount > 0 && canEdit ? (
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -766,6 +749,8 @@ export function BotSettings({
                 containerRef={modelRef}
                 locked={lockedModelLabel}
                 choices={modelChoices}
+                connectProviders={connectableCliProviders}
+                onConnectProvider={onConnectProvider}
                 value={shownKey}
                 onModelChange={(key) => {
                   const picked = pickedModelKey(key);
@@ -778,11 +763,13 @@ export function BotSettings({
                 onThinkingLevelChange={(level) =>
                   setThinkingLevel(savedThinkingLevel(level as ThinkingLevel) ?? "")
                 }
+                disabled={saving || !canEdit}
               />
               <SwitchRow
                 id={`${ids}-notify-finish`}
                 label={<Trans>Notifications</Trans>}
                 checked={notifyOnFinish}
+                disabled={saving || !canEdit}
                 onChange={(checked) => {
                   setNotifyOnFinish(checked);
                   void enqueueSave({ notifyOnFinish: checked });
@@ -792,7 +779,7 @@ export function BotSettings({
                 id={`${ids}-own-computer`}
                 label={<Trans>Own computer</Trans>}
                 checked={computerMode === "dedicated"}
-                disabled={saving}
+                disabled={saving || !canEdit || bot.access === "selected"}
                 onChange={(checked) => setComputerMode(checked ? "dedicated" : "team")}
               />
               {/* Read only once the settings are open: listing versions reads object storage. */}
@@ -803,6 +790,7 @@ export function BotSettings({
                   id={`${ids}-auto-speak`}
                   label={<Trans>Read replies aloud</Trans>}
                   checked={autoSpeak}
+                  disabled={saving || !canEdit}
                   onChange={setAutoSpeak}
                 />
               ) : null}
@@ -811,6 +799,7 @@ export function BotSettings({
                   ids={ids}
                   voices={voices}
                   voiceId={voiceId}
+                  disabled={saving || !canEdit}
                   onVoiceIdChange={setVoiceId}
                 />
               ) : null}
@@ -819,7 +808,7 @@ export function BotSettings({
                   id={`${ids}-daily-check-ins`}
                   label={<Trans>Daily check-ins on unfinished work</Trans>}
                   checked={dailyCheckIns}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   onChange={(checked) => {
                     setDailyCheckIns(checked);
                     void enqueueSave({ dailyCheckIns: checked });
@@ -831,7 +820,7 @@ export function BotSettings({
                   id={`${ids}-cross-space`}
                   label={<Trans>Allow cross-space bot communication</Trans>}
                   checked={crossSpaceCommunication}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   onChange={(checked) => {
                     setCrossSpaceCommunication(checked);
                     void enqueueSave({ crossSpaceCommunication: checked });
@@ -843,7 +832,7 @@ export function BotSettings({
                   id={`${ids}-fleet-management`}
                   label={<Trans>Manage other bots</Trans>}
                   checked={fleetManagement}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   onChange={(checked) => {
                     setFleetManagement(checked);
                     void enqueueSave({ fleetManagement: checked });
@@ -855,7 +844,7 @@ export function BotSettings({
                   id={`${ids}-brief-updates`}
                   label={<Trans>Reply in short texts</Trans>}
                   checked={replyMode === "messages"}
-                  disabled={saving}
+                  disabled={saving || !canEdit}
                   onChange={(checked) => {
                     const next = checked ? "messages" : "chat";
                     setReplyMode(next);
@@ -876,15 +865,20 @@ export function BotSettings({
                 />
               ) : null}
             </SettingsCard>
-            <InstructionSettings key={bot.id} bot={bot} />
+            {canManageAccess && settingsOpen ? (
+              <BotAccessSection
+                botId={bot.id}
+                refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
+                privateChats={bot.conversationMode === "private"}
+              />
+            ) : null}
+            <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>
               <Suspense fallback={null}>
                 <KnowledgeSection
                   botId={bot.id}
                   privateChats={bot.conversationMode === "private"}
-                  canEditBotMemory={
-                    Boolean(bot.canChangeConversationMode) || bot.conversationMode !== "private"
-                  }
+                  canEditBotMemory={canEdit}
                 />
               </Suspense>
             </ErrorBoundary>
@@ -893,11 +887,13 @@ export function BotSettings({
               description={description}
               onDescriptionChange={setDescription}
               onCommit={() => void enqueueSave()}
+              disabled={!canEdit}
             />
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
                 disabledBuiltinTools={disabledBuiltinTools}
+                disabled={!canEdit}
                 onDisable={disableBuiltinTool}
                 onEnable={(toolName) => {
                   const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
@@ -915,21 +911,12 @@ export function BotSettings({
           <ShareBotTemplateDialog botId={bot.id} onClose={() => setSharing(false)} />
         </Suspense>
       ) : null}
-      {transferring ? (
-        <Suspense fallback={null}>
-          <TransferBotDialog
-            bot={bot}
-            members={recipients}
-            onClose={() => setTransferring(false)}
-          />
-        </Suspense>
-      ) : null}
+      {transfer.dialog}
     </div>
   );
 }
 
 const NO_CREDENTIALS: never[] = [];
-const NO_MEMBERS: SpaceMember[] = [];
 const NO_CATALOG: ModelCatalogEntry[] = [];
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
@@ -942,6 +929,7 @@ function InlineProfileField({
   value,
   maxLength,
   className,
+  disabled,
   onCommit,
 }: {
   label: string;
@@ -949,11 +937,15 @@ function InlineProfileField({
   value: string;
   maxLength: number;
   className: string;
+  disabled?: boolean;
   onCommit: (value: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
   const cancelled = useRef(false);
+  if (disabled) {
+    return <span className={`min-w-0 max-w-full break-words px-2 ${className}`}>{value}</span>;
+  }
   function commit() {
     if (cancelled.current) return;
     setEditing(false);

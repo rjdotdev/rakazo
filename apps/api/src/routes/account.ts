@@ -64,6 +64,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { aiConsentStatus, allowAiConsent, declineAiConsent } from "../account/ai-consent.js";
+import { submitFeedback } from "../account/feedback.js";
 import {
   createAccessGrant,
   listAccessGrants,
@@ -83,18 +84,18 @@ import {
   toVoiceStatus,
   updateVoiceSpeechModel,
   voiceContext,
-  voiceCredentialServer,
   voiceProviderFor,
   withVoiceConnection,
 } from "../calls/voice.js";
 import { createVoiceCatalogCache } from "../calls/voice-catalog-cache.js";
-import { accountVoiceCatalog, voiceCredentialLink } from "../calls/voice-model-connection.js";
+import { accountVoiceCatalog, voiceCredentialDetails } from "../calls/voice-model-connection.js";
 import {
   recordCreditsChoice,
   recordSignInStep,
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { updaterRoutes } from "../updater/updater-routes.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
@@ -156,6 +157,17 @@ export function accountRoutes(ctx: RouterContext) {
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    feedback: {
+      submit: authed.feedback.submit.handler(({ context, input }) => {
+        if (!deps.billing) {
+          throw new ClientError(
+            "FORBIDDEN",
+            "In-app feedback is only available on hosted deployments.",
+          );
+        }
+        return submitFeedback(deps.prisma, context.actor, input);
+      }),
+    },
     cloudComputers: {
       size: {
         get: authed.cloudComputers.size.get.handler(
@@ -408,17 +420,7 @@ export function accountRoutes(ctx: RouterContext) {
         );
       }),
     },
-    updater: {
-      status: authed.updater.status.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      check: authed.updater.check.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-      apply: authed.updater.apply.handler(() => {
-        throw new ORPCError("FORBIDDEN");
-      }),
-    },
+    updater: updaterRoutes(ctx),
     approvalRules: {
       effective: authed.approvalRules.effective.handler(async ({ context }) => {
         const { target, rules, preference } = await readEffectiveApprovalRules(
@@ -743,19 +745,18 @@ export function accountRoutes(ctx: RouterContext) {
           }),
           listVoicePreferences(deps.prisma, target),
         ]);
-        return Promise.all(
-          rows.map(async (row) => {
-            const preference = preferences.find((saved) => saved.credentialId === row.id);
-            return toVoiceCredential({
-              ...row,
-              isDefault: preference?.isDefault ?? false,
-              voiceId: preference?.voiceId ?? "",
-              speechModel: preference?.speechModel ?? "",
-              server: await voiceCredentialServer(deps, context.actor, row),
-              ...(await voiceCredentialLink(deps, context.actor, row)),
-            });
-          }),
-        );
+        const byCredential = new Map(preferences.map((saved) => [saved.credentialId, saved]));
+        const details = await voiceCredentialDetails(deps, context.actor, rows);
+        return rows.map((row, index) => {
+          const preference = byCredential.get(row.id);
+          return toVoiceCredential({
+            ...row,
+            isDefault: preference?.isDefault ?? false,
+            voiceId: preference?.voiceId ?? "",
+            speechModel: preference?.speechModel ?? "",
+            ...details[index],
+          });
+        });
       }),
       connect: authed.voice.connect.handler(async ({ context, input }) => {
         const credential = await persistVoiceCredential(deps, context.actor, {
