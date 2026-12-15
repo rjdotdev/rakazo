@@ -34,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   voiceForBot: vi.fn(),
   setVoiceForBot: vi.fn(),
   rpc: vi.fn(),
+  members: vi.fn(),
+  policy: vi.fn(),
   saved: {} as Record<string, unknown>,
   loadBot: vi.fn(),
   back: vi.fn(),
@@ -94,6 +96,7 @@ vi.mock("../api/api", () => ({
         "bots/restoreInstructions",
         "export/bot",
         "threads/clear",
+        "bots/transferOwnership",
       ].includes(procedure)
     )
       return mocks.rpc(procedure, input);
@@ -117,9 +120,20 @@ vi.mock("../api/api", () => ({
         ...mocks.saved,
       };
     }
+    if (procedure === "spacePolicy/get")
+      return (
+        (await mocks.policy()) ?? {
+          model: null,
+          membersCreateBots: true,
+          allowedTools: null,
+          canEdit: true,
+        }
+      );
+    if (procedure === "spaces/members/list")
+      return (await mocks.members(input)) ?? { spaceName: "", members: [], canManage: false };
     if (procedure === "scratchpad/list") return mocks.work;
     if (procedure === "memory/list") return mocks.docs;
-    if (procedure === "me") return {};
+    if (procedure === "me") return { userId: "user-a" };
     return [];
   },
 }));
@@ -624,6 +638,72 @@ describe("bot settings device voice menu", () => {
     mocks.rpc.mockResolvedValueOnce({ ok: true });
     await act(async () => mocks.alert.mock.calls.at(-1)![2][1].onPress());
     expect(mocks.rpc).toHaveBeenCalledWith("threads/clear", { botId: "bot-fixture" });
+  });
+
+  it("hands the bot to a member chosen from the menu once confirmed", async () => {
+    const ada = { userId: "user-a", name: "Ada Lovelace", email: "ada@example.com", role: "owner" };
+    const grace = {
+      userId: "user-b",
+      name: "Grace Hopper",
+      email: "gh@example.com",
+      role: "member",
+    };
+    mocks.members.mockResolvedValue({ spaceName: "Team", members: [ada, grace], canManage: true });
+    mocks.saved = { spaceId: "space-a", ownerId: "user-a", canChangeConversationMode: true };
+    await render();
+    const transfer = container.querySelector('[data-menu="New owner"]')!;
+    expect(mocks.members).toHaveBeenCalledWith({ spaceId: "space-a" });
+    const choices = [...transfer.querySelectorAll<HTMLButtonElement>("button")];
+    expect(choices.map((node) => node.textContent)).toEqual(["Grace Hopper"]);
+    await act(async () => choices[0]!.click());
+    expect(mocks.alert.mock.calls.at(-1)![0]).toBe("Transfer to Grace Hopper?");
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    mocks.rpc.mockResolvedValueOnce({ ok: true });
+    await act(async () => mocks.alert.mock.calls.at(-1)![2][1].onPress());
+    expect(mocks.rpc).toHaveBeenCalledWith("bots/transferOwnership", {
+      botId: "bot-fixture",
+      userId: "user-b",
+    });
+    expect(mocks.back).toHaveBeenCalled();
+  });
+
+  it("offers no transfer until the Space's rules have loaded", async () => {
+    const ada = { userId: "user-a", name: "Ada Lovelace", email: "ada@example.com", role: "owner" };
+    const grace = {
+      userId: "user-b",
+      name: "Grace Hopper",
+      email: "gh@example.com",
+      role: "member",
+    };
+    mocks.members.mockResolvedValueOnce({
+      spaceName: "Team",
+      members: [ada, grace],
+      canManage: true,
+    });
+    mocks.policy.mockReturnValueOnce(new Promise(() => {}));
+    mocks.saved = { spaceId: "space-a", ownerId: "user-a", canChangeConversationMode: true };
+    await render();
+    expect(mocks.members).toHaveBeenCalledWith({ spaceId: "space-a" });
+    expect(container.querySelector('[data-menu="New owner"]')).toBeNull();
+  });
+
+  it("offers no transfer to someone who may not hand the bot on", async () => {
+    mocks.saved = { spaceId: "space-a", ownerId: "user-a", canChangeConversationMode: false };
+    await render();
+    expect(container.querySelector('[data-menu="New owner"]')).toBeNull();
+    expect(mocks.members).not.toHaveBeenCalled();
+  });
+
+  it("offers no transfer for an archived bot", async () => {
+    mocks.saved = {
+      spaceId: "space-a",
+      ownerId: "user-a",
+      canChangeConversationMode: true,
+      archivedAt: "2026-12-01T00:00:00.000Z",
+    };
+    await render();
+    expect(container.querySelector('[data-menu="New owner"]')).toBeNull();
+    expect(mocks.members).not.toHaveBeenCalled();
   });
 
   it("opens avatar controls from the header and closes the sheet", async () => {

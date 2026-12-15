@@ -349,6 +349,20 @@ export async function assertComputerQuotaForRestore(
 }
 
 /**
+ * A computer handed to someone with its bot counts toward their limit from then on, so it waits
+ * for room under the same per-user lock as create. Call before the row changes hands.
+ */
+export async function assertComputerQuotaForHandover(
+  tx: Pick<Prisma.TransactionClient, "computer" | "$queryRaw">,
+  userId: string,
+): Promise<void> {
+  const limit = resolveMaxComputersPerUser();
+  if (limit <= 0) return;
+  await lockUserForComputerQuota(tx, userId);
+  if ((await countInUseComputersForUser(tx, userId)) >= limit) throw new ComputerLimitError(limit);
+}
+
+/**
  * Unarchive a bot while holding the same per-user quota lock as create.
  *
  * Concurrent restores of archived bots on distinct computers can both pass an

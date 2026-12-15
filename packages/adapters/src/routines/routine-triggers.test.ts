@@ -335,9 +335,9 @@ describe("storeBotWebhookKey", () => {
     signal: new AbortController().signal,
   };
 
-  function keyPrisma(current: string | null, locked: string | null = current) {
+  function keyPrisma(current: string | null, locked: string | null = current, owner = "owner-1") {
     const tx = {
-      $queryRaw: vi.fn(async () => [{ webhookSecretId: locked }]),
+      $queryRaw: vi.fn(async () => [{ webhookSecretId: locked, userId: owner }]),
       secret: { create: vi.fn(), deleteMany: vi.fn() },
       bot: { update: vi.fn() },
     };
@@ -398,6 +398,17 @@ describe("storeBotWebhookKey", () => {
       ),
     ).toBeNull();
     expect(raced.tx.secret.create).not.toHaveBeenCalled();
+  });
+
+  it("saves no key for an owner who has handed the bot on meanwhile", async () => {
+    const { prisma, tx, put } = keyPrisma("secret-old", "secret-old", "owner-2");
+    expect(
+      await storeBotWebhookKey({ prisma, secretStore: store(put) }, target, context, {
+        replace: true,
+      }),
+    ).toBeNull();
+    expect(tx.secret.create).not.toHaveBeenCalled();
+    expect(tx.bot.update).not.toHaveBeenCalled();
   });
 
   it("rotates and deletes the previous key when replacing", async () => {

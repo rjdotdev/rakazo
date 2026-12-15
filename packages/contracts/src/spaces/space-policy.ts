@@ -72,6 +72,21 @@ export function allowedSpaceToolIds(
     .map((key) => key.slice(prefix.length));
 }
 
+export function botTransferRecipients<
+  T extends { userId: string; role: string; deactivated?: boolean },
+>(
+  members: readonly T[],
+  bot: { ownerId: string | null | undefined; viewerId: string; botsLocked: boolean },
+): T[] {
+  return members.filter(
+    (member) =>
+      member.userId !== bot.ownerId &&
+      member.userId !== bot.viewerId &&
+      !member.deactivated &&
+      (!bot.botsLocked || member.role === "owner"),
+  );
+}
+
 /** What a Space's policy keeps this member from doing; an owner is held only to its model. */
 export function memberLimits(view: SpacePolicyView | null | undefined) {
   const member = view ? !view.canEdit : false;

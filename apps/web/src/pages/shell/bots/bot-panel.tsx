@@ -49,6 +49,7 @@ import {
   ToolsGroup,
   VoiceRow,
 } from "./bot-settings-sections";
+import { useBotTransfer } from "./bot-transfer";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
@@ -238,6 +239,7 @@ export function BotSettings({
   const credentials = credentialsQuery.data ?? NO_CREDENTIALS;
   const catalog = catalogQuery.data ?? NO_CATALOG;
   const me = meQuery.data ?? null;
+  const transfer = useBotTransfer(bot, me?.userId);
   // A failed catalog load must not clear an existing thinkingLevel override on save.
   const modelMetaReady =
     credentialsQuery.data !== undefined &&
@@ -618,6 +620,11 @@ export function BotSettings({
                   <Trans>Share as template</Trans>
                 </DropdownMenuItem>
               ) : null}
+              {transfer.offered ? (
+                <DropdownMenuItem onClick={transfer.start}>
+                  <Trans>Transfer ownership</Trans>
+                </DropdownMenuItem>
+              ) : null}
               {canEdit || bot.conversationMode === "private" ? (
                 <DropdownMenuItem variant="destructive" onClick={onClear}>
                   <Trans>Clear conversation</Trans>
@@ -904,6 +911,7 @@ export function BotSettings({
           <ShareBotTemplateDialog botId={bot.id} onClose={() => setSharing(false)} />
         </Suspense>
       ) : null}
+      {transfer.dialog}
     </div>
   );
 }

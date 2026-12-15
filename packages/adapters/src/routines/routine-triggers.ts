@@ -574,9 +574,12 @@ export async function storeBotWebhookKey(
   // A key another request saved first, or a bot gone meanwhile, leaves this one unheld: drop it.
   const saved = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>
     deps.prisma.$transaction(async (tx) => {
-      const [locked] = await tx.$queryRaw<Array<{ webhookSecretId: string | null }>>`
-      SELECT "webhookSecretId" FROM "bots" WHERE id = ${bot.id} FOR UPDATE`;
-      if (!locked) return false;
+      const [locked] = await tx.$queryRaw<
+        Array<{ webhookSecretId: string | null; userId: string }>
+      >`SELECT "webhookSecretId", "userId" FROM "bots" WHERE id = ${bot.id} FOR UPDATE`;
+      // Webhook runs act as the owner, so a key made for one who has since handed the bot on
+      // is never saved.
+      if (!locked || locked.userId !== bot.userId) return false;
       const previousSecretId = locked.webhookSecretId;
       if (previousSecretId && !options.replace) return false;
       await tx.secret.create({

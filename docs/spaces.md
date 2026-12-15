@@ -78,6 +78,20 @@ their own chat, memory and computer with the bot, and can reach it from their ow
 a bot learns something useful for the whole team in a private chat, it can suggest it as team
 know-how, which the bot's creator or a space owner approves before it reaches every member's chat.
 
+### Handing a bot to someone else
+
+A bot's creator or a space owner can give it to another member with **Transfer ownership** in the
+bot's menu. The bot's mail, files and the sites it's signed in to go with it, and so does the chat
+of a shared bot. The routines its owner made in that chat go to the new owner too, paused until
+they turn them back on. With a private bot, everyone keeps their private chat with it, the old
+owner too, whose routines there are paused. Its webhook key stops working, and so does browser
+routing through the old owner's device. The old owner's chat-app links to a shared bot end, and a
+workspace they connected to it stops answering until they point it at another of their bots. A bot
+with its own computer takes it to the new owner, and the transfer is refused when that would take
+them past their computer limit. It is also refused while the bot is still working on something its
+owner asked of it, until that finishes or is stopped. When the space stops members from creating
+bots, only a space owner can give a bot to a member.
+
 ### Leaving
 
 The owner can remove people, and anyone else can **Leave**. What a person who leaves made in the
