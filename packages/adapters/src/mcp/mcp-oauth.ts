@@ -36,6 +36,7 @@ import {
   serverSecretOwner,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { loadTrustedCaCertificates } from "../computers/trusted-ca-certificates.js";
 import { combineSignals, sanitizeConnectorError } from "../integrations/connector-safety.js";
 import { isUnreachableHost } from "../integrations/connector-source.js";
 import { advisoryLock } from "../locks/advisory-lock.js";
@@ -163,7 +164,13 @@ function resolveClientInformation(
   };
 }
 
-type ServerRef = { id: string; endpoint: string | null; secretId: string | null };
+type ServerRef = {
+  id: string;
+  endpoint: string | null;
+  secretId: string | null;
+  /** A member's own server: whose trusted CAs its sign-in trusts. An organization's has none. */
+  userId?: string | null;
+};
 type ActorRef = { spaceId: string; userId: string };
 
 class McpCredentialRefusedError extends Error {}
@@ -652,6 +659,8 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
 
 type Pending = {
   serverId: string;
+  /** The member who owns the server, whose trusted CAs the exchange trusts. */
+  serverOwnerId: string | null;
   spaceId: string;
   userId: string;
   /** The MCP endpoint, or for a stdio server (which has none) its authorization server. */
@@ -693,6 +702,8 @@ function oauthFetch(
    * server, which could name any token endpoint and receive the shared secret.
    */
   restrictToEndpointOrigin = false,
+  /** CA certificates (PEM) the server owner trusts, on top of the usual roots. */
+  trustedCertificates?: readonly string[],
 ): {
   fetch: typeof fetch;
   close: () => Promise<void>;
@@ -721,6 +732,7 @@ function oauthFetch(
       allowHttpLocalhost: localHttp,
       allowLocalHttpCredentials: localHttp,
       allowPrivateEndpoint,
+      ...(trustedCertificates?.length ? { trustedCertificates } : {}),
     },
     { headers },
     network,
@@ -1021,6 +1033,13 @@ export class McpOAuthBroker {
     return this.defaultClients.secrets();
   }
 
+  /** The CAs a member's own server is reached with; an organization's server trusts none. */
+  private async ownerCertificates(userId: string | null | undefined) {
+    if (!userId) return undefined;
+    const certificates = await loadTrustedCaCertificates(this.prisma, userId);
+    return certificates.map((certificate) => certificate.pem);
+  }
+
   /**
    * Inspects a remote MCP server's RFC 9728 / RFC 8414 OAuth metadata to learn whether signing in
    * needs a pre-registered OAuth client. Degrades safely on any network, timeout or parse failure.
@@ -1196,6 +1215,7 @@ export class McpOAuthBroker {
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
       atIssuerOnly,
+      await this.ownerCertificates(server.userId),
     );
     let retryOnLoopback = false;
     try {
@@ -1282,6 +1302,7 @@ export class McpOAuthBroker {
     expiry.unref?.();
     this.pending.set(sessionId, {
       serverId: server.id,
+      serverOwnerId: server.userId,
       spaceId: input.spaceId,
       userId: input.userId,
       endpoint: target,
@@ -1357,6 +1378,7 @@ export class McpOAuthBroker {
       if (!server.endpoint && !startedAtIssuer) throw new McpOAuthRefusedError(SESSION_INVALID);
       pending = {
         serverId: server.id,
+        serverOwnerId: server.userId,
         spaceId: input.spaceId,
         userId: input.userId,
         endpoint: session.endpoint,
@@ -1411,6 +1433,8 @@ export class McpOAuthBroker {
       { oauth: { clientInformation: pending.provider.clientInformation() } },
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
+      false,
+      await this.ownerCertificates(pending.serverOwnerId),
     );
     try {
       if (pending.stdio)
@@ -1566,6 +1590,7 @@ export class McpOAuthBroker {
                 holdSecretNotifications(() =>
                   this.refreshGrant(
                     server.id,
+                    server.userId,
                     endpoint,
                     target,
                     context,
@@ -1591,6 +1616,7 @@ export class McpOAuthBroker {
    */
   private async refreshGrant(
     serverId: string,
+    serverOwnerId: string | null | undefined,
     endpoint: string | null,
     target: string,
     context: ActorRef,
@@ -1605,6 +1631,8 @@ export class McpOAuthBroker {
       {},
       this.allowPrivateEndpoint,
       this.defaultClientSecrets(),
+      false,
+      await this.ownerCertificates(serverOwnerId),
     );
     let stored: { id: string; ciphertext: string } | undefined;
     let rotated: { material: OAuthMaterial; grant: TokenGrant; spent: string | null } | undefined;

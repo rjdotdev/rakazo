@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { getCACertificates } from "node:tls";
 import { ipVersion } from "@rakazo/contracts";
 import type { Dispatcher } from "undici";
 import { Agent, EnvHttpProxyAgent, Pool } from "undici";
@@ -76,6 +77,11 @@ export function createCheckedProxyDispatcher(
   connectTimeout?: number,
   responseTimeouts?: Pick<Agent.Options, "headersTimeout" | "bodyTimeout">,
   pooled?: PooledProxyOptions,
+  /**
+   * CA certificates (PEM) the destination's server certificate may also chain to, on top of the
+   * process's usual roots. Only the destination's TLS gets them, never the proxy's.
+   */
+  trustedCertificates?: readonly string[],
 ): Dispatcher {
   const {
     httpProxy,
@@ -88,9 +94,15 @@ export function createCheckedProxyDispatcher(
   }
   // Parsed before the direct-route return so a bad list is refused however the proxy is set.
   const connectByHostname = parseProxyConnectHostPatterns(patterns);
+  // Setting `ca` replaces the roots, so the usual ones come first.
+  const destinationCa =
+    trustedCertificates?.length && !pooled
+      ? { ca: [...getCACertificates("default"), ...trustedCertificates] }
+      : undefined;
   const connect = {
     ...(connectTimeout === undefined ? {} : { timeout: connectTimeout }),
     ...pooled?.tls,
+    ...destinationCa,
     autoSelectFamilyAttemptTimeout: ADDRESS_ATTEMPT_TIMEOUT_MS,
     lookup: createAddressCheckedLookup(resolve, validate),
   };
@@ -106,7 +118,9 @@ export function createCheckedProxyDispatcher(
           proxyTls: pooled.tls,
           requestTls: { ...pooled.tls, servername: pooled.servername },
         }
-      : {}),
+      : destinationCa
+        ? { requestTls: destinationCa }
+        : {}),
     ...(connectTimeout === undefined ? {} : { connectTimeout }),
     proxyTunnel: true,
     clientFactory: (origin, options) => {

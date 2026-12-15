@@ -152,6 +152,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "OrganizationModelConnection",
   "UserVoiceCredential",
   "TrustedLinkSite",
+  "TrustedCaCertificate",
   "FeedbackReport",
   "PaymentWallet",
   "Purchase",

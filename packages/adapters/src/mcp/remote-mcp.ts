@@ -80,6 +80,12 @@ export interface RemoteUrlPolicy {
 interface SafeRemoteFetchPolicy extends RemoteUrlPolicy {
   /** Follow safe redirects (same-origin and HTTPS apex <-> www). Default off. */
   allowSafeRedirects?: boolean | SafeRedirectOptions;
+  /**
+   * CA certificates (PEM) a server's certificate may also chain to, besides the usual roots: the
+   * ones the connector's owner added. A fetch someone installed in place of Node's own keeps its
+   * own trust.
+   */
+  trustedCertificates?: readonly string[];
 }
 
 export interface RemoteTransportDependencies {
@@ -686,6 +692,8 @@ export function createSafeRemoteFetch(
     (addresses, hostname) => assertSafeRemoteAddresses(addresses, hostname, policy),
     undefined,
     responseTimeouts,
+    undefined,
+    policy.trustedCertificates,
   );
   // Injected fetches are not given this Agent; they keep the original hostname
   // for TLS/SNI and pin TCP to the already-validated address through dns.lookup.

@@ -250,3 +250,20 @@ export const COMPUTER_SIZE_SPECS: Record<ComputerSize, { vcpus: number; memoryGb
   large: { vcpus: 8, memoryGb: 16 },
   xlarge: { vcpus: 16, memoryGb: 32 },
 };
+
+/** How many CA certificates one account can add; each computer and connector loads all of them. */
+export const TRUSTED_CA_CERTIFICATE_LIMIT = 20;
+/** The longest certificate text accepted, PEM or base64 DER; real CA certificates are far smaller. */
+export const TRUSTED_CA_CERTIFICATE_MAX_CHARS = 16_384;
+
+/** One certificate authority the signed-in account added, as the list shows it. */
+export const TrustedCaCertificateSchema = z.object({
+  id: z.string(),
+  /** The subject's common or organization name. */
+  name: z.string(),
+  /** SHA-256 of the certificate, hex in pairs separated by colons. */
+  fingerprint: z.string(),
+  expiresAt: z.string(),
+  addedAt: z.string(),
+});
+export type TrustedCaCertificate = z.infer<typeof TrustedCaCertificateSchema>;
