@@ -59,6 +59,7 @@ import {
   getBotAccess,
   IsolationError,
   isRecordNotFound,
+  readBotAnalytics,
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
@@ -518,6 +519,9 @@ export function botsRoutes(ctx: RouterContext) {
       ),
       setAccess: authed.bots.setAccess.handler(({ context, input }) =>
         setBotAccess(deps.prisma, context.actor, input),
+      ),
+      analytics: authed.bots.analytics.handler(({ context, input }) =>
+        readBotAnalytics(deps.prisma, context.actor, input),
       ),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);

@@ -39,6 +39,7 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
+import { BotAnalyticsSection } from "./bot-analytics-section";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -711,6 +712,7 @@ export function BotSettings({
             </PanelSection>
           ) : null}
           <PagesList botId={bot.id} preview={{ onOpenAll: () => onViewChange?.("pages") }} />
+          {canManageAccess ? <BotAnalyticsSection botId={bot.id} /> : null}
         </div>
         <ErrorBoundary fallback={<SectionLoadFailed />}>
           <Suspense fallback={null}>

@@ -388,6 +388,15 @@ export const areas = [
         status: "done",
       },
       {
+        id: "bot-analytics",
+        name: "See how many people use a shared bot",
+        web: ["panel:settings"],
+        mobile: ["bot-analytics/index"],
+        exact: [],
+        status: "missing",
+        gap: "Exact has no analytics for a shared bot.",
+      },
+      {
         id: "bot-archive",
         name: "Archive or delete a bot",
         web: ["panel:settings"],

@@ -33,6 +33,7 @@ import {
   SetBotAccessInput,
   UpdateBotInput,
 } from "./bot.js";
+import { BotAnalyticsInput, BotAnalyticsSchema } from "./bot-analytics.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
 import {
   MemoryDocumentSchema,
@@ -121,6 +122,8 @@ export const botsRpc = {
     update: oc.input(UpdateBotInput).output(BotSchema),
     getAccess: oc.input(botId).output(BotAccessDetailsSchema),
     setAccess: oc.input(SetBotAccessInput).output(BotAccessDetailsSchema),
+    /** Bot owner or Space owner only. */
+    analytics: oc.input(BotAnalyticsInput).output(BotAnalyticsSchema),
     restoreInstructions: oc
       .input(
         z.object({

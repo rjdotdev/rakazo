@@ -26,6 +26,8 @@ vi.mock("../../../lib/query/rpc", () => {
       list: vi.fn(async () => []),
       // This server receives no email, so the panel offers no address.
       emailAddress: vi.fn(async () => null),
+      // Nobody but its owner uses the bot, so the panel shows no analytics.
+      analytics: vi.fn(async () => null),
     },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
@@ -351,6 +353,28 @@ it("shows the profile and folds the settings away", async () => {
       (node) => node.firstChild?.textContent,
     ),
   ).toEqual(["Model", "Notifications", "Own computer"]);
+});
+
+it("shows the people who manage a shared bot how many people use it", async () => {
+  vi.mocked(rpc.bots.analytics).mockResolvedValueOnce({ uniqueUsers: 1200, newUsers: 3 });
+  await render("Billing", { canManageAccess: true });
+  const stats = container.querySelector('[data-testid="bot-analytics"]');
+  expect(stats?.textContent).toBe("Unique users1,200New users3");
+  expect(rpc.bots.analytics).toHaveBeenCalledWith({ botId: "bot-1", days: 30 }, expect.anything());
+
+  const ranges = await openOptions(
+    container.querySelector<HTMLElement>('[role="combobox"][aria-label="Date range"]')!,
+  );
+  vi.mocked(rpc.bots.analytics).mockResolvedValueOnce({ uniqueUsers: 4, newUsers: 0 });
+  await act(async () => ranges[0]!.click());
+  await act(flush);
+  expect(rpc.bots.analytics).toHaveBeenLastCalledWith(
+    { botId: "bot-1", days: 7 },
+    expect.anything(),
+  );
+  expect(container.querySelector('[data-testid="bot-analytics"]')?.textContent).toBe(
+    "Unique users4New users0",
+  );
 });
 
 it.each([

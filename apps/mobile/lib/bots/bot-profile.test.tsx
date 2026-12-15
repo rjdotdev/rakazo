@@ -357,6 +357,7 @@ function profileRpc(
     },
     history = async () => ({ runs: [], nextCursor: null }),
     computer = async () => ({ state: "stopped" }),
+    analytics = async () => null,
   }: {
     bot?: () => Promise<unknown>;
     update?: (input: { notifyOnFinish?: boolean }) => Promise<unknown>;
@@ -364,6 +365,7 @@ function profileRpc(
     removeRoutine?: (input: { routineId: string }) => Promise<unknown>;
     history?: (input: { routineId: string; before?: unknown }) => Promise<unknown>;
     computer?: () => Promise<unknown>;
+    analytics?: () => Promise<unknown>;
   } = {},
 ) {
   rpc.mockImplementation((procedure: string, input: never) => {
@@ -374,6 +376,7 @@ function profileRpc(
     if (procedure === "routines/remove") return removeRoutine(input);
     if (procedure === "routines/history") return history(input);
     if (procedure === "computer/status") return computer();
+    if (procedure === "bots/analytics") return analytics();
     return Promise.reject(new Error(`unexpected ${procedure}`));
   });
 }
@@ -410,6 +413,28 @@ describe("bot profile", () => {
       [{ pathname: "/artifacts", params: { botId: "bot-fixture" } }],
       [{ pathname: "/meetings", params: { botId: "bot-fixture" } }],
     ]);
+  });
+
+  it.each([
+    [{ uniqueUsers: 2, newUsers: 1 }, ["Artifacts", "Analytics"]],
+    [null, ["Artifacts"]],
+  ])("links analytics for a shared bot its viewer manages (%o)", async (counts, rows) => {
+    profileRpc(async () => [], {
+      bot: async () => ({ ...fixtureBot, canManageAccess: true }),
+      analytics: async () => counts,
+    });
+    await render(createElement(BotProfile));
+
+    const labels = [...container.querySelectorAll("button")].map((node) => node.textContent);
+    const at = labels.indexOf("Artifacts");
+    expect(labels.slice(at, at + rows.length)).toEqual(rows);
+    expect(labels.includes("Analytics")).toBe(counts !== null);
+    if (!counts) return;
+    button("Analytics").click();
+    expect(push).toHaveBeenLastCalledWith({
+      pathname: "/bot-analytics",
+      params: { botId: "bot-fixture" },
+    });
   });
 
   it("keeps the bot's less common actions in its … menu, and clears the open chat", async () => {

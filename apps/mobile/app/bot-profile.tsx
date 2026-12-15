@@ -47,6 +47,10 @@ function BotProfileScreen() {
   const computer =
     computerRead.isFetchedAfterMount && !computerRead.isError ? computerRead.data : null;
   const name = displayName(bot?.name ?? nameParam, t`Bot`);
+  // Null when nobody else uses the bot; only its owner or a Space owner may read it.
+  const analytics = useScreenQuery(rpcQuery("bots/analytics", { botId, days: 30 }), {
+    enabled: Boolean(botId && bot?.canManageAccess),
+  }).data;
   const { routines } = useBotRoutines(botId);
   const me = useScreenQuery(rpcQuery("me")).data;
   const actions = useBotProfileActions(botId, name, {
@@ -157,6 +161,22 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
+        {analytics ? (
+          <SettingsRow
+            key="analytics"
+            accessibilityRole="button"
+            chevron="right"
+            title={t`Analytics`}
+            leading={
+              <NativeSymbol
+                ios="chart.bar"
+                android="stats-chart-outline"
+                color={tokens.mutedForeground}
+              />
+            }
+            onPress={() => router.push({ pathname: "/bot-analytics", params: { botId } })}
+          />
+        ) : null}
         {bot?.meetingsEnabled ? (
           <SettingsRow
             key="meetings"
