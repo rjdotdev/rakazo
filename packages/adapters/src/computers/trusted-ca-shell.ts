@@ -5,7 +5,7 @@ import {
   computerTakesTrustedCas,
   installTrustedCaCertificates,
   loadTrustedCaCertificates,
-  recordTrustedCasInstalled,
+  markComputerForTrustedCas,
   trustedCaShellEnvironment,
 } from "./trusted-ca-certificates.js";
 
@@ -29,14 +29,8 @@ export async function trustedCaEnvironment(
     folder = (async () => {
       const certificates = await loadTrustedCaCertificates(ctx.deps.prisma, stored.userId);
       if (certificates.length === 0) return undefined;
-      const installed = await installTrustedCaCertificates(
-        ctx.deps.sandbox,
-        computer,
-        certificates,
-        ctx.context,
-      );
-      await recordTrustedCasInstalled(ctx.deps.prisma, stored.id);
-      return installed;
+      await markComputerForTrustedCas(ctx.deps.prisma, stored.id);
+      return installTrustedCaCertificates(ctx.deps.sandbox, computer, certificates, ctx.context);
     })().catch((error: unknown) => {
       ctx.context.signal.throwIfAborted();
       getLogger().warn("trusted CA certificate setup failed", {

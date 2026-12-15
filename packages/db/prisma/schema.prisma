@@ -2585,8 +2585,9 @@ model Computer {
   diskDismissedPercent    Int?
   /// The running machine is on a provider account its owner connected, which pays for it.
   ownConnection           Boolean                  @default(false)
-  /// When this computer last got its owner's trusted CA certificates. Null once it holds none, so
-  /// only computers that have held some are cleaned when the owner removes the last one.
+  /// When this computer was last about to get its owner's trusted CA certificates. Set before
+  /// they are installed and never cleared, so a computer that may hold some (a failed install,
+  /// a restored home) is always brought back in line with the owner's list when it starts.
   trustedCaSyncedAt       DateTime?
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt

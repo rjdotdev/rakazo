@@ -216,7 +216,7 @@ describe("syncComputerTrustedCas", () => {
     ]);
   });
 
-  it("leaves a computer that never had CAs alone, and clears one whose CAs were removed", async () => {
+  it("leaves a computer that never had CAs alone, and cleans one that had some", async () => {
     const untouched = sandbox();
     const none = prisma([]);
     await syncComputerTrustedCas(
@@ -226,22 +226,46 @@ describe("syncComputerTrustedCas", () => {
       context,
     );
     expect(untouched.requests).toEqual([]);
-    expect(none.updates).toEqual([]);
 
-    const cleared = sandbox();
-    await syncComputerTrustedCas(
-      { prisma: none.client, sandbox: cleared.provider },
-      { id: "computer", userId: "owner", trustedCaSyncedAt: new Date("2026-01-01") },
-      ref,
-      context,
-    );
-    expect(cleared.requests[0]?.env?.RAKAZO_TRUSTED_CA_FINGERPRINTS).toBe("");
-    expect(none.updates).toEqual([
-      {
-        where: { id: "computer", trustedCaSyncedAt: { lte: expect.any(Date) } },
-        data: { trustedCaSyncedAt: null },
-      },
+    // Once marked, a computer is reconciled at every start, so CAs a failed install or a
+    // restored home left behind come off too.
+    const cleaned = sandbox();
+    for (let start = 0; start < 2; start += 1) {
+      await syncComputerTrustedCas(
+        { prisma: none.client, sandbox: cleaned.provider },
+        { id: "computer", userId: "owner", trustedCaSyncedAt: new Date("2026-01-01") },
+        ref,
+        context,
+      );
+    }
+    expect(cleaned.requests.map((request) => request.env?.RAKAZO_TRUSTED_CA_FINGERPRINTS)).toEqual([
+      "",
+      "",
     ]);
+    expect(none.updates).toEqual([]);
+  });
+
+  it("marks the computer before installing, so a failed install is still cleaned later", async () => {
+    const db = prisma([{ fingerprint: CA_FINGERPRINT, pem: CA }]);
+    await expect(
+      syncComputerTrustedCas(
+        { prisma: db.client, sandbox: sandbox(1).provider },
+        { id: "computer", userId: "owner", trustedCaSyncedAt: null },
+        ref,
+        context,
+      ),
+    ).rejects.toThrow(/exited with 1/);
+    expect(db.updates).toEqual([
+      { where: { id: "computer" }, data: { trustedCaSyncedAt: expect.any(Date) } },
+    ]);
+    const shell = prisma([{ fingerprint: CA_FINGERPRINT, pem: CA }]);
+    await trustedCaEnvironment(
+      { deps: { prisma: shell.client, sandbox: sandbox(1).provider }, context, state: {} } as never,
+      ref,
+      { id: "computer", userId: "owner" },
+      {},
+    );
+    expect(shell.updates).toHaveLength(1);
   });
 
   it("skips the user's own machine and fails loudly when setup fails", async () => {

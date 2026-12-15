@@ -265,10 +265,11 @@ export async function installTrustedCaCertificates(
 }
 
 /**
- * Marks a computer as holding trusted CAs, so a later start takes them off again once the owner
- * removes every one. Whatever installs them records it.
+ * Marks a computer as one that may hold trusted CAs, before they are put on it and for good, so
+ * every later start reconciles it with the owner's list: after a failed or interrupted install,
+ * after the owner removes the last one, and after an older home is restored.
  */
-export function recordTrustedCasInstalled(prisma: PrismaClient, computerId: string) {
+export function markComputerForTrustedCas(prisma: PrismaClient, computerId: string) {
   return runAsSystem("record trusted CA certificates on a computer", () =>
     prisma.computer.updateMany({
       where: { id: computerId },
@@ -291,8 +292,8 @@ export function trustedCaShellEnvironment(folder: string): Record<string, string
 
 /**
  * Run as a computer starts or is reused, before its browser opens: puts the owner's CAs on it,
- * or takes them off when the owner has removed every one. A computer whose owner never had any
- * is not touched, so this costs nothing for everyone else.
+ * or takes off any it holds that the owner has removed. A computer that never had any is not
+ * touched, so this costs nothing for everyone else.
  */
 export async function syncComputerTrustedCas(
   deps: { prisma: PrismaClient; sandbox: SandboxProvider },
@@ -301,20 +302,8 @@ export async function syncComputerTrustedCas(
   context: AdapterContext,
 ): Promise<void> {
   if (!computerTakesTrustedCas(ref.kind)) return;
-  const started = new Date();
-  const certificates = await loadTrustedCaCertificates(deps.prisma, computer.userId, started);
+  const certificates = await loadTrustedCaCertificates(deps.prisma, computer.userId);
   if (certificates.length === 0 && !computer.trustedCaSyncedAt) return;
+  if (certificates.length > 0) await markComputerForTrustedCas(deps.prisma, computer.id);
   await installTrustedCaCertificates(deps.sandbox, ref, certificates, context);
-  if (certificates.length > 0) {
-    await recordTrustedCasInstalled(deps.prisma, computer.id);
-    return;
-  }
-  // An install that finished after this one began keeps its mark, so its CAs are still taken
-  // off later if the owner removes them.
-  await runAsSystem("record trusted CA certificates on a computer", () =>
-    deps.prisma.computer.updateMany({
-      where: { id: computer.id, trustedCaSyncedAt: { lte: started } },
-      data: { trustedCaSyncedAt: null },
-    }),
-  );
 }
