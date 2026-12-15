@@ -3,6 +3,7 @@ import type { UserDeviceSummary } from "@rakazo/contracts";
 import { useState } from "react";
 import { Alert, RefreshControl, StyleSheet, Text } from "react-native";
 import { ComputerSizeRow, computerSizeRead } from "../../components/computers/computer-size-row";
+import { TrustedCaCertificatesGroup } from "../../components/computers/trusted-ca-certificates";
 import { SettingsGroup, SettingsRow } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
 import { LoadFailure } from "../../components/ui/load-failure";
@@ -74,6 +75,7 @@ export default function ComputersSettings() {
           <ComputerSizeRow target={ACCOUNT_SETTINGS} setting={cloud} />
         </SettingsGroup>
       ) : null}
+      <TrustedCaCertificatesGroup />
       {devices?.length === 0 && cloud === null ? (
         <Text style={styles.secondary}>{t`No paired computers`}</Text>
       ) : null}

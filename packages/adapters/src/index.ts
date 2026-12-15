@@ -90,6 +90,7 @@ export * from "./computers/screens/computer-support.js";
 export { teamWorkspaceInstruction } from "./computers/screens/computer-support.prompt.js";
 export * from "./computers/screens/computer-tools.js";
 export * from "./computers/sign-in/computer-sign-in.js";
+export * from "./computers/trusted-ca-certificates.js";
 export * from "./credential-providers/credential-provider-store.js";
 export * from "./credential-providers/external-credentials.js";
 export * from "./credential-providers/external-login-use.js";

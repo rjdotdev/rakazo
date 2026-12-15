@@ -85,6 +85,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   signup_surveys: byUser,
   email_sends: byUser,
   trusted_link_sites: byUser,
+  trusted_ca_certificates: byUser,
   user_model_credentials: byUser,
   user_voice_credentials: byUser,
   user_model_role_choices: byUser,

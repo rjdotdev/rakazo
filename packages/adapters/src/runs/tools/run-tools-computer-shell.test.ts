@@ -23,7 +23,7 @@ function setup(stream: AsyncIterable<ProcessEvent>) {
   const events: Recorded[] = [];
   const ctx = {
     deps: {
-      prisma: {},
+      prisma: { trustedCaCertificate: { findMany: async () => [] } },
       secretStore: {},
       events: {
         append: async ({ payload }: { payload: Recorded }) => {
@@ -42,6 +42,7 @@ function setup(stream: AsyncIterable<ProcessEvent>) {
     thread: { id: "thread-1" },
     context: {},
     secrets: ["hunter2"],
+    state: {},
     providers: {},
     tools: { offered: [{ name: "shell" }, { name: "browser_snapshot" }] },
     computer: {

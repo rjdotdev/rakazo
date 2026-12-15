@@ -91,6 +91,7 @@ import { routinesRoutes } from "./routes/routines.js";
 import { spacesRoutes } from "./routes/spaces.js";
 import { spendingLimitRoutes } from "./routes/spending-limit.js";
 import { threadsRoutes } from "./routes/threads.js";
+import { trustedCaCertificateRoutes } from "./routes/trusted-ca-certificates.js";
 
 export { botIntroPrompt } from "./bots/hidden-turns.prompt.js";
 export { nextConnectionLabel } from "./models/model-credentials.js";
@@ -248,6 +249,7 @@ export function createRouter(deps: RouterDeps) {
 
   return os.router({
     ...accountRoutes(ctx),
+    ...trustedCaCertificateRoutes(ctx),
     ...apiKeysRoutes(ctx),
     ...meetingRoutes(ctx),
     ...phoneCallRoutes(ctx),

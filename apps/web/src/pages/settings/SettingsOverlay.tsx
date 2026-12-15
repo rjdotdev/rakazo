@@ -27,6 +27,7 @@ import { PhonePairingSettings } from "../../components/computers/PhonePairingSet
 import { DesktopUpdateSection } from "../../components/DesktopUpdates";
 import { ApprovalRulesSettings } from "../../components/settings/ApprovalRulesSettings";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
+import { TrustedCaCertificatesSettings } from "../../components/settings/TrustedCaCertificatesSettings";
 import { VaultSettings } from "../../components/vault/VaultSettings";
 import { canChooseOwnComputer } from "../../lib/computers/computer-sandbox";
 import { desktopBridge } from "../../lib/platform/desktop";
@@ -495,6 +496,7 @@ export function SettingsOverlay({
                           onUpgrade={billingEnabled ? () => onSectionChange("billing") : undefined}
                         />
                       </ComputerSettingsPanel>
+                      <TrustedCaCertificatesSettings />
                       <ComputerDeviceSettings />
                     </div>
                   ) : null}

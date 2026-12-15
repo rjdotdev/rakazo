@@ -52,6 +52,8 @@ export interface McpUrlPolicy {
   allowPrivateEndpoint?: boolean;
   /** Hosts allowed after redirects (redirects are rejected by default). */
   allowedHosts?: readonly string[];
+  /** CA certificates (PEM) the connector's owner added, trusted on top of the usual roots. */
+  trustedCertificates?: readonly string[];
 }
 
 export interface McpHeaderPolicy {
@@ -220,6 +222,7 @@ export function secureFetch(
     network.resolveHostname,
     {
       allowPrivateEndpoint: urlPolicy.allowPrivateEndpoint,
+      trustedCertificates: urlPolicy.trustedCertificates,
       allowSafeRedirects: {
         validateTarget: (nextUrl) => {
           validateUrl(nextUrl, {

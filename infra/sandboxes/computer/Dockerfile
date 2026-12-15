@@ -80,6 +80,7 @@ RUN browser="$BROWSER"; \
     python3 \
     python3-websockets \
     libnss-wrapper \
+    libnss3-tools \
     ca-certificates \
     procps \
     bash \

@@ -284,6 +284,11 @@ export interface RunState {
     /** A sign-up the bot started and has not finished waiting on. */
     signUp?: CredentialProxySignUp;
   };
+  /**
+   * Where each computer this attempt ran a shell command on keeps its owner's trusted CAs, by
+   * reference id and owner; undefined when it trusts none or its setup failed.
+   */
+  trustedCa?: Map<string, Promise<string | undefined>>;
   handedOff: boolean;
   terminalCheckpointComplete: boolean;
 }

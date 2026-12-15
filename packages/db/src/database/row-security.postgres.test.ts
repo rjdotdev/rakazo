@@ -103,6 +103,16 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
     ],
     ["userVoiceCredential", { userId: t.userId, provider: "p", secretId: t.personalSecretId }],
     ["trustedLinkSite", { userId: t.userId, site: `${tag}.example.test` }],
+    [
+      "trustedCaCertificate",
+      {
+        userId: t.userId,
+        name: "Example CA",
+        fingerprint: tag.padEnd(64, "0"),
+        pem: "pem",
+        expiresAt: new Date("2100-01-01T00:00:00.000Z"),
+      },
+    ],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],
     [
       "payment",

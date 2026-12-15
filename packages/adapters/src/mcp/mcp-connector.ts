@@ -34,6 +34,10 @@ import { getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
 import { catalogToolPrefix } from "../approvals/approval-effect.js";
 import {
+  loadTrustedCaCertificates,
+  trustedCaSetKey,
+} from "../computers/trusted-ca-certificates.js";
+import {
   combineSignals,
   redactConnectorPayload,
   sanitizeConnectorError,
@@ -117,6 +121,10 @@ type SessionEntry = {
   lastUsedAt: number;
   /** Resolved credential values the child may echo in errors or tool output. */
   launchSecrets?: string[];
+  /** A member's remote server: the owner's trusted CAs it connected with, as their set key. */
+  trustedCaKey?: string;
+  /** When that key was last compared with the owner's list. */
+  trustedCaCheckedAt?: number;
 };
 class McpSecretChangedError extends Error {
   /** `missing`: the server's current secret record could not be read, which a retry rarely fixes. */
@@ -142,6 +150,8 @@ const DISCOVERY_BACKOFF_MAX_MS = 5 * 60_000;
 /** A server that needs new credentials or a new address waits longer: retrying rarely
  * helps, but a failure that was only brief still gets another try. */
 const RECONNECT_BACKOFF_MS = 60 * 60_000;
+/** How often a reused member connection compares its trusted CAs with the owner's current list. */
+const TRUSTED_CA_RECHECK_MS = 30_000;
 
 /** A server that did not list its tools within the discovery deadline. */
 class McpDiscoveryTimeoutError extends Error {
@@ -1155,6 +1165,22 @@ export class McpConnector implements ConnectorProvider {
     const existing = this.sessions.get(sessionKey);
     if (existing && existing.revision === server.revision) {
       existing.lastUsedAt = Date.now();
+      // A connection keeps the TLS trust it opened with, so a CA the owner added or removed
+      // since needs a new one. Looked up at most every half minute, not on every call.
+      if (
+        existing.trustedCaKey !== undefined &&
+        server.userId &&
+        Date.now() - (existing.trustedCaCheckedAt ?? 0) >= TRUSTED_CA_RECHECK_MS
+      ) {
+        existing.trustedCaCheckedAt = Date.now();
+        const current = trustedCaSetKey(
+          await loadTrustedCaCertificates(this.prisma, server.userId),
+        );
+        if (current !== existing.trustedCaKey && this.sessions.get(sessionKey) === existing) {
+          await this.evict(sessionKey);
+          return this.sessionFor(server, context, options);
+        }
+      }
       // A stdio process reads its access token once at launch; relaunch it before the
       // token lapses so it starts with the renewed one.
       if (
@@ -1231,6 +1257,7 @@ export class McpConnector implements ConnectorProvider {
         accessTokenExpiresAt,
         credentialDir,
         launchSecrets,
+        trustedCaKey,
       }) => {
         if (this.connecting.get(sessionKey)?.invalidated) {
           await closeEntry({ session, credentialDir });
@@ -1259,6 +1286,8 @@ export class McpConnector implements ConnectorProvider {
           stdio: server.transport === "stdio",
           lastUsedAt: Date.now(),
           launchSecrets,
+          trustedCaKey,
+          trustedCaCheckedAt: Date.now(),
         };
         this.sessions.set(sessionKey, connected);
         if (connected.stdio) this.startReaper();
@@ -1293,10 +1322,12 @@ export class McpConnector implements ConnectorProvider {
     accessTokenExpiresAt?: number;
     credentialDir?: string;
     launchSecrets?: string[];
+    trustedCaKey?: string;
   }> {
     let session = new McpSession({ name: `rakazo-${server.slug}`, elicitation: true });
     let credentialDir: string | undefined;
     const launchSecrets: string[] = [];
+    let trustedCaKey: string | undefined;
     // Hoisted so a throw after the secret is decoded can still hand the material out.
     let material: OAuthMaterial | undefined;
     // What the process was handed; its stderr can echo any of it.
@@ -1481,6 +1512,12 @@ export class McpConnector implements ConnectorProvider {
         const localHttp =
           endpoint.protocol === "http:" && isLocalhostOrLoopbackIp(endpoint.hostname);
         const allowPrivateEndpoint = this.options.allowPrivateEndpoint === true;
+        // Only the server's own member trusts their CAs; an organization's server trusts none.
+        const trusted = server.userId
+          ? await loadTrustedCaCertificates(this.prisma, server.userId)
+          : undefined;
+        trustedCaKey = trusted && trustedCaSetKey(trusted);
+        const trustedCertificates = trusted?.map((certificate) => certificate.pem);
         const authProvider =
           (!localHttp || allowPrivateEndpoint) && this.oauth
             ? await this.oauth.providerFor(server, context, loaded, onPersisted)
@@ -1501,6 +1538,7 @@ export class McpConnector implements ConnectorProvider {
               allowHttpLocalhost: localHttp,
               allowLocalHttpCredentials: localHttp,
               allowPrivateEndpoint,
+              ...(trustedCertificates?.length ? { trustedCertificates } : {}),
             },
             transport: server.transport === "sse" ? "sse" : "streamable-http",
             allowLegacySse: server.transport === "sse",
@@ -1529,6 +1567,7 @@ export class McpConnector implements ConnectorProvider {
         accessTokenExpiresAt: accessTokenExpiresAtMs,
         credentialDir,
         launchSecrets,
+        trustedCaKey,
       };
     } catch (error) {
       await closeEntry({ session, credentialDir }).catch(() => undefined);

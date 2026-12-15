@@ -77,6 +77,7 @@ import {
   revokeScreenControl,
 } from "./screens/computer-control.js";
 import { toComputerRef } from "./screens/computer-support.js";
+import { syncComputerTrustedCas } from "./trusted-ca-certificates.js";
 
 type ComputerUpdateProgress = (
   stage: Exclude<ComputerUpdate["stage"], "preparing">,
@@ -360,6 +361,10 @@ export async function provisionComputer(
         },
       );
       if (!damaged) {
+        await bestEffort(
+          "sync trusted CA certificates",
+          syncComputerTrustedCas(deps, existing, ref, context),
+        );
         logProvisioned(ref, "reuse");
         return ref;
       }
@@ -762,6 +767,11 @@ export async function provisionComputer(
       },
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
+    );
+    // Before the browser opens, which reads its certificate database once at start.
+    await bestEffort(
+      "sync trusted CA certificates",
+      syncComputerTrustedCas(deps, existing, ref, context),
     );
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };

@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
-import { Id } from "../ids.js";
+import { hasNoNulByte, Id, NO_NUL_MESSAGE } from "../ids.js";
 import { botId } from "../rpc/inputs.js";
 import { SettingsScopeSchema } from "../settings-scope.js";
 import {
@@ -14,6 +14,8 @@ import {
   ComputerSizeSettingSchema,
   ComputerStatusSchema,
   ComputerUpdateSchema,
+  TRUSTED_CA_CERTIFICATE_MAX_CHARS,
+  TrustedCaCertificateSchema,
 } from "./computer.js";
 import { ComputerCommandSchema } from "./computer-command.js";
 
@@ -53,6 +55,27 @@ export const computersRpc = {
         )
         .output(z.object({ ok: z.literal(true) })),
     },
+  },
+  /**
+   * Certificate authorities the signed-in account's own cloud computers and remote connectors
+   * trust, besides the usual roots, for a company proxy or internal sites.
+   */
+  trustedCaCertificates: {
+    list: oc.output(z.array(TrustedCaCertificateSchema)),
+    /** One certificate, PEM or base64 DER. Adding one already in the list returns it. */
+    add: oc
+      .input(
+        z.object({
+          certificate: z
+            .string()
+            .trim()
+            .min(1)
+            .max(TRUSTED_CA_CERTIFICATE_MAX_CHARS)
+            .refine(hasNoNulByte, NO_NUL_MESSAGE),
+        }),
+      )
+      .output(TrustedCaCertificateSchema),
+    remove: oc.input(z.object({ id: Id })).output(z.object({ ok: z.literal(true) })),
   },
   computer: {
     status: oc.input(botId).output(ComputerStatusSchema),

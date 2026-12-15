@@ -44,6 +44,7 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "../../computers/screens/computer-tools.js";
+import { trustedCaEnvironment } from "../../computers/trusted-ca-shell.js";
 import { providerCodeFor, providerFillFor } from "../../credential-providers/external-login-use.js";
 import { credentialProxyEnvironment } from "../../credential-proxy/credential-proxy-shell.js";
 import { purchaseApprovalOf } from "../../payments/purchase-gate.js";
@@ -638,10 +639,15 @@ export const computerTools: ToolHandlers = {
         (sandboxKindCapabilities(computer.kind).nativeShell
           ? await deps.sandbox.environment?.(computer, context)
           : undefined);
-      // Only a Linux shell goes through the credential proxy, never a person's own desktop.
+      // Only a Linux shell goes through the credential proxy, never a person's own desktop. The
+      // owner's trusted CAs go under it: a proxy that sends its own CA bundle checks sites itself.
       const proxied = shellEnvironment
         ? { env: commandEnvironment.env }
-        : await credentialProxyEnvironment(ctx, computer, commandEnvironment.env);
+        : await credentialProxyEnvironment(
+            ctx,
+            computer,
+            await trustedCaEnvironment(ctx, computer, ctx.computer.stored, commandEnvironment.env),
+          );
       // The computer is sent the command with its variables here, so each is a use from then on,
       // recorded once the command answers, fails or runs on. One stopped before this got none.
       const observed = await observeShellCommand(

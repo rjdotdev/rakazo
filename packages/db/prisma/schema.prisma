@@ -145,6 +145,7 @@ model User {
   workActivityTokens          WorkActivityToken[]
   workActivityStartTokens     WorkActivityStartToken[]
   trustedLinkSites            TrustedLinkSite[]
+  trustedCaCertificates       TrustedCaCertificate[]
   feedbackReports             FeedbackReport[]
   emailSends                  EmailSend[]
   botEmailSends               BotEmailSend[]
@@ -1292,6 +1293,26 @@ model TrustedLinkSite {
 
   @@unique([userId, site])
   @@map("trusted_link_sites")
+}
+
+/// A certificate authority one user added under Settings, Computers. Their own cloud computers
+/// and their own remote connectors trust it for TLS server certificates, besides the usual roots.
+/// Nothing else reads it: other people's computers and connectors never trust it.
+model TrustedCaCertificate {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// The subject's common or organization name, for the list.
+  name        String
+  /// SHA-256 of the certificate's DER, hex, in lower case.
+  fingerprint String
+  /// The certificate alone, as PEM written by the server.
+  pem         String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@unique([userId, fingerprint])
+  @@map("trusted_ca_certificates")
 }
 
 model UserVoiceCredential {
@@ -2564,6 +2585,9 @@ model Computer {
   diskDismissedPercent    Int?
   /// The running machine is on a provider account its owner connected, which pays for it.
   ownConnection           Boolean                  @default(false)
+  /// When this computer last got its owner's trusted CA certificates. Null once it holds none, so
+  /// only computers that have held some are cleaned when the owner removes the last one.
+  trustedCaSyncedAt       DateTime?
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   bots                    Bot[]
