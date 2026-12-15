@@ -27,7 +27,7 @@ import {
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
-import { readJsonColumn, runSecretKind } from "@rakazo/db";
+import { readJsonColumn, recordApprovalAskedInTransaction, runSecretKind } from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
@@ -941,6 +941,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         runId,
         effectId: applied!.effect.id,
       });
+      await recordApprovalAskedInTransaction(tx, applied!.effect.id);
     },
     blocks: [
       buildApprovalAskBlock(

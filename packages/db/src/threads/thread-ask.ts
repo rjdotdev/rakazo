@@ -47,6 +47,7 @@ import {
 } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
+import { recordApprovalWaitsEndedInTransaction } from "../runs/approval-audit.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import {
   RUN_TURN_CHECKPOINT_KIND,
@@ -503,6 +504,11 @@ async function commitAnswerRunInput(
     // The run's waiting_input -> queued claim above already serializes answers to this card.
     if (answered.count !== 1)
       throw new ClientError("CONFLICT", "This request was already answered.");
+    await recordApprovalWaitsEndedInTransaction(
+      tx,
+      new Map([[approvalEffect!.id, message.createdAt]]),
+      expired ? "expired" : decided,
+    );
     if (standingApproval) {
       const { site, tools } = standingApproval;
       // Saved where the member's confirmations apply in this Space: the account or its override.
@@ -648,7 +654,7 @@ export async function answerRunInput(
       : await commit();
 
   if (!committed) return false;
-  if (committed.approval) {
+  if (committed.approval && !input.expired) {
     await recordSecurityEvent({
       type: "approval.decided",
       userId: input.answeredByUserId,

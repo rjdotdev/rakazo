@@ -109,14 +109,16 @@ export async function tryRecordAuditEvent(input: AuditEventInput): Promise<boole
   }
 }
 
-/** Append an event in the caller's transaction, so it commits or rolls back with the change. */
+/** Append events in the caller's transaction, so they commit or roll back with the change. */
 export async function recordAuditEventInTransaction(
   tx: AuditEventTx,
-  input: AuditEventInput,
+  ...inputs: AuditEventInput[]
 ): Promise<void> {
-  const caller = input.actor.type === "user" ? securityRequestCaller() : undefined;
+  const caller = securityRequestCaller();
   await runAsSystemInTransaction(tx, "append an audit event", async () => {
-    const rows = await auditRows(tx, input, caller);
+    const rows: Prisma.AuditEventCreateManyInput[] = [];
+    for (const input of inputs)
+      rows.push(...(await auditRows(tx, input, input.actor.type === "user" ? caller : undefined)));
     if (rows.length) await tx.auditEvent.createMany({ data: rows });
   });
 }
