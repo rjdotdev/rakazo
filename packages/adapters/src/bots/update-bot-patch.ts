@@ -218,7 +218,9 @@ export type OwnBotCurrentValues = {
 /**
  * Some models fill in every field of a tool call, repeating current values and `false` for
  * switches they mean to leave alone. A value the bot already has is not a change, so drop it:
- * otherwise a plain read looks like a write and is refused or held.
+ * otherwise a plain read looks like a write and is refused or held. A check-in rules change also
+ * carries the rules it was asked on, never the model's own, so a held change approved later
+ * conflicts with a clear made meanwhile instead of undoing it.
  */
 export function dropUnchangedOwnBotArgs(
   args: Record<string, unknown>,
@@ -253,6 +255,7 @@ export function dropUnchangedOwnBotArgs(
   };
   const kept: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(args)) {
+    if (key === CHECK_IN_BASELINE_ARG) continue;
     if (key === "checkInRules") {
       const next = parseCheckInRulesArg(raw, current.checkInRules);
       if (!("error" in next) && sameCheckInRules(next.rules, current.checkInRules)) continue;
@@ -278,7 +281,28 @@ export function dropUnchangedOwnBotArgs(
     );
     if (!repeated) kept[key] = value;
   }
+  if (argumentGiven(kept.checkInRules))
+    kept[CHECK_IN_BASELINE_ARG] = current.checkInRules ?? NO_CHECK_IN_RULES;
   return kept;
+}
+
+/** The stored request's record of the check-in rules a change was asked on. */
+export const CHECK_IN_BASELINE_ARG = "previousCheckInRules";
+const NO_CHECK_IN_RULES = "none";
+
+/**
+ * The rules a stored check-in change was asked on, or `undefined` when the request carries none
+ * and the live rules are the base. A malformed record is an error, never a guess.
+ */
+export function checkInRulesBaseline(
+  value: unknown,
+): { rules: BotCheckInRules | null } | { error: string } | undefined {
+  if (value === undefined) return undefined;
+  if (value === NO_CHECK_IN_RULES) return { rules: null };
+  const parsed = BotCheckInRulesSchema.safeParse(value);
+  return parsed.success
+    ? { rules: parsed.data }
+    : { error: "This check-in rules change is unreadable; make it again." };
 }
 
 /** How many ignored fields a paged read names, and how much of each value it shows. */

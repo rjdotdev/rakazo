@@ -334,7 +334,7 @@ async function queueStrategicInitiativeRun(
             memberships: { some: { userId: bot.userId } },
           },
         },
-        select: { id: true },
+        select: { id: true, checkInRules: true },
       });
       if (!eligible) return null;
       const existing = await tx.run.findUnique({
@@ -348,7 +348,8 @@ async function queueStrategicInitiativeRun(
           botId: bot.id,
           threadId: bot.thread!.id,
           userId: bot.userId,
-          prompt: initiativePrompt(bot),
+          // Rules saved since the sweep read them are the ones this check-in follows.
+          prompt: initiativePrompt({ ...bot, checkInRules: readCheckInRules(eligible) }),
           status: "queued",
         },
       });

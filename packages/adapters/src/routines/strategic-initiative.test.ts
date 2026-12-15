@@ -47,6 +47,8 @@ function strategicPrisma(options: {
   uniqueOnCreate?: boolean;
   eligible?: boolean;
   member?: boolean;
+  /** The rules the locked recheck reads, when they changed after the sweep's read. */
+  lockedCheckInRules?: unknown;
 }) {
   const tasks: Array<{ prompt: string }> = [];
   const runs: Array<{ id: string; clientNonce: string; trigger: string }> = [];
@@ -83,7 +85,17 @@ function strategicPrisma(options: {
               .filter((bot) => bot.dailyCheckIns !== false)
               .map((bot) => ({ routines: [], checkInRules: null, ...bot })),
       ),
-      findFirst: vi.fn(async () => (options.eligible === false ? null : { id: "bot-1" })),
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
+        options.eligible === false
+          ? null
+          : {
+              id: where.id,
+              checkInRules:
+                "lockedCheckInRules" in options
+                  ? options.lockedCheckInRules
+                  : (options.bots.find((bot) => bot.id === where.id)?.checkInRules ?? null),
+            },
+      ),
     },
     spaceMember: {
       findUnique: vi.fn(async () => (options.member === false ? null : { id: "member-1" })),
@@ -323,6 +335,30 @@ describe("reconcileStrategicInitiatives", () => {
     expect(tasks[0]?.prompt).toContain("Raise: Anything with a deadline");
     expect(tasks[0]?.prompt).toContain("Skip: Design reviews");
     expect(tasks[0]?.prompt).toContain("Tone: Brief and casual");
+  });
+
+  it("follows check-in rules saved after the sweep read the bot", async () => {
+    const now = new Date("2026-11-20T12:00:00.000Z");
+    const { prisma, tasks } = strategicPrisma({
+      bots: [
+        {
+          id: "bot-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          name: "Scout",
+          thread: { id: "thread-1" },
+          scratchpadItems: [
+            { title: "Pay invoice", notes: "", updatedAt: new Date("2026-11-01T00:00:00.000Z") },
+          ],
+          checkInRules: { raise: "", skip: "", frequency: "daily", tone: "" },
+        },
+      ],
+      lockedCheckInRules: { raise: "", skip: "Billing", frequency: "daily", tone: "" },
+    });
+    expect(
+      await reconcileStrategicInitiatives({ prisma, jobs: publisher().jobs, now, pageSize: 10 }),
+    ).toBe(1);
+    expect(tasks[0]?.prompt).toContain("Skip: Billing");
   });
 
   it("waits as long as each bot's check-in rules say, an hour short so it never slips", async () => {

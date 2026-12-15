@@ -23,6 +23,7 @@ import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import {
   argumentGiven,
   BOT_SETTING_ARGS,
+  CHECK_IN_BASELINE_ARG,
   dropUnchangedOwnBotArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
@@ -859,6 +860,7 @@ const OWN_FIELDS = new Set([
   "dailyCheckIns",
   "notify_on_finish",
   "bot_id",
+  CHECK_IN_BASELINE_ARG,
 ]);
 
 /**

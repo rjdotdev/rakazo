@@ -24,7 +24,7 @@ import type { ActionApprovalRule } from "@rakazo/core";
 import { inboundRoutineBlock } from "@rakazo/core";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { PrismaClient } from "@rakazo/db";
-import { createPendingSteeringRun, sendUserMessage } from "@rakazo/db";
+import { createPendingSteeringRun, Prisma, sendUserMessage } from "@rakazo/db";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -370,7 +370,19 @@ function fixture({
   };
   // Turn checkpoints live in external_effects too, but outside the approval fixtures' rows.
   const turnCheckpoints: { idempotencyKey: string; result: string }[] = [];
-  const liveBot = { fleetManagement, disabledBuiltinTools };
+  const liveBot: {
+    fleetManagement: boolean;
+    disabledBuiltinTools: string[];
+    checkInRules?: unknown;
+  } = { fleetManagement, disabledBuiltinTools };
+  // A write guarded on the check-in rules lands only while the stored rules still match.
+  const checkInRulesHold = (guard: unknown) => {
+    const stored = (instructionState as { checkInRules?: unknown }).checkInRules;
+    const none = stored == null || stored === Prisma.DbNull;
+    return guard === Prisma.AnyNull
+      ? none
+      : !none && JSON.stringify(guard) === JSON.stringify(stored);
+  };
   const reviewCredential =
     approvalRole && checkerConnected
       ? {
@@ -440,14 +452,27 @@ function fixture({
         computerId: "computer-1",
         computer: { id: "computer-1", scope: "dedicated" },
       })),
-      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
-        id: run.botId,
-        name: bot.name,
-        description: bot.description,
-        color: "#8B5CF6",
-        notifyOnFinish: true,
-        ...Object.assign(instructionState, data),
-      })),
+      update: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where?: { checkInRules?: { equals: unknown } };
+          data: Record<string, unknown>;
+        }) => {
+          if (where?.checkInRules && !checkInRulesHold(where.checkInRules.equals))
+            throw Object.assign(new Error("Record to update not found."), { code: "P2025" });
+          if ("checkInRules" in data) liveBot.checkInRules = data.checkInRules;
+          return {
+            id: run.botId,
+            name: bot.name,
+            description: bot.description,
+            color: "#8B5CF6",
+            notifyOnFinish: true,
+            ...Object.assign(instructionState, data),
+          };
+        },
+      ),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         Object.assign(instructionState, data);
         return { count: 1 };
@@ -3140,6 +3165,61 @@ describe("own settings through update_bot", () => {
     ]);
     expect(f.prisma.bot.update).toHaveBeenLastCalledWith(
       expect.objectContaining({ data: { checkInRules: { ...weekly, tone: "Brief" } } }),
+    );
+  });
+  it("applies a check-in rules change to the rules it was asked on, never to newer ones", async () => {
+    const f = fixture({ name: "update_bot", builtin: true });
+    const weekly = { raise: "Missed deadlines", skip: "", frequency: "weekly", tone: "" };
+    // Asked on weekly rules; the owner cleared them before the change ran.
+    f.liveBot.checkInRules = weekly;
+    f.setCalls([{ args: { checkInRules: { tone: "Brief" } }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.results).toEqual([
+      { error: "Your settings changed meanwhile; read them and try again." },
+    ]);
+    expect(f.prisma.bot.findUniqueOrThrow).toHaveBeenCalled();
+  });
+  it("keeps the profile back when its check-in rules change conflicts", async () => {
+    const f = fixture({ name: "update_bot", builtin: true });
+    f.liveBot.checkInRules = { raise: "", skip: "", frequency: "weekly", tone: "" };
+    f.setCalls([
+      {
+        args: { dailyCheckIns: true, checkInRules: { skip: "Billing" } },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(f.results).toEqual([
+      { error: "Your settings changed meanwhile; read them and try again." },
+    ]);
+    // The only write that carried the profile was the one the rules check turned away.
+    const profileWrites = f.prisma.bot.update.mock.calls.filter(
+      ([call]: [{ data: Record<string, unknown> }]) => "dailyCheckIns" in call.data,
+    );
+    expect(profileWrites).toEqual([
+      [
+        expect.objectContaining({
+          where: expect.objectContaining({ checkInRules: expect.anything() }),
+        }),
+      ],
+    ]);
+  });
+  it("writes the profile and check-in rules together", async () => {
+    const f = fixture({ name: "update_bot", builtin: true });
+    f.setCalls([
+      {
+        args: { dailyCheckIns: true, checkInRules: { skip: "Billing" } },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    const rules = { raise: "", skip: "Billing", frequency: "daily", tone: "" };
+    expect(f.results).toEqual([
+      expect.objectContaining({ ok: true, dailyCheckIns: true, checkInRules: rules }),
+    ]);
+    expect(f.prisma.bot.update).toHaveBeenCalledOnce();
+    expect(f.prisma.bot.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { dailyCheckIns: true, checkInRules: rules } }),
     );
   });
   it("refuses a run credential in its own check-in rules, quotes and all", async () => {

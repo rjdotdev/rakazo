@@ -175,4 +175,18 @@ describe("check-in rules", () => {
     ).toEqual({});
     expect(dropUnchangedOwnBotArgs({ checkInRules: { frequency: "daily" } }, current)).toEqual({});
   });
+
+  it("records the rules a change was asked on, never ones the model sends", () => {
+    expect(
+      dropUnchangedOwnBotArgs(
+        { checkInRules: { tone: "Brief" }, previousCheckInRules: "none" },
+        { ...current, checkInRules: weekly },
+      ),
+    ).toEqual({ checkInRules: { tone: "Brief" }, previousCheckInRules: weekly });
+    expect(dropUnchangedOwnBotArgs({ checkInRules: { tone: "Brief" } }, current)).toEqual({
+      checkInRules: { tone: "Brief" },
+      previousCheckInRules: "none",
+    });
+    expect(dropUnchangedOwnBotArgs({ previousCheckInRules: weekly }, current)).toEqual({});
+  });
 });
