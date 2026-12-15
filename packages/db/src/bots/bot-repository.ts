@@ -2,6 +2,7 @@ import type {
   Actor,
   Bot,
   BotAvatarSet,
+  BotCheckInRules,
   BotSection,
   ConversationMode,
   ListedBot,
@@ -56,6 +57,7 @@ import {
   visibleBotWhere,
 } from "./bot-access.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
+import { readCheckInRules } from "./bot-check-in-rules.js";
 import { botThreadPreviews } from "./bot-previews.js";
 import {
   assertCanChangeBot,
@@ -129,6 +131,7 @@ function mapBot(
     teamChatRules?: string;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    checkInRules?: unknown;
     fleetManagement?: boolean;
     replyMode?: string;
     disabledBuiltinTools?: string[];
@@ -181,6 +184,7 @@ function mapBot(
     teamChatRules: bot.teamChatRules ?? "",
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
     dailyCheckIns: bot.dailyCheckIns ?? true,
+    checkInRules: readCheckInRules(bot),
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
     // Stored lists may name a tool that no longer exists; settings resend what they read.
@@ -664,6 +668,7 @@ export function createRepos(
         instructions: string;
         notifyOnFinish: boolean;
         dailyCheckIns?: boolean;
+        checkInRules?: BotCheckInRules | null;
         fleetManagement?: boolean;
         replyMode?: string;
         conversationMode?: ConversationMode;
@@ -790,6 +795,7 @@ export function createRepos(
               instructions: input.instructions,
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
+              ...(input.checkInRules ? { checkInRules: input.checkInRules } : {}),
               fleetManagement: input.fleetManagement,
               replyMode: input.replyMode,
               conversationMode: input.conversationMode,

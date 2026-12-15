@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BOT_INSTRUCTIONS_MAX_LENGTH, BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, redactSecrets, textEditsGiven } from "@rakazo/core";
-import { runLoginKind } from "@rakazo/db";
+import { approvalCardExpires, containsSecret, redactSecrets, textEditsGiven } from "@rakazo/core";
+import { readCheckInRules, runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
 import {
@@ -23,6 +23,7 @@ import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import {
   argumentGiven,
   BOT_SETTING_ARGS,
+  CHECK_IN_BASELINE_ARG,
   dropUnchangedOwnBotArgs,
 } from "../../bots/update-bot-patch.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
@@ -832,7 +833,14 @@ function uncheckedPress(why: UncheckedPress): { error: string } {
  * Settings that change what this bot runs on, how it speaks or how it works; only the owner's chat
  * sets them, and Auto Review checks them after outside content.
  */
-const OWNER_SETTINGS = ["model", "thinkingLevel", "voice", "readAloud", ...BOT_SETTING_ARGS];
+const OWNER_SETTINGS = [
+  "model",
+  "thinkingLevel",
+  "voice",
+  "readAloud",
+  "checkInRules",
+  ...BOT_SETTING_ARGS,
+];
 
 /**
  * Everything a bot may change on itself. Credentials, access, approvals and turning tools back
@@ -852,6 +860,7 @@ const OWN_FIELDS = new Set([
   "dailyCheckIns",
   "notify_on_finish",
   "bot_id",
+  CHECK_IN_BASELINE_ARG,
 ]);
 
 /**
@@ -880,6 +889,7 @@ async function prepareOwnBotUpdate(
       color: true,
       notifyOnFinish: true,
       dailyCheckIns: true,
+      checkInRules: true,
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
@@ -895,7 +905,7 @@ async function prepareOwnBotUpdate(
   const args = current
     ? dropUnchangedOwnBotArgs(
         given,
-        current,
+        { ...current, checkInRules: readCheckInRules({ id: run.botId, ...current }) },
         argumentGiven(given.model) ? await currentModelNames(ctx, current) : [],
         current.thinkingLevel ? undefined : run.thinkingLevel,
       )
@@ -919,6 +929,11 @@ async function prepareOwnBotUpdate(
     return refusal(
       "team_chat_rules_contain_credentials",
       "teamChatRules cannot contain credentials.",
+    );
+  if (containsSecret(args.checkInRules, ctx.secrets))
+    return refusal(
+      "check_in_rules_contain_credentials",
+      "checkInRules cannot contain credentials.",
     );
   // Shared memory widens what this bot reads, so only the owner grants it.
   if (args.memoryScope === "shared")

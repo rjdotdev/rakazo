@@ -1395,6 +1395,8 @@ model Bot {
   teamChatRules          String  @default("")
   crossSpaceCommunication Boolean @default(true)
   dailyCheckIns Boolean @default(true)
+  /// Standing rules for the check-ins the bot starts on its own (`BotCheckInRulesSchema`); null when none.
+  checkInRules  Json?
   fleetManagement        Boolean @default(true)
   replyMode              String  @default("chat")
   /// "shared": one chat every member sees. "private": each member gets their own chat and memory.

@@ -3,6 +3,8 @@ import {
   ATTACHMENT_MAX_COUNT,
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
+  CHECK_IN_FREQUENCIES,
+  CHECK_IN_RULE_MAX_LENGTH,
   ComputerModeSchema,
   FEEDBACK_DESCRIPTION_MAX_LENGTH,
   FEEDBACK_KINDS,
@@ -221,6 +223,16 @@ export const fleetTools: ConnectorTool[] = [
         },
         // Explained in the update_bot instructions; kept short for the listed-tool budget.
         dailyCheckIns: { type: "boolean" },
+        checkInRules: {
+          type: "object",
+          properties: {
+            raise: { type: "string", maxLength: CHECK_IN_RULE_MAX_LENGTH },
+            skip: { type: "string", maxLength: CHECK_IN_RULE_MAX_LENGTH },
+            frequency: { type: "string", enum: [...CHECK_IN_FREQUENCIES] },
+            tone: { type: "string", maxLength: CHECK_IN_RULE_MAX_LENGTH },
+            reset: { type: "boolean" },
+          },
+        },
         notifyOnFinish: {
           type: "boolean",
           description: "Notify the user when this bot finishes a run.",

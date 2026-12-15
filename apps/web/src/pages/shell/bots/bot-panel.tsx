@@ -50,6 +50,7 @@ import {
   VoiceRow,
 } from "./bot-settings-sections";
 import { BrowserRoutingSetting } from "./browser-routing-setting";
+import { CheckInRulesSetting } from "./check-in-rules-setting";
 import { InstructionSettings } from "./instruction-settings";
 import { MemorySuggestionsSection } from "./memory-suggestions-section";
 
@@ -116,6 +117,7 @@ export function BotSettings({
     fleetManagement?: boolean;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    checkInRules?: null;
     replyMode?: ReplyMode;
     conversationMode?: ConversationMode;
     voiceId?: string | null;
@@ -808,6 +810,12 @@ export function BotSettings({
                   }}
                 />
               ) : null}
+              <CheckInRulesSetting
+                rules={bot.checkInRules}
+                disabled={saving || !canEdit}
+                onClear={() => onSave({ checkInRules: null })}
+                onFailed={(err) => setError(errorText(err, t`Could not save`))}
+              />
               {changed.crossSpaceCommunication ? (
                 <SwitchRow
                   id={`${ids}-cross-space`}

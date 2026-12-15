@@ -92,6 +92,7 @@ const bot = {
   color: "#8B5CF6",
   notifyOnFinish: true,
   dailyCheckIns: true,
+  checkInRules: null,
   modelProvider: null,
   modelId: null,
   thinkingLevel: null,

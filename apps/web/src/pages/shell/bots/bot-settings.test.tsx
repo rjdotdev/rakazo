@@ -169,6 +169,7 @@ type SavePatch = {
   name?: string;
   title?: string;
   fleetManagement?: boolean;
+  checkInRules?: null;
 };
 
 function setField(input: HTMLInputElement, value: string) {
@@ -253,6 +254,42 @@ describe("BotSettings rarely changed settings", () => {
       expect(onSave).toHaveBeenLastCalledWith(patch);
       expect(container.querySelector(`[id$="${row}"]`)?.getAttribute("aria-checked")).toBe("true");
     }
+  });
+
+  it("shows check-in rules only while some are set, and clears them", async () => {
+    const clearButton = () =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.parentElement?.textContent?.startsWith("Check-in rules"),
+      );
+    await renderSettings(vi.fn(async () => undefined));
+    expect(clearButton()).toBeUndefined();
+
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave, {
+      ...bot,
+      checkInRules: { raise: "Overdue invoices", skip: "", frequency: "weekly", tone: "" },
+    });
+    expect(clearButton()?.textContent).toBe("Clear");
+    await act(async () => clearButton()?.click());
+    await flush();
+    expect(onSave).toHaveBeenLastCalledWith({ checkInRules: null });
+    expect(clearButton()).toBeUndefined();
+  });
+
+  it("brings the check-in rules row back when clearing them fails", async () => {
+    const clearButton = () =>
+      [...container.querySelectorAll("button")].find((button) =>
+        button.parentElement?.textContent?.startsWith("Check-in rules"),
+      );
+    await renderSettings(
+      vi.fn(async () => {
+        throw new Error("offline");
+      }),
+      { ...bot, checkInRules: { raise: "", skip: "", frequency: "weekly", tone: "" } },
+    );
+    await act(async () => clearButton()?.click());
+    await act(flush);
+    expect(clearButton()?.textContent).toBe("Clear");
   });
 
   it("offers short texts as soon as the account turns that lab on", async () => {

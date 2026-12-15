@@ -53,12 +53,14 @@ import type { Prisma } from "@rakazo/db";
 import {
   assertCanChangeBot,
   botProfileLabelsChanged,
+  checkInRulesColumn,
   commitBotUpdate,
   conversationModeOf,
   deploymentModelChangesScope,
   getBotAccess,
   IsolationError,
   isRecordNotFound,
+  readCheckInRules,
   recordSecurityEvent,
   runAsSystem,
   setBotAccess,
@@ -347,6 +349,7 @@ export function botsRoutes(ctx: RouterContext) {
           instructions: source.instructions,
           notifyOnFinish: source.notifyOnFinish,
           dailyCheckIns: source.dailyCheckIns,
+          checkInRules: readCheckInRules(source),
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
           avatarSetPinned: source.avatarSetPinned,
@@ -448,6 +451,7 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            input.checkInRules !== undefined ||
             input.replyMode !== undefined ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
@@ -484,6 +488,9 @@ export function botsRoutes(ctx: RouterContext) {
               ? { crossSpaceCommunication: input.crossSpaceCommunication }
               : {}),
             ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
+            ...(input.checkInRules !== undefined
+              ? { checkInRules: checkInRulesColumn(input.checkInRules) }
+              : {}),
             ...(input.fleetManagement !== undefined
               ? { fleetManagement: input.fleetManagement }
               : {}),

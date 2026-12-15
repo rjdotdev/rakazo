@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dropUnchangedOwnBotArgs, ignoredFieldsNote } from "./update-bot-patch.js";
+import {
+  dropUnchangedOwnBotArgs,
+  ignoredFieldsNote,
+  parseCheckInRulesArg,
+} from "./update-bot-patch.js";
 
 const current = {
   name: "Helper",
@@ -8,6 +12,7 @@ const current = {
   color: "#22C55E",
   notifyOnFinish: false,
   dailyCheckIns: false,
+  checkInRules: null,
   thinkingLevel: "high",
   autoSpeak: false,
   voiceId: null,
@@ -127,5 +132,61 @@ describe("ignoredFieldsNote", () => {
     expect(note).not.toContain("blank");
     expect(note!.length).toBeLessThan(1000);
     expect(ignoredFieldsNote({ name: "" })).toBeUndefined();
+  });
+});
+
+describe("check-in rules", () => {
+  const weekly = { raise: "Missed deadlines", skip: "", frequency: "weekly" as const, tone: "" };
+
+  it("replaces the parts given and keeps the rest", () => {
+    expect(parseCheckInRulesArg({ tone: "Brief" }, weekly)).toEqual({
+      rules: { ...weekly, tone: "Brief" },
+    });
+  });
+
+  it("clears one part given empty, keeping the rest", () => {
+    expect(parseCheckInRulesArg({ raise: " ", frequency: "" }, weekly)).toEqual({
+      rules: { ...weekly, raise: "" },
+    });
+    expect(parseCheckInRulesArg({ raise: "" }, { ...weekly, frequency: "daily" })).toEqual({
+      rules: null,
+    });
+  });
+
+  it("starts from none on reset, and stores rules that change nothing as none", () => {
+    expect(parseCheckInRulesArg({ reset: true, skip: "Billing" }, weekly)).toEqual({
+      rules: { raise: "", skip: "Billing", frequency: "daily", tone: "" },
+    });
+    expect(parseCheckInRulesArg({ reset: true }, weekly)).toEqual({ rules: null });
+  });
+
+  it("refuses a frequency it does not offer", () => {
+    expect(parseCheckInRulesArg({ frequency: "hourly" }, null)).toMatchObject({
+      error: expect.stringContaining("checkInRules.frequency"),
+    });
+  });
+
+  it("drops a call that repeats the current rules", () => {
+    expect(
+      dropUnchangedOwnBotArgs(
+        { checkInRules: { raise: "Missed deadlines", frequency: "weekly" } },
+        { ...current, checkInRules: weekly },
+      ),
+    ).toEqual({});
+    expect(dropUnchangedOwnBotArgs({ checkInRules: { frequency: "daily" } }, current)).toEqual({});
+  });
+
+  it("records the rules a change was asked on, never ones the model sends", () => {
+    expect(
+      dropUnchangedOwnBotArgs(
+        { checkInRules: { tone: "Brief" }, previousCheckInRules: "none" },
+        { ...current, checkInRules: weekly },
+      ),
+    ).toEqual({ checkInRules: { tone: "Brief" }, previousCheckInRules: weekly });
+    expect(dropUnchangedOwnBotArgs({ checkInRules: { tone: "Brief" } }, current)).toEqual({
+      checkInRules: { tone: "Brief" },
+      previousCheckInRules: "none",
+    });
+    expect(dropUnchangedOwnBotArgs({ previousCheckInRules: weekly }, current)).toEqual({});
   });
 });

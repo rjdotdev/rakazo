@@ -49,6 +49,8 @@ function ownOnlyFieldRefusal(args: Record<string, unknown>): { error: string } |
     return { error: "Change another bot's instructions with set_child_instructions." };
   if (argumentGiven(args.model) || argumentGiven(args.thinkingLevel))
     return { error: "Change another bot's model with set_child_bot_model." };
+  if (argumentGiven(args.checkInRules))
+    return { error: "A bot's check-in rules are set in that bot's own chat." };
   return undefined;
 }
 

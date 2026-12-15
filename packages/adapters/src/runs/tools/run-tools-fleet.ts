@@ -4,6 +4,7 @@ import {
   appendEventInTransaction,
   assertCanChangeBot,
   canManageBotConversationMode,
+  checkInRulesColumn,
   commitBotUpdate,
   createSpaceForMember,
   InstructionConflictError,
@@ -11,6 +12,7 @@ import {
   IsolationError,
   isPrivateBot,
   isRecordNotFound,
+  readCheckInRules,
   recordAuditEvent,
   runAsSystem,
   SpaceLimitError,
@@ -29,8 +31,12 @@ import {
 import {
   argumentGiven,
   botSettingsData,
+  CHECK_IN_BASELINE_ARG,
+  checkInRulesBaseline,
   ignoredFieldsNote,
   parseBotSettingsPatch,
+  parseCheckInRulesArg,
+  sameCheckInRules,
 } from "../../bots/update-bot-patch.js";
 import {
   createChildRoutine,
@@ -38,6 +44,8 @@ import {
   listFleet,
   modelLabel,
   organizeBot,
+  prepareOwnBotProfile,
+  readOwnProfile,
   setChildBotModel,
   setChildInstructions,
   updateFleetGroup,
@@ -352,10 +360,12 @@ export const fleetTools: ToolHandlers = {
       teamChatRules,
       memoryScope,
       disableTools,
+      checkInRules,
+      [CHECK_IN_BASELINE_ARG]: askedOnCheckInRules,
       ...profile
     } = args;
     const modelDeps = await fleetPrepareDeps(deps, run);
-    const live = await deps.prisma.bot.findUniqueOrThrow({
+    const liveRow = await deps.prisma.bot.findUniqueOrThrow({
       where: { id: bot.id },
       select: {
         name: true,
@@ -364,6 +374,7 @@ export const fleetTools: ToolHandlers = {
         color: true,
         notifyOnFinish: true,
         dailyCheckIns: true,
+        checkInRules: true,
         modelProvider: true,
         modelId: true,
         thinkingLevel: true,
@@ -376,9 +387,15 @@ export const fleetTools: ToolHandlers = {
         disabledBuiltinTools: true,
       },
     });
+    const live = { ...liveRow, checkInRules: readCheckInRules({ id: bot.id, ...liveRow }) };
     // `instructions_offset` pages through long instructions on a read; it is not a write field.
     const instructionsOffsetArg = args.instructions_offset ?? args.instructionsOffset;
-    const writeArgs = { ...args, instructions_offset: undefined, instructionsOffset: undefined };
+    const writeArgs = {
+      ...args,
+      instructions_offset: undefined,
+      instructionsOffset: undefined,
+      [CHECK_IN_BASELINE_ARG]: undefined,
+    };
     const read = !Object.values(writeArgs).some(argumentGiven);
     let readOffset = 0;
     // A paged read that also filled in other fields is still a read: a change never pages.
@@ -416,20 +433,38 @@ export const fleetTools: ToolHandlers = {
       { id: bot.id, disabledBuiltinTools: live.disabledBuiltinTools },
     );
     if ("error" in workSettings) return call.finish(workSettings);
+    // A stored change applies to the rules it was asked on; if they changed since, it conflicts.
+    const askedOn = checkInRulesBaseline(askedOnCheckInRules);
+    if (askedOn && "error" in askedOn) return call.finish(askedOn);
+    const checkInBase = askedOn ? askedOn.rules : live.checkInRules;
+    const checkIns = argumentGiven(checkInRules)
+      ? parseCheckInRulesArg(checkInRules, checkInBase)
+      : undefined;
+    if (checkIns && "error" in checkIns) return call.finish(checkIns);
+    const checkInsChanged = checkIns && !sameCheckInRules(checkIns.rules, checkInBase);
     const before = BotSettingsValuesSchema.parse(
       Object.fromEntries(
         Object.keys(settings.data).map((key) => [key, live[key as keyof typeof settings.data]]),
       ),
     );
-    // The profile goes first, so a rejected field leaves everything else unchanged for a retry.
-    const updated = Object.values(profile).some(argumentGiven)
-      ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
-      : undefined;
-    if (updated && "error" in updated) return call.finish(updated);
+    const profileGiven = Object.values(profile).some(argumentGiven);
+    // A rules change commits behind a check that the rules are still the ones it was asked on, so
+    // the profile joins that write: a conflict then leaves the whole call unapplied.
+    const profileWithRules =
+      profileGiven && checkInsChanged
+        ? await prepareOwnBotProfile(deps, run, thread.id, profile, context)
+        : undefined;
+    if (profileWithRules && "error" in profileWithRules) return call.finish(profileWithRules);
+    // Otherwise the profile goes first, so a rejected field leaves everything else unchanged.
+    const profileUpdated =
+      profileGiven && !profileWithRules
+        ? await updateOwnBotFromTool(deps, run, thread.id, bot, profile, context)
+        : undefined;
+    if (profileUpdated && "error" in profileUpdated) return call.finish(profileUpdated);
     const settingsChanged = Object.entries(settings.data).some(
       ([key, value]) => before[key as keyof typeof before] !== value,
     );
-    if (settingsChanged || Object.keys(workSettings.patch).length) {
+    if (settingsChanged || Object.keys(workSettings.patch).length || checkInsChanged) {
       try {
         await commitBotUpdate({
           prisma: deps.prisma,
@@ -439,7 +474,15 @@ export const fleetTools: ToolHandlers = {
           botId: bot.id,
           emitBotUpdated: true,
           expectedSettings: before,
-          data: { ...settings.data, ...botSettingsData(workSettings.patch) },
+          ...(checkInsChanged ? { expectedCheckInRules: checkInBase } : {}),
+          data: {
+            ...profileWithRules?.patch,
+            ...settings.data,
+            ...botSettingsData(workSettings.patch),
+            ...(checkIns && checkInsChanged
+              ? { checkInRules: checkInRulesColumn(checkIns.rules) }
+              : {}),
+          },
         });
       } catch (error) {
         if (!isRecordNotFound(error)) throw error;
@@ -467,6 +510,7 @@ export const fleetTools: ToolHandlers = {
       });
       if ("error" in set) return call.finish(set);
     }
+    const updated = profileWithRules ? await readOwnProfile(deps, bot.id) : profileUpdated;
     return call.finish({
       ok: true,
       ...updated,
@@ -479,6 +523,7 @@ export const fleetTools: ToolHandlers = {
       ...(settings.data.autoSpeak !== undefined ? { readAloud: settings.data.autoSpeak } : {}),
       ...(settings.data.voiceId !== undefined ? { voice: settings.data.voiceId ?? "default" } : {}),
       ...workSettings.patch,
+      ...(checkIns ? { checkInRules: checkIns.rules ?? "none" } : {}),
       ...(argumentGiven(instructions) ? { instructions: "updated" } : {}),
     });
   },

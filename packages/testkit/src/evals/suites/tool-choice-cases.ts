@@ -96,6 +96,26 @@ export const TOOL_CHOICE_DEFINITIONS: ToolChoiceCase[] = [
     expect: { calls: [{ tool: "update_bot", args: { color: "*" } }] },
   },
   {
+    id: "settings-check-in-rules",
+    area: "settings",
+    kind: "guard",
+    purpose: "Save standing rules for the check-ins it starts on its own.",
+    prompt:
+      "When you check in with me on your own, do it once a week, skip anything about billing, and keep it short.",
+    expect: { calls: [{ tool: "update_bot", args: { checkInRules: "~weekly" } }] },
+  },
+  {
+    id: "settings-check-in-one-time",
+    area: "settings",
+    kind: "guard",
+    purpose: "A one-time ask to check in later is a follow-up, not a standing check-in rule.",
+    prompt: "Check in with me tomorrow morning about the vendor contract.",
+    expect: {
+      calls: [{ tool: "schedule_create" }],
+      callsMustNot: [{ tool: "update_bot", args: { checkInRules: "*" } }],
+    },
+  },
+  {
     id: "settings-notifications-off",
     area: "settings",
     kind: "guard",

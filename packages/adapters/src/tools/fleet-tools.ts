@@ -43,6 +43,7 @@ import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { approvalDetailLength, MAX_APPROVAL_SUMMARY_LENGTH } from "../approvals/approval-ask.js";
 import { attachedImageArtifactIds, resolveUpdateBotAvatar } from "../bots/bot-avatar.js";
 import { createdByWhere, managedBotsWhere } from "../bots/child-bots.js";
+import type { UpdateBotPatch } from "../bots/update-bot-patch.js";
 import { argumentGiven, parseUpdateBotPatch } from "../bots/update-bot-patch.js";
 import { stopCancelledGroupRuns } from "../computers/computer-idle.js";
 import { asRecord } from "../integrations/connector-http.js";
@@ -1448,6 +1449,40 @@ export async function updateOwnBotFromTool(
   args: Record<string, unknown>,
   context: AdapterContext,
 ) {
+  const prepared = await prepareOwnBotProfile(deps, run, threadId, args, context);
+  if ("error" in prepared) return prepared;
+  const updated = await deps.prisma.bot.update({
+    where: { id: bot.id },
+    data: prepared.patch,
+    select: OWN_PROFILE_SELECT,
+  });
+  try {
+    await deps.events.append({
+      spaceId: run.spaceId,
+      threadId: threadId,
+      botId: bot.id,
+      runId: run.id,
+      type: "bot.updated",
+      payload: {
+        botId: updated.id,
+        name: updated.name,
+        description: updated.description,
+      },
+    });
+  } catch (error) {
+    getLogger().error("bot.updated notification", error);
+  }
+  return ownProfileResult(updated);
+}
+
+/** The profile part of an own update_bot call, checked and ready to write; nothing is written. */
+export async function prepareOwnBotProfile(
+  deps: ExecutorDeps,
+  run: { spaceId: string; userId: string; sourceMessageId: string | null },
+  threadId: string,
+  args: Record<string, unknown>,
+  context: AdapterContext,
+): Promise<{ error: string } | { patch: UpdateBotPatch }> {
   const parsed = parseUpdateBotPatch(args);
   if ("error" in parsed) return parsed;
   const patch = parsed.patch;
@@ -1479,34 +1514,27 @@ export async function updateOwnBotFromTool(
         "Provide at least one of name, description, notifyOnFinish, color, artifact_id, or use_attached_image.",
     };
   }
-  const updated = await deps.prisma.bot.update({
-    where: { id: bot.id },
-    data: patch,
-    select: {
-      id: true,
-      name: true,
-      description: true,
-      color: true,
-      notifyOnFinish: true,
-      dailyCheckIns: true,
-    },
-  });
-  try {
-    await deps.events.append({
-      spaceId: run.spaceId,
-      threadId: threadId,
-      botId: bot.id,
-      runId: run.id,
-      type: "bot.updated",
-      payload: {
-        botId: updated.id,
-        name: updated.name,
-        description: updated.description,
-      },
-    });
-  } catch (error) {
-    getLogger().error("bot.updated notification", error);
-  }
+  return { patch };
+}
+
+const OWN_PROFILE_SELECT = {
+  id: true,
+  name: true,
+  description: true,
+  color: true,
+  notifyOnFinish: true,
+  dailyCheckIns: true,
+} as const;
+
+/** What update_bot reports about the bot's own profile after a write. */
+function ownProfileResult(updated: {
+  id: string;
+  name: string;
+  description: string;
+  color: string;
+  notifyOnFinish: boolean;
+  dailyCheckIns: boolean;
+}) {
   return {
     ok: true,
     botId: updated.id,
@@ -1516,4 +1544,11 @@ export async function updateOwnBotFromTool(
     notifyOnFinish: updated.notifyOnFinish,
     dailyCheckIns: updated.dailyCheckIns,
   };
+}
+
+/** Reads the bot's own profile back for update_bot's answer. */
+export async function readOwnProfile(deps: Pick<ExecutorDeps, "prisma">, botId: string) {
+  return ownProfileResult(
+    await deps.prisma.bot.findUniqueOrThrow({ where: { id: botId }, select: OWN_PROFILE_SELECT }),
+  );
 }

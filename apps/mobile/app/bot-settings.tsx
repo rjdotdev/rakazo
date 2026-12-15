@@ -32,6 +32,7 @@ import { AvatarPackPicker } from "../components/bots/avatar-pack-picker";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
+import { CheckInRulesRow } from "../components/bots/check-in-rules-row";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -804,6 +805,14 @@ function BotSettings() {
                   />
                 ) : null}
               </SettingsGroup>
+            ) : null}
+            {botId ? (
+              <CheckInRulesRow
+                botId={botId}
+                rules={bot?.checkInRules}
+                canEdit={canEdit}
+                onFailed={saveFailed}
+              />
             ) : null}
             <View style={{ gap: 7 }}>
               <View
