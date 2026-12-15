@@ -57,6 +57,7 @@ function sourceRecords(): AccountExportRecord[] {
       teamChatRules: "",
       crossSpaceCommunication: false,
       dailyCheckIns: false,
+      checkInRules: { raise: "Missed deadlines", skip: "", frequency: "weekly", tone: "" },
       fleetManagement: false,
       replyMode: "messages",
       createdAt: at,
@@ -86,6 +87,7 @@ function sourceRecords(): AccountExportRecord[] {
       teamChatRules: "",
       crossSpaceCommunication: false,
       dailyCheckIns: false,
+      checkInRules: null,
       fleetManagement: true,
       replyMode: "chat",
       createdAt: at,
@@ -465,6 +467,8 @@ describePostgres("account import (PostgreSQL)", () => {
     expect(child.replyMode).toBe("messages");
     expect(child.dailyCheckIns).toBe(false);
     expect(parent.dailyCheckIns).toBe(false);
+    expect(child.checkInRules).toMatchObject({ raise: "Missed deadlines", frequency: "weekly" });
+    expect(parent.checkInRules).toBeNull();
     expect(child.disabledBuiltinTools).toEqual(["browser"]);
     const section = await system.botSection.findFirstOrThrow({ where: { spaceId } });
     expect(child.sectionId).toBe(section.id);

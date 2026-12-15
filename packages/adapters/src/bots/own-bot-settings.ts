@@ -1,6 +1,6 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
-import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
+import type { Actor, BotCheckInRules, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
 import { ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential, ModelLockedError, readSpacePolicy } from "@rakazo/db";
@@ -24,6 +24,7 @@ export type OwnBotSettingsRow = {
   color: string;
   notifyOnFinish: boolean;
   dailyCheckIns: boolean;
+  checkInRules: BotCheckInRules | null;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -118,6 +119,7 @@ export async function readOwnBotSettings(
     avatar: bot.color.startsWith("data:image/") ? "image" : bot.color,
     notifyOnFinish: bot.notifyOnFinish,
     dailyCheckIns: bot.dailyCheckIns,
+    ...(bot.checkInRules && !paging ? { checkInRules: bot.checkInRules } : {}),
     model: locked ? modelLabel(locked.provider, locked.modelId) : botModelLabel(bot, effective),
     thinkingLevel: bot.thinkingLevel ?? "default",
     readAloud: bot.autoSpeak,

@@ -3123,6 +3123,33 @@ describe("own settings through update_bot", () => {
     expect(f.results).toEqual([{ error: "teamChatRules cannot contain credentials." }]);
     expect(f.prisma.bot.update).not.toHaveBeenCalled();
   });
+  it("sets its own check-in rules and keeps the parts a later call leaves out", async () => {
+    const f = fixture({ name: "update_bot", builtin: true });
+    f.setCalls([
+      {
+        args: { checkInRules: { raise: "Missed deadlines", frequency: "weekly" } },
+        executionId: "call-1",
+      },
+      { args: { checkInRules: { tone: "Brief" } }, executionId: "call-2" },
+    ]);
+    await f.run();
+    const weekly = { raise: "Missed deadlines", skip: "", frequency: "weekly", tone: "" };
+    expect(f.results).toEqual([
+      { ok: true, checkInRules: weekly },
+      { ok: true, checkInRules: { ...weekly, tone: "Brief" } },
+    ]);
+    expect(f.prisma.bot.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { checkInRules: { ...weekly, tone: "Brief" } } }),
+    );
+  });
+  it("refuses a run credential in its own check-in rules, quotes and all", async () => {
+    const secret = 'fake"credential\\value';
+    const f = fixture({ name: "update_bot", builtin: true, secrets: [secret] });
+    f.setCalls([{ args: { checkInRules: { raise: `Use ${secret}` } }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.results).toEqual([{ error: "checkInRules cannot contain credentials." }]);
+    expect(f.prisma.bot.update).not.toHaveBeenCalled();
+  });
   it("lets the approval model check a reply mode change after outside content in Auto", async () => {
     reviewMock.mockResolvedValue({ decision: "ask", reason: "Unasked", model: "mock" });
     const f = fixture({ name: "update_bot", builtin: true, autoReview: true });

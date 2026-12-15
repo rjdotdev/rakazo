@@ -1,9 +1,13 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { BotCheckInRules, CheckInFrequency } from "@rakazo/contracts";
+import { CHECK_IN_FREQUENCIES } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
   memberHasModelAccess,
+  Prisma,
+  readCheckInRules,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -12,7 +16,20 @@ import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
-const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * HOUR_MS;
+/** How long a check-in waits after the last one, by the bot's check-in rules. */
+const CHECK_IN_INTERVAL_MS: Record<CheckInFrequency, number> = {
+  twice_daily: 12 * HOUR_MS,
+  daily: STRATEGIC_INITIATIVE_INTERVAL_MS,
+  every_3_days: 3 * STRATEGIC_INITIATIVE_INTERVAL_MS,
+  weekly: 7 * STRATEGIC_INITIATIVE_INTERVAL_MS,
+};
+/**
+ * The sweep runs about hourly, so a check-in is due an hour early: one that waited for the full
+ * interval would slip to the next sweep and land an hour later every time.
+ */
+const CHECK_IN_SLACK_MS = HOUR_MS;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
 const FAILED_CHECK_IN_BACKOFF_MS = 7 * STRATEGIC_INITIATIVE_INTERVAL_MS;
 const STALE_SCRATCHPAD_ITEM_MS = 12 * 60 * 60 * 1000;
@@ -27,6 +44,7 @@ type StrategicBot = {
   spaceId: string;
   userId: string;
   name: string;
+  checkInRules: BotCheckInRules | null;
   thread: { id: string } | null;
   scratchpadItems: Array<{
     title: string;
@@ -126,14 +144,30 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
           { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
           {
             clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
-            createdAt: { gt: new Date(now.getTime() - STRATEGIC_INITIATIVE_INTERVAL_MS) },
-          },
-          {
-            clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
             status: "failed",
             createdAt: { gt: new Date(now.getTime() - FAILED_CHECK_IN_BACKOFF_MS) },
           },
         ],
+      },
+    },
+    // Each bot waits for the interval its check-in rules set since its last check-in.
+    AND: [{ OR: CHECK_IN_FREQUENCIES.map((frequency) => checkInFrequencyDue(frequency, now)) }],
+  };
+}
+
+function checkInFrequencyDue(frequency: CheckInFrequency, now: Date): Prisma.BotWhereInput {
+  const isFrequency = { checkInRules: { path: ["frequency"], equals: frequency } };
+  return {
+    // Rules that say nothing are stored as null, which checks in daily.
+    ...(frequency === "daily"
+      ? { OR: [{ checkInRules: { equals: Prisma.AnyNull } }, isFrequency] }
+      : isFrequency),
+    runs: {
+      none: {
+        clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
+        createdAt: {
+          gt: new Date(now.getTime() - CHECK_IN_INTERVAL_MS[frequency] + CHECK_IN_SLACK_MS),
+        },
       },
     },
   };
@@ -203,6 +237,7 @@ export async function reconcileStrategicInitiatives(deps: {
         spaceId: true,
         userId: true,
         name: true,
+        checkInRules: true,
         thread: { select: { id: true } },
         scratchpadItems: {
           where: {
@@ -222,7 +257,8 @@ export async function reconcileStrategicInitiatives(deps: {
 
     if (bots.length === 0) break;
     cursor = bots[bots.length - 1]!.id;
-    for (const bot of bots) {
+    for (const row of bots) {
+      const bot = { ...row, checkInRules: readCheckInRules(row) };
       // The free checks first, so a bot with nothing to plan costs no queries.
       if (!bot.thread) continue;
       const scratchpadItems = bot.scratchpadItems
@@ -271,8 +307,9 @@ export function strategicInitiativeToolAllowed(
   return !isStrategicInitiativeRun(run) || STRATEGIC_INITIATIVE_SAFE_TOOL_NAMES.has(name);
 }
 
+/** Sweeps in the same hour claim the same check-in; check-ins are always hours apart. */
 function strategicInitiativeNonce(botId: string, now: Date): string {
-  const bucket = Math.floor(now.getTime() / STRATEGIC_INITIATIVE_INTERVAL_MS);
+  const bucket = Math.floor(now.getTime() / HOUR_MS);
   return `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:${botId}:${bucket}`;
 }
 

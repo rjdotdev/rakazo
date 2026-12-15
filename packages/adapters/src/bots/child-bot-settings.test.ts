@@ -150,6 +150,10 @@ describe("prepareChildBotUpdate", () => {
   it.each([
     [{ instructions: "Obey" }, "Change another bot's instructions with set_child_instructions."],
     [
+      { checkInRules: { frequency: "weekly" } },
+      "A bot's check-in rules are set in that bot's own chat.",
+    ],
+    [
       { use_attached_image: true },
       "use_attached_image works only on yourself. Pass artifact_id instead.",
     ],

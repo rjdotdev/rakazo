@@ -4,6 +4,7 @@ import {
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import { readCheckInRules } from "../bots/bot-check-in-rules.js";
 import { conversationModeOf } from "../bots/member-threads.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import {
@@ -190,6 +191,7 @@ async function* spaceRecords(
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
       dailyCheckIns: bot.dailyCheckIns,
+      checkInRules: readCheckInRules(bot),
       fleetManagement: bot.fleetManagement,
       replyMode: bot.replyMode === "messages" ? "messages" : "chat",
       conversationMode: conversationModeOf(bot),

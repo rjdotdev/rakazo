@@ -33,6 +33,7 @@ import {
 import { organicAvatarFamily, STOPPED_HELPER_RESULT } from "@rakazo/core";
 import { restoredAvatarColor } from "@rakazo/core/illustrated-avatar";
 import {
+  checkInRulesColumn,
   createRepos,
   createSpaceForMember,
   InvalidSpaceNameError,
@@ -1030,6 +1031,7 @@ class AccountImporter implements ArchiveSink {
             teamChatRules: record.teamChatRules,
             crossSpaceCommunication: record.crossSpaceCommunication,
             dailyCheckIns: record.dailyCheckIns,
+            checkInRules: checkInRulesColumn(record.checkInRules),
             replyMode: record.replyMode,
             createdAt: new Date(record.createdAt),
           },

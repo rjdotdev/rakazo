@@ -1,8 +1,11 @@
+import type { BotCheckInRules } from "@rakazo/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_NAME_MAX_LENGTH,
+  BotCheckInRulesSchema,
   ComputerModeSchema,
   DisabledBuiltinToolsSchema,
+  normalizeCheckInRules,
   UpdateBotInput,
 } from "@rakazo/contracts";
 import { argumentGiven } from "@rakazo/core";
@@ -62,6 +65,47 @@ export function parseUpdateBotPatch(
     patch.description = nextDescription;
   }
   return { patch };
+}
+
+const CHECK_IN_RULE_PARTS = ["raise", "skip", "frequency", "tone"] as const;
+
+/**
+ * The check-in rules an `update_bot` call leaves: the parts it gives replace the current ones (an
+ * empty text part clears it), the rest stay, and `reset` starts from none. Null means no rules.
+ */
+export function parseCheckInRulesArg(
+  raw: unknown,
+  current: BotCheckInRules | null,
+): { error: string } | { rules: BotCheckInRules | null } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+    return { error: "checkInRules must be an object with raise, skip, frequency, tone or reset." };
+  const args = raw as Record<string, unknown>;
+  if (argumentGiven(args.reset) && typeof args.reset !== "boolean")
+    return { error: "checkInRules.reset must be true or false." };
+  // An empty raise, skip or tone clears that part; frequency only changes to a named one.
+  const given = Object.fromEntries(
+    CHECK_IN_RULE_PARTS.filter(
+      (part) =>
+        argumentGiven(args[part]) || (part !== "frequency" && typeof args[part] === "string"),
+    ).map((part) => [part, args[part]]),
+  );
+  const parsed = BotCheckInRulesSchema.safeParse({
+    ...(args.reset === true ? {} : current),
+    ...given,
+  });
+  if (!parsed.success) {
+    const [issue] = parsed.error.issues;
+    return {
+      error: `checkInRules.${String(issue?.path[0] ?? "")}: ${issue?.message ?? "invalid"}`,
+    };
+  }
+  return { rules: normalizeCheckInRules(parsed.data) };
+}
+
+/** Whether two sets of check-in rules say the same. */
+export function sameCheckInRules(a: BotCheckInRules | null, b: BotCheckInRules | null): boolean {
+  const none = BotCheckInRulesSchema.parse({});
+  return CHECK_IN_RULE_PARTS.every((part) => (a ?? none)[part] === (b ?? none)[part]);
 }
 
 /**
@@ -160,6 +204,7 @@ export type OwnBotCurrentValues = {
   color: string;
   notifyOnFinish: boolean;
   dailyCheckIns: boolean;
+  checkInRules: BotCheckInRules | null;
   thinkingLevel: string | null;
   autoSpeak: boolean;
   voiceId: string | null;
@@ -208,6 +253,10 @@ export function dropUnchangedOwnBotArgs(
   };
   const kept: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(args)) {
+    if (key === "checkInRules") {
+      const next = parseCheckInRulesArg(raw, current.checkInRules);
+      if (!("error" in next) && sameCheckInRules(next.rules, current.checkInRules)) continue;
+    }
     if (
       key === "disableTools" &&
       Array.isArray(raw) &&

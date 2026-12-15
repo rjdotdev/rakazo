@@ -1,10 +1,11 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, BotCheckInRules } from "@rakazo/contracts";
 import { displayName } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
 import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import { checkInRulesStill } from "./bot-check-in-rules.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
@@ -27,6 +28,8 @@ export async function commitBotUpdate(
     emitBotUpdated: boolean;
     expectedInstructions?: string;
     expectedDisabledBuiltinTools?: string[];
+    /** Write only while the bot's check-in rules are still these, so a partial change can't undo a clear. */
+    expectedCheckInRules?: BotCheckInRules | null;
     expectedModel?: Pick<Bot, "modelProvider" | "modelId" | "modelCredentialId" | "thinkingLevel">;
     /** Write only while these settings hold; otherwise Prisma throws P2025. */
     expectedSettings?: Partial<
@@ -87,6 +90,9 @@ export async function commitBotUpdate(
     id: options.botId,
     ...options.expectedSettings,
     ...(options.expectedModel ? { AND: options.expectedModel } : {}),
+    ...(options.expectedCheckInRules !== undefined
+      ? checkInRulesStill(options.expectedCheckInRules)
+      : {}),
     ...(options.expectedDisabledBuiltinTools
       ? { disabledBuiltinTools: { equals: options.expectedDisabledBuiltinTools } }
       : {}),
