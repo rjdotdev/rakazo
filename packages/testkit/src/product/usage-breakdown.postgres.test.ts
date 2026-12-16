@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { UsageBreakdown, UsageBreakdownInput, UsageSummary } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { readUsageReport } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
@@ -400,6 +401,165 @@ describeBreakdown("usage.breakdown", () => {
     // Deleting a routine keeps its usage, which is then no routine's.
     await rpc(app, cookie, "routines/remove", { routineId: routine.id });
     expect(rows(await get({ range: "30d" }))).toEqual([[null, null, null, 6, 197]]);
+  });
+
+  it("reads a bot's usage report from the same numbers as the page, with each routine's run health", async () => {
+    const cookie = await signup(app, `usage-report-${stamp}@rakazo.test`, "Report");
+    const create = (name: string) =>
+      rpc<{ id: string }>(app, cookie, "bots/create", {
+        name,
+        title: "",
+        description: "",
+        instructions: "",
+        notifyOnFinish: false,
+      });
+    const bot = await create("Reporter");
+    const routine = await rpc<{ id: string }>(app, cookie, "routines/create", {
+      botId: bot.id,
+      name: "Digest",
+      prompt: "Send the digest",
+      crons: ["0 8 * * *"],
+      timezone: "UTC",
+      active: false,
+      notify: false,
+    });
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const owner = { spaceId: thread.spaceId, userId: thread.userId };
+    const task = await prisma.task.create({
+      data: { ...owner, botId: bot.id, threadId: thread.id, prompt: "p", status: "completed" },
+    });
+    const at = new Date(Date.now() - DAY);
+    const run = (status: string, seconds: number, createdAt = at) =>
+      prisma.run.create({
+        data: {
+          ...owner,
+          botId: bot.id,
+          threadId: thread.id,
+          taskId: task.id,
+          status,
+          trigger: "routine",
+          routineId: routine.id,
+          createdAt,
+          startedAt: createdAt,
+          completedAt: new Date(createdAt.getTime() + seconds * 1000),
+        },
+      });
+    const ok = await run("completed", 5);
+    await run("failed", 90);
+    await run("failed", 12);
+    // Outside a 7 day window, so only the 30 day report counts it.
+    await run("failed", 600, new Date(Date.now() - 20 * DAY));
+    await prisma.usageRecord.createMany({
+      data: [
+        { m: "priced", cost: 0.5 },
+        { m: "unpriced", cost: null },
+      ].map(({ m, cost }) => ({
+        ...owner,
+        botId: bot.id,
+        runId: ok.id,
+        parentRunId: ok.id,
+        provider: "p",
+        model: m,
+        inputTokens: 10,
+        outputTokens: 5,
+        totalTokens: 15,
+        costUsd: cost,
+        createdAt: at,
+      })),
+    });
+
+    const week = await readUsageReport(prisma, { ...owner, days: 7 });
+    const page = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { days: 7 });
+    expect(week.usage).toEqual(page);
+    expect(week.usage.totals.costUsd).toBeNull();
+    expect(week.routines).toEqual([
+      expect.objectContaining({ id: routine.id, runs: 3, failedRuns: 2, slowestRunSeconds: 90 }),
+    ]);
+    const month = await readUsageReport(prisma, { ...owner, days: 30, botId: bot.id });
+    expect(month.routines).toEqual([
+      expect.objectContaining({ runs: 4, failedRuns: 3, slowestRunSeconds: 600 }),
+    ]);
+
+    // Another member's spend and bots are never in the report, nor reachable by naming their Space.
+    const other = await signup(app, `usage-report-other-${stamp}@rakazo.test`, "Other");
+    const otherBot = await rpc<{ id: string }>(app, other, "bots/create", {
+      name: "Elsewhere",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const theirs = await prisma.thread.findFirstOrThrow({ where: { botId: otherBot.id } });
+    await prisma.usageRecord.create({
+      data: {
+        spaceId: theirs.spaceId,
+        userId: theirs.userId,
+        botId: otherBot.id,
+        runId: `run-report-other-${stamp}`,
+        parentRunId: `run-report-other-${stamp}`,
+        provider: "p",
+        model: "theirs",
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+        costUsd: 77,
+        createdAt: at,
+      },
+    });
+    expect((await readUsageReport(prisma, { ...owner, days: 30 })).usage.models).toHaveLength(2);
+    const foreign = await readUsageReport(prisma, {
+      userId: owner.userId,
+      spaceId: theirs.spaceId,
+      days: 30,
+    });
+    expect(foreign.usage.totals.modelCalls).toBe(0);
+    expect(foreign.routines).toEqual([]);
+
+    // A member who left the Space no longer reads its routines or run statistics.
+    await prisma.spaceMember.deleteMany({ where: { userId: owner.userId } });
+    const left = await readUsageReport(prisma, { ...owner, days: 30 });
+    expect(left.routines).toEqual([]);
+    expect(left.usage.totals.modelCalls).toBe(0);
+  });
+
+  it("lets an explicit days replace the all-time range", async () => {
+    const cookie = await signup(app, `usage-days-all-${stamp}@rakazo.test`, "DaysAll");
+    const bot = await rpc<{ id: string }>(app, cookie, "bots/create", {
+      name: "Old",
+      title: "",
+      description: "",
+      instructions: "",
+      notifyOnFinish: false,
+    });
+    const thread = await prisma.thread.findFirstOrThrow({ where: { botId: bot.id } });
+    const record = (runId: string, createdAt: Date) => ({
+      spaceId: thread.spaceId,
+      userId: thread.userId,
+      botId: bot.id,
+      runId,
+      parentRunId: runId,
+      provider: "p",
+      model: "m",
+      inputTokens: 1,
+      outputTokens: 1,
+      totalTokens: 2,
+      costUsd: 1,
+      createdAt,
+    });
+    await prisma.usageRecord.createMany({
+      data: [
+        record(`run-days-new-${stamp}`, new Date(Date.now() - DAY)),
+        record(`run-days-old-${stamp}`, new Date(Date.now() - 100 * DAY)),
+      ],
+    });
+    const all = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", { range: "all" });
+    expect(all.totals.modelCalls).toBe(2);
+    const week = await rpc<UsageBreakdown>(app, cookie, "usage/breakdown", {
+      range: "all",
+      days: 7,
+    });
+    expect(week.totals.modelCalls).toBe(1);
+    expect(week.overTime).toHaveLength(7);
   });
 
   it("adds up every Space the member belongs to, and narrows to one on request", async () => {

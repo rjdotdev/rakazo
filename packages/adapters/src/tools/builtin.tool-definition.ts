@@ -9,6 +9,7 @@ import { fleetTools } from "./builtin-fleet.tool-definition.js";
 import { memoryTools } from "./builtin-memory.tool-definition.js";
 import { serviceTools } from "./builtin-services.tool-definition.js";
 import { workTools } from "./builtin-work.tool-definition.js";
+import { usageReportTool } from "./usage-report.tool-definition.js";
 
 export const DELEGATION_TOOL_NAMES = new Set<string>([
   "run_subagent",
@@ -28,6 +29,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...workTools,
   ...personalCalendarTools,
   phoneAppUsageTool,
+  usageReportTool,
   ...fleetTools,
 ];
 
