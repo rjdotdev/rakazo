@@ -864,6 +864,10 @@ msgstr "{variable} зарезервовано. Виберіть іншу наз�
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU, {memoryGb} ГБ, {hours} год комп'ютера на місяць"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "Повідомлення {app}"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2873,6 +2877,10 @@ msgstr "Чат від {name}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "Історія чату"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "Повідомлення в чаті"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8440,9 +8448,7 @@ msgstr "Дії з повідомленням, {when}"
 msgid "Message composer"
 msgstr "Поле введення повідомлення"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "Подія повідомлення"
 
@@ -9078,6 +9084,10 @@ msgstr "Немає ботів"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Немає відповідних ботів"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "До цього бота не підключено жодного застосунку для чату"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12592,17 +12602,6 @@ msgstr "Пропущено {0}"
 msgid "Skipped {items}"
 msgstr "Пропущено {items}"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "Повідомлення в Slack"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "Slack не ввімкнено"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "Проведіть угору, щоб закріпити"
@@ -13151,12 +13150,6 @@ msgstr "Команда"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "Командний комп'ютер"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "Повідомлення в Teams"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13727,6 +13720,10 @@ msgstr "Ця рутина перевіряє під'єднаний сервіс 
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "Цієї рутини більше немає"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "Умови чату в цій рутині підходять лише до її поточного застосунку для чату."
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

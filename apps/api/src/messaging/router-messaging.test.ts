@@ -30,6 +30,12 @@ function messagingDeps(
     memberships?: Array<Record<string, unknown>>;
     connection?: Record<string, unknown> | null;
     connections?: Array<Record<string, unknown>>;
+    providers?: string[];
+    /** The caller's connected workspaces, as the installations service lists them. */
+    installations?: Array<{ provider: string; botId: string }>;
+    teamChatBotId?: string;
+    /** Channels of the caller's workspaces answered by a bot other than the workspace's. */
+    channels?: Array<{ botId: string; provider: string }>;
   } = {},
 ) {
   const resolvedIdentity = overrides.identity === undefined ? identity : overrides.identity;
@@ -210,9 +216,18 @@ function messagingDeps(
         userId: where.id.replace(/^bot-/, "user-"),
         conversationMode: "shared",
       })),
-      findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
-        where.id.startsWith("bot-") ? { id: where.id } : null,
+      findFirst: vi.fn(async ({ where }: { where: { id: string; userId?: string } }) =>
+        where.id.startsWith("bot-") &&
+        (!where.userId || where.userId === where.id.replace(/^bot-/, "user-"))
+          ? { id: where.id }
+          : null,
       ),
+    },
+    messagingInstallation: {
+      findMany: vi.fn(async () => [{ provider: "slack", workspaceId: "T1" }]),
+    },
+    externalConversation: {
+      findMany: vi.fn(async () => overrides.channels ?? []),
     },
     messagingLinkCode: {
       deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -304,10 +319,14 @@ function messagingDeps(
       webOrigin: "http://127.0.0.1:5173",
       screenProxySecret: "fake-test-secret",
       sandboxProvider: "fake",
+      teamChatBotId: overrides.teamChatBotId,
+    },
+    messagingInstallations: overrides.installations && {
+      list: vi.fn(async () => ({ installations: overrides.installations, bots: [] })),
     },
     messaging: {
       enabled: overrides.enabled ?? true,
-      providers: ["sendblue"],
+      providers: overrides.providers ?? ["sendblue"],
       addresses: { sendblue: "+15550001111" },
       resolveAddresses: overrides.resolveAddresses,
       openSignup: false,
@@ -361,6 +380,7 @@ describe("messaging.status", () => {
         providers: ["sendblue"],
         addresses: { sendblue: "+15550001111" },
         openSignup: false,
+        botChatApps: { "bot-1": ["sendblue"] },
         identities: [
           {
             id: "mi-1",
@@ -391,9 +411,82 @@ describe("messaging.status", () => {
         providers: ["sendblue"],
         addresses: { sendblue: "+15550001111" },
         openSignup: false,
+        botChatApps: {},
         identities: [],
       },
     });
+  });
+
+  it("lists each bot's chat apps once, from links and workspaces, only for mounted providers", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["sendblue", "slack"],
+      identities: [
+        { ...identity, provider: "slack" },
+        // A stale link: this deployment has no Teams.
+        { ...identity, id: "mi-2", provider: "teams", botId: "bot-2" },
+      ],
+      installations: [
+        { provider: "slack", botId: "bot-1" },
+        { provider: "slack", botId: "bot-3" },
+      ],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.botChatApps).toEqual({
+      "bot-1": ["slack"],
+      "bot-3": ["slack"],
+    });
+  });
+
+  it("offers a chat app for a bot assigned to a channel of a connected workspace", async () => {
+    const { handler, actor, prisma } = messagingDeps({
+      providers: ["slack"],
+      identity: null,
+      installations: [{ provider: "slack", botId: "bot-1" }],
+      channels: [{ botId: "bot-2", provider: "slack" }],
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.botChatApps).toEqual({
+      "bot-1": ["slack"],
+      "bot-2": ["slack"],
+    });
+    expect(prisma.externalConversation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: actor.userId,
+          bot: { userId: actor.userId, archivedAt: null },
+          OR: [{ provider: "slack", workspaceId: "T1" }],
+        }),
+      }),
+    );
+  });
+
+  it("offers no linked chat app when messaging is disabled", async () => {
+    const { handler, actor } = messagingDeps({ enabled: false, providers: [] });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.botChatApps).toEqual({});
+  });
+
+  it("offers Slack for the owner's channel bot with no link or workspace, when Slack is mounted", async () => {
+    const mounted = messagingDeps({
+      providers: ["slack"],
+      identity: null,
+      teamChatBotId: "bot-1",
+    });
+    const on = await call(mounted.handler, mounted.actor, "messaging/status");
+    expect((await on.json()).json.botChatApps).toEqual({ "bot-1": ["slack"] });
+    const unmounted = messagingDeps({ identity: null, teamChatBotId: "bot-1" });
+    const off = await call(unmounted.handler, unmounted.actor, "messaging/status");
+    expect((await off.json()).json.botChatApps).toEqual({});
+  });
+
+  it("does not offer the channel bot's app when another person owns it", async () => {
+    const { handler, actor } = messagingDeps({
+      providers: ["slack"],
+      identity: null,
+      teamChatBotId: "bot-9",
+    });
+    const response = await call(handler, actor, "messaging/status");
+    expect((await response.json()).json.botChatApps).toEqual({});
   });
 
   it("offers only the caller's unlinked bots and private bots in Spaces they belong to", async () => {

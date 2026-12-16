@@ -91,6 +91,8 @@ import { useShellStatus } from "./shell/use-shell-status";
 import { useSpaceActions } from "./shell/use-space-actions";
 import { useOpenSpaceChat } from "./shell/use-space-switch";
 
+const NO_CHAT_APPS: string[] = [];
+
 export function ShellPage() {
   // Reset the Space's shell while keeping the scroll position of the shared roster.
   const spaceEpoch = useSpaceEpoch();
@@ -175,7 +177,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     agentSkills,
     refreshAgentSkills,
     messagingEnabled: messagingSurfaceEnabled,
-    messagingProviders,
+    botChatApps,
     voiceStatus,
   } = useShellStatus(queries, Boolean(session.data?.user));
   const { call, callBot, openCall } = useBotCall({
@@ -314,7 +316,7 @@ function SpaceShell({ sidebarScrollRef }: { sidebarScrollRef: Ref<HTMLDivElement
     refreshThread,
     openGroup: (id) => navigate(`/app/g/${id}`),
     setPanel,
-    messageProviders: messagingProviders,
+    messageProviders: (active && botChatApps[active.id]) || NO_CHAT_APPS,
   });
   // Until this visit's read lands, a bot shows the skills it had last time.
   const activeTaughtSkills = !active

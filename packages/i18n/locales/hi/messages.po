@@ -869,6 +869,10 @@ msgstr "{variable} आरक्षित है। कोई दूसरा न
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU, {memoryGb} GB, हर महीने {hours} कंप्यूटर घंटे"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "{app} संदेश"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2878,6 +2882,10 @@ msgstr "{name} से चैट"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "चैट इतिहास"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "चैट संदेश"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8445,9 +8453,7 @@ msgstr "संदेश कार्रवाइयाँ, {when}"
 msgid "Message composer"
 msgstr "संदेश कंपोज़र"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "संदेश इवेंट"
 
@@ -9083,6 +9089,10 @@ msgstr "कोई बॉट नहीं"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "कोई बॉट मेल नहीं खाता"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "इस बॉट से कोई चैट ऐप जुड़ा नहीं है"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12597,17 +12607,6 @@ msgstr "{0} को छोड़ा गया"
 msgid "Skipped {items}"
 msgstr "छोड़े गए: {items}"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "Slack संदेश"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "Slack सक्षम नहीं है"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "लॉक करने के लिए ऊपर खिसकाएँ"
@@ -13156,12 +13155,6 @@ msgstr "टीम"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "टीम कंप्यूटर"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "Teams संदेश"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13732,6 +13725,10 @@ msgstr "यह रूटीन किसी कनेक्टेड सेव�
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "यह रूटीन अब मौजूद नहीं है"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "इस रूटीन की चैट शर्तें केवल इसके मौजूदा चैट ऐप के लिए हैं।"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

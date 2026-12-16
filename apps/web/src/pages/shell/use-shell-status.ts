@@ -5,7 +5,7 @@ import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 
 const NO_AGENT_SKILLS: AgentSkillCatalogEntry[] = [];
-const NO_PROVIDERS: string[] = [];
+const NO_BOT_CHAT_APPS: Record<string, string[]> = {};
 
 /** What the space has set up that the shell offers around the chat: skills, messaging and voice. */
 export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
@@ -16,6 +16,8 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
   const messagingStatus = useQuery({
     ...queries.messaging.status.queryOptions(),
     enabled: signedIn,
+    // Connections change on another device; focus is the catch-up.
+    refetchOnWindowFocus: "always",
   }).data;
   const voiceStatus: VoiceStatus | null =
     useQuery(queries.voice.status.queryOptions()).data ?? null;
@@ -23,7 +25,7 @@ export function useShellStatus(queries: SpaceQueries, signedIn: boolean) {
     agentSkills,
     refreshAgentSkills,
     messagingEnabled: messagingStatus?.enabled ?? false,
-    messagingProviders: messagingStatus?.providers ?? NO_PROVIDERS,
+    botChatApps: messagingStatus?.botChatApps ?? NO_BOT_CHAT_APPS,
     voiceStatus,
   };
 }

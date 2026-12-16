@@ -45,6 +45,11 @@ export const MessagingStatusSchema = z.object({
   openSignup: z.boolean(),
   /** The caller's linked chat apps, one entry per (provider, address). */
   identities: z.array(MessagingLinkedIdentitySchema),
+  /**
+   * The chat apps the caller has connected to each of their bots, by bot id: a personal link, a
+   * workspace they installed, or the deployment's channel bot when it is theirs. One entry per app.
+   */
+  botChatApps: z.record(Id, z.array(z.string())).optional(),
   /** The caller's unlinked bots across their Spaces, when requested. */
   linkableBots: z
     .array(z.object({ id: Id, name: z.string(), spaceId: Id, spaceName: z.string() }))

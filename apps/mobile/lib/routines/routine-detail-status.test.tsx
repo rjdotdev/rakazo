@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   blur: undefined as (() => void) | undefined,
   hardwareBack: undefined as (() => boolean) | undefined,
   params: { botId: "bot-1", routineId: "routine-1", origin: "profile" },
+  chatApps: [] as string[],
 }));
 const element =
   (tag: string) =>
@@ -29,6 +30,7 @@ vi.mock("./routine-store", () => ({
   removeBotRoutine: state.removeBotRoutine,
   setRoutineActive: vi.fn(),
 }));
+vi.mock("./bot-chat-apps", () => ({ useBotChatApps: () => state.chatApps }));
 vi.mock("../native/native-controls", () => ({ iosAtLeast: () => false }));
 vi.mock("../api/api", () => ({
   rpc: vi.fn(),
@@ -49,8 +51,12 @@ vi.mock("./routine", () => ({
     "Every day at 9:00 AM",
     ...(routine.webhookEnabled ? ["Webhook"] : []),
   ],
-  routineWebTriggers: (routine: { webhookEnabled?: boolean }) =>
-    routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : [],
+  routineWebTriggers: (routine: { webhookEnabled?: boolean; messageProvider?: string | null }) => [
+    ...(routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : []),
+    ...(routine.messageProvider
+      ? [{ key: "messageProvider", label: "Microsoft Teams message" }]
+      : []),
+  ],
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
@@ -167,6 +173,7 @@ beforeEach(async () => {
   state.removeBotRoutine.mockReset();
   state.saveBotRoutine.mockReset().mockImplementation(async () => routine);
   state.params = { botId: "bot-1", routineId: "routine-1", origin: "profile" };
+  state.chatApps = [];
   state.useBotRoutines
     .mockReset()
     .mockReturnValue({ routines: [routine], failedSinceShown: false });
@@ -234,6 +241,27 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
     { update: { routineId: "routine-1", webhookEnabled: true } },
     { addsWebhook: true },
   );
+});
+
+it("adds a message trigger for the bot's connected chat app, with the computer off", async () => {
+  state.chatApps = ["teams"];
+  state.useBotRoutines.mockReturnValue({ routines: [{ ...routine, useComputer: true }] });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  await press("Edit routine");
+  await press("Microsoft Teams message");
+  expect(container.textContent).toContain("Remove Microsoft Teams message");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", messageProvider: "teams", useComputer: false } },
+    { addsWebhook: false },
+  );
+});
+
+it("offers no message trigger while no chat app is connected to the bot", async () => {
+  await press("Edit routine");
+  expect(container.textContent).toContain("Webhook");
+  expect(container.textContent).not.toMatch(/Teams message|Slack message|Message event/);
 });
 
 it("turns Use my computer off when a webhook is added, revoking its approval", async () => {
