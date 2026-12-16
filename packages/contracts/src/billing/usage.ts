@@ -57,6 +57,8 @@ export const UsageBreakdownInputSchema = z.object({
   provider: z.string().min(1).optional(),
   model: z.string().min(1).optional(),
   range: UsageDateRangeSchema.default("30d"),
+  /** The last this many days including today, instead of `range`. */
+  days: z.number().int().min(1).max(30).optional(),
 });
 export type UsageBreakdownInput = z.infer<typeof UsageBreakdownInputSchema>;
 

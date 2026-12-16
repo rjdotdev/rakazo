@@ -1,8 +1,9 @@
 import type { Actor, UsageBreakdown, UsageBreakdownInput } from "@rakazo/contracts";
 import { MediaModelRoleSchema } from "@rakazo/contracts";
 import { validTimezoneOrUtc, wallClock, zonedDateTime } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { Prisma, runAsSystem } from "@rakazo/db";
+import { Prisma } from "../database/client.js";
+import { runAsSystem } from "../database/row-security.js";
+import type { PrismaClient } from "../generated/prisma/client.js";
 
 /**
  * Images and videos made on a member's own key. They count no tokens, and one without a known cost
@@ -65,16 +66,65 @@ export function readUsageBreakdown(
 ): Promise<UsageBreakdown> {
   // Every statement below is limited to the member's own rows in Spaces they belong to.
   return runAsSystem("a member's usage across their Spaces", async () => {
-    const memberships = await prisma.spaceMember.findMany({
+    const spaceIds = await spaceIdsOf(prisma, actor, input);
+    return (await breakdown(prisma, actor.userId, spaceIds, input)).report;
+  });
+}
+
+const spaceIdsOf = async (
+  prisma: PrismaClient,
+  actor: Pick<Actor, "userId">,
+  input: UsageBreakdownInput,
+) =>
+  (
+    await prisma.spaceMember.findMany({
       where: { userId: actor.userId, ...(input.spaceId ? { spaceId: input.spaceId } : {}) },
       select: { spaceId: true },
-    });
-    return breakdown(
-      prisma,
-      actor.userId,
-      memberships.map((membership) => membership.spaceId),
-      input,
-    );
+    })
+  ).map((membership) => membership.spaceId);
+
+export type RoutineHealth = {
+  id: string;
+  name: string;
+  botName: string | null;
+  runs: number;
+  failedRuns: number;
+  /** Seconds the longest finished run took, or null when none has finished. */
+  slowestRunSeconds: number | null;
+};
+
+/**
+ * What a bot is shown of its member's usage: the same breakdown the usage page reads, over the last
+ * `days` days, plus how the member's routines ran in that window. Limited to the member's own rows
+ * in the one Space.
+ */
+export function readUsageReport(
+  prisma: PrismaClient,
+  input: { userId: string; spaceId: string; botId?: string; days: number },
+): Promise<{ usage: UsageBreakdown; routines: RoutineHealth[] }> {
+  return runAsSystem("a member's usage and routine runs in one Space", async () => {
+    const query = {
+      spaceId: input.spaceId,
+      botId: input.botId,
+      range: "30d" as const,
+      days: input.days,
+    };
+    const spaceIds = await spaceIdsOf(prisma, { userId: input.userId }, query);
+    const { report, since } = await breakdown(prisma, input.userId, spaceIds, query);
+    const routines = await prisma.$queryRaw<RoutineHealth[]>(Prisma.sql`
+      SELECT ro.id, ro.name, b.name AS "botName", COUNT(*)::int AS runs,
+        (COUNT(*) FILTER (WHERE r.status = 'failed'))::int AS "failedRuns",
+        MAX(EXTRACT(EPOCH FROM (r."completedAt" - r."startedAt")))::double precision AS "slowestRunSeconds"
+      FROM runs r
+      JOIN routines ro ON ro.id = r."routineId" AND ro."spaceId" = ANY(${spaceIds}::text[])
+      LEFT JOIN bots b ON b.id = ro."botId" AND b."spaceId" = ANY(${spaceIds}::text[])
+      WHERE r."spaceId" = ANY(${spaceIds}::text[]) AND r."userId" = ${input.userId}
+        AND r."createdAt" >= ${since}::timestamp(3)
+        ${input.botId ? Prisma.sql`AND r."botId" = ${input.botId}` : Prisma.empty}
+      GROUP BY ro.id, ro.name, b.name
+      ORDER BY "failedRuns" DESC, runs DESC, ro.id
+    `);
+    return { usage: report, routines };
   });
 }
 
@@ -83,7 +133,7 @@ async function breakdown(
   userId: string,
   spaceIds: string[],
   input: UsageBreakdownInput,
-): Promise<UsageBreakdown> {
+): Promise<{ report: UsageBreakdown; since: string }> {
   const inSpaces = Prisma.sql`ANY(${spaceIds}::text[])`;
   const now = new Date();
   const member = await prisma.user.findUnique({
@@ -101,15 +151,17 @@ async function breakdown(
     ${input.botId ? Prisma.sql`AND u."botId" = ${input.botId}` : Prisma.empty}
   `;
 
+  // An explicit `days` replaces `range`, so only a range of "all" with no `days` is unbounded.
+  const unbounded = input.range === "all" && input.days === undefined;
   let firstDay = lastDay;
-  if (input.range === "all") {
+  if (unbounded) {
     const [first] = await prisma.$queryRaw<{ at: Date | null }[]>(Prisma.sql`
       SELECT MIN(u."createdAt") AS at FROM usage_records u
       WHERE ${owned} AND u."createdAt" <= ${now}::timestamp(3) ${selection}
     `);
     if (first?.at) firstDay = localDay(first.at);
   } else {
-    const days = input.range === "today" ? 1 : input.range === "7d" ? 7 : 30;
+    const days = input.days ?? (input.range === "today" ? 1 : input.range === "7d" ? 7 : 30);
     firstDay = new Date(Date.parse(`${lastDay}T00:00:00Z`) - (days - 1) * DAY_MS)
       .toISOString()
       .slice(0, 10);
@@ -117,10 +169,9 @@ async function breakdown(
   const days: string[] = [];
   for (let day = firstDay; day <= lastDay; day = nextDay(day)) days.push(day);
   const dayStarts = days.map((day) => zonedDateTime(day, timezone)!.toISOString());
-  const since =
-    input.range === "all"
-      ? Prisma.empty
-      : Prisma.sql`AND u."createdAt" >= ${dayStarts[0]}::timestamp(3)`;
+  const since = unbounded
+    ? Prisma.empty
+    : Prisma.sql`AND u."createdAt" >= ${dayStarts[0]}::timestamp(3)`;
 
   const runs = Prisma.sql`COUNT(DISTINCT u."runId")::int AS runs`;
   const measures = Prisma.sql`
@@ -231,9 +282,7 @@ async function breakdown(
   type Point = ReturnType<typeof totalsOf>;
   const points = new Map(row.days.map((point) => [days[point.day - 1], totalsOf(point, 0)]));
   const overTimeUnit =
-    input.range === "all" && Date.parse(lastDay) - Date.parse(firstDay) > 60 * DAY_MS
-      ? "month"
-      : "day";
+    unbounded && Date.parse(lastDay) - Date.parse(firstDay) > 60 * DAY_MS ? "month" : "day";
   const empty: Point = {
     modelCalls: 0,
     inputTokens: 0,
@@ -259,7 +308,7 @@ async function breakdown(
     last.costUsd = add(last.costUsd, point.costUsd);
   }
 
-  return {
+  const report: UsageBreakdown = {
     range: input.range,
     totals,
     modelOptions: row.modelOptions,
@@ -286,4 +335,5 @@ async function breakdown(
       ...totalsOf(bot),
     })),
   };
+  return { report, since: dayStarts[0]! };
 }

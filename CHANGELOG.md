@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Bots can read your own model spend in a Space, for the last 1 to 30 days (7 by default), with each routine's runs, failures and slowest run, to find waste. It only reads, and only in a chat you started.
+
 ## [0.20.0] - 2026-12-03
 
 ### Security

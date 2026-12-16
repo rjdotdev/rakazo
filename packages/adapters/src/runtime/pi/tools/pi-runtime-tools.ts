@@ -252,6 +252,7 @@ export function describeToolActivity(
   if (toolName === "run_subagent") return `Delegating to helper: ${detail(record.name)}`;
   if (toolName === "create_space") return `Creating space: ${detail(record.name)}`;
   if (toolName === "list_fleet") return "Checking your bots";
+  if (toolName === "usage_report") return "Checking your usage";
   if (toolName === "create_group") return `Creating group: ${detail(record.name)}`;
   if (toolName === "update_group")
     return `Updating group: ${detail(record.group_name ?? record.name)}`;

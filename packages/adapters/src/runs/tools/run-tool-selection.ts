@@ -28,6 +28,7 @@ import {
   SCHEDULE_TOOL_NAMES,
 } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { USAGE_REPORT_TOOL } from "../../tools/usage-report.tool-definition.js";
 import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
@@ -42,6 +43,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "computer_observe",
   "list_files",
   "list_fleet",
+  USAGE_REPORT_TOOL,
   "read_file",
   "read_history",
   READ_MEETING_TRANSCRIPT,
@@ -251,7 +253,10 @@ export function selectBuiltinToolsForRun(options: {
       (!FLEET_TOOL_NAMES_SET.has(tool.name) ||
         (Boolean(options.fleetManagement) &&
           (ownerStartedRun || approvalCardExpires(options.trigger)))) &&
-      (ownerStartedRun || (tool.name !== "update_preferences" && tool.name !== "feedback")) &&
+      (ownerStartedRun ||
+        (tool.name !== "update_preferences" &&
+          tool.name !== "feedback" &&
+          tool.name !== USAGE_REPORT_TOOL)) &&
       (options.paymentWalletEnabled || !PURCHASE_TOOL_NAMES.has(tool.name)) &&
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
