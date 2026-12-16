@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   availableChatApps,
+  distinctChatApps,
   isAvailableChatApp,
   messagingChatApps,
   messagingConnectOptions,
@@ -94,6 +95,16 @@ describe("messaging chat apps", () => {
     });
     expect(apps).toMatchObject({ installProviders: [], linkProviders: ["telegram"] });
     expect(apps.otherIdentities).toEqual([{ provider: "slack" }]);
+  });
+});
+
+describe("distinctChatApps", () => {
+  it("keeps one provider per app, the first, whichever transport it arrived over", () => {
+    expect(distinctChatApps(["sendblue", "slack", "linq", "slack", "teams"])).toEqual([
+      "sendblue",
+      "slack",
+      "teams",
+    ]);
   });
 });
 

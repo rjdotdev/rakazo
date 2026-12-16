@@ -25,7 +25,7 @@ export class WebhookKeyForbiddenError extends Error {
 
 /**
  * The editor's draft. A web-only trigger is left out until the person changes it here: a draft
- * turns any of them off, and can turn a webhook on.
+ * turns any of them off, and can turn a webhook or a chat message trigger on.
  */
 export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
@@ -42,9 +42,29 @@ export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigg
     ...routine,
     ...(draft.webhookEnabled !== undefined ? { webhookEnabled: draft.webhookEnabled } : {}),
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null ? { messageProvider: null } : {}),
+    ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
   };
+}
+
+/** Whether the routine has conditions on its chat messages, which belong to the app they name. */
+function hasChatConditions(routine: Pick<Routine, "messageProvider" | "eventFilters"> | null) {
+  return Boolean(routine?.messageProvider && routine.eventFilters.chat);
+}
+
+/**
+ * The chat apps a message trigger can be added for. Conditions on a routine's messages name
+ * senders and channels of its own app, so a routine that has them keeps that app: another one
+ * would drop them and start on every message, or keep them and never match.
+ */
+export function routineChatAppChoices(
+  source: Pick<Routine, "messageProvider" | "eventFilters"> | null,
+  connected: readonly string[],
+): string[] {
+  const own = source?.messageProvider;
+  return own && hasChatConditions(source)
+    ? connected.filter((provider) => provider === own)
+    : [...connected];
 }
 
 const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
@@ -103,7 +123,9 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
       ? { webhookEnabled: draft.webhookEnabled }
       : {}),
     ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
-    ...(draft.messageProvider === null && routine.messageProvider ? { messageProvider: null } : {}),
+    ...(draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
+      ? { messageProvider: draft.messageProvider }
+      : {}),
     ...(draft.watch === null && routine.watch ? { watch: null } : {}),
     ...routineEndUpdate(
       routine,
@@ -131,14 +153,15 @@ export function routineDraftChanged(draft: MobileRoutineDraft, routine: Routine 
         draft.prompt.trim() ||
         draft.schedules.length ||
         draft.emailSenders ||
-        draft.webhookEnabled,
+        draft.webhookEnabled ||
+        draft.messageProvider,
     );
   }
   return Object.keys(routineChanges(draft, routine)).length > 0;
 }
 
 export type RoutineSaveRequest =
-  | { error: "name" | "prompt" | "trigger" }
+  | { error: "name" | "prompt" | "trigger" | "chatApp" }
   | { create: RpcInput<"routines/create"> }
   | { update: RpcInput<"routines/update"> }
   | { unchanged: true };
@@ -169,6 +192,13 @@ export function routineSaveRequest(
   const kept = source ? routineWithDraftTriggers(source, draft) : null;
   const otherTriggers = routineWebTriggers(draftWebTriggers(source, draft)).length > 0;
   if (!crons.length && !draft.emailSenders && !otherTriggers) return { error: "trigger" };
+  if (
+    draft.messageProvider &&
+    hasChatConditions(source) &&
+    draft.messageProvider !== source?.messageProvider
+  ) {
+    return { error: "chatApp" };
+  }
   if (!routine) {
     const zone = draft.timezone ?? timezone;
     const endsAt = routineDraftEndsAt(
@@ -201,9 +231,10 @@ export function routineSaveRequest(
                 routineEventTriggers({ ...kept, emailSenders: draft.emailSenders }),
               ),
             }
-          : draft.webhookEnabled
-            ? { webhookEnabled: true }
-            : {}),
+          : {
+              ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
+              ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
+            }),
       },
     };
   }

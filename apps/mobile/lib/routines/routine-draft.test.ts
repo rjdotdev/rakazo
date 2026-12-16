@@ -1,7 +1,7 @@
 import type { Routine } from "@rakazo/contracts";
 import { defaultCronPreset, draftFromRoutine, emptyRoutineDraft, routineCopy } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { routineDraftChanged, routineSaveRequest } from "./routine-draft";
+import { routineChatAppChoices, routineDraftChanged, routineSaveRequest } from "./routine-draft";
 
 const routine: Routine = {
   id: "routine-1",
@@ -340,5 +340,55 @@ describe("routineDraftChanged", () => {
   it("counts a new routine as changed once anything is filled in", () => {
     expect(routineDraftChanged(emptyRoutineDraft(), null)).toBe(false);
     expect(routineDraftChanged({ ...emptyRoutineDraft(), prompt: "Go." }, null)).toBe(true);
+  });
+});
+
+describe("chat message triggers", () => {
+  const chatRoutine: Routine = {
+    ...routine,
+    crons: [],
+    messageProvider: "slack",
+    eventFilters: { chat: { where: { from: ["U123"] } } },
+  };
+
+  it("creates a routine that starts from a chat message alone", () => {
+    const chat = { ...emptyRoutineDraft(), messageProvider: "teams" };
+    const draft = { ...chat, name: "Reply", prompt: "Reply." };
+    expect(routineDraftChanged(chat, null)).toBe(true);
+    const created = routineSaveRequest(draft, null, "bot-1", "UTC");
+    expect("create" in created && created.create.messageProvider).toBe("teams");
+  });
+
+  it("saves a chat app added to a routine, and a removed one as null", () => {
+    const draft = draftFromRoutine(routine);
+    expect(
+      routineSaveRequest({ ...draft, messageProvider: "teams" }, routine, "bot-1", "UTC"),
+    ).toEqual({ update: { routineId: routine.id, messageProvider: "teams" } });
+    const removed = {
+      ...draftFromRoutine(chatRoutine),
+      messageProvider: null,
+      emailSenders: "owner" as const,
+    };
+    expect(routineSaveRequest(removed, chatRoutine, "bot-1", "UTC")).toEqual({
+      update: { routineId: routine.id, messageProvider: null, emailSenders: "owner" },
+    });
+  });
+
+  it("keeps a routine's chat app while it has conditions, since they fit only that app", () => {
+    expect(routineChatAppChoices(chatRoutine, ["slack", "teams"])).toEqual(["slack"]);
+    // Its own app is offered only while that app is connected.
+    expect(routineChatAppChoices(chatRoutine, [])).toEqual([]);
+    expect(routineChatAppChoices(chatRoutine, ["teams"])).toEqual([]);
+    const unconditioned = { ...chatRoutine, eventFilters: {} };
+    expect(routineChatAppChoices(unconditioned, ["slack", "teams"])).toEqual(["slack", "teams"]);
+    expect(routineChatAppChoices(null, ["teams"])).toEqual(["teams"]);
+    const draft = draftFromRoutine(chatRoutine);
+    expect(
+      routineSaveRequest({ ...draft, messageProvider: "teams" }, chatRoutine, "bot-1", "UTC"),
+    ).toEqual({ error: "chatApp" });
+    // Removing the trigger and adding the same app back changes nothing.
+    expect(
+      routineSaveRequest({ ...draft, messageProvider: "slack" }, chatRoutine, "bot-1", "UTC"),
+    ).toEqual({ unchanged: true });
   });
 });

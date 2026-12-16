@@ -869,6 +869,10 @@ msgstr "{variable} está reservado. Elige otro nombre."
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU, {memoryGb} GB, {hours} horas de computadora al mes"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "Mensaje de {app}"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2878,6 +2882,10 @@ msgstr "Chatear desde {name}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "Historial de chat"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "Mensaje de chat"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8445,9 +8453,7 @@ msgstr "Acciones del mensaje, {when}"
 msgid "Message composer"
 msgstr "Redactor de mensajes"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "Evento de mensaje"
 
@@ -9083,6 +9089,10 @@ msgstr "Sin bots"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Ningún bot coincide"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "Ninguna aplicación de chat está conectada a este bot"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12597,17 +12607,6 @@ msgstr "Se omitió {0}"
 msgid "Skipped {items}"
 msgstr "Omitidos: {items}"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "Mensaje de Slack"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "Slack no está activado"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "Desliza hacia arriba para bloquear"
@@ -13156,12 +13155,6 @@ msgstr "Equipo"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "Team Computer"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "Mensaje de Teams"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13732,6 +13725,10 @@ msgstr "Esta rutina revisa un servicio conectado en busca de eventos nuevos y se
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "Esta rutina ya no existe"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "Las condiciones de chat de esta rutina solo sirven para su aplicación de chat actual."
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

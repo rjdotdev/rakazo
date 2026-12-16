@@ -49,3 +49,65 @@ it.each([
     await act(async () => root.unmount());
   },
 );
+
+async function openMenu(messageProviders: string[], messageProvider: string | null = null) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const draft = { ...emptyRoutineDraftState(), messageProvider };
+  const onChange = vi.fn();
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      <AddTriggerMenu
+        draft={draft}
+        onChange={onChange}
+        fieldId="routine"
+        messageProviders={messageProviders}
+        emailAvailable
+        webhookConfigured
+        onEnsureWebhook={async () => undefined}
+      />,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find((node) =>
+    node.textContent?.includes("Add trigger"),
+  )!;
+  await act(async () => button.click());
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  return { draft, onChange, items, root };
+}
+
+it("offers a message trigger for each connected chat app, named after it", async () => {
+  const { draft, onChange, items, root } = await openMenu(["slack", "teams"]);
+  const labels = items.map((node) => node.textContent);
+  expect(labels).toContain("Slack message");
+  expect(labels).toContain("Microsoft Teams message");
+  expect(labels).not.toContain("Chat message");
+  await act(async () =>
+    items.find((node) => node.textContent === "Microsoft Teams message")!.click(),
+  );
+  expect(onChange).toHaveBeenCalledWith({ ...draft, messageProvider: "teams", useComputer: false });
+  await act(async () => root.unmount());
+});
+
+it("shows one disabled Chat message item, with a screen-reader reason, when no app is connected", async () => {
+  const { items, root } = await openMenu([]);
+  const item = items.find((node) => node.textContent === "Chat message")!;
+  expect(item.hasAttribute("data-disabled") || item.getAttribute("aria-disabled") === "true").toBe(
+    true,
+  );
+  const reason = document.getElementById(item.getAttribute("aria-describedby")!);
+  expect(reason?.textContent).toBe("No chat app is connected to this bot");
+  expect(items.filter((node) => node.textContent?.includes("message"))).toHaveLength(1);
+  await act(async () => root.unmount());
+});
+
+it("keeps a routine to one chat app by disabling the others once one is added", async () => {
+  const { items, root } = await openMenu(["slack", "teams"], "slack");
+  const disabled = items
+    .filter((node) => node.textContent?.endsWith(" message"))
+    .map(
+      (node) => node.hasAttribute("data-disabled") || node.getAttribute("aria-disabled") === "true",
+    );
+  expect(disabled).toEqual([true, true]);
+  await act(async () => root.unmount());
+});

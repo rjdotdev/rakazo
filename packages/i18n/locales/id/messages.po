@@ -863,6 +863,10 @@ msgstr "{variable} sudah dicadangkan. Pilih nama lain."
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU, {memoryGb} GB, {hours} jam komputer per bulan"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "Pesan {app}"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2872,6 +2876,10 @@ msgstr "Obrolan dari {name}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "Riwayat obrolan"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "Pesan obrolan"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8439,9 +8447,7 @@ msgstr "Tindakan pesan, {when}"
 msgid "Message composer"
 msgstr "Kotak tulis pesan"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "Peristiwa pesan"
 
@@ -9077,6 +9083,10 @@ msgstr "Tidak ada bot"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "Tidak ada bot yang cocok"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "Tidak ada aplikasi obrolan yang terhubung ke bot ini"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12591,17 +12601,6 @@ msgstr "{0} dilewati"
 msgid "Skipped {items}"
 msgstr "{items} dilewati"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "Pesan Slack"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "Slack tidak diaktifkan"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "Geser ke atas untuk mengunci"
@@ -13150,12 +13149,6 @@ msgstr "Tim"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "Komputer Tim"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "Pesan Teams"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13726,6 +13719,10 @@ msgstr "Rutinitas ini memeriksa layanan yang terhubung untuk acara baru dan berj
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "Rutinitas ini sudah tidak ada"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "Ketentuan obrolan rutinitas ini hanya cocok dengan aplikasi obrolannya saat ini."
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

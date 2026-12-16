@@ -869,6 +869,10 @@ msgstr "{variable} محجوز. اختر اسمًا آخر."
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU، {memoryGb} غيغابايت، {hours} ساعة حاسوب شهريًا"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "رسالة {app}"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2878,6 +2882,10 @@ msgstr "محادثة من {name}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "سجل المحادثة"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "رسالة دردشة"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8445,9 +8453,7 @@ msgstr "إجراءات الرسالة، {when}"
 msgid "Message composer"
 msgstr "محرر الرسائل"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "حدث رسالة"
 
@@ -9083,6 +9089,10 @@ msgstr "لا توجد بوتات"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "لا توجد بوتات مطابقة"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "لا يوجد تطبيق دردشة متصل بهذا البوت"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12597,17 +12607,6 @@ msgstr "تم تخطي {0}"
 msgid "Skipped {items}"
 msgstr "تم تخطي {items}"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "رسالة Slack"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "Slack غير مُفعّل"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "مرّر لأعلى للقفل"
@@ -13156,12 +13155,6 @@ msgstr "الفريق"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "حاسوب الفريق"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "رسالة Teams"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13732,6 +13725,10 @@ msgstr "يتحقق هذا الروتين من خدمة متصلة بحثًا ع�
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "لم يعد هذا الروتين موجودًا"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "شروط الدردشة في هذا الروتين تناسب تطبيق الدردشة الحالي فقط."
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

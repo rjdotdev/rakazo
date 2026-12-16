@@ -863,6 +863,10 @@ msgstr "{variable} เป็นชื่อที่สงวนไว้ เล
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU, {memoryGb} GB, คอมพิวเตอร์ {hours} ชั่วโมงต่อเดือน"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "ข้อความ {app}"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2872,6 +2876,10 @@ msgstr "แชทจาก {name}"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "ประวัติแชท"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "ข้อความแชท"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8439,9 +8447,7 @@ msgstr "การดำเนินการกับข้อความ, {whe
 msgid "Message composer"
 msgstr "ช่องพิมพ์ข้อความ"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "เหตุการณ์ข้อความ"
 
@@ -9077,6 +9083,10 @@ msgstr "ไม่มีบอท"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "ไม่มีบอทที่ตรงกัน"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "ไม่มีแอปแชทเชื่อมต่อกับบอทนี้"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12591,17 +12601,6 @@ msgstr "ข้าม {0} แล้ว"
 msgid "Skipped {items}"
 msgstr "ข้าม {items} แล้ว"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "ข้อความ Slack"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "ยังไม่ได้เปิดใช้ Slack"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "เลื่อนขึ้นเพื่อล็อก"
@@ -13150,12 +13149,6 @@ msgstr "ทีม"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "คอมพิวเตอร์ของทีม"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "ข้อความ Teams"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13726,6 +13719,10 @@ msgstr "รูทีนนี้ตรวจหาเหตุการณ์ใ
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "รูทีนนี้ไม่มีอยู่อีกแล้ว"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "เงื่อนไขแชทของรูทีนนี้ใช้ได้กับแอปแชทปัจจุบันเท่านั้น"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

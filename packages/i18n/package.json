@@ -27,6 +27,7 @@
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-category-messages": "./src/plugin-category-messages.ts",
     "./routine-approval": "./src/routine-approval.ts",
+    "./routine-chat-app": "./src/routine-chat-app.ts",
     "./routine-event": "./src/routine-event.ts",
     "./routine-event-messages": "./src/routine-event-messages.ts",
     "./run-error": "./src/run-error.ts",

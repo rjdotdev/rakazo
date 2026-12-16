@@ -869,6 +869,10 @@ msgstr "{variable} 已被保留。请选择其他名称。"
 msgid "{vcpus} vCPU, {memoryGb} GB, {hours} computer hours a month"
 msgstr "{vcpus} vCPU、{memoryGb} GB、每月 {hours} 小时电脑时长"
 
+#: packages/i18n/src/routine-chat-app.ts
+msgid "{app} message"
+msgstr "{app} 消息"
+
 #. placeholder {0}: mention.name
 #: apps/web/src/pages/shell/composer/composer-parts.tsx
 msgid "@{0}"
@@ -2878,6 +2882,10 @@ msgstr "来自 {name} 的聊天"
 #: apps/web/src/pages/shell/bots/agent-import-plan.tsx
 msgid "Chat history"
 msgstr "聊天记录"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "Chat message"
+msgstr "聊天消息"
 
 #: apps/web/src/pages/shell/sidebar/archived-chats.tsx
 msgid "Chat restored, but the list could not refresh."
@@ -8445,9 +8453,7 @@ msgstr "消息操作，{when}"
 msgid "Message composer"
 msgstr "消息输入框"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
+#: packages/i18n/src/routine-chat-app.ts
 msgid "Message event"
 msgstr "消息事件"
 
@@ -9083,6 +9089,10 @@ msgstr "没有 Bot"
 #: apps/web/src/pages/space/GroupPanel.tsx
 msgid "No bots match"
 msgstr "没有匹配的 Bot"
+
+#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
+msgid "No chat app is connected to this bot"
+msgstr "此机器人未连接任何聊天应用"
 
 #: apps/mobile/lib/pages/page-review-comments.tsx
 msgid "No comments yet."
@@ -12597,17 +12607,6 @@ msgstr "已跳过 {0}"
 msgid "Skipped {items}"
 msgstr "已跳过 {items}"
 
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Slack message"
-msgstr "Slack 消息"
-
-#: apps/web/src/pages/routines/routine-editor/add-trigger-menu.tsx
-msgid "Slack not enabled"
-msgstr "未启用 Slack"
-
 #: apps/web/src/pages/shell/composer/hold-to-talk.tsx
 msgid "Slide up to lock"
 msgstr "上滑锁定"
@@ -13156,12 +13155,6 @@ msgstr "团队"
 #: packages/i18n/src/computer-usage.ts
 msgid "Team Computer"
 msgstr "团队电脑"
-
-#: apps/mobile/lib/routines/routine.ts
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-#: apps/web/src/pages/routines/RoutineList.tsx
-msgid "Teams message"
-msgstr "Teams 消息"
 
 #: apps/mobile/components/cards/run-error-sheet.tsx
 msgid "Technical details"
@@ -13732,6 +13725,10 @@ msgstr "此例行任务会检查已连接的服务是否有新事件，并在找
 #: apps/mobile/app/routine.tsx
 msgid "This routine no longer exists"
 msgstr "此例行任务已不存在"
+
+#: apps/mobile/app/routine.tsx
+msgid "This routine's chat conditions only fit its current chat app."
+msgstr "此例行任务的聊天条件只适用于其当前的聊天应用。"
 
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "This server cannot be assigned without a bot."

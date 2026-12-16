@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
-import { ClientError, displayName } from "@rakazo/core";
+import type { Actor } from "@rakazo/contracts";
+import { ClientError, displayName, distinctChatApps } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   crossSpaceCommunicationAllowed,
@@ -18,6 +19,39 @@ import type { RouterContext } from "./context.js";
 
 export function messagingRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+
+  /** Only the caller's own connections: their links, their workspaces and a channel bot of theirs. */
+  async function botChatApps(
+    actor: Actor,
+    identities: Array<{ botId: string; provider: string }>,
+    providers: readonly string[],
+  ): Promise<Record<string, string[]>> {
+    const connected = new Map<string, string[]>();
+    const add = (botId: string, provider: string) =>
+      connected.set(botId, [...(connected.get(botId) ?? []), provider]);
+    // A link to a provider this deployment no longer mounts cannot receive messages.
+    for (const identity of identities) {
+      if (providers.includes(identity.provider)) add(identity.botId, identity.provider);
+    }
+    const installed = deps.messagingInstallations
+      ? (await deps.messagingInstallations.list(actor)).installations
+      : [];
+    for (const installation of installed) add(installation.botId, installation.provider);
+    const channelBotId = deps.env.teamChatBotId;
+    if (channelBotId && providers.includes("slack")) {
+      const owned = await runAsSystem("check the caller owns the channel bot", () =>
+        deps.prisma.bot.findFirst({
+          where: { id: channelBotId, userId: actor.userId, archivedAt: null },
+          select: { id: true },
+        }),
+      );
+      if (owned) add(owned.id, "slack");
+    }
+    return Object.fromEntries(
+      [...connected].map(([botId, apps]) => [botId, distinctChatApps(apps)]),
+    );
+  }
+
   return {
     messaging: {
       installations: {
@@ -88,6 +122,7 @@ export function messagingRoutes(ctx: RouterContext) {
         return {
           enabled,
           providers,
+          botChatApps: await botChatApps(context.actor, identities, providers),
           addresses:
             (await deps.messaging?.resolveAddresses?.(context.signal)) ??
             deps.messaging?.addresses ??

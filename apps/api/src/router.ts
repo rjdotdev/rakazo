@@ -195,6 +195,8 @@ export interface RouterDeps {
     agentRuntime: string;
     teamChatJudgeProvider?: string;
     teamChatJudgeModel?: string;
+    /** The one bot that answers channel messages on a self-hosted single-workspace setup. */
+    teamChatBotId?: string;
     defaultProvider: string;
     defaultModel: string;
     deploymentModelConfigured?: boolean;
@@ -276,6 +278,7 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
     defaultModel: env.defaultModel,
     teamChatJudgeProvider: env.teamChatJudgeProvider,
     teamChatJudgeModel: env.teamChatJudgeModel,
+    teamChatBotId: env.teamChatBotId,
     deploymentModelConfigured: env.deploymentModelConfigured,
     deploymentModelHostCredentials: env.deploymentModelHostCredentials,
     webOrigin: env.webOrigin,

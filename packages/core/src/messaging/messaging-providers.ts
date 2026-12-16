@@ -21,6 +21,17 @@ export function messagingProviderName(provider: string): string {
   return PROVIDER_NAMES[provider] ?? provider;
 }
 
+/** One provider per app name, the first: the same app over two transports is one choice. */
+export function distinctChatApps(providers: readonly string[]): string[] {
+  const seen = new Set<string>();
+  return providers.filter((provider) => {
+    const name = messagingProviderName(provider);
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+}
+
 /** Whether a provider id belongs to Telegram (including named extra bots like `telegram-work`). */
 export function isTelegramProvider(provider: string): boolean {
   return provider === "telegram" || provider.startsWith("telegram-");
