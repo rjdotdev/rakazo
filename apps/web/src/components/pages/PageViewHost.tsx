@@ -41,7 +41,7 @@ const COARSE = "(pointer: coarse)";
 /** A tablet: the page is a sheet over the chat, with the chat's composer docked over it. */
 const SHEET = "(pointer: coarse) and (min-width: 900px)";
 /** The docked composer's height plus its gap to the screen edge and to what scrolls above it. */
-const DOCK_CLEARANCE = 104;
+const DOCK_CLEARANCE = 72;
 
 /** The page named in the URL, full screen over the chat with the chat's composer docked. */
 export const PageViewHost = memo(function PageViewHost() {

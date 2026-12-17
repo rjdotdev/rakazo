@@ -54,7 +54,12 @@ export async function renderPage(source: string): Promise<PageRender> {
     let overflowsMobile = false;
     let controls: PageRender["facts"]["controls"] = [];
     for (const { name, width, height } of VIEWPORTS) {
-      const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+      const page = await browser.newPage({
+        viewport: { width, height },
+        reducedMotion: "reduce",
+        // The product's frame has no network; model-written page code gets none here either.
+        offline: true,
+      });
       await page.setContent(html);
       await page.waitForSelector("main.rk-page, .rk-error", { timeout: 15_000 });
       // Charts measure themselves after the first paint, and a 3D scene needs a frame or two.

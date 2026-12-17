@@ -32,7 +32,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { changedElements, changesOutside, elementNamedBy } from "@rakazo/page-kit/anchors";
+import { changesOutside, elementNamedBy } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { dataOnlyProblem, hasDataBlock } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
@@ -244,9 +244,6 @@ function proposedSource(
   const edited = editText(current, args.edits, "edits", "the page");
   return edited.ok ? { ok: true, source: edited.text } : edited;
 }
-
-/** The most changed blocks a save lists. */
-const CHANGED_RANGES_MAX = 20;
 
 /** Text kept on each side of a change inside a line, so the card shows where it is. */
 const CHANGE_CONTEXT = 40;
@@ -760,15 +757,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       }). Link it in your reply as [${linkText}](page:${saved.pageId}).`,
     };
   }
-  // Where the new version differs, in its own source: a bot checks an edit landed where meant.
-  const changed = page
-    ? changedElements(current, source)
-        .slice(0, CHANGED_RANGES_MAX)
-        .map(({ name, start, end }) => ({ component: name, start, end }))
-    : [];
   const result = {
     ...saved,
-    ...(changed.length ? { changed } : {}),
     ...pageSharingHint(page?.visibility),
     mention: `Mention it in your reply as [${linkText}](page:${saved.pageId})`,
   };

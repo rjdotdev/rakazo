@@ -1,11 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  changedElements,
-  pageElements,
-  resolveAnchor,
-  sourceHash,
-  stampElements,
-} from "./anchors.js";
+import { pageElements, resolveAnchor, sourceHash, stampElements } from "./anchors.js";
 import { compilePageSource } from "./compile.js";
 
 const SOURCE = `export default function App() {
@@ -92,19 +86,6 @@ it("never moves a lost block to another one or to the section around it", () => 
   expect(
     resolveAnchor(edited, { start: anchor.start, end: anchor.end, hash: anchor.hash }),
   ).toBeNull();
-});
-
-it("names the innermost elements an edit changed, and the ones it added", () => {
-  const edited = SOURCE.replace("Rent is due on the first.", "Rent is due on the 5th.").replace(
-    "</Section>",
-    "  <Text>New</Text>\n      </Section>",
-  );
-  const changed = changedElements(SOURCE, edited);
-  expect(changed.map((element) => edited.slice(element.start, element.end))).toEqual([
-    '<Callout icon={<Icon name="info" />}>Rent is due on the 5th.</Callout>',
-    "<Text>New</Text>",
-  ]);
-  expect(changedElements(SOURCE, SOURCE)).toEqual([]);
 });
 
 it("hashes text so that one changed character gives another hash", () => {

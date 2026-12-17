@@ -103,22 +103,6 @@ export function stampElements(source: string): string {
 type PageAnchor = { start: number; end: number; hash: string; quote?: string };
 
 /**
- * The elements of `after` whose text is new: no element of `before` reads the same. An element
- * that holds another new one is left out, so a one-word edit names that word's element, not the
- * page around it.
- */
-export function changedElements(before: string, after: string): SourceElement[] {
-  const known = new Set(pageElements(before).map((element) => element.hash));
-  const fresh = pageElements(after).filter((element) => !known.has(element.hash));
-  return fresh.filter(
-    (element) =>
-      !fresh.some(
-        (other) => other !== element && other.start >= element.start && other.end <= element.end,
-      ),
-  );
-}
-
-/**
  * The element an anchor means in the page as it is now: the one at the same range with the same
  * text, else the one with the same text elsewhere (nearest first), else the smallest element that
  * holds the quote. Nothing past that: an anchor that finds none is lost, never moved to another

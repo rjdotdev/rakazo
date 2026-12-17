@@ -83,6 +83,8 @@ function labelOf(element: Element) {
   return normalize(pieces.join(" ")).slice(0, 120);
 }
 
+// These read React's own fiber fields, which React does not promise to keep. The tests in
+// comment-mode.test.tsx run on the real React, so an upgrade that renames one fails them.
 function fiberOf(node: Node): Fiber | null {
   for (const key in node) if (key.startsWith("__reactFiber$")) return (node as never)[key];
   return null;
