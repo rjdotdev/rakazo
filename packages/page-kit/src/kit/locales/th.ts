@@ -17,7 +17,6 @@ export const th: Messages = {
   copied: "คัดลอกแล้ว",
   working: "กำลังทำงาน…",
   done: "เสร็จแล้ว",
-  open: "เปิด",
   waiting: "รอคุณอยู่…",
   actionFailed: "ไม่สำเร็จ ลองอีกครั้ง",
   up: "ขึ้น",

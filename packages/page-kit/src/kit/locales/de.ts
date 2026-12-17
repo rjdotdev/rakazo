@@ -18,7 +18,6 @@ export const de: Messages = {
   copied: "Kopiert",
   working: "Läuft …",
   done: "Erledigt",
-  open: "Öffnen",
   waiting: "Wartet auf dich …",
   actionFailed: "Hat nicht geklappt. Erneut versuchen",
   up: "Gestiegen",

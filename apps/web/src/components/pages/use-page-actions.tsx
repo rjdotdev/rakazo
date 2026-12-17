@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { runConfirmedPageAction } from "@rakazo/chat-ui/page-actions";
 import type { PageActionPreview, PageActionValues } from "@rakazo/contracts";
-import { toast } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
@@ -66,13 +65,11 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
         onRunning: () => report("running"),
       });
       if (!ran) return finish("idle");
-      finish("done", ran.link);
-      toast.success(t`Done: ${ran.label}`);
+      finish("done");
     } catch (error) {
       if (signal.aborted) return;
       const message = errorText(error, t`Could not run this action`);
       finish("failed", message);
-      toast.error(message);
     }
   }
 

@@ -17,7 +17,6 @@ export const ko: Messages = {
   copied: "복사됨",
   working: "진행 중…",
   done: "완료",
-  open: "열기",
   waiting: "확인 대기 중…",
   actionFailed: "실패했습니다. 다시 시도하세요",
   up: "증가",

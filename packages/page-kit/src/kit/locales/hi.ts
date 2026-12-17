@@ -17,7 +17,6 @@ export const hi: Messages = {
   copied: "कॉपी किया गया",
   working: "चल रहा है…",
   done: "हो गया",
-  open: "खोलें",
   waiting: "आपकी प्रतीक्षा में…",
   actionFailed: "नहीं हुआ। फिर कोशिश करें",
   up: "बढ़ा",

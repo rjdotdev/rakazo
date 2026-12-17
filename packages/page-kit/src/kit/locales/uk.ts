@@ -17,7 +17,6 @@ export const uk: Messages = {
   copied: "Скопійовано",
   working: "Виконується…",
   done: "Готово",
-  open: "Відкрити",
   waiting: "Чекає на вас…",
   actionFailed: "Не вийшло. Спробуйте ще раз",
   up: "Угору",

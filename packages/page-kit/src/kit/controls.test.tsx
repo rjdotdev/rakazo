@@ -128,31 +128,6 @@ describe("controls", () => {
     expect(q("button")!.getAttribute("data-state")).toBe("done");
   });
 
-  it("offers Open beside a finished run only for a web address the host reported", () => {
-    document.documentElement.setAttribute("data-run-routine", "");
-    render(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
-    const done = (message: string) =>
-      act(() => {
-        window.dispatchEvent(
-          new MessageEvent("message", {
-            data: {
-              type: "rakazo-page:action-state",
-              kind: "routine",
-              id: "routine-1",
-              state: "done",
-              message,
-            },
-          }),
-        );
-      });
-    done("javascript:alert(1)");
-    expect(q("a")).toBeNull();
-    done("https://sheets.example/d/1");
-    click(q("a"));
-    expect(q("a")!.textContent).toBe("Open");
-    expect(posted).toEqual([{ type: "rakazo-page:open-link", url: "https://sheets.example/d/1" }]);
-  });
-
   it("waits for an Exact confirmation and reads the frame bridge's string reply", async () => {
     vi.useFakeTimers();
     document.documentElement.setAttribute("data-confirm-actions", "");

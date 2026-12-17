@@ -17,7 +17,6 @@ export const ru: Messages = {
   copied: "Скопировано",
   working: "Выполняется…",
   done: "Готово",
-  open: "Открыть",
   waiting: "Ждёт вас…",
   actionFailed: "Не получилось. Повторите",
   up: "Рост",

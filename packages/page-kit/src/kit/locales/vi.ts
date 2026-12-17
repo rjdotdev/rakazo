@@ -17,7 +17,6 @@ export const vi: Messages = {
   copied: "Đã sao chép",
   working: "Đang chạy…",
   done: "Xong",
-  open: "Mở",
   waiting: "Đang chờ bạn…",
   actionFailed: "Không thành công. Thử lại",
   up: "Tăng",

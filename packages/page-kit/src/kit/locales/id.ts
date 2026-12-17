@@ -17,7 +17,6 @@ export const id: Messages = {
   copied: "Disalin",
   working: "Memproses…",
   done: "Selesai",
-  open: "Buka",
   waiting: "Menunggu Anda…",
   actionFailed: "Gagal. Coba lagi",
   up: "Naik",

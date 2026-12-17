@@ -17,7 +17,6 @@ export const nl: Messages = {
   copied: "Gekopieerd",
   working: "Bezig…",
   done: "Klaar",
-  open: "Openen",
   waiting: "Wacht op jou…",
   actionFailed: "Mislukt. Probeer opnieuw",
   up: "Omhoog",

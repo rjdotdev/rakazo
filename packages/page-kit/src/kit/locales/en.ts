@@ -19,7 +19,6 @@ export const en = {
   copied: "Copied",
   working: "Working…",
   done: "Done",
-  open: "Open",
   waiting: "Waiting for you…",
   actionFailed: "Didn’t work. Try again",
   up: "Up",

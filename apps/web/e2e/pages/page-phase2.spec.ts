@@ -86,7 +86,6 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   await shot("04-running");
   await expect(frame.getByRole("button", { name: /Done/ })).toBeVisible({ timeout: 30_000 });
   await shot("05-done");
-  await expect(page.getByText("Done: Email the team")).toBeVisible();
   await page.unroute("**/rpc/pages/runAction");
 
   // The allowance is kept: the next run goes straight to its confirmation.
