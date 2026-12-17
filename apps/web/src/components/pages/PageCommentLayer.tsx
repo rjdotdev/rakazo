@@ -13,7 +13,7 @@ const BAR_HEIGHT = 44;
 const BELOW = 2;
 const EDGE = 8;
 // The docked composer covers this much of the page's bottom.
-const DOCK = 96;
+const DOCK = 64;
 
 /** The person's own avatar dot: their photo, else their first letter. */
 function PersonDot() {
