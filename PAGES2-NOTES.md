@@ -611,11 +611,11 @@ page-quality rubric is now `page-quality-v2` with a sixth "Presence" criterion (
 - The bot in the comment e2e is the scripted runtime, so edits and the "could not" line are fixtures,
   not a model's work; the new prompt text and the v2 rubric were not run against a model (no paid calls).
 - Lingui catalogs are not regenerated in this branch (repo policy); new strings are extracted at release.
-- The 3D heat-pump page still renders inside a frame with no GPU; the screenshot uses software rendering.
 
 ## Risks
 
-- Comment mode now relies on the page frame drawing its own marks: an older cached page runtime shows
-  no marks until it reloads (the host still works).
-- The outcome lines depend on the bot following the `N: changed|answered|could not` format; a missing
-  line is treated as "changed" if the page changed and "could not" otherwise.
+- Comment mode now relies on the page frame drawing its own marks, so the frame runtime and the host
+  must ship together; I did not test a host talking to an older cached runtime.
+- The per-comment outcomes depend on the bot following the `N: changed|answered|could not` format. A
+  comment with no such line gets no state of its own: the turn is reported as `edited` when the page
+  version moved and `unchanged` when it did not, and the host then shows the generic result.
