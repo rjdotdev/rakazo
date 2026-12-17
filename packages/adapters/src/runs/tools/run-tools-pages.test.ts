@@ -917,3 +917,57 @@ describe("saving a page with live sources", () => {
     expect(tx.page.create).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("refreshing a page's data", () => {
+  const declared = (rows: number[]) =>
+    `/* page-sources\n${JSON.stringify({ sales: { snapshot: { rows } } })}\n*/\n${source("Plan")}`;
+
+  function withSource(stored: string) {
+    const tx = {
+      page: {
+        updateMany: vi.fn(async () => ({ count: 1 })),
+        findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+      },
+      pageVersion: { create: vi.fn() },
+    };
+    const ctx = context(tx, { currentVersion: 1 });
+    (ctx as RunContext).deps.prisma.page.findFirst = vi.fn(async () => ({
+      id: "page-1",
+      title: "Plan",
+      visibility: "private",
+      currentVersion: 1,
+      versions: [{ id: "v-1", source: stored, images: null }],
+    })) as never;
+    return { tx, ctx };
+  }
+
+  it("saves a new version with the new figures and the same layout", async () => {
+    const { tx, ctx } = withSource(declared([1]));
+    const result = (await pageTools.save_page!(
+      ctx,
+      call({ pageId: "page-1", data: { sales: { rows: [1, 2] } } }),
+    )) as Record<string, unknown>;
+    expect(result).toMatchObject({ version: 2 });
+    const saved = (tx.pageVersion.create.mock.calls[0]![0] as { data: { source: string } }).data;
+    expect(saved.source).toBe(declared([1, 2]));
+  });
+
+  it("refuses a source the page does not declare and saves nothing", async () => {
+    const { tx, ctx } = withSource(declared([1]));
+    const result = (await pageTools.save_page!(
+      ctx,
+      call({ pageId: "page-1", data: { missing: 1 } }),
+    )) as Record<string, unknown>;
+    expect(result).toMatchObject({ unchanged: true, error: expect.stringMatching(/missing/) });
+    expect(tx.pageVersion.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses data sent together with source", async () => {
+    const { ctx } = withSource(declared([1]));
+    const result = (await pageTools.save_page!(
+      ctx,
+      call({ pageId: "page-1", source: source("Plan"), data: { sales: 1 } }),
+    )) as Record<string, unknown>;
+    expect(result.error).toMatch(/only one/i);
+  });
+});
