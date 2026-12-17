@@ -44,6 +44,7 @@ export function Page({
   accent,
   font,
   logo,
+  look,
   sources,
   children,
 }: {
@@ -58,6 +59,8 @@ export function Page({
   font?: "serif" | "grotesk" | "mono";
   /** A picture from the page's images, as "image:<name>", shown above the title. */
   logo?: string;
+  /** "dark" keeps the page dark even when the reader's app is light; otherwise it follows the reader. */
+  look?: "dark";
   sources?: string[];
   children?: ReactNode;
 }) {
@@ -71,6 +74,17 @@ export function Page({
   useEffect(() => {
     document.title = title;
   }, [title]);
+  useLayoutEffect(() => {
+    if (look !== "dark") return;
+    const html = document.documentElement;
+    const keep = () => {
+      if (html.dataset.theme !== "dark") html.dataset.theme = "dark";
+    };
+    keep();
+    const watch = new MutationObserver(keep);
+    watch.observe(html, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => watch.disconnect();
+  }, [look]);
   const own = typeof lang === "string" && lang.trim() ? lang.trim() : undefined;
   // Without its own lang, a page's built-in words follow the reader's app language.
   const inherited = useContext(PageLanguage);

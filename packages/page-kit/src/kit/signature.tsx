@@ -17,17 +17,25 @@ const percent = (value: number) => `${Number(value.toFixed(3))}%`;
 export function Statement({
   figure,
   tone,
+  band,
   children,
 }: {
   figure?: ReactNode;
   tone?: "success" | "warning" | "danger" | "accent" | "info";
+  /** Sets the statement full width on a tinted or solid band, the way a page opens. */
+  band?: "tint" | "solid";
   children?: ReactNode;
 }) {
   const hasFigure = figure !== undefined && figure !== null && figure !== "";
   const hasText = children !== undefined && children !== null && children !== "";
   if (!hasFigure && !hasText) return null;
   return (
-    <div className="rk-statement" data-lead={!hasFigure || undefined}>
+    <div
+      className="rk-statement"
+      data-lead={!hasFigure || undefined}
+      data-band={band === "tint" || band === "solid" ? band : undefined}
+      data-tone={tone}
+    >
       {hasFigure ? (
         <div className={["rk-statement-figure", toneClass(tone)].filter(Boolean).join(" ")}>
           {figure}
