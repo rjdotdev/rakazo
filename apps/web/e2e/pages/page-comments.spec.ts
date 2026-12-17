@@ -236,31 +236,21 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
   await settled(frame);
 
-  // Another change moves a commented row: its marker follows without a word.
+  // Another change above the table pushes it down: the marker follows its row without a word.
   await frame.getByRole("cell", { name: "Payroll" }).click();
   await page.getByLabel("Your comment").fill("Is payroll right?");
   await page.getByLabel("Your comment").press("Enter");
-  const swapped = (text: string) =>
-    text.replace(
-      '["Rent", "$9,000"], ["Payroll", "$17,400"]',
-      '["Payroll", "$17,400"], ["Rent", "$9,000"]',
-    );
   await rpc(page, "threads/send", {
     botId: detail.botId,
     text: `call save_page with ${JSON.stringify({
       pageId,
-      edits: [
-        {
-          find: '["Rent", "$9,000"], ["Payroll", "$17,400"]',
-          replace: '["Payroll", "$17,400"], ["Rent", "$9,000"]',
-        },
-      ],
-    })}\nthen say Swapped two rows.`,
-    clientNonce: `finance-swap-${Date.now()}`,
+      edits: [{ find: 'label: "Cash in"', replace: 'label: "Cash in from clients this month"' }],
+    })}\nthen say Renamed a label.`,
+    clientNonce: `finance-label-${Date.now()}`,
   });
-  await expect(frame.locator("tbody tr").first()).toContainText("Payroll", { timeout: 30_000 });
+  await expect(frame.getByText("Cash in from clients this month")).toBeVisible({ timeout: 30_000 });
   await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(1);
-  const row = await frame.locator("tbody tr").first().boundingBox();
+  const row = await frame.getByRole("row", { name: /Payroll/ }).boundingBox();
   const badge = await frame.locator(".rk-badge", { hasText: "1" }).boundingBox();
   expect(Math.abs(badge!.y - row!.y)).toBeLessThan(row!.height);
   await page.mouse.move(640, 20);
@@ -273,12 +263,11 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     FINANCE.indexOf("</Section>", FINANCE.indexOf('<Section heading="Largest costs">')) +
       "</Section>".length,
   ).replace("grows every spring", "rises each spring");
-  const costsNow = swapped(costs);
   await rpc(page, "threads/send", {
     botId: detail.botId,
     text: `call save_page with ${JSON.stringify({
       pageId,
-      edits: [{ find: costsNow, replace: "" }],
+      edits: [{ find: costs, replace: "" }],
     })}\nthen say Removed the costs.`,
     clientNonce: `finance-other-${Date.now()}`,
   });
