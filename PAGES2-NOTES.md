@@ -174,3 +174,122 @@ Found 48 infos.
 ℹ todo 0
 ℹ duration_ms 5309.727876
 ```
+
+---
+
+# Pages 2.0, Phase 2: data-only updates, write actions with approval, D3 / three.js, branding
+
+## What it does
+
+1. **Data-only save and in-place refresh.** `save_page` takes `dataOnly: true`. The server checks
+   (`dataOnlyProblem`) that only the `/* page-sources */` data block changed (`value`, `snapshot`,
+   `asOf`; never a tool, args or how a source is shown) and refuses anything else. A routine or bot
+   can refresh the numbers this way. An open page applies the new data to the running frame (state,
+   scroll and the reader's values stay), flashes the changed text, and the host shows "Page data
+   updated" near the header. A live reading wins over a snapshot.
+2. **Write actions with approval.** A page declares actions in a separate `/* page-actions */`
+   comment (connector tool, fixed or bounded args), which is blanked out of the viewer code, so the
+   page can never read or change the tool or arguments. The frame only sends `pageId`, `version`,
+   `actionId` and bounded `values`. The server re-reads the stored source and runs the tool as the
+   viewer through `runPageTool` with `write: true`, so the connector approval rules apply (only a
+   `deny` rule refuses). Consent is a digest of the whole declared set
+   (`page_reader_states.actionsConsent`): asked once, asked again when the declaration changes.
+   Every run still needs a click and a confirm. The button shows idle, confirming, running, done and
+   failed. Owner-only, as live reads stay per viewer. Read-only live sources keep their rules.
+3. **D3 and three.js.** Vendored at pinned versions (d3 and three 0.187.0 in the lockfile). Each is a
+   separate script, served at `/api/v1/assets/page-library-<name>.js` and added to the frame only
+   when the compiled page does `require('d3')` / `require('three')`. No network.
+4. **Branding.** `Page` takes `accent` (one plain hex), `font` (`serif`, `grotesk`, `mono`) and
+   `logo` (`image:<name>`). The accent is adjusted per theme so text is at least 4.5:1 and fills at
+   least 3:1 against the theme background; anything but a plain hex gives no brand (nothing is
+   injected into CSS). Fonts are Fraunces, Space Grotesk and JetBrains Mono (OFL, one weight, Latin),
+   embedded as data URLs, loaded only when a page names one as a literal. `useTheme()` follows the
+   brand, so a hand-drawn chart matches. The guide's hex ban was relaxed only for `Page accent`.
+5. **Addendum.** Confirmation after an applied update (`PageDataNote`, plus the highlight);
+   routine-run and action buttons share `HostActionButton` with in-place progress and a done state.
+
+## Load impact (measured with the real build path)
+
+| Script | Size | gzip | brotli | Loaded |
+| --- | --- | --- | --- | --- |
+| page runtime (every page) | 643,334 B | 193,454 | 163,075 | always |
+| d3 | 283,813 | 96,473 | 81,278 | only a page that imports d3 |
+| three | 749,813 | 192,249 | 155,871 | only a page that imports three |
+| font-serif | 24,354 | 18,409 | | only a page with `font: "serif"` |
+| font-grotesk | 17,943 | 13,577 | | likewise |
+| font-mono | 29,380 | 22,186 | | likewise |
+
+A page that uses none of them loads only the runtime, which is unchanged by this phase. The first
+design put fonts into the runtime (714,676 B, 247,978 gzip); that is why they became separate
+scripts. A page with d3 adds about 96 KB gzip once per session (cached by the host), three about
+192 KB.
+
+## Files
+
+121 files changed in the branch so far (Phase 1 and 2) against the upstream base. Phase 2 added:
+`packages/page-kit/src/{data-only,viewer-code}.ts`, `kit/{actions.tsx,brand.ts,fonts.ts,data-update.ts}`
+and `kit/fonts/*` (woff2 + licences); `packages/contracts/src/artifacts/page-actions.ts`;
+`apps/api/src/content/page-actions.ts`, `page-tool-call.ts`; the `pages.actionPreview`,
+`allowActions`, `runAction` routes; a DB column `PageReaderState.actionsConsent`; web
+`use-page-actions.tsx`, `PageDataNote.tsx`; desktop `page-app-api.ts` / `page-app-controller.ts`
+(libraries); mobile `page-runtime.ts` / `pages.ts` (libraries); `apps/web/e2e/pages/page-phase2.spec.ts`.
+
+## Decisions and why
+
+- Data-only is a flag on `save_page`, not a new tool, so the version guard and edits stay one path.
+- Actions sit in their own comment so the viewer code never contains the tool or arguments.
+- Libraries and fonts are separate scripts so a page that does not use them pays nothing.
+- Fonts are data URLs, which needs `font-src data:` in the shell CSP (tested in
+  `SandboxedHtmlViewer.test.tsx`); the sandbox still has no network.
+- The layout used to decide "data only" ignores `data-rk` source positions and blank lines: a longer
+  data block moves every stamp, and an earlier version redrew the whole page on every refresh. The
+  e2e run found this; `viewer-code.test.ts` has a test that fails on the earlier code
+  (verified: 1 failed / 2 passed before, 3 passed after).
+
+## Tests (real output)
+
+- e2e `pages/page-phase2`: 5 passed (write action allowed once, confirmed on every run; routine
+  refresh changes numbers in place in the same document; d3 chart; three.js scene; branded light and
+  dark). `pages/page-comments` (Phase 1): 2 passed.
+- vitest (page-kit, core/computers, contracts/artifacts, api/http and content, web components and
+  lib/pages, desktop page-apps): 162 files, 1474 tests passed.
+- integration: `product/pages` 35 passed, `product/pages-live` 4 passed, `product/authorization` 40
+  passed.
+- `pnpm check` exit 0 in page-kit, contracts, core, adapters, api, web, mobile, desktop.
+- `pnpm lint` exit 0 (54 warnings, 48 infos), `npx biome check . --diagnostic-level=error` exit 0,
+  `pnpm checks` exit 0.
+
+## Screenshots (`proof/phase2/`, not committed)
+
+`action-01-idle` … `action-06-second-run-confirms-only` (consent asked once, confirm, running, done,
+a second run asks only to confirm); `routine-01-before`, `-02-confirm-routine`,
+`-03-numbers-changed-in-place` (note and highlight), `-04-done`; `d3-d3-chart`; `three-three-scene`;
+`brand-branded-light`, `brand-branded-dark`.
+
+## Not verified
+
+- Mobile and desktop pass libraries and fonts through but do not yet pass `actions`, so write
+  actions are web-only (the host in the owner's web view). Libraries and fonts were not tried on a
+  device; desktop page-app tests pass.
+- three.js was rendered only with headless Chromium's software WebGL; a device without WebGL shows
+  the page's own error.
+- `pnpm install --frozen-lockfile --offline` was not run; the lockfile change is the 11 lines for
+  d3, three and `@types/three`-free three 0.187.0.
+- No model evals were run for the guide changes (Branding, actions).
+
+## Risks
+
+- A font is detected by the literal `font: "serif"` etc. in compiled code; a computed value does not
+  load the face and falls back to the system stack.
+- One weight (600) and Latin only for the display fonts; other scripts fall back.
+- The accent is adjusted, so the shown colour may differ slightly from the hex the author wrote.
+- Actions run only for the owner in the web view; sharing a page does not share its actions.
+
+## For Phase 3 and 4
+
+- A page's viewer code is `layout` + `\n/*rk-data*/` data line. Compare layouts only through
+  `splitViewerCode`, which ignores stamp positions and leading blank lines.
+- New frame messages: `rakazo-page:data-changed` (`{live}` only), `pageActionRequest` and
+  `pageActionState` (structured, no markup). Keep trusting only ids and structured data.
+- `HostActionButton` is the shared in-place progress button; use it for new host-run buttons.
+- Wire `actions` for mobile and desktop hosts before calling the feature cross-platform.
