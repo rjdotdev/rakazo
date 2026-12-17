@@ -75,44 +75,23 @@ it("keeps an anchor on its element when the page changed above it", () => {
   expect(found?.start).toBeGreaterThan(anchor.start);
 });
 
-it("loses an anchor whose text was edited, unless its words or quote still name one element", () => {
+it("loses an anchor whose text was edited, unless its quote still names one element", () => {
   const anchor = pageElements(SOURCE).find((element) => element.name === "Callout")!;
   const edited = SOURCE.replace("Rent is due on the first.", "Rent is due on the 5th.");
   const base = { start: anchor.start, end: anchor.end, hash: anchor.hash };
   expect(resolveAnchor(edited, base)).toBeNull();
-  // A small rewording of the block it showed is still that block, if it is of the same kind.
-  expect(
-    resolveAnchor(edited, { ...base, component: "Callout" }, "Rent is due on the first."),
-  ).toMatchObject({ name: "Callout" });
-  expect(
-    resolveAnchor(edited, { ...base, component: "Callout" }, "Something else entirely"),
-  ).toBeNull();
-  expect(
-    resolveAnchor(edited, { ...base, component: "Callout" }, "Rent is due on the first.")?.name,
-  ).not.toBe("Text");
   expect(resolveAnchor(edited, { ...base, quote: "Rent is due" })).toMatchObject({
     name: "Callout",
   });
   expect(resolveAnchor(edited, { ...base, quote: "no such words" })).toBeNull();
 });
 
-it("falls back to the section around a block whose text and words are gone", () => {
-  const section = pageElements(SOURCE).find((element) => element.name === "Section")!;
+it("never moves a lost block to another one or to the section around it", () => {
   const anchor = pageElements(SOURCE).find((element) => element.name === "Callout")!;
   const edited = SOURCE.replace(/<Callout[\s\S]*?<\/Callout>/, "");
-  const found = resolveAnchor(
-    edited,
-    {
-      start: anchor.start,
-      end: anchor.end,
-      hash: anchor.hash,
-      component: "Callout",
-      parent: { component: "Section", occurrence: 0 },
-    },
-    "Rent is due on the first.",
-  );
-  expect(found?.name).toBe("Section");
-  expect(found?.start).toBe(section.start);
+  expect(
+    resolveAnchor(edited, { start: anchor.start, end: anchor.end, hash: anchor.hash }),
+  ).toBeNull();
 });
 
 it("names the innermost elements an edit changed, and the ones it added", () => {

@@ -8,6 +8,7 @@ import {
   PAGE_IMAGES_MAX,
   PAGE_LIST_MAX_LIMIT,
   PAGE_TITLE_MAX_LENGTH,
+  PageEditScopeSchema,
   PageIconColorSchema,
   PageTitleSchema,
 } from "@rakazo/contracts";
@@ -31,9 +32,9 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { changedElements } from "@rakazo/page-kit/anchors";
+import { changedElements, changesOutside, elementNamedBy } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
-import { dataOnlyProblem } from "@rakazo/page-kit/data-only";
+import { dataOnlyProblem, hasDataBlock } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -144,6 +145,95 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   return argumentGiven(args.images);
 }
 
+/** What a turn that answers an owner's comments on a page may change, when this run is one. */
+function pageEditScope(ctx: RunContext) {
+  const scope = PageEditScopeSchema.safeParse(ctx.run.pageEdit);
+  return scope.success ? scope.data : undefined;
+}
+
+/** The most of one commented spot's source a read shows. */
+const SPOT_SOURCE_MAX = 3_000;
+
+/**
+ * Why a save by a comment turn goes beyond its comments, or undefined when it stays on them. The
+ * turn may save only the page it was sent for, once, against the version it was sent for, and
+ * change only the commented spots, plus a spot a comment names in words that `alsoChange` quotes.
+ */
+function scopeProblem(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  page: { id: string; currentVersion: number } | null,
+  current: string,
+  source: string,
+): string | undefined {
+  const scope = pageEditScope(ctx);
+  if (!scope) return undefined;
+  if (!page || page.id !== scope.pageId)
+    return "This turn answers comments on one page and can save only that page. Nothing was saved.";
+  if (page.currentVersion !== scope.version)
+    return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
+  const ranges = scope.spots.map(({ start, end }) => ({ start, end }));
+  const named = Array.isArray(args.alsoChange) ? args.alsoChange : [];
+  for (const words of named.slice(0, 8)) {
+    const text = typeof words === "string" ? words.trim() : "";
+    if (
+      text.length < 3 ||
+      !scope.spots.some((spot) => spot.note.toLowerCase().includes(text.toLowerCase()))
+    )
+      return `alsoChange must quote, word for word, what a comment calls the other spot. Nothing was saved.`;
+    const element = elementNamedBy(current, text);
+    if (typeof element === "number")
+      return element
+        ? `alsoChange "${text}" names ${element} equally small parts of the page; quote more of the comment's words. Nothing was saved.`
+        : `alsoChange "${text}" matches nothing in the page. Nothing was saved.`;
+    ranges.push({ start: element.start, end: element.end });
+  }
+  return changesOutside(current, source, ranges)
+    ? "This save changes more than the commented spots. Change only those spots; if a comment names another spot, save again with alsoChange set to the words it uses for it. Nothing was saved."
+    : undefined;
+}
+
+/** The source of each spot a comment turn was sent for, numbered as in its request. */
+function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
+  const scope = pageEditScope(ctx);
+  if (scope?.pageId !== pageId || scope.version !== version) return undefined;
+  return {
+    commentedSpots: scope.spots.map(({ n, component, start, end }) => ({
+      n,
+      component,
+      source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
+    })),
+  };
+}
+
+/** Whether a save by a routine or with dataOnly may change only a page's data. */
+function dataOnlySave(ctx: RunContext, args: Record<string, unknown>, current: string | undefined) {
+  return (
+    args.dataOnly === true ||
+    (ctx.run.trigger === "routine" && current !== undefined && hasDataBlock(current))
+  );
+}
+
+/** Why a data-only save (asked for, or a routine's on a page with a data block) goes beyond data. */
+function dataOnlyRefusal(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  current: string,
+  source: string,
+): string | undefined {
+  if (!dataOnlySave(ctx, args, current)) return undefined;
+  if (
+    argumentGiven(args.title) ||
+    imagesGiven(args) ||
+    argumentGiven(args.icon) ||
+    argumentGiven(args.iconColor) ||
+    typeof args.pin === "boolean"
+  )
+    return "A data-only save changes only the page's data: pass edits or source for its values, without a title, images, icon or pin. Nothing was saved.";
+  const problem = dataOnlyProblem(current, source);
+  return problem && `${problem} Nothing was saved.`;
+}
+
 /** The page a save would store: the given source, or the current source with the edits applied. */
 function proposedSource(
   current: string,
@@ -243,6 +333,16 @@ export async function holdSharedPageSave(
   const current = page.versions[0]?.source ?? "";
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return undefined;
+  // A save that would be refused anyway is not put to the user.
+  const refused =
+    scopeProblem(
+      ctx,
+      args,
+      { id: String(args.pageId), currentVersion: page.currentVersion },
+      current,
+      proposed.source,
+    ) ?? dataOnlyRefusal(ctx, args, current, proposed.source);
+  if (refused) return { error: refused };
   const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return undefined;
@@ -354,6 +454,23 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
+  // Refused before anything else happens: a comment turn stays on its spots, and a routine's
+  // refresh stays on the page's data.
+  const writes =
+    hasSource ||
+    hasEdits ||
+    hasImages ||
+    title !== undefined ||
+    Object.keys(appIcon).length > 0 ||
+    pin !== undefined;
+  const wanted = writes ? proposedSource(current, args) : undefined;
+  if (wanted?.ok) {
+    const refused =
+      scopeProblem(ctx, args, page, current, wanted.source) ??
+      (page ? dataOnlyRefusal(ctx, args, current, wanted.source) : undefined);
+    if (refused) return { error: refused, unchanged: true };
+  }
+
   if (
     page &&
     !hasSource &&
@@ -418,6 +535,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       title: page.title,
       ...pageSharingHint(page.visibility),
       source: current,
+      ...(commentedSpots(ctx, page.id, page.currentVersion, current) ?? {}),
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
@@ -445,8 +563,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
-  const dataProblem = dataOnly ? dataOnlyProblem(current, source) : undefined;
-  if (dataProblem) return { error: `${dataProblem} Nothing was saved.`, unchanged: true };
   const check = checkPageSource(source);
   if (!check.ok) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
@@ -601,6 +717,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
+      // The comments' own run is credited with this version, and with no other.
+      const scope = pageEditScope(ctx);
+      if (scope) {
+        await tx.run.update({
+          where: { id: run.id },
+          data: { pageEdit: { ...scope, saved: version } },
+        });
+      }
       return { pageId: page.id, version, title: nextTitle, kept: keptImages };
     });
     saved = committed;

@@ -1,10 +1,5 @@
 import type { PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
-import {
-  PAGE_COMMENTS_MAX,
-  PageFrameBadgeSchema,
-  PageFramePickSchema,
-  PageFrameRectsSchema,
-} from "@rakazo/contracts";
+import { PAGE_COMMENTS_MAX, PageFramePickSchema, PageFrameRectsSchema } from "@rakazo/contracts";
 
 /** A block or words the owner picked in comment mode, as the untrusted frame reports them. */
 export function pageCommentPick(
@@ -24,12 +19,6 @@ export function pageCommentRects(
   return reported.success && Object.keys(reported.data.rects).length <= PAGE_COMMENTS_MAX
     ? { rects: reported.data.rects, accent: reported.data.accent }
     : null;
-}
-
-/** The comment whose numbered badge the person tapped in the frame. */
-export function pageCommentBadge(data: unknown): string | null {
-  const badge = PageFrameBadgeSchema.safeParse(data);
-  return badge.success ? badge.data.id : null;
 }
 
 /** Turns the frame's comment mode on or off. */

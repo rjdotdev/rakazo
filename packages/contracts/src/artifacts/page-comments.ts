@@ -1,5 +1,6 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
+import { PageVersionNumber } from "./page-collaboration.js";
 
 /** The most comments one send carries, and so the most a person queues for a page. */
 export const PAGE_COMMENTS_MAX = 64;
@@ -7,12 +8,13 @@ export const PAGE_COMMENT_NOTE_MAX_LENGTH = 500;
 
 /**
  * Where an owner's comment points: a range of the page's source, as the page's viewer reported
- * it when the block was picked. The server finds the block again in the current source by range
- * and text, then by quote, and calls the comment lost when neither does.
+ * it when the block was picked. The server finds the block again in the current source by its
+ * range and text, else by the same text, else by the quote, and calls the comment lost when none
+ * names one block.
  */
 const PageCommentAnchorSchema = z.strictObject({
   /** The page version the viewer was showing. */
-  version: z.number().int().positive(),
+  version: PageVersionNumber,
   start: z.number().int().min(0),
   end: z.number().int().min(0),
   hash: z.string().regex(/^[0-9a-f]{8}$/),
@@ -23,48 +25,67 @@ const PageCommentAnchorSchema = z.strictObject({
   path: z.array(z.number().int().min(0)).max(24).optional(),
   /** The words the person selected. */
   quote: z.string().max(200).optional(),
-  /** The section around this block (its kind and place among that kind), for when the block is gone. */
-  parent: z
-    .strictObject({ component: z.string().max(80), occurrence: z.number().int().min(0) })
-    .optional(),
 });
 
-export const PageCommentDraftSchema = z.strictObject({
+const PageCommentDraftSchema = z.strictObject({
   id: z.string().min(1).max(64),
-  /** Null for a note about the whole page. */
-  anchor: PageCommentAnchorSchema.nullable(),
+  anchor: PageCommentAnchorSchema,
   /** What the block showed, so the bot and the person can tell which one it was. */
   label: z.string().max(120),
   note: z.string().trim().min(1).max(PAGE_COMMENT_NOTE_MAX_LENGTH),
-  /** Sent again after the bot answered instead of changing: make the change this time. */
-  again: z.literal(true).optional(),
 });
 export type PageCommentDraft = z.infer<typeof PageCommentDraftSchema>;
+
+/** The valid comments of a stored queue, so one unreadable note never takes the rest with it. */
+export function validPageComments(stored: unknown): PageCommentDraft[] {
+  if (!Array.isArray(stored)) return [];
+  return stored
+    .flatMap((item) => {
+      const parsed = PageCommentDraftSchema.safeParse(item);
+      return parsed.success ? [parsed.data] : [];
+    })
+    .slice(0, PAGE_COMMENTS_MAX);
+}
 
 export const PageEditInputSchema = z.strictObject({
   pageId: Id,
   /** The version the viewer shows; a send against another version is refused. */
-  expectedVersion: z.number().int().positive(),
+  expectedVersion: PageVersionNumber,
   comments: z.array(PageCommentDraftSchema).min(1).max(PAGE_COMMENTS_MAX),
   /** Makes a retried request send the comments once. */
   clientNonce: z.string().min(8).max(100),
 });
 export type PageEditInput = z.infer<typeof PageEditInputSchema>;
 
-/** What the bot reported for one comment: it changed the spot, answered, or could not. */
-const PageCommentOutcomeSchema = z.strictObject({
-  id: z.string().max(64),
-  outcome: z.enum(["changed", "answered", "could-not"]),
-  /** The bot's own sentence; empty for a plain change. */
-  text: z.string().max(1000),
+/**
+ * What a turn that answers owner comments may change in the page: the version it was sent
+ * against and the source ranges of the commented blocks, numbered as in the request. The server
+ * keeps it on the turn's run, which is the only way a save is credited to the comments. `saved`
+ * is the version that run committed.
+ */
+export const PageEditScopeSchema = z.strictObject({
+  pageId: Id,
+  version: PageVersionNumber,
+  spots: z
+    .array(
+      z.strictObject({
+        n: z.number().int().positive(),
+        component: z.string().max(80),
+        start: z.number().int().min(0),
+        end: z.number().int().min(0),
+        note: z.string().max(PAGE_COMMENT_NOTE_MAX_LENGTH),
+      }),
+    )
+    .max(PAGE_COMMENTS_MAX),
+  saved: PageVersionNumber.optional(),
 });
-export type PageCommentOutcome = z.infer<typeof PageCommentOutcomeSchema>;
+export type PageEditScope = z.infer<typeof PageEditScopeSchema>;
 
 /**
  * `lost` names the comments whose block is gone from the current source; the rest go on.
  * `stale` means the page moved on before the send, so nothing was sent. The last event is
- * `edited` with the new version, `unchanged` with what the bot said instead, or `failed`; the
- * first two say what became of each comment when the bot reported it.
+ * `edited` with the version this turn saved, `unchanged` when the bot answered in the chat
+ * instead, or `failed`.
  */
 export const PageEditEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("working") }),
@@ -72,18 +93,9 @@ export const PageEditEventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("lost"),
     ids: z.array(z.string().max(64)).max(PAGE_COMMENTS_MAX),
   }),
-  z.strictObject({ kind: z.literal("stale"), version: z.number().int().positive() }),
-  z.strictObject({
-    kind: z.literal("edited"),
-    version: z.number().int().positive(),
-    text: z.string().max(20_000),
-    outcomes: z.array(PageCommentOutcomeSchema).max(PAGE_COMMENTS_MAX),
-  }),
-  z.strictObject({
-    kind: z.literal("unchanged"),
-    text: z.string().max(20_000),
-    outcomes: z.array(PageCommentOutcomeSchema).max(PAGE_COMMENTS_MAX),
-  }),
+  z.strictObject({ kind: z.literal("stale"), version: PageVersionNumber }),
+  z.strictObject({ kind: z.literal("edited"), version: PageVersionNumber }),
+  z.strictObject({ kind: z.literal("unchanged") }),
   z.strictObject({ kind: z.literal("failed"), message: z.string().max(500) }),
 ]);
 export type PageEditEvent = z.infer<typeof PageEditEventSchema>;
@@ -120,18 +132,12 @@ export const PageFrameRectsSchema = z.strictObject({
     ])
     .optional(),
 });
-/** A tap on a queued comment's numbered badge. */
-export const PageFrameBadgeSchema = z.strictObject({
-  type: z.literal("rakazo-page:comment-badge"),
-  id: z.string().min(1).max(64),
-});
-
 /** How the frame draws a tracked block: waiting in the queue, being written, or being changed. */
 export type PageTrackedAnchor = PageFrameAnchor & {
   id: string;
   /** The badge number. */
   n: number;
   state: "queued" | "pinned" | "working";
-  /** What the block showed, for finding it again when its text was edited a little. */
+  /** What the picked row showed, so a row that moved is followed. */
   label?: string;
 };

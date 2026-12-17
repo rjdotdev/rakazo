@@ -172,6 +172,12 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         comments,
         clientNonce: `nonce-${randomUUID()}`,
       });
+    const saveVersion = async (pageId: string, version: number) => {
+      await system.pageVersion.create({
+        data: { pageId, version, title: "Plan", source: SOURCE, code: "" },
+      });
+      await system.page.update({ where: { id: pageId }, data: { currentVersion: version } });
+    };
     const sentToBot = () => system.message.count({ where: { thread: { botId }, role: "user" } });
 
     it("asks the bot to change only the found blocks, tells the owner which were lost, and ends with the new version", async () => {
@@ -190,21 +196,25 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         select: { blocks: true, runId: true },
       });
       const text = (asked.blocks as { text: string }[])[0]!.text;
-      expect(text).toContain("<Text>Ship on Friday.</Text>");
-      expect(text).toContain("Make it Thursday");
+      expect(text).toContain("1. <Text>: Make it Thursday");
       expect(text).toContain("save_page");
       expect(text).not.toContain("Drop this");
+      expect(text).not.toContain("Ship on Friday.");
+      const run = await system.run.findUniqueOrThrow({ where: { id: asked.runId! } });
+      const [spot] = (run.pageEdit as { spots: { start: number; end: number }[] }).spots;
+      expect(SOURCE.slice(spot!.start, spot!.end)).toBe("<Text>Ship on Friday.</Text>");
 
       const done = next();
-      await system.pageVersion.create({
-        data: { pageId: page.id, version: 2, title: "Plan", source: SOURCE, code: "" },
+      await saveVersion(page.id, 2);
+      await system.run.update({
+        where: { id: asked.runId! },
+        data: { pageEdit: { ...(run.pageEdit as object), saved: 2 } },
       });
-      await system.page.update({ where: { id: page.id }, data: { currentVersion: 2 } });
       const reply = await createThreadMessage(system, {
         threadId: thread.id,
         role: "bot",
         botId,
-        blocks: [{ kind: "text", text: "Moved it to Thursday.\n1: changed" }],
+        blocks: [{ kind: "text", text: "Moved it to Thursday." }],
       });
       await system.message.update({ where: { id: reply.id }, data: { runId: asked.runId } });
       await system.run.update({ where: { id: asked.runId! }, data: { status: "completed" } });
@@ -217,12 +227,40 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
           payload: { messageId: reply.id },
         }),
       );
-      expect((await done).value).toEqual({
-        kind: "edited",
-        version: 2,
-        text: "Moved it to Thursday.",
-        outcomes: [{ id: "a", outcome: "changed", text: "" }],
+      expect((await done).value).toEqual({ kind: "edited", version: 2 });
+    });
+
+    it("credits only a save made by the comments' own run, not someone else's", async () => {
+      const page = await savePage([], undefined, SOURCE);
+      const thread = await system.thread.findFirstOrThrow({ where: { botId } });
+      const events = send(page.id, [comment("a", "Ship on Friday.", "Thursday")]);
+      const next = () => runAsTenant(actor, () => events.next());
+      expect((await next()).value).toEqual({ kind: "working" });
+      const asked = await system.message.findFirstOrThrow({
+        where: { threadId: thread.id, role: "user" },
+        select: { runId: true },
       });
+
+      const done = next();
+      await saveVersion(page.id, 2);
+      const reply = await createThreadMessage(system, {
+        threadId: thread.id,
+        role: "bot",
+        botId,
+        blocks: [{ kind: "text", text: "It already says Friday for a reason." }],
+      });
+      await system.message.update({ where: { id: reply.id }, data: { runId: asked.runId } });
+      await system.run.update({ where: { id: asked.runId! }, data: { status: "completed" } });
+      await runAsTenant(actor, () =>
+        deps.events.append({
+          spaceId: actor.spaceId,
+          threadId: thread.id,
+          botId,
+          type: "thread.message.updated",
+          payload: { messageId: reply.id },
+        }),
+      );
+      expect((await done).value).toEqual({ kind: "unchanged" });
     });
 
     it("sends nothing when the page moved on, or when every block is gone", async () => {

@@ -301,6 +301,12 @@ export const conversationTools: ConnectorTool[] = [
             required: ["find", "replace"],
           },
         },
+        alsoChange: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "When answering comments on a page: save may change only the commented spots. If a comment names another spot, pass the words it uses for that spot, quoted exactly.",
+        },
         dataOnly: {
           type: "boolean",
           description:

@@ -1,6 +1,12 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import { readPublicTask } from "@rakazo/adapters";
-import type { Actor, PageAskEvent, PageAskInput, PublicTask } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageAskEvent,
+  PageAskInput,
+  PageEditScope,
+  PublicTask,
+} from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED, PAGE_ANSWER_MAX_LENGTH, taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pageReply } from "@rakazo/core";
 import { ChatMovedError, IsolationError } from "@rakazo/db";
@@ -78,6 +84,8 @@ export async function* askPageChat(
   input: Pick<PageAskInput, "text" | "clientNonce">,
   signal?: AbortSignal,
   stillAuthorized?: () => Promise<boolean>,
+  /** What the turn may change in the page, when it answers the owner's comments on it. */
+  pageEdit?: PageEditScope,
 ): AsyncGenerator<PageAskEvent> {
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
   if (consent.recipients.some((recipient) => !recipient.allowed))
@@ -100,6 +108,7 @@ export async function* askPageChat(
     text: pageReply(input.text, [], page).text,
     clientNonce,
     expectedThreadId: target.threadId,
+    pageEdit,
     // In a group, the bot that made the page answers for it.
     ...(page.groupId && page.botId ? { mentions: [{ kind: "bot" as const, id: page.botId }] } : {}),
   });
@@ -145,7 +154,7 @@ export async function* askPageChat(
 }
 
 /** The failure for a bot still at work when the wait ended: its answer lands in the chat. */
-export const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
+const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
 
 function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {
   if (!task || !taskSettled(task.status))

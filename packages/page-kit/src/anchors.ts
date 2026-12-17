@@ -2,7 +2,6 @@
 // Sucrase's own parser, pinned with it, so the ranges are the ones the compiler reads.
 import { parse } from "sucrase/dist/parser/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { SAME_TEXT, textSimilarity } from "./text-similarity.js";
 
 /** One JSX element in the page source: where it sits, what it is called, and what it says. */
 type SourceElement = {
@@ -101,18 +100,7 @@ export function stampElements(source: string): string {
 }
 
 /** What a comment's anchor needs to find its element again. */
-type PageAnchor = {
-  start: number;
-  end: number;
-  hash: string;
-  component?: string;
-  quote?: string;
-  parent?: { component: string; occurrence: number };
-};
-
-/** The words an element says: its source without the tags and braces around them. */
-const sayings = (source: string, element: SourceElement) =>
-  source.slice(element.start, element.end).replace(/<[^>]*>|[{}]/g, " ");
+type PageAnchor = { start: number; end: number; hash: string; quote?: string };
 
 /**
  * The elements of `after` whose text is new: no element of `before` reads the same. An element
@@ -133,15 +121,10 @@ export function changedElements(before: string, after: string): SourceElement[] 
 /**
  * The element an anchor means in the page as it is now: the one at the same range with the same
  * text, else the one with the same text elsewhere (nearest first), else the smallest element that
- * holds the quote. Then, for a block someone reworded, one of its kind that still says most of
- * `words` (what the block showed or the quote), one of that kind in the same section, and last the
- * section itself. Nothing past that: an anchor that finds none is lost.
+ * holds the quote. Nothing past that: an anchor that finds none is lost, never moved to another
+ * block or to the section around it.
  */
-export function resolveAnchor(
-  source: string,
-  anchor: PageAnchor,
-  words = anchor.quote ?? "",
-): SourceElement | null {
+export function resolveAnchor(source: string, anchor: PageAnchor): SourceElement | null {
   const elements = pageElements(source);
   const exact = elements.find(
     (element) =>
@@ -154,35 +137,62 @@ export function resolveAnchor(
     )[0] ?? null;
   const moved = nearest(elements.filter((element) => element.hash === anchor.hash));
   if (moved) return moved;
-  if (anchor.quote) {
-    const quote = anchor.quote;
-    const holding = elements.filter((element) =>
-      source.slice(element.start, element.end).includes(quote),
-    );
-    const smallest = Math.min(...holding.map((element) => element.end - element.start));
-    const found = nearest(holding.filter((element) => element.end - element.start === smallest));
-    if (found) return found;
-  }
-  const kind = elements.filter((element) => element.name === anchor.component);
-  const best = (candidates: SourceElement[]) =>
-    candidates
-      .map((element) => ({ element, score: textSimilarity(words, sayings(source, element)) }))
-      .filter(({ score }) => words && score >= SAME_TEXT)
-      .sort(
-        (a, b) =>
-          b.score - a.score || a.element.end - a.element.start - (b.element.end - b.element.start),
-      )[0]?.element;
-  const reworded = best(kind);
-  if (reworded) return reworded;
-  const section = anchor.parent
-    ? elements.filter((element) => element.name === anchor.parent?.component)[
-        anchor.parent.occurrence
-      ]
-    : undefined;
-  if (!section) return null;
-  const inside = kind.filter(
-    (element) =>
-      element !== section && element.start >= section.start && element.end <= section.end,
+  const { quote } = anchor;
+  if (!quote) return null;
+  const holding = elements.filter((element) =>
+    source.slice(element.start, element.end).includes(quote),
   );
-  return best(inside) ?? (inside.length === 1 ? inside[0]! : section);
+  const smallest = Math.min(...holding.map((element) => element.end - element.start));
+  return nearest(holding.filter((element) => element.end - element.start === smallest));
+}
+
+/**
+ * Whether `after` differs from `before` anywhere outside `ranges` (positions in `before`): every
+ * stretch of `before` between the ranges must come through unchanged and in order, and what sits
+ * in a range, or grows out of its edge, may be anything.
+ */
+export function changesOutside(
+  before: string,
+  after: string,
+  ranges: readonly { start: number; end: number }[],
+): boolean {
+  if (!ranges.length) return before !== after;
+  const merged: { start: number; end: number }[] = [];
+  for (const range of [...ranges].sort((a, b) => a.start - b.start)) {
+    const last = merged.at(-1);
+    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end);
+    else merged.push({ ...range });
+  }
+  const gaps: string[] = [];
+  let at = 0;
+  for (const range of merged) {
+    gaps.push(before.slice(at, range.start));
+    at = range.end;
+  }
+  gaps.push(before.slice(at));
+  const first = gaps[0]!;
+  const last = gaps[gaps.length - 1]!;
+  const limit = after.length - last.length;
+  if (!after.startsWith(first) || !after.endsWith(last) || limit < first.length) return true;
+  let from = first.length;
+  for (const gap of gaps.slice(1, -1)) {
+    const found = after.indexOf(gap, from);
+    if (found === -1 || found + gap.length > limit) return true;
+    from = found + gap.length;
+  }
+  return false;
+}
+
+/**
+ * The one smallest element that holds `words`, ignoring case, or why there is not one: how many
+ * elements tie for smallest (0 when none holds them).
+ */
+export function elementNamedBy(source: string, words: string): SourceElement | number {
+  const wanted = words.toLowerCase();
+  const holding = pageElements(source).filter((element) =>
+    source.slice(element.start, element.end).toLowerCase().includes(wanted),
+  );
+  const smallest = Math.min(...holding.map((element) => element.end - element.start));
+  const found = holding.filter((element) => element.end - element.start === smallest);
+  return found.length === 1 ? found[0]! : found.length;
 }

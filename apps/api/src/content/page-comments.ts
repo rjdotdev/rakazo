@@ -1,21 +1,20 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
-import type { Actor, PageEditEvent, PageEditInput } from "@rakazo/contracts";
+import type { Actor, PageEditEvent, PageEditInput, PageEditScope } from "@rakazo/contracts";
+import { PageEditScopeSchema } from "@rakazo/contracts";
 import { resolveAnchor } from "@rakazo/page-kit/anchors";
 import type { RouterDeps } from "../router.js";
-import {
-  askPageChat,
-  ownPageChat,
-  PAGE_ASK_STILL_WORKING,
-  PageAskNotAllowedError,
-} from "./page-ask.js";
-import type { PageCommentRequest } from "./page-comments.prompt.js";
-import { pageCommentOutcomes, pageCommentsRequest } from "./page-comments.prompt.js";
+import { askPageChat, ownPageChat, PageAskNotAllowedError } from "./page-ask.js";
+import { pageCommentsRequest } from "./page-comments.prompt.js";
+
+/** The send nonce the page's chat message is saved under, which names the turn's run. */
+const askNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
 
 /**
  * An owner's queued comments, sent to the page's bot as one request. Each comment's block is found
- * again in the page's current source first: the bot is shown the source and told which comments
- * lost their block, and nothing is sent when the page moved past the version the owner was
- * looking at or when every block is gone.
+ * again in the page's current source first: the comments whose block is gone are reported and
+ * dropped, and nothing is sent when the page moved past the version the owner was looking at or
+ * when every block is gone. The turn runs with the blocks as its scope, which `save_page` enforces,
+ * and the comments count as changed only when that run saved the page.
  */
 export async function* sendPageComments(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
@@ -35,91 +34,62 @@ export async function* sendPageComments(
     select: { source: true },
   });
   const lost: string[] = [];
-  const found: { id: string; request: PageCommentRequest }[] = [];
+  const spots: PageEditScope["spots"] = [];
   for (const comment of input.comments) {
-    const again = comment.again;
-    if (!comment.anchor) {
-      // A note about the whole page has no block to find.
-      found.push({
-        id: comment.id,
-        request: {
-          component: null,
-          label: "",
-          note: comment.note,
-          start: 0,
-          end: 0,
-          excerpt: "",
-          again,
-        },
-      });
-      continue;
-    }
-    const element =
-      current &&
-      resolveAnchor(current.source, comment.anchor, comment.anchor.quote ?? comment.label);
+    const element = current && resolveAnchor(current.source, comment.anchor);
     if (!element) {
       lost.push(comment.id);
       continue;
     }
-    found.push({
-      id: comment.id,
-      request: {
-        component: element.name,
-        label: comment.label,
-        quote: comment.anchor.quote,
-        note: comment.note,
-        start: element.start,
-        end: element.end,
-        excerpt: current.source.slice(element.start, element.end),
-        again,
-      },
+    spots.push({
+      n: spots.length + 1,
+      component: element.name,
+      start: element.start,
+      end: element.end,
+      note: comment.note,
     });
   }
   if (lost.length) yield { kind: "lost", ids: lost };
-  if (!found.length) return;
-  const ids = found.map(({ id }) => id);
-  const text = pageCommentsRequest(
-    page.currentVersion,
-    found.map(({ request }) => request),
-  );
+  if (!spots.length) return;
 
-  const target = chat;
-  // One more try when the turn itself failed and left the page alone; a bot still working is not retried.
-  async function* ask(second: boolean): AsyncGenerator<PageEditEvent> {
-    const turn = askPageChat(
-      deps,
-      actor,
-      page,
-      target,
-      { text, clientNonce: second ? `${input.clientNonce}:retry` : input.clientNonce },
-      signal,
-      stillAuthorized,
-    );
-    for await (const event of turn) {
-      if (event.kind === "working") {
-        yield event;
-        continue;
-      }
-      // The turn is over: a new version means the bot changed the page, whatever it said after.
-      const after = await deps.prisma.page.findUnique({
-        where: { id: page.id },
-        select: { currentVersion: true },
-      });
-      const changed = after && after.currentVersion > page.currentVersion;
-      if (
-        event.kind === "failed" &&
-        !changed &&
-        !second &&
-        event.message !== PAGE_ASK_STILL_WORKING
-      ) {
-        yield* ask(true);
-        return;
-      }
-      const reported = pageCommentOutcomes(event.kind === "answer" ? event.text : "", ids);
-      if (changed) yield { kind: "edited", version: after.currentVersion, ...reported };
-      else if (event.kind === "answer") yield { kind: "unchanged", ...reported };
-      else yield event;
+  const pageEdit: PageEditScope = { pageId: page.id, version: page.currentVersion, spots };
+  const turn = askPageChat(
+    deps,
+    actor,
+    page,
+    chat,
+    { text: pageCommentsRequest(spots), clientNonce: input.clientNonce },
+    signal,
+    stillAuthorized,
+    pageEdit,
+  );
+  for await (const event of turn) {
+    if (event.kind === "working") {
+      yield event;
+      continue;
     }
+    // The turn is over. Only a save made by this turn's own run counts, whatever else changed
+    // the page meanwhile and whatever the bot said.
+    const saved = await savedByTurn(deps, actor, input.clientNonce);
+    if (saved) yield { kind: "edited", version: saved };
+    else if (event.kind === "answer") yield { kind: "unchanged" };
+    else yield event;
   }
-  yield* ask(false);
+}
+
+/** The version the comments' own run committed, if it did. */
+async function savedByTurn(deps: RouterDeps, actor: Actor, clientNonce: string) {
+  const runs = await deps.prisma.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      sourceMessage: { clientNonce: askNonce(clientNonce) },
+    },
+    select: { pageEdit: true },
+  });
+  for (const { pageEdit } of runs) {
+    const scope = PageEditScopeSchema.safeParse(pageEdit);
+    if (scope.success && scope.data.saved) return scope.data.saved;
+  }
+  return undefined;
 }

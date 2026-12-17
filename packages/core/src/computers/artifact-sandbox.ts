@@ -253,13 +253,6 @@ export function pageAskAnswer(id: string, text: string | null) {
     : { type: "rakazo-page:answer", id, ok: true, text };
 }
 
-/** The page says its figures moved, from a saved refresh or a live reading; nothing else travels. */
-export function pageDataChanged(data: unknown): { live: boolean } | null {
-  if (!data || typeof data !== "object") return null;
-  const { type, live } = data as { type?: unknown; live?: unknown };
-  return type === "rakazo-page:data-changed" ? { live: live === true } : null;
-}
-
 /**
  * A page's request for a live reading of one of its sources. Only the source id is kept: the tool
  * and its arguments are in the stored page, and the page can never supply them.
