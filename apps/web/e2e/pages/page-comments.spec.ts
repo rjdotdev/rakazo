@@ -1,4 +1,4 @@
-import type { Page, Route } from "@playwright/test";
+import type { FrameLocator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { completeOnboarding, rpc, signup } from "../helpers/helpers";
 import { scriptCommentEdits } from "../helpers/page-comment-script";
@@ -133,6 +133,20 @@ const FINANCE = `export default function CashFlow() {
   </Page>;
 }`;
 
+/** Waits for the page's own finite animations (a chart drawing its line in) to end. */
+const settled = (frame: FrameLocator) =>
+  expect
+    .poll(() =>
+      frame.locator("body").evaluate(
+        () =>
+          document.getAnimations().filter((animation) => {
+            const end = animation.effect?.getComputedTiming().endTime ?? 0;
+            return animation.playState === "running" && Number.isFinite(Number(end));
+          }).length,
+      ),
+    )
+    .toBe(0);
+
 const financeFrame = (page: Page) =>
   page
     .locator(`iframe[title="${FINANCE_TITLE}"]`)
@@ -163,6 +177,10 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     "Name the line Cash balance.": [
       { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
     ],
+    "Break software out by month.": {
+      edits: [{ find: "No such line on the page", replace: "Software by month" }],
+      say: "1: could not",
+    },
     "Say rises, not grows.": [
       {
         find: "Payroll is the biggest cost and grows every spring.",
@@ -172,25 +190,36 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   });
   const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
   await expect(frame.getByText("$48,200")).toBeVisible();
+  await settled(frame);
   await shot("01-open");
+  await frame.getByText("$16,300").hover();
+  await shot("02-pointer-on-page");
 
-  await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
+  const commentButton = page
+    .getByTestId("page-view")
+    .getByRole("button", { name: "Comment", exact: true });
+  await commentButton.hover();
+  await shot("03-hover-comment-button");
+  await commentButton.click();
   await expect(page.getByRole("button", { name: "Commenting" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await shot("02-comment-mode-on");
+  await shot("04-comment-mode-on");
+  await page.mouse.move(640, 20);
+  await shot("05-mode-on-nothing-hovered");
   await frame.getByText("$16,300").hover();
-  await shot("03-hover-metric");
+  await shot("06-hover-block");
 
   // A metric, with the whole change to make in its note.
   await frame.getByText("$16,300").click();
   const field = page.getByLabel("Your comment");
   await expect(field).toBeFocused();
-  await shot("04-pinned-input");
-  await field.pressSequentially("Call this ");
-  await shot("05-typing");
+  await shot("07-pinned-input");
   await field.fill("Call this Profit.");
+  await shot("08-typing");
+  await page.getByRole("button", { name: "Send comments" }).hover();
+  await shot("09-hover-send");
   await page.getByLabel("Your comment").press("Enter");
 
   // Words picked inside a paragraph.
@@ -208,7 +237,7 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("3 comments");
   await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(3);
-  await shot("06-three-queued");
+  await shot("extra-three-queued");
 
   const slow = async (route: Route) => {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
@@ -216,13 +245,18 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   };
   await page.route("**/rpc/pages/sendComments", slow);
   await page.getByTestId("page-comment-pill").click();
-  await shot("07-queue-list");
+  await shot("extra-queue-list");
   await page.getByRole("button", { name: "Send 3 comments" }).click();
   await expect(frame.locator("[data-rk-bar]").first()).toBeVisible();
-  await shot("08-working-skeletons");
+  await shot("10-working-skeletons");
   await expect(frame.getByText("$16,300")).toBeVisible();
+  await shot("11-working-others-readable");
   await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
-  await shot("09-result-highlights");
+  await shot("12-result-highlights");
+  await frame.locator("body").evaluate(() => scrollTo(0, 0));
+  await shot("13-result-where-the-number-changed");
+  await expect(frame.locator(".rk-flash")).toHaveCount(0, { timeout: 10_000 });
+  await shot("14-settled");
   await page.unroute("**/rpc/pages/sendComments", slow);
 
   await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
@@ -235,15 +269,56 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await expect(page.getByRole("button", { name: "Make the change" })).toBeVisible({
     timeout: 30_000,
   });
-  await shot("10-answer-with-make-the-change");
+  await shot("extra-15-answered-with-make-the-change");
   await page.getByRole("button", { name: "Dismiss" }).click();
   await expect(page.getByRole("button", { name: "Make the change" })).toHaveCount(0);
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
 
-  // The same spot again, kept queued, is what the next step sees go missing.
+  // A change the bot cannot make is a quiet line with a way to try again; the page stays as it is.
   await frame.getByRole("cell", { name: "Software" }).click();
-  await page.getByLabel("Your comment").fill("Show software by month.");
+  await page.getByLabel("Your comment").fill("Break software out by month.");
   await page.getByLabel("Your comment").press("Enter");
+  await page.getByTestId("page-comment-pill").click();
+  await page.getByRole("button", { name: "Send 1 comment" }).click();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 45_000 });
+  await settled(frame);
+  await shot("extra-18-could-not");
+
+  // Another change moves a commented row: its marker follows without a word.
+  await frame.getByRole("cell", { name: "Payroll" }).click();
+  await page.getByLabel("Your comment").fill("Is payroll right?");
+  await page.getByLabel("Your comment").press("Enter");
+  const swapped = (text: string) =>
+    text.replace(
+      '["Rent", "$9,000"], ["Payroll", "$17,400"]',
+      '["Payroll", "$17,400"], ["Rent", "$9,000"]',
+    );
+  await rpc(page, "threads/send", {
+    botId: detail.botId,
+    text: `call save_page with ${JSON.stringify({
+      pageId,
+      edits: [
+        {
+          find: '["Rent", "$9,000"], ["Payroll", "$17,400"]',
+          replace: '["Payroll", "$17,400"], ["Rent", "$9,000"]',
+        },
+      ],
+    })}\nthen say Swapped two rows.`,
+    clientNonce: `finance-swap-${Date.now()}`,
+  });
+  await expect(frame.locator("tbody tr").first()).toContainText("Payroll", { timeout: 30_000 });
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(2);
+  const row = await frame.locator("tbody tr").first().boundingBox();
+  const badge = await frame.locator(".rk-badge", { hasText: "2" }).boundingBox();
+  expect(Math.abs(badge!.y - row!.y)).toBeLessThan(row!.height);
+  // The list is open from the step before: close it and keep the pointer off the page for the shot.
+  await page.getByTestId("page-comment-pill").click();
+  await expect(page.getByRole("button", { name: "Remove comment 2" })).toHaveCount(0);
+  await page.mouse.move(640, 20);
+  await settled(frame);
+  await shot("extra-16-badge-moved-with-its-row");
+  await page.getByTestId("page-comment-pill").click();
+  await page.getByRole("button", { name: "Remove comment 2" }).click();
 
   // Someone else removes that whole section: the page swaps in place and the comment, with no
   // block or section left to move to, says its spot is gone and offers the page instead.
@@ -252,17 +327,20 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     FINANCE.indexOf("</Section>", FINANCE.indexOf('<Section heading="Largest costs">')) +
       "</Section>".length,
   ).replace("grows every spring", "rises each spring");
+  const costsNow = swapped(costs);
   await rpc(page, "threads/send", {
     botId: detail.botId,
     text: `call save_page with ${JSON.stringify({
       pageId,
-      edits: [{ find: costs, replace: "" }],
+      edits: [{ find: costsNow, replace: "" }],
     })}\nthen say Removed the costs.`,
     clientNonce: `finance-other-${Date.now()}`,
   });
   await expect(frame.getByText("Largest costs")).toHaveCount(0, { timeout: 30_000 });
   await expect(page.getByText("Its spot was removed. Send it for the whole page?")).toBeVisible();
-  await shot("11-lost-anchor-after-other-change");
+  await page.mouse.move(640, 20);
+  await settled(frame);
+  await shot("extra-17-spot-removed");
 
   // Escape leaves comment mode and keeps the page open.
   // An open list of comments closes first; then Escape leaves the mode and keeps the page open.
@@ -276,5 +354,5 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     );
   }).toPass({ timeout: 15_000 });
   await expect(page.getByTestId("page-view")).toBeVisible();
-  await shot("12-escape-leaves-comment-mode");
+  await shot("extra-19-escape-leaves-comment-mode");
 });

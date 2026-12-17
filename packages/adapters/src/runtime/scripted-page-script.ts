@@ -3,7 +3,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 /**
  * The `save_page` call a scripted prompt asks for: `call save_page with {...}`, optionally
  * followed by `then say ...`. A page owner's comment request wraps their notes, and a note may
- * carry the call to run.
+ * carry the call to run and, on the same line, what to say after it.
  */
 export function savePageScript(
   words: string,
@@ -15,7 +15,7 @@ export function savePageScript(
   );
   const noted = direct
     ? null
-    : /^I commented on (?:this spot|these \d+ spots) of the page\.[\s\S]*?\bcall save_page with (\{[^\n]*\})$/m.exec(
+    : /^I commented on (?:this spot|these \d+ spots) of the page\.[\s\S]*?\bcall save_page with (\{[^\n]*?\})(?: then say ([^\n]+))?$/m.exec(
         words,
       );
   const given = direct ?? noted;
@@ -23,7 +23,7 @@ export function savePageScript(
   if (!args) return undefined;
   return [
     {
-      assistant: direct ? direct[2] : "Done.",
+      assistant: given?.[2] ?? "Done.",
       toolCalls: [{ name: "save_page", args }],
       complete: true,
     },

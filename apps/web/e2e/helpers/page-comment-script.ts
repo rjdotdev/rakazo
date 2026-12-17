@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 type Edit = { find: string; replace: string };
+type Recipe = Edit[] | { edits: Edit[]; say: string };
 
 /**
  * Stands in for what a model would do with a comment. The scripted bot only runs the `save_page`
@@ -11,16 +12,22 @@ type Edit = { find: string; replace: string };
 export async function scriptCommentEdits(
   page: Page,
   pageId: string,
-  recipes: Record<string, Edit[]>,
+  recipes: Record<string, Recipe>,
 ) {
   await page.route("**/rpc/pages/sendComments", async (route) => {
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       json?: { comments?: { note: string }[] };
     };
     const comments = body.json?.comments ?? [];
-    const edits = comments.flatMap((comment) => recipes[comment.note] ?? []);
+    const known = comments.map((comment) => recipes[comment.note]);
+    const edits = known.flatMap((recipe) =>
+      Array.isArray(recipe) ? recipe : (recipe?.edits ?? []),
+    );
+    const say = known
+      .map((recipe) => (Array.isArray(recipe) ? undefined : recipe?.say))
+      .find(Boolean);
     if (comments[0] && edits.length) {
-      comments[0].note = `${comments[0].note} call save_page with ${JSON.stringify({ pageId, edits })}`;
+      comments[0].note = `${comments[0].note} call save_page with ${JSON.stringify({ pageId, edits })}${say ? ` then say ${say}` : ""}`;
     }
     await route.fallback({ postData: JSON.stringify(body) });
   });
