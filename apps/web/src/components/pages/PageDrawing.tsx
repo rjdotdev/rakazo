@@ -1,3 +1,4 @@
+import type { PageActionReport } from "./page-action-report";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
@@ -48,6 +49,7 @@ export function PageDrawing({
   onReply,
   onAsk,
   onRunRoutine,
+  onRunAction,
   routineVersion,
   onSource,
   onSections,
@@ -59,7 +61,12 @@ export function PageDrawing({
   title: string;
   onReply?: (text: unknown) => void;
   routineVersion?: number;
-  onRunRoutine?: (id: string) => void;
+  onRunRoutine?: (id: string, report: PageActionReport) => void;
+  /** Runs one of the page's declared write actions after the person allows and confirms it. */
+  onRunAction?: (
+    request: { id: string; values?: Record<string, string | number> },
+    report: PageActionReport,
+  ) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
@@ -83,6 +90,7 @@ export function PageDrawing({
             onReply={onReply}
             onAsk={onAsk}
             onRunRoutine={onRunRoutine}
+            onRunAction={onRunAction}
             onSource={onSource}
             onSections={onSections}
             onSaveState={onSaveState}

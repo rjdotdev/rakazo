@@ -109,3 +109,36 @@ export async function savePageState(
     });
   }
 }
+
+export async function readActionsConsent(
+  db: Db,
+  pageId: string,
+  userId: string,
+): Promise<string | null> {
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId, userId } },
+    select: { actionsConsent: true },
+  });
+  return row?.actionsConsent ?? null;
+}
+
+/** Records the digest of the actions this reader allowed the page, replacing an older one. */
+export async function allowPageActions(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  digest: string,
+): Promise<void> {
+  // Not an upsert: a new row seals its saved values, which the encryption layer cannot do there.
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId: page.id, userId } },
+    select: { id: true },
+  });
+  if (row) {
+    await db.pageReaderState.update({ where: { id: row.id }, data: { actionsConsent: digest } });
+  } else {
+    await db.pageReaderState.create({
+      data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], actionsConsent: digest },
+    });
+  }
+}

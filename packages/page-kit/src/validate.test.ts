@@ -1,6 +1,7 @@
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
+import { splitViewerCode } from "./viewer-code.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
 import { checkPageSource, PAGE_KIT_GUIDE } from "./validate.js";
 
@@ -445,7 +446,10 @@ describe("checkPageSource", () => {
       expect(result.code).toContain('"live":{}');
       expect(result.code).not.toContain("secret.tool_name");
       expect(result.code).not.toContain("needle");
-      expect(result.code.split("\n")).toHaveLength(source.split("\n").length);
+      // The sources follow the page on a line of their own, so its line numbers still match.
+      expect(splitViewerCode(result.code).layout.split("\n")).toHaveLength(
+        source.split("\n").length,
+      );
     });
   });
 

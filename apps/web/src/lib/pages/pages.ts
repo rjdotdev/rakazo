@@ -159,6 +159,8 @@ export function usePageDocument(
   routineVersion?: number,
   /** A new version is drawn into the running frame instead of loading the document again. */
   inPlace = false,
+  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
+  actions = false,
 ): {
   document: string | null;
   failed: boolean;
@@ -201,6 +203,7 @@ export function usePageDocument(
             reply,
             ask,
             runRoutine,
+            actions,
             live,
             bottomInset,
             review,
@@ -221,6 +224,7 @@ export function usePageDocument(
       reply,
       ask,
       runRoutine,
+      actions,
       live,
       bottomInset,
       review,

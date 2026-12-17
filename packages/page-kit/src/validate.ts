@@ -5,7 +5,7 @@ import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { compilePageSource, declaredSources, pageViewerCode } from "./compile.js";
+import { compilePageSource, declaredSources, pageActions, pageViewerCode } from "./compile.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -236,6 +236,7 @@ export function checkPageSource(source: string): PageSourceCheck {
   let compiled: string;
   try {
     declaredSources(source);
+    pageActions(source);
     compiled = compilePageSource(source);
   } catch (error) {
     return { ok: false, errors: [syntaxErrorText(error)] };

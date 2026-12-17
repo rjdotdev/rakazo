@@ -33,6 +33,7 @@ import {
 import { bestEffort } from "@rakazo/logging";
 import { changedElements } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
+import { dataOnlyProblem } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -424,6 +425,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
+  const dataOnly = args.dataOnly === true;
+  if (dataOnly && (!page || (!hasSource && !hasEdits)))
+    return {
+      error: "dataOnly changes an existing page: pass its pageId with edits or source.",
+      unchanged: true,
+    };
 
   // An approved change applies only to the version the user saw it against.
   if (page && args.approvedVersion !== undefined && args.approvedVersion !== page.currentVersion)
@@ -438,6 +445,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
+  const dataProblem = dataOnly ? dataOnlyProblem(current, source) : undefined;
+  if (dataProblem) return { error: `${dataProblem} Nothing was saved.`, unchanged: true };
   const check = checkPageSource(source);
   if (!check.ok) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };

@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { PageHelperName, PageKitComponentName } from "../components.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "../components.js";
+import * as actions from "./actions.js";
 import * as ask from "./ask.js";
 import * as calendar from "./calendar.js";
 import * as charts from "./charts.js";
@@ -16,6 +17,7 @@ import * as text from "./text.js";
 import * as theme from "./theme.js";
 
 const modules = {
+  ...actions,
   ...ask,
   ...calendar,
   ...charts,

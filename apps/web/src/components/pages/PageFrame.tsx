@@ -1,6 +1,9 @@
+import type { PageActionReport } from "./page-action-report";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageFrameAnchor, PageRect, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCommentMode,
@@ -9,6 +12,7 @@ import {
   pageCommentTrack,
   pageCopyRequest,
   pageCopyResult,
+  pageDataChanged,
   pageLinkRequest,
   pageReviewSections,
   pageRoutineActionRequest,
@@ -22,6 +26,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+import { PageDataNote } from "./PageDataNote";
 
 /** The owner's comment mode, as the frame is asked to show it and reports it. */
 export type PageFrameComments = {
@@ -53,6 +58,7 @@ export function PageFrame({
   onReply,
   onAsk,
   onRunRoutine,
+  onRunAction,
   onSource,
   onSections,
   onSaveState,
@@ -69,7 +75,12 @@ export function PageFrame({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
-  onRunRoutine?: (id: string) => void;
+  onRunRoutine?: (id: string, report: PageActionReport) => void;
+  /** Runs one of the page's declared write actions after the person allows and confirms it. */
+  onRunAction?: (
+    request: { id: string; values?: Record<string, string | number> },
+    report: PageActionReport,
+  ) => void;
   /**
    * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
    * interactive frame is answered, and the page supplies nothing but the source's id.
@@ -103,6 +114,7 @@ export function PageFrame({
     if (swapCode !== undefined && swap) post(pageSwap(swap.code, swap.images));
   }, [post, swapCode]);
   const box = useRef<HTMLDivElement>(null);
+  const [updated, setUpdated] = useState<{ live: boolean; count: number } | null>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
   const scrollablePreview = previewScrollTop !== undefined;
@@ -153,6 +165,11 @@ export function PageFrame({
           return;
         }
       }
+      const changed = interactive ? pageDataChanged(data) : null;
+      if (changed) {
+        setUpdated((last) => ({ live: changed.live, count: (last?.count ?? 0) + 1 }));
+        return;
+      }
       const rects = interactive ? pageCommentRects(data) : null;
       if (rects) {
         latest.current?.onRects(rects);
@@ -194,7 +211,17 @@ export function PageFrame({
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
-        onRunRoutine(routineId);
+        onRunRoutine(routineId, (state, text) =>
+          answer(pageActionState("routine", routineId, state, text)),
+        );
+        return;
+      }
+      const action = pageActionRequest(data);
+      if (action && onRunAction) {
+        usedGesture.current = gesture;
+        onRunAction(action, (state, text) =>
+          answer(pageActionState("action", action.id, state, text)),
+        );
         return;
       }
       const copy = pageCopyRequest(data);
@@ -213,6 +240,7 @@ export function PageFrame({
       onHeight,
       onReply,
       onRunRoutine,
+      onRunAction,
       onSaveState,
       onSections,
       onSource,
@@ -236,6 +264,7 @@ export function PageFrame({
           onEscape={interactive ? (comments?.on ? comments.onExit : onEscape) : undefined}
         />
         {comments?.overlay}
+        <PageDataNote update={updated} />
       </div>
       {dialog}
     </>

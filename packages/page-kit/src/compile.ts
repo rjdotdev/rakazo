@@ -1,13 +1,15 @@
-import type { PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
+import type { PageAction, PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
   PAGE_LIVE_ARGS_MAX_BYTES,
   PAGE_LIVE_SOURCES_MAX,
   PAGE_SOURCE_ID_MAX_LENGTH,
   PageLiveBindingSchema,
+  pageActionsProblem,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
 import { transform } from "sucrase";
 import { stampElements } from "./anchors.js";
+import { withDataBlock } from "./viewer-code.js";
 
 export { widgetValues } from "./widget.js";
 
@@ -45,8 +47,9 @@ export function pageWidget(source: string): DeclaredWidget | undefined {
  * picked in the viewer finds its place in the source.
  */
 export function compilePageSource(source: string): string {
+  const blank = (comment: string) => comment.replace(/[^\n]/g, "");
   return transform(
-    stampElements(source).replace(SOURCES_PRAGMA, (comment) => comment.replace(/[^\n]/g, "")),
+    stampElements(source).replace(SOURCES_PRAGMA, blank).replace(ACTIONS_PRAGMA, blank),
     {
       transforms: ["jsx", "imports"],
       jsxRuntime: "classic",
@@ -56,11 +59,14 @@ export function compilePageSource(source: string): string {
   ).code;
 }
 
-const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
+/** The write actions a page declares, in a comment of their own on lines of their own. */
+export const ACTIONS_PRAGMA = /^[ \t]*\/\*(?!\*)[ \t]*page-actions[ \t]*\r?\n([\s\S]*?)\*\/[ \t]*$/m;
+
+export const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
 
 const encoder = new TextEncoder();
 
-function declaredObject(source: string): Record<string, unknown> | null {
+export function declaredObject(source: string): Record<string, unknown> | null {
   const match = SOURCES_PRAGMA.exec(source);
   if (!match) return null;
   let declared: unknown;
@@ -95,6 +101,25 @@ function liveOf(id: string, entry: unknown): PageLiveBinding | null {
 }
 
 /**
+ * The write actions a page declares, by id, checked for shape and size. They are read back from
+ * the stored source whenever a viewer asks to run one, never from the viewer, and the viewer code
+ * carries none of them.
+ */
+export function pageActions(source: string): Record<string, PageAction> {
+  const match = ACTIONS_PRAGMA.exec(source);
+  if (!match) return {};
+  let declared: unknown;
+  try {
+    declared = JSON.parse(match[1]!);
+  } catch {
+    throw new Error("The page-actions comment is not valid JSON.");
+  }
+  const problem = pageActionsProblem(declared);
+  if (problem) throw new Error(problem);
+  return declared as Record<string, PageAction>;
+}
+
+/**
  * The live bindings a page declares, by source id, checked for shape and size. They are read back
  * from the stored source whenever a viewer asks for a live value, never from the viewer.
  */
@@ -115,6 +140,7 @@ export function pageLiveBindings(source: string): Record<string, PageLiveBinding
  * A page may open with a comment declaring data sources: `/* page-sources` then a JSON object
  * of snapshots keyed by id. useSource reads them back. A source with `live` is also refreshed by
  * the host; the viewer code keeps only whether it is live and how often, never the tool or args.
+ * Returns the sources as JSON, or "" when the page declares none.
  */
 export function declaredSources(source: string): string {
   const declared = declaredObject(source);
@@ -129,17 +155,21 @@ export function declaredSources(source: string): string {
       return [id, { ...rest, live: { refreshSeconds: live.refreshSeconds } }];
     }),
   );
-  return `globalThis.__rakazoPageSources=${JSON.stringify(visible)};`;
+  return JSON.stringify(visible);
 }
 
 /**
  * The page as the viewer runs it, compiled here so the viewer ships without the compiler. Its
- * sources are declared on the first line, so error line numbers still match the source, and a
- * page that cannot compile becomes code that throws, which the viewer shows as the page's error.
+ * sources come last, on a line of their own (see `viewer-code.ts`), so error line numbers still
+ * match the source, and a page that cannot compile becomes code that throws, which the viewer
+ * shows as the page's error.
  */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
-    return `"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
+    return withDataBlock(
+      `"use strict";${compiled ?? compilePageSource(source)}`,
+      declaredSources(source) || undefined,
+    );
   } catch (error) {
     return `throw new Error(${JSON.stringify(error instanceof Error ? error.message : String(error))});`;
   }

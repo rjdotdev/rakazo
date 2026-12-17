@@ -7,6 +7,7 @@
     "./anchors": "./src/anchors.ts",
     "./app-icon": "./src/app-icon.ts",
     "./compile": "./src/compile.ts",
+    "./data-only": "./src/data-only.ts",
     "./icon": "./src/kit/icon.tsx",
     "./icon-names": "./src/icon-names.ts",
     "./runtime": "./src/runtime.tsx",

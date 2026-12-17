@@ -114,6 +114,8 @@ export function pageViewerDocument(input: {
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
   runRoutine?: boolean;
+  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
+  actions?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
@@ -144,7 +146,7 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.actions ? " data-actions" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
     `<script>${input.runtime}</script>`,
@@ -172,6 +174,41 @@ export function pageRoutineActionRequest(data: unknown): string | null {
     : null;
 }
 
+const PAGE_ACTION_VALUE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+
+/**
+ * A write action a page asked to run: its id and the values of its declared inputs. The tool and
+ * arguments are never in the message; the host finds them in the stored page.
+ */
+export function pageActionRequest(
+  data: unknown,
+): { id: string; values?: Record<string, string | number> } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id, values } = data as { type?: unknown; id?: unknown; values?: unknown };
+  if (type !== "rakazo-page:run-action" || typeof id !== "string") return null;
+  if (id.length === 0 || id.length > 64) return null;
+  if (values === undefined || values === null) return { id };
+  if (typeof values !== "object" || Array.isArray(values)) return null;
+  const picked: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(values)) {
+    if (!PAGE_ACTION_VALUE.test(name) || Object.keys(picked).length >= 8) return null;
+    if (typeof value === "string" && value.length <= 500) picked[name] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
+    else return null;
+  }
+  return { id, values: picked };
+}
+
+/** What the host tells a run button: asking the person, running, and how it ended. */
+export function pageActionState(
+  kind: "action" | "routine",
+  id: string,
+  state: "idle" | "confirming" | "running" | "done" | "failed",
+  message?: string,
+) {
+  return { type: "rakazo-page:action-state", kind, id, state, message };
+}
+
 /** A question a page asked its bot through `askBot`; null when it is not one the host sends. */
 export function pageAskRequest(data: unknown): { id: string; text: string } | null {
   if (!data || typeof data !== "object") return null;
@@ -188,6 +225,13 @@ export function pageAskAnswer(id: string, text: string | null) {
   return text === null
     ? { type: "rakazo-page:answer", id, ok: false }
     : { type: "rakazo-page:answer", id, ok: true, text };
+}
+
+/** The page says its figures moved, from a saved refresh or a live reading; nothing else travels. */
+export function pageDataChanged(data: unknown): { live: boolean } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, live } = data as { type?: unknown; live?: unknown };
+  return type === "rakazo-page:data-changed" ? { live: live === true } : null;
 }
 
 /**

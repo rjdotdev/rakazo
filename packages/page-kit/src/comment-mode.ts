@@ -386,7 +386,27 @@ export function startCommentMode(root: Element) {
     setTimeout(() => mark.remove(), 2500);
   };
 
+  /** The words each element holds directly, so a changed figure is found where it is drawn. */
+  const ownTexts = () => {
+    const texts = new Map<Element, string>();
+    for (const element of root.querySelectorAll("*")) {
+      const own = [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent)
+        .join("")
+        .trim();
+      if (own) texts.set(element, own);
+    }
+    return texts;
+  };
+
   return {
+    texts: ownTexts,
+    /** Flashes each element whose own words differ from `before`, new ones included. */
+    flashTextChanges(before: Map<Element, string>) {
+      const changed = [...ownTexts()].filter(([element, text]) => before.get(element) !== text);
+      for (const [element] of changed.slice(0, MAX_FLASHES)) flash(rectOf(element));
+    },
     /** The source text of every element now drawn, for `flashChanged` to compare against. */
     hashes: () => new Set(stampedElements(root).map((s) => s.hash)),
     /**

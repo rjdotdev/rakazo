@@ -1,5 +1,6 @@
 import { pageLiveRefreshSeconds } from "@rakazo/contracts";
 import { useEffect, useSyncExternalStore } from "react";
+import { applyDataUpdate } from "./data-update.js";
 import { hostMessage } from "./host-messages.js";
 
 const FETCH_MESSAGE = "rakazo-page:source-fetch";
@@ -65,14 +66,19 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   entry.inFlight = false;
   entry.lastAt = Date.now();
   if (data.ok === true && "value" in data) {
-    commit(entry, {
-      value: data.value,
-      asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
-      fresh: true,
-      updating: false,
-      status: "live",
-      error: undefined,
-    });
+    // The first reading replaces the snapshot the page opened with; only a later one is news.
+    const news = entry.state.fresh && !sameValue(entry.state.value, data.value);
+    applyDataUpdate(() => {
+      commit(entry, {
+        value: data.value,
+        asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
+        fresh: true,
+        updating: false,
+        status: "live",
+        error: undefined,
+      });
+      return news ? [entry.id] : [];
+    }, true);
   } else {
     const error =
       typeof data.error === "string" && KNOWN_ERRORS.has(data.error) ? data.error : "failed";
@@ -100,15 +106,18 @@ function catchUp(entry: Entry) {
     fetchNow(entry);
 }
 
-function entryFor(id: string): Entry {
-  const known = entries.get(id);
-  if (known) return known;
-  const declared = (globalThis as { __rakazoPageSources?: Record<string, unknown> })
-    .__rakazoPageSources;
-  if (!declared || !Object.hasOwn(declared, id)) {
-    throw new Error(`useSource("${id}"): this page declares no source with that id.`);
-  }
-  const record = declared[id] as {
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function declaredSources(): Record<string, unknown> | undefined {
+  return (globalThis as { __rakazoPageSources?: Record<string, unknown> }).__rakazoPageSources;
+}
+
+/** The sources the page just loaded declares, for a redrawn page to refresh what it already read. */
+export const declaredNow = () => declaredSources() ?? {};
+
+/** What a declared source holds: its snapshot and reading time, and how often it is live. */
+function declaredSnapshot(declared: unknown) {
+  const record = declared as {
     value?: unknown;
     snapshot?: unknown;
     asOf?: string;
@@ -116,17 +125,53 @@ function entryFor(id: string): Entry {
   } | null;
   const object = record && typeof record === "object" ? record : null;
   const seconds = object?.live?.refreshSeconds;
-  const state: SourceState = {
+  return {
     value: object ? (object.value ?? object.snapshot) : record,
     asOf: object?.asOf,
+    live: Boolean(object?.live),
+    seconds: typeof seconds === "number" ? seconds : undefined,
+  };
+}
+
+/**
+ * Draws a newer saved version's data into the running page: the sources it declares now, without
+ * redrawing the page. A source already read live keeps that reading, which is newer than any
+ * snapshot. Returns the ids whose data changed.
+ */
+export function updateDeclaredSources(next: Record<string, unknown>): string[] {
+  (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
+  const changed: string[] = [];
+  for (const entry of entries.values()) {
+    if (!Object.hasOwn(next, entry.id)) continue;
+    const { value, asOf, seconds } = declaredSnapshot(next[entry.id]);
+    entry.declaredSeconds = seconds;
+    if (entry.state.fresh) continue;
+    if (sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
+    if (!sameValue(entry.state.value, value)) changed.push(entry.id);
+    commit(entry, { value, asOf });
+  }
+  return changed;
+}
+
+function entryFor(id: string): Entry {
+  const known = entries.get(id);
+  if (known) return known;
+  const declared = declaredSources();
+  if (!declared || !Object.hasOwn(declared, id)) {
+    throw new Error(`useSource("${id}"): this page declares no source with that id.`);
+  }
+  const { value, asOf, live, seconds } = declaredSnapshot(declared[id]);
+  const state: SourceState = {
+    value,
+    asOf,
     fresh: false,
     updating: false,
     status: "snapshot",
   };
   const entry: Entry = {
     id,
-    live: Boolean(object?.live) && liveAvailable(),
-    declaredSeconds: typeof seconds === "number" ? seconds : undefined,
+    live: live && liveAvailable(),
+    declaredSeconds: seconds,
     state,
     record: { ...state, refresh: () => {} },
     listeners: new Set(),

@@ -902,6 +902,38 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("refreshes only the data block on a data-only save", async () => {
+    const cookie = await signup(app, `data-only-${stamp}@rakazo.test`, "Data Owner");
+    const bot = await createBot(app, cookie, "Refresher");
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, bot.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    const source = (total: number, heading = "Sales") =>
+      `/* page-sources\n${JSON.stringify({ sales: { value: { total } } })}\n*/\nexport default function App() {\n  const sales = useSource("sales");\n  return <Page title="${heading}"><Text>{String(sales.value.total)}</Text></Page>;\n}\n`;
+    await save({ title: "Sales", source: source(10) });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+
+    await save({ pageId, dataOnly: true, source: source(12) });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 2 });
+    await save({
+      pageId,
+      dataOnly: true,
+      edits: [{ find: '"total":12', replace: '"total":15' }],
+    });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 3 });
+
+    // Layout, or a bot asking for a new page this way, is refused and nothing is stored.
+    await save({ pageId, dataOnly: true, source: source(20, "Renamed") });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/layout outside it changed/),
+      unchanged: true,
+    });
+    await save({ dataOnly: true, title: "New", source: source(1) });
+    expect(await lastResult(bot.id)).toMatchObject({ error: expect.stringMatching(/existing page/) });
+    expect(await db().page.findUnique({ where: { id: pageId } })).toMatchObject({
+      currentVersion: 3,
+    });
+  });
+
   it("saves, edits and guards pages through the bot's save_page", async () => {
     const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");

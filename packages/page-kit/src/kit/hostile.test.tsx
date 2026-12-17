@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PageKitComponentName } from "../components.js";
 import { PAGE_KIT_COMPONENTS } from "../components.js";
+import * as actions from "./actions.js";
 import * as calendar from "./calendar.js";
 import * as charts from "./charts.js";
 import * as controls from "./controls.js";
@@ -15,7 +16,7 @@ import * as layout from "./layout.js";
 import * as media from "./media.js";
 import * as text from "./text.js";
 
-const modules = { ...calendar, ...charts, ...controls, ...data, ...dataviz, ...diagram, ...layout };
+const modules = { ...actions, ...calendar, ...charts, ...controls, ...data, ...dataviz, ...diagram, ...layout };
 const kit = { ...modules, ...media, ...text, ...icon };
 type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 
@@ -118,6 +119,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "Button",
   "ReplyButton",
   "RunRoutineButton",
+  "RunActionButton",
   "CopyButton",
   "LinkButton",
   "TextLink",

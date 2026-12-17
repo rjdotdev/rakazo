@@ -13,12 +13,15 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
+import { applyDataUpdate, observeDataUpdates } from "./kit/data-update.js";
 import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
+import { declaredNow, updateDeclaredSources } from "./kit/source.js";
 import { startPageState } from "./kit/page-state.js";
 import { PAGE_STYLES } from "./kit/styles.js";
+import { splitViewerCode } from "./viewer-code.js";
 
 /** What the host's boot script passes to `RakazoPage.mount`; `code` comes from `pageViewerCode`. */
 type PageBoot = {
@@ -197,11 +200,23 @@ function mount(boot: PageBoot) {
   startPageState(boot.state);
   const root = createRoot(host);
   const comments = startCommentMode(host);
+  // What the page said before a data change is compared with what it says after, to flash the
+  // figures that moved; the host hears that data changed so it can say so near the header.
+  observeDataUpdates(() => {
+    const before = comments.texts();
+    return (_changed, live) => {
+      comments.flashTextChanges(before);
+      window.parent?.postMessage({ type: "rakazo-page:data-changed", live }, "*");
+    };
+  });
   let drawings = 0;
+  let drawnLayout: string | undefined;
   const draw = (code: string) => {
     let Page: ComponentType;
     try {
       Page = loadPage(code);
+      drawnLayout = splitViewerCode(code).layout;
+      updateDeclaredSources(declaredNow());
     } catch (error) {
       root.render(
         <ErrorPanel
@@ -231,6 +246,13 @@ function mount(boot: PageBoot) {
     const before = comments.hashes();
     const { scrollX, scrollY } = window;
     setPageImages(data.images);
+    // A version that only changed its data keeps the running page: its state and scroll stay.
+    const next = splitViewerCode(data.code);
+    const { data: sources } = next;
+    if (sources && next.layout === drawnLayout) {
+      applyDataUpdate(() => updateDeclaredSources(sources), false);
+      return;
+    }
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);
     comments.flashChanged(before);

@@ -1,0 +1,169 @@
+import { createHash } from "node:crypto";
+import { stableStringify } from "@rakazo/adapters";
+import type {
+  Actor,
+  PageAction,
+  PageActionPreview,
+  PageActionRunInput,
+  PageSourceError,
+} from "@rakazo/contracts";
+import { pageActionArgs } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { allowPageActions, IsolationError, readActionsConsent } from "@rakazo/db";
+import { pageActions } from "@rakazo/page-kit/compile";
+import { windowCounter } from "../http/window-counter.js";
+import { readPageReview, writePageReview } from "./page-collaboration.js";
+import { pageToolDeps } from "./page-source.js";
+import { PageToolRefused, type PageToolDeps, runPageTool } from "./page-tool-call.js";
+
+const RUN_TIMEOUT_MS = 30_000;
+const RUNS_PER_MINUTE = 20;
+const MINUTE_MS = 60_000;
+
+const REFUSALS: Record<PageSourceError, string> = {
+  not_connected: "Connect the app this action uses, then try again.",
+  forbidden: "Your approval rules block this action.",
+  too_large: "The action's result was too large.",
+  rate_limited: "Too many actions in a minute. Try again soon.",
+  failed: "The action could not be done.",
+};
+
+/** What the reader allows: the whole declaration, so adding or changing an action asks again. */
+export function pageActionsDigest(actions: Record<string, PageAction>): string {
+  return createHash("sha256").update(stableStringify(actions)).digest("hex");
+}
+
+type Declared = {
+  actions: Record<string, PageAction>;
+  digest: string;
+  allowed: boolean;
+  page: { id: string; spaceId: string };
+};
+
+/**
+ * The actions of a page version its owner may read, from the stored source, and whether the
+ * owner has allowed exactly that declaration. The request names the page, version and action;
+ * the tool and fixed arguments are never taken from it.
+ */
+async function declaredActions(
+  prisma: PrismaClient,
+  viewer: Actor,
+  input: { pageId: string; version: number },
+): Promise<Declared> {
+  return readPageReview(
+    prisma,
+    viewer,
+    input.pageId,
+    async (tx, { page }) => {
+      const stored = await tx.pageVersion.findUnique({
+        where: { pageId_version: { pageId: input.pageId, version: input.version } },
+        select: { source: true },
+      });
+      if (!stored) throw new IsolationError();
+      let actions: Record<string, PageAction> = {};
+      try {
+        actions = pageActions(stored.source);
+      } catch {
+        // A page that declares none it can use has nothing to allow or run.
+      }
+      const digest = pageActionsDigest(actions);
+      const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
+      return { actions, digest, allowed: consent === digest, page };
+    },
+    true,
+  );
+}
+
+function chosen(declared: Declared, input: PageActionRunInput) {
+  const action = Object.hasOwn(declared.actions, input.actionId)
+    ? declared.actions[input.actionId]
+    : undefined;
+  if (!action) throw new ClientError("NOT_FOUND", "This page does not offer that action.");
+  const built = pageActionArgs(action, input.values);
+  if ("error" in built) throw new ClientError("BAD_REQUEST", built.error);
+  return { action, args: built.args };
+}
+
+const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+const runners = new WeakMap<object, ReturnType<typeof createPageActionRunner>>();
+
+/** The one runner of a server's page actions, so its limits are shared. */
+export function pageActionRunner(deps: {
+  prisma: PrismaClient;
+  connectors: PageToolDeps["connector"];
+}) {
+  let runner = runners.get(deps.prisma);
+  if (!runner) {
+    runner = createPageActionRunner({ ...pageToolDeps(deps), prisma: deps.prisma });
+    runners.set(deps.prisma, runner);
+  }
+  return runner;
+}
+
+function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
+  const runs = windowCounter(MINUTE_MS);
+
+  return {
+    /** What the person is about to confirm, and the declaration they must allow first, if any. */
+    async preview(viewer: Actor, input: PageActionRunInput): Promise<PageActionPreview> {
+      const declared = await declaredActions(deps.prisma, viewer, input);
+      const { action, args } = chosen(declared, input);
+      return {
+        label: action.label,
+        tool: action.tool,
+        details: Object.entries(args).map(([name, value]) => ({ name, value: shown(value) })),
+        consent: declared.allowed
+          ? null
+          : Object.values(declared.actions).map(({ label, tool }) => ({ label, tool })),
+      };
+    },
+
+    async allow(viewer: Actor, input: { pageId: string; version: number }) {
+      const declared = await declaredActions(deps.prisma, viewer, input);
+      if (!Object.keys(declared.actions).length) {
+        throw new ClientError("NOT_FOUND", "This page offers no actions.");
+      }
+      // Allowing is the reader's own state, written under the page lock like their saved values.
+      await writePageReview(
+        deps.prisma,
+        viewer,
+        input.pageId,
+        (tx, { page }) => allowPageActions(tx, page, viewer.userId, declared.digest),
+        true,
+      );
+      return { ok: true as const };
+    },
+
+    async run(viewer: Actor, input: PageActionRunInput) {
+      if (runs(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > RUNS_PER_MINUTE) {
+        throw new ClientError("TOO_MANY_REQUESTS", REFUSALS.rate_limited);
+      }
+      const declared = await declaredActions(deps.prisma, viewer, input);
+      const { action, args } = chosen(declared, input);
+      // The page's actions are allowed per declaration; a changed one needs the reader again.
+      if (!declared.allowed) {
+        throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
+      }
+      try {
+        await runPageTool(
+          deps,
+          viewer,
+          { pageId: input.pageId, what: `action ${input.actionId}`, tool: action.tool },
+          args,
+          { write: true, timeoutMs: RUN_TIMEOUT_MS },
+        );
+      } catch (error) {
+        if (error instanceof PageToolRefused) {
+          throw new ClientError(
+            error.code === "forbidden" ? "FORBIDDEN" : "SERVICE_UNAVAILABLE",
+            REFUSALS[error.code],
+          );
+        }
+        throw error;
+      }
+      return { ok: true as const };
+    },
+  };
+}

@@ -33,6 +33,7 @@ import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageActions } from "./use-page-actions";
 import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
@@ -59,6 +60,15 @@ export const PageViewHost = memo(function PageViewHost() {
     <OpenPage key={view.opening} pageId={pageId} shownId={view.shownId} session={session} />
   ) : null;
 });
+
+const NO_COMMENTS = {
+  on: false,
+  anchors: [],
+  onPick() {},
+  onRects() {},
+  overlay: null,
+  onExit() {},
+};
 
 function OpenPage({
   pageId,
@@ -100,6 +110,7 @@ function OpenPage({
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
+  const pageActions = usePageActions(rpc, pageId, page.data?.version);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
@@ -114,6 +125,8 @@ function OpenPage({
     canRunRoutine,
     // The frame stays across versions, so a new one is drawn in place instead of remounting it.
     undefined,
+    true,
+    // This view is the owner's, who runs a page's actions as themselves.
     true,
   );
   const [shareOpen, setShareOpen] = useState(false);
@@ -269,6 +282,7 @@ function OpenPage({
           {commentable ? <PageCommentPill commenting={commenting} /> : null}
           <div ref={setDockNode} />
           {routineAction.dialog}
+          {pageActions.dialog}
         </>
       }
       comments={
@@ -279,13 +293,15 @@ function OpenPage({
               overlay: <PageCommentLayer commenting={commenting} />,
               onExit: () => commenting.setOn(false),
             }
-          : undefined
+          : // Whoever reads the page sees its newer versions drawn in place, commenting or not.
+            { ...NO_COMMENTS, swap }
       }
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
+      onRunAction={pageId ? pageActions.run : undefined}
       onSource={readSource}
       onSections={
         data

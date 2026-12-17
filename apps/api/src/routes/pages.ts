@@ -2,6 +2,7 @@ import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
+import { pageActionRunner } from "../content/page-actions.js";
 import { askFromPage } from "../content/page-ask.js";
 import {
   addPageComment,
@@ -132,6 +133,15 @@ export function pagesRoutes(ctx: RouterContext) {
         );
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
+      actionPreview: authed.pages.actionPreview.handler(({ context, input }) =>
+        pageActionRunner(deps).preview(context.actor, input),
+      ),
+      allowActions: authed.pages.allowActions.handler(({ context, input }) =>
+        pageActionRunner(deps).allow(context.actor, input),
+      ),
+      runAction: authed.pages.runAction.handler(({ context, input }) =>
+        pageActionRunner(deps).run(context.actor, input),
+      ),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),
       ),

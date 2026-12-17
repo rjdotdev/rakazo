@@ -46,6 +46,17 @@ addEventListener("message", (event) => {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:run-routine" && typeof data.id === "string" && data.id.length <= 128) {
       parent.postMessage({ type: data.type, id: data.id, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:run-action" && typeof data.id === "string" && data.id.length <= 64) {
+      // Only the action's id and its bounded input values go up; the tool and arguments are in the stored page.
+      const values = {};
+      if (data.values && typeof data.values === "object") {
+        for (const name of Object.keys(data.values).slice(0, 8)) {
+          const value = data.values[name];
+          if (typeof value === "string") values[name] = value.slice(0, 500);
+          else if (typeof value === "number" && Number.isFinite(value)) values[name] = value;
+        }
+      }
+      parent.postMessage({ type: data.type, id: data.id, values, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:copy" && typeof data.id === "string" && typeof data.text === "string") {
       parent.postMessage({ type: data.type, id: data.id, text: data.text, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:source-fetch" && typeof data.id === "string" && data.id.length > 0 && data.id.length <= 64) {
@@ -64,6 +75,9 @@ addEventListener("message", (event) => {
         rects[id] = box && typeof box === "object" ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
       }
       parent.postMessage({ type: data.type, rects }, "*");
+    } else if (data && data.type === "rakazo-page:data-changed") {
+      // The page's figures moved (a saved refresh or a live reading): only whether it was live goes up.
+      parent.postMessage({ type: data.type, live: data.live === true }, "*");
     } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
     } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
@@ -99,6 +113,14 @@ addEventListener("message", (event) => {
     const answer = { type: event.data.type, id: String(event.data.id), ok };
     if (ok) answer.text = event.data.text.slice(0, 20000);
     preview.contentWindow.postMessage(answer, "*");
+    return;
+  }
+  // How a run button's run is going: a state word and a short reason, rebuilt field by field.
+  if (event.data && event.data.type === "rakazo-page:action-state") {
+    const states = ["idle", "confirming", "running", "done", "failed"];
+    if (!states.includes(event.data.state) || (event.data.kind !== "action" && event.data.kind !== "routine")) return;
+    const message = typeof event.data.message === "string" ? event.data.message.slice(0, 200) : undefined;
+    preview.contentWindow.postMessage({ type: event.data.type, kind: event.data.kind, id: String(event.data.id).slice(0, 128), state: event.data.state, message }, "*");
     return;
   }
   // A live reading of one source: its value and time, or one known error code, rebuilt field by field.
