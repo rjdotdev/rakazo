@@ -1,3 +1,4 @@
+import { PAGE_ACTION_INPUTS_MAX } from "@rakazo/contracts";
 import type { PageActionStateName } from "@rakazo/core";
 import { useEffect, useState } from "react";
 import { hostMessage } from "./host-messages.js";
@@ -95,7 +96,7 @@ export function HostActionButton({
 function actionValues(values: unknown): Record<string, string | number> | undefined {
   if (!values || typeof values !== "object") return undefined;
   const picked: Record<string, string | number> = {};
-  for (const [name, value] of Object.entries(values).slice(0, 8)) {
+  for (const [name, value] of Object.entries(values).slice(0, PAGE_ACTION_INPUTS_MAX)) {
     if (typeof value === "string") picked[name] = value.slice(0, 500);
     else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
   }

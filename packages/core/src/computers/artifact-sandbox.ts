@@ -1,5 +1,6 @@
 import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
+  PAGE_ACTION_INPUTS_MAX,
   PAGE_ASK_MAX_LENGTH,
   PAGE_LIVE_RESULT_MAX_BYTES,
   PAGE_ROUTINE_KEY,
@@ -217,7 +218,8 @@ export function pageActionRequest(
   if (typeof values !== "object" || Array.isArray(values)) return null;
   const picked: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(values)) {
-    if (!PAGE_ACTION_VALUE.test(name) || Object.keys(picked).length >= 8) return null;
+    if (!PAGE_ACTION_VALUE.test(name) || Object.keys(picked).length >= PAGE_ACTION_INPUTS_MAX)
+      return null;
     if (typeof value === "string" && value.length <= 500) picked[name] = value;
     else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
     else return null;

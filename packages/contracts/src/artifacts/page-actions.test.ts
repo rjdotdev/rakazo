@@ -34,5 +34,18 @@ describe("page actions", () => {
     expect(pageActionsProblem({ send: { ...send, args: { body: "fixed" } } })).toContain(
       "both a fixed argument and an input",
     );
+    const inputs = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`i${i}`, { type: "text", max: 5 }]),
+      );
+    expect(pageActionsProblem({ send: { ...send, args: {}, inputs: inputs(8) } })).toBeNull();
+    expect(pageActionsProblem({ send: { ...send, args: {}, inputs: inputs(9) } })).toContain(
+      "at most 8 inputs",
+    );
+    expect(
+      pageActionsProblem({
+        send: { ...send, inputs: { count: { type: "number", min: 5, max: 1 } } },
+      }),
+    ).toContain("minimum above its maximum");
   });
 });

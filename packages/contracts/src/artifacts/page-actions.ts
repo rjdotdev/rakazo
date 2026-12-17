@@ -5,6 +5,8 @@ import { PAGE_LIVE_ARGS_MAX_BYTES, PAGE_SOURCE_ID_MAX_LENGTH } from "./page-live
 
 /** A page declares at most this many write actions. */
 const PAGE_ACTIONS_MAX = 6;
+/** An action takes at most this many inputs; the page bridge and the button stop at the same count. */
+export const PAGE_ACTION_INPUTS_MAX = 8;
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 const PAGE_ACTION_TEXT_MAX = 500;
 
@@ -137,6 +139,13 @@ export function pageActionsProblem(declared: unknown): string | null {
     if (args && encoder.encode(JSON.stringify(args)).length > PAGE_LIVE_ARGS_MAX_BYTES) {
       return `Action "${id}": args are over ${PAGE_LIVE_ARGS_MAX_BYTES} bytes.`;
     }
+    if (Object.keys(inputs ?? {}).length > PAGE_ACTION_INPUTS_MAX) {
+      return `Action "${id}": at most ${PAGE_ACTION_INPUTS_MAX} inputs.`;
+    }
+    const backwards = Object.entries(inputs ?? {}).find(
+      ([, input]) => input.type === "number" && (input.min ?? -Infinity) > (input.max ?? Infinity),
+    );
+    if (backwards) return `Action "${id}": "${backwards[0]}" has a minimum above its maximum.`;
     const clash = Object.keys(inputs ?? {}).find((name) => args && Object.hasOwn(args, name));
     if (clash) return `Action "${id}": "${clash}" is both a fixed argument and an input.`;
   }
