@@ -142,9 +142,19 @@ export function updateDeclaredSources(next: Record<string, unknown>): string[] {
   (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
   const changed: string[] = [];
   for (const entry of entries.values()) {
-    if (!Object.hasOwn(next, entry.id)) continue;
-    const { value, asOf, seconds } = declaredSnapshot(next[entry.id]);
+    if (!Object.hasOwn(next, entry.id)) {
+      // No longer declared: nothing may read it live or keep showing what it read.
+      entry.live = false;
+      continue;
+    }
+    const { value, asOf, live, seconds } = declaredSnapshot(next[entry.id]);
     entry.declaredSeconds = seconds;
+    const liveNow = live && liveAvailable();
+    // Live became static or the other way round: the old reading is not this source's any more.
+    const rebound = entry.live !== liveNow;
+    entry.live = liveNow;
+    if (rebound) entry.state = { ...entry.state, fresh: false, status: "snapshot" };
+    if (rebound && liveNow && entry.listeners.size > 0) fetchNow(entry);
     if (entry.state.fresh) continue;
     if (sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
     if (!sameValue(entry.state.value, value)) changed.push(entry.id);

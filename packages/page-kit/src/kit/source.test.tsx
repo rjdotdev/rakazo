@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WidgetPreview } from "./data.js";
 import { SourceStamp } from "./dataviz.js";
+import { updateDeclaredSources } from "./source.js";
 import { useSource } from "./theme.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -146,6 +147,25 @@ describe("useSource", () => {
       asOf: "2026-10-31T11:59:00Z",
     });
     expect(seen.now?.error).toBeUndefined();
+  });
+
+  it("drops a live reading when a newer version makes the source static, and reads when it turns live", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    answer({
+      type: "rakazo-page:source",
+      id,
+      ok: true,
+      value: { total: 9 },
+      asOf: "2026-10-31T11:59:00Z",
+    });
+    act(() =>
+      updateDeclaredSources({ [id]: { snapshot: { total: 5 }, asOf: "2026-10-31T12:00:00Z" } }),
+    );
+    expect(seen.now).toMatchObject({ status: "snapshot", fresh: false, value: { total: 5 } });
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toEqual([{ type: "rakazo-page:source-fetch", id }]);
   });
 
   it("cannot be made to send a tool or arguments, by the page or by what it declares", () => {
