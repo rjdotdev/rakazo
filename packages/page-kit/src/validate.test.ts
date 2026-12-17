@@ -447,7 +447,8 @@ describe("checkPageSource", () => {
       expect(result.code).not.toContain("secret.tool_name");
       expect(result.code).not.toContain("needle");
       // The sources follow the page on a line of their own, so its line numbers still match.
-      expect(splitViewerCode(result.code).layout.split("\n")).toHaveLength(
+      expect(splitViewerCode(result.code).data).toBeDefined();
+      expect(result.code.slice(0, result.code.indexOf("\n/*rk-data*/")).split("\n")).toHaveLength(
         source.split("\n").length,
       );
     });

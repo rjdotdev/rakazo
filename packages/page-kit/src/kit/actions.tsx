@@ -85,9 +85,7 @@ export function HostActionButton({
           <path d="M2.5 6.5 5 9l4.5-6" />
         </svg>
       ) : null}
-      <span role="status" aria-live="polite">
-        {text}
-      </span>
+      <span aria-live="polite">{text}</span>
     </button>
   );
 }

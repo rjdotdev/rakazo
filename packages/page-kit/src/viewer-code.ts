@@ -11,6 +11,18 @@ export function withDataBlock(layout: string, sourcesJson: string | undefined): 
   return sourcesJson === undefined ? layout : `${layout}${MARK}${ASSIGN}${sourcesJson};`;
 }
 
+/**
+ * What a change to the data block moves without changing the page: the stamps' positions in the
+ * source, and the blank lines the block, which opens the file, leaves where it stood.
+ */
+function withoutDataShifts(layout: string): string {
+  return layout
+    .replace(/('data-rk': ")\d+:\d+:/g, "$1")
+    .replace(/\s*\n\s*/, "\n")
+    .trimEnd();
+}
+
+/** `layout` is for comparing one version's code with another's, not for running. */
 export function splitViewerCode(code: string): {
   layout: string;
   data?: Record<string, unknown>;
@@ -21,7 +33,7 @@ export function splitViewerCode(code: string): {
   try {
     const data: unknown = JSON.parse(tail.slice(ASSIGN.length, -1));
     return data && typeof data === "object" && !Array.isArray(data)
-      ? { layout: code.slice(0, at), data: data as Record<string, unknown> }
+      ? { layout: withoutDataShifts(code.slice(0, at)), data: data as Record<string, unknown> }
       : { layout: code };
   } catch {
     return { layout: code };
