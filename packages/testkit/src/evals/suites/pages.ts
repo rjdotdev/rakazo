@@ -1,6 +1,7 @@
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
+import { PAGE_QUALITY_CASES } from "./page-quality.js";
 
-export const PAGES_FIXTURE_VERSION = "pages-v2";
+export const PAGES_FIXTURE_VERSION = "pages-v3";
 
 const ORIGINAL_TITLE = "Signups dashboard";
 const UPDATED_TITLE = "Weekly signups";
@@ -69,4 +70,5 @@ export const PAGES_EVAL_CASES: EvalCase[] = [
     grade: (e) => updatedInPlace(e, ROUTINE_TITLE),
     observe: (e) => ({ listed: listedInFinalStep(e) }),
   },
+  ...PAGE_QUALITY_CASES,
 ];
