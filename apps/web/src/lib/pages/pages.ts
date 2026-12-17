@@ -84,6 +84,9 @@ export type PageContent = {
   readImage: (imageId: string) => { queryKey: QueryKey; queryFn: () => Promise<PageImageSource> };
 };
 
+/** A page version as the frame draws it; `revision` tells one version from another with equal code. */
+type DrawnPage = { code: string; images: Record<string, string>; revision: PageContent };
+
 export function usePageContent(
   page: { code: string; images: PageImages } | null | undefined,
   readImage: PageContent["readImage"],
@@ -169,9 +172,9 @@ export function usePageDocument(
   document: string | null;
   failed: boolean;
   retry: () => void;
-  /** The newest code and pictures, which differ from what `document` boots with once swapped. */
-  latest?: { code: string; images: Record<string, string> };
-  booted?: string;
+  /** The newest version, which differs from what `document` boots with once a newer one is saved. */
+  latest?: DrawnPage;
+  booted?: DrawnPage;
 } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -190,7 +193,7 @@ export function usePageDocument(
   // or the newest needs a library or typeface the booted one lacks, which only a rebuild can load.
   const latest =
     latestCode !== undefined && latestImages !== undefined
-      ? { code: latestCode, images: latestImages }
+      ? { code: latestCode, images: latestImages, revision: content! }
       : undefined;
   const [first, setFirst] = useState(latest);
   const rebuildKey = [
@@ -288,7 +291,7 @@ export function usePageDocument(
     failed: (runtime.isError && runtime.data === undefined) || librariesFailed,
     retry,
     latest,
-    booted: code,
+    booted: inPlace ? first : undefined,
   };
 }
 

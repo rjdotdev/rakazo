@@ -177,7 +177,8 @@ function OpenPage({
     onChanged: reconcile,
   });
   // Pages saved before blocks carried their source range have nothing to comment on.
-  const commentable = !!data && pageAskChat(data) !== null && !!viewer.booted?.includes("data-rk");
+  const commentable =
+    !!data && pageAskChat(data) !== null && !!viewer.booted?.code.includes("data-rk");
   // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
   const sendQueued = useRef(commenting.send);
   sendQueued.current = commenting.send;
@@ -189,7 +190,7 @@ function OpenPage({
     return () => session.dock.set({ comments: null });
   }, [session, queuedCount]);
   const swap =
-    viewer.latest && viewer.booted !== undefined && viewer.latest.code !== viewer.booted
+    viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
       ? viewer.latest
       : null;
   const rename = useSave({

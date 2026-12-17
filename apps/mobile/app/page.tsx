@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
 import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
@@ -72,7 +73,7 @@ export default function PageScreen() {
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   // A version the bot saved after this document loaded, drawn into the running page.
-  const [swap, setSwap] = useState<{ code: string; images: Record<string, string> } | null>(null);
+  const [swap, setSwap] = useState<FrameSwap | null>(null);
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
@@ -162,7 +163,7 @@ export default function PageScreen() {
         }
         const images = await readPageImages(page.id, page.version, page.images);
         setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
-        setSwap({ code: page.code, images });
+        setSwap({ code: page.code, images, revision: page });
       })(),
     );
   }, [pageId]);

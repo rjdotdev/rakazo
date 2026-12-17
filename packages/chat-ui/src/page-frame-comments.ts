@@ -17,7 +17,12 @@ export type FrameComments = {
 };
 
 /** A version newer than the one the document booted with, drawn into the running frame. */
-export type FrameSwap = { code: string; images: Record<string, string> };
+export type FrameSwap = {
+  code: string;
+  images: Record<string, string>;
+  /** Which version this is: drawn again only when it changes, even to code drawn before. */
+  revision: unknown;
+};
 
 /**
  * The host's half of the comment protocol with a page frame, the same for every app: it tells the
@@ -35,13 +40,13 @@ export function usePageFrameComments(comments: FrameComments | undefined, swap?:
   }, []);
   const on = comments?.on ?? false;
   const anchors = comments?.anchors;
-  const swapCode = swap?.code;
+  const swapRevision = swap?.revision;
   useEffect(() => post(pageCommentMode(on)), [post, on]);
   useEffect(() => post(pageCommentTrack(anchors ?? [])), [post, anchors]);
   useEffect(() => {
     const next = latest.current.swap;
-    if (swapCode !== undefined && next) post(pageSwap(next.code, next.images));
-  }, [post, swapCode]);
+    if (swapRevision !== undefined && next) post(pageSwap(next.code, next.images));
+  }, [post, swapRevision]);
   // Stable, so a frame's message handler built on it is too.
   return useMemo(
     () => ({
