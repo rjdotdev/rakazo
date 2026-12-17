@@ -56,7 +56,7 @@ test("an owner comments on parts of a page and the page changes in place", async
     (body.ownerDocument.defaultView as unknown as { rkMarker: string }).rkMarker = "same document";
   });
 
-  await view.getByRole("button", { name: "Request changes", exact: true }).click();
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
   await frame.getByText("Water twice a week.").hover();
   await frame.getByText("Water twice a week.").click();
   const field = page.getByLabel("Your comment");
@@ -75,8 +75,8 @@ test("an owner comments on parts of a page and the page changes in place", async
   ).toBe("same document");
 
   // A change that lands ends comment mode; the next round starts it again.
-  await expect(view.getByRole("button", { name: "Request changes", exact: true })).toBeVisible();
-  await view.getByRole("button", { name: "Request changes", exact: true }).click();
+  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
   // Two queued comments go together, as one new version.
   await frame.getByText("Sow the beans in May.").click();
   await page.getByLabel("Your comment").fill("Sow them earlier.");
@@ -89,7 +89,7 @@ test("an owner comments on parts of a page and the page changes in place", async
   await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
   // A slow change shows where the bot is working until it lands.
-  await view.getByRole("button", { name: "Request changes", exact: true }).click();
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
   await frame.getByRole("cell", { name: "Beans" }).click();
   await page.getByLabel("Your comment").fill("Be exact.");
   await page.getByLabel("Your comment").press("Enter");
@@ -98,7 +98,7 @@ test("an owner comments on parts of a page and the page changes in place", async
     await route.fallback();
   });
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(frame.locator("[data-rk-bar]").first()).toBeVisible();
+  await expect(frame.locator(".rk-skel").first()).toBeVisible();
   await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
   expect(detail.currentVersion).toBe(4);
@@ -177,10 +177,10 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
 
   const commentButton = page
     .getByTestId("page-view")
-    .getByRole("button", { name: "Request changes", exact: true });
+    .getByRole("button", { name: "Comment", exact: true });
   await commentButton.hover();
   await commentButton.click();
-  await expect(page.getByRole("button", { name: "Requesting changes" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Commenting" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -217,17 +217,14 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   };
   await page.route("**/rpc/pages/sendComments", slow);
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(frame.locator("[data-rk-bar]").first()).toBeVisible();
+  await expect(frame.locator(".rk-skel").first()).toBeVisible();
   await expect(frame.getByText("$16,300")).toBeVisible();
   await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
   await frame.locator("body").evaluate(() => scrollTo(0, 0));
   await expect(frame.locator(".rk-flash")).toHaveCount(0, { timeout: 10_000 });
   await page.unroute("**/rpc/pages/sendComments", slow);
 
-  await page
-    .getByTestId("page-view")
-    .getByRole("button", { name: "Request changes", exact: true })
-    .click();
+  await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
   // A question gets an answer in the page chat, not an edit: the comment just finishes.
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");
@@ -279,11 +276,13 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
 
   // Escape leaves the mode and keeps the page open.
   await expect(async () => {
-    await page.getByRole("button", { name: "Requesting changes" }).focus();
+    await page.getByRole("button", { name: "Commenting" }).focus();
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Request changes", exact: true }),
-    ).toHaveAttribute("aria-pressed", "false", { timeout: 1_500 });
+    await expect(page.getByRole("button", { name: "Comment", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+      { timeout: 1_500 },
+    );
   }).toPass({ timeout: 15_000 });
   await expect(page.getByTestId("page-view")).toBeVisible();
 });

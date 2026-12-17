@@ -24,7 +24,7 @@ from a link, they last until it reloads.
 
 ## Comment on a page
 
-On a page you own, select **Request changes** in the page header, then point at what should
+On a page you own, select **Comment** in the page header (**Commenting** while it is on), then point at what should
 change: a card, a figure, a chart, a table row or cell, an image, a list item or a heading, or
 select words in a paragraph. Write one line about it. Press Esc to leave comment mode.
 
@@ -38,8 +38,8 @@ select words in a paragraph. Write one line about it. Press Esc to leave comment
   placeholder while the bot works, and the changed blocks are highlighted briefly afterwards. If
   the bot answers without changing the page, its answer is in the page's chat and the comment
   finishes; if the turn fails, the comments stay queued.
-- Only the owner can request changes. Reading a page, and what it shows from your connected apps,
-  works as before; the page never runs an edit by itself. Reviewers keep the **Comments** popover.
+- Only the owner can comment this way. Reading a page, and what it shows from your connected apps,
+  works as before; the page never runs an edit by itself. Reviewers keep the **Comments** popover, opened from its own icon button.
 
 ## Live data
 

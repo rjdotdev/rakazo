@@ -298,23 +298,72 @@ function lay(box: HTMLElement, rect: Rect, element: Element | null, pad: number)
 
 const SMALL_FIGURE = 32;
 
-/** The text-bearing elements inside a block: the ones a skeleton replaces with bars. */
-function barsIn(host: Element): Element[] {
+const MAX_BLOCK_BARS = 4;
+const BAR_HEIGHT = 14;
+/** Bar widths as a share of the space they sit in, varied so the lines do not look stamped. */
+const BAR_WIDTHS = [0.7, 0.45, 0.85, 0.55];
+const CHART_BARS = [1, 0.7, 0.45];
+
+/**
+ * What a skeleton replaces in a block: its text-bearing elements and large drawings. A row's every
+ * cell is one; in any other block the first words and any heading stay as its title.
+ */
+function skeletonOf(host: Element): { text: Element[]; figures: Element[] } {
   const leaves = [host, ...host.querySelectorAll("*")].filter(
     (element) =>
       !element.firstElementChild && normalize(element.textContent) && !element.closest("svg"),
   );
-  // A block's title stays readable: its first words and any heading in it.
   const text =
-    leaves.length > 1
+    leaves.length > 1 && !host.matches("tr,[role=row],li")
       ? leaves.slice(1).filter((element) => !element.matches("h1,h2,h3,h4,h5,h6,[role=heading]"))
       : leaves;
-  // A chart is one bar the size of its drawing; icons stay as they are.
+  // Icons stay as they are.
   const figures = [...host.querySelectorAll("svg")].filter(
     (svg) =>
       !svg.parentElement?.closest("svg") && svg.getBoundingClientRect().height > SMALL_FIGURE,
   );
-  return [...text, ...figures];
+  return { text, figures };
+}
+
+/** The page-space rectangles of the bars drawn in place of `host`'s body. */
+function barRects(host: Element, text: Element[], figures: Element[]): Rect[] {
+  const rects: Rect[] = [];
+  const row = host.matches("tr,[role=row]");
+  text.slice(0, row ? undefined : MAX_BLOCK_BARS).forEach((element, index) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const line = document.createRange();
+    line.selectNodeContents(element);
+    const first = line.getClientRects()[0] ?? box;
+    const inline = style.display.startsWith("inline");
+    const left = inline ? first.left : box.left + Number.parseFloat(style.paddingLeft || "0");
+    const right = inline ? first.right : box.right - Number.parseFloat(style.paddingRight || "0");
+    const space = Math.max(0, right - left);
+    const width = Math.min(
+      space,
+      Math.max(40, space * (BAR_WIDTHS[index % BAR_WIDTHS.length] ?? 1)),
+    );
+    const end = style.textAlign === "right" || style.textAlign === "end";
+    rects.push({
+      x: (end ? right - width : left) + scrollX,
+      y: first.top + first.height / 2 - BAR_HEIGHT / 2 + scrollY,
+      width,
+      height: BAR_HEIGHT,
+    });
+  });
+  const figure = figures[0]?.getBoundingClientRect();
+  if (figure) {
+    const inset = Math.min(16, figure.width / 8);
+    for (const [index, share] of CHART_BARS.entries()) {
+      rects.push({
+        x: figure.left + inset + scrollX,
+        y: figure.top + inset + index * BAR_HEIGHT * 2 + scrollY,
+        width: (figure.width - inset * 2) * share,
+        height: BAR_HEIGHT,
+      });
+    }
+  }
+  return rects;
 }
 
 /** A CSS colour as red, green and blue, whatever notation the browser resolved it to. */
@@ -338,6 +387,7 @@ export function startCommentMode(root: Element) {
   layer.hidden = true;
   document.documentElement.append(outline, layer);
   const drawn = new Map<string, { box: HTMLElement; badge: HTMLElement }>();
+  const skeletons = new Map<Element, HTMLElement[]>();
   let tracked: Tracked[] = [];
   let reported = "";
   let scheduled = false;
@@ -386,11 +436,36 @@ export function startCommentMode(root: Element) {
       for (const bar of element.querySelectorAll("[data-rk-bar]"))
         bar.removeAttribute("data-rk-bar");
     }
+    for (const [element, bars] of skeletons) {
+      if (busy.has(element)) continue;
+      for (const bar of bars) bar.remove();
+      skeletons.delete(element);
+    }
     for (const element of busy) {
       if (!element.hasAttribute("data-rk-working")) element.setAttribute("data-rk-working", "");
-      for (const bar of barsIn(element)) {
-        if (!bar.hasAttribute("data-rk-bar")) bar.setAttribute("data-rk-bar", "");
+      const { text, figures } = skeletonOf(element);
+      for (const hidden of [...text, ...figures]) {
+        if (!hidden.hasAttribute("data-rk-bar")) hidden.setAttribute("data-rk-bar", "");
       }
+      // Bars are reused between draws so their shimmer does not restart as the page scrolls.
+      const bars = skeletons.get(element) ?? [];
+      const rects = barRects(element, text, figures);
+      while (bars.length > rects.length) bars.pop()?.remove();
+      while (bars.length < rects.length) {
+        const bar = document.createElement("div");
+        bar.className = "rk-skel";
+        layer.append(bar);
+        bars.push(bar);
+      }
+      for (const [index, rect] of rects.entries()) {
+        Object.assign(bars[index]?.style ?? {}, {
+          left: `${rect.x}px`,
+          top: `${rect.y}px`,
+          width: `${rect.width}px`,
+          height: `${rect.height}px`,
+        });
+      }
+      skeletons.set(element, bars);
     }
   };
 

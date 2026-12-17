@@ -1,4 +1,4 @@
-/** Everything comment mode draws over the page, in the page's own accent. Nothing here is grey. */
+/** Everything comment mode draws over the page, in the page's own accent; only the working skeleton bars are neutral grey. */
 export const COMMENT_CSS = `
 html[data-rk-comment],html[data-rk-comment] *{cursor:pointer!important}
 .rk-pick,.rk-mark,.rk-flash{position:absolute;z-index:2147483646;pointer-events:none;box-sizing:border-box}
@@ -12,9 +12,10 @@ html[data-rk-comment],html[data-rk-comment] *{cursor:pointer!important}
 .rk-flash{border:2px solid var(--rk-accent);background:color-mix(in srgb,var(--rk-accent) 9%,transparent);animation:rk-flash 3s ease-out forwards}
 [data-rk-working] img,[data-rk-working] canvas{opacity:.08!important}
 svg[data-rk-bar] *{visibility:hidden!important}
-[data-rk-bar]{color:transparent!important;-webkit-text-fill-color:transparent!important;border-color:transparent!important;border-radius:6px;box-shadow:none!important;text-shadow:none!important;background:linear-gradient(100deg,color-mix(in srgb,var(--rk-accent) 9%,transparent) 30%,color-mix(in srgb,var(--rk-accent) 20%,transparent) 50%,color-mix(in srgb,var(--rk-accent) 9%,transparent) 70%) 0 0/300% 100%!important;animation:rk-shimmer 1.6s linear infinite}
+[data-rk-bar]{color:transparent!important;-webkit-text-fill-color:transparent!important;text-shadow:none!important}
+.rk-skel{position:absolute;z-index:2147483646;pointer-events:none;box-sizing:border-box;border-radius:999px;background:linear-gradient(100deg,color-mix(in srgb,var(--foreground) 9%,transparent) 30%,color-mix(in srgb,var(--foreground) 17%,transparent) 50%,color-mix(in srgb,var(--foreground) 9%,transparent) 70%) 0 0/300% 100%;animation:rk-shimmer 1.6s linear infinite}
 @keyframes rk-shimmer{from{background-position:100% 0}to{background-position:0 0}}
 @keyframes rk-flash{0%{opacity:0}8%{opacity:1}45%{opacity:1}100%{opacity:0}}
 @keyframes rk-pulse{50%{background:color-mix(in srgb,var(--rk-accent) 16%,transparent)}}
 @keyframes rk-pop{from{transform:scale(.6);opacity:0}}
-@media (prefers-reduced-motion:reduce){.rk-flash{animation-duration:.01s}[data-rk-bar],.rk-mark,.rk-badge{animation:none}}`;
+@media (prefers-reduced-motion:reduce){.rk-flash{animation-duration:.01s}.rk-skel,.rk-mark,.rk-badge{animation:none}}`;

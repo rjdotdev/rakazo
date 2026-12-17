@@ -606,7 +606,7 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Download PDF" })).toBeFocused();
   await page.keyboard.press("Tab");
-  await expect(view.getByRole("button", { name: "Request changes", exact: true })).toBeFocused();
+  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Install as app" })).toBeFocused();
   await page.keyboard.press("Tab");
