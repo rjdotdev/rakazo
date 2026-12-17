@@ -359,6 +359,13 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
       },
     });
 
+    const skill = await old.agentSkill.create({
+      data: { spaceId: seeded.team, name: "moved-skill", description: "d", content: "c" },
+    });
+    await old.agentSkillEdit.create({
+      data: { skillId: skill.id, contentBefore: "b", contentAfter: "c", seq: 100 },
+    });
+
     const secret = await sourceSecrets.put(SECRET, context);
     seeded.secretId = secret.id;
     await old.secret.create({
@@ -729,6 +736,15 @@ dbTests("moving Spaces between installs", { timeout: 180_000 }, () => {
     });
     expect(keys.length).toBeGreaterThanOrEqual(3);
     expect(new Set(keys.map((key) => key.masterKeyId))).toEqual(new Set(["dest1"]));
+  });
+
+  it("numbers a new skill edit after the imported ones", async () => {
+    const prisma = asSystem(destination.prisma);
+    const skill = await prisma.agentSkill.findFirstOrThrow({ where: { name: "moved-skill" } });
+    const added = await prisma.agentSkillEdit.create({
+      data: { skillId: skill.id, contentBefore: "c", contentAfter: "d" },
+    });
+    expect(added.seq).toBeGreaterThan(100);
   });
 
   it("re-seals every credential for the destination's ENCRYPTION_KEY", async () => {

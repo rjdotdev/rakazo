@@ -97,14 +97,7 @@ export async function importBundle(input: {
           throw new TransferError(`The bundle has rows for ${record.table}, which does not move`);
         for (const row of record.rows as Row[])
           await input.seals.assertReadable(row, plan.secrets, plan.rewrap);
-        try {
-          await client.query(
-            `INSERT INTO ${quote(record.table)} SELECT * FROM json_populate_recordset(NULL::${quote(record.table)}, $1::json)`,
-            [JSON.stringify(record.rows)],
-          );
-        } catch (error) {
-          throw insertError(record.table, error);
-        }
+        await insertRows(client, record.table, record.rows);
         received[record.table] = (received[record.table] ?? 0) + record.rows.length;
         if (record.table === "spaces")
           for (const row of record.rows as Row[]) landed.push(String(row.id));
@@ -176,6 +169,13 @@ export async function importBundle(input: {
         [landed],
       );
     }
+    if (received.agent_skill_edits && !input.dryRun) {
+      await client.query("LOCK TABLE agent_skill_edits IN SHARE ROW EXCLUSIVE MODE");
+      await client.query(
+        `SELECT setval(seq, GREATEST((SELECT max(seq) FROM agent_skill_edits), (SELECT last_value FROM agent_skill_edits_seq_seq)))
+         FROM (SELECT pg_get_serial_sequence('agent_skill_edits', 'seq') AS seq) s`,
+      );
+    }
     const dangling = await danglingReferences(client, catalog);
     clock.step("references checked");
     if (dangling.length)
@@ -188,6 +188,17 @@ export async function importBundle(input: {
     throw error;
   } finally {
     client.release();
+  }
+}
+
+async function insertRows(client: PoolClient, table: string, rows: unknown[]) {
+  try {
+    await client.query(
+      `INSERT INTO ${quote(table)} SELECT * FROM json_populate_recordset(NULL::${quote(table)}, $1::json)`,
+      [JSON.stringify(rows)],
+    );
+  } catch (error) {
+    throw insertError(table, error);
   }
 }
 

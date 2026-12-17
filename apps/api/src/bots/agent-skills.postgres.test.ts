@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { buildSkillMd } from "@rakazo/core";
 import { asSystem, createDb, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { createAgentSkillsService } from "./agent-skills.js";
@@ -78,6 +79,22 @@ describePostgres("renaming a skill under PostgreSQL row-level security", () => {
         });
         expect(skill.availability?.allSpaces).toBe(true);
         await service.update(actor, { skillId: skill.id, name: "Weekly review" });
+        const [rename] = await service.history(actor, skill.id);
+        expect(rename).toMatchObject({ canRollBack: false, canRedo: false });
+        const body = (text: string) =>
+          buildSkillMd({ name: "Weekly review", description: "Review steps", body: text });
+        await service.update(actor, { skillId: skill.id, content: body("One") });
+        await service.update(actor, { skillId: skill.id, content: body("Two") });
+        const [latest, earlier] = await service.history(actor, skill.id);
+        expect(earlier).toMatchObject({ canRollBack: false });
+        await expect(
+          service.rollBack(actor, { skillId: skill.id, editId: earlier!.id }),
+        ).rejects.toMatchObject({ kind: "CONFLICT" });
+        await service.rollBack(actor, { skillId: skill.id, editId: latest!.id });
+        expect((await service.get(actor, { skillId: skill.id })).content).toBe(body("One"));
+        expect((await service.history(actor, skill.id))[0]).toMatchObject({ canRedo: true });
+        await service.redo(actor, { skillId: skill.id, editId: latest!.id });
+        expect((await service.get(actor, { skillId: skill.id })).content).toBe(body("Two"));
       });
 
       const routines = await fixtures.routine.findMany({

@@ -100,7 +100,8 @@ function makePrisma(
               row.id === where.id &&
               inScope(row, where) &&
               row.source === where.source &&
-              (where.name === undefined || row.name === where.name),
+              (where.name === undefined || row.name === where.name) &&
+              (where.content === undefined || row.content === where.content),
           );
           if (index < 0) return { count: 0 };
           store[index] = { ...store[index], ...data, updatedAt: new Date() };
@@ -122,6 +123,7 @@ function makePrisma(
         return { count: 1 };
       }),
     },
+    agentSkillEdit: { create: vi.fn(async () => ({})) },
     routine: {
       findMany: vi.fn(
         async ({ where }: { where: { userId: string; spaceId?: { in: string[] } } }) =>
@@ -257,6 +259,8 @@ describe("skill tools", () => {
     });
     expect(updated).toMatchObject({ ok: true, description: "Updated when-to-use" });
 
+    expect(prisma.agentSkillEdit.create).toHaveBeenCalledTimes(1);
+
     const deleted = await skillDeleteFromTool(prisma as never, owner, { name: "Daily standup" });
     expect(deleted).toEqual({ ok: true, name: "Daily standup" });
     expect(await skillReadFromTool(prisma as never, owner, { name: "Daily standup" })).toEqual({
@@ -355,6 +359,22 @@ describe("skill tools", () => {
     expect(String(read.content)).toContain("Leave comments");
   });
 
+  it("signals a capabilities change after a committed update", async () => {
+    await skillCreateFromTool(prisma as never, owner, {
+      name: "Signalled",
+      description: "d",
+      body: "one",
+    });
+    const events = { publishSpaceChange: vi.fn(async () => {}) };
+    await skillUpdateFromTool(
+      prisma as never,
+      owner,
+      { name: "Signalled", body: "two" },
+      events as never,
+    );
+    expect(events.publishSpaceChange).toHaveBeenCalledWith(owner.spaceId, "capabilities");
+  });
+
   it("renames only via newName, not the name lookup key", async () => {
     const created = await skillCreateFromTool(prisma as never, owner, {
       name: "Original",
@@ -408,7 +428,10 @@ describe("skill tools", () => {
       { skillId: String(created.id), newName: "Renamed" },
       { publishSpaceChange },
     );
-    expect(publishSpaceChange.mock.calls).toEqual([["ws-1", "routines"]]);
+    expect(publishSpaceChange.mock.calls).toEqual([
+      ["ws-1", "routines"],
+      ["ws-1", "capabilities"],
+    ]);
     expect(prisma._routines.map((row) => row.prompt)).toEqual([
       "Run @Renamed, then @Original tools.",
       "Run @Original here.",
@@ -448,6 +471,7 @@ describe("skill tools", () => {
     expect(publishSpaceChange.mock.calls).toEqual([
       ["ws-1", "routines"],
       ["ws-3", "routines"],
+      ["ws-1", "capabilities"],
     ]);
 
     expect(await skillDeleteFromTool(prisma as never, owner, { name: "Better" })).toMatchObject({
@@ -504,7 +528,7 @@ describe("skill tools", () => {
       ),
     ).toMatchObject({ ok: true });
     expect(routine.prompt).toBe("Use the instructions in the attachment.");
-    expect(publishSpaceChange).not.toHaveBeenCalled();
+    expect(publishSpaceChange.mock.calls).toEqual([["ws-1", "capabilities"]]);
   });
 
   it("leaves routines alone when another rename got there first", async () => {

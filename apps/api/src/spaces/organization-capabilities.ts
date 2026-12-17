@@ -1,3 +1,4 @@
+import type { SpaceChangeKind } from "@rakazo/contracts";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import { retryWhileDatabaseUnavailable, runAsSystem } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -5,9 +6,10 @@ import { bestEffort } from "@rakazo/logging";
 export function signalSpaceCapabilities(
   events: Pick<ThreadEvents, "publishSpaceChange"> | undefined,
   spaceId: string,
+  kind: SpaceChangeKind = "capabilities",
 ) {
   if (!events?.publishSpaceChange) return;
-  void bestEffort("publish capability change", events.publishSpaceChange(spaceId, "capabilities"));
+  void bestEffort("publish capability change", events.publishSpaceChange(spaceId, kind));
 }
 
 export function signalCapabilitiesChange(
@@ -15,15 +17,17 @@ export function signalCapabilitiesChange(
   events: Pick<ThreadEvents, "publishSpaceChange"> | undefined,
   spaceId: string,
   organizationId?: string | null,
+  kind: SpaceChangeKind = "capabilities",
 ) {
-  if (organizationId) void signalOrganizationCapabilities(prisma, events, organizationId);
-  else signalSpaceCapabilities(events, spaceId);
+  if (organizationId) void signalOrganizationCapabilities(prisma, events, organizationId, kind);
+  else signalSpaceCapabilities(events, spaceId, kind);
 }
 
 export async function signalOrganizationCapabilities(
   prisma: PrismaClient,
   events: Pick<ThreadEvents, "publishSpaceChange"> | undefined,
   organizationId: string | null | undefined,
+  kind: SpaceChangeKind = "capabilities",
 ) {
   if (!organizationId || !events?.publishSpaceChange) return;
   const publish = events.publishSpaceChange.bind(events);
@@ -37,7 +41,7 @@ export async function signalOrganizationCapabilities(
             select: { id: true },
           }),
         );
-        await Promise.all(spaces.map(({ id }) => publish(id, "capabilities")));
+        await Promise.all(spaces.map(({ id }) => publish(id, kind)));
       },
       { source: "organization capability signal", waitMs: 15_000 },
     ),

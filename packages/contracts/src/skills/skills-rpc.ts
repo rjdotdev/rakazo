@@ -6,6 +6,7 @@ import { botId } from "../rpc/inputs.js";
 import {
   AccountItemSchema,
   AgentSkillCatalogEntrySchema,
+  AgentSkillEditSchema,
   AgentSkillSchema,
   AvailabilityKindSchema,
   CreateAgentSkillInput,
@@ -67,6 +68,9 @@ export const skillsRpc = {
     create: oc.input(CreateAgentSkillInput).output(AgentSkillSchema),
     update: oc.input(UpdateAgentSkillInput).output(AgentSkillSchema),
     remove: oc.input(z.object({ skillId: Id })).output(z.object({ ok: z.literal(true) })),
+    history: oc.input(z.object({ skillId: Id })).output(z.array(AgentSkillEditSchema)),
+    rollBack: oc.input(z.object({ skillId: Id, editId: Id })).output(z.array(AgentSkillEditSchema)),
+    redo: oc.input(z.object({ skillId: Id, editId: Id })).output(z.array(AgentSkillEditSchema)),
   },
   availability: {
     set: oc

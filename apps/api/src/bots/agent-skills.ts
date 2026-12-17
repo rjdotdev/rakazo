@@ -7,16 +7,19 @@ import {
   renameSkillInRoutines,
   signalRenamedRoutines,
 } from "@rakazo/adapters";
-import type { Actor, AgentSkill, AgentSkillSource } from "@rakazo/contracts";
+import type { Actor, AgentSkill, AgentSkillEdit, AgentSkillSource } from "@rakazo/contracts";
 import { UpdateAgentSkillInput } from "@rakazo/contracts";
 import type { SkillSource } from "@rakazo/core";
 import {
   buildSkillMd,
   ClientError,
+  diffSkillLines,
   findSkillByName,
   isSkillReadOnly,
   mergeBuiltinSkills,
   parseSkillMd,
+  skillEditActions,
+  skillEditRestorable,
 } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -165,6 +168,8 @@ const LIST_ORDER = [
   { id: "asc" },
 ] satisfies Prisma.AgentSkillOrderByWithRelationInput[];
 
+const HISTORY_LIMIT = 20;
+
 export function createAgentSkillsService(
   prisma: PrismaClient,
   events?: Pick<ThreadEvents, "publishSpaceChange">,
@@ -284,7 +289,95 @@ export function createAgentSkillsService(
     return skill;
   }
 
+  function newestEdits(db: Prisma.TransactionClient, skillId: string, take: number) {
+    return db.agentSkillEdit.findMany({
+      where: { skillId },
+      orderBy: { seq: "desc" },
+      take,
+    });
+  }
+
+  async function history(
+    actor: Actor,
+    skillId: string,
+    db: Prisma.TransactionClient = prisma,
+  ): Promise<AgentSkillEdit[]> {
+    if (skillId.startsWith("builtin:")) return [];
+    const existing = await visible(actor, skillId, db);
+    if (existing.organizationId) await requireManagedOrganizationId(db, actor);
+    const writable = existing.source === "user";
+    const rows = await newestEdits(db, skillId, HISTORY_LIMIT);
+    return skillEditActions(rows).map((edit) => ({
+      id: edit.id,
+      editor: edit.editor === "bot" ? "bot" : "user",
+      createdAt: edit.createdAt.toISOString(),
+      undone: edit.undone,
+      canRollBack:
+        writable &&
+        edit.canRollBack &&
+        skillEditRestorable(existing, edit.contentAfter, edit.contentBefore),
+      canRedo:
+        writable &&
+        edit.canRedo &&
+        skillEditRestorable(existing, edit.contentBefore, edit.contentAfter),
+      lines: diffSkillLines(edit.contentBefore, edit.contentAfter),
+    }));
+  }
+
+  async function reapply(
+    actor: Actor,
+    input: { skillId: string; editId: string },
+    undo: boolean,
+  ): Promise<AgentSkillEdit[]> {
+    const edits = await withTransactionRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const existing = await visible(actor, input.skillId, tx);
+        if (existing.source !== "user") {
+          throw new ClientError("BAD_REQUEST", "Builtin and plugin skills are read-only.");
+        }
+        const managedId = existing.organizationId
+          ? await requireManagedOrganizationId(tx, actor)
+          : null;
+        const [latest] = skillEditActions(await newestEdits(tx, existing.id, 1));
+        const allowed = undo ? latest?.canRollBack : latest?.canRedo;
+        if (!latest || latest.id !== input.editId || !allowed) {
+          throw new ClientError("CONFLICT", "Only the latest change can be rolled back or redone.");
+        }
+        const content = undo ? latest.contentBefore : latest.contentAfter;
+        const parsed = parseSkillMd(content);
+        if ("error" in parsed || parsed.name !== existing.name) {
+          throw new ClientError(
+            "BAD_REQUEST",
+            "This change renamed the skill and cannot be reapplied.",
+          );
+        }
+        const written = await tx.agentSkill.updateMany({
+          where: {
+            id: existing.id,
+            ...personalOrManagedOrganizationItemIn(actor, managedId),
+            source: "user",
+            content: undo ? latest.contentAfter : latest.contentBefore,
+          },
+          data: { description: parsed.description, content },
+        });
+        if (written.count !== 1) {
+          throw new TransactionConflictError("The skill changed. Reload and try again.");
+        }
+        await tx.agentSkillEdit.update({ where: { id: latest.id }, data: { undone: undo } });
+        return { organizationId: existing.organizationId };
+      }),
+    );
+    signalCapabilitiesChange(prisma, events, actor.spaceId, edits.organizationId);
+    return history(actor, input.skillId);
+  }
+
   return {
+    history: (actor: Actor, skillId: string) => history(actor, skillId),
+    rollBack: (actor: Actor, input: { skillId: string; editId: string }) =>
+      reapply(actor, input, true),
+    redo: (actor: Actor, input: { skillId: string; editId: string }) =>
+      reapply(actor, input, false),
+
     async list(actor: Actor): Promise<Omit<AgentSkill, "content">[]> {
       const [rows, hidden] = await Promise.all([
         listAvailableRowsWithoutContent(actor),
@@ -437,6 +530,7 @@ export function createAgentSkillsService(
               source: "user",
               // A rename that lost a race must not leave routines pointing at a stale name.
               name: previousName,
+              content: existing.content,
             },
             data: {
               name: resolved.name,
@@ -446,6 +540,16 @@ export function createAgentSkillsService(
           });
           if (result.count === 0) {
             throw new ClientError("CONFLICT", "This skill changed. Reload and try again.");
+          }
+          if (resolved.content !== existing.content) {
+            await tx.agentSkillEdit.create({
+              data: {
+                skillId: existing.id,
+                editor: "user",
+                contentBefore: existing.content,
+                contentAfter: resolved.content,
+              },
+            });
           }
           if (result.count === 1 && renamed) {
             const { allSpaces, spaceIds } = spaceAvailability(existing);

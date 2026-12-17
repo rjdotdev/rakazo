@@ -2359,6 +2359,7 @@ model AgentSkill {
   install     CapabilityInstall? @relation(fields: [installId], references: [id], onDelete: Cascade)
   allSpaces   Boolean  @default(false)
   availableIn AgentSkillSpace[]
+  edits       AgentSkillEdit[]
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -2371,6 +2372,22 @@ model AgentSkill {
   @@index([installId])
   // Case-insensitive unique index agent_skills_spaceId_userId_name_lower_key is created in SQL.
   @@map("agent_skills")
+}
+
+model AgentSkillEdit {
+  id            String     @id @default(cuid())
+  skillId       String
+  skill         AgentSkill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  /// user | bot
+  editor        String     @default("user")
+  contentBefore String
+  contentAfter  String
+  undone        Boolean    @default(false)
+  seq           Int        @default(autoincrement())
+  createdAt     DateTime   @default(now())
+
+  @@index([skillId, seq])
+  @@map("agent_skill_edits")
 }
 
 model Connection {

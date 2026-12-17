@@ -60,8 +60,10 @@ function SkillEditor({ id }: { id?: string }) {
       return null;
     },
     onSaved: (saved) => {
-      if (saved) queryClient.setQueryData(skillRead.queryKey, saved);
-      else router.back();
+      if (saved) {
+        queryClient.setQueryData(skillRead.queryKey, saved);
+        setDraft(null);
+      } else router.back();
     },
     onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
   });
@@ -134,6 +136,13 @@ function SkillEditor({ id }: { id?: string }) {
             disabled={busy}
           />
         </SettingsGroup>
+      ) : null}
+      {skill?.source === "user" ? (
+        <NativeActionButton
+          fill={false}
+          label={t`See edit history`}
+          onPress={() => router.push({ pathname: "/skill/changes", params: { id } })}
+        />
       ) : null}
       {skill?.organization ? <Text>{t`Organization`}</Text> : null}
       {loading ? (

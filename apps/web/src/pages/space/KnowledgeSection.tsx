@@ -38,6 +38,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { memoryDocumentLabel, useMemoryDocumentActions } from "../settings/SharedNotesSettings";
+import { SkillHistory } from "./SkillHistory";
 
 const NO_DOCS: MemoryDocument[] = [];
 const NO_SKILLS: AgentSkillCatalogEntry[] = [];
@@ -570,6 +571,20 @@ export function AgentSkills({
             className={fieldClass}
             dir="auto"
           />
+          {open?.source === "user" ? (
+            <SkillHistory
+              key={open.id}
+              skillId={open.id}
+              onChanged={async () => {
+                const opened = selection.current;
+                const fresh = await rpc.agentSkills.get({ skillId: open.id });
+                if (selection.current !== opened) return;
+                setOpen(fresh);
+                setDraft(fresh.content);
+                await refresh();
+              }}
+            />
+          ) : null}
           <FormActions
             className="mt-3"
             destructive={

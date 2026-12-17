@@ -130,3 +130,14 @@ export const UpdateAgentSkillInput = z
     }
   });
 export type UpdateAgentSkillInput = z.infer<typeof UpdateAgentSkillInput>;
+
+export const AgentSkillEditSchema = z.object({
+  id: Id,
+  editor: z.enum(["user", "bot"]),
+  createdAt: z.string(),
+  undone: z.boolean(),
+  canRollBack: z.boolean(),
+  canRedo: z.boolean(),
+  lines: z.array(z.object({ kind: z.enum(["same", "added", "removed"]), text: z.string() })),
+});
+export type AgentSkillEdit = z.infer<typeof AgentSkillEditSchema>;

@@ -27,6 +27,7 @@ const UNCOVERED: Record<string, string> = {
   share: "Android only: iOS has no share extension yet",
   "bot-templates/share":
     "opens from a bot's own menu with its id; the catalog flow does not open one yet",
+  "skill/changes": "opens from a skill that has edits; the catalog fixtures record none",
   "this-phone": "Android only: iOS has no app usage action yet",
 };
 
