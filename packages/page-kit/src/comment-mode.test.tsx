@@ -84,17 +84,44 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   expect(rowPath.at(-1)).toBe(1);
 
   // The host asks for the live position of the picked row and gets one; a lost one comes back empty.
-  const track = { id: "a", ...(picks()[1]!.anchor as object) };
+  const track = { id: "a", n: 1, state: "queued", ...(picks()[1]!.anchor as object) };
   await fromHost({
     type: "rakazo-page:comment-track",
-    anchors: [track, { ...track, id: "gone", hash: "deadbeef", start: 1, end: 2 }],
+    anchors: [
+      track,
+      // Nothing like it is left and it names no section: lost. With its section, it falls back there.
+      {
+        ...track,
+        id: "gone",
+        n: 2,
+        hash: "deadbeef",
+        start: 1,
+        end: 2,
+        component: "Gone",
+        parent: undefined,
+      },
+      { ...track, id: "moved", n: 3, hash: "deadbeef", start: 1, end: 2, component: "Gone" },
+    ],
   });
   await vi.waitFor(() =>
-    expect(posted.at(-1)).toEqual({
+    expect(posted.at(-1)).toMatchObject({
       type: "rakazo-page:comment-rects",
-      rects: { a: { x: 0, y: 0, width: 0, height: 0 }, gone: null },
+      rects: {
+        a: { x: 0, y: 0, width: 0, height: 0 },
+        gone: null,
+        moved: { x: 0, y: 0, width: 0, height: 0 },
+      },
     }),
   );
+
+  // A queued block wears its number, and tapping the number tells the host which comment.
+  const badges = document.querySelectorAll<HTMLElement>(".rk-badge");
+  expect([...badges].map((badge) => badge.textContent)).toEqual(["1", "3"]);
+  await click(badges[0]!);
+  expect(posted.filter((message) => message.type === "rakazo-page:comment-badge")).toEqual([
+    { type: "rakazo-page:comment-badge", id: "a" },
+  ]);
+  expect(picks()).toHaveLength(2);
 
   // A new version swaps in without reloading, and only the changed block flashes.
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(CHANGED), images: {} });

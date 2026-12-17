@@ -1,5 +1,6 @@
-import type { PageFrameAnchor, PageRect } from "@rakazo/contracts";
+import type { PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
 import {
+  pageCommentBadge,
   pageCommentMode,
   pageCommentPick,
   pageCommentRects,
@@ -11,9 +12,11 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 /** What a host asks of its page frame for the owner's comment mode, and takes back from it. */
 export type FrameComments = {
   on: boolean;
-  anchors: readonly (PageFrameAnchor & { id: string })[];
+  anchors: readonly PageTrackedAnchor[];
   onPick: (pick: { anchor: PageFrameAnchor; label: string; rect: PageRect }) => void;
-  onRects: (rects: Record<string, PageRect | null>) => void;
+  onRects: (rects: Record<string, PageRect | null>, accent?: [number, number, number]) => void;
+  /** The person tapped a queued comment's badge in the frame. */
+  onBadge: (id: string) => void;
   /** A version newer than the one the document booted with, drawn into the running frame. */
   swap: { code: string; images: Record<string, string> } | null;
 };
@@ -64,9 +67,14 @@ export function usePageFrameComments(comments: FrameComments | undefined) {
           now.onPick(pick);
           return true;
         }
-        const rects = pageCommentRects(data);
-        if (rects) now.onRects(rects);
-        return rects !== null;
+        const badge = now.on ? pageCommentBadge(data) : null;
+        if (badge) {
+          now.onBadge(badge);
+          return true;
+        }
+        const reported = pageCommentRects(data);
+        if (reported) now.onRects(reported.rects, reported.accent);
+        return reported !== null;
       },
     }),
     [],

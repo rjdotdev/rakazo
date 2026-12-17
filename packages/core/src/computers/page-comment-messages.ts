@@ -1,5 +1,10 @@
-import type { PageFrameAnchor, PageRect } from "@rakazo/contracts";
-import { PAGE_COMMENTS_MAX, PageFramePickSchema, PageFrameRectsSchema } from "@rakazo/contracts";
+import type { PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
+import {
+  PAGE_COMMENTS_MAX,
+  PageFrameBadgeSchema,
+  PageFramePickSchema,
+  PageFrameRectsSchema,
+} from "@rakazo/contracts";
 
 /** A block or words the owner picked in comment mode, as the untrusted frame reports them. */
 export function pageCommentPick(
@@ -12,11 +17,19 @@ export function pageCommentPick(
 }
 
 /** Where the frame draws each tracked anchor now; null for one it can no longer find. */
-export function pageCommentRects(data: unknown): Record<string, PageRect | null> | null {
-  const rects = PageFrameRectsSchema.safeParse(data);
-  return rects.success && Object.keys(rects.data.rects).length <= PAGE_COMMENTS_MAX
-    ? rects.data.rects
+export function pageCommentRects(
+  data: unknown,
+): { rects: Record<string, PageRect | null>; accent?: [number, number, number] } | null {
+  const reported = PageFrameRectsSchema.safeParse(data);
+  return reported.success && Object.keys(reported.data.rects).length <= PAGE_COMMENTS_MAX
+    ? { rects: reported.data.rects, accent: reported.data.accent }
     : null;
+}
+
+/** The comment whose numbered badge the person tapped in the frame. */
+export function pageCommentBadge(data: unknown): string | null {
+  const badge = PageFrameBadgeSchema.safeParse(data);
+  return badge.success ? badge.data.id : null;
 }
 
 /** Turns the frame's comment mode on or off. */
@@ -24,8 +37,8 @@ export function pageCommentMode(on: boolean) {
   return { type: "rakazo-page:comment-mode", on };
 }
 
-/** The anchors whose positions the frame reports, now and whenever the page moves or changes. */
-export function pageCommentTrack(anchors: readonly (PageFrameAnchor & { id: string })[]) {
+/** The anchors the frame draws and reports the positions of, now and as the page moves or changes. */
+export function pageCommentTrack(anchors: readonly PageTrackedAnchor[]) {
   return { type: "rakazo-page:comment-track", anchors };
 }
 

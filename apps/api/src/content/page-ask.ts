@@ -144,9 +144,12 @@ export async function* askPageChat(
   yield pageAskOutcome(task, earlierOutput);
 }
 
+/** The failure for a bot still at work when the wait ended: its answer lands in the chat. */
+export const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
+
 function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {
   if (!task || !taskSettled(task.status))
-    return { kind: "failed", message: "The bot is still working. Its answer will be in the chat." };
+    return { kind: "failed", message: PAGE_ASK_STILL_WORKING };
   if (task.status === "failed" || task.status === "cancelled")
     return { kind: "failed", message: "The bot couldn't answer." };
   const text = taskAnswer(task, earlierOutput).trim();

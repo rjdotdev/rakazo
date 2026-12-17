@@ -1,4 +1,6 @@
+import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { hostMessage } from "./kit/host-messages.js";
+import { SAME_TEXT, textSimilarity } from "./text-similarity.js";
 
 /**
  * Comment mode inside the viewer. The compiled page stamps every element with its source range
@@ -31,6 +33,8 @@ type FrameAnchor = {
   path?: number[];
   /** Text the person selected. */
   quote?: string;
+  /** The section around it. */
+  parent?: { component: string; occurrence: number };
 };
 
 type Stamped = {
@@ -66,14 +70,10 @@ const INLINE = new Set([
 const MAX_TRACKED = 64;
 const MAX_QUOTE = 200;
 const MAX_FLASHES = 40;
-
-const CSS = `
-html[data-rk-comment],html[data-rk-comment] *{cursor:pointer!important}
-.rk-pick,.rk-flash{position:fixed;z-index:2147483646;pointer-events:none;border-radius:8px;box-sizing:border-box}
-.rk-pick{border:2px solid var(--rk-accent);background:color-mix(in srgb,var(--rk-accent) 10%,transparent)}
-.rk-flash{background:color-mix(in srgb,var(--rk-accent) 22%,transparent);animation:rk-flash 1.8s ease-out forwards}
-@keyframes rk-flash{0%{opacity:0}12%{opacity:1}100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.rk-flash{animation-duration:.01s}}`;
+// How far an outline stands off the block it marks, so it never hugs the text.
+const PAD = 6;
+const TEXT_PAD = 3;
+const MAX_LABEL = 120;
 
 const normalize = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 
@@ -143,6 +143,20 @@ function isBlock(name: string, host: Element): boolean {
 
 type Block = { stamp: Stamped; inner: Element | null; element: Element };
 
+/** The nearest block around a stamped element, as its kind and place among that kind. */
+function sectionOf(fiber: Fiber, host: Element, all: Stamped[]): FrameAnchor["parent"] {
+  for (let at = fiber.return; at; at = at.return) {
+    const stamp = stampOf(at);
+    const around = stamp && hostOf(at);
+    if (stamp && around && around !== host && isBlock(stamp.name, around)) {
+      const same = all.filter((s) => s.name === stamp.name);
+      const occurrence = same.findIndex((s) => s.host === around);
+      return occurrence < 0 ? undefined : { component: stamp.name, occurrence };
+    }
+  }
+  return undefined;
+}
+
 /** The block under a node: the nearest stamped element that is a block, and the row inside it. */
 function blockAt(target: Node, root: Element): Block | null {
   const start = target instanceof Element ? target : target.parentElement;
@@ -205,7 +219,12 @@ function quoteRect(element: Element, quote: string): Rect | null {
   return rectOf(element);
 }
 
-type Tracked = FrameAnchor & { id: string };
+type Tracked = FrameAnchor & {
+  id: string;
+  n: number;
+  state: "queued" | "pinned" | "working";
+  label?: string;
+};
 
 function trackedAnchors(value: unknown): Tracked[] {
   if (!Array.isArray(value)) return [];
@@ -219,7 +238,12 @@ function trackedAnchors(value: unknown): Tracked[] {
       typeof a.component === "string" &&
       Number.isInteger(a.occurrence) &&
       (a.path === undefined || (Array.isArray(a.path) && a.path.every(Number.isInteger))) &&
-      (a.quote === undefined || typeof a.quote === "string")
+      (a.quote === undefined || typeof a.quote === "string") &&
+      (a.parent === undefined ||
+        (typeof a.parent?.component === "string" && Number.isInteger(a.parent.occurrence))) &&
+      (a.label === undefined || typeof a.label === "string") &&
+      Number.isInteger(a.n) &&
+      (a.state === "queued" || a.state === "pinned" || a.state === "working")
       ? [
           {
             id: a.id,
@@ -230,53 +254,183 @@ function trackedAnchors(value: unknown): Tracked[] {
             occurrence: a.occurrence!,
             path: a.path,
             quote: a.quote?.slice(0, MAX_QUOTE),
+            parent: a.parent && { component: a.parent.component, occurrence: a.parent.occurrence },
+            label: a.label?.slice(0, MAX_LABEL),
+            n: a.n!,
+            state: a.state,
           },
         ]
       : [];
   });
 }
 
-/** Where a tracked anchor is drawn now: its range and text, else the same text elsewhere. */
-function locate(all: Stamped[], anchor: Tracked): Rect | null {
+type Placed = { element: Element; rect: Rect };
+
+/** The picked row or words inside a block found again, or null when the block no longer has them. */
+function within(base: Element | undefined, anchor: Tracked): Placed | null {
+  let element: Element | undefined = base;
+  for (const index of anchor.path ?? []) element = element?.children[index];
+  if (!element) return null;
+  const rect = anchor.quote ? quoteRect(element, anchor.quote) : rectOf(element);
+  return rect && { element, rect };
+}
+
+/**
+ * Where a tracked anchor is drawn now, found as the server finds it: its range and text, the same
+ * text elsewhere, then, for a block someone reworded, a block of the same kind that still says
+ * most of the same words, one of that kind in the same section, and last the section itself.
+ */
+function place(all: Stamped[], anchor: Tracked, root: Element): Placed | null {
   const exact = all.filter(
     (s) => s.start === anchor.start && s.end === anchor.end && s.hash === anchor.hash,
   );
   const same = exact.length ? exact : all.filter((s) => s.hash === anchor.hash);
-  let element: Element | undefined = same[anchor.occurrence]?.host;
-  for (const index of anchor.path ?? []) element = element?.children[index];
-  if (!element) return null;
-  return anchor.quote ? quoteRect(element, anchor.quote) : rectOf(element);
+  const found = within(same[anchor.occurrence]?.host, anchor);
+  if (found) return found;
+  const kind = all.filter((s) => s.name === anchor.component && isBlock(s.name, s.host));
+  const words = anchor.quote ?? anchor.label ?? "";
+  const alike = kind
+    .map((s) => ({ s, score: textSimilarity(words, labelOf(s.host)) }))
+    .filter(({ score }) => words && score >= SAME_TEXT)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.s.host.getBoundingClientRect().height - b.s.host.getBoundingClientRect().height,
+    );
+  const reworded = within(alike[0]?.s.host, anchor);
+  if (reworded) return reworded;
+  const section = anchor.parent
+    ? all.filter((s) => s.name === anchor.parent?.component)[anchor.parent.occurrence]
+    : undefined;
+  if (!section) return null;
+  const inside = kind.filter((s) => s.host !== section.host && section.host.contains(s.host));
+  const sibling = within(inside[Math.min(anchor.occurrence, inside.length - 1)]?.host, anchor);
+  if (sibling && root.contains(sibling.element)) return sibling;
+  return { element: section.host, rect: rectOf(section.host) };
 }
 
 function post(message: object) {
   window.parent?.postMessage(message, "*");
 }
 
+/** Puts `box` over a rectangle of the page, `pad` off it and rounded like the element it marks. */
+function lay(box: HTMLElement, rect: Rect, element: Element | null, pad: number) {
+  const radius = element ? Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) : 0;
+  Object.assign(box.style, {
+    left: `${rect.x + scrollX - pad}px`,
+    top: `${rect.y + scrollY - pad}px`,
+    width: `${rect.width + pad * 2}px`,
+    height: `${rect.height + pad * 2}px`,
+    borderRadius: `${Math.max((radius || 0) + pad, 10)}px`,
+  });
+}
+
+/** The text-bearing elements inside a block: the ones a skeleton replaces with bars. */
+function barsIn(host: Element): Element[] {
+  const leaves = [host, ...host.querySelectorAll("*")].filter(
+    (element) =>
+      !element.firstElementChild && normalize(element.textContent) && !element.closest("svg"),
+  );
+  // A block's title stays readable: its first words and any heading in it.
+  return leaves.length > 1
+    ? leaves.slice(1).filter((element) => !element.matches("h1,h2,h3,h4,h5,h6,[role=heading]"))
+    : leaves;
+}
+
+/** A CSS colour as red, green and blue, whatever notation the browser resolved it to. */
+function channels(color: string): [number, number, number] | undefined {
+  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!pixel) return undefined;
+  pixel.fillStyle = color;
+  pixel.fillRect(0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = pixel.getImageData(0, 0, 1, 1).data;
+  return [r, g, b];
+}
+
 /** Starts listening for the host's comment messages; the page's root is `root`. */
 export function startCommentMode(root: Element) {
   const style = document.createElement("style");
-  style.textContent = CSS;
+  style.textContent = COMMENT_CSS;
   document.head.append(style);
   const outline = document.createElement("div");
   outline.className = "rk-pick";
-  outline.hidden = true;
-  document.body.append(outline);
+  const layer = document.createElement("div");
+  layer.hidden = true;
+  document.documentElement.append(outline, layer);
+  const drawn = new Map<string, { box: HTMLElement; badge: HTMLButtonElement }>();
   let tracked: Tracked[] = [];
   let reported = "";
   let scheduled = false;
+  let on = false;
+
+  /** The page's accent as the browser resolves it. */
+  const accent = () => {
+    layer.style.color = "var(--rk-primary)";
+    return channels(getComputedStyle(layer).color);
+  };
+
+  /** Draws each tracked block: its outline and badge, and bars over a block being changed. */
+  const draw = (found: Map<string, Placed | null>) => {
+    const showing = new Set<string>();
+    const busy = new Set<Element>();
+    for (const anchor of tracked) {
+      const at = found.get(anchor.id);
+      if (!on || !at) continue;
+      showing.add(anchor.id);
+      let mark = drawn.get(anchor.id);
+      if (!mark) {
+        const box = document.createElement("div");
+        const badge = document.createElement("button");
+        badge.type = "button";
+        badge.className = "rk-badge";
+        badge.dataset.id = anchor.id;
+        box.className = "rk-mark";
+        box.append(badge);
+        layer.append(box);
+        mark = { box, badge };
+        drawn.set(anchor.id, mark);
+      }
+      mark.box.dataset.state = anchor.state;
+      mark.box.toggleAttribute("data-text", Boolean(anchor.quote));
+      mark.badge.hidden = anchor.state === "pinned";
+      if (mark.badge.textContent !== String(anchor.n)) mark.badge.textContent = String(anchor.n);
+      lay(mark.box, at.rect, anchor.quote ? null : at.element, anchor.quote ? TEXT_PAD : PAD);
+      if (anchor.state === "working" && !anchor.quote) busy.add(at.element);
+    }
+    for (const [id, mark] of drawn) {
+      if (showing.has(id)) continue;
+      mark.box.remove();
+      drawn.delete(id);
+    }
+    for (const element of root.querySelectorAll("[data-rk-working]")) {
+      if (busy.has(element)) continue;
+      element.removeAttribute("data-rk-working");
+      for (const bar of element.querySelectorAll("[data-rk-bar]"))
+        bar.removeAttribute("data-rk-bar");
+    }
+    for (const element of busy) {
+      if (!element.hasAttribute("data-rk-working")) element.setAttribute("data-rk-working", "");
+      for (const bar of barsIn(element)) {
+        if (!bar.hasAttribute("data-rk-bar")) bar.setAttribute("data-rk-bar", "");
+      }
+    }
+  };
 
   const report = () => {
     scheduled = false;
-    if (!tracked.length) return;
     const all = stampedElements(root);
-    const rects = Object.fromEntries(tracked.map((anchor) => [anchor.id, locate(all, anchor)]));
-    const next = JSON.stringify(rects);
+    const found = new Map(tracked.map((anchor) => [anchor.id, place(all, anchor, root)]));
+    draw(found);
+    const color = accent();
+    if (!on && !tracked.length) return;
+    const rects = Object.fromEntries(tracked.map((a) => [a.id, found.get(a.id)?.rect ?? null]));
+    const next = JSON.stringify({ rects, color });
     if (next === reported) return;
     reported = next;
-    post({ type: "rakazo-page:comment-rects", rects });
+    post({ type: "rakazo-page:comment-rects", rects, ...(color ? { accent: color } : {}) });
   };
   const schedule = () => {
-    if (scheduled || !tracked.length) return;
+    if (scheduled || (!tracked.length && !drawn.size)) return;
     scheduled = true;
     requestAnimationFrame(report);
   };
@@ -292,19 +446,10 @@ export function startCommentMode(root: Element) {
 
   const hover = (event: Event) => {
     const block = event.target instanceof Node ? blockAt(event.target, root) : null;
-    outline.hidden = !block;
-    if (!block) return;
-    const { x, y, width, height } = rectOf(block.element);
-    Object.assign(outline.style, {
-      left: `${x}px`,
-      top: `${y}px`,
-      width: `${width}px`,
-      height: `${height}px`,
-    });
+    outline.toggleAttribute("data-show", Boolean(block));
+    if (block) lay(outline, rectOf(block.element), block.element, PAD);
   };
-  const hideOutline = () => {
-    outline.hidden = true;
-  };
+  const hideOutline = () => outline.removeAttribute("data-show");
   const pick = (target: Node, quote?: string, box?: DOMRect) => {
     const block = blockAt(target, root);
     if (!block) return;
@@ -318,6 +463,7 @@ export function startCommentMode(root: Element) {
       hash: stamp.hash,
       component: stamp.name,
       occurrence: Math.max(0, occurrence),
+      parent: sectionOf(stamp.fiber, stamp.host, stampedElements(root)),
       ...(quote ? { quote } : {}),
       ...(!quote && inner ? { path: pathTo(stamp.host, inner) } : {}),
     };
@@ -331,6 +477,12 @@ export function startCommentMode(root: Element) {
   const click = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
+    const badge =
+      event.target instanceof Element ? event.target.closest<HTMLElement>(".rk-badge") : null;
+    if (badge?.dataset.id) {
+      post({ type: "rakazo-page:comment-badge", id: badge.dataset.id });
+      return;
+    }
     // The click that ends a text selection belongs to the selection, which `select` picks.
     if (!getSelection()?.isCollapsed) return;
     if (event.target instanceof Node) pick(event.target);
@@ -353,13 +505,17 @@ export function startCommentMode(root: Element) {
     ["click", click],
     ["mouseup", select],
   ];
-  const setMode = (on: boolean) => {
+  const setMode = (next: boolean) => {
+    on = next;
+    layer.hidden = !on;
     document.documentElement.toggleAttribute("data-rk-comment", on);
-    outline.hidden = true;
+    hideOutline();
     for (const [type, listener] of events) {
       if (on) document.addEventListener(type, listener, true);
       else document.removeEventListener(type, listener, true);
     }
+    reported = "";
+    report();
   };
 
   addEventListener("message", (event) => {
@@ -368,22 +524,18 @@ export function startCommentMode(root: Element) {
     else if (data?.type === "rakazo-page:comment-track") {
       tracked = trackedAnchors(data.anchors);
       reported = "";
-      schedule();
+      report();
     }
   });
 
-  const flash = (rect: Rect) => {
+  /** Fades a 2px accent outline and tint over a changed block or figure, then removes itself. */
+  const flash = (rect: Rect, element: Element, pad: number) => {
     const mark = document.createElement("div");
     mark.className = "rk-flash";
-    Object.assign(mark.style, {
-      left: `${rect.x}px`,
-      top: `${rect.y}px`,
-      width: `${rect.width}px`,
-      height: `${rect.height}px`,
-    });
+    lay(mark, rect, element, pad);
     mark.addEventListener("animationend", () => mark.remove());
-    document.body.append(mark);
-    setTimeout(() => mark.remove(), 2500);
+    document.documentElement.append(mark);
+    setTimeout(() => mark.remove(), 3500);
   };
 
   /** The words each element holds directly, so a changed figure is found where it is drawn. */
@@ -405,7 +557,8 @@ export function startCommentMode(root: Element) {
     /** Flashes each element whose own words differ from `before`, new ones included. */
     flashTextChanges(before: Map<Element, string>) {
       const changed = [...ownTexts()].filter(([element, text]) => before.get(element) !== text);
-      for (const [element] of changed.slice(0, MAX_FLASHES)) flash(rectOf(element));
+      for (const [element] of changed.slice(0, MAX_FLASHES))
+        flash(rectOf(element), element, TEXT_PAD);
     },
     /** The source text of every element now drawn, for `flashChanged` to compare against. */
     hashes: () => new Set(stampedElements(root).map((s) => s.hash)),
@@ -422,7 +575,7 @@ export function startCommentMode(root: Element) {
         const block = blockAt(s.host, root);
         if (block) blocks.add(block.stamp.host);
       }
-      for (const element of [...blocks].slice(0, MAX_FLASHES)) flash(rectOf(element));
+      for (const element of [...blocks].slice(0, MAX_FLASHES)) flash(rectOf(element), element, PAD);
     },
   };
 }

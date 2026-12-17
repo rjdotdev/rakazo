@@ -152,9 +152,10 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       const start = SOURCE.indexOf(needle);
       return { start, end: start + needle.length };
     };
-    const comment = (id: string, needle: string, note: string, hash = "") => ({
+    // `shown` is what the picked block said when it was picked, if that is no longer on the page.
+    const comment = (id: string, needle: string, note: string, hash = "", shown = needle) => ({
       id,
-      label: needle,
+      label: shown,
       note,
       anchor: {
         version: 1,
@@ -178,7 +179,7 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       const thread = await system.thread.findFirstOrThrow({ where: { botId } });
       const events = send(page.id, [
         comment("a", "Ship on Friday.", "Make it Thursday"),
-        comment("b", "Review on Monday.", "Drop this", "00000000"),
+        comment("b", "Review on Monday.", "Drop this", "00000000", "A line that was deleted"),
       ]);
       const next = () => runAsTenant(actor, () => events.next());
 
@@ -203,7 +204,7 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         threadId: thread.id,
         role: "bot",
         botId,
-        blocks: [{ kind: "text", text: "Moved it to Thursday." }],
+        blocks: [{ kind: "text", text: "Moved it to Thursday.\n1: changed" }],
       });
       await system.message.update({ where: { id: reply.id }, data: { runId: asked.runId } });
       await system.run.update({ where: { id: asked.runId! }, data: { status: "completed" } });
@@ -220,6 +221,7 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         kind: "edited",
         version: 2,
         text: "Moved it to Thursday.",
+        outcomes: [{ id: "a", outcome: "changed", text: "" }],
       });
     });
 
@@ -231,7 +233,9 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         version: 1,
       });
 
-      const second = send(page.id, [comment("a", "Ship on Friday.", "Thursday", "00000000")]);
+      const second = send(page.id, [
+        comment("a", "Ship on Friday.", "Thursday", "00000000", "A line that was deleted"),
+      ]);
       const events = [];
       for (let step = await runAsTenant(actor, () => second.next()); !step.done; ) {
         events.push(step.value);
