@@ -215,6 +215,7 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
   page_images: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_grants: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_reader_states: { space: `"pageId" IN (${SPACE_PAGES})` },
+  page_action_runs: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_apps: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_comments: { space: `"pageId" IN (${SPACE_PAGES})` },
   page_revision_requests: {

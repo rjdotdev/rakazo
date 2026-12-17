@@ -5,7 +5,8 @@ import { pageReviewContent } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -19,16 +20,21 @@ import {
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
+import { usePageCommenting } from "../../lib/pages/use-page-commenting";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
+import { PageCommentLayer } from "./PageCommentLayer";
+import { PageCommentPill } from "./PageCommentPill";
+import { PageCommentToggle } from "./PageCommentToggle";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageActions } from "./use-page-actions";
 import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
@@ -96,6 +102,7 @@ function OpenPage({
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
+  const pageActions = usePageActions(rpc, pageId, page.data?.version);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
@@ -108,7 +115,8 @@ function OpenPage({
     askChat,
     true,
     canRunRoutine,
-    routineVersion,
+    true,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -153,6 +161,33 @@ function OpenPage({
   const reconcile = () => {
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
+  const data = page.data;
+  const commentSlot = useSyncExternalStore(
+    session.dock.subscribe,
+    () => session.dock.get().commentSlot,
+  );
+  const commenting = usePageCommenting({
+    rpc,
+    page: data
+      ? { id: data.id, version: data.version, botId: data.botId, groupId: data.groupId }
+      : undefined,
+    onChanged: reconcile,
+  });
+  const commentable =
+    !!data && pageAskChat(data) !== null && !!viewer.booted?.code.includes("data-rk");
+  const sendQueued = useRef(commenting.send);
+  sendQueued.current = commenting.send;
+  const queuedCount = commentable ? commenting.comments.length : 0;
+  useEffect(() => {
+    session.dock.set({
+      comments: queuedCount ? { count: queuedCount, send: () => void sendQueued.current() } : null,
+    });
+    return () => session.dock.set({ comments: null });
+  }, [session, queuedCount]);
+  const swap =
+    viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
+      ? viewer.latest
+      : null;
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
@@ -188,7 +223,6 @@ function OpenPage({
     (node: HTMLDivElement | null) => session.dock.set({ node }),
     [session],
   );
-  const data = page.data;
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
   const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
   useEffect(() => {
@@ -247,16 +281,31 @@ function OpenPage({
       }
       composer={
         <>
+          {commentSlot && commentable
+            ? createPortal(<PageCommentPill commenting={commenting} />, commentSlot)
+            : null}
           <div ref={setDockNode} />
           {routineAction.dialog}
+          {pageActions.dialog}
         </>
       }
+      comments={
+        commentable
+          ? {
+              ...commenting.frame,
+              overlay: <PageCommentLayer commenting={commenting} />,
+              onExit: () => commenting.setOn(false),
+            }
+          : undefined
+      }
+      swap={swap}
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
-      routineVersion={routineVersion}
+      onRunAction={pageId ? pageActions.run : undefined}
+      actionOutcomes={viewer.latest ? data?.actionOutcomes : undefined}
       onSource={readSource}
       onSections={
         data
@@ -268,6 +317,9 @@ function OpenPage({
       share={
         data ? (
           <>
+            {commentable ? (
+              <PageCommentToggle compact={compact} on={commenting.on} onChange={commenting.setOn} />
+            ) : null}
             <PageAppButton page={data} />
             <IconTooltip label={pinLabel}>
               <Button

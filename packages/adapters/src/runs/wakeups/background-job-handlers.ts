@@ -140,6 +140,7 @@ export function createBackgroundJobHandlers(deps: {
   /** Sends a lifecycle mail; absent where account mail is not configured, and the job is dropped. */
   meetingCalendarSync?: (job: BackgroundJobPayloads["meeting.calendar-sync"]) => Promise<void>;
   pageRevisionWork?: (requestId: string, attempt?: BackgroundJobAttempt) => Promise<void>;
+  pageActionWork?: (id: string, attempt: BackgroundJobAttempt) => Promise<string>;
   meetingWork?: (job: BackgroundJobPayloads["meeting.work"]) => Promise<unknown>;
   lifecycleEmail?: (job: BackgroundJobPayloads["email.lifecycle"]) => Promise<void>;
   /** Derives each task callback's signing secret; see `taskCallbackRootKey`. Absent sends none. */
@@ -214,6 +215,13 @@ export function createBackgroundJobHandlers(deps: {
   };
 
   return {
+    "page.action": async ({ id }, _execution, attempt) => {
+      await holdForSpaceOf(() =>
+        deps.prisma.pageActionRun.findUnique({ where: { id }, select: { spaceId: true } }),
+      );
+      if (!deps.pageActionWork) throw new Error("Page actions are not configured");
+      await deps.pageActionWork(id, attempt ?? { number: 1, max: 1 });
+    },
     "page.revise": async ({ requestId }, _execution, attempt) => {
       // The page's Space and the requester's both have to be running.
       const holdRevision = () =>

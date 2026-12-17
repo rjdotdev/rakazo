@@ -15,7 +15,8 @@ import {
   PageImageSourceSchema,
   PageSourceTickSchema,
 } from "@rakazo/contracts";
-import { deadlineSignal, PAGE_RUNTIME_PATH } from "@rakazo/core";
+import type { PageLibrary } from "@rakazo/core";
+import { deadlineSignal, PAGE_RUNTIME_PATH, pageLibraryPath } from "@rakazo/core";
 
 const REVOKE_DEADLINE_MS = 15_000;
 const CHANGES_SILENCE_MS = 60_000;
@@ -76,6 +77,12 @@ export function createPageAppApi(
   /** Headers the server's setup requires on every request, such as an access proxy's. */
   serverHeaders: Record<string, string> = {},
 ) {
+  async function script(path: string) {
+    const response = await fetcher(new URL(path, server), { headers: serverHeaders });
+    if (!response.ok) throw new PageAppRequestError(response.status);
+    return response.text();
+  }
+
   async function request(path: string, init: RequestInit = {}) {
     const response = await fetcher(new URL(`${PAGE_APP_API_PATH}${path}`, server), {
       ...init,
@@ -191,13 +198,8 @@ export function createPageAppApi(
     revoke: async (signal?: AbortSignal) => {
       await request("", { method: "DELETE", signal });
     },
-    runtime: async () => {
-      const response = await fetcher(new URL(PAGE_RUNTIME_PATH, server), {
-        headers: serverHeaders,
-      });
-      if (!response.ok) throw new PageAppRequestError(response.status);
-      return response.text();
-    },
+    runtime: () => script(PAGE_RUNTIME_PATH),
+    library: (name: PageLibrary) => script(pageLibraryPath(name)),
   };
 }
 

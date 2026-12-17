@@ -4,9 +4,13 @@ import type {
   ConnectorEvent,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { InstalledConnectorProvider } from "@rakazo/adapters";
+import { InstalledConnectorProvider, runPageTool } from "@rakazo/adapters";
 import type { PageLiveBinding } from "@rakazo/contracts";
-import { PAGE_LIVE_RESULT_MAX_BYTES, PAGE_SOURCE_ERROR_CODES } from "@rakazo/contracts";
+import {
+  connectionToolRuleValue,
+  PAGE_LIVE_RESULT_MAX_BYTES,
+  PAGE_SOURCE_ERROR_CODES,
+} from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import { ClientError } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
@@ -90,6 +94,70 @@ async function refusal(promise: Promise<unknown>) {
   expect(error).toBeInstanceOf(ClientError);
   return error as ClientError;
 }
+
+describe("confirmed page batches", () => {
+  const tool = "COMPOSIO_MULTI_EXECUTE_TOOL";
+  const shape = { items: "tools", action: "tool_slug", arguments: "arguments" };
+  const target = { connectionId: "one", connectionName: "Work", path: "GMAIL_SEND_EMAIL" };
+  const binding = { account: "one" };
+  const scoped = { ...shape, approvalScope: { ...target, resolve: async () => binding } };
+  function batchCall(batch: ConnectorTool["batch"], rules: Setup["rules"], second?: string) {
+    const {
+      connector,
+      context,
+      rules: loadRules,
+      executed,
+    } = setup({
+      tools: [{ ...READ_TOOL, name: tool, batch, readOnly: false }],
+      rules,
+    });
+    const run = runPageTool(
+      { connector: connector as never, context, rules: loadRules },
+      ALICE,
+      { pageId: INPUT.pageId, what: "action", tool },
+      { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS" }, { tool_slug: second }] },
+      { write: true, timeoutMs: 1000, operationId: "confirmed", beforeExecute: async () => {} },
+    );
+    return { run, executed };
+  }
+
+  it("refuses incomplete batches and both wrapper and nested denials before dispatch", async () => {
+    for (const { run, executed } of [
+      batchCall(shape, []),
+      batchCall(shape, [{ effect: "deny", matchKind: "tool", matchValue: tool }], target.path),
+      batchCall(
+        shape,
+        [{ effect: "deny", matchKind: "tool", matchValue: target.path }],
+        target.path,
+      ),
+      batchCall(
+        scoped,
+        [
+          {
+            effect: "deny",
+            matchKind: "connection_tool",
+            matchValue: connectionToolRuleValue(target),
+          },
+        ],
+        target.path,
+      ),
+      batchCall(
+        { ...scoped, approvalScope: { ...scoped.approvalScope, resolve: async () => undefined } },
+        [],
+        target.path,
+      ),
+    ]) {
+      await expect(run).rejects.toMatchObject({ code: "forbidden" });
+      expect(executed).toHaveLength(0);
+    }
+  });
+
+  it("executes only the verified binding with the confirmed operation identity", async () => {
+    const { run, executed } = batchCall(scoped, [], target.path);
+    await run;
+    expect(executed[0]?.call).toMatchObject({ approvalBinding: binding, executionId: "confirmed" });
+  });
+});
 
 describe("reading a live source", () => {
   it("runs with each viewer's own connected accounts, so two viewers get different data", async () => {

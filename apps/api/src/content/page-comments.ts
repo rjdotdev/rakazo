@@ -1,0 +1,92 @@
+import type { CodexLiveCatalog } from "@rakazo/adapters";
+import type { Actor, PageEditEvent, PageEditInput, PageEditScope } from "@rakazo/contracts";
+import { PageEditScopeSchema } from "@rakazo/contracts";
+import { pageElements, resolveAnchor } from "@rakazo/page-kit/anchors";
+import type { RouterDeps } from "../router.js";
+import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
+import { pageCommentsRequest } from "./page-comments.prompt.js";
+
+export async function* sendPageComments(
+  deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
+  actor: Actor,
+  input: PageEditInput,
+  signal?: AbortSignal,
+  stillAuthorized?: () => Promise<boolean>,
+): AsyncGenerator<PageEditEvent> {
+  const { page, chat } = await ownPageChat(deps, actor, input.pageId);
+  if (!chat) throw new PageAskNotAllowedError();
+  if (page.currentVersion !== input.expectedVersion) {
+    yield { kind: "stale", version: page.currentVersion };
+    return;
+  }
+  const current = await deps.prisma.pageVersion.findUnique({
+    where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
+    select: { source: true },
+  });
+  const lost: string[] = [];
+  const spots: PageEditScope["spots"] = [];
+  const source = current?.source ?? "";
+  const elements = pageElements(source);
+  for (const comment of input.comments) {
+    const element = resolveAnchor(source, comment.anchor, elements);
+    if (!element) {
+      lost.push(comment.id);
+      continue;
+    }
+    const { occurrence, path, quote } = comment.anchor;
+    spots.push({
+      n: spots.length + 1,
+      component: element.name,
+      start: element.start,
+      end: element.end,
+      note: comment.note,
+      target: { label: comment.label, occurrence, path, quote },
+    });
+  }
+  if (lost.length) yield { kind: "lost", ids: lost };
+  if (!spots.length) return;
+
+  const pageEdit: PageEditScope = { pageId: page.id, version: page.currentVersion, spots };
+  const turn = askPageChat(
+    deps,
+    actor,
+    page,
+    chat,
+    { text: pageCommentsRequest(spots), clientNonce: input.clientNonce },
+    signal,
+    stillAuthorized,
+    pageEdit,
+  );
+  for await (const event of turn) {
+    if (event.kind === "working") {
+      yield event;
+      continue;
+    }
+    const saved = await savedByTurn(deps, actor, input);
+    if (saved) yield { kind: "edited", version: saved };
+    else if (event.kind === "answer") yield { kind: "unchanged" };
+    else yield event;
+  }
+}
+
+async function savedByTurn(deps: RouterDeps, actor: Actor, input: PageEditInput) {
+  const runs = await deps.prisma.run.findMany({
+    where: {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      sourceMessage: { clientNonce: pageAskNonce(input.clientNonce) },
+    },
+    select: { pageEdit: true },
+  });
+  for (const { pageEdit } of runs) {
+    const scope = PageEditScopeSchema.safeParse(pageEdit);
+    if (
+      scope.success &&
+      scope.data.pageId === input.pageId &&
+      scope.data.version === input.expectedVersion &&
+      scope.data.saved
+    )
+      return scope.data.saved;
+  }
+  return undefined;
+}

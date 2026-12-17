@@ -1,16 +1,11 @@
-import { pageLiveRefreshSeconds } from "@rakazo/contracts";
+import { PAGE_SOURCE_ERRORS, pageLiveRefreshSeconds } from "@rakazo/contracts";
 import { useEffect, useSyncExternalStore } from "react";
+import { applyDataUpdate } from "./data-update.js";
 import { hostMessage } from "./host-messages.js";
 
 const FETCH_MESSAGE = "rakazo-page:source-fetch";
 const ANSWER_MESSAGE = "rakazo-page:source";
-const KNOWN_ERRORS: ReadonlySet<string> = new Set([
-  "not_connected",
-  "forbidden",
-  "too_large",
-  "rate_limited",
-  "failed",
-]);
+const KNOWN_ERRORS: ReadonlySet<string> = new Set(PAGE_SOURCE_ERRORS);
 
 type SourceRecord = {
   value: unknown;
@@ -65,14 +60,22 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   entry.inFlight = false;
   entry.lastAt = Date.now();
   if (data.ok === true && "value" in data) {
-    commit(entry, {
-      value: data.value,
-      asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
-      fresh: true,
-      updating: false,
-      status: "live",
-      error: undefined,
-    });
+    const news = entry.state.fresh && !sameValue(entry.state.value, data.value);
+    const update = () =>
+      commit(entry, {
+        value: data.value,
+        asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
+        fresh: true,
+        updating: false,
+        status: "live",
+        error: undefined,
+      });
+    if (news)
+      applyDataUpdate(() => {
+        update();
+        return true;
+      });
+    else update();
   } else {
     const error =
       typeof data.error === "string" && KNOWN_ERRORS.has(data.error) ? data.error : "failed";
@@ -100,15 +103,16 @@ function catchUp(entry: Entry) {
     fetchNow(entry);
 }
 
-function entryFor(id: string): Entry {
-  const known = entries.get(id);
-  if (known) return known;
-  const declared = (globalThis as { __rakazoPageSources?: Record<string, unknown> })
-    .__rakazoPageSources;
-  if (!declared || !Object.hasOwn(declared, id)) {
-    throw new Error(`useSource("${id}"): this page declares no source with that id.`);
-  }
-  const record = declared[id] as {
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function declaredSources(): Record<string, unknown> | undefined {
+  return (globalThis as { __rakazoPageSources?: Record<string, unknown> }).__rakazoPageSources;
+}
+
+export const declaredNow = () => declaredSources() ?? {};
+
+function declaredSnapshot(declared: unknown) {
+  const record = declared as {
     value?: unknown;
     snapshot?: unknown;
     asOf?: string;
@@ -116,17 +120,69 @@ function entryFor(id: string): Entry {
   } | null;
   const object = record && typeof record === "object" ? record : null;
   const seconds = object?.live?.refreshSeconds;
-  const state: SourceState = {
+  return {
     value: object ? (object.value ?? object.snapshot) : record,
     asOf: object?.asOf,
+    live: Boolean(object?.live),
+    seconds: typeof seconds === "number" ? seconds : undefined,
+  };
+}
+
+export function updateDeclaredSources(next: Record<string, unknown>): boolean {
+  (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
+  let changed = false;
+  for (const entry of entries.values()) {
+    entry.inFlight = false;
+    entry.lastAt = 0;
+    if (!Object.hasOwn(next, entry.id)) {
+      entry.live = false;
+      entries.delete(entry.id);
+      commit(entry, {
+        value: undefined,
+        asOf: undefined,
+        fresh: false,
+        updating: false,
+        status: "snapshot",
+        error: undefined,
+      });
+      continue;
+    }
+    const { value, asOf, live, seconds } = declaredSnapshot(next[entry.id]);
+    entry.declaredSeconds = seconds;
+    const liveNow = live && liveAvailable();
+    const rebound = entry.live !== liveNow;
+    entry.live = liveNow;
+    if (rebound)
+      commit(entry, { fresh: false, updating: false, status: "snapshot", error: undefined });
+    if (liveNow && entry.listeners.size > 0) fetchNow(entry);
+    if (entry.state.fresh) continue;
+    const same = sameValue(entry.state.value, value);
+    if (same && entry.state.asOf === asOf) continue;
+    if (!same) changed = true;
+    commit(entry, { value, asOf });
+  }
+  return changed;
+}
+
+function entryFor(id: string): Entry {
+  const known = entries.get(id);
+  if (known) return known;
+  const declared = declaredSources();
+  if (!declared || !Object.hasOwn(declared, id)) {
+    throw new Error(`useSource("${id}"): this page declares no source with that id.`);
+  }
+  const { value, asOf, live, seconds } = declaredSnapshot(declared[id]);
+  const state: SourceState = {
+    value,
+    asOf,
     fresh: false,
     updating: false,
     status: "snapshot",
   };
   const entry: Entry = {
     id,
-    live: Boolean(object?.live) && liveAvailable(),
-    declaredSeconds: typeof seconds === "number" ? seconds : undefined,
+    live: live && liveAvailable(),
+    declaredSeconds: seconds,
     state,
     record: { ...state, refresh: () => {} },
     listeners: new Set(),

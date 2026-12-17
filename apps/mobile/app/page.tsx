@@ -1,12 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
+import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
+  anySignal,
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCopyRequest,
   pageCopyResult,
+  pageLibraries,
   pageLinkRequest,
   pageReplyText,
   pageRoutineActionRequest,
@@ -14,6 +20,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -26,8 +33,11 @@ import { currentApiBase } from "../lib/api/api";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
+import { usePageActions } from "../lib/pages/page-actions";
 import { askPageBot } from "../lib/pages/page-ask";
+import { PageCommentLayer } from "../lib/pages/page-comment-layer";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
@@ -40,12 +50,14 @@ import {
   pageDocument,
   pageMessage,
   pageTapStart,
+  readPageImages,
 } from "../lib/pages/pages";
+import { usePageCommenting } from "../lib/pages/use-page-commenting";
 
 type Loaded =
   | { status: "loading" }
   | { status: "error"; error: unknown }
-  | { status: "ready"; page: PageDetail; document: string };
+  | { status: "ready"; page: PageDetail; document: string; swap?: FrameSwap };
 
 /** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
@@ -72,7 +84,14 @@ export default function PageScreen() {
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
   const { prepare: offerRoutine } = usePageRoutineAction();
+  const pageActions = usePageActions();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  const booted = useRef<{
+    version: number;
+    refresh: number;
+    libraries: ReturnType<typeof pageLibraries>;
+    signal: AbortSignal;
+  } | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -83,10 +102,9 @@ export default function PageScreen() {
     }, []),
   );
   useEffect(() => {
-    let active = true;
     const controller = new AbortController();
     asking.current = controller;
-    sources.current = null;
+    booted.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setLoaded({ status: "loading" });
@@ -106,21 +124,81 @@ export default function PageScreen() {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
             runRoutine: pageOffersRoutine(page),
+            actions: true,
             live: true,
             state: page.readerState,
           },
         );
-        if (!active) return;
+        if (controller.signal.aborted) return;
+        booted.current = {
+          version: page.version,
+          refresh: 0,
+          libraries: pageLibraries(page.code),
+          signal: controller.signal,
+        };
         setLoaded({ status: "ready", page, document });
       })
       .catch((error: unknown) => {
-        if (active) setLoaded({ status: "error", error });
+        if (!controller.signal.aborted) setLoaded({ status: "error", error });
       });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [pageId, widgetOpen, theme, t, attempt]);
+
+  const refresh = useCallback(() => {
+    const frame = booted.current;
+    if (!frame || frame.signal.aborted) return;
+    const refreshId = ++frame.refresh;
+    void bestEffort(
+      "read the changed page",
+      (async () => {
+        const page = await getLatestPage(pageId, { refresh: true });
+        if (frame.signal.aborted || page.id !== pageId || page.version < frame.version) return;
+        const newer = page.version > frame.version;
+        if (newer && pageLibraries(page.code).some((name) => !frame.libraries.includes(name))) {
+          setAttempt((count) => count + 1);
+          return;
+        }
+        const images = newer ? await readPageImages(page.id, page.version, page.images) : undefined;
+        if (frame.signal.aborted || page.version < frame.version) return;
+        if (images && page.version > frame.version) {
+          frame.version = page.version;
+          const swap = { code: page.code, images, revision: page };
+          setLoaded((now) => (now.status === "ready" ? { ...now, page, swap } : now));
+          return;
+        }
+        if (refreshId !== frame.refresh) return;
+        setLoaded((now) =>
+          now.status === "ready" && now.page.version === page.version
+            ? { ...now, page: { ...now.page, actionOutcomes: page.actionOutcomes } }
+            : now,
+        );
+      })(),
+    );
+  }, [pageId]);
+  usePageReviewSignals(refresh);
+  const readyPage =
+    loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
+  useEffect(() => {
+    if (!readyPage || !asking.current) return;
+    const controller = new AbortController();
+    const signal = anySignal([asking.current.signal, controller.signal]);
+    sources.current = createPageSourceReader(readyPage, signal);
+    return () => {
+      controller.abort();
+      sources.current = null;
+    };
+  }, [readyPage?.id, readyPage?.version, readyPage?.viewerSpaceId]);
+  const commenting = usePageCommenting(readyPage, refresh);
+  const frameComments = usePageFrameComments(
+    commenting.frame,
+    loaded.status === "ready" ? loaded.swap : undefined,
+    readyPage?.actionOutcomes,
+  );
+  const commentable =
+    readyPage !== undefined &&
+    pageChat(readyPage) !== null &&
+    loaded.status === "ready" &&
+    loaded.document.includes("data-rk");
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -140,20 +218,25 @@ export default function PageScreen() {
       }
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
+      frameComments.remember(answer);
+      if (message?.type === "rakazo-page:height" && loaded.status === "ready" && booted.current) {
+        frameComments.drew(booted.current, answer);
+      }
+      if (frameComments.take(message, true)) return;
       const page = loaded.status === "ready" ? loaded.page : null;
       const source = pageSourceRequest(message);
       if (source) {
         // Reads need no tap, and only this screen's own page is read: the page names the source.
-        const signal = asking.current?.signal ?? AbortSignal.abort();
-        if (!page || page.id !== pageId) {
+        const read = sources.current;
+        if (!read || page?.id !== pageId) {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        sources.current ??= createPageSourceReader(page, signal);
         // `push` carries the readings made on the server's signals, to this page alone.
-        const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
-          answer(pageSourceAnswer(source.id, result));
-        void sources.current(source.id, push).then(push);
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) => {
+          if (sources.current === read) answer(pageSourceAnswer(source.id, result));
+        };
+        void read(source.id, push).then(push);
         return;
       }
       const ask = pageAskRequest(message);
@@ -173,7 +256,22 @@ export default function PageScreen() {
       if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
         tappedAt.current = null;
         const signal = asking.current?.signal;
-        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        if (signal) {
+          void offerRoutine({ pageId, version: page.version, routineId }, signal, (state) =>
+            answer(pageActionState("routine", routineId, state)),
+          );
+        }
+        return;
+      }
+      const action = pageActionRequest(message);
+      if (action && page?.id === pageId) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) {
+          void pageActions.run(page, action, signal, (state, text) =>
+            answer(pageActionState("action", action.id, state, text)),
+          );
+        }
         return;
       }
       const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
@@ -202,7 +300,18 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
+    [
+      openLink,
+      loaded,
+      navigation,
+      offerRoutine,
+      pageActions,
+      frameComments,
+      pageId,
+      router,
+      saving,
+      stateSaver,
+    ],
   );
 
   return (
@@ -226,11 +335,14 @@ export default function PageScreen() {
             tapStart.current = null;
           }}
         >
-          <SandboxedHtmlPreview
-            html={loaded.document}
-            background={pageBackground}
-            onMessage={receive}
-          />
+          <View style={styles.screen}>
+            <SandboxedHtmlPreview
+              html={loaded.document}
+              background={pageBackground}
+              onMessage={receive}
+            />
+            {commentable ? <PageCommentLayer commenting={commenting} /> : null}
+          </View>
         </View>
       ) : loaded.status === "error" ? (
         <View style={styles.center}>
@@ -271,6 +383,16 @@ export default function PageScreen() {
         />
         {loaded.status === "ready" ? (
           <View style={styles.actions}>
+            {commentable ? (
+              <NativeActionButton
+                accessibilityLabel={t`Comment on this page`}
+                icon={{ ios: "pencil.line", android: "create-outline", size: 20 }}
+                prominence="secondary"
+                selected={commenting.on}
+                style={round}
+                onPress={() => commenting.setOn(!commenting.on)}
+              />
+            ) : null}
             <PageWidgetButton page={loaded.page} />
             <NativeActionButton
               accessibilityLabel={t`Review page`}

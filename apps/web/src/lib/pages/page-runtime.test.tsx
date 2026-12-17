@@ -94,6 +94,59 @@ it("rebuilds the review document when only its section changes", async () => {
   await act(async () => root.unmount());
 });
 
+it("keeps the booted version for a newer one, and boots from the newest when it must rebuild", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", async () => new Response("/*kit*/"));
+  let hook: ReturnType<typeof usePageDocument> | undefined;
+  function Page({ code, reply }: { code: string; reply: boolean }) {
+    hook = usePageDocument(
+      { ...content(), code },
+      "card",
+      reply,
+      0,
+      false,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      true,
+    );
+    return null;
+  }
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = (code: string, reply = false) =>
+    act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Page code={code} reply={reply} />
+        </QueryClientProvider>,
+      );
+    });
+  const v1 = "export default () => 1;";
+  await show(v1);
+  await act(flush);
+  await show("export default () => 2;");
+  expect(hook?.booted?.code).toBe(v1);
+  expect(hook?.latest?.code).toContain("=> 2");
+  await show(v1);
+  expect(hook?.latest?.code).toBe(v1);
+  expect(hook?.latest?.revision).not.toBe(hook?.booted?.revision);
+  await show("export default () => 2;");
+  await show("export default () => 2;", true);
+  expect(hook?.booted?.code).toContain("=> 2");
+  await show('const d3 = require("d3"); export default () => 3;', true);
+  await act(flush);
+  expect(hook?.booted?.code).toContain('require("d3")');
+  expect(hook?.document).not.toBeNull();
+  await act(async () => root.unmount());
+});
+
 it("waits for a page's pictures and leaves out one that cannot be read", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({
@@ -158,49 +211,4 @@ it("reads a page's picture once however often the page opens", async () => {
     await act(async () => root.unmount());
   }
   expect(read).toHaveBeenCalledTimes(1);
-});
-
-it("uses current reader values when a Page revision replaces its iframe", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("matchMedia", () => ({
-    matches: false,
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  vi.stubGlobal("fetch", async () => new Response("/*kit*/"));
-  const sameContent = content();
-  let shown: string | null = null;
-  function Page({ version, done }: { version: number; done: boolean }) {
-    shown = usePageDocument(
-      sameContent,
-      "card",
-      false,
-      0,
-      false,
-      undefined,
-      { done },
-      false,
-      false,
-      true,
-      version,
-    ).document;
-    return null;
-  }
-  const root = createRoot(document.body.appendChild(document.createElement("div")));
-  const render = (version: number, done: boolean) =>
-    act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <Page version={version} done={done} />
-        </QueryClientProvider>,
-      ),
-    );
-  await render(1, false);
-  await act(flush);
-  expect(shown).toContain('"state":{"done":false}');
-  await render(1, true);
-  expect(shown).toContain('"state":{"done":false}');
-  await render(2, true);
-  expect(shown).toContain('"state":{"done":true}');
-  await act(async () => root.unmount());
 });

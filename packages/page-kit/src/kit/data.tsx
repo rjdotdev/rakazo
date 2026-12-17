@@ -17,7 +17,7 @@ export type Tone = "success" | "warning" | "danger" | "accent" | "info" | "neutr
 const TONES = new Set(["success", "warning", "danger", "accent", "info"]);
 
 /** "info" is the accent under another name; anything unknown stays neutral. */
-function toneClass(tone: unknown): string | undefined {
+export function toneClass(tone: unknown): string | undefined {
   if (typeof tone !== "string" || !TONES.has(tone)) return undefined;
   return `rk-tone-${tone === "info" ? "accent" : tone}`;
 }

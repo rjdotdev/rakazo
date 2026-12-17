@@ -1,4 +1,9 @@
-import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
+import {
+  CHART_RUNTIME_PATH,
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+} from "@rakazo/core/page-viewer";
 import { buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -32,6 +37,19 @@ describe("script asset routes", () => {
     ],
     [PAGE_RUNTIME_PATH, "public, no-cache", /^"page-runtime-[\w-]{22}"$/, "RakazoPage"],
     [CHART_RUNTIME_PATH, "public, no-cache", /^"chart-runtime-[\w-]{22}"$/, "chart-data"],
+    [pageLibraryPath("d3"), "public, no-cache", /^"page-library-d3-[\w-]{22}"$/, "__rakazoLib_d3"],
+    [
+      pageLibraryPath("three"),
+      "public, no-cache",
+      /^"page-library-three-[\w-]{22}"$/,
+      "__rakazoLib_three",
+    ],
+    [
+      pageLibraryPath("font-serif"),
+      "public, no-cache",
+      /^"page-library-font-serif-[\w-]{22}"$/,
+      '"Fraunces"',
+    ],
   ])("serves %s as a cacheable public script", async (path, cacheControl, etag, global) => {
     const response = await app.request(path);
     expect(response.status).toBe(200);
@@ -49,6 +67,16 @@ describe("script asset routes", () => {
     expect(body).not.toMatch(/<\/script/i);
     expect(body).not.toContain("<!--");
   });
+
+  it.each(PAGE_LIBRARIES)(
+    "builds %s so it can be inlined in a script element",
+    async (name) => {
+      const body = await (await app.request(pageLibraryPath(name))).text();
+      expect(body).not.toMatch(/<\/script/i);
+      expect(body).not.toContain("<!--");
+    },
+    60_000,
+  );
 
   it("answers a revalidation without the body only when a tag matches", async () => {
     const etag = (await app.request(PAGE_RUNTIME_PATH)).headers.get("etag") ?? "";

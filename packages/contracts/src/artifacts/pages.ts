@@ -132,6 +132,16 @@ export const PageDetailSchema = z.strictObject({
   /** Signed-in view that the browser can install as this page’s own app. */
   appUrl: z.url().optional(),
   readerState: PageStateSchema.optional(),
+  actionOutcomes: z
+    .array(
+      z.object({
+        actionId: z.string(),
+        operationId: Id,
+        state: z.enum(["running", "done", "failed"]),
+        message: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 export type PageDetail = z.infer<typeof PageDetailSchema>;
 

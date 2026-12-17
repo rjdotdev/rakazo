@@ -5,7 +5,7 @@ import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { compilePageSource, declaredSources, pageViewerCode } from "./compile.js";
+import { compilePageSource, declaredSources, pageActions, pageViewerCode } from "./compile.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -236,6 +236,7 @@ export function checkPageSource(source: string): PageSourceCheck {
   let compiled: string;
   try {
     declaredSources(source);
+    pageActions(source);
     compiled = compilePageSource(source);
   } catch (error) {
     return { ok: false, errors: [syntaxErrorText(error)] };
@@ -333,7 +334,7 @@ function importProblem(tokens: Tokens, start: number, source: string): string | 
   }
   const from = tokens[index]?.type === TokenType.string ? text(index).slice(1, -1) : undefined;
   if (from === undefined || !PAGE_MODULES.has(from)) {
-    return `only "react" and "${PAGE_KIT_MODULE}" can be imported, and neither is needed: the kit components, React and its hooks are already in scope.`;
+    return `only "react", "${PAGE_KIT_MODULE}", "d3" and "three" can be imported, and the first two are not needed: the kit components, React and its hooks are already in scope.`;
   }
   if (from !== PAGE_KIT_MODULE) return undefined;
   if (hasDefault) return `"${PAGE_KIT_MODULE}" has no default export; import components by name.`;

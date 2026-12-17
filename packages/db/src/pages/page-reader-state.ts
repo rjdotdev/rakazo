@@ -109,3 +109,65 @@ export async function savePageState(
     });
   }
 }
+
+export async function readActionsConsent(
+  db: Db,
+  pageId: string,
+  userId: string,
+): Promise<string | null> {
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId, userId } },
+    select: { actionsConsent: true },
+  });
+  return row?.actionsConsent ?? null;
+}
+
+async function writeReaderGrant(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  grant: { actionsConsent: string } | { actionConfirmation: string },
+): Promise<void> {
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId: page.id, userId } },
+    select: { id: true },
+  });
+  if (row) {
+    await db.pageReaderState.update({ where: { id: row.id }, data: grant });
+  } else {
+    await db.pageReaderState.create({
+      data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], ...grant },
+    });
+  }
+}
+
+export function allowPageActions(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  digest: string,
+) {
+  return writeReaderGrant(db, page, userId, { actionsConsent: digest });
+}
+
+export function offerPageAction(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  confirmation: string,
+) {
+  return writeReaderGrant(db, page, userId, { actionConfirmation: confirmation });
+}
+
+export async function takePageActionOffer(
+  db: Db,
+  pageId: string,
+  userId: string,
+  confirmation: string,
+): Promise<boolean> {
+  const { count } = await db.pageReaderState.updateMany({
+    where: { pageId, userId, actionConfirmation: confirmation },
+    data: { actionConfirmation: null },
+  });
+  return count === 1;
+}

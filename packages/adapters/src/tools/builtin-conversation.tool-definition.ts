@@ -301,6 +301,17 @@ export const conversationTools: ConnectorTool[] = [
             required: ["find", "replace"],
           },
         },
+        alsoChange: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "When answering comments on a page: save may change only the commented spots. If a comment names another spot, pass the words it uses for that spot, quoted exactly.",
+        },
+        dataOnly: {
+          type: "boolean",
+          description:
+            "With edits or source on an existing page: the save may change only the values and readings in the page's page-sources comment. It is refused if anything else differs. Use it to refresh a page's numbers; open pages update their data in place.",
+        },
         icon: {
           type: "string",
           description: "The page's app icon: one of the kit's icon names. Set it on a new page.",

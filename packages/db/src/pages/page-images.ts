@@ -56,8 +56,16 @@ export async function pageImageStorageKeys(
 
 const IMAGE_REFERENCE = /(?<![\w-])image:([A-Za-z0-9][A-Za-z0-9_.-]{0,63})/g;
 
-export function pageImageNames(source: string): Set<string> {
-  return new Set([...source.matchAll(IMAGE_REFERENCE)].map((match) => match[1]!));
+export function pageImageNames(
+  source: string,
+  exclude: readonly { start: number; end: number }[] = [],
+): Set<string> {
+  const names = new Set<string>();
+  for (const { 0: ref, 1: name, index } of source.matchAll(IMAGE_REFERENCE)) {
+    if (!exclude.some(({ start, end }) => start <= index && index + ref.length <= end))
+      names.add(name!);
+  }
+  return names;
 }
 
 export function pageImagesNamedIn(images: PageImages, source: string): PageImages {

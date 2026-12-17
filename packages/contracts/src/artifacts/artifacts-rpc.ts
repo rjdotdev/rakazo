@@ -60,6 +60,12 @@ import {
   PageRoutineActionInput,
   PageRoutineActionPreview,
 } from "./page-abilities.js";
+import {
+  PageActionConsentInputSchema,
+  PageActionPreviewSchema,
+  PageActionRequestSchema,
+  PageActionRunInputSchema,
+} from "./page-actions.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
   PageAccessInput,
@@ -71,6 +77,7 @@ import {
   PageSectionOccurrence,
   PageVersionNumber,
 } from "./page-collaboration.js";
+import { PageEditEventSchema, PageEditInputSchema } from "./page-comments.js";
 import {
   PageSourceReadInputSchema,
   PageSourceReadSchema,
@@ -254,8 +261,14 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    sendComments: oc.input(PageEditInputSchema).output(eventIterator(PageEditEventSchema)),
     /** Read the current routine name and revision before offering confirmation. */
     routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
+    actionPreview: oc.input(PageActionRequestSchema).output(PageActionPreviewSchema),
+    allowActions: oc.input(PageActionConsentInputSchema).output(z.object({ ok: z.literal(true) })),
+    runAction: oc
+      .input(PageActionRunInputSchema)
+      .output(z.object({ ok: z.literal(true), operationId: Id, pending: z.boolean() })),
     /**
      * One live reading of a source the page declares, run with the caller's own connected apps.
      * The tool and arguments come from the stored page, never from the request.

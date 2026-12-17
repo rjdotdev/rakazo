@@ -14,7 +14,7 @@ const PAGE_IMAGE = "image:";
 let pageImages = new Map<string, string>();
 
 export function setPageImages(images: unknown) {
-  pageImages = new Map(
+  const next = new Map(
     images && typeof images === "object"
       ? Object.entries(images).filter(
           (entry): entry is [string, string] =>
@@ -22,10 +22,14 @@ export function setPageImages(images: unknown) {
         )
       : [],
   );
+  const changed =
+    next.size !== pageImages.size || [...next].some(([id, src]) => pageImages.get(id) !== src);
+  pageImages = next;
+  return changed;
 }
 
 /** The viewer loads nothing from the network, so pictures come embedded in the page. */
-function imageSource(value: unknown): string | undefined {
+export function imageSource(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   if (value.startsWith(PAGE_IMAGE)) return pageImages.get(value.slice(PAGE_IMAGE.length));
   return DATA_IMAGE.test(value) ? value : undefined;

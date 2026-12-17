@@ -5,11 +5,13 @@ import {
   renderTokensCss,
   webLightTokens,
 } from "@rakazo/ui-tokens";
+import { BRAND_CSS } from "./brand.js";
 import { CALENDAR_CSS } from "./calendar.js";
 import { CONTROLS_CSS } from "./controls.js";
 import { DATAVIZ_CSS } from "./dataviz-styles.js";
 import { ICON_CSS } from "./icon.js";
 import { MEDIA_CSS } from "./media-styles.js";
+import { SIGNATURE_CSS } from "./signature-styles.js";
 import { TEXT_KIT_CSS } from "./text.js";
 
 // Print is always light: paper has no dark mode, and shadows print as grey smudges.
@@ -27,26 +29,26 @@ const LIGHT_PALETTE = palette(pageKitPalette.light);
 // Sizes are in rem so the whole page steps up together on wide screens.
 const KIT_CSS = `
 *,*::before,*::after{box-sizing:border-box}
-:root{--rk-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",sans-serif;--rk-secondary:color-mix(in srgb,var(--foreground) 60%,transparent);--rk-tertiary:color-mix(in srgb,var(--foreground) 40%,transparent);--rk-line:color-mix(in srgb,var(--foreground) 15%,transparent);--rk-hairline:color-mix(in srgb,var(--foreground) 9%,transparent);--rk-track:color-mix(in srgb,var(--foreground) 8%,transparent);--rk-fill:color-mix(in srgb,var(--foreground) 7%,transparent);${DARK_PALETTE}}
-[data-theme="light"]{${LIGHT_PALETTE}--rk-secondary:color-mix(in srgb,var(--foreground) 64%,transparent);--rk-on-c5:${pageKitPalette.shared.onDeepTone}}
+:root{--rk-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",sans-serif;--rk-secondary:color-mix(in srgb,var(--foreground) 70%,transparent);--rk-tertiary:color-mix(in srgb,var(--foreground) 50%,transparent);--rk-line:color-mix(in srgb,var(--foreground) 15%,transparent);--rk-hairline:color-mix(in srgb,var(--foreground) 9%,transparent);--rk-track:color-mix(in srgb,var(--foreground) 8%,transparent);--rk-fill:color-mix(in srgb,var(--foreground) 7%,transparent);${DARK_PALETTE}}
+[data-theme="light"]{${LIGHT_PALETTE}--rk-secondary:color-mix(in srgb,var(--foreground) 72%,transparent);--rk-on-c5:${pageKitPalette.shared.onDeepTone}}
 :root{--rk-on-c1:${pageKitPalette.shared.onTone};--rk-on-c2:${pageKitPalette.shared.onTone};--rk-on-c3:${pageKitPalette.shared.onTone};--rk-on-c4:${pageKitPalette.shared.onTone};--rk-on-c5:${pageKitPalette.shared.onTone}}
 html{font-size:16px}
 html,body{margin:0;background:var(--background);color:var(--foreground);font-family:var(--rk-font);line-height:1.5;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;-webkit-text-size-adjust:100%}
-body{font-size:1rem}
-.rk-page{max-width:calc(700px + 6rem);margin:0 auto;padding:2.25rem 3rem calc(2.5rem + var(--rk-bottom-inset,0px));display:flex;flex-direction:column;gap:1rem}
-.rk-page[data-width="wide"]{max-width:calc(960px + 6rem)}
-.rk-page[data-width="full"]{max-width:none}
+body{font-size:1rem;overflow-x:clip}
+.rk-page{--rk-page-max:calc(700px + 6rem);--rk-pad-x:3rem;max-width:var(--rk-page-max);margin:0 auto;padding:2.25rem var(--rk-pad-x) calc(2.5rem + var(--rk-bottom-inset,0px));display:flex;flex-direction:column;gap:1rem}
+.rk-page[data-width="wide"]{--rk-page-max:calc(1200px + 6rem)}
+.rk-page[data-width="full"]{--rk-page-max:100vw;max-width:none}
 .rk-header{display:flex;flex-direction:column;gap:.75rem;margin-bottom:1.75rem}
-.rk-title{margin:0;font-size:1.875rem;line-height:1.2;font-weight:600;letter-spacing:-0.012em;overflow-wrap:anywhere}
+.rk-title{margin:0;font-size:2.25rem;line-height:1.15;font-weight:700;letter-spacing:-0.022em;overflow-wrap:anywhere}
 .rk-summary{margin:0;font-size:1rem;line-height:1.5}
 .rk-section{min-width:0;display:flex;flex-direction:column;gap:0.9rem}
 .rk-page>.rk-section{margin-bottom:.5rem}
 .rk-page>:not(.rk-header)+.rk-section[data-headed]{margin-top:1.25rem}
 .rk-section-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.6rem 1.2rem}
 .rk-actions{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.5rem 1rem}
-.rk-heading{margin:0;font-size:1.5rem;line-height:1.25;font-weight:500;letter-spacing:-0.01em}
+.rk-heading{margin:0;font-size:1.5rem;line-height:1.25;font-weight:600;letter-spacing:-0.015em}
 .rk-section .rk-section .rk-heading{font-size:1.25rem}
-.rk-section[data-card]{padding:1.125rem 1.125rem 1.25rem;border:1px solid var(--rk-line);border-radius:16px;gap:0.96rem}
+.rk-section[data-card]{padding:1.125rem 1.125rem 1.25rem;border:1px solid var(--rk-line);border-radius:16px;gap:0.96rem;background:var(--rk-surface);box-shadow:var(--rk-card-shadow)}
 .rk-section[data-card]>.rk-section-head .rk-heading{font-size:1rem;line-height:1.3;font-weight:600;letter-spacing:0}
 .rk-caption{margin:-.4rem 0 0;font-size:.875rem;line-height:1.4;color:var(--rk-secondary)}
 .rk-grid{display:grid;gap:1rem;align-items:stretch;grid-template-columns:repeat(var(--rk-columns),minmax(0,1fr))}
@@ -62,10 +64,11 @@ body{font-size:1rem}
 .rk-callout[data-tone="success"]{--rk-tone:var(--rk-success)}
 .rk-callout[data-tone="warning"]{--rk-tone:var(--rk-warning)}
 .rk-callout[data-tone="danger"]{--rk-tone:var(--rk-danger)}
-.rk-metrics{display:grid;gap:1rem 1.75rem;grid-template-columns:repeat(auto-fit,minmax(max(min(100%,var(--rk-metric-min,7rem)),calc((100% - (var(--rk-columns) - 1) * 1.75rem) / var(--rk-columns))),1fr));padding-top:.5rem}
-.rk-metric{min-width:0}
-.rk-metric-value{font-size:1.5rem;line-height:1.875rem;font-weight:500;letter-spacing:-.016em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.rk-metric-label{margin-top:.5rem;font-size:.875rem;line-height:1.25rem;letter-spacing:.006em}
+.rk-metrics{display:grid;gap:.75rem;grid-template-columns:repeat(auto-fit,minmax(max(min(100%,var(--rk-metric-min,7rem)),calc((100% - (var(--rk-columns) - 1) * 1.75rem) / var(--rk-columns))),1fr));padding-top:.5rem}
+.rk-metric{min-width:0;padding:1rem 1.125rem;border:1px solid var(--rk-line);border-radius:14px;background:var(--rk-surface);box-shadow:var(--rk-card-shadow)}
+.rk-section[data-card] .rk-metric{border-color:transparent;background:var(--rk-fill);box-shadow:none}
+.rk-metric-value{font-size:1.875rem;line-height:2.25rem;font-weight:650;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.rk-metric-label{margin-top:.25rem;color:var(--rk-secondary);font-size:.875rem;line-height:1.25rem;letter-spacing:.006em}
 .rk-metric-detail{margin-top:.25rem;font-size:.875rem;line-height:1.25rem;letter-spacing:.006em;color:var(--rk-secondary)}
 .rk-delta{display:inline-flex;align-items:baseline;gap:.25rem;font-weight:500;font-variant-numeric:tabular-nums}
 .rk-metric-detail-note{color:var(--rk-secondary)}
@@ -199,9 +202,9 @@ body{font-size:1rem}
 .rk-error{width:100%;max-width:640px;margin:0 auto;padding:1rem 1.2rem;border:1px solid var(--rk-line);border-radius:12px}
 .rk-error-title{margin:0 0 .4rem;font-size:1rem;font-weight:600}
 .rk-error pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:.8rem/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--rk-secondary)}
-@media (min-width:721px){[data-touch] .rk-page{padding:2rem 2rem calc(2.5rem + var(--rk-bottom-inset,0px))}[data-touch] .rk-header{margin-bottom:1.5rem}[data-touch] .rk-properties{gap:.52rem}}
+@media (min-width:721px){[data-touch] .rk-page{--rk-pad-x:2rem;padding:2rem var(--rk-pad-x) calc(2.5rem + var(--rk-bottom-inset,0px))}[data-touch] .rk-header{margin-bottom:1.5rem}[data-touch] .rk-properties{gap:.52rem}}
 @media (max-width:720px){
-.rk-page{padding:1.5rem 1rem calc(2rem + var(--rk-bottom-inset,0px));gap:.75rem}
+.rk-page{--rk-pad-x:1rem;padding:1.5rem var(--rk-pad-x) calc(2rem + var(--rk-bottom-inset,0px));gap:.75rem}
 .rk-header{gap:.5rem;margin-bottom:.75rem}
 .rk-title{font-size:1.625rem}
 .rk-heading{font-size:1.25rem}
@@ -239,4 +242,4 @@ const RHYTHM_CSS = `
 .rk-section>.rk-section-head+.rk-section-fold:not([data-open]){margin-top:0}
 `;
 
-export const PAGE_STYLES = `${renderTokensCss()}\n${KIT_CSS}\n${TEXT_KIT_CSS}\n${DATAVIZ_CSS}\n${CONTROLS_CSS}\n${MEDIA_CSS}\n${CALENDAR_CSS}\n${ICON_CSS}\n${RHYTHM_CSS}`;
+export const PAGE_STYLES = `${renderTokensCss()}\n${KIT_CSS}\n${TEXT_KIT_CSS}\n${DATAVIZ_CSS}\n${CONTROLS_CSS}\n${MEDIA_CSS}\n${CALENDAR_CSS}\n${ICON_CSS}\n${SIGNATURE_CSS}\n${RHYTHM_CSS}\n${BRAND_CSS}`;

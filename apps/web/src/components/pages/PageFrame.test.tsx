@@ -1,17 +1,48 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { PageDrawing, usePageDrawing } from "./PageDrawing";
 import { PageFrame } from "./PageFrame";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   document.body.replaceChildren();
+});
+
+it("replays an unchanged action outcome after the new layout swaps in", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const props = {
+    document: "<p>x</p>",
+    title: "Board",
+    interactive: true,
+    actionOutcomes: [{ actionId: "send", operationId: "op", state: "running" as const }],
+  };
+  await act(async () => root.render(<PageFrame {...props} />));
+  const frame = container.querySelector("iframe")!;
+  const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        data: { type: "rakazo-page:height", height: 300 },
+      }),
+    );
+  });
+  answers.mockClear();
+  await act(async () =>
+    root.render(<PageFrame {...props} swap={{ code: "new", images: {}, revision: 2 }} />),
+  );
+  expect(answers.mock.calls.map(([message]) => message)).toMatchObject([
+    { type: "rakazo-page:swap" },
+    { type: "rakazo-page:action-state", id: "send", state: "running" },
+  ]);
+  await act(async () => root.unmount());
 });
 
 it("copies what its own page asks from the app's frame and answers whether it worked", async () => {
@@ -271,6 +302,22 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   });
   await act(async () => pushing.root.unmount());
 
+  const pending = deferred<{ value: number }>();
+  const swapped = await render({ interactive: true, onSource: () => pending.promise });
+  await swapped.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  await act(async () =>
+    swapped.root.render(
+      <PageFrame document="<p>x</p>" title="Sales" interactive onSource={onSource} />,
+    ),
+  );
+  await swapped.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  pending.resolve({ value: 0 });
+  await flush();
+  expect(swapped.answers()).toEqual([
+    { type: "rakazo-page:source", id: "sales", ok: true, value: [1, 2], asOf },
+  ]);
+  await act(async () => swapped.root.unmount());
+
   const failing = await render({
     interactive: true,
     onSource: vi.fn(async () => {
@@ -293,49 +340,4 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   expect(bare.answers()).toEqual([]);
   await act(async () => preview.root.unmount());
   await act(async () => bare.root.unmount());
-});
-
-it("does not forward queued routine requests from an older Page revision", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const container = document.body.appendChild(document.createElement("div"));
-  const root = createRoot(container);
-  const onRun = vi.fn();
-  function Page({ version }: { version: number }) {
-    const drawing = usePageDrawing("<p>Example</p>", true, version);
-    return (
-      <PageDrawing
-        drawing={drawing}
-        title="Page"
-        routineVersion={version}
-        onRunRoutine={(id) => onRun(version, id)}
-      />
-    );
-  }
-  await act(async () => root.render(<Page version={1} />));
-  const oldFrame = container.querySelector("iframe")!;
-  const old = oldFrame.contentWindow;
-  await act(async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: { type: "rakazo-page:height", height: 500 },
-        source: old,
-      }),
-    );
-  });
-  expect(container.querySelector('[data-testid="page-loading"]')).toBeNull();
-  await act(async () => root.render(<Page version={2} />));
-  const frame = container.querySelector("iframe")!;
-  expect(container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
-  expect(frame.contentWindow).not.toBe(old);
-  frame.focus();
-  const data = { type: "rakazo-page:run-routine", id: "routine-1", gesture: "k:1" };
-  await act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data, source: old }));
-  });
-  expect(onRun).not.toHaveBeenCalled();
-  await act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow }));
-  });
-  expect(onRun).toHaveBeenCalledExactlyOnceWith(2, "routine-1");
-  await act(async () => root.unmount());
 });

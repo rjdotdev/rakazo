@@ -48,6 +48,26 @@ describePostgres("content encryption (PostgreSQL)", () => {
     clients.push(db);
     return db;
   }
+  it("keeps page comments sealed when a run records its saved version", () =>
+    runAsSystem("test fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Edit", status: "queued" },
+      });
+      const pageEdit = { spots: [{ note: "Move launch to Thursday" }] };
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, trigger: "user", status: "queued", pageEdit },
+      });
+      expect(run.pageEdit).toEqual(pageEdit);
+      const saved = { ...pageEdit, saved: 2 };
+      await prisma.run.update({ where: { id: run.id }, data: { pageEdit: saved } });
+      const stored = await raw.query('SELECT "pageEdit" FROM runs WHERE id = $1', [run.id]);
+      expect(stored.rows[0].pageEdit).toHaveProperty("$sealed");
+      expect(JSON.stringify(stored.rows)).not.toContain("Move launch");
+      expect(
+        await prisma.run.findUniqueOrThrow({ where: { id: run.id }, select: { pageEdit: true } }),
+      ).toEqual({ pageEdit: saved });
+    }));
+
   it("previews an encrypted undelivered peer answer ahead of an older ordinary reply", () =>
     runAsSystem("test fixture", async () => {
       const task = await prisma.task.create({

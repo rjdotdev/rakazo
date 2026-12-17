@@ -194,3 +194,40 @@ it("reports repeated headings separately and finds a pending anchor after a reve
     "*",
   );
 });
+
+it("reports its sections again for a newer version whose headings are the same", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await import("./runtime.js");
+  runInlineScripts();
+  vi.spyOn(Element.prototype, "getClientRects").mockImplementation(
+    () => ({ length: 1 }) as DOMRectList,
+  );
+  const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+  document.body.replaceChildren();
+  const code = (n: number) =>
+    pageViewerCode(`export default () => <><h2>Totals</h2><p>{${n}}</p></>;`);
+  await act(async () => {
+    window.RakazoPage!.mount({
+      code: code(1),
+      theme: "light",
+      errorTitle: "Page error",
+      review: true,
+    });
+    await flush();
+  });
+  const reports = () =>
+    posted.mock.calls.filter(
+      ([message]) => (message as { type?: string }).type === "rakazo-page:sections",
+    );
+  const before = reports().length;
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        data: { type: "rakazo-page:swap", code: code(2), images: {} },
+        source: null,
+      }),
+    );
+    await flush();
+  });
+  expect(reports().length).toBeGreaterThan(before);
+});

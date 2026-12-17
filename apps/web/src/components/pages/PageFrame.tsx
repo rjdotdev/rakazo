@@ -1,6 +1,10 @@
+import type { FrameComments, FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
+import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageDetail, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCopyRequest,
@@ -12,11 +16,17 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+import type { PageActionReport } from "./page-action-report";
+
+export type PageFrameComments = FrameComments & {
+  overlay: ReactNode;
+  onExit: () => void;
+};
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -35,10 +45,14 @@ export function PageFrame({
   onReply,
   onAsk,
   onRunRoutine,
+  onRunAction,
+  actionOutcomes,
   onSource,
   onSections,
   onSaveState,
   onEscape,
+  comments,
+  swap,
 }: {
   document: string;
   title: string;
@@ -50,7 +64,12 @@ export function PageFrame({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
-  onRunRoutine?: (id: string) => void;
+  onRunRoutine?: (id: string, report: PageActionReport) => void;
+  actionOutcomes?: PageDetail["actionOutcomes"];
+  onRunAction?: (
+    request: { id: string; values?: Record<string, string | number> },
+    report: PageActionReport,
+  ) => void;
   /**
    * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
    * interactive frame is answered, and the page supplies nothing but the source's id.
@@ -62,8 +81,13 @@ export function PageFrame({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
+  comments?: PageFrameComments;
+  swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();
+  const frameComments = usePageFrameComments(comments, swap, actionOutcomes);
+  const currentSource = useRef(onSource);
+  currentSource.current = onSource;
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
@@ -71,6 +95,7 @@ export function PageFrame({
   const receive = useCallback(
     (data: unknown, answer: (message: object) => void, focused: boolean) => {
       if (!data || typeof data !== "object") return;
+      frameComments.remember(answer);
       const message = data as {
         type?: unknown;
         height?: unknown;
@@ -86,6 +111,7 @@ export function PageFrame({
             "--page-height": `${height}px`,
           } as CSSProperties);
         }
+        frameComments.drew(document, answer);
         const scrollHeight = message.scrollHeight;
         onHeight?.(
           scrollablePreview &&
@@ -97,6 +123,7 @@ export function PageFrame({
         );
         return;
       }
+      if (frameComments.take(data, interactive)) return;
       const sections = onSections && pageReviewSections(data);
       if (sections) onSections(sections);
       const values = interactive && onSaveState ? pageStateRequest(data) : null;
@@ -107,12 +134,10 @@ export function PageFrame({
       const source = interactive && onSource ? pageSourceRequest(data) : null;
       if (source) {
         // `push` carries the readings the host makes on the server's signals, to this page alone.
-        const push = (result: { value?: unknown; asOf?: unknown; error?: unknown }) =>
-          answer(pageSourceAnswer(source.id, result));
-        void onSource?.(source.id, push).then(
-          (result) => answer(pageSourceAnswer(source.id, result)),
-          () => answer(pageSourceAnswer(source.id, null)),
-        );
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) => {
+          if (currentSource.current === onSource) answer(pageSourceAnswer(source.id, result));
+        };
+        void onSource?.(source.id, push).then(push, () => push(null));
         return;
       }
       const { gesture } = message;
@@ -133,7 +158,17 @@ export function PageFrame({
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
-        onRunRoutine(routineId);
+        onRunRoutine(routineId, (state, text) =>
+          answer(pageActionState("routine", routineId, state, text)),
+        );
+        return;
+      }
+      const action = pageActionRequest(data);
+      if (action && onRunAction) {
+        usedGesture.current = gesture;
+        onRunAction(action, (state, text) =>
+          answer(pageActionState("action", action.id, state, text)),
+        );
         return;
       }
       const copy = pageCopyRequest(data);
@@ -147,10 +182,13 @@ export function PageFrame({
     },
     [
       interactive,
+      frameComments,
       onAsk,
+      document,
       onHeight,
       onReply,
       onRunRoutine,
+      onRunAction,
       onSaveState,
       onSections,
       onSource,
@@ -163,7 +201,7 @@ export function PageFrame({
       <div
         ref={box}
         style={drawnAt}
-        className={`h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
+        className={`relative h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
       >
         <SandboxedHtmlViewer
           html={document}
@@ -171,8 +209,9 @@ export function PageFrame({
           className="bg-transparent"
           previewScrollTop={previewScrollTop}
           onFrameMessage={receive}
-          onEscape={interactive ? onEscape : undefined}
+          onEscape={interactive ? (comments?.on ? comments.onExit : onEscape) : undefined}
         />
+        {comments?.overlay}
       </div>
       {dialog}
     </>

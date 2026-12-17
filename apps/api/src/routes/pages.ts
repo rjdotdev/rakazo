@@ -1,6 +1,7 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
+import { pageActionOutcomes, pageActionRunner } from "../content/page-actions.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
 import {
@@ -15,6 +16,7 @@ import {
   revokePage,
   savePageReaderState,
 } from "../content/page-collaboration.js";
+import { sendPageComments } from "../content/page-comments.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
@@ -99,7 +101,7 @@ export function pagesRoutes(ctx: RouterContext) {
         listPages(deps.prisma, context.actor, input),
       ),
       get: authed.pages.get.handler(({ context, input }) =>
-        getPage(pageDeps(), context.actor, input),
+        getPage(pageDeps(), context.actor, input, pageActionOutcomes),
       ),
       rename: authed.pages.rename.handler(({ context, input }) =>
         renamePage(deps.prisma, context.actor, input.pageId, input.title, deps.events),
@@ -131,6 +133,15 @@ export function pagesRoutes(ctx: RouterContext) {
         );
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
+      actionPreview: authed.pages.actionPreview.handler(({ context, input }) =>
+        pageActionRunner(deps).preview(context.actor, input),
+      ),
+      allowActions: authed.pages.allowActions.handler(({ context, input }) =>
+        pageActionRunner(deps).allow(context.actor, input),
+      ),
+      runAction: authed.pages.runAction.handler(({ context, input }) =>
+        pageActionRunner(deps).run(context.actor, input),
+      ),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),
       ),
@@ -141,6 +152,15 @@ export function pagesRoutes(ctx: RouterContext) {
         for await (const frame of frames) {
           yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
         }
+      }),
+      sendComments: authed.pages.sendComments.handler(async function* ({ context, input }) {
+        yield* sendPageComments(
+          { ...deps, codexCatalog },
+          context.actor,
+          input,
+          context.signal,
+          context.stillAuthorized,
+        );
       }),
       ask: authed.pages.ask.handler(async function* ({ context, input }) {
         yield* askFromPage(

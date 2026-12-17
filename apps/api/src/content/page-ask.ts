@@ -1,6 +1,12 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import { readPublicTask } from "@rakazo/adapters";
-import type { Actor, PageAskEvent, PageAskInput, PublicTask } from "@rakazo/contracts";
+import type {
+  Actor,
+  PageAskEvent,
+  PageAskInput,
+  PageEditScope,
+  PublicTask,
+} from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED, PAGE_ANSWER_MAX_LENGTH, taskSettled } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, pageReply } from "@rakazo/core";
 import { ChatMovedError, IsolationError } from "@rakazo/db";
@@ -14,10 +20,38 @@ import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
 /** How long a page waits for its answer; a later reply still lands in the chat. */
 const PAGE_ASK_WAIT_MS = 10 * 60_000;
 
+export const pageAskNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
+
 export class PageAskNotAllowedError extends ClientError {
   constructor() {
     super("FORBIDDEN", "This page can't ask its bot.", "PAGE_ASK_NOT_ALLOWED");
   }
+}
+
+type OwnPage = {
+  id: string;
+  title: string;
+  botId: string | null;
+  groupId: string | null;
+  memberUserId: string | null;
+  currentVersion: number;
+};
+
+export async function ownPageChat(deps: RouterDeps, actor: Actor, pageId: string) {
+  const page: OwnPage | null = await deps.prisma.page.findFirst({
+    where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
+    select: {
+      id: true,
+      title: true,
+      botId: true,
+      groupId: true,
+      memberUserId: true,
+      currentVersion: true,
+    },
+  });
+  if (!page) throw new IsolationError();
+  const chat = page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
+  return { page, chat };
 }
 
 /**
@@ -33,24 +67,25 @@ export async function* askFromPage(
   /** For a signed-in session: the stream ends as other session streams do once it is not. */
   stillAuthorized?: () => Promise<boolean>,
 ): AsyncGenerator<PageAskEvent> {
-  const page = await deps.prisma.page.findFirst({
-    where: { id: input.pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: {
-      id: true,
-      title: true,
-      botId: true,
-      groupId: true,
-      memberUserId: true,
-      currentVersion: true,
-    },
-  });
-  if (!page) throw new IsolationError();
+  const { page, chat } = await ownPageChat(deps, actor, input.pageId);
   const version = await deps.prisma.pageVersion.findUnique({
     where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
     select: { abilities: true },
   });
-  const chat = page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
   if (!chat || !version?.abilities.includes("ask")) throw new PageAskNotAllowedError();
+  yield* askPageChat(deps, actor, page, chat, input, signal, stillAuthorized);
+}
+
+export async function* askPageChat(
+  deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
+  actor: Actor,
+  page: OwnPage,
+  chat: { groupId: string } | { botId: string },
+  input: Pick<PageAskInput, "text" | "clientNonce">,
+  signal?: AbortSignal,
+  stillAuthorized?: () => Promise<boolean>,
+  pageEdit?: PageEditScope,
+): AsyncGenerator<PageAskEvent> {
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
   if (consent.recipients.some((recipient) => !recipient.allowed))
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
@@ -66,12 +101,13 @@ export async function* askFromPage(
   }
   // Read before sending, so the follow sees every event the turn writes.
   const { cursor } = await threadHead(deps.prisma, target);
-  const clientNonce = `page-ask:${input.clientNonce}`;
+  const clientNonce = pageAskNonce(input.clientNonce);
   const sent = await sendAsUser(deps, actor, {
     ...chat,
     text: pageReply(input.text, [], page).text,
     clientNonce,
     expectedThreadId: target.threadId,
+    pageEdit,
     // In a group, the bot that made the page answers for it.
     ...(page.groupId && page.botId ? { mentions: [{ kind: "bot" as const, id: page.botId }] } : {}),
   });
@@ -88,7 +124,7 @@ export async function* askFromPage(
   const owner = { taskId: own.taskId, userId: actor.userId, spaceId: actor.spaceId };
   // What the task said before this question, when the question joined a turn already going.
   const earlierOutput =
-    own.seq === undefined
+    pageEdit || own.seq === undefined
       ? ""
       : ((await readPublicTask(deps.prisma, owner, own.seq))?.output ?? "");
   let task = await readPublicTask(deps.prisma, owner);
@@ -116,9 +152,11 @@ export async function* askFromPage(
   yield pageAskOutcome(task, earlierOutput);
 }
 
+const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
+
 function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {
   if (!task || !taskSettled(task.status))
-    return { kind: "failed", message: "The bot is still working. Its answer will be in the chat." };
+    return { kind: "failed", message: PAGE_ASK_STILL_WORKING };
   if (task.status === "failed" || task.status === "cancelled")
     return { kind: "failed", message: "The bot couldn't answer." };
   const text = taskAnswer(task, earlierOutput).trim();

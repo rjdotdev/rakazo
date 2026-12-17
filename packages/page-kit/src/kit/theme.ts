@@ -1,5 +1,7 @@
 import { pageKitPalette, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
+import type { Brand } from "./brand.js";
+import { BrandContext, displayStack } from "./brand.js";
 import type { DiagramEdge, DiagramNode } from "./diagram.js";
 import { layoutDiagram } from "./diagram.js";
 
@@ -15,6 +17,7 @@ const type = (fontSize: number, lineHeight: number, letterSpacing: string) => ({
 });
 const FONT_TOKENS = {
   family: FONT,
+  display: FONT,
   mono: MONO,
   heading1: type(30, 36, "-0.4px"),
   heading2: type(24, 30, "-0.25px"),
@@ -133,10 +136,36 @@ function subscribe(onChange: () => void) {
   };
 }
 
+const BRANDED = new Map<string, PageTheme>();
+
+function brandedTheme(base: PageTheme, brand: Brand): PageTheme {
+  const key = `${base.kind}:${brand.accent}:${brand.font ?? ""}`;
+  let themed = BRANDED.get(key);
+  if (!themed) {
+    const tones = brand[base.kind];
+    const alpha = SUBTLE_ALPHA[base.kind];
+    themed = {
+      ...base,
+      text: { ...base.text, accent: tones.text, onPrimary: tones.ink },
+      fill: {
+        ...base.fill,
+        primary: tones.fill,
+        accent: tones.fill,
+        accentSubtle: `${tones.fill}${alpha}`,
+      },
+      font: { ...base.font, display: brand.font ? displayStack(brand.font) : FONT },
+      dataviz: { ...base.dataviz, categorical: [tones.fill, ...base.dataviz.categorical.slice(1)] },
+    } as PageTheme;
+    BRANDED.set(key, themed);
+  }
+  return themed;
+}
+
 /** The page's colours, type and radii as values, so hand-drawn elements match the kit. */
 export function useTheme(): PageTheme {
   const kind = useSyncExternalStore(subscribe, currentKind, () => "dark" as Kind);
-  return THEMES[kind];
+  const brand = useContext(BrandContext);
+  return brand ? brandedTheme(THEMES[kind], brand) : THEMES[kind];
 }
 
 /** The automatic flow layout the Diagram uses, for pages that draw their own. */

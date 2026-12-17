@@ -1,0 +1,273 @@
+import type { FrameLocator, Page, Route } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { scriptCommentEdits } from "../helpers/page-comment-script";
+
+const TITLE = "Garden plan";
+const SOURCE = `export default function Garden() {
+  return <Page title="Garden plan" summary="A made-up weekly plan for a small vegetable bed.">
+    <Section heading="Watering">
+      <Text>Water twice a week.</Text>
+    </Section>
+    <Section heading="Planting">
+      <Text>Sow the beans in May.</Text>
+      <Text>Thin the carrots in June.</Text>
+    </Section>
+    <Section heading="Harvest">
+      <Table columns={["Crop", "Week"]} rows={[["Beans", "30"], ["Carrots", "27"]]} />
+    </Section>
+  </Page>;
+}`;
+
+function pageFrame(page: Page) {
+  return page
+    .locator(`iframe[title="${TITLE}"]`)
+    .last()
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+}
+
+test("an owner comments on parts of a page and the page changes in place", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `page-comments-${Date.now()}@rakazo.test`, "password12", "Garden Owner");
+  await completeOnboarding(page);
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `call save_page with ${JSON.stringify({ title: TITLE, source: SOURCE })}\nthen say Done.`,
+  );
+  await composer.press("Enter");
+  const card = page.getByTestId("page-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByRole("button", { name: `Open ${TITLE}` }).click();
+  const pageId = new URL(page.url()).searchParams.get("page")!;
+  const view = page.getByTestId("page-view");
+  const frame = pageFrame(page);
+  await expect(frame.getByText("Water twice a week.")).toBeVisible();
+  await scriptCommentEdits(page, pageId, {
+    "Make it daily.": [{ find: "Water twice a week.", replace: "Water every morning." }],
+    "Sow them earlier.": [{ find: "Sow the beans in May.", replace: "Sow the beans in April." }],
+    "Be exact.": [{ find: "Beans", replace: "Broad beans" }],
+  });
+
+  await frame.locator("body").evaluate((body) => {
+    (body.ownerDocument.defaultView as unknown as { rkMarker: string }).rkMarker = "same document";
+  });
+
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await frame.getByText("Water twice a week.").hover();
+  await frame.getByText("Water twice a week.").click();
+  const field = page.getByLabel("Your comment");
+  await expect(field).toBeFocused();
+  await field.fill("Make it daily.");
+
+  await page.getByRole("button", { name: "Add a comment" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
+  await expect(frame.getByText("Water twice a week.")).toHaveCount(0);
+  expect(
+    await frame.locator("body").evaluate((body) => {
+      return (body.ownerDocument.defaultView as unknown as { rkMarker?: string }).rkMarker;
+    }),
+  ).toBe("same document");
+
+  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await frame.getByText("Sow the beans in May.").click();
+  await page.getByLabel("Your comment").fill("Sow them earlier.");
+  await page.getByLabel("Your comment").press("Enter");
+  await frame.getByText("Thin the carrots in June.").click();
+  await page.getByLabel("Your comment").fill("Say when to stop thinning.");
+  await page.getByLabel("Your comment").press("Enter");
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("2 comments");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await frame.getByRole("cell", { name: "Beans" }).click();
+  await page.getByLabel("Your comment").fill("Be exact.");
+  await page.getByLabel("Your comment").press("Enter");
+  await page.route("**/rpc/pages/sendComments", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(frame.locator(".rk-skel").first()).toBeVisible();
+  await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
+  const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
+  expect(detail.currentVersion).toBe(4);
+});
+
+const FINANCE_TITLE = "Cash flow";
+const FINANCE = `export default function CashFlow() {
+  return <Page width="wide" title="Cash flow" summary="Made-up monthly figures for a small studio, to show how a page looks.">
+    <Section heading="This month">
+      <Metrics metrics={[{ value: "$48,200", label: "Cash in" }, { value: "$31,900", label: "Cash out" }, { value: "$16,300", label: "Net", tone: "success" }]} />
+    </Section>
+    <Section heading="Balance over the year">
+      <LineChart points={[{ label: "Jan", value: 21 }, { label: "Mar", value: 24 }, { label: "May", value: 23 }, { label: "Jul", value: 29 }, { label: "Sep", value: 33 }, { label: "Nov", value: 38 }]} floor={0} labels={["Balance"]} unit="k" />
+    </Section>
+    <Section heading="Largest costs">
+      <Table columns={["Cost", "Amount"]} rows={[["Rent", "$9,000"], ["Payroll", "$17,400"], ["Software", "$2,100"]]} />
+      <Text>Payroll is the biggest cost and grows every spring.</Text>
+    </Section>
+  </Page>;
+}`;
+
+const settled = (frame: FrameLocator) =>
+  expect
+    .poll(() =>
+      frame.locator("body").evaluate(
+        () =>
+          document.getAnimations().filter((animation) => {
+            const end = animation.effect?.getComputedTiming().endTime ?? 0;
+            return animation.playState === "running" && Number.isFinite(Number(end));
+          }).length,
+      ),
+    )
+    .toBe(0);
+
+const financeFrame = (page: Page) =>
+  page
+    .locator(`iframe[title="${FINANCE_TITLE}"]`)
+    .last()
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+
+test("a finance page: every kind of block, a text selection, and what goes wrong", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `page-finance-${Date.now()}@rakazo.test`, "password12", "Studio Owner");
+  await completeOnboarding(page);
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `call save_page with ${JSON.stringify({ title: FINANCE_TITLE, source: FINANCE })}\nthen say Done.`,
+  );
+  await composer.press("Enter");
+  const card = page.getByTestId("page-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByRole("button", { name: `Open ${FINANCE_TITLE}` }).click();
+  const pageId = new URL(page.url()).searchParams.get("page")!;
+  const detail = await rpc<{ botId: string }>(page, "pages/get", { pageId });
+  const frame = financeFrame(page);
+  await scriptCommentEdits(page, pageId, {
+    "Call this Profit.": [{ find: 'label: "Net"', replace: 'label: "Profit"' }],
+    "Name the line Cash balance.": [
+      { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
+    ],
+    "Say rises, not grows.": [
+      {
+        find: "Payroll is the biggest cost and grows every spring.",
+        replace: "Payroll is the biggest cost and rises each spring.",
+      },
+    ],
+  });
+  await expect(frame.getByText("$48,200")).toBeVisible();
+  await settled(frame);
+  await frame.getByText("$16,300").hover();
+
+  const commentButton = page
+    .getByTestId("page-view")
+    .getByRole("button", { name: "Comment", exact: true });
+  await commentButton.hover();
+  await commentButton.click();
+  await expect(page.getByRole("button", { name: "Commenting" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.mouse.move(640, 20);
+  await frame.getByText("$16,300").hover();
+
+  await frame.getByText("$16,300").click();
+  const field = page.getByLabel("Your comment");
+  await expect(field).toBeFocused();
+  await field.fill("Call this Profit.");
+  await page.getByRole("button", { name: "Add a comment" }).hover();
+  await page.getByLabel("Your comment").press("Enter");
+
+  await frame.getByText("grows every spring").scrollIntoViewIfNeeded();
+  await frame.getByText("grows every spring").selectText();
+  await frame.getByText("grows every spring").dispatchEvent("mouseup");
+  await page.getByLabel("Your comment").fill("Say rises, not grows.");
+  await page.getByLabel("Your comment").press("Enter");
+
+  await frame
+    .locator(".rk-section", { hasText: "Balance over the year" })
+    .click({ position: { x: 500, y: 200 } });
+  await page.getByLabel("Your comment").fill("Name the line Cash balance.");
+  await page.getByLabel("Your comment").press("Enter");
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("3 comments");
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(3);
+
+  const slow = async (route: Route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await route.fallback();
+  };
+  await page.route("**/rpc/pages/sendComments", slow);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(frame.locator(".rk-skel").first()).toBeVisible();
+  await expect(frame.getByText("$16,300")).toBeVisible();
+  await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
+  await frame.locator("body").evaluate(() => scrollTo(0, 0));
+  await expect(frame.locator(".rk-flash")).toHaveCount(0, { timeout: 10_000 });
+  await page.unroute("**/rpc/pages/sendComments", slow);
+
+  await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
+  await frame.getByRole("cell", { name: "Software" }).click();
+  await page.getByLabel("Your comment").fill("Is software really that low?");
+  await page.getByLabel("Your comment").press("Enter");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
+  await settled(frame);
+
+  await frame.getByRole("cell", { name: "Payroll" }).click();
+  await page.getByLabel("Your comment").fill("Is payroll right?");
+  await page.getByLabel("Your comment").press("Enter");
+  await rpc(page, "threads/send", {
+    botId: detail.botId,
+    text: `call save_page with ${JSON.stringify({
+      pageId,
+      edits: [{ find: 'label: "Cash in"', replace: 'label: "Cash in from clients this month"' }],
+    })}\nthen say Renamed a label.`,
+    clientNonce: `finance-label-${Date.now()}`,
+  });
+  await expect(frame.getByText("Cash in from clients this month")).toBeVisible({ timeout: 30_000 });
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(1);
+  const row = await frame.getByRole("row", { name: /Payroll/ }).boundingBox();
+  const badge = await frame.locator(".rk-badge", { hasText: "1" }).boundingBox();
+  expect(Math.abs(badge!.y - row!.y)).toBeLessThan(row!.height);
+  await page.mouse.move(640, 20);
+  await settled(frame);
+
+  const costs = FINANCE.slice(
+    FINANCE.indexOf('<Section heading="Largest costs">'),
+    FINANCE.indexOf("</Section>", FINANCE.indexOf('<Section heading="Largest costs">')) +
+      "</Section>".length,
+  ).replace("grows every spring", "rises each spring");
+  await rpc(page, "threads/send", {
+    botId: detail.botId,
+    text: `call save_page with ${JSON.stringify({
+      pageId,
+      edits: [{ find: costs, replace: "" }],
+    })}\nthen say Removed the costs.`,
+    clientNonce: `finance-other-${Date.now()}`,
+  });
+  await expect(frame.getByText("Largest costs")).toHaveCount(0, { timeout: 30_000 });
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(0);
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("1 comment");
+  await page.mouse.move(640, 20);
+  await settled(frame);
+
+  await expect(async () => {
+    await page.getByRole("button", { name: "Commenting" }).focus();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Comment", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+      { timeout: 1_500 },
+    );
+  }).toPass({ timeout: 15_000 });
+  await expect(page.getByTestId("page-view")).toBeVisible();
+});

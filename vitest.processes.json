@@ -30,6 +30,7 @@
   "packages/logging/src/redaction.test.ts",
   "packages/testkit/src/evals/cli.test.ts",
   "packages/testkit/src/evals/compare.test.ts",
+  "packages/testkit/src/evals/page-render.test.ts",
   "packages/testkit/src/evals/suites/approval.test.ts",
   "packages/testkit/src/flows/cli.test.ts",
   "packages/testkit/src/flows/freshcart.test.ts",

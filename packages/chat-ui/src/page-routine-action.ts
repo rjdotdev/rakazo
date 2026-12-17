@@ -1,8 +1,10 @@
 import type { PageRoutineAction, PageRoutinePreview } from "@rakazo/contracts";
+import type { PageActionStateName } from "@rakazo/core";
 import { isServerUnreachable, isUnreadableResponse, newClientId } from "@rakazo/core";
 import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
+export type PageRunReport = (state: PageActionStateName) => void;
 type Offer = { name: string; retry: boolean; cancel(): void; run(): void };
 
 /** The web and native hosts render their own dialogs and share the same one-shot action. */
@@ -20,9 +22,10 @@ export function usePageRoutineConfirmation({
   const pending = useRef<AbortSignal | null>(null);
   const [offer, setOffer] = useState<Offer | null>(null);
 
-  async function prepare(input: PageRoutineAction, signal: AbortSignal) {
+  async function prepare(input: PageRoutineAction, signal: AbortSignal, report?: PageRunReport) {
     if (signal.aborted || pending.current) return;
     pending.current = signal;
+    report?.("confirming");
     function release() {
       signal.removeEventListener("abort", release);
       if (pending.current !== signal) return;
@@ -42,16 +45,19 @@ export function usePageRoutineConfirmation({
           cancel() {
             if (used) return;
             used = true;
+            report?.("idle");
             release();
           },
           run() {
             if (used || signal.aborted) return;
             used = true;
             setOffer(null);
+            report?.("running");
             void run(payload, signal).then(
               () => {
                 if (!signal.aborted) {
                   release();
+                  report?.("done");
                   onStarted();
                 }
               },
@@ -59,9 +65,11 @@ export function usePageRoutineConfirmation({
                 if (signal.aborted) return;
                 // Either way the run may have started, so Try again keeps the same nonce.
                 if (isServerUnreachable(error) || isUnreadableResponse(error)) {
+                  report?.("confirming");
                   show(true);
                 } else {
                   release();
+                  report?.("failed");
                   onError(error, "run");
                 }
               },
@@ -72,7 +80,10 @@ export function usePageRoutineConfirmation({
       show(false);
     } catch (error) {
       release();
-      if (!signal.aborted) onError(error, "preview");
+      if (!signal.aborted) {
+        report?.("failed");
+        onError(error, "preview");
+      }
     }
   }
 

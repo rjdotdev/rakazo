@@ -14,6 +14,8 @@ import {
   followStream,
   newClientId,
   PAGE_RUNTIME_PATH,
+  pageLibraries,
+  pageLibraryPath,
   pageReply,
   pageReplyText,
   pageViewerDocument,
@@ -68,17 +70,21 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(): Promise<string> {
-  const response = await fetch(PAGE_RUNTIME_PATH);
-  if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
+async function fetchScript(path: string): Promise<string> {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return response.text();
 }
+
+const fetchPageRuntime = () => fetchScript(PAGE_RUNTIME_PATH);
 
 export type PageContent = {
   code: string;
   images: PageImages;
   readImage: (imageId: string) => { queryKey: QueryKey; queryFn: () => Promise<PageImageSource> };
 };
+
+type DrawnPage = { code: string; images: Record<string, string>; revision: PageContent };
 
 export function usePageContent(
   page: { code: string; images: PageImages } | null | undefined,
@@ -104,7 +110,17 @@ export function useReviewedPageContent(
   page: { code: string; images: PageImages; version: number } | undefined,
 ): PageContent | undefined {
   const queries = useSpaceQueries();
-  return usePageContent(pageId ? page : undefined, (imageId) => ({
+  const code = page?.code;
+  const images = page?.images;
+  const version = page?.version;
+  const content = useMemo(
+    () =>
+      pageId && code !== undefined && images && version !== undefined
+        ? { code, images, version }
+        : undefined,
+    [pageId, code, images, version],
+  );
+  return usePageContent(content, (imageId) => ({
     queryKey: [...queries.pageReviews.image.key(), imageId],
     queryFn: () =>
       queries.pageReviews.image.call({ pageId: pageId!, version: page!.version, imageId }),
@@ -156,8 +172,15 @@ export function usePageDocument(
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
   runRoutine = false,
-  routineVersion?: number,
-): { document: string | null; failed: boolean; retry: () => void } {
+  inPlace = false,
+  actions = false,
+): {
+  document: string | null;
+  failed: boolean;
+  retry: () => void;
+  latest?: DrawnPage;
+  booted?: DrawnPage;
+} {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
   // The surface follows the theme, so it is read again whenever the theme changes.
@@ -168,14 +191,56 @@ export function usePageDocument(
   const errorTitle = t`This page couldn't be shown.`;
   const savedState = useRef(state);
   savedState.current = state;
-  const code = content?.code;
-  const images = usePageImages(content);
+  const latestCode = content?.code;
+  const latestImages = usePageImages(content);
+  const latest =
+    latestCode !== undefined && latestImages !== undefined
+      ? { code: latestCode, images: latestImages, revision: content! }
+      : undefined;
+  const [first, setFirst] = useState(latest);
+  const rebuildKey = [
+    theme,
+    surface,
+    touch,
+    reply,
+    ask,
+    runRoutine,
+    actions,
+    live,
+    bottomInset,
+    review,
+  ]
+    .concat(reviewAnchor?.section ?? "", String(reviewAnchor?.sectionOccurrence), i18n.locale)
+    .join("|");
+  const [builtFor, setBuiltFor] = useState(rebuildKey);
+  if (inPlace && latest) {
+    const lacking =
+      first !== undefined &&
+      pageLibraries(latest.code).some((name) => !pageLibraries(first.code).includes(name));
+    if (!first || lacking || builtFor !== rebuildKey) setFirst(latest);
+  }
+  if (builtFor !== rebuildKey) setBuiltFor(rebuildKey);
+  const code = inPlace ? first?.code : latestCode;
+  const images = inPlace ? first?.images : latestImages;
+  const libraryNames = code === undefined ? [] : pageLibraries(code);
+  const libraries = useQueries({
+    queries: libraryNames.map((name) => ({
+      queryKey: ["page-library", name],
+      queryFn: () => fetchScript(pageLibraryPath(name)),
+      staleTime: Infinity,
+    })),
+  });
+  const librariesReady = libraries.every((library) => library.data !== undefined);
+  const librariesFailed = libraries.some(
+    (library) => library.isError && library.data === undefined,
+  );
   const viewerDocument = useMemo(
     () =>
-      runtime.data === undefined || code === undefined || images === undefined
+      runtime.data === undefined || code === undefined || images === undefined || !librariesReady
         ? null
         : pageViewerDocument({
             runtime: runtime.data,
+            libraries: libraries.map((library) => library.data!),
             code,
             images,
             theme,
@@ -185,6 +250,7 @@ export function usePageDocument(
             reply,
             ask,
             runRoutine,
+            actions,
             live,
             bottomInset,
             review,
@@ -196,7 +262,8 @@ export function usePageDocument(
     [
       runtime.data,
       code,
-      routineVersion,
+      librariesReady,
+      libraryNames.join(),
       images,
       theme,
       errorTitle,
@@ -205,6 +272,7 @@ export function usePageDocument(
       reply,
       ask,
       runRoutine,
+      actions,
       live,
       bottomInset,
       review,
@@ -213,8 +281,18 @@ export function usePageDocument(
     ],
   );
   const { refetch } = runtime;
-  const retry = useCallback(() => void refetch(), [refetch]);
-  return { document: viewerDocument, failed: runtime.isError && runtime.data === undefined, retry };
+  const client = useQueryClient();
+  const retry = useCallback(() => {
+    void refetch();
+    void client.refetchQueries({ queryKey: ["page-library"], type: "active" });
+  }, [refetch, client]);
+  return {
+    document: viewerDocument,
+    failed: (runtime.isError && runtime.data === undefined) || librariesFailed,
+    retry,
+    latest,
+    booted: inPlace ? first : undefined,
+  };
 }
 
 /** The chat a page's questions go to; null for a page with none. */
@@ -298,6 +376,19 @@ export function usePageSourceReader(
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
+export async function ensurePageAiConsent(
+  rpc: RpcClient,
+  chat: { botId: string } | { groupId: string },
+  signal?: AbortSignal,
+) {
+  await ensureAiDataConsent({
+    uses: ASK_USES,
+    status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+    allow: (input) => rpc.aiConsent.allow(input),
+  });
+}
+
 /**
  * A page's question to its bot, answered with the text of the bot's reply; null when there is
  * none. The question is a message in the chat, so its AI data sharing is confirmed first.
@@ -313,14 +404,7 @@ export async function askPageBot(
   const answer = await bestEffort(
     "page ask",
     (async () => {
-      await ensureAiDataConsent({
-        uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
-        // A page that closes takes its unanswered prompt with it.
-        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        // An accepted grant can also be serving another open page.
-        allow: (input) => rpc.aiConsent.allow(input),
-      });
+      await ensurePageAiConsent(rpc, chat, signal);
       if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
@@ -336,7 +420,12 @@ export async function askPageBot(
   return answer ?? null;
 }
 
-type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };
+type Dock = {
+  node: HTMLElement | null;
+  page: { id: string; title: string } | null;
+  comments: { count: number; send: () => void } | null;
+  commentSlot: HTMLElement | null;
+};
 
 /**
  * One chat's open-page state: what opened the page (for focus), a Share asked for with it, and
@@ -345,7 +434,7 @@ type Dock = { node: HTMLElement | null; page: { id: string; title: string } | nu
 export function createPageSession() {
   let opener: { element: HTMLElement; ring: boolean } | null = null;
   let shareRequest: string | null = null;
-  let dock: Dock = { node: null, page: null };
+  let dock: Dock = { node: null, page: null, comments: null, commentSlot: null };
   const dockListeners = new Set<() => void>();
   const replyListeners = new Set<(text: string) => void>();
   return {
@@ -377,7 +466,10 @@ export function createPageSession() {
         if (
           merged.node === dock.node &&
           merged.page?.title === dock.page?.title &&
-          merged.page?.id === dock.page?.id
+          merged.page?.id === dock.page?.id &&
+          merged.commentSlot === dock.commentSlot &&
+          merged.comments?.count === dock.comments?.count &&
+          merged.comments?.send === dock.comments?.send
         )
           return;
         dock = merged;
@@ -428,6 +520,14 @@ const noop: OpenPage = () => {};
 
 export function usePageSession(): PageSession | null {
   return useContext(PagesContext)?.session ?? null;
+}
+
+export function usePageCommentsQueued(): boolean {
+  const dock = usePageSession()?.dock;
+  return useSyncExternalStore(
+    dock?.subscribe ?? (() => () => {}),
+    () => (dock?.get().comments?.count ?? 0) > 0,
+  );
 }
 
 /** Opens a page by URL, remembering what opened it so focus can go back there. */

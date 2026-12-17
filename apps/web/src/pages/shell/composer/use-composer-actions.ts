@@ -518,6 +518,11 @@ export function useComposerActions({
         pendingAttachments,
         initialGroupTarget ?? botAttachmentKey(initialBotTarget),
       );
+      const queued = pageSession.dock.get().comments;
+      if (queued?.count && !draft.trim() && !attachments.length && !replyAtSend && !pointPicks) {
+        queued.send();
+        return true;
+      }
       const plan = resolveComposerSendPlan({
         text: draft,
         mentions,

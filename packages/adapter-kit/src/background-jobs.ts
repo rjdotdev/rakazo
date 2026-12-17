@@ -12,6 +12,7 @@ export interface BackgroundJobPayloads {
   [SEAT_SYNC_TASK]: { organizationId: string };
   "run.continue": { runId: string };
   "page.revise": { requestId: string };
+  "page.action": { id: string };
   /** Removes an installed page app whose token was never used: its install never finished. */
   "page.app-unused": { appId: string };
   "routine.wakeup": { routineId: string; scheduledFor: string };
@@ -288,6 +289,7 @@ const lifecycleEmailPayload = z.object({
 const payloadSchemas = {
   [SEAT_SYNC_TASK]: z.object({ organizationId: z.string().min(1) }),
   "page.revise": z.object({ requestId: z.string().min(1) }),
+  "page.action": z.object({ id: z.string().min(1) }),
   "page.app-unused": z.object({ appId: z.string().min(1) }),
   "run.continue": z.object({ runId: z.string().min(1) }),
   "routine.wakeup": z.object({

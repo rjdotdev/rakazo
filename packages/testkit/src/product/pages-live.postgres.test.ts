@@ -1,8 +1,15 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient, listPiCatalog } from "@rakazo/adapters";
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { InMemoryJobQueue } from "@rakazo/adapters";
+import {
+  ComposioConnector,
+  FakeComposioClient,
+  listPiCatalog,
+  pageActionJob,
+} from "@rakazo/adapters";
+import type { AppHandles } from "@rakazo/api/app";
+import type { PageDetail, ThreadSnapshot } from "@rakazo/contracts";
 import { PAGE_SOURCE_ERROR_CODES, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
@@ -39,6 +46,15 @@ const message = (subject: string, label: string) => ({
 
 /** Composio tools carry no read-only metadata, so the test declares the one Gmail read it uses. */
 class ReadDeclaringComposio extends ComposioConnector {
+  loseReply = false;
+
+  override async *execute(...args: Parameters<ComposioConnector["execute"]>) {
+    for await (const event of super.execute(...args)) {
+      if (this.loseReply && event.type === "result") throw new Error("Response lost");
+      yield event;
+    }
+  }
+
   override async discoverTools(...args: Parameters<ComposioConnector["discoverTools"]>) {
     return (await super.discoverTools(...args)).map((tool) =>
       tool.name === "GMAIL_FETCH_EMAILS" ? { ...tool, readOnly: true } : tool,
@@ -50,6 +66,9 @@ describeLive("live page sources", () => {
   let app: App;
   let stop: () => Promise<void>;
   let fake: FakeComposioClient;
+  let connector: ReadDeclaringComposio;
+  let jobs: InMemoryJobQueue;
+  let connectors: AppHandles["connectors"];
   let dataDir = "";
   const stamp = Date.now();
 
@@ -57,17 +76,20 @@ describeLive("live page sources", () => {
     dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-pages-live-"));
     const { createApp } = await import("@rakazo/api/app");
     fake = new FakeComposioClient();
+    connector = new ReadDeclaringComposio({ client: fake });
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
-      composio: new ReadDeclaringComposio({ client: fake }),
+      composio: connector,
     });
     app = handles.app;
     stop = handles.stop;
     harness = handles;
+    jobs = handles.jobs as InMemoryJobQueue;
+    connectors = handles.connectors;
   });
 
   afterAll(async () => {
@@ -256,6 +278,190 @@ describeLive("live page sources", () => {
     });
     expect(fake.executions.some((run) => run.tool === "GMAIL_SEND_EMAIL")).toBe(false);
     expect(sent()).toBe(messages);
+  });
+
+  it("runs a page's write action for its owner only, after they allow the declared set", async () => {
+    const owner = await viewer("actions-owner", { connected: true });
+    const reviewer = await viewer("actions-reviewer", { connected: true });
+    const bot = await createBot(app, owner.cookie, "Actions bot");
+    const welcome = {
+      label: "Send welcome",
+      tool: "GMAIL_SEND_EMAIL",
+      args: { subject: "Hi", recipient_email: "friend@example.test" },
+      inputs: { body: { type: "text", max: 20 } },
+    };
+    const actionsPage = (actions: Record<string, unknown>) =>
+      `/* page-actions\n${JSON.stringify(actions)}\n*/\nconst App = () => (\n  <Page title="Welcome">\n    <RunActionButton label="Send welcome" action="welcome" values={{ body: "Hello" }} />\n  </Page>\n);\nexport default App;\n`;
+    const pageId = await savePage(owner.cookie, bot.id, actionsPage({ welcome }));
+    const sends = () => fake.executions.filter((run) => run.tool === "GMAIL_SEND_EMAIL");
+    const ref = { pageId, version: 1, actionId: "welcome" };
+    const call = (proc: string, body: unknown, cookie = owner.cookie) =>
+      raw(app, cookie, `pages/${proc}`, body);
+
+    const shared = await rpc<{ code: string }>(app, owner.cookie, "pages/get", { pageId });
+    for (const hidden of ["GMAIL_SEND_EMAIL", "friend@example.test"]) {
+      expect(shared.code).not.toContain(hidden);
+    }
+    type Preview = {
+      does: string;
+      details: { name: string }[];
+      confirmation: string;
+      consent: unknown[] | null;
+    };
+    const preview = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(preview.does).toBe("Gmail send email");
+    expect(preview.details.map((detail) => detail.name).sort()).toEqual([
+      "body",
+      "recipient_email",
+      "subject",
+    ]);
+    expect(preview.consent).toHaveLength(1);
+
+    const confirmed = { ...ref, values: { body: "Hello" }, confirmation: preview.confirmation };
+    expect((await call("runAction", confirmed)).status).toBe(403);
+    expect(sends()).toHaveLength(0);
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
+    const offered = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(offered.consent).toBeNull();
+    const run = { ...confirmed, confirmation: offered.confirmation };
+
+    const confirmation = offered.confirmation;
+    for (const values of [{ body: "x".repeat(21) }, {}, { body: "Hi", cc: "boss@example.test" }]) {
+      expect((await call("runAction", { ...ref, values, confirmation })).status).toBe(400);
+    }
+    for (const extra of [{ tool: "GMAIL_FETCH_EMAILS" }, { args: { subject: "Else" } }]) {
+      expect(
+        (await call("runAction", { ...ref, values: { body: "Hi" }, confirmation, ...extra }))
+          .status,
+      ).toBe(400);
+    }
+    expect(
+      (await call("runAction", { ...ref, values: { body: "Other" }, confirmation })).status,
+    ).toBe(409);
+    expect(sends()).toHaveLength(0);
+
+    await rpc(app, owner.cookie, "pages/runAction", run);
+    expect(sends().map((sent) => [sent.userId, sent.args])).toEqual([
+      [owner.id, { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" }],
+    ]);
+    const identical = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: run.values,
+    });
+    expect(identical.confirmation).not.toBe(run.confirmation);
+    expect((await call("runAction", run)).status).toBe(409);
+    expect(sends()).toHaveLength(1);
+
+    const second = {
+      label: "Send reminder",
+      tool: "GMAIL_SEND_EMAIL",
+      args: { subject: "Reminder", recipient_email: "friend@example.test" },
+    };
+    await savePage(owner.cookie, bot.id, actionsPage({ welcome, second }), pageId);
+    expect((await call("actionPreview", ref)).status).toBe(409);
+    expect((await call("allowActions", { pageId, version: 1 })).status).toBe(409);
+    expect((await call("runAction", { ...run, confirmation: offered.confirmation })).status).toBe(
+      409,
+    );
+    const again = { ...ref, version: 2, values: { body: "Hello" } };
+    const second2 = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", again);
+    expect(second2.consent).toHaveLength(2);
+    expect((await call("runAction", { ...again, confirmation: second2.confirmation })).status).toBe(
+      403,
+    );
+    expect(sends()).toHaveLength(1);
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 2 });
+    const next = { ...again, actionId: "second", values: undefined };
+    const reminder = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", next);
+    await rpc(app, owner.cookie, "pages/runAction", {
+      ...next,
+      confirmation: reminder.confirmation,
+    });
+    expect(sends()).toHaveLength(2);
+
+    await rpc(app, owner.cookie, "pages/setVisibility", { pageId, visibility: "people" });
+    await rpc(app, owner.cookie, "pageReviews/grant", { pageId, email: reviewer.email });
+    const asked = { ...again, confirmation: reminder.confirmation };
+    for (const proc of ["actionPreview", "allowActions", "runAction"]) {
+      expect((await call(proc, asked, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
+      expect((await call(proc, asked, "")).status).toBe(401);
+    }
+    expect(sends()).toHaveLength(2);
+
+    const saved = await db().pageActionRun.findFirstOrThrow({ where: { pageId, version: 2 } });
+    expect(saved).toMatchObject({ status: "succeeded", request: null });
+    expect(jobs.keyedJob(`page-action:${saved.id}`)).toBeUndefined();
+    const id = crypto.randomUUID();
+    await db().pageActionRun.create({
+      data: {
+        ...saved,
+        id,
+        status: "pending",
+        request: { tool: second.tool, args: second.args },
+      },
+    });
+    await jobs.enqueue(pageActionJob(id));
+    await jobs.awaitIdle();
+    expect(sends()).toHaveLength(3);
+    expect(await db().pageActionRun.findUnique({ where: { id } })).toMatchObject({
+      status: "succeeded",
+      request: null,
+    });
+
+    const uncertain = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", next);
+    connector.loseReply = true;
+    try {
+      expect(
+        (await call("runAction", { ...next, confirmation: uncertain.confirmation })).status,
+      ).toBe(409);
+    } finally {
+      connector.loseReply = false;
+    }
+    const lost = await db().pageActionRun.findFirstOrThrow({
+      where: { pageId, status: "uncertain" },
+    });
+    await jobs.enqueue(pageActionJob(lost.id));
+    await jobs.awaitIdle();
+    expect((await call("actionPreview", next)).status).toBe(409);
+    expect(sends()).toHaveLength(4);
+    const outcomes = async () =>
+      (await rpc<PageDetail>(app, owner.cookie, "pages/get", { pageId })).actionOutcomes;
+    expect(await outcomes()).toMatchObject([
+      { actionId: "second", operationId: lost.id, state: "failed" },
+    ]);
+    expect((await call("get", { pageId }, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
+
+    const offeredAgain = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", again);
+    const discovery = vi
+      .spyOn(connectors, "discoverTools")
+      .mockRejectedValueOnce(new Error("Unavailable"));
+    try {
+      const result = await rpc<{ pending: boolean; operationId: string }>(
+        app,
+        owner.cookie,
+        "pages/runAction",
+        {
+          ...again,
+          confirmation: offeredAgain.confirmation,
+        },
+      );
+      expect(result.pending).toBe(true);
+      await jobs.awaitIdle();
+      expect(await outcomes()).toContainEqual({
+        actionId: "welcome",
+        operationId: result.operationId,
+        state: "done",
+      });
+      expect(sends()).toHaveLength(5);
+    } finally {
+      discovery.mockRestore();
+    }
   });
 });
 

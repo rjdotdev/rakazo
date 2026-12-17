@@ -7,6 +7,7 @@ import {
   PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
   PAGE_STATE_MAX_KEYS,
+  PageActionValuesSchema,
   PageSectionOccurrence,
   PageStateSchema,
   pageStateBytes,
@@ -38,6 +39,21 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 /** Served by the API; the viewer inlines it, since the sandbox policy loads nothing. */
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
+
+export const PAGE_LIBRARIES = ["d3", "three", "font-serif", "font-grotesk", "font-mono"] as const;
+export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+
+export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
+
+export function pageLibraries(code: string): PageLibrary[] {
+  return PAGE_LIBRARIES.filter((name) =>
+    new RegExp(
+      name.startsWith("font-")
+        ? `\\bfont\\s*:\\s*["']${name.slice(5)}["']`
+        : `require\\(["']${name}["']\\)`,
+    ).test(code),
+  );
+}
 
 export function chartViewerDocument(
   runtime: string,
@@ -99,6 +115,7 @@ export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
  */
 export function pageViewerDocument(input: {
   runtime: string;
+  libraries?: string[];
   /** The page compiled for the viewer, as the API returns it. */
   code: string;
   theme: "light" | "dark";
@@ -114,6 +131,7 @@ export function pageViewerDocument(input: {
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
   runRoutine?: boolean;
+  actions?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
@@ -144,9 +162,10 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.actions ? " data-actions" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
+    ...(input.libraries ?? []).map((library) => `<script>${library}</script>`),
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`
@@ -170,6 +189,29 @@ export function pageRoutineActionRequest(data: unknown): string | null {
   return type === "rakazo-page:run-routine" && typeof id === "string" && PAGE_ROUTINE_KEY.test(id)
     ? id
     : null;
+}
+
+export function pageActionRequest(
+  data: unknown,
+): { id: string; values?: Record<string, string | number> } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id, values } = data as { type?: unknown; id?: unknown; values?: unknown };
+  if (type !== "rakazo-page:run-action" || typeof id !== "string") return null;
+  if (id.length === 0 || id.length > PAGE_SOURCE_ID_MAX_LENGTH) return null;
+  if (values === undefined || values === null) return { id };
+  const parsed = PageActionValuesSchema.safeParse(values);
+  return parsed.success ? { id, values: parsed.data } : null;
+}
+
+export type PageActionStateName = "idle" | "confirming" | "running" | "done" | "failed";
+
+export function pageActionState(
+  kind: "action" | "routine",
+  id: string,
+  state: PageActionStateName,
+  message?: string,
+) {
+  return { type: "rakazo-page:action-state", kind, id, state, message };
 }
 
 /** A question a page asked its bot through `askBot`; null when it is not one the host sends. */

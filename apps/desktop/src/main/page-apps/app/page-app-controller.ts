@@ -7,6 +7,7 @@ import {
   followStream,
   pageAskAnswer,
   pageCopyResult,
+  pageLibraries,
   pageSourceAnswer,
   pageViewerDocument,
   retry,
@@ -182,6 +183,7 @@ export function createPageAppController(api: PageAppApi, host: PageAppHost) {
     if (force || runtime === null) runtime = await api.runtime();
     const document = pageViewerDocument({
       runtime,
+      libraries: await Promise.all(pageLibraries(next.page.code).map((name) => api.library(name))),
       code: next.page.code,
       images: await imageSources(next.page),
       theme: host.theme(),

@@ -902,6 +902,39 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("refreshes only the data block on a data-only save", async () => {
+    const cookie = await signup(app, `data-only-${stamp}@rakazo.test`, "Data Owner");
+    const bot = await createBot(app, cookie, "Refresher");
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, bot.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    const source = (total: number, heading = "Sales") =>
+      `/* page-sources\n${JSON.stringify({ sales: { value: { total } } })}\n*/\nexport default function App() {\n  const sales = useSource("sales");\n  return <Page title="${heading}"><Text>{String(sales.value.total)}</Text></Page>;\n}\n`;
+    await save({ title: "Sales", source: source(10) });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+
+    await save({ pageId, dataOnly: true, source: source(12) });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 2 });
+    await save({
+      pageId,
+      dataOnly: true,
+      edits: [{ find: '"total":12', replace: '"total":15' }],
+    });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 3 });
+
+    await save({ pageId, dataOnly: true, source: source(20, "Renamed") });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/layout outside it changed/),
+      unchanged: true,
+    });
+    await save({ dataOnly: true, title: "New", source: source(1) });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/existing page/),
+    });
+    expect(await db().page.findUnique({ where: { id: pageId } })).toMatchObject({
+      currentVersion: 3,
+    });
+  });
+
   it("saves, edits and guards pages through the bot's save_page", async () => {
     const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");
@@ -999,7 +1032,7 @@ describePages("pages", () => {
       [1, "Weekly KPIs"],
     ]);
     const second = await rpc<PageDetail>(app, cookie, "pages/get", { pageId, version: 2 });
-    expect(second.code).toMatch(/React\.createElement\(Page, \{ title: "Second".*"43"/s);
+    expect(second.code).toMatch(/React\.createElement\(Page, \{ .*title: "Second".*"43"/s);
     expect(second).toMatchObject({ version: 2, currentVersion: 3, title: "KPIs", botId: bot.id });
 
     // Each save posted a page block in the chat it was saved from, never a file.
@@ -1235,7 +1268,7 @@ describePages("pages", () => {
     expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
     expect(await opened.json()).toEqual({
       title: "Q3 plan",
-      code: expect.stringMatching(/React\.createElement\(Page, \{ title: "Middle"/),
+      code: expect.stringMatching(/React\.createElement\(Page, \{ .*title: "Middle"/),
       images: {},
       version: 1,
       updatedAt: expect.any(String),

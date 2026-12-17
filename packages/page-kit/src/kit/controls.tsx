@@ -1,6 +1,7 @@
 import { pageKitPalette } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useEffect, useId, useRef, useState } from "react";
+import { HostActionButton } from "./actions.js";
 import { hostConfirmsActions, hostMessage } from "./host-messages.js";
 import { openViaHost } from "./inline.js";
 import { useWords } from "./labels.js";
@@ -133,14 +134,17 @@ export function ReplyButton({
 
 /** Asks the signed-in app to offer the owner a confirmation. */
 export function RunRoutineButton({ label, routineId }: { label: string; routineId: string }) {
-  const available =
-    typeof document !== "undefined" && document.documentElement.hasAttribute("data-run-routine");
-  const id = text(routineId);
+  const name = text(label);
+  if (!name) return null;
   return (
-    <Button
-      label={label}
-      disabled={!available || !id}
-      onClick={() => window.parent?.postMessage({ type: "rakazo-page:run-routine", id }, "*")}
+    <HostActionButton
+      kind="routine"
+      id={text(routineId)}
+      label={name}
+      available={
+        typeof document !== "undefined" && document.documentElement.hasAttribute("data-run-routine")
+      }
+      request={{ type: "rakazo-page:run-routine" }}
     />
   );
 }
@@ -422,11 +426,19 @@ export const CONTROLS_CSS = `
 .rk-button[data-variant="primary"]{background:var(--rk-primary);color:var(--rk-primary-ink)}
 .rk-button[data-variant="primary"]:hover:not(:disabled){background:var(--rk-primary-hover)}
 .rk-button:disabled{cursor:not-allowed;opacity:.5}
+.rk-action{gap:6px}
+.rk-action[data-state="confirming"],.rk-action[data-state="running"]{opacity:1}
+.rk-action[data-state="done"]{color:var(--rk-success)}
+.rk-button.rk-action[data-state="failed"]{color:var(--rk-danger);height:auto;white-space:normal;overflow-wrap:anywhere}
+.rk-spinner{flex:none;width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:9999px;animation:rk-spin .8s linear infinite}
+.rk-done{flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+@keyframes rk-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.rk-spinner{animation-duration:2.4s}}
 :is(.rk-section,.rk-grid,.rk-page)>.rk-button{height:24px;padding:4px 10px;font-size:12px;line-height:16px;letter-spacing:.12px}
 .rk-button:focus-visible,.rk-link-button:focus-visible,.rk-link-text:focus-visible,.rk-text-link:focus-visible,.rk-select select:focus-visible,.rk-input:focus-visible,.rk-toggle input:focus-visible+.rk-toggle-track{outline:2px solid var(--ring);outline-offset:2px}
 .rk-copy-fallback{display:block;max-height:8em;overflow:auto;padding:6px 8px;border-radius:8px;background:var(--rk-control);font-size:12px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .rk-arrow{flex:none;width:12px;height:12px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.rk-link-button{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;padding:0 16px;border-radius:9999px;background:var(--rk-control);color:var(--foreground);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none;transition:background-color .14s}
+.rk-link-button{display:flex;flex:1 1 8rem;align-items:center;justify-content:center;box-sizing:border-box;min-height:40px;padding:0 16px;border-radius:9999px;background:var(--rk-control);color:var(--foreground);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none;transition:background-color .14s}
 a.rk-link-button:hover{background:var(--rk-control-hover)}
 .rk-link-text{display:inline-flex;align-self:flex-start;align-items:center;color:var(--rk-accent);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none}
 .rk-text-link{color:var(--rk-accent);font-weight:500;text-decoration:none;overflow-wrap:anywhere}

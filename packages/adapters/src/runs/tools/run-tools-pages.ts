@@ -8,6 +8,7 @@ import {
   PAGE_IMAGES_MAX,
   PAGE_LIST_MAX_LIMIT,
   PAGE_TITLE_MAX_LENGTH,
+  PageEditScopeSchema,
   PageIconColorSchema,
   PageTitleSchema,
 } from "@rakazo/contracts";
@@ -25,13 +26,16 @@ import {
   pageImageNames,
   pageImagesNamedIn,
   pageVersionImages,
+  readJsonColumn,
   readPageState,
   runAsSystem,
   signalPage,
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { changesOutside, elementNamedBy, pageElements } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
+import { dataOnlyProblem, hasDataBlock } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -142,6 +146,101 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   return argumentGiven(args.images);
 }
 
+function pageSettingsGiven(args: Record<string, unknown>): boolean {
+  return (
+    argumentGiven(args.title) ||
+    argumentGiven(args.icon) ||
+    argumentGiven(args.iconColor) ||
+    typeof args.pin === "boolean"
+  );
+}
+
+function pageEditScope(ctx: RunContext) {
+  if (ctx.run.pageEdit == null) return undefined;
+  return readJsonColumn(
+    PageEditScopeSchema,
+    ctx.run.pageEdit,
+    { table: "runs", column: "pageEdit", id: ctx.run.id },
+    "reject",
+  );
+}
+
+const SPOT_SOURCE_MAX = 3_000;
+
+function scopeProblem(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  page: { id: string; currentVersion: number } | null,
+  current: string,
+  source: string,
+  images: PageImageSources,
+): string | undefined {
+  const scope = pageEditScope(ctx);
+  if (!scope) return undefined;
+  if (!page || page.id !== scope.pageId)
+    return "This turn answers comments on one page and can save only that page. Nothing was saved.";
+  if (page.currentVersion !== scope.version)
+    return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
+  if (pageSettingsGiven(args))
+    return "Page comments cannot change the title, icon, icon color or pin. Nothing was saved.";
+  const ranges = scope.spots.map(({ start, end }) => ({ start, end }));
+  const named = Array.isArray(args.alsoChange) ? args.alsoChange : [];
+  const elements = named.length ? pageElements(current) : [];
+  for (const words of named.slice(0, 8)) {
+    const text = typeof words === "string" ? words.trim() : "";
+    if (
+      text.length < 3 ||
+      !scope.spots.some((spot) => spot.note.toLowerCase().includes(text.toLowerCase()))
+    )
+      return `alsoChange must quote, word for word, what a comment calls the other spot. Nothing was saved.`;
+    const element = elementNamedBy(current, text, elements);
+    if (typeof element === "number")
+      return element
+        ? `alsoChange "${text}" names ${element} equally small parts of the page; quote more of the comment's words. Nothing was saved.`
+        : `alsoChange "${text}" matches nothing in the page. Nothing was saved.`;
+    ranges.push({ start: element.start, end: element.end });
+  }
+  if (changesOutside(current, source, ranges))
+    return "This save changes more than the commented spots. Change only those spots; if a comment names another spot, save again with alsoChange set to the words it uses for it. Nothing was saved.";
+  const names = Object.keys(images);
+  if (names.length) {
+    const outside = pageImageNames(current, ranges);
+    if (names.some((name) => outside.has(name)))
+      return "An image is used outside the commented spots. Use a new name inside the spot instead. Nothing was saved.";
+  }
+}
+
+function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
+  const scope = pageEditScope(ctx);
+  if (scope?.pageId !== pageId || scope.version !== version) return undefined;
+  return scope.spots.map(({ n, component, start, end, target }) => ({
+    n,
+    component,
+    target,
+    source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
+  }));
+}
+
+function dataOnlySave(ctx: RunContext, args: Record<string, unknown>, current: string | undefined) {
+  return (
+    args.dataOnly === true ||
+    (ctx.run.trigger === "routine" && current !== undefined && hasDataBlock(current))
+  );
+}
+
+function dataOnlyRefusal(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  current: string,
+  source: string,
+): string | undefined {
+  if (!dataOnlySave(ctx, args, current)) return undefined;
+  if (pageSettingsGiven(args) || imagesGiven(args))
+    return "A data-only save changes only the page's data: pass edits or source for its values, without a title, images, icon or pin. Nothing was saved.";
+  const problem = dataOnlyProblem(current, source);
+  return problem && `${problem} Nothing was saved.`;
+}
+
 /** The page a save would store: the given source, or the current source with the edits applied. */
 function proposedSource(
   current: string,
@@ -238,9 +337,19 @@ export async function holdSharedPageSave(
   const current = page.versions[0]?.source ?? "";
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return undefined;
-  const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return undefined;
+  const refused =
+    scopeProblem(
+      ctx,
+      args,
+      { id: String(args.pageId), currentVersion: page.currentVersion },
+      current,
+      proposed.source,
+      sources,
+    ) ?? dataOnlyRefusal(ctx, args, current, proposed.source);
+  if (refused) return { error: refused };
+  const check = checkPageSource(proposed.source);
   if (
     !check.ok ||
     containsSecret([proposed.source, check.code, ...Object.values(sources)], ctx.secrets)
@@ -345,9 +454,20 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       })
     : null;
   if (pageId && !page) return { error: "No page with that pageId belongs to this bot or chat." };
+  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   const currentVersion = page?.versions[0];
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
+
+  const proposed = proposedSource(current, args);
+  if (!proposed.ok) return { error: proposed.error, unchanged: true };
+  const { source } = proposed;
+  if (hasSource || hasEdits || hasImages || pageSettingsGiven(args)) {
+    const refused =
+      scopeProblem(ctx, args, page, current, source, sources) ??
+      (page ? dataOnlyRefusal(ctx, args, current, source) : undefined);
+    if (refused) return { error: refused, unchanged: true };
+  }
 
   if (
     page &&
@@ -405,21 +525,27 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     const readerState = await runAsSystem("read the user's saved page values", () =>
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
-    await markReadOutsideContent(ctx, current);
-    if (Object.keys(readerState).length) await markReadOutsideContent(ctx, readerState);
+    const spots = commentedSpots(ctx, page.id, page.currentVersion, current);
+    await markReadOutsideContent(ctx, [current, readerState, spots?.map((spot) => spot.target)]);
     return {
       pageId: page.id,
       version: page.currentVersion,
       title: page.title,
       ...pageSharingHint(page.visibility),
+      ...(spots ? { commentedSpots: spots } : {}),
       source: current,
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }
-  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
+  const dataOnly = args.dataOnly === true;
+  if (dataOnly && (!page || (!hasSource && !hasEdits)))
+    return {
+      error: "dataOnly changes an existing page: pass its pageId with edits or source.",
+      unchanged: true,
+    };
 
   // An approved change applies only to the version the user saw it against.
   if (page && args.approvedVersion !== undefined && args.approvedVersion !== page.currentVersion)
@@ -431,9 +557,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(current, args);
-  if (!proposed.ok) return { error: proposed.error, unchanged: true };
-  const { source } = proposed;
   const check = checkPageSource(source);
   if (!check.ok) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };
@@ -588,6 +711,13 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
+      const scope = pageEditScope(ctx);
+      if (scope) {
+        await tx.run.update({
+          where: { id: run.id },
+          data: { pageEdit: { ...scope, saved: version } },
+        });
+      }
       return { pageId: page.id, version, title: nextTitle, kept: keptImages };
     });
     saved = committed;

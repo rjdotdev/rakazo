@@ -20,7 +20,7 @@ const source = (heading: string) =>
 
 function context(
   tx: Record<string, unknown>,
-  existing?: { currentVersion: number; visibility?: PageVisibility },
+  existing?: { currentVersion: number; visibility?: PageVisibility; source?: string },
   secrets: string[] = [],
   skipApprovals = false,
 ) {
@@ -33,7 +33,7 @@ function context(
               title: "Plan",
               visibility: existing.visibility ?? "private",
               currentVersion: existing.currentVersion,
-              versions: [{ source: source("Plan") }],
+              versions: [{ source: existing.source ?? source("Plan") }],
             }
           : null,
       ),
@@ -352,6 +352,68 @@ describe("listing pages", () => {
     const { ctx } = listing([]);
     expect(await pageTools.save_page!(ctx, call({ list: true }))).toEqual({ pages: [] });
     expect((ctx as { state: { tainted: boolean } }).state.tainted).toBe(false);
+  });
+});
+
+describe("answering page comments", () => {
+  const pageId = "page-1";
+  const image = '<Image src="image:logo" alt="Header" />';
+  const footer = '<Image src="image:logo" alt="Footer" />';
+  const target = { label: "Outside label", occurrence: 2, path: [1, 3], quote: "Selected words" };
+  function scoped(alsoInFooter = false) {
+    const current = source("Plan").replace("<Text>Hi</Text>", image + (alsoInFooter ? footer : ""));
+    const ctx: RunContext = context({}, { currentVersion: 1, visibility: "link", source: current });
+    const start = current.indexOf(image);
+    const spot = {
+      n: 1,
+      component: "Image",
+      start,
+      end: start + image.length,
+      note: "Update this and Footer",
+      target,
+    };
+    Object.assign(ctx.run, { pageEdit: { pageId, version: 1, spots: [spot] } });
+    Object.assign(ctx.deps.prisma, { artifact: { findMany: async () => [] } });
+    return ctx;
+  }
+
+  it("returns the picked item as outside content, separate from the owner's words", async () => {
+    const ctx = scoped();
+    expect(await pageTools.save_page!(ctx, call({ pageId }))).toMatchObject({
+      commentedSpots: [{ n: 1, source: image, target }],
+    });
+    expect(ctx.state.outsideText).toContain("selected words");
+    expect(ctx.state.outsideText).not.toContain("update this");
+  });
+
+  it.each([
+    { title: "Other" },
+    { icon: "star" },
+    { iconColor: "blue" },
+    { pin: false },
+    { images: { logo: "artifact-1" } },
+  ])("rejects changes beyond the spot before approval and execution: %j", async (extra) => {
+    const ctx = scoped(true);
+    const args = { pageId, edits: [{ find: "Header", replace: "Intro" }], ...extra };
+    const held = request(args);
+    expect(await holdSharedPageSave(ctx, held as never)).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(held.heldForApproval).toBe(false);
+    expect(await pageTools.save_page!(ctx, call(args))).toMatchObject({ unchanged: true });
+    expect(ctx.deps.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("allows an image replacement when all uses are selected or explicitly named", async () => {
+    for (const shared of [false, true]) {
+      const held = request({
+        pageId,
+        images: { logo: "https://example.com/logo.png" },
+        alsoChange: shared ? ["Footer"] : [],
+      });
+      await holdSharedPageSave(scoped(shared), held as never);
+      expect(held.heldForApproval).toBe(true);
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { PageRunReport } from "@rakazo/chat-ui/hooks";
 import { usePageRoutineConfirmation } from "@rakazo/chat-ui/hooks";
 import { toast } from "@rakazo/ui-web";
 import { useEffect, useRef } from "react";
@@ -32,10 +33,10 @@ export function usePageRoutineAction(
       ),
   });
   return {
-    prepare(routineId: string) {
+    prepare(routineId: string, report?: PageRunReport) {
       const active = scope.current;
       if (pageId && version && active?.pageId === pageId && active.version === version)
-        return prepare({ pageId, version, routineId }, active.signal);
+        return prepare({ pageId, version, routineId }, active.signal, report);
     },
     dialog: offer ? (
       <ConfirmDialog
