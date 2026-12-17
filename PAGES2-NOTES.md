@@ -274,7 +274,7 @@ a second run asks only to confirm); `routine-01-before`, `-02-confirm-routine`,
 - three.js was rendered only with headless Chromium's software WebGL; a device without WebGL shows
   the page's own error.
 - `pnpm install --frozen-lockfile --offline` was not run; the lockfile change is the 11 lines for
-  d3, three and `@types/three`-free three 0.187.0.
+  d3 and three 0.187.0.
 - No model evals were run for the guide changes (Branding, actions).
 
 ## Risks
