@@ -146,7 +146,10 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
           return {
             label: action.label,
             does: humanizeToolName(action.tool),
-            details: Object.entries(args).map(([name, value]) => ({ name, value: shown(value) })),
+            details: Object.entries(args).map(([name, value]) => ({
+              name: humanizeToolName(name),
+              value: shown(value),
+            })),
             confirmation,
             consent: declared.allowed
               ? null
