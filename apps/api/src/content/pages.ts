@@ -271,6 +271,12 @@ export async function getPage(
   deps: PageDeps,
   actor: Actor,
   input: { pageId: string; version?: number; link?: boolean },
+  readOutcomes?: (
+    prisma: PrismaClient,
+    viewer: Actor,
+    pageId: string,
+    version: number,
+  ) => Promise<PageDetail["actionOutcomes"]>,
 ): Promise<PageDetail> {
   const row = await requirePage(deps.prisma, actor, input.pageId);
   const version = input.version ?? row.currentVersion;
@@ -292,8 +298,13 @@ export async function getPage(
   ]);
   if (!stored) throw new IsolationError();
   const widget = latest && row.visibility === "private" ? storedWidget(stored.source) : undefined;
+  const actionOutcomes =
+    latest && readOutcomes && stored.source.includes("page-actions")
+      ? await readOutcomes(deps.prisma, actor, row.id, version)
+      : undefined;
   return {
     ...pageSummary(row),
+    ...(actionOutcomes?.length ? { actionOutcomes } : {}),
     ...(widget && {
       widget: {
         layout: widget.layout,

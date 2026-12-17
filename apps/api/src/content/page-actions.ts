@@ -7,15 +7,17 @@ import type {
   PageActionPreview,
   PageActionRequest,
   PageActionRunInput,
+  PageDetail,
 } from "@rakazo/contracts";
 import { pageActionArgs } from "@rakazo/contracts";
 import { ClientError, humanizeToolName } from "@rakazo/core";
-import type { Prisma } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   allowPageActions,
   IsolationError,
   offerPageAction,
   readActionsConsent,
+  runAsSystem,
   takePageActionOffer,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -26,27 +28,51 @@ import { writePageReview } from "./page-collaboration.js";
 const RUNS_PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
 
-function refuseOutcome(status: string | undefined): never {
+function outcomeError(status: string | undefined) {
   switch (status) {
     case "succeeded":
-      throw new ClientError("CONFLICT", "This action already ran.");
+      return new ClientError("CONFLICT", "This action already ran.");
     case "forbidden":
-      throw new ClientError("FORBIDDEN", "This action is no longer allowed.");
+      return new ClientError("FORBIDDEN", "This action is no longer allowed.");
     case "not_connected":
-      throw new ClientError(
+      return new ClientError(
         "SERVICE_UNAVAILABLE",
         "Connect the app this action uses, then try again.",
       );
     case "failed":
-      throw new ClientError("SERVICE_UNAVAILABLE", "The action could not be started.");
+      return new ClientError("SERVICE_UNAVAILABLE", "The action could not be started.");
     case "pending":
-      throw new ClientError("CONFLICT", "This action is still pending. Don’t send it again.");
+      return new ClientError("CONFLICT", "This action is still pending. Don’t send it again.");
     default:
-      throw new ClientError(
+      return new ClientError(
         "CONFLICT",
         "This action may already have run. A duplicate is blocked. Check the connected app.",
       );
   }
+}
+
+export async function pageActionOutcomes(
+  prisma: PrismaClient,
+  viewer: Actor,
+  pageId: string,
+  version: number,
+): Promise<PageDetail["actionOutcomes"]> {
+  const rows = await runAsSystem(
+    "read the page owner's action outcomes",
+    () =>
+      prisma.$queryRaw<{ actionId: string; operationId: string; status: string }[]>`
+      SELECT DISTINCT ON ("actionId") "actionId", id AS "operationId", status
+      FROM page_action_runs
+      WHERE "pageId" = ${pageId} AND version = ${version} AND "actionId" IS NOT NULL
+        AND "userId" = ${viewer.userId} AND "spaceId" = ${viewer.spaceId}
+      ORDER BY "actionId", "createdAt" DESC, id DESC`,
+  );
+  return rows.map(({ actionId, operationId, status }) => {
+    if (status === "pending" || status === "dispatched")
+      return { actionId, operationId, state: "running" };
+    if (status === "succeeded") return { actionId, operationId, state: "done" };
+    return { actionId, operationId, state: "failed", message: outcomeError(status).message };
+  });
 }
 
 /** What the reader allows: the whole declaration, so adding or changing an action asks again. */
@@ -136,7 +162,7 @@ async function checkPrevious(
     where: { pageId, digest, status: { in: ["pending", "dispatched", "uncertain"] } },
     select: { status: true },
   });
-  if (previous) refuseOutcome(previous.status);
+  if (previous) throw outcomeError(previous.status);
   return digest;
 }
 
@@ -237,13 +263,14 @@ function createPageActionRunner(deps: PageActionDeps) {
               where: { id },
               select: { status: true },
             });
-            if (previous) refuseOutcome(previous.status);
+            if (previous) throw outcomeError(previous.status);
             throw new ClientError("CONFLICT", "This action was not confirmed. Review it again.");
           }
           const digest = await checkPrevious(tx, input.pageId, picked.action, picked.args);
           await tx.pageActionRun.create({
             data: {
               id,
+              actionId: input.actionId,
               pageId: input.pageId,
               version: input.version,
               userId: viewer.userId,
@@ -260,8 +287,9 @@ function createPageActionRunner(deps: PageActionDeps) {
         true,
       );
       const status = await bestEffort("start confirmed page action", executePageAction(deps, id));
-      if (status !== "succeeded") refuseOutcome(status);
-      return { ok: true as const };
+      if (status !== "succeeded" && status !== "pending" && status !== undefined)
+        throw outcomeError(status);
+      return { ok: true as const, operationId: id, pending: status !== "succeeded" };
     },
   };
 }

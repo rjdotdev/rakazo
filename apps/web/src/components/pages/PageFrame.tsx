@@ -1,7 +1,7 @@
 import type { FrameComments, FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
 import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageDetail, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   pageActionRequest,
   pageActionState,
@@ -48,6 +48,7 @@ export function PageFrame({
   onAsk,
   onRunRoutine,
   onRunAction,
+  actionOutcomes,
   onSource,
   onSections,
   onSaveState,
@@ -66,6 +67,7 @@ export function PageFrame({
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
+  actionOutcomes?: PageDetail["actionOutcomes"];
   /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
@@ -87,7 +89,7 @@ export function PageFrame({
   swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();
-  const frameComments = usePageFrameComments(comments, swap);
+  const frameComments = usePageFrameComments(comments, swap, actionOutcomes);
   const currentSource = useRef(onSource);
   currentSource.current = onSource;
   const box = useRef<HTMLDivElement>(null);

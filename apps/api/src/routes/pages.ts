@@ -1,7 +1,7 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
-import { pageActionRunner } from "../content/page-actions.js";
+import { pageActionOutcomes, pageActionRunner } from "../content/page-actions.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
 import {
@@ -101,7 +101,7 @@ export function pagesRoutes(ctx: RouterContext) {
         listPages(deps.prisma, context.actor, input),
       ),
       get: authed.pages.get.handler(({ context, input }) =>
-        getPage(pageDeps(), context.actor, input),
+        getPage(pageDeps(), context.actor, input, pageActionOutcomes),
       ),
       rename: authed.pages.rename.handler(({ context, input }) =>
         renamePage(deps.prisma, context.actor, input.pageId, input.title, deps.events),

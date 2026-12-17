@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { PageSectionAnchor } from "@rakazo/contracts";
+import type { PageDetail, PageSectionAnchor } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
@@ -32,6 +32,7 @@ const host = vi.hoisted(() => ({
   images: new Map<number, Promise<Record<string, string>>>(),
   sharedListFails: false,
   page: {
+    actionOutcomes: undefined as PageDetail["actionOutcomes"],
     id: "page-1",
     title: "Plan",
     code: "",
@@ -511,6 +512,39 @@ it("passes a reading made on the server's signal to the page that asked, and end
   expect(host.sourceSignal?.aborted).toBe(false);
   await act(async () => root.unmount());
   expect(host.sourceSignal?.aborted).toBe(true);
+});
+
+it("restores a pending action on open and reports recovery without swapping the page", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const original = host.page;
+  const action = { actionId: "add", operationId: "operation" };
+  const states: object[] = [];
+  try {
+    host.page = { ...original, actionOutcomes: [{ ...action, state: "running" }] };
+    await act(async () => root.render(createElement(PageScreen)));
+    await act(async () => {
+      host.message?.(JSON.stringify({ type: "rakazo-page:height", height: 300 }), (answer) =>
+        states.push(answer),
+      );
+    });
+    host.page = { ...original, actionOutcomes: [{ ...action, state: "done" }] };
+    await act(async () => {
+      host.refresh?.();
+      await flush();
+    });
+    expect(states.filter((answer) => "state" in answer || "code" in answer)).toEqual(
+      ["running", "done"].map((state) => ({
+        type: "rakazo-page:action-state",
+        kind: "action",
+        id: "add",
+        state,
+      })),
+    );
+  } finally {
+    host.page = original;
+    await act(async () => root.unmount());
+  }
 });
 
 it("keeps the newer page when an older revision's images finish last", async () => {

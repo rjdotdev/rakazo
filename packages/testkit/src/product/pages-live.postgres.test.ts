@@ -8,7 +8,8 @@ import {
   listPiCatalog,
   pageActionJob,
 } from "@rakazo/adapters";
-import type { ThreadSnapshot } from "@rakazo/contracts";
+import type { AppHandles } from "@rakazo/api/app";
+import type { PageDetail, ThreadSnapshot } from "@rakazo/contracts";
 import { PAGE_SOURCE_ERROR_CODES, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BotIntroHarness } from "../discard-bot-intro.js";
@@ -67,6 +68,7 @@ describeLive("live page sources", () => {
   let fake: FakeComposioClient;
   let connector: ReadDeclaringComposio;
   let jobs: InMemoryJobQueue;
+  let connectors: AppHandles["connectors"];
   let dataDir = "";
   const stamp = Date.now();
 
@@ -87,6 +89,7 @@ describeLive("live page sources", () => {
     stop = handles.stop;
     harness = handles;
     jobs = handles.jobs as InMemoryJobQueue;
+    connectors = handles.connectors;
   });
 
   afterAll(async () => {
@@ -435,6 +438,38 @@ describeLive("live page sources", () => {
     await jobs.awaitIdle();
     expect((await call("actionPreview", next)).status).toBe(409);
     expect(sends()).toHaveLength(4);
+    const outcomes = async () =>
+      (await rpc<PageDetail>(app, owner.cookie, "pages/get", { pageId })).actionOutcomes;
+    expect(await outcomes()).toMatchObject([
+      { actionId: "second", operationId: lost.id, state: "failed" },
+    ]);
+    expect((await call("get", { pageId }, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
+
+    const offeredAgain = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", again);
+    const discovery = vi
+      .spyOn(connectors, "discoverTools")
+      .mockRejectedValueOnce(new Error("Unavailable"));
+    try {
+      const result = await rpc<{ pending: boolean; operationId: string }>(
+        app,
+        owner.cookie,
+        "pages/runAction",
+        {
+          ...again,
+          confirmation: offeredAgain.confirmation,
+        },
+      );
+      expect(result.pending).toBe(true);
+      await jobs.awaitIdle();
+      expect(await outcomes()).toContainEqual({
+        actionId: "welcome",
+        operationId: result.operationId,
+        state: "done",
+      });
+      expect(sends()).toHaveLength(5);
+    } finally {
+      discovery.mockRestore();
+    }
   });
 });
 

@@ -52,12 +52,6 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
     busy.current = true;
     const { signal } = active;
     const input = { pageId, version, actionId: request.id, values: request.values };
-    // A run cut short by another version or page leaves its button idle again.
-    const finish: Report = (state, message) => {
-      if (scope.current?.signal === signal) busy.current = false;
-      if (signal.aborted) report("idle");
-      else report(state, message);
-    };
     report("confirming");
     try {
       const ran = await runConfirmedPageAction({
@@ -67,12 +61,13 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
         ask,
         onRunning: () => report("running"),
       });
-      if (!ran) return finish("idle");
-      finish("done");
+      if (signal.aborted || !ran) report("idle");
+      else if (!ran.pending) report("done");
     } catch (error) {
-      if (signal.aborted) return finish("idle");
-      const message = errorText(error, t`Could not run this action`);
-      finish("failed", message);
+      if (signal.aborted) report("idle");
+      else report("failed", errorText(error, t`Could not run this action`));
+    } finally {
+      if (scope.current?.signal === signal) busy.current = false;
     }
   }
 

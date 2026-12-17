@@ -1,5 +1,6 @@
-import type { PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
+import type { PageDetail, PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
 import {
+  pageActionState,
   pageCommentMode,
   pageCommentPick,
   pageCommentRects,
@@ -30,9 +31,13 @@ export type FrameSwap = {
  * changes and whenever a document has just drawn; and it takes the frame's picks and positions.
  * The frame is untrusted: only picks made in comment mode and checked shapes get through.
  */
-export function usePageFrameComments(comments: FrameComments | undefined, swap?: FrameSwap | null) {
-  const latest = useRef({ comments, swap });
-  latest.current = { comments, swap };
+export function usePageFrameComments(
+  comments: FrameComments | undefined,
+  swap?: FrameSwap | null,
+  outcomes?: PageDetail["actionOutcomes"],
+) {
+  const latest = useRef({ comments, swap, outcomes });
+  latest.current = { comments, swap, outcomes };
   const answerFrame = useRef<((message: object) => void) | null>(null);
   const drawn = useRef<string | null>(null);
   const post = useCallback((message: object) => {
@@ -41,12 +46,24 @@ export function usePageFrameComments(comments: FrameComments | undefined, swap?:
   const on = comments?.on ?? false;
   const anchors = comments?.anchors;
   const swapRevision = swap?.revision;
+  const reported = useRef(new Map<string, string>());
+  const reportActions = useCallback((answer: (message: object) => void) => {
+    for (const { actionId, operationId, state, message } of latest.current.outcomes ?? []) {
+      const key = `${operationId}:${state}`;
+      if (reported.current.get(actionId) === key) continue;
+      reported.current.set(actionId, key);
+      answer(pageActionState("action", actionId, state, message));
+    }
+  }, []);
   useEffect(() => post(pageCommentMode(on)), [post, on]);
   useEffect(() => post(pageCommentTrack(anchors ?? [])), [post, anchors]);
   useEffect(() => {
     const next = latest.current.swap;
     if (swapRevision !== undefined && next) post(pageSwap(next.code, next.images));
   }, [post, swapRevision]);
+  useEffect(() => {
+    if (answerFrame.current && outcomes) reportActions(answerFrame.current);
+  }, [outcomes, reportActions]);
   // Stable, so a frame's message handler built on it is too.
   return useMemo(
     () => ({
@@ -64,6 +81,8 @@ export function usePageFrameComments(comments: FrameComments | undefined, swap?:
           answer(pageCommentTrack(now.anchors));
         }
         if (newer) answer(pageSwap(newer.code, newer.images));
+        reported.current.clear();
+        reportActions(answer);
       },
       /** Takes a pick or positions the frame reported; false for any other message. */
       take: (data: unknown, interactive: boolean) => {
@@ -79,6 +98,6 @@ export function usePageFrameComments(comments: FrameComments | undefined, swap?:
         return reported !== null;
       },
     }),
-    [],
+    [reportActions],
   );
 }

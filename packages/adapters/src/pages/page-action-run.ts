@@ -1,5 +1,5 @@
 import type { BackgroundJob, BackgroundJobAttempt, JobPublisher } from "@rakazo/adapter-kit";
-import type { PrismaClient } from "@rakazo/db";
+import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertSpaceNotPaused,
   Prisma,
@@ -7,6 +7,7 @@ import {
   readJsonColumn,
   runAsSystem,
   runAsTenant,
+  signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
@@ -29,6 +30,7 @@ export function pageActionJob(id: string, backup = false): BackgroundJob {
 
 export type PageActionDeps = {
   prisma: PrismaClient;
+  events: ThreadEvents;
   jobs: JobPublisher;
   connectors: PageToolDeps["connector"];
 };
@@ -48,6 +50,7 @@ export function executePageAction(
         data: { status, request: Prisma.DbNull },
       });
       if (!count) return "uncertain";
+      await bestEffort("signal page action outcome", signalPageUsers(deps.events, [run.userId]));
       await bestEffort("cancel page action backup", jobs.cancel(key(id)));
       return status;
     };

@@ -88,6 +88,7 @@ export default function PageScreen() {
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const booted = useRef<{
     version: number;
+    refresh: number;
     libraries: ReturnType<typeof pageLibraries>;
     signal: AbortSignal;
   } | null>(null);
@@ -131,6 +132,7 @@ export default function PageScreen() {
         if (controller.signal.aborted) return;
         booted.current = {
           version: page.version,
+          refresh: 0,
           libraries: pageLibraries(page.code),
           signal: controller.signal,
         };
@@ -147,19 +149,28 @@ export default function PageScreen() {
   const refresh = useCallback(() => {
     const frame = booted.current;
     if (!frame || frame.signal.aborted) return;
+    const refreshId = ++frame.refresh;
     void bestEffort(
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
-        const newer = () =>
-          !frame.signal.aborted && page.id === pageId && page.version > frame.version;
-        if (!newer()) return;
+        if (frame.signal.aborted || page.id !== pageId) return;
+        if (page.version === frame.version) {
+          if (refreshId !== frame.refresh) return;
+          setLoaded((now) =>
+            now.status === "ready" && now.page.version === page.version
+              ? { ...now, page: { ...now.page, actionOutcomes: page.actionOutcomes } }
+              : now,
+          );
+          return;
+        }
+        if (page.version < frame.version) return;
         if (pageLibraries(page.code).some((name) => !frame.libraries.includes(name))) {
           setAttempt((count) => count + 1);
           return;
         }
         const images = await readPageImages(page.id, page.version, page.images);
-        if (!newer()) return;
+        if (frame.signal.aborted || page.version <= frame.version) return;
         frame.version = page.version;
         const swap = { code: page.code, images, revision: page };
         setLoaded((now) => (now.status === "ready" ? { ...now, page, swap } : now));
@@ -178,11 +189,12 @@ export default function PageScreen() {
       controller.abort();
       sources.current = null;
     };
-  }, [readyPage]);
+  }, [readyPage?.id, readyPage?.version, readyPage?.viewerSpaceId]);
   const commenting = usePageCommenting(readyPage, refresh);
   const frameComments = usePageFrameComments(
     commenting.frame,
     loaded.status === "ready" ? loaded.swap : undefined,
+    readyPage?.actionOutcomes,
   );
   // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable =

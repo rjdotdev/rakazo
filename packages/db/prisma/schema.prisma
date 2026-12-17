@@ -3066,6 +3066,8 @@ model PageReaderState {
 
 model PageActionRun {
   id          String   @id
+  actionId    String?
+  createdAt   DateTime @default(now())
   pageId      String
   page        Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
   userId      String
@@ -3078,6 +3080,7 @@ model PageActionRun {
   updatedAt   DateTime @updatedAt
 
   @@index([pageId, digest, status])
+  @@index([pageId, version, actionId, createdAt(sort: Desc)])
   @@map("page_action_runs")
 }
 

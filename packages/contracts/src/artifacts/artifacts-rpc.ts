@@ -277,7 +277,9 @@ export const artifactsRpc = {
      * for the current version and the preview they confirmed, and only once. The tool and fixed
      * arguments come from the stored page; the request adds only bounded inputs.
      */
-    runAction: oc.input(PageActionRunInputSchema).output(z.object({ ok: z.literal(true) })),
+    runAction: oc
+      .input(PageActionRunInputSchema)
+      .output(z.object({ ok: z.literal(true), operationId: Id, pending: z.boolean() })),
     /**
      * One live reading of a source the page declares, run with the caller's own connected apps.
      * The tool and arguments come from the stored page, never from the request.

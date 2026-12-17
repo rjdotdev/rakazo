@@ -47,6 +47,7 @@ export function PageDrawing({
   onAsk,
   onRunRoutine,
   onRunAction,
+  actionOutcomes,
   onSource,
   onSections,
   onSaveState,
@@ -58,6 +59,7 @@ export function PageDrawing({
   title: string;
   onReply?: (text: unknown) => void;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
+  actionOutcomes?: ComponentProps<typeof PageFrame>["actionOutcomes"];
   /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
@@ -88,6 +90,7 @@ export function PageDrawing({
             onAsk={onAsk}
             onRunRoutine={onRunRoutine}
             onRunAction={onRunAction}
+            actionOutcomes={actionOutcomes}
             onSource={onSource}
             onSections={onSections}
             onSaveState={onSaveState}

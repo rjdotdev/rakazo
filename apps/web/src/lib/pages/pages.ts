@@ -111,7 +111,17 @@ export function useReviewedPageContent(
   page: { code: string; images: PageImages; version: number } | undefined,
 ): PageContent | undefined {
   const queries = useSpaceQueries();
-  return usePageContent(pageId ? page : undefined, (imageId) => ({
+  const code = page?.code;
+  const images = page?.images;
+  const version = page?.version;
+  const content = useMemo(
+    () =>
+      pageId && code !== undefined && images && version !== undefined
+        ? { code, images, version }
+        : undefined,
+    [pageId, code, images, version],
+  );
+  return usePageContent(content, (imageId) => ({
     queryKey: [...queries.pageReviews.image.key(), imageId],
     queryFn: () =>
       queries.pageReviews.image.call({ pageId: pageId!, version: page!.version, imageId }),

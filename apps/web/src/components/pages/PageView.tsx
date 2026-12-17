@@ -44,6 +44,7 @@ export function PageView({
   onAsk,
   onRunRoutine,
   onRunAction,
+  actionOutcomes,
   onSource,
   onSections,
   onSaveState,
@@ -67,6 +68,7 @@ export function PageView({
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
+  actionOutcomes?: ComponentProps<typeof PageDrawing>["actionOutcomes"];
   /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
@@ -226,6 +228,7 @@ export function PageView({
                   onAsk={onAsk}
                   onRunRoutine={onRunRoutine}
                   onRunAction={onRunAction}
+                  actionOutcomes={actionOutcomes}
                   onSource={onSource}
                   onSections={onSections}
                   onSaveState={onSaveState}

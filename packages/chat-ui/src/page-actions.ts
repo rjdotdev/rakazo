@@ -17,10 +17,10 @@ export async function runConfirmedPageAction({
 }: {
   preview: () => Promise<PageActionPreview>;
   allow: () => Promise<unknown>;
-  run: (confirmation: string) => Promise<unknown>;
+  run: (confirmation: string) => Promise<{ pending?: boolean; operationId?: string }>;
   ask: (kind: "allow" | "run", preview: PageActionPreview) => Promise<boolean>;
   onRunning: () => void;
-}): Promise<PageActionPreview | null> {
+}) {
   const offered = await preview();
   const shown = {
     ...offered,
@@ -35,6 +35,6 @@ export async function runConfirmedPageAction({
   }
   if (!(await ask("run", shown))) return null;
   onRunning();
-  await run(shown.confirmation);
-  return shown;
+  const result = await run(shown.confirmation);
+  return { ...shown, ...result };
 }

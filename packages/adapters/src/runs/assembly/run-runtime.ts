@@ -443,7 +443,12 @@ export function createRunRuntime(
     pageRevisionWork: pageRevisions.work,
     pageActionWork: (id, attempt) =>
       executePageAction(
-        { prisma: deps.prisma, jobs: deps.jobs, connectors: connectors.stack.connector },
+        {
+          prisma: deps.prisma,
+          jobs: deps.jobs,
+          events: deps.events,
+          connectors: connectors.stack.connector,
+        },
         id,
         attempt,
       ),
