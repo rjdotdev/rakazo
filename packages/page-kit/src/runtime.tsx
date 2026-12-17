@@ -264,6 +264,8 @@ function mount(boot: PageBoot) {
       reportAgain?.();
       return;
     }
+    // The page is drawn again from scratch; its charts do not draw their lines in a second time.
+    document.documentElement.dataset.rkSwapped = "";
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);
     comments.flashChanged(before);

@@ -99,7 +99,7 @@ export const DATAVIZ_CSS = `
 .rk-chart [data-comparison]{fill-opacity:.45}
 .rk-chart [data-dim]{opacity:.45;transition:opacity .14s}
 @media (prefers-reduced-motion:no-preference){
-.rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}
+html:not([data-rk-swapped]) .rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}
 }
 @keyframes rk-draw{to{stroke-dashoffset:0}}
 @media (max-width:720px){
