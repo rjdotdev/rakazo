@@ -28,7 +28,6 @@ const PageCommentAnchorSchema = z.strictObject({
     .strictObject({ component: z.string().max(80), occurrence: z.number().int().min(0) })
     .optional(),
 });
-type PageCommentAnchor = z.infer<typeof PageCommentAnchorSchema>;
 
 export const PageCommentDraftSchema = z.strictObject({
   id: z.string().min(1).max(64),
