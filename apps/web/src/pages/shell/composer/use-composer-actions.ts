@@ -518,10 +518,10 @@ export function useComposerActions({
         pendingAttachments,
         initialGroupTarget ?? botAttachmentKey(initialBotTarget),
       );
-      // Comments queued on the open page go to its bot, with any words typed as one more.
+      // With nothing typed, the send sends the comments queued on the open page to its bot.
       const queued = pageSession.dock.get().comments;
-      if (queued?.count && !attachments.length && !replyAtSend && !pointPicks) {
-        queued.send(draft);
+      if (queued?.count && !draft.trim() && !attachments.length && !replyAtSend && !pointPicks) {
+        queued.send();
         return true;
       }
       const plan = resolveComposerSendPlan({

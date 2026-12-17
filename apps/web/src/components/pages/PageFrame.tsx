@@ -9,7 +9,6 @@ import {
   pageAskRequest,
   pageCopyRequest,
   pageCopyResult,
-  pageDataChanged,
   pageLinkRequest,
   pageReviewSections,
   pageRoutineActionRequest,
@@ -22,7 +21,6 @@ import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
-import { PageDataNote } from "./PageDataNote";
 import type { PageActionReport } from "./page-action-report";
 
 /** The owner's comment mode, as the frame is asked to show it and reports it. */
@@ -88,7 +86,6 @@ export function PageFrame({
   const { open, dialog } = useExternalLinkOpener();
   const frameComments = usePageFrameComments(comments);
   const box = useRef<HTMLDivElement>(null);
-  const [updated, setUpdated] = useState<{ live: boolean; count: number } | null>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
   const scrollablePreview = previewScrollTop !== undefined;
@@ -124,11 +121,6 @@ export function PageFrame({
         return;
       }
       if (frameComments.take(data, interactive)) return;
-      const changed = interactive ? pageDataChanged(data) : null;
-      if (changed) {
-        setUpdated((last) => ({ live: changed.live, count: (last?.count ?? 0) + 1 }));
-        return;
-      }
       const sections = onSections && pageReviewSections(data);
       if (sections) onSections(sections);
       const values = interactive && onSaveState ? pageStateRequest(data) : null;
@@ -219,7 +211,6 @@ export function PageFrame({
           onEscape={interactive ? (comments?.on ? comments.onExit : onEscape) : undefined}
         />
         {comments?.overlay}
-        <PageDataNote update={updated} />
       </div>
       {dialog}
     </>

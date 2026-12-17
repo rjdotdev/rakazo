@@ -401,8 +401,8 @@ export async function askPageBot(
 type Dock = {
   node: HTMLElement | null;
   page: { id: string; title: string } | null;
-  /** The owner's queued page comments: the composer's send sends them, with any typed words. */
-  comments: { count: number; send: (extra: string) => void } | null;
+  /** The owner's queued page comments: the composer's send sends them when nothing is typed. */
+  comments: { count: number; send: () => void } | null;
   /** Where the composer shows the queued comments' count pill, left of its send button. */
   commentSlot: HTMLElement | null;
 };

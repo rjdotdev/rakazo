@@ -1,5 +1,5 @@
 import type { PageCommentDraft } from "@rakazo/contracts";
-import { PAGE_COMMENTS_MAX, PageCommentDraftSchema } from "@rakazo/contracts";
+import { validPageComments } from "@rakazo/contracts";
 import { Directory, File, Paths } from "expo-file-system";
 import { currentApiBase } from "../api/api";
 
@@ -18,10 +18,7 @@ function read(pageId: string): PageCommentDraft[] {
   try {
     const file = new File(folder(), name(pageId));
     if (!file.exists) return [];
-    return PageCommentDraftSchema.array()
-      .max(PAGE_COMMENTS_MAX)
-      .catch([])
-      .parse(JSON.parse(file.textSync()));
+    return validPageComments(JSON.parse(file.textSync()));
   } catch {
     return [];
   }

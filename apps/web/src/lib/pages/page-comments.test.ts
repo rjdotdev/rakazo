@@ -20,12 +20,12 @@ it("keeps each page's queue on the device, and clears it when it empties", () =>
   expect(readQueuedComments("page-a")).toEqual([]);
 });
 
-it("drops a queue it cannot read instead of failing", () => {
+it("drops a queue it cannot read, and only the notes in it that it cannot read", () => {
   localStorage.setItem("rakazo.pageComments.page-a", "{not json");
   expect(readQueuedComments("page-a")).toEqual([]);
-  localStorage.setItem("rakazo.pageComments.page-a", JSON.stringify([{ id: 1 }]));
-  expect(readQueuedComments("page-a")).toEqual([]);
+  localStorage.setItem("rakazo.pageComments.page-a", JSON.stringify([{ id: 1 }, comment("2")]));
+  expect(readQueuedComments("page-a").map((item) => item.id)).toEqual(["2"]);
   const many = Array.from({ length: PAGE_COMMENTS_MAX + 1 }, (_, index) => comment(String(index)));
   localStorage.setItem("rakazo.pageComments.page-a", JSON.stringify(many));
-  expect(readQueuedComments("page-a")).toEqual([]);
+  expect(readQueuedComments("page-a")).toHaveLength(PAGE_COMMENTS_MAX);
 });

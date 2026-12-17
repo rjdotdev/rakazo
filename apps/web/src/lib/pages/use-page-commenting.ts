@@ -1,7 +1,5 @@
-import { useLingui } from "@lingui/react/macro";
 import { usePageComments } from "@rakazo/chat-ui/page-comments";
 import { newClientId } from "@rakazo/core";
-import { useMemo } from "react";
 import type { RpcClient } from "../query/rpc";
 import { pageCommentStore } from "./page-comments";
 import { ensurePageAiConsent, pageAskChat } from "./pages";
@@ -19,19 +17,9 @@ export function usePageCommenting({
   /** The page may have a new version: read it again. */
   onChanged: () => void;
 }) {
-  const { t } = useLingui();
-  const words = useMemo(
-    () => ({
-      stale: t`The page changed first. Check your comments, then send them again.`,
-      couldNot: t`Couldn't change this.`,
-      sendFailed: t`Couldn't send. Try again.`,
-    }),
-    [t],
-  );
   return usePageComments({
     page,
     store: pageCommentStore,
-    words,
     onChanged,
     async send(comments, expectedVersion, signal, emit) {
       const chat = page ? pageAskChat(page) : null;

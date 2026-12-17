@@ -1,36 +1,23 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { CommentAnswer, PageComments } from "@rakazo/chat-ui/page-comments";
-import type { PageCommentDraft } from "@rakazo/contracts";
+import type { PageComments } from "@rakazo/chat-ui/page-comments";
 import { PAGE_COMMENT_NOTE_MAX_LENGTH } from "@rakazo/contracts";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { useMobileTokens } from "../native/native";
 
 const SEND_ICON = { ios: "arrow.up", android: "arrow-up" } as const;
-// A reply longer than this is clamped to three lines with "More".
-const LONG_REPLY = 150;
 
 /**
  * What the owner sees over the page in comment mode that the page's own frame does not draw (it
  * draws the outlines, the numbered badges and the skeleton bars itself, in the page's accent): the
  * one-line input bar docked above the keyboard for the block just tapped, and above the page's
- * bottom the count pill with its round send, what needs a decision, and the bot's answers.
+ * bottom the count pill with its round send.
  */
 export function PageCommentLayer({ commenting }: { commenting: PageComments }) {
-  const { t } = useLingui();
-  const tokens = useMobileTokens();
-  const { on, pick, applied } = commenting;
+  const { on, pick } = commenting;
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <KeyboardAvoidingView
@@ -38,45 +25,28 @@ export function PageCommentLayer({ commenting }: { commenting: PageComments }) {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.bottom}
       >
-        {applied !== null ? (
-          <Text
-            accessibilityRole="alert"
-            style={[styles.updated, { color: tokens.mutedForeground }]}
-          >
-            {applied > 0
-              ? t`${plural(applied, { one: "Updated # spot", other: "Updated # spots" })}`
-              : t`Page updated`}
-          </Text>
-        ) : null}
-        {commenting.answers.map((answer) => (
-          <AnswerCard key={answer.comment.id} answer={answer} commenting={commenting} />
-        ))}
         {on && pick ? <NoteBar commenting={commenting} /> : <QueueBar commenting={commenting} />}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-/** One pill: the line to type, and a round button that sends this and everything queued. */
+/** One pill: the line to type, and a round button that queues the note. */
 function NoteBar({ commenting }: { commenting: PageComments }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { pick } = commenting;
-  const editing = pick?.editing;
-  const [note, setNote] = useState(
-    () => commenting.comments.find((comment) => comment.id === editing)?.note ?? "",
-  );
+  const [note, setNote] = useState("");
   if (!pick) return null;
   const ready = note.trim().length > 0;
-  const full = commenting.full && !editing;
+  const { full } = commenting;
   return (
     <View style={[styles.bar, { backgroundColor: tokens.popover, borderColor: tokens.border }]}>
       <TextInput
         autoFocus
         accessibilityLabel={t`Your comment`}
-        placeholder={full ? t`This page is full. Send its comments first.` : t`Add a comment…`}
+        placeholder={t`Add a comment…`}
         placeholderTextColor={tokens.faintForeground}
-        editable={!full}
         returnKeyType="done"
         value={note}
         maxLength={PAGE_COMMENT_NOTE_MAX_LENGTH}
@@ -87,133 +57,38 @@ function NoteBar({ commenting }: { commenting: PageComments }) {
         style={[styles.field, { color: tokens.popoverForeground }]}
       />
       <NativeActionButton
-        accessibilityLabel={editing ? t`Delete comment` : t`Cancel`}
-        icon={
-          editing ? { ios: "trash", android: "trash-outline" } : { ios: "xmark", android: "close" }
-        }
+        accessibilityLabel={t`Cancel`}
+        icon={{ ios: "xmark", android: "close" }}
         prominence="quiet"
         size="compact"
-        onPress={() => (editing ? commenting.remove(editing) : commenting.cancelPick())}
+        onPress={commenting.cancelPick}
       />
       <NativeActionButton
-        accessibilityLabel={t`Send comments`}
+        accessibilityLabel={t`Add a comment`}
         icon={SEND_ICON}
         size="compact"
         fill={false}
-        disabled={!ready || full || commenting.sending.length > 0}
-        onPress={() => commenting.addAndSend(note)}
+        disabled={!ready || full}
+        onPress={() => commenting.add(note)}
       />
     </View>
   );
 }
 
-/** The bot's short answer, neutral, with the choice to make the change after all. */
-function AnswerCard({ answer, commenting }: { answer: CommentAnswer; commenting: PageComments }) {
-  const { t } = useLingui();
-  const tokens = useMobileTokens();
-  const [more, setMore] = useState(false);
-  const long = answer.reply.length > LONG_REPLY;
-  return (
-    <View style={[styles.sheet, { backgroundColor: tokens.popover, borderColor: tokens.border }]}>
-      <Text numberOfLines={1} style={[styles.quote, { color: tokens.mutedForeground }]}>
-        {answer.comment.note}
-      </Text>
-      <Text
-        numberOfLines={more ? undefined : 3}
-        style={[styles.reply, { color: tokens.popoverForeground }]}
-      >
-        {answer.reply}
-      </Text>
-      <View style={styles.row}>
-        {long && !more ? (
-          <NativeActionButton
-            label={t`More`}
-            prominence="plain"
-            size="compact"
-            fill={false}
-            onPress={() => setMore(true)}
-          />
-        ) : null}
-        <NativeActionButton
-          label={t`Dismiss`}
-          prominence="secondary"
-          size="compact"
-          fill={false}
-          onPress={() => commenting.dismiss(answer)}
-        />
-        <NativeActionButton
-          label={t`Make the change`}
-          size="compact"
-          fill={false}
-          disabled={commenting.sending.length > 0}
-          onPress={() => commenting.makeChange(answer)}
-        />
-      </View>
-    </View>
-  );
-}
-
-/** A comment that needs a decision: its spot was removed, or the bot could not change it. */
-function NeedsYou({
-  comment,
-  commenting,
-}: {
-  comment: PageCommentDraft;
-  commenting: PageComments;
-}) {
-  const { t } = useLingui();
-  const tokens = useMobileTokens();
-  const gone = commenting.removed(comment);
-  const problem = commenting.problemOf(comment.id);
-  if (!gone && !problem) return null;
-  return (
-    <View style={styles.need}>
-      <Text style={[styles.reason, { color: tokens.popoverForeground }]}>
-        {gone ? t`Its spot was removed. Send it for the whole page?` : problem?.reason}
-      </Text>
-      <View style={styles.row}>
-        {gone ? (
-          <NativeActionButton
-            label={t`Discard`}
-            prominence="secondary"
-            size="compact"
-            fill={false}
-            onPress={() => commenting.remove(comment.id)}
-          />
-        ) : null}
-        <NativeActionButton
-          label={gone ? t`Send for page` : t`Try again`}
-          size="compact"
-          fill={false}
-          disabled={commenting.sending.length > 0}
-          onPress={() => (gone ? commenting.sendForPage(comment.id) : commenting.retry(comment.id))}
-        />
-      </View>
-    </View>
-  );
-}
-
+/** The count of queued comments that wait, and the round button that sends them all. */
 function QueueBar({ commenting }: { commenting: PageComments }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { comments, sending } = commenting;
-  if (!comments.length) return null;
-  const working = sending.length > 0;
-  const count = comments.length;
+  // Comments being worked on are not counted: their blocks show the work.
+  const count = comments.filter((comment) => !sending.includes(comment.id)).length;
+  if (!count) return null;
   return (
     <View style={[styles.sheet, { backgroundColor: tokens.popover, borderColor: tokens.border }]}>
-      {working
-        ? null
-        : comments.map((comment) => (
-            <NeedsYou key={comment.id} comment={comment} commenting={commenting} />
-          ))}
       <View style={styles.row}>
         <View style={[styles.pill, { backgroundColor: tokens.primary }]}>
-          {working ? <ActivityIndicator color={tokens.primaryForeground} /> : null}
           <Text style={[styles.pillText, { color: tokens.primaryForeground }]}>
-            {working
-              ? t`Changing the page…`
-              : t`${plural(count, { one: "# comment", other: "# comments" })}`}
+            {t`${plural(count, { one: "# comment", other: "# comments" })}`}
           </Text>
         </View>
         <NativeActionButton
@@ -221,8 +96,8 @@ function QueueBar({ commenting }: { commenting: PageComments }) {
           icon={SEND_ICON}
           size="compact"
           fill={false}
-          busy={working}
-          onPress={() => commenting.send()}
+          disabled={sending.length > 0}
+          onPress={() => void commenting.send()}
         />
       </View>
     </View>
@@ -248,11 +123,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   field: { ...typeScale.body, flex: 1, minHeight: 36, paddingVertical: 0 },
-  updated: { ...typeScale.caption, textAlign: "center" },
-  quote: { ...typeScale.footnote },
-  reply: { ...typeScale.secondary },
-  need: { gap: 6 },
-  reason: { ...typeScale.caption },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10 },
   pill: {
     flexDirection: "row",

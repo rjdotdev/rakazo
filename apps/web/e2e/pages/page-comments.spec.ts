@@ -67,8 +67,9 @@ test("an owner comments on parts of a page and the page changes in place", async
   await field.fill("Make it daily.");
   await page.screenshot({ path: testInfo.outputPath("02-note-field.png") });
 
-  // The round button sends this comment and anything queued with it.
-  await page.getByRole("button", { name: "Send comments" }).click();
+  // The round button queues the comment; the composer's send sends the queue.
+  await page.getByRole("button", { name: "Add a comment" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
   await expect(frame.getByText("Water twice a week.")).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("03-applied-in-place.png") });
@@ -77,7 +78,6 @@ test("an owner comments on parts of a page and the page changes in place", async
       return (body.ownerDocument.defaultView as unknown as { rkMarker?: string }).rkMarker;
     }),
   ).toBe("same document");
-  await expect(page.getByRole("status").filter({ hasText: /Updated|Page updated/ })).toBeVisible();
 
   // A change that lands ends comment mode; the next round starts it again.
   await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
@@ -177,10 +177,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     "Name the line Cash balance.": [
       { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
     ],
-    "Break software out by month.": {
-      edits: [{ find: "No such line on the page", replace: "Software by month" }],
-      say: "1: could not",
-    },
     "Say rises, not grows.": [
       {
         find: "Payroll is the biggest cost and grows every spring.",
@@ -218,7 +214,7 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await shot("07-pinned-input");
   await field.fill("Call this Profit.");
   await shot("08-typing");
-  await page.getByRole("button", { name: "Send comments" }).hover();
+  await page.getByRole("button", { name: "Add a comment" }).hover();
   await shot("09-hover-send");
   await page.getByLabel("Your comment").press("Enter");
 
@@ -260,29 +256,15 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.unroute("**/rpc/pages/sendComments", slow);
 
   await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
-  // A question gets an answer, not an edit: it shows as a reply, with the choice to change anyway.
+  // A question gets an answer in the page chat, not an edit: the comment just finishes.
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");
   await page.getByLabel("Your comment").press("Enter");
   await page.getByTestId("page-comment-pill").click();
   await page.getByRole("button", { name: "Send 1 comment" }).click();
-  await expect(page.getByRole("button", { name: "Make the change" })).toBeVisible({
-    timeout: 30_000,
-  });
-  await shot("extra-15-answered-with-make-the-change");
-  await page.getByRole("button", { name: "Dismiss" }).click();
-  await expect(page.getByRole("button", { name: "Make the change" })).toHaveCount(0);
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
-
-  // A change the bot cannot make is a quiet line with a way to try again; the page stays as it is.
-  await frame.getByRole("cell", { name: "Software" }).click();
-  await page.getByLabel("Your comment").fill("Break software out by month.");
-  await page.getByLabel("Your comment").press("Enter");
-  await page.getByTestId("page-comment-pill").click();
-  await page.getByRole("button", { name: "Send 1 comment" }).click();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
   await settled(frame);
-  await shot("extra-18-could-not");
+  await shot("extra-15-answered");
 
   // Another change moves a commented row: its marker follows without a word.
   await frame.getByRole("cell", { name: "Payroll" }).click();
@@ -307,21 +289,16 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     clientNonce: `finance-swap-${Date.now()}`,
   });
   await expect(frame.locator("tbody tr").first()).toContainText("Payroll", { timeout: 30_000 });
-  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(2);
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(1);
   const row = await frame.locator("tbody tr").first().boundingBox();
-  const badge = await frame.locator(".rk-badge", { hasText: "2" }).boundingBox();
+  const badge = await frame.locator(".rk-badge", { hasText: "1" }).boundingBox();
   expect(Math.abs(badge!.y - row!.y)).toBeLessThan(row!.height);
-  // The list is open from the step before: close it and keep the pointer off the page for the shot.
-  await page.getByTestId("page-comment-pill").click();
-  await expect(page.getByRole("button", { name: "Remove comment 2" })).toHaveCount(0);
   await page.mouse.move(640, 20);
   await settled(frame);
   await shot("extra-16-badge-moved-with-its-row");
-  await page.getByTestId("page-comment-pill").click();
-  await page.getByRole("button", { name: "Remove comment 2" }).click();
 
-  // Someone else removes that whole section: the page swaps in place and the comment, with no
-  // block or section left to move to, says its spot is gone and offers the page instead.
+  // Someone else removes that whole section: the page swaps in place and the comment's marker
+  // goes, with no block to move to; the comment itself stays queued.
   const costs = FINANCE.slice(
     FINANCE.indexOf('<Section heading="Largest costs">'),
     FINANCE.indexOf("</Section>", FINANCE.indexOf('<Section heading="Largest costs">')) +
@@ -337,12 +314,12 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     clientNonce: `finance-other-${Date.now()}`,
   });
   await expect(frame.getByText("Largest costs")).toHaveCount(0, { timeout: 30_000 });
-  await expect(page.getByText("Its spot was removed. Send it for the whole page?")).toBeVisible();
+  await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(0);
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("1 comment");
   await page.mouse.move(640, 20);
   await settled(frame);
-  await shot("extra-17-spot-removed");
+  await shot("extra-17-marker-dropped");
 
-  // Escape leaves comment mode and keeps the page open.
   // An open list of comments closes first; then Escape leaves the mode and keeps the page open.
   await expect(async () => {
     await page.getByRole("button", { name: "Commenting" }).focus();

@@ -1,6 +1,5 @@
 import type { PageFrameAnchor, PageRect, PageTrackedAnchor } from "@rakazo/contracts";
 import {
-  pageCommentBadge,
   pageCommentMode,
   pageCommentPick,
   pageCommentRects,
@@ -15,8 +14,6 @@ export type FrameComments = {
   anchors: readonly PageTrackedAnchor[];
   onPick: (pick: { anchor: PageFrameAnchor; label: string; rect: PageRect }) => void;
   onRects: (rects: Record<string, PageRect | null>, accent?: [number, number, number]) => void;
-  /** The person tapped a queued comment's badge in the frame. */
-  onBadge: (id: string) => void;
   /** A version newer than the one the document booted with, drawn into the running frame. */
   swap: { code: string; images: Record<string, string> } | null;
 };
@@ -32,7 +29,9 @@ export function usePageFrameComments(comments: FrameComments | undefined) {
   latest.current = comments;
   const answerFrame = useRef<((message: object) => void) | null>(null);
   const drawn = useRef<string | null>(null);
-  const post = useCallback((message: object) => answerFrame.current?.(message), []);
+  const post = useCallback((message: object) => {
+    answerFrame.current?.(message);
+  }, []);
   const on = comments?.on ?? false;
   const anchors = comments?.anchors;
   const swapCode = comments?.swap?.code;
@@ -65,11 +64,6 @@ export function usePageFrameComments(comments: FrameComments | undefined) {
         const pick = now.on ? pageCommentPick(data) : null;
         if (pick) {
           now.onPick(pick);
-          return true;
-        }
-        const badge = now.on ? pageCommentBadge(data) : null;
-        if (badge) {
-          now.onBadge(badge);
           return true;
         }
         const reported = pageCommentRects(data);

@@ -1,4 +1,3 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
@@ -68,7 +67,6 @@ const NO_COMMENTS = {
   anchors: [],
   onPick() {},
   onRects() {},
-  onBadge() {},
   overlay: null,
   onExit() {},
 };
@@ -195,9 +193,7 @@ function OpenPage({
   const queuedCount = commentable ? commenting.comments.length : 0;
   useEffect(() => {
     session.dock.set({
-      comments: queuedCount
-        ? { count: queuedCount, send: (extra) => sendQueued.current(extra) }
-        : null,
+      comments: queuedCount ? { count: queuedCount, send: () => void sendQueued.current() } : null,
     });
     return () => session.dock.set({ comments: null });
   }, [session, queuedCount]);
@@ -282,13 +278,6 @@ function OpenPage({
           />
         ) : null
       }
-      titleNote={
-        commenting.applied === null
-          ? null
-          : commenting.applied > 0
-            ? plural(commenting.applied, { one: "Updated # spot", other: "Updated # spots" })
-            : t`Page updated`
-      }
       titleError={
         rename.error
           ? t`Could not rename this page. Try again.`
@@ -318,7 +307,7 @@ function OpenPage({
           ? {
               ...commenting.frame,
               swap,
-              overlay: <PageCommentLayer commenting={commenting} botId={data?.botId ?? null} />,
+              overlay: <PageCommentLayer commenting={commenting} />,
               onExit: () => commenting.setOn(false),
             }
           : // Whoever reads the page sees its newer versions drawn in place, commenting or not.

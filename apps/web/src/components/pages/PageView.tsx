@@ -37,7 +37,6 @@ export function PageView({
   document,
   onRename,
   titleError = null,
-  titleNote = null,
   share,
   composer,
   onReply,
@@ -60,8 +59,6 @@ export function PageView({
   /** Absent while a rename is being saved. */
   onRename?: (title: string) => void;
   titleError?: string | null;
-  /** A quiet line under the title: what the last change did. */
-  titleNote?: string | null;
   share: ReactNode;
   composer?: ReactNode;
   /** Takes a page's reply text into the docked composer. */
@@ -192,14 +189,6 @@ export function PageView({
                 ) : (
                   <DialogTitle className="sr-only">{t`Page`}</DialogTitle>
                 )}
-                {titleNote && !titleError ? (
-                  <p
-                    role="status"
-                    className="text-label text-muted-foreground motion-safe:animate-in motion-safe:fade-in"
-                  >
-                    {titleNote}
-                  </p>
-                ) : null}
                 {titleError ? (
                   <p role="alert" className="text-label text-destructive">
                     {titleError}

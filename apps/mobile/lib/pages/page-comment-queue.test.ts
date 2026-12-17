@@ -15,10 +15,7 @@ beforeEach(() => files.clear());
 
 it("keeps a page's queue across launches, and forgets it once it is empty", () => {
   expect(pageCommentStore.read("p1")).toEqual([]);
-  pageCommentStore.write("p1", [
-    comment,
-    { id: "c2", anchor: null, label: "", note: "Whole page" },
-  ]);
+  pageCommentStore.write("p1", [comment, { ...comment, id: "c2", note: "Longer" }]);
   expect(pageCommentStore.read("p1").map((item) => item.id)).toEqual(["c1", "c2"]);
   expect(pageCommentStore.read("p2")).toEqual([]);
   pageCommentStore.write("p1", []);
