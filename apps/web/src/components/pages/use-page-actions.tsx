@@ -66,7 +66,7 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
         onRunning: () => report("running"),
       });
       if (!ran) return finish("idle");
-      finish("done");
+      finish("done", ran.link);
       toast.success(t`Done: ${ran.label}`);
     } catch (error) {
       if (signal.aborted) return;

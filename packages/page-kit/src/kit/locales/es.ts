@@ -17,6 +17,7 @@ export const es: Messages = {
   copied: "Copiado",
   working: "Trabajando…",
   done: "Hecho",
+  open: "Abrir",
   waiting: "Esperándote…",
   actionFailed: "No funcionó. Inténtalo de nuevo",
   up: "Sube",

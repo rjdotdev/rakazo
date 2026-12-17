@@ -17,6 +17,7 @@ export const he: Messages = {
   copied: "הועתק",
   working: "מבצע…",
   done: "בוצע",
+  open: "פתיחה",
   waiting: "ממתין לך…",
   actionFailed: "לא הצליח. נסה שוב",
   up: "עלייה",

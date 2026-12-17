@@ -21,6 +21,24 @@ import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 const RUN_TIMEOUT_MS = 30_000;
 const RUNS_PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
+const LINK_FIELDS = ["url", "html_url", "htmlUrl", "web_url", "webUrl", "link"];
+
+/** The https address of what a tool made (a row, an event, a message), when its result names one. */
+export function resultLink(data: unknown): string | undefined {
+  const named = (from: unknown) => {
+    if (!from || typeof from !== "object") return undefined;
+    for (const field of LINK_FIELDS) {
+      const value = (from as Record<string, unknown>)[field];
+      if (typeof value !== "string" || value.length > 2048) continue;
+      try {
+        const url = new URL(value);
+        if (url.protocol === "https:") return url.href;
+      } catch {}
+    }
+    return undefined;
+  };
+  return named(data) ?? named((data as { structuredContent?: unknown } | null)?.structuredContent);
+}
 
 const REFUSALS: Record<PageSourceError, string> = {
   not_connected: "Connect the app this action uses, then try again.",
@@ -147,8 +165,9 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
       if (!declared.allowed) {
         throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
       }
+      let data: unknown;
       try {
-        await runPageTool(
+        data = await runPageTool(
           deps,
           viewer,
           { pageId: input.pageId, what: `action ${input.actionId}`, tool: action.tool },
@@ -164,7 +183,7 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
         }
         throw error;
       }
-      return { ok: true as const };
+      return { ok: true as const, link: resultLink(data) };
     },
   };
 }

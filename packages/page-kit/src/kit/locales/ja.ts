@@ -17,6 +17,7 @@ export const ja: Messages = {
   copied: "コピーしました",
   working: "実行中…",
   done: "完了",
+  open: "開く",
   waiting: "確認待ち…",
   actionFailed: "できませんでした。もう一度お試しください",
   up: "上昇",

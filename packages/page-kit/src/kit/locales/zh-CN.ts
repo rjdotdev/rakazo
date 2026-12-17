@@ -17,6 +17,7 @@ export const zhCN: Messages = {
   copied: "已复制",
   working: "进行中…",
   done: "已完成",
+  open: "打开",
   waiting: "等待你确认…",
   actionFailed: "没有成功，请重试",
   up: "上升",

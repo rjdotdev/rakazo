@@ -17,6 +17,7 @@ export const tr: Messages = {
   copied: "Kopyalandı",
   working: "Çalışıyor…",
   done: "Bitti",
+  open: "Aç",
   waiting: "Sizi bekliyor…",
   actionFailed: "Olmadı. Tekrar deneyin",
   up: "Artış",

@@ -274,8 +274,11 @@ export const artifactsRpc = {
     /**
      * Runs one declared action as the caller, with their connected apps and approval rules. The
      * tool and fixed arguments come from the stored page; the request adds only bounded inputs.
+     * link is the web address of what the tool made, when its result names one.
      */
-    runAction: oc.input(PageActionRunInputSchema).output(z.object({ ok: z.literal(true) })),
+    runAction: oc
+      .input(PageActionRunInputSchema)
+      .output(z.object({ ok: z.literal(true), link: z.string().max(2048).optional() })),
     /**
      * One live reading of a source the page declares, run with the caller's own connected apps.
      * The tool and arguments come from the stored page, never from the request.

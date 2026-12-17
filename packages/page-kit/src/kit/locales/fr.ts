@@ -17,6 +17,7 @@ export const fr: Messages = {
   copied: "Copié",
   working: "En cours…",
   done: "Terminé",
+  open: "Ouvrir",
   waiting: "En attente de vous…",
   actionFailed: "Échec. Réessayez",
   up: "Hausse",

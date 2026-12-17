@@ -73,7 +73,8 @@ export function usePageActions() {
           ask,
           onRunning: () => report("running"),
         });
-        report(ran ? "done" : "idle");
+        if (ran) report("done", ran.link);
+        else report("idle");
       } catch (error) {
         if (!signal.aborted) report("failed", errorText(error, t`Could not run this action`));
       } finally {

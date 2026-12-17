@@ -83,13 +83,14 @@ export async function* sendPageComments(
     found.map(({ request }) => request),
   );
 
+  const target = chat;
   // One more try when the turn itself failed and left the page alone; a bot still working is not retried.
   async function* ask(second: boolean): AsyncGenerator<PageEditEvent> {
     const turn = askPageChat(
       deps,
       actor,
       page,
-      chat,
+      target,
       { text, clientNonce: second ? `${input.clientNonce}:retry` : input.clientNonce },
       signal,
       stillAuthorized,

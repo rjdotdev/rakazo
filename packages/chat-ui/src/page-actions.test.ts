@@ -18,7 +18,10 @@ function steps(
     input: {
       preview: async () => ({ ...shown, consent }),
       allow: async () => order.push("allow"),
-      run: async () => order.push("run"),
+      run: async () => {
+        order.push("run");
+        return {};
+      },
       ask,
       onRunning: () => order.push("running"),
     },

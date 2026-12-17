@@ -17,6 +17,7 @@ export const ar: Messages = {
   copied: "تم النسخ",
   working: "جارٍ التنفيذ…",
   done: "تم",
+  open: "فتح",
   waiting: "بانتظارك…",
   actionFailed: "لم ينجح. حاول مرة أخرى",
   up: "ارتفاع",

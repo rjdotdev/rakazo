@@ -17,6 +17,7 @@ export const zhTW: Messages = {
   copied: "已複製",
   working: "進行中…",
   done: "已完成",
+  open: "開啟",
   waiting: "等待你確認…",
   actionFailed: "沒有成功，請重試",
   up: "上升",

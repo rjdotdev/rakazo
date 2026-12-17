@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { hostMessage } from "./host-messages.js";
+import { openViaHost, webUrl } from "./inline.js";
 import { useWords } from "./labels.js";
 
 /** What the host reports about a button's run, while it asks the person and then does the work. */
@@ -29,7 +30,8 @@ function useActionState(kind: "action" | "routine", id: string) {
     return () => window.removeEventListener("message", answer);
   }, [kind, id]);
   useEffect(() => {
-    if (report.state !== "done") return;
+    // A run that made something to open keeps its link until the next run.
+    if (report.state !== "done" || webUrl(report.message)) return;
     const timer = setTimeout(() => setReport({ state: "idle" }), DONE_SHOWN_MS);
     return () => clearTimeout(timer);
   }, [report.state]);
@@ -57,6 +59,7 @@ export function HostActionButton({
 }) {
   const words = useWords();
   const { state, message } = useActionState(kind, id);
+  const made = state === "done" ? webUrl(message) : undefined;
   const busy = state === "confirming" || state === "running";
   const text =
     state === "confirming"
@@ -68,7 +71,7 @@ export function HostActionButton({
           : state === "failed"
             ? words.t("actionFailed")
             : label;
-  return (
+  const button = (
     <button
       type="button"
       className="rk-button rk-action"
@@ -87,6 +90,20 @@ export function HostActionButton({
       ) : null}
       <span aria-live="polite">{text}</span>
     </button>
+  );
+  if (!made) return button;
+  return (
+    <>
+      {button}
+      <a
+        className="rk-link rk-action-open"
+        href={made}
+        rel="noopener noreferrer"
+        onClick={openViaHost}
+      >
+        {words.t("open")}
+      </a>
+    </>
   );
 }
 

@@ -427,6 +427,7 @@ export const CONTROLS_CSS = `
 .rk-button[data-variant="primary"]:hover:not(:disabled){background:var(--rk-primary-hover)}
 .rk-button:disabled{cursor:not-allowed;opacity:.5}
 .rk-action{gap:6px}
+.rk-action-open{align-self:center;margin-inline-start:.5rem;font-size:.875rem;white-space:nowrap}
 .rk-action[data-state="confirming"],.rk-action[data-state="running"]{opacity:1}
 .rk-action[data-state="done"]{color:var(--rk-success)}
 .rk-action[data-state="failed"]{color:var(--rk-danger)}

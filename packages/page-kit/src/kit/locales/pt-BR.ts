@@ -17,6 +17,7 @@ export const ptBR: Messages = {
   copied: "Copiado",
   working: "Em andamento…",
   done: "Feito",
+  open: "Abrir",
   waiting: "Aguardando você…",
   actionFailed: "Não funcionou. Tente de novo",
   up: "Alta",
