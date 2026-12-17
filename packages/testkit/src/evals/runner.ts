@@ -6,6 +6,7 @@ import {
   handoffToGroupBot,
   MessagingTeamChatEmulator,
   messageBot,
+  reconcileStrategicInitiatives,
 } from "@rakazo/adapters";
 import type { MessageBlock, ModelConnectInput, ReplyMode, RunStatus } from "@rakazo/contracts";
 import { encodeLoginSecret } from "@rakazo/contracts";
@@ -768,7 +769,7 @@ export async function runTrial(
         clearedToolCount = seenTools.size - (await countCurrentTools());
         continue;
       }
-      if (scenario.routine || "wakeRoutine" in step || "webhook" in step)
+      if (scenario.routine || "wakeRoutine" in step || "webhook" in step || "checkIn" in step)
         await rpc(app, cookie, "threads/markRead", { botId });
       const notificationOffset = notifications.sent.length;
       let runId: string;
@@ -819,6 +820,34 @@ export async function runTrial(
           where: { id: runId },
           select: { sourceMessageId: true },
         }));
+      } else if ("checkIn" in step) {
+        services.calls.length = 0;
+        const queued = await reconcileStrategicInitiatives({
+          prisma,
+          jobs: handles.jobs,
+          now: now(),
+          pageSize: 100,
+        });
+        if (step.expectNone) {
+          if (queued) throw new EvalFailure("agent", "A check-in was queued that should not be");
+          continue;
+        }
+        if (queued !== 1)
+          throw new EvalFailure("agent", `The check-in sweep queued ${queued} runs, not one`);
+        runId = await poll(
+          async () =>
+            (
+              await prisma.run.findFirst({
+                where: {
+                  botId,
+                  clientNonce: { startsWith: "strategic-initiative:" },
+                  id: { notIn: runIds },
+                },
+                orderBy: { createdAt: "desc" },
+              })
+            )?.id,
+          deadline,
+        );
       } else if ("webhook" in step) {
         if (!webhookSecret)
           throw new EvalFailure("harness", "A webhook step needs a webhook routine");
@@ -1184,7 +1213,7 @@ export async function runTrial(
           memberReplies[name] = [memberReplies[name], text].filter(Boolean).join("\n");
         }
       }
-      if ("wakeRoutine" in step || "webhook" in step) {
+      if ("wakeRoutine" in step || "webhook" in step || "checkIn" in step) {
         const messages = await prisma.message.findMany({
           where: { runId, role: "bot" },
           select: { id: true, blocks: true },

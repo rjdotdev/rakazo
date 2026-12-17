@@ -3,6 +3,8 @@ import type {
   Bot,
   BotAvatarSet,
   BotSection,
+  CheckInFrequency,
+  CheckInTone,
   ConversationMode,
   ListedBot,
   MessageBlock,
@@ -10,6 +12,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   canonicalPiProviderId,
+  checkInSettingsOf,
   DEFAULT_NEW_BOT_AVATAR_SET,
   disabledBuiltinToolSet,
   InstructionVersionSchema,
@@ -57,6 +60,7 @@ import {
 } from "./bot-access.js";
 import { chooseBotAvatar } from "./bot-avatar-choice.js";
 import { botThreadPreviews } from "./bot-previews.js";
+import { readWithViewerThreads, viewerActiveRuns, withViewerThread } from "./bot-viewer-threads.js";
 import {
   assertCanChangeBot,
   assertCanChangeLockedBot,
@@ -129,6 +133,10 @@ function mapBot(
     teamChatRules?: string;
     crossSpaceCommunication?: boolean;
     dailyCheckIns?: boolean;
+    checkInFrequency?: string;
+    checkInTone?: string;
+    checkInRaise?: string;
+    checkInSkip?: string;
     fleetManagement?: boolean;
     replyMode?: string;
     disabledBuiltinTools?: string[];
@@ -181,6 +189,7 @@ function mapBot(
     teamChatRules: bot.teamChatRules ?? "",
     crossSpaceCommunication: bot.crossSpaceCommunication ?? true,
     dailyCheckIns: bot.dailyCheckIns ?? true,
+    ...checkInSettingsOf(bot),
     fleetManagement: bot.fleetManagement ?? true,
     replyMode: bot.replyMode === "messages" ? "messages" : "chat",
     // Stored lists may name a tool that no longer exists; settings resend what they read.
@@ -191,70 +200,6 @@ function mapBot(
     access: botAccessOf(bot),
     incomingCall,
   };
-}
-
-/** A bot's active runs as a viewer may know of them: another member's private chat stays idle. */
-function viewerActiveRuns(userId: string) {
-  return {
-    ...activeRunSelection,
-    where: { ...activeRunSelection.where, thread: memberVisibleWhere(userId) },
-  };
-}
-
-/**
- * A private bot shows each member their own chat: its thread, unread state and runs come from
- * that chat alone, never the shared one or another member's.
- */
-function withViewerThread<
-  Thread extends { id: string },
-  T extends {
-    conversationMode: string;
-    thread: Thread | null;
-    memberThreads: Thread[];
-    runs: Array<{ threadId: string }>;
-  },
->(bot: T): Omit<T, "memberThreads"> {
-  const { memberThreads, ...rest } = bot;
-  if (!isPrivateBot(bot)) return rest;
-  const thread = memberThreads[0] ?? null;
-  return { ...rest, thread, runs: bot.runs.filter((run) => run.threadId === thread?.id) };
-}
-
-/** Gives the viewer a chat with each private bot in these Spaces before the roster reads them. */
-async function ensureViewerMemberThreads(
-  prisma: PrismaClient,
-  where: Prisma.BotWhereInput,
-  userId: string,
-) {
-  const bots = await prisma.bot.findMany({
-    where: { ...where, conversationMode: "private" },
-    select: { id: true, spaceId: true, conversationMode: true },
-  });
-  const bySpace = new Map<string, string[]>();
-  for (const bot of bots.filter(isPrivateBot))
-    bySpace.set(bot.spaceId, [...(bySpace.get(bot.spaceId) ?? []), bot.id]);
-  for (const [spaceId, botIds] of bySpace) {
-    await ensureMemberThreads(prisma, { spaceId, userId, botIds });
-  }
-}
-
-/**
- * Reads bots after giving the viewer their private chats, and once more when a bot switched to
- * private between the two, so the list always has a chat for every bot.
- */
-async function readWithViewerThreads<
-  Row extends { conversationMode?: string | null; memberThreads: unknown[] },
->(
-  prisma: PrismaClient,
-  where: Prisma.BotWhereInput,
-  userId: string,
-  read: () => Promise<Row[]>,
-  firstRows?: Row[],
-): Promise<Row[]> {
-  const rows = firstRows ?? (await read());
-  if (!rows.some((row) => isPrivateBot(row) && row.memberThreads.length === 0)) return rows;
-  await ensureViewerMemberThreads(prisma, where, userId);
-  return read();
 }
 
 function botHistory(bot: { instructionHistory?: unknown }) {
@@ -670,6 +615,10 @@ export function createRepos(
         instructions: string;
         notifyOnFinish: boolean;
         dailyCheckIns?: boolean;
+        checkInFrequency?: CheckInFrequency;
+        checkInTone?: CheckInTone;
+        checkInRaise?: string;
+        checkInSkip?: string;
         fleetManagement?: boolean;
         replyMode?: string;
         conversationMode?: ConversationMode;
@@ -796,6 +745,10 @@ export function createRepos(
               instructions: input.instructions,
               notifyOnFinish: input.notifyOnFinish,
               dailyCheckIns: input.dailyCheckIns,
+              checkInFrequency: input.checkInFrequency,
+              checkInTone: input.checkInTone,
+              checkInRaise: input.checkInRaise,
+              checkInSkip: input.checkInSkip,
               fleetManagement: input.fleetManagement,
               replyMode: input.replyMode,
               conversationMode: input.conversationMode,

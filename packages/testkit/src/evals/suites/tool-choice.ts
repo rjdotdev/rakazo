@@ -1,3 +1,4 @@
+import { CHECK_IN_FREQUENCIES, CHECK_IN_TONES } from "@rakazo/contracts";
 import { z } from "zod";
 import type { Criterion, EvalCase, Evidence, Step } from "../cases.js";
 import { readCasesFile } from "../cases.js";
@@ -97,6 +98,11 @@ const BotSetupSchema = z
     notifyOnFinish: z.boolean().optional(),
     autoSpeak: z.boolean().optional(),
     thinkingLevel: z.string().optional(),
+    dailyCheckIns: z.boolean().optional(),
+    checkInFrequency: z.enum(CHECK_IN_FREQUENCIES).optional(),
+    checkInTone: z.enum(CHECK_IN_TONES).optional(),
+    checkInRaise: z.string().optional(),
+    checkInSkip: z.string().optional(),
   })
   .strict();
 export type BotSetup = z.infer<typeof BotSetupSchema>;

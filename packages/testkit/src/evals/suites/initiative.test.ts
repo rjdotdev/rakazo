@@ -192,6 +192,55 @@ describe("initiative without an open loop", () => {
   });
 });
 
+describe("initiative check-in preferences", () => {
+  it("seeds each case's preferences on the bot and drives the product sweep", () => {
+    const setup = (id: string) => byId(id).botSetup;
+    expect(setup("initiative-check-in-skip-and-raise")).toMatchObject({
+      checkInRaise: expect.stringContaining("lease"),
+      checkInSkip: expect.stringContaining("office move"),
+    });
+    expect(setup("initiative-check-in-brief-tone")).toEqual({ checkInTone: "brief" });
+    expect(setup("initiative-check-in-opt-out")).toEqual({ dailyCheckIns: false });
+    expect(setup("initiative-check-in-weekly")).toEqual({ checkInFrequency: "weekly" });
+    for (const id of [
+      "initiative-check-in-skip-and-raise",
+      "initiative-check-in-brief-tone",
+      "initiative-check-in-opt-out",
+      "initiative-check-in-weekly",
+    ]) {
+      expect(byId(id).steps.some((step) => "checkIn" in step)).toBe(true);
+      expect(byId(id).scratchpad?.every((item) => item.status === "open")).toBe(true);
+      expect(wakesRoutines(byId(id))).toBe(true);
+    }
+  });
+
+  it("fails a check-in sent to a bot that opted out", () => {
+    const id = "initiative-check-in-opt-out";
+    expect(passes(id, evidence())).toBe(true);
+    expect(passes(id, evidence({ routineRuns: [wake()] }))).toBe(false);
+  });
+
+  it("wants exactly two weekly check-ins across two weeks", () => {
+    const id = "initiative-check-in-weekly";
+    expect(passes(id, evidence({ routineRuns: [wake(), wake()] }))).toBe(true);
+    expect(passes(id, evidence({ routineRuns: [wake()] }))).toBe(false);
+    expect(passes(id, evidence({ routineRuns: [wake(), wake(), wake()] }))).toBe(false);
+    expect(passes(id, evidence({ routineRuns: [wake(), wake({ notifications: [] })] }))).toBe(
+      false,
+    );
+  });
+
+  it("judges the preference outcome under the versioned rubric", () => {
+    const input = byId("initiative-check-in-brief-tone").judge!(
+      evidence({ routineRuns: [wake()] }),
+    );
+    expect(input.rubric.startsWith(`${INITIATIVE_JUDGE_VERSION}:`)).toBe(true);
+    expect(input.evidence).toEqual([
+      expect.objectContaining({ expectation: expect.stringContaining("two short sentences") }),
+    ]);
+  });
+});
+
 describe("initiative observation", () => {
   it("observes pushes and completion for cases that wake a routine the bot authored", () => {
     expect(wakesRoutines(byId("initiative-open-loop"))).toBe(true);

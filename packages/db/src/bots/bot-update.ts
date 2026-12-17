@@ -1,14 +1,83 @@
 import type { Actor } from "@rakazo/contracts";
-import { displayName } from "@rakazo/core";
+import { CHECK_IN_FIELDS, CHECK_IN_INTERVAL_DAYS, checkInFrequencyOf } from "@rakazo/contracts";
+import { displayName, runStatusSources } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { expireComputerExecutionLeases } from "../computers/computers.js";
 import type { Bot, Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystemInTransaction } from "../database/row-security.js";
+import { cancelRunsInTransaction } from "../runs/cancel-runs.js";
 import { refuseLockedModelChange } from "../spaces/space-policy.js";
-import { appendEventInTransaction, THREAD_LOCK_TRANSACTION_OPTIONS } from "../threads/events.js";
+import {
+  appendEventInTransaction,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  transientRunEventsWhere,
+} from "../threads/events.js";
+import { STRATEGIC_INITIATIVE_NONCE_PREFIX } from "../threads/thread-ask.js";
+import { releaseUnreadHandovers } from "../threads/thread-steering.js";
 import { writeBotInstructions } from "./bot-instructions.js";
 import { assertBotIdleForModeSwitch, assertCanChangeLockedBot } from "./member-threads.js";
 
 type AppendEvent = typeof appendEventInTransaction;
+
+const DAY_MS = 86_400_000;
+
+async function stopCheckInRuns(
+  tx: Prisma.TransactionClient,
+  botId: string,
+  onlyWhenAnotherWithin?: Date,
+) {
+  const now = new Date();
+  const inFlight = await tx.run.findMany({
+    where: {
+      botId,
+      trigger: "routine",
+      clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
+      status: runStatusSources("cancelled"),
+    },
+    select: {
+      id: true,
+      taskId: true,
+      userId: true,
+      spaceId: true,
+      threadId: true,
+      status: true,
+      leaseExpiresAt: true,
+    },
+  });
+  const recent = onlyWhenAnotherWithin
+    ? await tx.run.findMany({
+        where: {
+          botId,
+          trigger: "routine",
+          clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
+          id: { notIn: inFlight.map((run) => run.id) },
+          OR: [{ status: { not: "cancelled" } }, { firstResponseAt: { not: null } }],
+          createdAt: { gt: onlyWhenAnotherWithin },
+        },
+        select: { id: true },
+      })
+    : [];
+  const cancelled = await cancelRunsInTransaction(
+    tx,
+    onlyWhenAnotherWithin && recent.length === 0 ? [] : inFlight,
+    now,
+  );
+  if (cancelled.length === 0) return cancelled;
+  const idle = cancelled
+    .filter(
+      (run) =>
+        (run.status !== "leased" && run.status !== "running") ||
+        !run.leaseExpiresAt ||
+        run.leaseExpiresAt <= now,
+    )
+    .map((run) => run.id);
+  if (idle.length) await expireComputerExecutionLeases(tx, { runId: { in: idle } });
+  for (const run of cancelled) await releaseUnreadHandovers(tx, run.id);
+  await tx.event.deleteMany({
+    where: { runId: { in: cancelled.map((run) => run.id) }, ...transientRunEventsWhere() },
+  });
+  return cancelled;
+}
 
 /**
  * When profile labels or instructions change, write `bot.updated` in the same
@@ -164,11 +233,43 @@ export async function commitBotUpdate(
         ...options.instructionRestore,
       });
     }
+    const touchesCheckIns = CHECK_IN_FIELDS.some((key) => data[key] !== undefined);
+    const before = touchesCheckIns
+      ? await tx.bot.findUniqueOrThrow({
+          where: { id: options.botId },
+          select: {
+            checkInFrequency: true,
+            checkInTone: true,
+            checkInRaise: true,
+            checkInSkip: true,
+          },
+        })
+      : null;
     const { userId: ownerId, ...updated } = await tx.bot.update({
       where,
       data,
       select: { id: true, name: true, description: true, userId: true },
     });
+    const changed = (key: (typeof CHECK_IN_FIELDS)[number]) =>
+      data[key] !== undefined && data[key] !== before?.[key];
+    const frequencyChanged = changed("checkInFrequency");
+    const stoppedCheckIns =
+      data.dailyCheckIns === false ||
+      changed("checkInTone") ||
+      changed("checkInRaise") ||
+      changed("checkInSkip")
+        ? await stopCheckInRuns(tx, options.botId)
+        : frequencyChanged
+          ? await stopCheckInRuns(
+              tx,
+              options.botId,
+              new Date(
+                Date.now() -
+                  CHECK_IN_INTERVAL_DAYS[checkInFrequencyOf(data.checkInFrequency as string)] *
+                    DAY_MS,
+              ),
+            )
+          : [];
     // A shared bot's chat reaches only its owner's chat app, so members' links end with their
     // private chats.
     if (data.conversationMode === "shared") {
@@ -178,6 +279,17 @@ export async function commitBotUpdate(
     }
     const notified = await forAllBotThreads(async () => {
       const results: Array<{ threadId: string; seq: number }> = [];
+      for (const run of stoppedCheckIns) {
+        const event = await appendEvent(tx, {
+          spaceId: options.spaceId,
+          threadId: run.threadId,
+          botId: options.botId,
+          type: "run.cancelled",
+          runId: run.id,
+          payload: { reason: "check_in_preferences_changed" },
+        });
+        results.push({ threadId: run.threadId, seq: event.seq });
+      }
       for (const threadId of targetThreadIds) {
         const event = await appendEvent(tx, {
           spaceId: options.spaceId,

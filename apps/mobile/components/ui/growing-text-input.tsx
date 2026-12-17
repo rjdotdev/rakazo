@@ -23,6 +23,7 @@ export function GrowingTextInput({
   inset = 16,
   fontSize = 14,
   editable,
+  onBlur,
 }: {
   label: string;
   value: string;
@@ -33,6 +34,7 @@ export function GrowingTextInput({
   inset?: number;
   fontSize?: number;
   editable?: boolean;
+  onBlur?: () => void;
 }) {
   const tokens = useMobileTokens();
   return (
@@ -51,6 +53,7 @@ export function GrowingTextInput({
         onChangeText={onChangeText}
         maxLength={maxLength}
         editable={editable}
+        onBlur={onBlur}
         placeholder={placeholder}
         placeholderTextColor={tokens.mutedForeground}
         multiline

@@ -140,6 +140,10 @@ const bot = {
   thinkingLevel: null,
   teamChatAmbientEnabled: false,
   teamChatRules: "",
+  checkInFrequency: "daily",
+  checkInTone: "default",
+  checkInRaise: "",
+  checkInSkip: "",
   disabledBuiltinTools: ["remember"],
   webhookConfigured: false,
   spawnKey: null,
@@ -169,6 +173,9 @@ type SavePatch = {
   name?: string;
   title?: string;
   fleetManagement?: boolean;
+  dailyCheckIns?: boolean;
+  checkInRaise?: string;
+  checkInSkip?: string;
 };
 
 function setField(input: HTMLInputElement, value: string) {
@@ -266,6 +273,55 @@ describe("BotSettings rarely changed settings", () => {
     await flush();
     expect(onSave).toHaveBeenLastCalledWith({ replyMode: "messages" });
     setLabs([]);
+  });
+});
+
+describe("BotSettings check-in preferences", () => {
+  const section = () => container.querySelector('[data-testid="bot-settings-check-ins"]');
+  const field = (suffix: string) =>
+    container.querySelector<HTMLTextAreaElement>(`textarea[id$="${suffix}"]`)!;
+  const type = (area: HTMLTextAreaElement, value: string) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, value);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+
+  it("shows the defaults for a bot that never set them", async () => {
+    await renderSettings(vi.fn(async () => undefined));
+    expect(section()?.textContent).toContain("Daily");
+    expect(section()?.textContent).toContain("Default");
+    expect(field("-check-in-raise").value).toBe("");
+    expect(field("-check-in-skip").value).toBe("");
+  });
+
+  it("hides them once the bot opts out of check-ins", async () => {
+    await renderSettings(
+      vi.fn(async () => undefined),
+      { ...bot, dailyCheckIns: false },
+    );
+    expect(section()).toBeNull();
+  });
+
+  it("saves a topic once, when the field is left", async () => {
+    const onSave = vi.fn<(patch: SavePatch) => Promise<void>>(async () => undefined);
+    await renderSettings(onSave);
+    const raise = field("-check-in-raise");
+    await act(async () => type(raise, "Open invoices"));
+    expect(onSave).not.toHaveBeenCalled();
+    await act(async () => {
+      raise.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    await flush();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ checkInRaise: "Open invoices" });
+  });
+
+  it("keeps a draft typed while a newer copy of the bot arrives", async () => {
+    await renderSettings(vi.fn(async () => undefined));
+    await act(async () => type(field("-check-in-skip"), "Office move"));
+    await renderSettings(
+      vi.fn(async () => undefined),
+      { ...bot, updatedAt: "2026-09-02T00:00:00.000Z", checkInSkip: "Hiring" },
+    );
+    expect(field("-check-in-skip").value).toBe("Office move");
   });
 });
 

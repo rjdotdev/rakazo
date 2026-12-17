@@ -1,6 +1,8 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
+  CheckInFrequencySchema,
+  CheckInToneSchema,
   ComputerModeSchema,
   MemoryScopeSchema,
   ReplyModeSchema,
@@ -130,6 +132,10 @@ function builtinParameters(tool: ConnectorTool) {
       teamChatAmbientEnabled: Type.Optional(Type.Boolean()),
       teamChatRules: Type.Optional(Type.String()),
       memoryScope: Type.Optional(stringEnum(MemoryScopeSchema.options, {})),
+      checkInFrequency: Type.Optional(stringEnum(CheckInFrequencySchema.options, {})),
+      checkInTone: Type.Optional(stringEnum(CheckInToneSchema.options, {})),
+      checkInRaise: Type.Optional(Type.String()),
+      checkInSkip: Type.Optional(Type.String()),
       disableTools: Type.Optional(Type.Array(Type.String())),
       computer: Type.Optional(stringEnum(ComputerModeSchema.options, {})),
       bot_id: Type.Optional(Type.String()),
@@ -423,6 +429,10 @@ const FLEET_STRING_ARGS = [
   "replyMode",
   "teamChatRules",
   "memoryScope",
+  "checkInFrequency",
+  "checkInTone",
+  "checkInRaise",
+  "checkInSkip",
   "computer",
 ] as const;
 const FLEET_LIST_ARGS = [

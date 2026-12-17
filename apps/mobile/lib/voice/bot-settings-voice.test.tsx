@@ -228,9 +228,11 @@ vi.mock("react-native", () => {
       onChangeText,
       scrollEnabled,
       editable,
+      onBlur,
     }: {
       value: string;
       onChangeText?: (value: string) => void;
+      onBlur?: () => void;
       scrollEnabled?: boolean;
       editable?: boolean;
       style?: unknown;
@@ -244,6 +246,7 @@ vi.mock("react-native", () => {
         onChange: () => undefined,
         onInput: (event: { currentTarget: HTMLTextAreaElement }) =>
           onChangeText?.(event.currentTarget.value),
+        onBlur,
         "data-scroll-enabled": scrollEnabled,
         "data-style": JSON.stringify(style),
         "aria-label": accessibilityLabel,
@@ -459,6 +462,42 @@ describe("bot settings device voice menu", () => {
     expect(
       container.querySelector('[aria-label="Daily check-ins on unfinished work"]'),
     ).not.toBeNull();
+  });
+
+  it("shows the check-in defaults and hides them once check-ins are off", async () => {
+    await render();
+    const raise = container.querySelector<HTMLTextAreaElement>(
+      '[aria-label="Raise in check-ins"]',
+    )!;
+    expect(raise.value).toBe("");
+    expect(container.textContent).toContain("Daily");
+    expect(container.textContent).toContain("Default");
+    await act(async () => root.unmount());
+    mocks.dailyCheckIns = false;
+    root = createRoot(container);
+    await render();
+    expect(container.querySelector('[aria-label="Raise in check-ins"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Skip in check-ins"]')).toBeNull();
+  });
+
+  it("saves a skip topic once, when the field is left", async () => {
+    await render();
+    const skip = container.querySelector<HTMLTextAreaElement>('[aria-label="Skip in check-ins"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        skip,
+        "Office move",
+      );
+      skip.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(mocks.rpc).not.toHaveBeenCalledWith("bots/update", expect.anything());
+    await act(async () => {
+      skip.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    });
+    expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith("bots/update", {
+      botId: "bot-fixture",
+      checkInSkip: "Office move",
+    });
   });
 
   it("loads and saves a turned-off cross-space communication switch", async () => {

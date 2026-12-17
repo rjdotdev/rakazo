@@ -1,5 +1,7 @@
 import type { AccountExportManifest, AccountExportRecord } from "@rakazo/contracts";
 import {
+  checkInFrequencyOf,
+  checkInToneOf,
   PageIconColorSchema,
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
@@ -190,6 +192,10 @@ async function* spaceRecords(
       teamChatRules: bot.teamChatRules,
       crossSpaceCommunication: bot.crossSpaceCommunication,
       dailyCheckIns: bot.dailyCheckIns,
+      checkInFrequency: checkInFrequencyOf(bot.checkInFrequency),
+      checkInTone: checkInToneOf(bot.checkInTone),
+      checkInRaise: bot.checkInRaise,
+      checkInSkip: bot.checkInSkip,
       fleetManagement: bot.fleetManagement,
       replyMode: bot.replyMode === "messages" ? "messages" : "chat",
       conversationMode: conversationModeOf(bot),

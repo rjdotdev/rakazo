@@ -67,6 +67,10 @@ const botRecord = (id: string): Extract<AccountExportRecord, { type: "bot" }> =>
   teamChatRules: "",
   crossSpaceCommunication: false,
   dailyCheckIns: false,
+  checkInFrequency: "weekly",
+  checkInTone: "brief",
+  checkInRaise: "Invoices",
+  checkInSkip: "Hiring",
   fleetManagement: true,
   replyMode: "chat",
   createdAt,
@@ -156,6 +160,36 @@ describe("account export archive", () => {
     });
     const { dailyCheckIns: _dailyCheckIns, ...olderRecord } = botRecord("bot-1");
     expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
+  });
+
+  it("refuses check-in topics longer than the settings allow", () => {
+    for (const field of ["checkInRaise", "checkInSkip"])
+      expect(
+        AccountExportRecordSchema.safeParse({ ...botRecord("bot-1"), [field]: "x".repeat(501) })
+          .success,
+      ).toBe(false);
+  });
+
+  it("preserves the check-in preferences and defaults older archives to the standing ones", () => {
+    expect(AccountExportRecordSchema.parse(botRecord("bot-1"))).toMatchObject({
+      checkInFrequency: "weekly",
+      checkInTone: "brief",
+      checkInRaise: "Invoices",
+      checkInSkip: "Hiring",
+    });
+    const {
+      checkInFrequency: _frequency,
+      checkInTone: _tone,
+      checkInRaise: _raise,
+      checkInSkip: _skip,
+      ...olderRecord
+    } = botRecord("bot-1");
+    expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({
+      checkInFrequency: "daily",
+      checkInTone: "default",
+      checkInRaise: "",
+      checkInSkip: "",
+    });
   });
 
   it("streams manifest, then each space's records, artifacts and homes", async () => {
