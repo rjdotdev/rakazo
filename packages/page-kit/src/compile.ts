@@ -60,7 +60,7 @@ export function compilePageSource(source: string): string {
 }
 
 /** The write actions a page declares, in a comment of their own on lines of their own. */
-export const ACTIONS_PRAGMA = /^[ \t]*\/\*(?!\*)[ \t]*page-actions[ \t]*\r?\n([\s\S]*?)\*\/[ \t]*$/m;
+const ACTIONS_PRAGMA = /^[ \t]*\/\*(?!\*)[ \t]*page-actions[ \t]*\r?\n([\s\S]*?)\*\/[ \t]*$/m;
 
 export const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
 

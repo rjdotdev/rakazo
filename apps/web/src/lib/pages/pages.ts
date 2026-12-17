@@ -14,6 +14,8 @@ import {
   followStream,
   newClientId,
   PAGE_RUNTIME_PATH,
+  pageLibraries,
+  pageLibraryPath,
   pageReply,
   pageReplyText,
   pageViewerDocument,
@@ -68,11 +70,13 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(): Promise<string> {
-  const response = await fetch(PAGE_RUNTIME_PATH);
-  if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
+async function fetchScript(path: string): Promise<string> {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return response.text();
 }
+
+const fetchPageRuntime = () => fetchScript(PAGE_RUNTIME_PATH);
 
 export type PageContent = {
   code: string;
@@ -188,12 +192,26 @@ export function usePageDocument(
   }
   const code = inPlace ? first?.code : latestCode;
   const images = inPlace ? first?.images : latestImages;
+  // A library is fetched only for a page that imports it, and then kept for the session.
+  const libraryNames = code === undefined ? [] : pageLibraries(code);
+  const libraries = useQueries({
+    queries: libraryNames.map((name) => ({
+      queryKey: ["page-library", name],
+      queryFn: () => fetchScript(pageLibraryPath(name)),
+      staleTime: Infinity,
+    })),
+  });
+  const librariesReady = libraries.every((library) => library.data !== undefined);
+  const librariesFailed = libraries.some(
+    (library) => library.isError && library.data === undefined,
+  );
   const viewerDocument = useMemo(
     () =>
-      runtime.data === undefined || code === undefined || images === undefined
+      runtime.data === undefined || code === undefined || images === undefined || !librariesReady
         ? null
         : pageViewerDocument({
             runtime: runtime.data,
+            libraries: libraries.map((library) => library.data!),
             code,
             images,
             theme,
@@ -215,6 +233,8 @@ export function usePageDocument(
     [
       runtime.data,
       code,
+      librariesReady,
+      libraryNames.join(),
       routineVersion,
       images,
       theme,
@@ -233,10 +253,14 @@ export function usePageDocument(
     ],
   );
   const { refetch } = runtime;
-  const retry = useCallback(() => void refetch(), [refetch]);
+  const client = useQueryClient();
+  const retry = useCallback(() => {
+    void refetch();
+    void client.refetchQueries({ queryKey: ["page-library"], type: "active" });
+  }, [refetch, client]);
   return {
     document: viewerDocument,
-    failed: runtime.isError && runtime.data === undefined,
+    failed: (runtime.isError && runtime.data === undefined) || librariesFailed,
     retry,
     latest:
       latestCode !== undefined && latestImages !== undefined

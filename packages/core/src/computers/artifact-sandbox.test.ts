@@ -327,7 +327,9 @@ describe("pageActionRequest", () => {
       id: "send",
       values: { body: "Hi", n: 2 },
     });
-    expect(pageActionRequest(run({ id: "send", tool: "GMAIL_SEND_EMAIL" }))).toEqual({ id: "send" });
+    expect(pageActionRequest(run({ id: "send", tool: "GMAIL_SEND_EMAIL" }))).toEqual({
+      id: "send",
+    });
     for (const bad of [
       run({ id: "" }),
       run({ id: "send", values: { "bad name": "x" } }),

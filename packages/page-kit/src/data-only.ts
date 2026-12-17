@@ -24,7 +24,8 @@ export function dataOnlyProblem(before: string, after: string): string | undefin
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
-  if (!old) return "This page has no data block (a page-sources comment), so a data-only save has nothing to change.";
+  if (!old)
+    return "This page has no data block (a page-sources comment), so a data-only save has nothing to change.";
   if (!next) return "A data-only save keeps the page's data block (the page-sources comment).";
   if (before.replace(SOURCES_PRAGMA, "") !== after.replace(SOURCES_PRAGMA, ""))
     return "A data-only save may change only the data block; the layout outside it changed.";

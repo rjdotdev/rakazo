@@ -1,11 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  AdapterContext,
-  ConnectorCall,
-  ConnectorProvider,
-  ConnectorTool,
-} from "@rakazo/adapter-kit";
-import { connectedContextFor, declaredRead } from "@rakazo/adapters";
+import { connectedContextFor } from "@rakazo/adapters";
 import type {
   PageLiveBinding,
   PageSourceError,
@@ -18,22 +12,14 @@ import {
   pageLiveRefreshSeconds,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule, ClientErrorKind } from "@rakazo/core";
-import {
-  abortableDelay,
-  ClientError,
-  connectorKindFromToolName,
-  connectorToolApprovalIdentity,
-  deadlineSignal,
-  watchToolRefusal,
-  withAbort,
-} from "@rakazo/core";
+import { abortableDelay, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, listApprovalRules } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
-import { PageToolRefused, type PageToolDeps, runPageTool } from "./page-tool-call.js";
+import type { PageToolDeps } from "./page-tool-call.js";
+import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 
 type Viewer = { userId: string; spaceId: string };
 

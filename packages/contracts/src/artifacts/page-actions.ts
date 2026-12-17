@@ -1,16 +1,23 @@
 import * as z from "zod";
 import { Id } from "../ids.js";
-import { PAGE_LIVE_ARGS_MAX_BYTES, PAGE_SOURCE_ID_MAX_LENGTH } from "./page-live.js";
 import { PageVersionNumber } from "./page-collaboration.js";
+import { PAGE_LIVE_ARGS_MAX_BYTES, PAGE_SOURCE_ID_MAX_LENGTH } from "./page-live.js";
 
 /** A page declares at most this many write actions. */
-export const PAGE_ACTIONS_MAX = 6;
+const PAGE_ACTIONS_MAX = 6;
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
-export const PAGE_ACTION_TEXT_MAX = 500;
+const PAGE_ACTION_TEXT_MAX = 500;
 
 const PageActionInputSchema = z.union([
-  z.strictObject({ type: z.literal("text"), max: z.number().int().min(1).max(PAGE_ACTION_TEXT_MAX) }),
-  z.strictObject({ type: z.literal("number"), min: z.number().optional(), max: z.number().optional() }),
+  z.strictObject({
+    type: z.literal("text"),
+    max: z.number().int().min(1).max(PAGE_ACTION_TEXT_MAX),
+  }),
+  z.strictObject({
+    type: z.literal("number"),
+    min: z.number().optional(),
+    max: z.number().optional(),
+  }),
 ]);
 
 /**
@@ -18,7 +25,7 @@ const PageActionInputSchema = z.union([
  * saved, and named inputs the person may fill in within stated bounds. A viewer's request names
  * only the action and those inputs, never the tool or the fixed arguments.
  */
-export const PageActionSchema = z.strictObject({
+const PageActionSchema = z.strictObject({
   label: z.string().trim().min(1).max(60),
   tool: z.string().trim().min(1).max(200),
   args: z.record(z.string(), z.json()).optional(),
@@ -26,7 +33,7 @@ export const PageActionSchema = z.strictObject({
 });
 export type PageAction = z.infer<typeof PageActionSchema>;
 
-export const PageActionValuesSchema = z.record(
+const PageActionValuesSchema = z.record(
   z.string().regex(INPUT_NAME),
   z.union([z.string().max(PAGE_ACTION_TEXT_MAX), z.number()]),
 );

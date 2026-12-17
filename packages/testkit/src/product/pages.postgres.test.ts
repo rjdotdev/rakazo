@@ -928,7 +928,9 @@ describePages("pages", () => {
       unchanged: true,
     });
     await save({ dataOnly: true, title: "New", source: source(1) });
-    expect(await lastResult(bot.id)).toMatchObject({ error: expect.stringMatching(/existing page/) });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/existing page/),
+    });
     expect(await db().page.findUnique({ where: { id: pageId } })).toMatchObject({
       currentVersion: 3,
     });

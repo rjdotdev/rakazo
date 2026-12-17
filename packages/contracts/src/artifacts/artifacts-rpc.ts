@@ -60,6 +60,11 @@ import {
   PageRoutineActionInput,
   PageRoutineActionPreview,
 } from "./page-abilities.js";
+import {
+  PageActionConsentInputSchema,
+  PageActionPreviewSchema,
+  PageActionRunInputSchema,
+} from "./page-actions.js";
 import { PageAppInstallInputSchema, PageAppInstallSchema } from "./page-apps.js";
 import {
   PageAccessInput,
@@ -72,11 +77,6 @@ import {
   PageVersionNumber,
 } from "./page-collaboration.js";
 import { PageEditEventSchema, PageEditInputSchema } from "./page-comments.js";
-import {
-  PageActionConsentInputSchema,
-  PageActionPreviewSchema,
-  PageActionRunInputSchema,
-} from "./page-actions.js";
 import {
   PageSourceReadInputSchema,
   PageSourceReadSchema,
@@ -270,9 +270,7 @@ export const artifactsRpc = {
     /** What a page's write action would do for the caller, and whether they must allow the page first. */
     actionPreview: oc.input(PageActionRunInputSchema).output(PageActionPreviewSchema),
     /** The caller allows the actions the viewed version declares; asked again when they change. */
-    allowActions: oc
-      .input(PageActionConsentInputSchema)
-      .output(z.object({ ok: z.literal(true) })),
+    allowActions: oc.input(PageActionConsentInputSchema).output(z.object({ ok: z.literal(true) })),
     /**
      * Runs one declared action as the caller, with their connected apps and approval rules. The
      * tool and fixed arguments come from the stored page; the request adds only bounded inputs.

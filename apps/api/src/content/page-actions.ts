@@ -15,7 +15,8 @@ import { pageActions } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview, writePageReview } from "./page-collaboration.js";
 import { pageToolDeps } from "./page-source.js";
-import { PageToolRefused, type PageToolDeps, runPageTool } from "./page-tool-call.js";
+import type { PageToolDeps } from "./page-tool-call.js";
+import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 
 const RUN_TIMEOUT_MS = 30_000;
 const RUNS_PER_MINUTE = 20;
@@ -30,7 +31,7 @@ const REFUSALS: Record<PageSourceError, string> = {
 };
 
 /** What the reader allows: the whole declaration, so adding or changing an action asks again. */
-export function pageActionsDigest(actions: Record<string, PageAction>): string {
+function pageActionsDigest(actions: Record<string, PageAction>): string {
   return createHash("sha256").update(stableStringify(actions)).digest("hex");
 }
 

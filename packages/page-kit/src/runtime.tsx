@@ -18,8 +18,8 @@ import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
-import { declaredNow, updateDeclaredSources } from "./kit/source.js";
 import { startPageState } from "./kit/page-state.js";
+import { declaredNow, updateDeclaredSources } from "./kit/source.js";
 import { PAGE_STYLES } from "./kit/styles.js";
 import { splitViewerCode } from "./viewer-code.js";
 
@@ -64,9 +64,15 @@ function loadPage(code: string): ComponentType {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
   };
+  // A library is in the document only when the page imports it; a host that cannot load it says so.
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => {
+      if (name in modules) return modules[name];
+      const library = Reflect.get(window, `__rakazoLib_${name}`);
+      if (library === undefined) throw new Error(`"${name}" is not available in this app.`);
+      return library;
+    },
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),

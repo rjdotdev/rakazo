@@ -281,12 +281,11 @@ describeLive("live page sources", () => {
     for (const hidden of ["GMAIL_SEND_EMAIL", "friend@example.test"]) {
       expect(shared.code).not.toContain(hidden);
     }
-    const preview = await rpc<{ tool: string; details: { name: string }[]; consent: unknown[] | null }>(
-      app,
-      owner.cookie,
-      "pages/actionPreview",
-      { ...ref, values: { body: "Hello" } },
-    );
+    const preview = await rpc<{
+      tool: string;
+      details: { name: string }[];
+      consent: unknown[] | null;
+    }>(app, owner.cookie, "pages/actionPreview", { ...ref, values: { body: "Hello" } });
     expect(preview.tool).toBe("GMAIL_SEND_EMAIL");
     expect(preview.details.map((detail) => detail.name).sort()).toEqual([
       "body",
@@ -300,8 +299,12 @@ describeLive("live page sources", () => {
     expect(sends()).toHaveLength(0);
     await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
     expect(
-      (await rpc<{ consent: unknown }>(app, owner.cookie, "pages/actionPreview", { ...ref, values: { body: "Hello" } }))
-        .consent,
+      (
+        await rpc<{ consent: unknown }>(app, owner.cookie, "pages/actionPreview", {
+          ...ref,
+          values: { body: "Hello" },
+        })
+      ).consent,
     ).toBeNull();
 
     // Inputs stay within their bounds and name only what the action declares.
@@ -309,7 +312,9 @@ describeLive("live page sources", () => {
       expect((await call("runAction", { ...ref, values })).status).toBe(400);
     }
     for (const extra of [{ tool: "GMAIL_FETCH_EMAILS" }, { args: { subject: "Else" } }]) {
-      expect((await call("runAction", { ...ref, values: { body: "Hi" }, ...extra })).status).toBe(400);
+      expect((await call("runAction", { ...ref, values: { body: "Hi" }, ...extra })).status).toBe(
+        400,
+      );
     }
     expect(sends()).toHaveLength(0);
 
@@ -328,11 +333,16 @@ describeLive("live page sources", () => {
     const again = { ...ref, version: 2, values: { body: "Hello" } };
     expect((await call("runAction", again)).status).toBe(403);
     expect(
-      (await rpc<{ consent: unknown[] | null }>(app, owner.cookie, "pages/actionPreview", again)).consent,
+      (await rpc<{ consent: unknown[] | null }>(app, owner.cookie, "pages/actionPreview", again))
+        .consent,
     ).toHaveLength(2);
     expect(sends()).toHaveLength(1);
     await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 2 });
-    await rpc(app, owner.cookie, "pages/runAction", { ...again, actionId: "second", values: undefined });
+    await rpc(app, owner.cookie, "pages/runAction", {
+      ...again,
+      actionId: "second",
+      values: undefined,
+    });
     expect(sends()).toHaveLength(2);
 
     // Reviewers and signed-out visitors run nothing, whatever the page says.

@@ -10,7 +10,7 @@ export const PAGE_KIT_GUIDE = `# Pages
 A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
 
 ## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react" and "rakazo/page" (the kit) are allowed. No require, network or CSS files.
+- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react", "rakazo/page" (the kit), "d3" and "three" are allowed. No require, network or CSS files.
 - Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
 - Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
@@ -22,7 +22,7 @@ A page is JSX source whose default export is a React component. It renders in an
 - Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below. The reader should get the point in two seconds.
 - Long pages (five or more sections) start with a TableOfContents whose ids match the Section ids. Number sections in reading order when the order matters.
 - Avoid walls of text and walls of identical cards: mix open sections, a Grid of two or three cells and one or two tables. Break prose into BulletList / NumberedList items.
-- Colour comes from the kit and useTheme: no hex colours, no gradients or glows, no emoji as icons or bullets (use Icon). Tones (success, warning, danger, info) are for meaning, not decoration.
+- Colour comes from the kit and useTheme: no hex colours except the one Page accent, no gradients or glows, no emoji as icons or bullets (use Icon). Tones (success, warning, danger, info) are for meaning, not decoration.
 - Every chart sits in a Section with a heading and, when useful, a caption naming the unit, the period and the source. Omit a section rather than show empty data or placeholder text.
 - A LineChart axis starts at 0 unless floor is set: for a narrow range (3.05% to 3.41%) set floor and ceiling just around the data. Chart series take palette colours in order, never tones; to make a part mean "failed", put that colour first with Page palette (from useTheme).
 - Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}; a small viewBox at width "100%" scales its text with the page.
@@ -39,7 +39,7 @@ A page is JSX source whose default export is a React component. It renders in an
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
 
 ### Structure
-- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], sources?: [url]}: the page. "column" (default) for reading, "wide" for dashboards; palette replaces the first chart colours; sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
+- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "grotesk" | "mono", logo?: "image:<name>", sources?: [url]}: the page. "column" (default) for reading, "wide" for dashboards; palette replaces the first chart colours; accent, font and logo brand the page (see Branding); sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
 - PageHero {eyebrow?, eyebrowMark?}: a small label and any art above the title. PageMeta: a byline or date line. Footnote: a small trailing note.
 - Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}: a block with a heading; nesting steps the heading down a level; inside a Grid it becomes a card. id (else the heading) is the anchor a TableOfContents links to. caption sits under the first table or chart, else under the first block. actions sits on the heading line (put a Segmented there). collapsible folds it behind its heading, closed unless defaultOpen.
 - TableOfContents {items: [{label, id, depth?}], title?}: "On this page" links that follow the reader's position; long lists fold, phones get a compact menu.
@@ -86,6 +86,15 @@ Names: ${ICON_LIST}.
 - Diagram {nodes: [{id, label, detail?, kind?: "box" | "terminal", series?: 0..4}], edges: [{from, to, label?, dashed?}], direction?: "vertical" | "horizontal"}: a flow laid out automatically.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
 
+### Branding
+- Brand a page only when it stands for something (a team, a product, a client), and keep it calm: one accent on a quiet page. Page accent takes one hex colour; the kit adjusts it so text, links, buttons and the first chart colour read in both light and dark, so pick the brand's real colour and never a pale or neon one for text. font picks a display face for the title, headings and figures only: "serif" for editorial or hospitality, "grotesk" for product or tech, "mono" for engineering; leave it off for ordinary pages. logo is a saved page image ("image:logo", wide rather than tall, a transparent PNG), shown above the title. Branding changes no component and no tone: status colours keep their meaning. useTheme() follows the accent and gives font.display for hand-drawn text.
+
+### Custom visuals
+- When no kit chart fits (a force layout, a treemap, a map, a 3D object), import "d3" or "three". A library is added to the page only when it is imported, and it adds a heavy script, so prefer a kit chart when one fits. There is no network: no tiles, textures or fonts from URLs; use data in the page.
+- With d3, compute (scales, layouts, shape paths) and let React draw the SVG: \`import * as d3 from "d3"\`, then render <svg viewBox="0 0 640 360"> with elements from the computed values, so the page stays themed and commentable. Reserve d3.select for axes or effects React cannot do, inside useEffect on a ref.
+- With three, draw into a canvas you own: \`const ref = useRef(null)\`, then in useEffect create new THREE.WebGLRenderer({canvas: ref.current, antialias: true}), size it from ref.current.clientWidth, run the loop with requestAnimationFrame, and in the cleanup cancel it and call renderer.dispose(). Give the canvas style={{width: "100%", height: 360, display: "block"}} inside a Section with a heading. Take colours from useTheme(), and leave the animation off for readers who prefer reduced motion (matchMedia("(prefers-reduced-motion: reduce)")).
+- Put the figures a reader needs in text beside a visual that cannot print them.
+
 ### Controls
 - Segmented {options: (string | {value, label, count?})[], value, onChange}: tabs for switching views. Wraps onto more lines; the chosen tab always shows.
 Keep each control's value in useState, or in usePageState when the reader should find it again next time. A control placed straight in a Section or Grid is compact; inside your own element it is full size.
@@ -118,7 +127,7 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
 
 ### Helpers
-- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
+- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font {family, mono, display}, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
 - computeDAGLayout(nodes, edges, {direction?}): the Diagram's layout, for drawing your own flow.
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.
 - askBot(text): asks the page's bot in its chat, as the reader, and resolves with its reply's text (up to 2,000 characters in, 20,000 back). Call it from a click or key handler, once per click, and show a waiting state. It rejects where there is no chat, such as a shared page, so catch it.

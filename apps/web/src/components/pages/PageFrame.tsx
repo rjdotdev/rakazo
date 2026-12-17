@@ -1,4 +1,3 @@
-import type { PageActionReport } from "./page-action-report";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageFrameAnchor, PageRect, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
@@ -27,6 +26,7 @@ import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 import { PageDataNote } from "./PageDataNote";
+import type { PageActionReport } from "./page-action-report";
 
 /** The owner's comment mode, as the frame is asked to show it and reports it. */
 export type PageFrameComments = {

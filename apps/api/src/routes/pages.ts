@@ -1,8 +1,8 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
-import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { pageActionRunner } from "../content/page-actions.js";
+import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
 import {
   addPageComment,

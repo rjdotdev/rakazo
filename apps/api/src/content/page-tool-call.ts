@@ -103,7 +103,13 @@ export async function runPageTool(
         readOnly,
         rules,
       }).decision === "deny"
-    : watchToolRefusal({ toolName: approval.name, toolAliases: approval.aliases, connectorKind, readOnly, rules });
+    : watchToolRefusal({
+        toolName: approval.name,
+        toolAliases: approval.aliases,
+        connectorKind,
+        readOnly,
+        rules,
+      });
   if (refused) throw new PageToolRefused("forbidden");
   let data: unknown;
   let failed = false;

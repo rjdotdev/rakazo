@@ -1,9 +1,9 @@
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
-import { splitViewerCode } from "./viewer-code.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
 import { checkPageSource, PAGE_KIT_GUIDE } from "./validate.js";
+import { splitViewerCode } from "./viewer-code.js";
 
 const page = (body: string) => `${body}\nexport default App;\n`;
 
@@ -88,12 +88,12 @@ describe("checkPageSource", () => {
     [
       "an import from any other module",
       "import x from 'lodash';\nconst App = () => <Text />;",
-      'line 1: only "react" and "rakazo/page" can be imported',
+      'line 1: only "react", "rakazo/page", "d3" and "three" can be imported',
     ],
     [
       "a dynamic import, even of React",
       "const App = () => <Text />;\nconst later = import('react');",
-      'line 2: only "react" and "rakazo/page" can be imported',
+      'line 2: only "react", "rakazo/page", "d3" and "three" can be imported',
     ],
     [
       "a name the kit does not have",

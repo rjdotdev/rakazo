@@ -1,6 +1,11 @@
 import type { PageDetail, PageImages, PageState } from "@rakazo/contracts";
 import type { PageShown } from "@rakazo/core";
-import { isServerUnreachable, pageViewerDocument } from "@rakazo/core";
+import {
+  isServerUnreachable,
+  pageLibraries,
+  pageLibraryPath,
+  pageViewerDocument,
+} from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { rpc } from "../api/api";
 import { registerSessionDiskCache } from "../api/session";
@@ -209,12 +214,18 @@ export async function pageDocument(
     state?: PageState;
   } = {},
 ): Promise<string> {
-  const [runtime, images] = await Promise.all([
+  const [runtime, images, libraries] = await Promise.all([
     loadPageRuntime(apiBase),
     readPageImages(page.pageId, page.version, page.images),
+    Promise.all(
+      pageLibraries(page.code).map((name) =>
+        loadPageRuntime(apiBase, fetch, pageLibraryPath(name)),
+      ),
+    ),
   ]);
   return pageViewerDocument({
     runtime,
+    libraries,
     code: page.code,
     images,
     theme,

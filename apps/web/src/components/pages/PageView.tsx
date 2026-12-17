@@ -1,4 +1,3 @@
-import type { PageActionReport } from "./page-action-report";
 import { useLingui } from "@lingui/react/macro";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
@@ -24,6 +23,7 @@ import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
 import type { PageFrameComments } from "./PageFrame";
+import type { PageActionReport } from "./page-action-report";
 
 /**
  * A page full screen: close at the top left, the title pill in the middle (click to rename),

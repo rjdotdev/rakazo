@@ -19,7 +19,7 @@ describe("page actions", () => {
       { body: "Hello" },
       { body: "Hello", count: 2, subject: "Other" },
       { body: "Hello", count: "2" },
-    ]) {
+    ] as Record<string, string | number>[]) {
       expect(pageActionArgs(send, values)).toHaveProperty("error");
     }
   });
@@ -31,8 +31,8 @@ describe("page actions", () => {
     expect(
       pageActionsProblem(Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`a${i}`, send]))),
     ).not.toBeNull();
-    expect(
-      pageActionsProblem({ send: { ...send, args: { body: "fixed" } } }),
-    ).toContain("both a fixed argument and an input");
+    expect(pageActionsProblem({ send: { ...send, args: { body: "fixed" } } })).toContain(
+      "both a fixed argument and an input",
+    );
   });
 });

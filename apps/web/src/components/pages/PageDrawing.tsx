@@ -1,4 +1,3 @@
-import type { PageActionReport } from "./page-action-report";
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
@@ -7,6 +6,7 @@ import { useCallback, useState } from "react";
 import type { PageFrameComments } from "./PageFrame";
 import { PageFrame } from "./PageFrame";
 import { PageLoading, PageNotice } from "./PageNotice";
+import type { PageActionReport } from "./page-action-report";
 
 /** How long a page may take to draw before the view offers to load it again. */
 const FRAME_TIMEOUT_MS = 15_000;

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { dataOnlyProblem } from "./data-only.js";
 
-const page = (sources: string, body = "export default function P(){ return <Page title=\"T\" /> }") =>
+const page = (sources: string, body = 'export default function P(){ return <Page title="T" /> }') =>
   `/* page-sources\n${sources}\n*/\n${body}`;
 const base = page(
   JSON.stringify({

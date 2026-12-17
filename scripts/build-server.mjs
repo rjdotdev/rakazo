@@ -11,10 +11,18 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { promptSourceVersion } from "../packages/core/src/node/prompt-source-version.ts";
-import { buildChartRuntime, buildPageRuntime } from "../packages/page-kit/src/runtime-build.ts";
+import {
+  buildChartRuntime,
+  buildPageLibraries,
+  buildPageRuntime,
+} from "../packages/page-kit/src/runtime-build.ts";
 
 const builtins = new Set(builtinModules);
-const [pageRuntime, chartRuntime] = await Promise.all([buildPageRuntime(), buildChartRuntime()]);
+const [pageRuntime, chartRuntime, pageLibraries] = await Promise.all([
+  buildPageRuntime(),
+  buildChartRuntime(),
+  buildPageLibraries(),
+]);
 
 /** esbuild options for bundling `entry` into `outfile`, shared with the lazy-vendor check. */
 export function serverBuildOptions(entry, outfile) {
@@ -34,6 +42,7 @@ export function serverBuildOptions(entry, outfile) {
       ),
       __RAKAZO_PAGE_RUNTIME__: JSON.stringify(pageRuntime),
       __RAKAZO_CHART_RUNTIME__: JSON.stringify(chartRuntime),
+      __RAKAZO_PAGE_LIBRARIES__: JSON.stringify(pageLibraries),
     },
     // No "module" condition: resolve externals the way Node will.
     conditions: ["node"],

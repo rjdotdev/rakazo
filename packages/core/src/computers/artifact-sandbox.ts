@@ -39,6 +39,29 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
+/**
+ * Scripts a page adds to its document only when it needs them: the libraries it may import, and
+ * the display faces it may pick. Each is its own script, so every other page pays nothing for it.
+ */
+export const PAGE_LIBRARIES = ["d3", "three", "font-serif", "font-grotesk", "font-mono"] as const;
+export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+
+export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
+
+/**
+ * The scripts a page's viewer code needs: a library the compiled code requires as `require('d3')`,
+ * and a display face the page names as a literal, `font: "serif"`.
+ */
+export function pageLibraries(code: string): PageLibrary[] {
+  return PAGE_LIBRARIES.filter((name) =>
+    new RegExp(
+      name.startsWith("font-")
+        ? `\\bfont\\s*:\\s*["']${name.slice(5)}["']`
+        : `require\\(["']${name}["']\\)`,
+    ).test(code),
+  );
+}
+
 export function chartViewerDocument(
   runtime: string,
   { spec, data }: Extract<MessageBlock, { kind: "chart" }>,
@@ -99,6 +122,8 @@ export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
  */
 export function pageViewerDocument(input: {
   runtime: string;
+  /** Scripts of the libraries the page imports (`pageLibraries`), inlined ahead of the runtime. */
+  libraries?: string[];
   /** The page compiled for the viewer, as the API returns it. */
   code: string;
   theme: "light" | "dark";
@@ -149,6 +174,7 @@ export function pageViewerDocument(input: {
     `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.actions ? " data-actions" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
+    ...(input.libraries ?? []).map((library) => `<script>${library}</script>`),
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`

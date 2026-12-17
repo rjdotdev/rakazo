@@ -110,20 +110,20 @@ send problem hid the "block is gone" reason.
 `proof/phase1/` (kept out of git via `.git/info/exclude`; regenerate with
 `pnpm test:e2e --spec=pages/page-comments`):
 
-| File | State |
-| --- | --- |
-| 01-open | finance page open |
-| 02-comment-mode-on | **Commenting** active |
-| 03-hover-metric | hover outline on a metric row |
-| 04-pinned-input | note field pinned to the block |
-| 05-typing | typing a note |
-| 06-three-queued | markers on a metric, selected text and a chart, "3 comments" pill |
-| 07-queue-list | queue list popover |
-| 08-working-skeletons | send in progress: skeletons on blocks, spinner on the button |
-| 09-result-highlights | in-place result, changed blocks highlighted, "Changed the page" |
-| 10-no-change-stays-queued | bot did not change the page; comment stays with the reason (fixture: the scripted bot's own text) |
-| 11-lost-anchor-after-other-change | someone else removed the table: page swapped in place, comment says its block is gone |
-| 12-escape-leaves-comment-mode | Esc leaves comment mode, page stays open |
+| File                              | State                                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| 01-open                           | finance page open                                                                                 |
+| 02-comment-mode-on                | **Commenting** active                                                                             |
+| 03-hover-metric                   | hover outline on a metric row                                                                     |
+| 04-pinned-input                   | note field pinned to the block                                                                    |
+| 05-typing                         | typing a note                                                                                     |
+| 06-three-queued                   | markers on a metric, selected text and a chart, "3 comments" pill                                 |
+| 07-queue-list                     | queue list popover                                                                                |
+| 08-working-skeletons              | send in progress: skeletons on blocks, spinner on the button                                      |
+| 09-result-highlights              | in-place result, changed blocks highlighted, "Changed the page"                                   |
+| 10-no-change-stays-queued         | bot did not change the page; comment stays with the reason (fixture: the scripted bot's own text) |
+| 11-lost-anchor-after-other-change | someone else removed the table: page swapped in place, comment says its block is gone             |
+| 12-escape-leaves-comment-mode     | Esc leaves comment mode, page stays open                                                          |
 
 `proof/phase1/simple-page/` is the first, smaller spec's run of the same loop.
 

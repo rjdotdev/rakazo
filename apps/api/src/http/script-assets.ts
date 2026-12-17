@@ -1,8 +1,17 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { CHART_RUNTIME_PATH, PAGE_RUNTIME_PATH } from "@rakazo/core/page-viewer";
-import { buildChartRuntime, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
+import {
+  CHART_RUNTIME_PATH,
+  PAGE_LIBRARIES,
+  PAGE_RUNTIME_PATH,
+  pageLibraryPath,
+} from "@rakazo/core/page-viewer";
+import {
+  buildChartRuntime,
+  buildPageLibrary,
+  buildPageRuntime,
+} from "@rakazo/page-kit/runtime-build";
 import type { Hono } from "hono";
 import { matchesIfNoneMatch } from "./conditional-request.js";
 
@@ -44,6 +53,8 @@ declare const __RAKAZO_PAGE_RUNTIME__: string;
 
 declare const __RAKAZO_CHART_RUNTIME__: string;
 
+declare const __RAKAZO_PAGE_LIBRARIES__: Record<(typeof PAGE_LIBRARIES)[number], string>;
+
 function viewerScript(name: string, build: () => Promise<string>) {
   return cachedScript(async () => {
     const body = new TextEncoder().encode(await build());
@@ -55,6 +66,17 @@ function viewerScript(name: string, build: () => Promise<string>) {
 const loadPageRuntime = viewerScript("page-runtime", async () =>
   typeof __RAKAZO_PAGE_RUNTIME__ === "string" ? __RAKAZO_PAGE_RUNTIME__ : buildPageRuntime(),
 );
+const loadPageLibraries = PAGE_LIBRARIES.map(
+  (name) =>
+    [
+      pageLibraryPath(name),
+      viewerScript(`page-library-${name}`, async () =>
+        typeof __RAKAZO_PAGE_LIBRARIES__ === "object"
+          ? __RAKAZO_PAGE_LIBRARIES__[name]
+          : buildPageLibrary(name),
+      ),
+    ] as const,
+);
 const loadChartRuntime = viewerScript("chart-runtime", async () =>
   typeof __RAKAZO_CHART_RUNTIME__ === "string" ? __RAKAZO_CHART_RUNTIME__ : buildChartRuntime(),
 );
@@ -65,6 +87,7 @@ export function mountScriptAssets(app: Hono) {
     [DIAGRAM_SCRIPT_PATH, loadDiagramScript],
     [PAGE_RUNTIME_PATH, loadPageRuntime],
     [CHART_RUNTIME_PATH, loadChartRuntime],
+    ...loadPageLibraries,
   ] as const) {
     app.get(path, async (c) => {
       const { body, etag, cacheControl } = await load();

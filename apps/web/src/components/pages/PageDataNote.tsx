@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useState } from "react";
+import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useState } from "react";
 
 const SHOWN_MS = 3500;
 
@@ -7,11 +8,7 @@ const SHOWN_MS = 3500;
 export function PageDataNote({ update }: { update: { live: boolean; count: number } | null }) {
   const { t } = useLingui();
   const [hidden, setHidden] = useState<number | null>(null);
-  useEffect(() => {
-    if (!update) return;
-    const timer = setTimeout(() => setHidden(update.count), SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [update]);
+  useTimeout(() => setHidden(update?.count ?? null), update ? SHOWN_MS : null, update);
   if (!update || hidden === update.count) return null;
   return (
     <div
