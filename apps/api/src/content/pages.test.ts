@@ -218,53 +218,6 @@ describe("page links", () => {
   });
 });
 
-describe("a page saved before its blocks were stamped", () => {
-  const source = "export default function App() { return <Page><Text>Hello</Text></Page>; }";
-  function readWith(version: { code: string; source: string }) {
-    const update = vi.fn(async () => ({}));
-    const prisma = {
-      page: {
-        findFirst: async () => ({
-          id: "page-1",
-          title: "Plan",
-          visibility: "private",
-          shareSecretId: null,
-          botId: "bot-1",
-          groupId: null,
-          currentVersion: 1,
-          sidebarPins: [],
-          createdAt: new Date(0),
-          updatedAt: new Date(0),
-        }),
-      },
-      pageVersion: {
-        findUnique: async () => ({ id: "version-1", abilities: [], ...version }),
-        update,
-      },
-      user: { findUnique: async () => ({ name: "Owner", image: null }) },
-      pageReaderState: { findUnique: async () => null },
-    };
-    return {
-      update,
-      open: () =>
-        getPage({ prisma, webOrigin: "https://rakazo.test" } as never, actor, { pageId: "page-1" }),
-    };
-  }
-
-  it("is compiled again when opened, and the stamped code is kept", async () => {
-    const read = readWith({ code: "old code", source });
-    const { code } = await read.open();
-    expect(code).toContain("data-rk");
-    expect(read.update).toHaveBeenCalledWith({ where: { id: "version-1" }, data: { code } });
-  });
-
-  it("is left alone once it carries stamps", async () => {
-    const read = readWith({ code: "has data-rk already", source });
-    expect((await read.open()).code).toBe("has data-rk already");
-    expect(read.update).not.toHaveBeenCalled();
-  });
-});
-
 function fakeList() {
   const pins = vi.fn().mockResolvedValue([]);
   const pages = vi.fn().mockResolvedValue([]);

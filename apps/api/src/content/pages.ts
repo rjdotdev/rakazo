@@ -41,7 +41,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { pageViewerCode, pageWidget, widgetValues } from "@rakazo/page-kit/compile";
+import { pageWidget, widgetValues } from "@rakazo/page-kit/compile";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -267,25 +267,6 @@ export function storedWidget(source: string) {
   }
 }
 
-/**
- * A version saved before blocks carried their source range has no stamps to comment on. It is
- * compiled again, once, and the new code kept; one that compiles to the same code is left alone.
- */
-async function stampedCode(
-  prisma: PrismaClient,
-  stored: { id: string; source: string; code: string },
-): Promise<string> {
-  if (stored.code.includes("data-rk") || stored.code.startsWith("throw new Error")) {
-    return stored.code;
-  }
-  const code = pageViewerCode(stored.source);
-  if (code === stored.code || !code.includes("data-rk")) return stored.code;
-  await runAsSystem("stamp a page version's blocks", () =>
-    prisma.pageVersion.update({ where: { id: stored.id }, data: { code } }),
-  );
-  return code;
-}
-
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
@@ -322,7 +303,7 @@ export async function getPage(
     }),
     viewerSpaceId: actor.spaceId,
     version,
-    code: await stampedCode(deps.prisma, stored),
+    code: stored.code,
     images: pageVersionImages(stored),
     abilities: knownPageAbilities(stored.abilities),
     owner: { name: owner?.name ?? "", image: owner?.image ?? null },
