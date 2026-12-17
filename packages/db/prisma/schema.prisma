@@ -1793,6 +1793,9 @@ model Run {
   delegatedFromRunId   String?
   checkpoint           String?
   clientNonce          String?
+  /// For a turn that answers an owner's comments on a page: the page, its version and the source
+  /// ranges the turn may change (PageEditScope). `saved` names the version it committed.
+  pageEdit             Json?
   sourceMessageId      String?
   sourceMessage        Message?          @relation("RunSourceMessage", fields: [sourceMessageId], references: [id], onDelete: SetNull)
   routineId            String?
