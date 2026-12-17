@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
@@ -5,7 +6,8 @@ import { pageReviewContent } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -66,6 +68,7 @@ const NO_COMMENTS = {
   anchors: [],
   onPick() {},
   onRects() {},
+  onBadge() {},
   overlay: null,
   onExit() {},
 };
@@ -173,6 +176,10 @@ function OpenPage({
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
   const data = page.data;
+  const commentSlot = useSyncExternalStore(
+    session.dock.subscribe,
+    () => session.dock.get().commentSlot,
+  );
   const commenting = usePageCommenting({
     rpc,
     page: data
@@ -182,6 +189,18 @@ function OpenPage({
   });
   // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable = !!data && pageAskChat(data) !== null && !!viewer.booted?.includes("data-rk");
+  // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
+  const sendQueued = useRef(commenting.send);
+  sendQueued.current = commenting.send;
+  const queuedCount = commentable ? commenting.comments.length : 0;
+  useEffect(() => {
+    session.dock.set({
+      comments: queuedCount
+        ? { count: queuedCount, send: (extra) => sendQueued.current(extra) }
+        : null,
+    });
+    return () => session.dock.set({ comments: null });
+  }, [session, queuedCount]);
   const swap =
     viewer.latest && viewer.booted !== undefined && viewer.latest.code !== viewer.booted
       ? viewer.latest
@@ -263,6 +282,13 @@ function OpenPage({
           />
         ) : null
       }
+      titleNote={
+        commenting.applied === null
+          ? null
+          : commenting.applied > 0
+            ? plural(commenting.applied, { one: "Updated # spot", other: "Updated # spots" })
+            : t`Page updated`
+      }
       titleError={
         rename.error
           ? t`Could not rename this page. Try again.`
@@ -279,7 +305,9 @@ function OpenPage({
       }
       composer={
         <>
-          {commentable ? <PageCommentPill commenting={commenting} /> : null}
+          {commentSlot && commentable
+            ? createPortal(<PageCommentPill commenting={commenting} />, commentSlot)
+            : null}
           <div ref={setDockNode} />
           {routineAction.dialog}
           {pageActions.dialog}
@@ -290,7 +318,7 @@ function OpenPage({
           ? {
               ...commenting.frame,
               swap,
-              overlay: <PageCommentLayer commenting={commenting} />,
+              overlay: <PageCommentLayer commenting={commenting} botId={data?.botId ?? null} />,
               onExit: () => commenting.setOn(false),
             }
           : // Whoever reads the page sees its newer versions drawn in place, commenting or not.

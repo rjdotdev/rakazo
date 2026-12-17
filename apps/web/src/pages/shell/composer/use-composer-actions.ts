@@ -518,6 +518,12 @@ export function useComposerActions({
         pendingAttachments,
         initialGroupTarget ?? botAttachmentKey(initialBotTarget),
       );
+      // Comments queued on the open page go to its bot, with any words typed as one more.
+      const queued = pageSession.dock.get().comments;
+      if (queued?.count && !attachments.length && !replyAtSend && !pointPicks) {
+        queued.send(draft);
+        return true;
+      }
       const plan = resolveComposerSendPlan({
         text: draft,
         mentions,

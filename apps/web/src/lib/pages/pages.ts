@@ -398,7 +398,14 @@ export async function askPageBot(
   return answer ?? null;
 }
 
-type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };
+type Dock = {
+  node: HTMLElement | null;
+  page: { id: string; title: string } | null;
+  /** The owner's queued page comments: the composer's send sends them, with any typed words. */
+  comments: { count: number; send: (extra: string) => void } | null;
+  /** Where the composer shows the queued comments' count pill, left of its send button. */
+  commentSlot: HTMLElement | null;
+};
 
 /**
  * One chat's open-page state: what opened the page (for focus), a Share asked for with it, and
@@ -407,7 +414,7 @@ type Dock = { node: HTMLElement | null; page: { id: string; title: string } | nu
 export function createPageSession() {
   let opener: { element: HTMLElement; ring: boolean } | null = null;
   let shareRequest: string | null = null;
-  let dock: Dock = { node: null, page: null };
+  let dock: Dock = { node: null, page: null, comments: null, commentSlot: null };
   const dockListeners = new Set<() => void>();
   const replyListeners = new Set<(text: string) => void>();
   return {
@@ -439,7 +446,10 @@ export function createPageSession() {
         if (
           merged.node === dock.node &&
           merged.page?.title === dock.page?.title &&
-          merged.page?.id === dock.page?.id
+          merged.page?.id === dock.page?.id &&
+          merged.commentSlot === dock.commentSlot &&
+          merged.comments?.count === dock.comments?.count &&
+          merged.comments?.send === dock.comments?.send
         )
           return;
         dock = merged;
@@ -490,6 +500,15 @@ const noop: OpenPage = () => {};
 
 export function usePageSession(): PageSession | null {
   return useContext(PagesContext)?.session ?? null;
+}
+
+/** Whether the open page has comments queued, which the composer's send then sends. */
+export function usePageCommentsQueued(): boolean {
+  const dock = usePageSession()?.dock;
+  return useSyncExternalStore(
+    dock?.subscribe ?? (() => () => {}),
+    () => (dock?.get().comments?.count ?? 0) > 0,
+  );
 }
 
 /** Opens a page by URL, remembering what opened it so focus can go back there. */

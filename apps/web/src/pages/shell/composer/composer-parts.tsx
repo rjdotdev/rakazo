@@ -5,8 +5,9 @@ import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger } from "@rakazo/ui-web";
 import { ArrowUp, AudioLines, Box, Paperclip, Plus, Settings, Square, X } from "lucide-react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
+import { usePageSession } from "../../../lib/pages/pages";
 import type { PendingAttachment } from "../chat/chat-shared";
 import { MentionOptionIcon, slashActionLabel } from "./composer-mentions";
 import type { useHoldToTalk } from "./hold-to-talk";
@@ -378,6 +379,12 @@ export function ComposerActions({
   onStop: () => void;
 }) {
   const { t } = useLingui();
+  const pageSession = usePageSession();
+  // Where the open page puts the count of its queued comments, left of the send button.
+  const commentSlot = useCallback(
+    (node: HTMLElement | null) => pageSession?.dock.set({ commentSlot: node }),
+    [pageSession],
+  );
   // The same chat-user colors your bubbles in this chat wear (set the same way in the transcript).
   const sendStyle = sendColors
     ? ({
@@ -406,6 +413,7 @@ export function ComposerActions({
       className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${secondRow}`}
     >
       {talk.recording?.locked ? null : modelPicker}
+      <span ref={commentSlot} className="contents" />
       {talk.recording?.locked ? (
         <HoldToTalkControls talk={talk} />
       ) : (

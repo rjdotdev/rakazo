@@ -1,19 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { usePageComments } from "@rakazo/chat-ui/page-comments";
-import type { PageCommentDraft } from "@rakazo/contracts";
 import { useMemo } from "react";
 import { sendCommentsToBot } from "./page-ask";
-
-const queues = new Map<string, PageCommentDraft[]>();
-
-/** The queue on this phone: kept while the app runs, per page. */
-const store = {
-  read: (pageId: string) => queues.get(pageId) ?? [],
-  write: (pageId: string, comments: readonly PageCommentDraft[]) => {
-    if (comments.length) queues.set(pageId, [...comments]);
-    else queues.delete(pageId);
-  },
-};
+import { pageCommentStore } from "./page-comment-queue";
 
 type CommentPage = { id: string; version: number; botId: string | null; groupId: string | null };
 
@@ -22,19 +11,15 @@ export function usePageCommenting(page: CommentPage | undefined, onChanged: () =
   const { t } = useLingui();
   const words = useMemo(
     () => ({
-      lost: t`This part of the page changed, so the comment can't find it.`,
-      gone: t`This part of the page is gone, so the comment can't find it.`,
       stale: t`The page changed first. Check your comments, then send them again.`,
-      unchanged: t`The bot answered but didn't change this spot.`,
-      failed: t`The bot couldn't change this spot. Try again.`,
-      noAnswer: t`The bot didn't answer. Try again.`,
+      couldNot: t`Couldn't change this.`,
       sendFailed: t`Couldn't send. Try again.`,
     }),
     [t],
   );
   return usePageComments({
     page,
-    store,
+    store: pageCommentStore,
     words,
     onChanged,
     send: (comments, expectedVersion, signal, emit) =>

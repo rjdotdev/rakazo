@@ -22,12 +22,8 @@ export function usePageCommenting({
   const { t } = useLingui();
   const words = useMemo(
     () => ({
-      lost: t`This part of the page changed, so the comment can't find it.`,
-      gone: t`This part of the page is gone, so the comment can't find it.`,
       stale: t`The page changed first. Check your comments, then send them again.`,
-      unchanged: t`The bot answered but didn't change this spot.`,
-      failed: t`The bot couldn't change this spot. Try again.`,
-      noAnswer: t`The bot didn't answer. Try again.`,
+      couldNot: t`Couldn't change this.`,
       sendFailed: t`Couldn't send. Try again.`,
     }),
     [t],
