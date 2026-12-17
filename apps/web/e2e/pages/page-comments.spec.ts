@@ -29,9 +29,7 @@ function pageFrame(page: Page) {
     .contentFrame();
 }
 
-test("an owner comments on parts of a page and the page changes in place", async ({
-  page,
-}, testInfo) => {
+test("an owner comments on parts of a page and the page changes in place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-comments-${Date.now()}@rakazo.test`, "password12", "Garden Owner");
   await completeOnboarding(page);
@@ -60,19 +58,16 @@ test("an owner comments on parts of a page and the page changes in place", async
 
   await view.getByRole("button", { name: "Comment", exact: true }).click();
   await frame.getByText("Water twice a week.").hover();
-  await page.screenshot({ path: testInfo.outputPath("01-hover-outline.png") });
   await frame.getByText("Water twice a week.").click();
   const field = page.getByLabel("Your comment");
   await expect(field).toBeFocused();
   await field.fill("Make it daily.");
-  await page.screenshot({ path: testInfo.outputPath("02-note-field.png") });
 
   // The round button queues the comment; the composer's send sends the queue.
   await page.getByRole("button", { name: "Add a comment" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
   await expect(frame.getByText("Water twice a week.")).toHaveCount(0);
-  await page.screenshot({ path: testInfo.outputPath("03-applied-in-place.png") });
   expect(
     await frame.locator("body").evaluate((body) => {
       return (body.ownerDocument.defaultView as unknown as { rkMarker?: string }).rkMarker;
@@ -90,13 +85,8 @@ test("an owner comments on parts of a page and the page changes in place", async
   await page.getByLabel("Your comment").fill("Say when to stop thinning.");
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("2 comments");
-  await page.screenshot({ path: testInfo.outputPath("04-queued-markers.png") });
-  await page.getByTestId("page-comment-pill").click();
-  await page.screenshot({ path: testInfo.outputPath("05-queue-list.png") });
-  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: testInfo.outputPath("06-sent-all.png") });
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
   // A slow change shows where the bot is working until it lands.
   await view.getByRole("button", { name: "Comment", exact: true }).click();
@@ -107,12 +97,9 @@ test("an owner comments on parts of a page and the page changes in place", async
     await new Promise((resolve) => setTimeout(resolve, 2_000));
     await route.fallback();
   });
-  await page.getByTestId("page-comment-pill").click();
-  await page.getByRole("button", { name: "Send 1 comment" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.locator("[data-rk-bar]").first()).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath("07-working.png") });
   await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: testInfo.outputPath("08-table-row-changed.png") });
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
   expect(detail.currentVersion).toBe(4);
 });
@@ -157,7 +144,7 @@ const financeFrame = (page: Page) =>
 
 test("a finance page: every kind of block, a text selection, and what goes wrong", async ({
   page,
-}, testInfo) => {
+}) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-finance-${Date.now()}@rakazo.test`, "password12", "Studio Owner");
   await completeOnboarding(page);
@@ -184,38 +171,28 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
       },
     ],
   });
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
   await expect(frame.getByText("$48,200")).toBeVisible();
   await settled(frame);
-  await shot("01-open");
   await frame.getByText("$16,300").hover();
-  await shot("02-pointer-on-page");
 
   const commentButton = page
     .getByTestId("page-view")
     .getByRole("button", { name: "Comment", exact: true });
   await commentButton.hover();
-  await shot("03-hover-comment-button");
   await commentButton.click();
   await expect(page.getByRole("button", { name: "Commenting" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await shot("04-comment-mode-on");
   await page.mouse.move(640, 20);
-  await shot("05-mode-on-nothing-hovered");
   await frame.getByText("$16,300").hover();
-  await shot("06-hover-block");
 
   // A metric, with the whole change to make in its note.
   await frame.getByText("$16,300").click();
   const field = page.getByLabel("Your comment");
   await expect(field).toBeFocused();
-  await shot("07-pinned-input");
   await field.fill("Call this Profit.");
-  await shot("08-typing");
   await page.getByRole("button", { name: "Add a comment" }).hover();
-  await shot("09-hover-send");
   await page.getByLabel("Your comment").press("Enter");
 
   // Words picked inside a paragraph.
@@ -233,26 +210,18 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("3 comments");
   await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(3);
-  await shot("extra-three-queued");
 
   const slow = async (route: Route) => {
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     await route.fallback();
   };
   await page.route("**/rpc/pages/sendComments", slow);
-  await page.getByTestId("page-comment-pill").click();
-  await shot("extra-queue-list");
-  await page.getByRole("button", { name: "Send 3 comments" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.locator("[data-rk-bar]").first()).toBeVisible();
-  await shot("10-working-skeletons");
   await expect(frame.getByText("$16,300")).toBeVisible();
-  await shot("11-working-others-readable");
   await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
-  await shot("12-result-highlights");
   await frame.locator("body").evaluate(() => scrollTo(0, 0));
-  await shot("13-result-where-the-number-changed");
   await expect(frame.locator(".rk-flash")).toHaveCount(0, { timeout: 10_000 });
-  await shot("14-settled");
   await page.unroute("**/rpc/pages/sendComments", slow);
 
   await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
@@ -260,11 +229,9 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");
   await page.getByLabel("Your comment").press("Enter");
-  await page.getByTestId("page-comment-pill").click();
-  await page.getByRole("button", { name: "Send 1 comment" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
   await settled(frame);
-  await shot("extra-15-answered");
 
   // Another change moves a commented row: its marker follows without a word.
   await frame.getByRole("cell", { name: "Payroll" }).click();
@@ -295,7 +262,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   expect(Math.abs(badge!.y - row!.y)).toBeLessThan(row!.height);
   await page.mouse.move(640, 20);
   await settled(frame);
-  await shot("extra-16-badge-moved-with-its-row");
 
   // Someone else removes that whole section: the page swaps in place and the comment's marker
   // goes, with no block to move to; the comment itself stays queued.
@@ -318,9 +284,8 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await expect(page.getByTestId("page-comment-pill")).toHaveText("1 comment");
   await page.mouse.move(640, 20);
   await settled(frame);
-  await shot("extra-17-marker-dropped");
 
-  // An open list of comments closes first; then Escape leaves the mode and keeps the page open.
+  // Escape leaves the mode and keeps the page open.
   await expect(async () => {
     await page.getByRole("button", { name: "Commenting" }).focus();
     await page.keyboard.press("Escape");
@@ -331,5 +296,4 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
     );
   }).toPass({ timeout: 15_000 });
   await expect(page.getByTestId("page-view")).toBeVisible();
-  await shot("extra-19-escape-leaves-comment-mode");
 });

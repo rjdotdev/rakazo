@@ -162,7 +162,6 @@ export function usePageComments({
     },
     cancelPick: () => setPick(null),
     add,
-    remove: (id: string) => keep(comments.filter((comment) => comment.id !== id)),
     send: sendAll,
   };
 }
