@@ -29,7 +29,7 @@ export function usePageActions() {
         { text: yesLabel, onPress: done(true) },
       ];
       if (kind === "allow") {
-        const actions = (preview.consent ?? []).map((a) => `${a.label} (${a.tool})`).join("\n");
+        const actions = (preview.consent ?? []).map((a) => `${a.label} (${a.does})`).join("\n");
         Alert.alert(
           t`Let this page offer these actions?`,
           `${t`It can run only these, with your connected apps, and each run still asks you first.`}\n\n${actions}`,
@@ -41,7 +41,7 @@ export function usePageActions() {
       const details = preview.details.map((d) => `${d.name}: ${d.value}`).join("\n");
       Alert.alert(
         preview.label,
-        `${t`This runs ${preview.tool} for you.`}${details ? `\n\n${details}` : ""}`,
+        `${preview.does}${details ? `\n\n${details}` : ""}`,
         buttons(t`Run`),
         { cancelable: true, onDismiss: done(false) },
       );
@@ -69,7 +69,7 @@ export function usePageActions() {
           preview: () => rpc("pages/actionPreview", input, { signal }),
           allow: () =>
             rpc("pages/allowActions", { pageId: page.id, version: page.version }, { signal }),
-          run: () => rpc("pages/runAction", input, { signal }),
+          run: (confirmation) => rpc("pages/runAction", { ...input, confirmation }, { signal }),
           ask,
           onRunning: () => report("running"),
         });

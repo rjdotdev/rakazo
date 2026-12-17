@@ -68,7 +68,7 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   await button.click();
   const allow = page.getByRole("alertdialog");
   await expect(allow.getByText("Let this page offer these actions?")).toBeVisible();
-  await expect(allow.getByText("GMAIL_SEND_EMAIL")).toBeVisible();
+  await expect(allow.getByText("Gmail send email")).toBeVisible();
   await shot("02-allow-once");
   await allow.getByRole("button", { name: "Allow" }).click();
 

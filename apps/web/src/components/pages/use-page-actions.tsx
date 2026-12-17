@@ -61,7 +61,7 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
       const ran = await runConfirmedPageAction({
         preview: () => rpc.pages.actionPreview(input, { signal }),
         allow: () => rpc.pages.allowActions({ pageId, version }, { signal }),
-        run: () => rpc.pages.runAction(input, { signal }),
+        run: (confirmation) => rpc.pages.runAction({ ...input, confirmation }, { signal }),
         ask,
         onRunning: () => report("running"),
       });
@@ -97,9 +97,9 @@ function ActionDialog({ step }: { step: Step }) {
       >
         <ul className="flex flex-col gap-1 text-body">
           {(preview.consent ?? []).map((action) => (
-            <li key={`${action.label}:${action.tool}`} className="flex flex-col">
+            <li key={`${action.label}:${action.does}`} className="flex flex-col">
               <span className="font-medium">{action.label}</span>
-              <span className="text-body-sm text-muted-foreground">{action.tool}</span>
+              <span className="text-body-sm text-muted-foreground">{action.does}</span>
             </li>
           ))}
         </ul>
@@ -109,7 +109,7 @@ function ActionDialog({ step }: { step: Step }) {
   return (
     <ConfirmDialog
       title={preview.label}
-      description={t`This runs ${preview.tool} for you.`}
+      description={preview.does}
       confirmLabel={t`Run`}
       variant="default"
       onCancel={() => step.answer(false)}

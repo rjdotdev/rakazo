@@ -281,12 +281,17 @@ describeLive("live page sources", () => {
     for (const hidden of ["GMAIL_SEND_EMAIL", "friend@example.test"]) {
       expect(shared.code).not.toContain(hidden);
     }
-    const preview = await rpc<{
-      tool: string;
+    type Preview = {
+      does: string;
       details: { name: string }[];
+      confirmation: string;
       consent: unknown[] | null;
-    }>(app, owner.cookie, "pages/actionPreview", { ...ref, values: { body: "Hello" } });
-    expect(preview.tool).toBe("GMAIL_SEND_EMAIL");
+    };
+    const preview = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(preview.does).toBe("Gmail send email");
     expect(preview.details.map((detail) => detail.name).sort()).toEqual([
       "body",
       "recipient_email",
@@ -295,33 +300,41 @@ describeLive("live page sources", () => {
     expect(preview.consent).toHaveLength(1);
 
     // Nothing runs until the page's actions are allowed.
-    expect((await call("runAction", { ...ref, values: { body: "Hello" } })).status).toBe(403);
+    const confirmed = { ...ref, values: { body: "Hello" }, confirmation: preview.confirmation };
+    expect((await call("runAction", confirmed)).status).toBe(403);
     expect(sends()).toHaveLength(0);
     await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
-    expect(
-      (
-        await rpc<{ consent: unknown }>(app, owner.cookie, "pages/actionPreview", {
-          ...ref,
-          values: { body: "Hello" },
-        })
-      ).consent,
-    ).toBeNull();
+    const offered = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(offered.consent).toBeNull();
+    const run = { ...confirmed, confirmation: offered.confirmation };
 
     // Inputs stay within their bounds and name only what the action declares.
+    const confirmation = offered.confirmation;
     for (const values of [{ body: "x".repeat(21) }, {}, { body: "Hi", cc: "boss@example.test" }]) {
-      expect((await call("runAction", { ...ref, values })).status).toBe(400);
+      expect((await call("runAction", { ...ref, values, confirmation })).status).toBe(400);
     }
     for (const extra of [{ tool: "GMAIL_FETCH_EMAILS" }, { args: { subject: "Else" } }]) {
-      expect((await call("runAction", { ...ref, values: { body: "Hi" }, ...extra })).status).toBe(
-        400,
-      );
+      expect(
+        (await call("runAction", { ...ref, values: { body: "Hi" }, confirmation, ...extra }))
+          .status,
+      ).toBe(400);
     }
+    // Different values than the ones the owner was shown are not what they confirmed.
+    expect(
+      (await call("runAction", { ...ref, values: { body: "Other" }, confirmation })).status,
+    ).toBe(409);
     expect(sends()).toHaveLength(0);
 
-    await rpc(app, owner.cookie, "pages/runAction", { ...ref, values: { body: "Hello" } });
-    expect(sends().map((run) => [run.userId, run.args])).toEqual([
+    await rpc(app, owner.cookie, "pages/runAction", run);
+    expect(sends().map((sent) => [sent.userId, sent.args])).toEqual([
       [owner.id, { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" }],
     ]);
+    // One confirmation, one run: a repeat of the same request runs nothing.
+    expect((await call("runAction", run)).status).toBe(409);
+    expect(sends()).toHaveLength(1);
 
     // A new version that adds an action changes the declaration, so the owner is asked again.
     const second = {
@@ -330,27 +343,35 @@ describeLive("live page sources", () => {
       args: { subject: "Reminder", recipient_email: "friend@example.test" },
     };
     await savePage(owner.cookie, bot.id, actionsPage({ welcome, second }), pageId);
+    // The older version no longer runs, or allows, anything.
+    expect((await call("actionPreview", ref)).status).toBe(409);
+    expect((await call("allowActions", { pageId, version: 1 })).status).toBe(409);
+    expect((await call("runAction", { ...run, confirmation: offered.confirmation })).status).toBe(
+      409,
+    );
     const again = { ...ref, version: 2, values: { body: "Hello" } };
-    expect((await call("runAction", again)).status).toBe(403);
-    expect(
-      (await rpc<{ consent: unknown[] | null }>(app, owner.cookie, "pages/actionPreview", again))
-        .consent,
-    ).toHaveLength(2);
+    const second2 = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", again);
+    expect(second2.consent).toHaveLength(2);
+    expect((await call("runAction", { ...again, confirmation: second2.confirmation })).status).toBe(
+      403,
+    );
     expect(sends()).toHaveLength(1);
     await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 2 });
+    const next = { ...again, actionId: "second", values: undefined };
+    const reminder = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", next);
     await rpc(app, owner.cookie, "pages/runAction", {
-      ...again,
-      actionId: "second",
-      values: undefined,
+      ...next,
+      confirmation: reminder.confirmation,
     });
     expect(sends()).toHaveLength(2);
 
     // Reviewers and signed-out visitors run nothing, whatever the page says.
     await rpc(app, owner.cookie, "pages/setVisibility", { pageId, visibility: "people" });
     await rpc(app, owner.cookie, "pageReviews/grant", { pageId, email: reviewer.email });
+    const asked = { ...again, confirmation: reminder.confirmation };
     for (const proc of ["actionPreview", "allowActions", "runAction"]) {
-      expect((await call(proc, again, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
-      expect((await call(proc, again, "")).status).toBe(401);
+      expect((await call(proc, asked, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
+      expect((await call(proc, asked, "")).status).toBe(401);
     }
     expect(sends()).toHaveLength(2);
   });

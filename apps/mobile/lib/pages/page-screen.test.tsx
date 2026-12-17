@@ -125,10 +125,11 @@ vi.mock("../api/api", () => ({
       if (proc === "pages/actionPreview") {
         return {
           label: "Add row",
-          tool: "sheets.append",
+          does: "Sheets append",
           details: [{ name: "note", value: "Water the beds" }],
+          confirmation: "c".repeat(64),
           consent:
-            host.actionCalls.length === 1 ? [{ label: "Add row", tool: "sheets.append" }] : null,
+            host.actionCalls.length === 1 ? [{ label: "Add row", does: "Sheets append" }] : null,
         };
       }
       return { ok: true };

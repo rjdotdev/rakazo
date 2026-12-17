@@ -45,22 +45,36 @@ const ActionRef = {
   version: PageVersionNumber,
 };
 
-export const PageActionRunInputSchema = z.strictObject({
+/** One declared action of the version being viewed, with the inputs the person filled in. */
+export const PageActionRequestSchema = z.strictObject({
   ...ActionRef,
   actionId: z.string().min(1).max(PAGE_SOURCE_ID_MAX_LENGTH),
   values: PageActionValuesSchema.optional(),
+});
+export type PageActionRequest = z.infer<typeof PageActionRequestSchema>;
+
+const PageActionConfirmation = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** A run is the request plus the confirmation of the preview the person said yes to. */
+export const PageActionRunInputSchema = PageActionRequestSchema.extend({
+  confirmation: PageActionConfirmation,
 });
 export type PageActionRunInput = z.infer<typeof PageActionRunInputSchema>;
 
 export const PageActionConsentInputSchema = z.strictObject(ActionRef);
 
-/** What the person confirms: the action's words, its tool and the arguments it will run with. */
+/**
+ * What the person confirms: the action's words, what it does in plain words and the arguments it
+ * will run with. `confirmation` names this exact run; the server runs only what it was given for,
+ * and only once.
+ */
 export const PageActionPreviewSchema = z.strictObject({
   label: z.string(),
-  tool: z.string(),
+  does: z.string(),
   details: z.array(z.strictObject({ name: z.string(), value: z.string() })),
+  confirmation: PageActionConfirmation,
   /** Every action the page declares, when the person has not yet allowed this declaration. */
-  consent: z.array(z.strictObject({ label: z.string(), tool: z.string() })).nullable(),
+  consent: z.array(z.strictObject({ label: z.string(), does: z.string() })).nullable(),
 });
 export type PageActionPreview = z.infer<typeof PageActionPreviewSchema>;
 

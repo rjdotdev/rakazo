@@ -122,12 +122,12 @@ export async function readActionsConsent(
   return row?.actionsConsent ?? null;
 }
 
-/** Records the digest of the actions this reader allowed the page, replacing an older one. */
-export async function allowPageActions(
+/** Sets a reader's own consent fields; the row is made, with no saved values, if they have none. */
+async function writeReaderGrant(
   db: Db,
   page: { id: string; spaceId: string },
   userId: string,
-  digest: string,
+  grant: { actionsConsent: string } | { actionConfirmation: string },
 ): Promise<void> {
   // Not an upsert: a new row seals its saved values, which the encryption layer cannot do there.
   const row = await db.pageReaderState.findUnique({
@@ -135,10 +135,44 @@ export async function allowPageActions(
     select: { id: true },
   });
   if (row) {
-    await db.pageReaderState.update({ where: { id: row.id }, data: { actionsConsent: digest } });
+    await db.pageReaderState.update({ where: { id: row.id }, data: grant });
   } else {
     await db.pageReaderState.create({
-      data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], actionsConsent: digest },
+      data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], ...grant },
     });
   }
+}
+
+/** Records the digest of the actions this reader allowed the page, replacing an older one. */
+export function allowPageActions(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  digest: string,
+) {
+  return writeReaderGrant(db, page, userId, { actionsConsent: digest });
+}
+
+/** Records the one run this reader was just shown, replacing any earlier one. */
+export function offerPageAction(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  confirmation: string,
+) {
+  return writeReaderGrant(db, page, userId, { actionConfirmation: confirmation });
+}
+
+/** Spends the shown run: true once for the confirmation that was offered, false for anything else. */
+export async function takePageActionOffer(
+  db: Db,
+  pageId: string,
+  userId: string,
+  confirmation: string,
+): Promise<boolean> {
+  const { count } = await db.pageReaderState.updateMany({
+    where: { pageId, userId, actionConfirmation: confirmation },
+    data: { actionConfirmation: null },
+  });
+  return count === 1;
 }

@@ -4,16 +4,23 @@ import type {
   Actor,
   PageAction,
   PageActionPreview,
+  PageActionRequest,
   PageActionRunInput,
   PageSourceError,
 } from "@rakazo/contracts";
 import { pageActionArgs } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
-import { allowPageActions, IsolationError, readActionsConsent } from "@rakazo/db";
+import { ClientError, humanizeToolName } from "@rakazo/core";
+import type { Prisma, PrismaClient } from "@rakazo/db";
+import {
+  allowPageActions,
+  IsolationError,
+  offerPageAction,
+  readActionsConsent,
+  takePageActionOffer,
+} from "@rakazo/db";
 import { pageActions } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
-import { readPageReview, writePageReview } from "./page-collaboration.js";
+import { writePageReview } from "./page-collaboration.js";
 import { pageToolDeps } from "./page-source.js";
 import type { PageToolDeps } from "./page-tool-call.js";
 import { PageToolRefused, runPageTool } from "./page-tool-call.js";
@@ -21,6 +28,7 @@ import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 const RUN_TIMEOUT_MS = 30_000;
 const RUNS_PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
+
 const LINK_FIELDS = ["url", "html_url", "htmlUrl", "web_url", "webUrl", "link"];
 
 /** The https address of what a tool made (a row, an event, a message), when its result names one. */
@@ -61,40 +69,36 @@ type Declared = {
 };
 
 /**
- * The actions of a page version its owner may read, from the stored source, and whether the
- * owner has allowed exactly that declaration. The request names the page, version and action;
- * the tool and fixed arguments are never taken from it.
+ * The actions of the page's current version, from the stored source, and whether the owner has
+ * allowed exactly that declaration. An older version's declaration is never offered or run. The
+ * request names the page, version and action; the tool and fixed arguments are never taken from it.
  */
 async function declaredActions(
-  prisma: PrismaClient,
+  tx: Prisma.TransactionClient,
   viewer: Actor,
   input: { pageId: string; version: number },
+  page: { id: string; spaceId: string; currentVersion: number },
 ): Promise<Declared> {
-  return readPageReview(
-    prisma,
-    viewer,
-    input.pageId,
-    async (tx, { page }) => {
-      const stored = await tx.pageVersion.findUnique({
-        where: { pageId_version: { pageId: input.pageId, version: input.version } },
-        select: { source: true },
-      });
-      if (!stored) throw new IsolationError();
-      let actions: Record<string, PageAction> = {};
-      try {
-        actions = pageActions(stored.source);
-      } catch {
-        // A page that declares none it can use has nothing to allow or run.
-      }
-      const digest = pageActionsDigest(actions);
-      const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
-      return { actions, digest, allowed: consent === digest, page };
-    },
-    true,
-  );
+  if (page.currentVersion !== input.version) {
+    throw new ClientError("CONFLICT", "The page changed. Reopen it before using its actions.");
+  }
+  const stored = await tx.pageVersion.findUnique({
+    where: { pageId_version: { pageId: input.pageId, version: input.version } },
+    select: { source: true },
+  });
+  if (!stored) throw new IsolationError();
+  let actions: Record<string, PageAction> = {};
+  try {
+    actions = pageActions(stored.source);
+  } catch {
+    // A page that declares none it can use has nothing to allow or run.
+  }
+  const digest = pageActionsDigest(actions);
+  const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
+  return { actions, digest, allowed: consent === digest, page };
 }
 
-function chosen(declared: Declared, input: PageActionRunInput) {
+function chosen(declared: Declared, input: PageActionRequest) {
   const action = Object.hasOwn(declared.actions, input.actionId)
     ? declared.actions[input.actionId]
     : undefined;
@@ -102,6 +106,28 @@ function chosen(declared: Declared, input: PageActionRunInput) {
   const built = pageActionArgs(action, input.values);
   if ("error" in built) throw new ClientError("BAD_REQUEST", built.error);
   return { action, args: built.args };
+}
+
+/** Names this exact run: who, which page version, which action, and what it will run with. */
+function confirmationOf(
+  viewer: Actor,
+  input: PageActionRequest,
+  declared: Declared,
+  args: Record<string, unknown>,
+) {
+  return createHash("sha256")
+    .update(
+      stableStringify([
+        viewer.userId,
+        input.pageId,
+        input.version,
+        input.actionId,
+        declared.actions[input.actionId],
+        args,
+        declared.digest,
+      ]),
+    )
+    .digest("hex");
 }
 
 const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
@@ -126,30 +152,47 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
 
   return {
     /** What the person is about to confirm, and the declaration they must allow first, if any. */
-    async preview(viewer: Actor, input: PageActionRunInput): Promise<PageActionPreview> {
-      const declared = await declaredActions(deps.prisma, viewer, input);
-      const { action, args } = chosen(declared, input);
-      return {
-        label: action.label,
-        tool: action.tool,
-        details: Object.entries(args).map(([name, value]) => ({ name, value: shown(value) })),
-        consent: declared.allowed
-          ? null
-          : Object.values(declared.actions).map(({ label, tool }) => ({ label, tool })),
-      };
+    preview(viewer: Actor, input: PageActionRequest): Promise<PageActionPreview> {
+      return writePageReview(
+        deps.prisma,
+        viewer,
+        input.pageId,
+        async (tx, { page }) => {
+          const declared = await declaredActions(tx, viewer, input, page);
+          const { action, args } = chosen(declared, input);
+          const confirmation = confirmationOf(viewer, input, declared, args);
+          await offerPageAction(tx, page, viewer.userId, confirmation);
+          return {
+            label: action.label,
+            does: humanizeToolName(action.tool),
+            details: Object.entries(args).map(([name, value]) => ({ name, value: shown(value) })),
+            confirmation,
+            consent: declared.allowed
+              ? null
+              : Object.values(declared.actions).map(({ label, tool }) => ({
+                  label,
+                  does: humanizeToolName(tool),
+                })),
+          };
+        },
+        true,
+      );
     },
 
     async allow(viewer: Actor, input: { pageId: string; version: number }) {
-      const declared = await declaredActions(deps.prisma, viewer, input);
-      if (!Object.keys(declared.actions).length) {
-        throw new ClientError("NOT_FOUND", "This page offers no actions.");
-      }
-      // Allowing is the reader's own state, written under the page lock like their saved values.
+      // Allowing is the reader's own state, written under the page lock like their saved values,
+      // and for the declaration the lock sees as current.
       await writePageReview(
         deps.prisma,
         viewer,
         input.pageId,
-        (tx, { page }) => allowPageActions(tx, page, viewer.userId, declared.digest),
+        async (tx, { page }) => {
+          const declared = await declaredActions(tx, viewer, input, page);
+          if (!Object.keys(declared.actions).length) {
+            throw new ClientError("NOT_FOUND", "This page offers no actions.");
+          }
+          await allowPageActions(tx, page, viewer.userId, declared.digest);
+        },
         true,
       );
       return { ok: true as const };
@@ -159,12 +202,29 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
       if (runs(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > RUNS_PER_MINUTE) {
         throw new ClientError("TOO_MANY_REQUESTS", REFUSALS.rate_limited);
       }
-      const declared = await declaredActions(deps.prisma, viewer, input);
-      const { action, args } = chosen(declared, input);
-      // The page's actions are allowed per declaration; a changed one needs the reader again.
-      if (!declared.allowed) {
-        throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
-      }
+      // Checked and spent under the page lock, so a version published meanwhile or a repeated
+      // request finds nothing to run; the connector is called after the lock is released.
+      const { action, args } = await writePageReview(
+        deps.prisma,
+        viewer,
+        input.pageId,
+        async (tx, { page }) => {
+          const declared = await declaredActions(tx, viewer, input, page);
+          const picked = chosen(declared, input);
+          // The page's actions are allowed per declaration; a changed one needs the reader again.
+          if (!declared.allowed) {
+            throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
+          }
+          const confirmed =
+            confirmationOf(viewer, input, declared, picked.args) === input.confirmation &&
+            (await takePageActionOffer(tx, input.pageId, viewer.userId, input.confirmation));
+          if (!confirmed) {
+            throw new ClientError("CONFLICT", "This action was not confirmed. Review it again.");
+          }
+          return picked;
+        },
+        true,
+      );
       let data: unknown;
       try {
         data = await runPageTool(
