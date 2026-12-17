@@ -48,8 +48,8 @@ type Stamped = {
 
 const HOST_COMPONENT = 5;
 const STAMP = /^(\d+):(\d+):([0-9a-f]{8}):([\w.$]+)$/;
-// Rows and headings are picked inside the component that draws them; a whole chart or card is not.
-const INNER = "tr,li,h1,h2,h3,h4,h5,h6,[role=row],[role=listitem]";
+// Rows, headings and single figures are picked inside the component that draws them; a whole chart is not.
+const INNER = "tr,li,h1,h2,h3,h4,h5,h6,[role=row],[role=listitem],.rk-metric";
 const INLINE = new Set([
   "a",
   "b",
@@ -264,6 +264,10 @@ function trackedAnchors(value: unknown): Tracked[] {
   });
 }
 
+/** The rows and single figures inside a block, not its headings. */
+const rowsIn = (block: Element) =>
+  [...block.querySelectorAll(INNER)].filter((row) => !row.matches("h1,h2,h3,h4,h5,h6"));
+
 type Placed = { element: Element; rect: Rect };
 
 /** The picked row or words inside a block found again, or null when the block no longer has them. */
@@ -271,6 +275,13 @@ function within(base: Element | undefined, anchor: Tracked): Placed | null {
   let element: Element | undefined = base;
   for (const index of anchor.path ?? []) element = element?.children[index];
   if (!element) return null;
+  // A row someone moved still says what it said: follow it among its neighbours.
+  if (!anchor.quote && anchor.path?.length && anchor.label && labelOf(element) !== anchor.label) {
+    const moved = [...(element.parentElement?.children ?? [])].find(
+      (sibling) => labelOf(sibling) === anchor.label,
+    );
+    if (moved) element = moved;
+  }
   const rect = anchor.quote ? quoteRect(element, anchor.quote) : rectOf(element);
   return rect && { element, rect };
 }
@@ -509,6 +520,13 @@ export function startCommentMode(root: Element) {
   const events: [string, EventListener][] = [
     ["pointermove", hover],
     ["scroll", hideOutline],
+    // The pointer leaving the frame (onto the host's controls) takes the hover outline with it.
+    [
+      "pointerout",
+      (event) => {
+        if (!(event as PointerEvent).relatedTarget) hideOutline();
+      },
+    ],
     // A press starts afresh, so only a drag that selected text leaves one for its click to skip.
     ["mousedown", () => getSelection()?.removeAllRanges()],
     ["click", click],
@@ -569,14 +587,18 @@ export function startCommentMode(root: Element) {
       for (const [element] of changed.slice(0, MAX_FLASHES))
         flash(rectOf(element), element, TEXT_PAD);
     },
-    /** The source text of every element now drawn, for `flashChanged` to compare against. */
-    hashes: () => new Set(stampedElements(root).map((s) => s.hash)),
+    /** The source text of every element now drawn and what each row says, for `flashChanged`. */
+    hashes: () => ({
+      hashes: new Set(stampedElements(root).map((s) => s.hash)),
+      rows: new Set(rowsIn(root).map(labelOf)),
+    }),
     /**
      * Flashes the blocks drawn from source text that was not there before: the changed elements
-     * that hold no other changed element, each lifted to the block around it.
+     * that hold no other changed element, each lifted to the block around it. In a block where
+     * only some rows or figures are new, those are what flashes.
      */
-    flashChanged(before: Set<string>) {
-      const fresh = stampedElements(root).filter((s) => !before.has(s.hash));
+    flashChanged(before: { hashes: Set<string>; rows: Set<string> }) {
+      const fresh = stampedElements(root).filter((s) => !before.hashes.has(s.hash));
       const hosts = new Set(fresh.map((s) => s.host));
       const blocks = new Set<Element>();
       for (const s of fresh) {
@@ -584,7 +606,12 @@ export function startCommentMode(root: Element) {
         const block = blockAt(s.host, root);
         if (block) blocks.add(block.stamp.host);
       }
-      for (const element of [...blocks].slice(0, MAX_FLASHES)) flash(rectOf(element), element, PAD);
+      const marked = [...blocks].flatMap((block) => {
+        const rows = rowsIn(block);
+        const added = rows.filter((row) => !before.rows.has(labelOf(row)));
+        return added.length && added.length < rows.length ? added : [block];
+      });
+      for (const element of marked.slice(0, MAX_FLASHES)) flash(rectOf(element), element, PAD);
     },
   };
 }

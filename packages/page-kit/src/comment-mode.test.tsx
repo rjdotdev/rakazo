@@ -68,6 +68,14 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     label: "Rent is due on the first.",
   });
 
+  // The hover outline follows the pointer and leaves with it when it goes out of the frame.
+  const outline = () => document.querySelector(".rk-pick")?.hasAttribute("data-show");
+  const line = document.querySelector(".rk-text")!;
+  line.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
+  expect(outline()).toBe(true);
+  line.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
+  expect(outline()).toBe(false);
+
   // The click that ends a text selection is the selection's own; the next press starts afresh.
   getSelection()?.selectAllChildren(document.querySelector(".rk-text")!);
   await click(document.querySelector("tbody td")!);
@@ -84,7 +92,13 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   expect(rowPath.at(-1)).toBe(1);
 
   // The host asks for the live position of the picked row and gets one; a lost one comes back empty.
-  const track = { id: "a", n: 1, state: "queued", ...(picks()[1]!.anchor as object) };
+  const track = {
+    id: "a",
+    n: 1,
+    state: "queued",
+    label: picks()[1]!.label,
+    ...(picks()[1]!.anchor as object),
+  };
   await fromHost({
     type: "rakazo-page:comment-track",
     anchors: [
@@ -127,6 +141,42 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(CHANGED), images: {} });
   expect(document.querySelector(".rk-text")?.textContent).toBe("Rent is due on the 5th.");
   expect(document.querySelectorAll(".rk-flash")).toHaveLength(1);
+
+  // A row someone moved is followed to where it is now, not left on the row that took its place.
+  const real = Element.prototype.getBoundingClientRect;
+  const layout = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
+    this: Element,
+  ) {
+    if (this.tagName !== "TR") return real.call(this);
+    return new DOMRect(0, 10 * [...(this.parentElement?.children ?? [])].indexOf(this), 100, 8);
+  });
+  const reordered = CHANGED.replace(
+    '["Oct", "$3,340"], ["Nov", "$3,180"]',
+    '["Nov", "$3,180"], ["Oct", "$3,340"]',
+  );
+  const before = posted.length;
+  await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(reordered), images: {} });
+  await vi.waitFor(() =>
+    expect(
+      posted
+        .slice(before)
+        .filter((message) => message.type === "rakazo-page:comment-rects")
+        .at(-1),
+    ).toMatchObject({ rects: { a: { y: 0 } } }),
+  );
+
+  // Of a block's rows, only the one that changed flashes: the second row, not the whole table.
+  await fromHost({
+    type: "rakazo-page:swap",
+    code: pageViewerCode(reordered.replace("$3,340", "$3,400")),
+    images: {},
+  });
+  expect(
+    document
+      .querySelectorAll<HTMLElement>(".rk-flash")
+      .item(document.querySelectorAll(".rk-flash").length - 1).style.top,
+  ).toBe("4px");
+  layout.mockRestore();
 
   // Leaving comment mode gives the click back to the page.
   await fromHost({ type: "rakazo-page:comment-mode", on: false });
