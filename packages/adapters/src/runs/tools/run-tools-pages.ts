@@ -31,7 +31,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { pageLiveBindings } from "@rakazo/page-kit/compile";
+import { pageLiveBindings, replaceSourceData } from "@rakazo/page-kit/compile";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -136,6 +136,10 @@ function editsGiven(args: Record<string, unknown>): boolean {
   return textEditsGiven(args.edits);
 }
 
+function dataGiven(args: Record<string, unknown>): boolean {
+  return typeof args.data === "object" && args.data !== null && Object.keys(args.data).length > 0;
+}
+
 function imagesGiven(args: Record<string, unknown>): boolean {
   if (typeof args.images === "object" && args.images !== null)
     return Object.keys(args.images).length > 0;
@@ -147,6 +151,13 @@ function proposedSource(
   current: string,
   args: Record<string, unknown>,
 ): { ok: true; source: string } | { ok: false; error: string } {
+  if (dataGiven(args)) {
+    try {
+      return { ok: true, source: replaceSourceData(current, args.data as Record<string, unknown>) };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : "Invalid data." };
+    }
+  }
   if (!editsGiven(args))
     return { ok: true, source: argumentGiven(args.source) ? String(args.source) : current };
   const edited = editText(current, args.edits, "edits", "the page");
@@ -219,9 +230,10 @@ export async function holdSharedPageSave(
   request.effectRequest = args;
   if (args.help === true || args.list === true || !argumentGiven(args.pageId)) return undefined;
   const hasTitle = argumentGiven(args.title);
-  if (!argumentGiven(args.source) && !editsGiven(args) && !hasTitle && !imagesGiven(args))
-    return undefined;
-  if (argumentGiven(args.source) && editsGiven(args)) return undefined;
+  const changesSource = argumentGiven(args.source) || editsGiven(args) || dataGiven(args);
+  if (!changesSource && !hasTitle && !imagesGiven(args)) return undefined;
+  if (argumentGiven(args.source) && (editsGiven(args) || dataGiven(args))) return undefined;
+  if (editsGiven(args) && dataGiven(args)) return undefined;
   if (await neverAsks(ctx)) return undefined;
   const page = await ctx.deps.prisma.page.findFirst({
     where: reachablePage(ctx, String(args.pageId)),
@@ -313,9 +325,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
   const hasSource = argumentGiven(args.source);
-  const hasEdits = editsGiven(args);
+  const hasEdits = editsGiven(args) || dataGiven(args);
   const hasImages = imagesGiven(args);
-  if (hasSource && hasEdits) return { error: "Send either source or edits, not both." };
+  if (Number(hasSource) + Number(editsGiven(args)) + Number(dataGiven(args)) > 1)
+    return { error: "Send only one of source, edits or data." };
   const sources: PageImageSources | string = hasImages ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return { error: sources, unchanged: true };
   let title: string | undefined;
@@ -417,7 +430,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }
-  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
+  if (!page && hasEdits) return { error: "edits and data need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
 

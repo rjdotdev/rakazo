@@ -72,6 +72,29 @@ function declaredObject(source: string): Record<string, unknown> | null {
     : null;
 }
 
+export function replaceSourceData(source: string, data: Record<string, unknown>): string {
+  const declared = declaredObject(source);
+  if (!declared) throw new Error("The page declares no data sources to update.");
+  const next: Record<string, unknown> = { ...declared };
+  for (const [id, value] of Object.entries(data)) {
+    const entry = Object.hasOwn(declared, id) ? declared[id] : undefined;
+    const key =
+      entry && typeof entry === "object"
+        ? ["value", "snapshot"].find((name) => Object.hasOwn(entry, name))
+        : undefined;
+    if (!key) throw new Error(`Source "${id}" has no snapshot or value to update.`);
+    const replaced: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
+    delete replaced.value;
+    delete replaced.snapshot;
+    next[id] = { ...replaced, [key]: value };
+  }
+  return source.replace(
+    SOURCES_PRAGMA,
+    (comment, body: string) =>
+      `${comment.slice(0, comment.length - body.length - 2)}${JSON.stringify(next).replaceAll("*/", "*\\/")}\n*/`,
+  );
+}
+
 function liveOf(id: string, entry: unknown): PageLiveBinding | null {
   if (!entry || typeof entry !== "object" || !Object.hasOwn(entry, "live")) return null;
   if (id.length > PAGE_SOURCE_ID_MAX_LENGTH) {

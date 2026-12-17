@@ -4,6 +4,7 @@ import {
   pageLiveBindings,
   pageViewerCode,
   pageWidget,
+  replaceSourceData,
   widgetValues,
 } from "./compile.js";
 
@@ -90,5 +91,51 @@ describe("page widgets", () => {
   });
   it("rejects ambiguous widget definitions before saving the page", () => {
     expect(() => declaredSources(declare({ sales, another: sales }))).toThrow(/Only one/);
+  });
+});
+
+describe("replaceSourceData", () => {
+  const layout = 'export default function App() {\n  return <Page title="Sales" />;\n}\n';
+  const page = (sources: object) => `/* page-sources\n${JSON.stringify(sources)}\n*/\n${layout}`;
+
+  it("swaps a source's snapshot and keeps its live binding, other sources and the layout", () => {
+    const live = { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 };
+    const next = replaceSourceData(
+      page({ sales: { snapshot: { rows: [1] }, live }, other: { snapshot: 2 } }),
+      { sales: { rows: [1, 2, 3] } },
+    );
+    expect(next.endsWith(layout)).toBe(true);
+    expect(pageLiveBindings(next)).toEqual({ sales: live });
+    expect(next).toContain('"snapshot":{"rows":[1,2,3]}');
+    expect(next).toContain('"other":{"snapshot":2}');
+  });
+
+  it("keeps each source's asOf and survives comment terminators in values", () => {
+    const next = replaceSourceData(
+      page({ sales: { snapshot: 1, asOf: "2026-01-02" }, files: { value: "a" } }),
+      { files: "**/*.ts" },
+    );
+    expect(next.endsWith(layout)).toBe(true);
+    expect(declaredSources(next)).toContain('"value":"**/*.ts"');
+    expect(declaredSources(next)).toContain('"asOf":"2026-01-02"');
+  });
+
+  it("leaves no competing alias behind, so null clears the data for pages and widgets", () => {
+    const widget = { layout: "metrics", fields: [{ label: "Sales", path: ["total"] }] };
+    const next = replaceSourceData(
+      page({ sales: { value: 120, snapshot: 100, widget }, other: { snapshot: 5, value: 6 } }),
+      { sales: null, other: null },
+    );
+    expect(declaredSources(next)).not.toContain("100");
+    expect(declaredSources(next)).not.toContain("120");
+    expect(declaredSources(next)).not.toContain("snapshot");
+    expect(pageWidget(next)?.snapshot ?? null).toBeNull();
+  });
+
+  it("refuses a source the page does not declare, or a page with no sources", () => {
+    expect(() => replaceSourceData(page({ sales: { snapshot: 1 } }), { nope: 1 })).toThrow(
+      /no snapshot or value/,
+    );
+    expect(() => replaceSourceData(layout, { sales: 1 })).toThrow(/no data sources/);
   });
 });
