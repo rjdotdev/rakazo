@@ -537,3 +537,85 @@ Runtime size (`buildPageRuntime`): 652,286 B raw, 195,868 gzip, 165,059 brotli, 
   must send `pageSwap`.
 - Stamp on read writes once per old page through `runAsSystem`; a page whose source no longer compiles
   is returned unstamped and shows no Comment button.
+
+# Phase 5: make it feel like the reference
+
+Work on `pages-comment-edit`, commits from `e946e131c` to the last one in `git log`. Nothing pushed.
+
+## What changed
+
+**Comment loop (sections A, D.1, D.2)**
+- Comment mode is drawn by the page frame itself, in the page's own accent: hover outline with a faint
+  tint and a 120 ms fade, the pinned outline, numbered badges, skeleton bars over blocks the bot is
+  changing, and a flash on what changed. The outline also leaves with the pointer. The host owns only
+  the floating input bar (avatar dot, one-line field, round send button; Enter queues and closes,
+  Esc cancels) and the answer cards. The header button reads "Comment" / "Commenting".
+- The count pill is in the docked composer (a `commentSlot` portal); the composer's send button sends
+  the queue. Typed composer text with comment mode on becomes a whole-page note.
+- Anchors resolve through one fallback chain shared by frame and server (`text-similarity.ts`,
+  `resolveAnchor`): same text, then the same-section sibling, then the section. A moved table row or
+  metric card is followed by its own text, not its index.
+- The server asks the bot for `N: changed|answered|could not` per comment and returns outcomes.
+  "Answered" shows as a card with "Make the change"; "could not" shows "Try again"; a removed spot offers
+  "Send for page" / "Discard"; a moved block keeps its badge.
+- Mobile (D.1): the queue is persisted per server and page (`page-comment-queue.ts`, atomic write)
+  and the same frame handles the live-data highlight. This replaces the earlier Risks note that said
+  the mobile queue lived only in memory.
+- D.2: a page action that made something with a web address ends as "Done · Open".
+
+**Page look (section C)** in `packages/page-kit`: wide page width and one `--rk-pad-x`, card metrics,
+`Statement band="tint"|"solid"`, `Page look="dark"`, link buttons that share a row, a heatmap that scales
+with its card, a week view that scrolls on phones. `guide.prompt.ts` documents each, tightly. The
+page-quality rubric is now `page-quality-v2` with a sixth "Presence" criterion (C.6).
+
+**D.3** `pnpm intl:extract` ran; its catalog output was reverted, as CONTRIBUTING.md asks feature PRs to.
+**D.4** Desktop installed page apps: no new features. `apps/desktop` page-app and preload unit tests:
+14 files, 76 tests pass. The only `apps/desktop` diff on this branch is from Phase 2.
+
+## Proof (`proof/phase5/`, not committed)
+
+- `before-after.png`, `vs-reference.png`, `pairs/NN-*.png`: the eight Phase 3 requests re-rendered with the
+  new kit, plus four more (09 decision board with reply buttons, 10 bot kanban, 11 training log with
+  filters, 12 week plan with calendar and timeline). All data and words are invented. I viewed every
+  pair at full size and changed pages until they read at least as clear and dense as the reference
+  (the kanban page was sparse on the first pass and was reworked with a statement band, bot roster and
+  stage cards).
+- `comments/01..14.png`: the web e2e, real Chromium, real API, scripted bot, one shot per reference
+  key state in order; `comments/side-by-side.png` and `comments/pairs/NN.png` set each beside its
+  reference frame (reference 01 is a video still of a person, so ours shows the page as it opens).
+  `extra-*.png`: answered, badge moved with its row, spot removed, could not, Esc, queue list.
+
+## Tests (real output)
+
+- Vitest over page-kit, chat-ui, core computers, contracts artifacts, api content, web pages/composer/lib,
+  mobile pages, adapters runtime and testkit evals: **232 files, 4105 passed, 10 skipped, 0 failed**.
+- `node --test scripts/checks/*.test.mjs`: **380 pass, 0 fail**.
+- `tsc --noEmit` per package: clean for contracts, core, page-kit, chat-ui, web, mobile. adapters, testkit
+  and api show only the Stripe `BillingInvoiceRefund.state` error, which is in the base commit.
+- `pnpm lint` exit 0 with the base's warnings only (none in files I added; the `columns-density.test.tsx`
+  and `page-render.ts` findings are older).
+- E2E `e2e/pages/`: **35 passed, 8 failed**. Six are `page-browser.spec.ts` (`launchPersistentContext`,
+  no `libatk-bridge`, environment). `pages.spec.ts:305` fails on the base commit too. `pages.spec.ts:569`
+  failed once under four parallel workers (the reload with a 503 runtime did not show the alert in 20 s)
+  and **passes alone** (1 passed, 33 s); I did not find a cause in my changes and treat it as load-sensitive.
+- `page-comments.spec.ts` (both tests) passed on each of the last four runs.
+- Two tests are new for behaviour no test caught: a moved row keeps its badge (fails without the fix),
+  only the changed rows flash.
+
+## Not verified
+
+- `page-ask.postgres.test.ts` was updated for `PAGE_ASK_STILL_WORKING` but not run here (needs the
+  Postgres harness).
+- No iOS or Android device or simulator: mobile is covered by unit tests (`page-screen.test.tsx`,
+  queue tests) and the shared frame. CI runs the suites.
+- The bot in the comment e2e is the scripted runtime, so edits and the "could not" line are fixtures,
+  not a model's work; the new prompt text and the v2 rubric were not run against a model (no paid calls).
+- Lingui catalogs are not regenerated in this branch (repo policy); new strings are extracted at release.
+- The 3D heat-pump page still renders inside a frame with no GPU; the screenshot uses software rendering.
+
+## Risks
+
+- Comment mode now relies on the page frame drawing its own marks: an older cached page runtime shows
+  no marks until it reloads (the host still works).
+- The outcome lines depend on the bot following the `N: changed|answered|could not` format; a missing
+  line is treated as "changed" if the page changed and "could not" otherwise.
