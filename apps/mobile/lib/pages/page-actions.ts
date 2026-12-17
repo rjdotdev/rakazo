@@ -1,15 +1,13 @@
 import { useLingui } from "@lingui/react/macro";
 import { runConfirmedPageAction } from "@rakazo/chat-ui/page-actions";
 import type { PageActionPreview, PageActionValues } from "@rakazo/contracts";
+import type { PageActionStateName } from "@rakazo/core";
 import { useRef } from "react";
 import { Alert } from "react-native";
 import { rpc } from "../api/api";
 import { errorText } from "../api/user-error";
 
-type Report = (
-  state: "idle" | "confirming" | "running" | "done" | "failed",
-  message?: string,
-) => void;
+type Report = (state: PageActionStateName, message?: string) => void;
 
 /**
  * A page's write actions for its owner, as on the web: the first time a page's actions are used,

@@ -1,9 +1,10 @@
+import type { PageActionStateName } from "@rakazo/core";
 import { useEffect, useState } from "react";
 import { hostMessage } from "./host-messages.js";
 import { useWords } from "./labels.js";
 
 /** What the host reports about a button's run, while it asks the person and then does the work. */
-type ActionState = "idle" | "confirming" | "running" | "done" | "failed";
+type ActionState = PageActionStateName;
 const STATES: readonly string[] = ["idle", "confirming", "running", "done", "failed"];
 const DONE_SHOWN_MS = 4000;
 

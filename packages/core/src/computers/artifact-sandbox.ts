@@ -225,11 +225,14 @@ export function pageActionRequest(
   return { id, values: picked };
 }
 
-/** What the host tells a run button: asking the person, running, and how it ended. */
+/** How a run button follows a run: asking the person, running, and how it ended. */
+export type PageActionStateName = "idle" | "confirming" | "running" | "done" | "failed";
+
+/** What the host tells a run button. */
 export function pageActionState(
   kind: "action" | "routine",
   id: string,
-  state: "idle" | "confirming" | "running" | "done" | "failed",
+  state: PageActionStateName,
   message?: string,
 ) {
   return { type: "rakazo-page:action-state", kind, id, state, message };

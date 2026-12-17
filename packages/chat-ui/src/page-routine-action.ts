@@ -1,10 +1,11 @@
 import type { PageRoutineAction, PageRoutinePreview } from "@rakazo/contracts";
+import type { PageActionStateName } from "@rakazo/core";
 import { isServerUnreachable, isUnreadableResponse, newClientId } from "@rakazo/core";
 import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
 /** How a button in the page can follow the run: asking, running and how it ended. */
-export type PageRunReport = (state: "idle" | "confirming" | "running" | "done" | "failed") => void;
+export type PageRunReport = (state: PageActionStateName) => void;
 type Offer = { name: string; retry: boolean; cancel(): void; run(): void };
 
 /** The web and native hosts render their own dialogs and share the same one-shot action. */
