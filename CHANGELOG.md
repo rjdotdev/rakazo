@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **iOS (iPhone 1.31.0):** Double-tap a message to like it. Holding a card, such as a shipment, reservation, or flight trip, opens reactions, and the emoji you pick shows on the card. Requires Rakazo 1.29.0 or later; older versions keep the existing behavior.
+- **Web and desktop:** Double-tap a message to like it.
+
 ## [0.30.0] - 2026-12-14
 
 ### Added

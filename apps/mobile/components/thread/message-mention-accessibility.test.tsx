@@ -40,6 +40,7 @@ vi.mock("react-native-reanimated", () => ({
 vi.mock("../../lib/notifications/live-notifications", () => ({ resumeLiveNotifications: vi.fn() }));
 vi.mock("../../lib/api/network-cache", () => ({ clearNetworkCache: vi.fn() }));
 vi.mock("../../lib/artifacts/artifact-open", () => ({ openMobileArtifact: vi.fn() }));
+vi.mock("../../lib/platform/app-version", () => ({ reactionGesturesSupported: () => true }));
 vi.mock("../../lib/native/native", () => ({ native: {}, useResolvedAppearance: () => "dark" }));
 
 vi.mock("@rakazo/chat-ui/native", () => ({

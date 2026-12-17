@@ -144,12 +144,17 @@ const appWebView = vi.hoisted(() =>
 );
 vi.mock("react-native-webview", () => ({ WebView: appWebView }));
 
+vi.mock("../../lib/platform/app-version", () => ({
+  reactionGesturesSupported: () => reactionGestures.supported,
+}));
+
 vi.mock("../../lib/native/native", () => ({
   native: { fill: "fill", fillPressed: "fill-pressed" },
   useMobileTokens: () => ({}),
   useResolvedAppearance: () => "light",
 }));
 
+const reactionGestures = vi.hoisted(() => ({ supported: true }));
 const linkConfirm = vi.hoisted(() => vi.fn());
 const loadedImages = vi.hoisted(() => new Set<string>());
 
@@ -203,7 +208,11 @@ vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
 vi.mock("../cards/ImportSetupCard", () => ({ ImportSetupCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({ ComputerCard: () => null }));
-vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
+vi.mock("../../lib/pages/page-card", () => ({
+  PageCard: ({ actionProps }: { actionProps?: { onLongPress?: () => void } }) => (
+    <button type="button" aria-label="page" onContextMenu={actionProps?.onLongPress} />
+  ),
+}));
 vi.mock("../media/inline-image-attachment", () => ({
   InlineImageAttachment: ({ name, onOpen }: { name: string; onOpen: () => void }) => (
     <button type="button" aria-label={name} onClick={onOpen} />
@@ -555,6 +564,47 @@ describe("thread cards", () => {
     );
     expect(onLongPress).toHaveBeenCalledTimes(3);
   });
+
+  it.each([
+    [true, 2],
+    [false, 0],
+  ])(
+    "offers the message actions when a page card or an MCP app card is held (supported: %s)",
+    async (supported, held) => {
+      reactionGestures.supported = supported;
+      const onLongPress = vi.fn();
+      await act(async () => {
+        root.render(
+          <Bubble
+            actionProps={{ onLongPress }}
+            message={{
+              id: "message-1",
+              role: "bot",
+              blocks: [
+                { kind: "page", pageId: "page-1", version: 1, title: "Plan" },
+                {
+                  kind: "app",
+                  artifactId: "app-1",
+                  server: "Example app",
+                  tool: "search",
+                  toolArguments: {},
+                  toolResult: {},
+                },
+              ],
+            }}
+          />,
+        );
+      });
+      const cards = [...container.firstElementChild!.children];
+      expect(cards).toHaveLength(2);
+      act(() => {
+        for (const card of cards)
+          card.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+      });
+      expect(onLongPress).toHaveBeenCalledTimes(held);
+      reactionGestures.supported = true;
+    },
+  );
 
   it("keeps contiguous text in the normal bubble and leaves text-only messages unchanged", () => {
     renderBlocks([helper(), text("First"), text("Second")]);

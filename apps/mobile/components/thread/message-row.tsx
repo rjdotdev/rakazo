@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { canDoubleTapReact } from "@rakazo/chat-ui/double-tap-like";
 import { markdownCodeBlocks } from "@rakazo/chat-ui/native";
 import { canSwipeToReply } from "@rakazo/chat-ui/reply-swipe";
 import type {
@@ -25,7 +26,7 @@ import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo } from "react";
 import type { GestureResponderEvent, LayoutChangeEvent } from "react-native";
 import { Platform, Pressable, Text, View } from "react-native";
 import Animated, { useReducedMotion, ZoomIn } from "react-native-reanimated";
@@ -34,7 +35,6 @@ import { blockText } from "../../lib/api/mobile-types";
 import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { useUiLocale } from "../../lib/i18n/i18n";
-import { canDoubleTapReact } from "../../lib/messages/double-tap";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import {
   buildMessageContextMenu,
@@ -46,6 +46,7 @@ import { canSelectMessage } from "../../lib/messages/message-selection";
 import { selectableTextFromMarkdown } from "../../lib/messages/selectable-text";
 import type { UserBubble } from "../../lib/messages/user-bubble";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { reactionGesturesSupported } from "../../lib/platform/app-version";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { BotAvatar } from "../bots/bot-avatar";
@@ -57,6 +58,7 @@ import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
 import { TimeSeparator } from "./time-separator";
 import { UnreadDivider } from "./unread-divider";
+import { useDoubleTapLike } from "./use-double-tap-like";
 import { useReplySwipe } from "./use-reply-swipe";
 
 export type MessageRowActions = {
@@ -126,6 +128,7 @@ type MessageRowProps = {
   replyFallbackText?: string;
   waitingForUser: boolean;
   messageReactions?: ReadonlyMap<MessageReaction, number>;
+  likedByMe?: boolean;
   mentions?: readonly ChildBotBlock[];
   /** The adjacent receipts represented by this peer line. */
   peerExchange?: PeerExchange;
@@ -170,6 +173,7 @@ export const MessageRow = memo(function MessageRow({
   replyAuthor,
   replyFallbackText,
   messageReactions,
+  likedByMe = false,
   mentions,
   waitingForUser,
   peerExchange,
@@ -209,20 +213,18 @@ export const MessageRow = memo(function MessageRow({
         : undefined,
     [actions, message.id, enableJump, index],
   );
-  const [optimisticLike, setOptimisticLike] = useState(false);
-  const likeInFlight = useRef(false);
   const reducedMotion = useReducedMotion();
   const hasLike = messageReactions?.has("👍") ?? false;
-  useEffect(() => {
-    if (hasLike) setOptimisticLike(false);
-  }, [hasLike]);
+  const { optimisticLike, likeOnce } = useDoubleTapLike(likedByMe, () =>
+    actions.react(message, "👍"),
+  );
   const displayedReactions = new Map(messageReactions);
   if (optimisticLike && !hasLike) displayedReactions.set("👍", 1);
-  const { actionProps, menu, onMenuAction, likeMessage } = useMemo<{
+  const { actionProps, menu, onMenuAction, canLike } = useMemo<{
     actionProps: MessageActionProps;
     menu: ReturnType<typeof buildMessageContextMenu>;
     onMenuAction: (id: string) => void;
-    likeMessage?: () => void;
+    canLike: boolean;
   }>(() => {
     const messageText = selectableMessageText(message);
     const includeQuote =
@@ -429,20 +431,12 @@ export const MessageRow = memo(function MessageRow({
       });
     return {
       menu,
-      likeMessage: canDoubleTapReact(includeReact, message.blocks, waitingForUser)
-        ? () => {
-            if (hasLike || optimisticLike || likeInFlight.current) return;
-            likeInFlight.current = true;
-            setOptimisticLike(true);
-            void react("👍")
-              .then((success) => {
-                if (!success) setOptimisticLike(false);
-              })
-              .finally(() => {
-                likeInFlight.current = false;
-              });
-          }
-        : undefined,
+      canLike: canDoubleTapReact(
+        includeReact,
+        message.blocks,
+        waitingForUser,
+        reactionGesturesSupported(),
+      ),
       onMenuAction: (id) => {
         imageActions.find((action) => action.name === id)?.onPress();
         const reaction = messageMenuReaction(id);
@@ -483,8 +477,6 @@ export const MessageRow = memo(function MessageRow({
     t,
     locale,
     waitingForUser,
-    hasLike,
-    optimisticLike,
   ]);
   // A reply's quote comments show under its quotes, not again in its text.
   const ownMessage = useMemo(
@@ -594,7 +586,7 @@ export const MessageRow = memo(function MessageRow({
             onLongPress={actionProps.onLongPress}
             onSwipeStart={swipe.onSwipeStart}
             onSwipeCancel={swipe.handlers?.onTouchCancel}
-            onDoubleTap={inlineControls ? undefined : likeMessage}
+            onDoubleTap={inlineControls || !canLike ? undefined : likeOnce}
           >
             {quotesOnly && message.replyQuotes ? (
               <QuoteLines
@@ -630,7 +622,7 @@ export const MessageRow = memo(function MessageRow({
                   onOpenPeerChat={actions.openPeerChat}
                   actionProps={actionProps}
                   attachmentSwipe={swipe.attachmentSwipe}
-                  surfaceGestures={Boolean(likeMessage || swipe.onSwipeStart)}
+                  surfaceGestures={Boolean(canLike || swipe.onSwipeStart)}
                   onHelperToggle={actions.helperToggle}
                   userBubble={userBubble}
                 />

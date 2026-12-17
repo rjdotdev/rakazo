@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { MessageBlock, MessageReaction, ThreadMessage } from "@rakazo/contracts";
 import { act, useCallback, useMemo, useRef } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -69,11 +69,17 @@ function message(id: string, text: string): ThreadMessage {
 function Host({
   messages,
   onReply,
+  onReact,
+  waitingRunIds,
+  meId,
   running = false,
 }: {
   messages: ThreadMessage[];
   onReply?: (message: ThreadMessage) => void;
+  onReact?: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>;
   running?: boolean;
+  waitingRunIds?: ReadonlySet<string>;
+  meId?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const artifactTarget = useMemo(() => ({ botId: "bot" }), []);
@@ -84,7 +90,7 @@ function Host({
   const peer = useCallback(() => undefined, []);
   const refresh = useCallback(async () => undefined, []);
   const answer = useCallback(async () => undefined, []);
-  const react = useCallback(async () => undefined, []);
+  const react = useCallback(async () => true, []);
   return (
     <Transcript
       rpc={rpc}
@@ -113,7 +119,9 @@ function Host({
       onReply={onReply ?? reply}
       onMarkUnread={reply}
       onQuote={quote}
-      onReact={react}
+      onReact={onReact ?? react}
+      waitingRunIds={waitingRunIds ?? none}
+      meId={meId}
       onJumpToMessage={reply}
       onOpenPeerMessages={peer}
       peerBot={peer}
@@ -334,4 +342,154 @@ it("shows only the pointed exchange in the point panel, the bot alone first and 
   show([{ kind: "steps", steps: [{ label: "Used Linear", count: 1 }] }]);
   expect(working()?.textContent).toBe("Putting it together");
   expect(dots()?.children).toHaveLength(3);
+});
+
+function tap(node: Element, time: number, pageX = 100) {
+  const points = [{ pageX, pageY: 100 } as Touch];
+  const init = { bubbles: true, changedTouches: points };
+  const start = new TouchEvent("touchstart", { ...init, touches: points });
+  const end = new TouchEvent("touchend", { ...init, touches: [] });
+  Object.defineProperty(start, "timeStamp", { value: time });
+  Object.defineProperty(end, "timeStamp", { value: time + 50 });
+  node.dispatchEvent(start);
+  node.dispatchEvent(end);
+}
+
+it("does not pair taps on two different messages", () => {
+  const react = vi.fn(async () => true);
+  act(() =>
+    root.render(
+      <Host messages={[message("first", "One"), message("second", "Two")]} onReact={react} />,
+    ),
+  );
+  tap(container.querySelector('[data-testid="message-first"]')!, 0);
+  tap(container.querySelector('[data-testid="message-second"]')!, 150);
+  expect(react).not.toHaveBeenCalled();
+});
+
+it("ignores a double tap beside the bubble", () => {
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
+  const row = container.querySelector('[data-message-id="second"]')!;
+  tap(row, 0);
+  tap(row, 150);
+  expect(react).not.toHaveBeenCalled();
+});
+
+it("sends one like while the first is unresolved and allows a retry after it fails", async () => {
+  let settle!: () => void;
+  const react = vi
+    .fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>>()
+    .mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (settle = () => resolve(false))),
+    )
+    .mockResolvedValue(true);
+  act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  tap(bubble, 1000);
+  tap(bubble, 1150);
+  expect(react).toHaveBeenCalledTimes(1);
+  await act(async () => settle());
+  tap(bubble, 2000);
+  tap(bubble, 2150);
+  expect(react).toHaveBeenCalledTimes(2);
+});
+
+it("offers no like on a message whose run waits for the user", () => {
+  const react = vi.fn(async () => true);
+  const waiting = { ...message("second", "Pick one"), runId: "run-1" };
+  act(() =>
+    root.render(<Host messages={[waiting]} onReact={react} waitingRunIds={new Set(["run-1"])} />),
+  );
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  expect(react).not.toHaveBeenCalled();
+});
+
+it("likes a reactable message on a double tap and leaves other taps alone", () => {
+  const target = message("second", "Like me");
+  const react = vi.fn(async () => true);
+  act(() =>
+    root.render(<Host messages={[message("progress:1", "Working"), target]} onReact={react} />),
+  );
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  const progress = container.querySelector('[data-testid="message-progress:1"]')!;
+  tap(progress, 0);
+  tap(progress, 150);
+  tap(bubble, 1000);
+  expect(react).not.toHaveBeenCalled();
+  tap(bubble, 2000);
+  tap(bubble, 3000, 200);
+  expect(react).not.toHaveBeenCalled();
+  tap(bubble, 4000);
+  tap(bubble, 4150);
+  expect(react).toHaveBeenCalledExactlyOnceWith(target, "👍");
+});
+
+it("keeps a successful like suppressed before the transcript shows it", async () => {
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[message("second", "Like me")]} onReact={react} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  await act(async () => {});
+  tap(bubble, 2000);
+  tap(bubble, 2150);
+  expect(react).toHaveBeenCalledTimes(1);
+});
+
+it("allows a new like after the acknowledged like is removed", async () => {
+  const target = message("second", "Like me");
+  const mine: ThreadMessage = {
+    ...message("mine", "👍"),
+    role: "user",
+    replyToMessageId: "second",
+    author: { id: "me", name: "Me" },
+  };
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[target]} onReact={react} meId="me" />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  await act(async () => {});
+  act(() => root.render(<Host messages={[target, mine]} onReact={react} meId="me" />));
+  act(() => root.render(<Host messages={[target]} onReact={react} meId="me" />));
+  tap(bubble, 2000);
+  tap(bubble, 2150);
+  expect(react).toHaveBeenCalledTimes(2);
+});
+
+it("likes a message another participant already liked", () => {
+  const target = message("second", "Like me");
+  const theirs: ThreadMessage = {
+    ...message("theirs", "👍"),
+    role: "user",
+    replyToMessageId: "second",
+    author: { id: "other", name: "Other" },
+  };
+  const react = vi.fn(async () => true);
+  act(() => root.render(<Host messages={[target, theirs]} onReact={react} meId="me" />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  tap(bubble, 0);
+  tap(bubble, 150);
+  expect(react).toHaveBeenCalledExactlyOnceWith(target, "👍");
+});
+
+it("does not like on a double tap of an attachment button", () => {
+  const react = vi.fn(async () => true);
+  const file: ThreadMessage = {
+    ...message("second", "x"),
+    blocks: [{ kind: "text", text: "x" }],
+  };
+  act(() => root.render(<Host messages={[file]} onReact={react} />));
+  const bubble = container.querySelector('[data-testid="message-second"]')!;
+  const button = document.createElement("button");
+  button.setAttribute("data-message-attachment", "");
+  bubble.appendChild(button);
+  tap(button, 0);
+  tap(button, 150);
+  expect(react).not.toHaveBeenCalled();
 });

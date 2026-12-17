@@ -5,12 +5,12 @@ import { useMemo, useRef } from "react";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import { useEventListener } from "../../../lib/use-event-listener";
 
-function ownsTouch(target: EventTarget, frame: HTMLElement) {
+export function ownsTouch(target: EventTarget, frame: HTMLElement, swiping = false) {
   if (
     !(target instanceof Element) ||
     !frame.contains(target) ||
     target.closest(
-      "button:not([data-message-attachment]), a, audio, video, input, textarea, select, [contenteditable]",
+      `${swiping ? "button:not([data-message-attachment])" : "button"}, a, audio, video, input, textarea, select, [contenteditable]`,
     )
   )
     return true;
@@ -49,7 +49,7 @@ export function useReplySwipe(
         if (
           event.touches.length !== 1 ||
           !touch ||
-          ownsTouch(event.target, event.currentTarget) ||
+          ownsTouch(event.target, event.currentTarget, true) ||
           window.getSelection()?.isCollapsed === false
         ) {
           reset();

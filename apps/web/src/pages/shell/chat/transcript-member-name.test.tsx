@@ -94,6 +94,7 @@ function renderTranscript(messages: ThreadMessage[], roster: Roster) {
     loadingOlder: false,
     answerableAskIds: new Set<string>(),
     dismissableAskIds: new Set<string>(),
+    waitingRunIds: new Set<string>(),
     running: false,
     workingBots: [],
     onLoadOlder: vi.fn(),

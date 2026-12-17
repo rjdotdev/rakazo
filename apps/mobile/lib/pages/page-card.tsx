@@ -9,6 +9,7 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { SandboxedHtmlPreview } from "../../components/media/sandboxed-html-preview";
+import type { MessageActionProps } from "../../components/thread/message-bubble";
 import { currentApiBase } from "../api/api";
 import { useMobileTokens, useResolvedAppearance } from "../native/native";
 import { usePageCardDetail } from "./page-card-detail";
@@ -104,7 +105,15 @@ function PagePreview({
 }
 
 /** A page in the chat: its live top half and a footer naming it. Opens the latest version. */
-export function PageCard({ block, messageId }: { block: PageBlock; messageId: string }) {
+export function PageCard({
+  block,
+  messageId,
+  actionProps,
+}: {
+  block: PageBlock;
+  messageId: string;
+  actionProps?: MessageActionProps;
+}) {
   const router = useRouter();
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -117,6 +126,7 @@ export function PageCard({ block, messageId }: { block: PageBlock; messageId: st
   const deleted = state.status === "deleted";
   return (
     <Pressable
+      {...actionProps}
       accessibilityRole="button"
       accessibilityLabel={t`Open ${ph({ title: state.title })}`}
       testID="page-card"

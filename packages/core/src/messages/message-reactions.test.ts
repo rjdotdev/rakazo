@@ -27,6 +27,14 @@ describe("reaction conversation presentation", () => {
     ]);
     expect(messages).toHaveLength(4);
   });
+  it("tracks which reactions the given user sent", () => {
+    const parent = message("parent", "Hello");
+    const mine = { ...message("one", "👍", parent.id), author: { id: "me" } };
+    const theirs = { ...message("two", "❤️", parent.id), author: { id: "other" } };
+    const result = projectMessageReactions([parent, mine, theirs], "me");
+    expect([...result.own.get(parent.id)!]).toEqual(["👍"]);
+    expect(projectMessageReactions([parent, mine, theirs]).own.size).toBe(0);
+  });
   it("keeps a quoting reply whose saved text is one emoji as a message", () => {
     const reply = {
       ...message("quotes", "👍", "parent"),

@@ -400,7 +400,7 @@ export function useComposerActions({
     async (message: ThreadMessage, reaction: MessageReaction) => {
       const botId = activeBotId.current;
       const groupId = activeGroupId.current;
-      if (!botId && !groupId) return;
+      if (!botId && !groupId) return false;
       try {
         const result = await rpc.threads.react({
           ...(groupId ? { groupId } : { botId: botId! }),
@@ -418,12 +418,13 @@ export function useComposerActions({
             }
           } catch {}
         }
+        return true;
       } catch (error) {
         const stillHere = groupId
           ? activeGroupId.current === groupId
           : activeBotId.current === botId;
-        if (!stillHere) return;
-        setSendError(errorText(error, t`Could not update reaction`));
+        if (stillHere) setSendError(errorText(error, t`Could not update reaction`));
+        return false;
       }
     },
     [t],

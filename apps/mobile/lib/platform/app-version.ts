@@ -1,4 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
+import { supportsReactionGestures } from "@rakazo/chat-ui/double-tap-like";
 import { AnalyticsAppVersion } from "@rakazo/contracts";
 import * as Application from "expo-application";
 import Constants from "expo-constants";
@@ -115,4 +116,8 @@ export function analyticsAppVersion(): string | undefined {
   const update = resolveUpdateIdentity();
   const candidate = update.kind === "ota" ? `${version}+${update.id}` : version;
   return AnalyticsAppVersion.safeParse(candidate).success ? candidate : undefined;
+}
+
+export function reactionGesturesSupported(): boolean {
+  return supportsReactionGestures(storeVersion().version);
 }

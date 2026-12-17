@@ -270,6 +270,7 @@ export function useThreadRows({
               (run.status === "waiting_input" || run.status === "waiting_takeover"),
           )}
           messageReactions={messageReactions}
+          likedByMe={reactionView.own.get(message.id)?.has("👍")}
           mentions={reactionView.mentions.get(message.id)}
           peerExchange={exchanges.lines.get(message.id)}
           activityBotId={activityBotId}
@@ -297,6 +298,7 @@ export function useThreadRows({
       mentionBots,
       displayName,
       reactionView.reactions,
+      reactionView.own,
       reactionView.mentions,
       exchanges.lines,
       inGroup,

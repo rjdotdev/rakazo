@@ -4,6 +4,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./double-tap-like": "./src/double-tap-like.ts",
     "./hooks": "./src/hooks.ts",
     "./image-markup": "./src/use-image-markup.ts",
     "./mermaid": "./src/mermaid.ts",

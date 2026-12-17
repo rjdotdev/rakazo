@@ -172,7 +172,7 @@ export const MessageView = memo(function MessageView({
   onReply: (message: ThreadMessage) => void;
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>;
 }) {
   const { t } = useLingui();
   const isNarration =

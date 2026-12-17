@@ -52,7 +52,7 @@ type MessageHoverActionsProps = {
   onMarkUnread: (message: ThreadMessage) => void;
   markedUnread?: boolean;
   skipImageTarget?: ArtifactTarget;
-  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<boolean>;
   speech?: { speaking: boolean; disabled: boolean; onSpeak: () => void };
 };
 

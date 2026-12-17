@@ -6,6 +6,7 @@ type ReactionMessage = {
   role: string;
   blocks: MessageBlock[];
   replyToMessageId?: string | null;
+  author?: { id: string };
   /** A reply with quotes is a message even when its saved text is one emoji. */
   replyQuotes?: unknown;
 };
@@ -27,6 +28,7 @@ export function messageReaction(
 
 export function projectMessageReactions<Message extends ReactionMessage>(
   messages: readonly Message[],
+  userId?: string,
 ) {
   const parents = new Map(messages.map((message) => [message.id, message]));
   const answerMessageIds = new Set<string>();
@@ -38,6 +40,7 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     }
   }
   const reactions = new Map<string, Map<MessageReaction, number>>();
+  const own = new Map<string, Set<MessageReaction>>();
   const visibleMessages = messages.filter((message) => {
     // A linked answer belongs in its own bubble even when it consists of one emoji.
     if (answerMessageIds.has(message.id)) return true;
@@ -56,7 +59,10 @@ export function projectMessageReactions<Message extends ReactionMessage>(
     const counts = reactions.get(parentId) ?? new Map<MessageReaction, number>();
     counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
     reactions.set(parentId, counts);
+    if (userId && message.author?.id === userId) {
+      own.set(parentId, (own.get(parentId) ?? new Set()).add(emoji));
+    }
     return false;
   });
-  return { visibleMessages, reactions };
+  return { visibleMessages, reactions, own };
 }

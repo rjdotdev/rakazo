@@ -35,6 +35,7 @@ import type { UserBubble } from "../../lib/messages/user-bubble";
 import { withUserBubble } from "../../lib/messages/user-bubble";
 import { useResolvedAppearance } from "../../lib/native/native";
 import { PageCard } from "../../lib/pages/page-card";
+import { reactionGesturesSupported } from "../../lib/platform/app-version";
 import { botDisplayName, speakerColorFor } from "../../lib/thread/thread-message-text";
 import { AppConnectCard } from "../cards/AppConnectCard";
 import { AskActions } from "../cards/AskActions";
@@ -153,17 +154,24 @@ export function hasSenderLabelContent(message: { blocks: MessageBlock[] }): bool
 function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
   const { message } = props;
   const target = props.groupId ? { groupId: props.groupId } : { botId: props.botId };
+  const { actionProps } = props;
+  const cardProps = reactionGesturesSupported() ? actionProps : undefined;
   const pieces = splitMessageBlocks(message.blocks, isOwnCardBlock);
   if (pieces[0] === message.blocks) return <MessageBubbleContent {...props} />;
   const firstContent = pieces.findIndex(pieceShowsSender);
   const content = pieces.map((blocks, index) => {
     const first = blocks[0]!;
     if (first.kind === "page")
-      return <PageCard key={`page-${index}`} block={first} messageId={message.id} />;
-    if (first.kind === "feedback_receipt")
       return (
-        <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />
+        <PageCard
+          key={`page-${index}`}
+          block={first}
+          messageId={message.id}
+          actionProps={cardProps}
+        />
       );
+    if (first.kind === "feedback_receipt")
+      return <FeedbackReceiptCard key={first.reportId} block={first} actionProps={actionProps} />;
     if (first.kind === "tool_question")
       return (
         <ToolQuestionCard
@@ -184,7 +192,9 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         />
       );
     if (first.kind === "app")
-      return <McpAppCard key={`app-${index}`} block={first} target={target} />;
+      return (
+        <McpAppCard key={`app-${index}`} block={first} target={target} actionProps={cardProps} />
+      );
     return isSpecialMessageBlock(first) ? (
       <SpecialMessageCard
         key={first.kind === "subagent" ? first.agentId : `${first.kind}-${index}`}

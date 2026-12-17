@@ -10,7 +10,7 @@ import {
   mcpAppShellDocument,
 } from "@rakazo/core";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { currentApiBase } from "../../lib/api/api";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { textMobileArtifact } from "../../lib/artifacts/artifact-open";
@@ -19,6 +19,7 @@ import { useUiLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { pageActionAllowed, pageMessage, pageTapStart } from "../../lib/pages/pages";
 import { SandboxedHtmlPreview } from "../media/sandboxed-html-preview";
+import type { MessageActionProps } from "./message-bubble";
 
 type AppBlock = Extract<MessageBlock, { kind: "app" }>;
 
@@ -41,7 +42,15 @@ function apiHost(): string[] {
  * domains it declared that this app allows. A link or a message for the composer needs a tap on
  * the card first, which the page inside cannot fake; tool calls are refused.
  */
-export function McpAppCard({ block, target }: { block: AppBlock; target: MobileArtifactTarget }) {
+export function McpAppCard({
+  block,
+  target,
+  actionProps,
+}: {
+  block: AppBlock;
+  target: MobileArtifactTarget;
+  actionProps?: MessageActionProps;
+}) {
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
   const locale = useUiLocale();
@@ -121,8 +130,10 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
 
   if (failed) return null;
   const bordered = block.prefersBorder !== false;
+  const Surface = actionProps?.onLongPress ? Pressable : View;
   return (
-    <View
+    <Surface
+      {...actionProps}
       style={[styles.card, empty && styles.empty]}
       accessibilityElementsHidden={empty}
       importantForAccessibility={empty ? "no-hide-descendants" : "auto"}
@@ -170,7 +181,7 @@ export function McpAppCard({ block, target }: { block: AppBlock; target: MobileA
           />
         ) : null}
       </View>
-    </View>
+    </Surface>
   );
 }
 

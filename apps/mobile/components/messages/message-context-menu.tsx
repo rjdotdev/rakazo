@@ -1,10 +1,10 @@
 import type { MenuAction } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
+import { createDoubleTapDetector } from "@rakazo/chat-ui/double-tap-like";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 import type { ColorSchemeName, GestureResponderEvent } from "react-native";
 import { Platform, Pressable, View } from "react-native";
-import { createDoubleTapDetector } from "../../lib/messages/double-tap";
 import type { MessageMenuEntry, MessageMenuSymbol } from "../../lib/messages/message-context-menu";
 
 const symbols = {

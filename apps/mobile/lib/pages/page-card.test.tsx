@@ -9,21 +9,25 @@ const host = vi.hoisted(() => ({
   runtimeFails: false,
   pressed: [] as unknown[],
   press: undefined as (() => void) | undefined,
+  longPress: undefined as (() => void) | undefined,
 }));
 
 vi.mock("react-native", () => ({
   Pressable: ({
     children,
     onPress,
+    onLongPress,
     onLayout,
     disabled,
   }: {
     children?: ReactNode;
     onPress?: () => void;
+    onLongPress?: () => void;
     onLayout?: (event: { nativeEvent: { layout: { width: number } } }) => void;
     disabled?: boolean;
   }) => {
     host.press = disabled ? undefined : onPress;
+    host.longPress = onLongPress;
     useEffect(() => onLayout?.({ nativeEvent: { layout: { width: 320 } } }), [onLayout]);
     return createElement("div", {}, children);
   },
@@ -63,7 +67,7 @@ vi.mock("./pages", async (original) => ({
 
 const { PageCard } = await import("./page-card");
 
-async function card() {
+async function card(actionProps?: { onLongPress: () => void }) {
   const container = document.createElement("div");
   const root = createRoot(container);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -72,6 +76,7 @@ async function card() {
       createElement(PageCard, {
         block: { kind: "page", pageId: "page-1", version: 1, title: "Plan" },
         messageId: "m1",
+        actionProps,
       }),
     ),
   );
@@ -97,6 +102,18 @@ it("says a preview could not load instead of showing a blank card, and still ope
   host.runtimeFails = false;
   const shown = await card();
   expect(shown.container.textContent).not.toContain("couldn't load");
+  shown.unmount();
+});
+
+it("opens the message reactions when the card is held", async () => {
+  host.runtimeFails = false;
+  host.pressed = [];
+  host.detail = { id: "page-1", title: "Plan", code: "code", currentVersion: 1 };
+  const held = vi.fn();
+  const shown = await card({ onLongPress: held });
+  host.longPress?.();
+  expect(held).toHaveBeenCalledTimes(1);
+  expect(host.pressed).toEqual([]);
   shown.unmount();
 });
 

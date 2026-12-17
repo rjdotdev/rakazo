@@ -93,6 +93,7 @@ function baseProps(messages: readonly ThreadMessage[]): ComponentProps<typeof Tr
     loadingOlder: false,
     answerableAskIds: new Set<string>(),
     dismissableAskIds: new Set<string>(),
+    waitingRunIds: new Set<string>(),
     running: true,
     workingBots: [{ botId: "bot", color: "orange", status: "running" }],
     onLoadOlder: vi.fn(),

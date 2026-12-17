@@ -50,6 +50,15 @@ export function useTranscriptView({
     () => dismissableAskMessageIds(activeSnapshot, meId),
     [activeSnapshot, meId],
   );
+  const waitingRunIds = useMemo(
+    () =>
+      new Set(
+        currentRuns
+          .filter((run) => run.status === "waiting_input" || run.status === "waiting_takeover")
+          .map((run) => run.id),
+      ),
+    [currentRuns],
+  );
   const transcript = useMemo(
     () => foldPeerReplies(activeSnapshot?.messages ?? [], { includePeerReceipts: true }),
     [activeSnapshot?.messages],
@@ -109,6 +118,7 @@ export function useTranscriptView({
       olderCursor: activeSnapshot?.olderCursor ?? null,
       answerableAskIds,
       dismissableAskIds,
+      waitingRunIds,
       running: workingRuns.length > 0,
       workingBots,
       workingRoutine: workingRoutineName(workingRuns),
