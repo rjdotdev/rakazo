@@ -245,7 +245,11 @@ export default function PageScreen() {
       if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
         tappedAt.current = null;
         const signal = asking.current?.signal;
-        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        if (signal) {
+          void offerRoutine({ pageId, version: page.version, routineId }, signal, (state) =>
+            answer(pageActionState("routine", routineId, state)),
+          );
+        }
         return;
       }
       const action = pageActionRequest(message);
