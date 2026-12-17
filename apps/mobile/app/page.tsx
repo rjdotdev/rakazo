@@ -1,8 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
+import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCopyRequest,
@@ -14,6 +17,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -26,7 +30,9 @@ import { currentApiBase } from "../lib/api/api";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
+import { usePageActions } from "../lib/pages/page-actions";
 import { askPageBot } from "../lib/pages/page-ask";
+import { PageCommentLayer } from "../lib/pages/page-comment-layer";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
@@ -40,7 +46,9 @@ import {
   pageDocument,
   pageMessage,
   pageTapStart,
+  readPageImages,
 } from "../lib/pages/pages";
+import { usePageCommenting } from "../lib/pages/use-page-commenting";
 
 type Loaded =
   | { status: "loading" }
@@ -61,6 +69,8 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // A version the bot saved after this document loaded, drawn into the running page.
+  const [swap, setSwap] = useState<{ code: string; images: Record<string, string> } | null>(null);
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
@@ -72,6 +82,7 @@ export default function PageScreen() {
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
   const { prepare: offerRoutine } = usePageRoutineAction();
+  const pageActions = usePageActions();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -89,6 +100,7 @@ export default function PageScreen() {
     sources.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
+    setSwap(null);
     setLoaded({ status: "loading" });
     const load = async () => {
       if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
@@ -106,6 +118,7 @@ export default function PageScreen() {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
             runRoutine: pageOffersRoutine(page),
+            actions: true,
             live: true,
             state: page.readerState,
           },
@@ -121,6 +134,29 @@ export default function PageScreen() {
       controller.abort();
     };
   }, [pageId, widgetOpen, theme, t, attempt]);
+
+  // The page changed on the server: read it again and draw the new version in, in place.
+  const refresh = useCallback(() => {
+    void bestEffort(
+      "read the changed page",
+      (async () => {
+        const page = await getLatestPage(pageId, { refresh: true });
+        const images = await readPageImages(page.id, page.version, page.images);
+        setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
+        setSwap({ code: page.code, images });
+      })(),
+    );
+  }, [pageId]);
+  const readyPage =
+    loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
+  const commenting = usePageCommenting(readyPage, refresh);
+  const frameComments = usePageFrameComments({ ...commenting.frame, swap });
+  // Pages saved before blocks carried their source range have nothing to comment on.
+  const commentable =
+    readyPage !== undefined &&
+    pageChat(readyPage) !== null &&
+    loaded.status === "ready" &&
+    loaded.document.includes("data-rk");
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -140,6 +176,11 @@ export default function PageScreen() {
       }
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
+      frameComments.remember(answer);
+      if (message?.type === "rakazo-page:height" && loaded.status === "ready") {
+        frameComments.drew(loaded.document, answer);
+      }
+      if (frameComments.take(message, true)) return;
       const page = loaded.status === "ready" ? loaded.page : null;
       const source = pageSourceRequest(message);
       if (source) {
@@ -176,6 +217,17 @@ export default function PageScreen() {
         if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
         return;
       }
+      const action = pageActionRequest(message);
+      if (action && page?.id === pageId) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) {
+          void pageActions.run(page, action, signal, (state, text) =>
+            answer(pageActionState("action", action.id, state, text)),
+          );
+        }
+        return;
+      }
       const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
       const chat = reply && page ? pageChat(page) : null;
       const url = pageLinkRequest(message);
@@ -202,7 +254,18 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
+    [
+      openLink,
+      loaded,
+      navigation,
+      offerRoutine,
+      pageActions,
+      frameComments,
+      pageId,
+      router,
+      saving,
+      stateSaver,
+    ],
   );
 
   return (
@@ -226,11 +289,14 @@ export default function PageScreen() {
             tapStart.current = null;
           }}
         >
-          <SandboxedHtmlPreview
-            html={loaded.document}
-            background={pageBackground}
-            onMessage={receive}
-          />
+          <View style={styles.screen}>
+            <SandboxedHtmlPreview
+              html={loaded.document}
+              background={pageBackground}
+              onMessage={receive}
+            />
+            {commentable ? <PageCommentLayer commenting={commenting} /> : null}
+          </View>
         </View>
       ) : loaded.status === "error" ? (
         <View style={styles.center}>
@@ -271,6 +337,16 @@ export default function PageScreen() {
         />
         {loaded.status === "ready" ? (
           <View style={styles.actions}>
+            {commentable ? (
+              <NativeActionButton
+                accessibilityLabel={t`Comment on this page`}
+                icon={{ ios: "pencil.line", android: "create-outline", size: 20 }}
+                prominence="secondary"
+                selected={commenting.on}
+                style={round}
+                onPress={() => commenting.setOn(!commenting.on)}
+              />
+            ) : null}
             <PageWidgetButton page={loaded.page} />
             <NativeActionButton
               accessibilityLabel={t`Review page`}

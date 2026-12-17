@@ -1,12 +1,41 @@
 import { Plural, useLingui } from "@lingui/react/macro";
+import type { CommentProblem } from "@rakazo/chat-ui/page-comments";
 import { Button, Popover, PopoverContent, PopoverTrigger, Spinner } from "@rakazo/ui-web";
 import { ArrowUp, MessageSquare, X } from "lucide-react";
+import { useState } from "react";
 import type { PageCommenting } from "../../lib/pages/use-page-commenting";
 import { Notice } from "../Notice";
 
+/** The short reason a comment is still queued; the bot's own reply opens on request. */
+function CommentProblemNote({ problem }: { problem: CommentProblem }) {
+  const { t } = useLingui();
+  const [open, setOpen] = useState(false);
+  return (
+    <Notice tone="warning" className="mt-1 px-2 py-1.5">
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <p>{problem.reason}</p>
+        {problem.reply ? (
+          <>
+            <button
+              type="button"
+              aria-expanded={open}
+              className="text-label font-medium underline underline-offset-2"
+              onClick={() => setOpen(!open)}
+            >
+              {open ? t`Hide reply` : t`See reply`}
+            </button>
+            {open ? <p className="break-words text-muted-foreground">{problem.reply}</p> : null}
+          </>
+        ) : null}
+      </div>
+    </Notice>
+  );
+}
+
 /**
- * The queued comments, counted above the docked composer; opens the list, where each can be
- * removed and all go to the bot at once. While the bot works on them it says so instead.
+ * The queued comments, counted on a tab attached to the docked composer; opens the list, where
+ * each can be removed and all go to the bot at once. While the bot works on them it says so
+ * instead.
  */
 export function PageCommentPill({ commenting }: { commenting: PageCommenting }) {
   const { t } = useLingui();
@@ -14,10 +43,17 @@ export function PageCommentPill({ commenting }: { commenting: PageCommenting }) 
   if (!comments.length) return null;
   const working = sending.length > 0;
   return (
-    <div className="mb-2 flex">
+    <div className="-mb-px flex">
       <Popover>
         <PopoverTrigger
-          render={<Button variant="floating" size="sm" data-testid="page-comment-pill" />}
+          render={
+            <Button
+              variant="floating"
+              size="sm"
+              className="ml-3 rounded-b-none"
+              data-testid="page-comment-pill"
+            />
+          }
         >
           {working ? (
             <Spinner className="size-3.5" />
@@ -50,11 +86,7 @@ export function PageCommentPill({ commenting }: { commenting: PageCommenting }) 
                         {comment.anchor.quote ?? comment.label}
                       </p>
                     ) : null}
-                    {problem ? (
-                      <Notice tone="error" className="mt-1 px-2 py-1.5">
-                        {problem}
-                      </Notice>
-                    ) : null}
+                    {problem ? <CommentProblemNote problem={problem} /> : null}
                   </div>
                   <Button
                     variant="ghost"

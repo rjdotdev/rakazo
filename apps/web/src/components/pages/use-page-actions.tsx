@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { runConfirmedPageAction } from "@rakazo/chat-ui/page-actions";
 import type { PageActionPreview, PageActionValues } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
 import { useEffect, useRef, useState } from "react";
@@ -57,16 +58,16 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
     };
     report("confirming");
     try {
-      const preview = await rpc.pages.actionPreview(input, { signal });
-      if (preview.consent) {
-        if (!(await ask("allow", preview))) return finish("idle");
-        await rpc.pages.allowActions({ pageId, version }, { signal });
-      }
-      if (!(await ask("run", preview))) return finish("idle");
-      report("running");
-      await rpc.pages.runAction(input, { signal });
+      const ran = await runConfirmedPageAction({
+        preview: () => rpc.pages.actionPreview(input, { signal }),
+        allow: () => rpc.pages.allowActions({ pageId, version }, { signal }),
+        run: () => rpc.pages.runAction(input, { signal }),
+        ask,
+        onRunning: () => report("running"),
+      });
+      if (!ran) return finish("idle");
       finish("done");
-      toast.success(t`Done: ${preview.label}`);
+      toast.success(t`Done: ${ran.label}`);
     } catch (error) {
       if (signal.aborted) return;
       const message = errorText(error, t`Could not run this action`);

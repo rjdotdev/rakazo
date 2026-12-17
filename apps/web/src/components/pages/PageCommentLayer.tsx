@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageRect } from "@rakazo/contracts";
 import { PAGE_COMMENT_NOTE_MAX_LENGTH } from "@rakazo/contracts";
-import { Button, FieldError, Input, Skeleton } from "@rakazo/ui-web";
+import { Button, FieldError, Input } from "@rakazo/ui-web";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PageCommenting } from "../../lib/pages/use-page-commenting";
+import "../ai/beautiful-ui.css";
 
 const FIELD_WIDTH = 340;
 const FIELD_HEIGHT = 108;
@@ -20,7 +21,8 @@ const boxStyle = ({ x, y, width, height }: PageRect) => ({
 
 /**
  * What the owner sees over the page in comment mode, drawn in the frame's own pixels: a marker on
- * each queued block, a skeleton on each block the bot is working on, and the note field pinned to
+ * each queued block, a light shimmer over each block the bot is working on (its words stay
+ * readable), and the note field pinned to
  * the block just picked. It takes clicks only on its own controls; the page underneath keeps the
  * rest.
  */
@@ -43,11 +45,11 @@ export function PageCommentLayer({ commenting }: { commenting: PageCommenting })
     <div ref={layer} className="pointer-events-none absolute inset-0 overflow-clip print:hidden">
       {queued.map(({ comment, index, rect }) =>
         sending.includes(comment.id) ? (
-          <Skeleton
+          <div
             key={comment.id}
             role="status"
             aria-label={t`Changing this part of the page`}
-            className="absolute rounded-xl bg-primary/15"
+            className="absolute rounded-xl border border-primary/40 bg-linear-to-r from-transparent from-35% via-primary/20 via-50% to-transparent to-65% bg-size-[300%_100%] motion-safe:animate-[bui-shimmer-text_1.6s_linear_infinite]"
             style={boxStyle(rect)}
           />
         ) : (

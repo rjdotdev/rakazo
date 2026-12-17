@@ -188,7 +188,7 @@ function readPageImage(pageId: string, version: number, imageId: string) {
   return read;
 }
 
-async function readPageImages(pageId: string, version: number, images: PageImages) {
+export async function readPageImages(pageId: string, version: number, images: PageImages) {
   const read = await Promise.all(
     Object.entries(images ?? {}).map(
       async ([name, imageId]) => [name, await readPageImage(pageId, version, imageId)] as const,
@@ -206,6 +206,8 @@ export async function pageDocument(
     reply?: boolean;
     ask?: boolean;
     runRoutine?: boolean;
+    /** The screen asks the owner to allow and confirm the page's write actions, and runs them. */
+    actions?: boolean;
     /** The screen answers the page's live source reads. */
     live?: boolean;
     review?: boolean;

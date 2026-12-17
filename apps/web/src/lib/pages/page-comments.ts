@@ -18,3 +18,6 @@ export function readQueuedComments(pageId: string): PageCommentDraft[] {
 export function writeQueuedComments(pageId: string, comments: readonly PageCommentDraft[]) {
   writeStoredString(key(pageId), comments.length ? JSON.stringify(comments) : null);
 }
+
+/** The queue on the web: kept in the browser's storage, per page. */
+export const pageCommentStore = { read: readQueuedComments, write: writeQueuedComments };

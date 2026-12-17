@@ -444,3 +444,96 @@ Runtime size (`buildPageRuntime`): 652,286 B raw, 195,868 gzip, 165,059 brotli, 
   a guide entry under `## Components`, a `hostile.test.tsx` entry, and CSS in a `*-styles.ts` file.
 - pnpm rewrites `pnpm-lock.yaml` here when it self-bootstraps (adds `@pnpm/exe`). That is not part
   of this work; revert it before committing.
+
+---
+
+# Phase 4: mobile, final review, final proof
+
+## Summary
+
+- **Mobile** now has the same comment flow as the web: a header "Comment on this page" toggle, tap a
+  block to add a note, a queue bar ("N comments", "Send N comments"), "Change now" on one note
+  (same send path), in-place update of the open page with the changed blocks highlighted and a short
+  "Changed the page" confirmation, and the consent order for page write actions (allow, then confirm
+  the run) through native alerts.
+- The comment state machine, the frame-side message handling and the action consent order were
+  moved into `@rakazo/chat-ui` (`page-comments`, `page-frame-comments`, `page-actions`) and the web
+  uses the same code, so mobile did not get a second copy.
+- Review fixes from Phase 1: old pages are stamped on read (`getPage`), the working state is a light
+  shimmer over the block only, the page keeps a bottom clearance equal to the composer, the
+  "N comments" pill is a tab attached to the composer, failures show a short reason with the bot's
+  reply behind "See reply", and the proof notes read like a person wrote them (e2e helper
+  `scriptCommentEdits`).
+- Final pass: unused exports removed, a silent `.catch` replaced by `bestEffort`, unused import
+  dropped.
+
+## Files (Phase 4 only, see `git diff --stat HEAD~1`)
+
+- API: `apps/api/src/content/pages.ts` (+test) stamp on read.
+- chat-ui: `page-comments.ts` (+test), `page-frame-comments.ts`, `page-actions.ts` (+test), `package.json` exports.
+- Web: `PageFrame.tsx`, `PageCommentLayer.tsx`, `PageCommentPill.tsx`, `PageViewHost.tsx`,
+  `use-page-actions.tsx`, `lib/pages/use-page-commenting.ts` (thin wrapper), `lib/pages/page-comments.ts`,
+  e2e `pages/page-comments.spec.ts` and `helpers/page-comment-script.ts`.
+- Mobile: `app/page.tsx`, `lib/pages/{page-comment-layer.tsx,use-page-commenting.ts,page-actions.ts,page-ask.ts,pages.ts}`,
+  `lib/api/api-live.ts` (`sendPageComments`), `lib/pages/page-screen.test.tsx`.
+
+## Tests (real output)
+
+- `pnpm lint`: exit 0 (existing warnings only; none in the files of this work).
+- `pnpm checks`: exit 0 (`logs/checks-final.log`, 310 script tests pass).
+- `cd apps/api && pnpm exec vitest run src/content/pages.test.ts`: 17 passed.
+- `pnpm exec vitest run --root . packages/chat-ui/src apps/web/src/components/pages apps/web/src/lib/pages apps/mobile/lib/pages apps/mobile/lib/api`: 68 files, 814 tests passed.
+- New tests fail without the change: the stamp-on-read tests fail with `pages.ts` stashed.
+- Web e2e (`WEB_PORT=5480 API_PORT=3410`): `pages/page-comments` 2 passed, `pages/page-phase2` 5 passed,
+  `pages/page-gallery` 10 passed, `pages/page-chip` 1 passed.
+  `pages/pages.spec` 13 passed, 1 failed (`pages.spec.ts:305`, "a Page preview grows when an absolute
+  item overflows"): the same failure occurs on upstream `3d0bb3e38` and on the stashed base, so it is
+  not caused by this work.
+- Typecheck (`tsrs --noEmit`) passes in `apps/mobile`, `apps/web`, `packages/chat-ui`.
+
+## Screenshots (`proof/final/`, not committed)
+
+- `proof/final/web/`: real Chromium, real web app and API, scripted bot. Comment mode and hover
+  (`page-comments-01/02`), note field and typing (`02/05`), queued markers and queue list
+  (`04/05/07`), sent all and working shimmer (`06/07/08-working-skeletons`), applied in place with
+  highlight (`03`, `08-table-row-changed`, `09-result-highlights`), no change stays queued and
+  "See reply" (`10`, `10b`), lost anchor (`11`), Escape (`12`), action allow, confirm, run and done
+  (`page-phase2-02…06`), gallery, brand, chart and 3D pages.
+- `proof/final/mobile/`: **not a simulator.** The real mobile comment layer, `usePageCommenting` and
+  the shared frame hook are bundled for react-native-web and run in headless Chromium at 390×844
+  (DPR 2, touch) with the real page runtime in the frame; only the Lingui, native-token and native
+  button modules are replaced by small shims, and the bot is scripted. Shots: `01-page`,
+  `02-comment-mode-on`, `03-note-sheet`, `04-two-queued`, `05-working`, `06-changed-with-highlight`,
+  `07-changed-settled`, `08-unchanged-stays-queued`. Harness: `proof/final/mobile/run.mts`.
+
+## Not verified
+
+- No iOS or Android device or simulator; native `Alert` consent dialogs and the native header button
+  are covered by vitest only, not by a screenshot.
+- Desktop installed page apps and Exact were not changed (see below); the desktop shell was never run.
+- No model-backed run: the bot is scripted in e2e and in the mobile harness.
+- i18n catalogs were not regenerated for the new strings.
+- `runtime.test.tsx` has a timing-sensitive frame assertion that can flake.
+
+## Gaps against the addendum and what was left out on purpose
+
+- **Desktop installed page apps** (`apps/desktop/src/main/page-apps/app/frame-requests.ts`): the frame
+  request list does not include comment or action messages and the app owns no chat to send comments
+  to, so comment mode does not fit cheaply. Left as is; pages there stay read-only apart from the
+  existing ask/notify requests.
+- **Exact** (`apps/exact/logic/pages/page-view.ts`) already confirms actions through its own native
+  flow (`confirmActions`) and has its own comments; not touched (alpha).
+- **Action done state linking to the result**: buttons show in-button progress and end in a done
+  state (4 s), but the done state does not link to a result, because a run returns only `{ok: true}`
+  and no result address. Filling that needs a server change in `page-actions`, so it is left.
+- **Live-data change note on mobile**: mobile has no live-data diff note or highlight; only the
+  comment-driven change is confirmed and highlighted there.
+
+## Risks
+
+- The mobile queue lives in memory for the app's lifetime, not in secure storage; a cold start drops
+  unsent notes.
+- `routineVersion` no longer remounts the frame (Phase 2 decision); a host that relied on the remount
+  must send `pageSwap`.
+- Stamp on read writes once per old page through `runAsSystem`; a page whose source no longer compiles
+  is returned unstamped and shows no Comment button.
