@@ -325,6 +325,8 @@ function lay(box: HTMLElement, rect: Rect, element: Element | null, pad: number)
   });
 }
 
+const SMALL_FIGURE = 32;
+
 /** The text-bearing elements inside a block: the ones a skeleton replaces with bars. */
 function barsIn(host: Element): Element[] {
   const leaves = [host, ...host.querySelectorAll("*")].filter(
@@ -332,9 +334,16 @@ function barsIn(host: Element): Element[] {
       !element.firstElementChild && normalize(element.textContent) && !element.closest("svg"),
   );
   // A block's title stays readable: its first words and any heading in it.
-  return leaves.length > 1
-    ? leaves.slice(1).filter((element) => !element.matches("h1,h2,h3,h4,h5,h6,[role=heading]"))
-    : leaves;
+  const text =
+    leaves.length > 1
+      ? leaves.slice(1).filter((element) => !element.matches("h1,h2,h3,h4,h5,h6,[role=heading]"))
+      : leaves;
+  // A chart is one bar the size of its drawing; icons stay as they are.
+  const figures = [...host.querySelectorAll("svg")].filter(
+    (svg) =>
+      !svg.parentElement?.closest("svg") && svg.getBoundingClientRect().height > SMALL_FIGURE,
+  );
+  return [...text, ...figures];
 }
 
 /** A CSS colour as red, green and blue, whatever notation the browser resolved it to. */
@@ -365,7 +374,7 @@ export function startCommentMode(root: Element) {
 
   /** The page's accent as the browser resolves it. */
   const accent = () => {
-    layer.style.color = "var(--rk-primary)";
+    layer.style.color = "var(--rk-accent)";
     return channels(getComputedStyle(layer).color);
   };
 

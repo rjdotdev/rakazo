@@ -23,6 +23,10 @@ export function PageCommentPill({ commenting }: { commenting: PageCommenting }) 
   useEffect(() => {
     if (needsYou > 0 && sending.length === 0) setOpen(true);
   }, [needsYou, sending.length]);
+  // An emptied queue closes the list, so the next comment's pill starts closed.
+  useEffect(() => {
+    if (!comments.length) setOpen(false);
+  }, [comments.length]);
   if (!comments.length) return null;
   const working = sending.length > 0;
   const ordered = [...removed, ...comments.filter((comment) => !removed.includes(comment))];
@@ -62,7 +66,10 @@ export function PageCommentPill({ commenting }: { commenting: PageCommenting }) 
         <Button
           size="sm"
           disabled={working}
-          onClick={() => commenting.send()}
+          onClick={() => {
+            setOpen(false);
+            commenting.send();
+          }}
           className="self-end rounded-full"
         >
           {working ? <Spinner /> : <ArrowUp />}

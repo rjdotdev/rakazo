@@ -12,7 +12,8 @@ import { useSpaceQueries } from "../../lib/query/query";
 const BAR_WIDTH = { min: 300, max: 560 };
 const BAR_HEIGHT = 44;
 // How far the frame's outline stands off the block it marks: the bar sits on that edge.
-const OUTLINE_PAD = 6;
+// The bar starts just under the block's content, so it crosses the outline and covers no text.
+const BELOW = 2;
 const EDGE = 8;
 // The docked composer covers this much of the page's bottom.
 const DOCK = 96;
@@ -96,7 +97,7 @@ function NoteBar({
   const width = Math.min(room, Math.min(BAR_WIDTH.max, Math.max(BAR_WIDTH.min, rect.width)));
   const left = Math.min(Math.max(EDGE, rect.x), Math.max(EDGE, size.width - width - EDGE));
   const lowest = size.height - DOCK - BAR_HEIGHT;
-  const top = Math.min(lowest, Math.max(EDGE, rect.y + rect.height + OUTLINE_PAD - BAR_HEIGHT / 2));
+  const top = Math.min(lowest, Math.max(EDGE, rect.y + rect.height + BELOW));
   const ready = note.trim().length > 0;
   const full = commenting.full && !editing;
   const busy = commenting.sending.length > 0;
