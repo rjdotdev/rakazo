@@ -4,7 +4,7 @@ import { MessageCircle } from "lucide-react";
 import { IconTooltip } from "../IconTooltip";
 
 /**
- * Turns the owner's comment mode on the open page on or off: an outline pill beside Share, filled
+ * Turns the owner's comment mode, which asks the bot to change the spots they point at, on or off: an outline pill beside Share, filled
  * with the accent while comment mode is on.
  */
 export function PageCommentToggle({
@@ -17,9 +17,9 @@ export function PageCommentToggle({
   compact?: boolean;
 }) {
   const { t } = useLingui();
-  const label = on ? t`Commenting` : t`Comment`;
+  const label = on ? t`Requesting changes` : t`Request changes`;
   return (
-    <IconTooltip label={on ? t`Stop commenting` : t`Comment on parts of this page`}>
+    <IconTooltip label={on ? t`Stop requesting changes` : t`Point at parts of this page to change`}>
       <Button
         variant={on ? "default" : "outline"}
         size={compact ? "icon-lg" : "lg"}
