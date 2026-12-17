@@ -484,6 +484,7 @@ export async function skillUpdateFromTool(
           source: "user",
           // A rename that lost a race must not leave routines pointing at a stale name.
           name: existing.name,
+          content: existing.content,
         },
         data: {
           name: nextName,
@@ -492,6 +493,16 @@ export async function skillUpdateFromTool(
         },
       });
       if (updated.count !== 1) return null;
+      if (nextContent !== existing.content) {
+        await tx.agentSkillEdit.create({
+          data: {
+            skillId: existing.id,
+            editor: "bot",
+            contentBefore: existing.content,
+            contentAfter: nextContent,
+          },
+        });
+      }
       if (!renamed) return [];
       // The owner's routines in the other spaces the skill is available in sit outside this run's
       // space, so read them by owner as the settings screen does.
@@ -514,6 +525,7 @@ export async function skillUpdateFromTool(
     if (!changed)
       return { error: "Could not update skill. It may have changed; read it and try again." };
     await signalRenamedRoutines(events, changed);
+    await events?.publishSpaceChange?.(owner.spaceId, "capabilities");
     return { ok: true, id: existing.id, name: nextName, description: nextDescription };
   } catch (error) {
     if (error instanceof ClientError) return { error: error.message };

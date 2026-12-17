@@ -200,6 +200,7 @@ export * from "./runs/stuck-work.js";
 export * from "./runs/tool-activity.js";
 export * from "./skills/agent-skill.js";
 export * from "./skills/agent-skill.prompt.js";
+export * from "./skills/skill-edits.js";
 export * from "./skills/teach-playbook.js";
 export * from "./skills/teach-recording.js";
 export * from "./spaces/space-selection.js";

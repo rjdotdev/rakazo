@@ -185,6 +185,7 @@ export const CAPABILITY_READ_PATHS = [
   "capabilities/list",
   "agentSkills/list",
   "agentSkills/get",
+  "agentSkills/history",
   "mcp/servers/list",
   "spacePolicy/get",
 ] as const;

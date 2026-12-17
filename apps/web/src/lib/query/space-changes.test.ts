@@ -95,6 +95,16 @@ it("marks the nested MCP server list stale after a capabilities signal", async (
   expect(client.getQueryState(tools)?.isInvalidated).toBe(false);
 });
 
+it("marks the skill history stale after a capabilities signal", async () => {
+  const client = new QueryClient();
+  const history = key("agentSkills", "history");
+  client.setQueryData(history, []);
+
+  await spaceChanged("capabilities", client);
+
+  expect(client.getQueryState(history)?.isInvalidated).toBe(true);
+});
+
 it("marks the vault and the credential provider reads stale after a vault signal", async () => {
   const client = new QueryClient();
   const vault = key("vault", "list");
