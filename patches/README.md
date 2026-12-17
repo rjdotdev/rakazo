@@ -29,7 +29,12 @@ utterance's `onError` and clears its callbacks. Drop once expo-speech reports a
 rejected `speak` through `onError` itself — check a speak with an unknown voice
 identifier calls `onError`.
 
-## `expo-sharing@58.0.23.patch`
+## `expo-sharing@58.0.24.patch`
+
+Android sends a shared `.txt` attachment as `EXTRA_STREAM` with a `text/plain`
+MIME type, not as `EXTRA_TEXT`. Keep the stream when parsing the incoming
+share. Drop this hunk when sharing a bot’s text file back to the app attaches
+the file with unpatched expo-sharing, while plain text still fills the draft.
 
 Mobile share picker: dismissing the sheet cleared every staged file in the app
 group, including ones Rakazo had already imported or was still reading. The app

@@ -107,6 +107,17 @@ function receive() {
 }
 const take = () => takeIncomingShare("bot");
 describe("incoming share", () => {
+  it("keeps a shared plain-text file as an attachment rather than draft text", () => {
+    const uri = "content://com.rakazo.app.SharingFileProvider/cached_expo_files/shares/report.txt";
+    state.payloads = [{ value: uri, shareType: "file", mimeType: "text/plain" }];
+    receiveIncomingShare(true, false);
+    chooseIncomingShareThread("bot");
+    expect(take()).toMatchObject({
+      text: "",
+      files: [{ uri, name: "report.txt", mimeType: "text/plain" }],
+    });
+    expect(state.remove).not.toHaveBeenCalledWith(uri);
+  });
   it("takes text once without copying files", () => {
     receive();
     expect(take()?.text).toBe("https://example.com/a");
