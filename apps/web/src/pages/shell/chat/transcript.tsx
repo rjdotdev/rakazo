@@ -67,6 +67,7 @@ import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useDoubleTapLike } from "./use-double-tap-like";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -109,6 +110,7 @@ export const Transcript = memo(function Transcript({
   onQuote,
   onQuoteShortcutChange,
   onReact,
+  waitingRunIds,
   onJumpToMessage,
   onOpenPeerMessages,
   memberName,
@@ -164,6 +166,7 @@ export const Transcript = memo(function Transcript({
   onQuote: (message: ThreadMessage, quote: string) => void;
   onQuoteShortcutChange?: (handler: (() => boolean) | null) => void;
   onReact: (message: ThreadMessage, reaction: MessageReaction) => Promise<void>;
+  waitingRunIds: ReadonlySet<string>;
   onJumpToMessage: (messageId: string) => void;
   onOpenPeerMessages: (peer: { peerBotId: string; peerBotName: string }) => void;
   memberName?: (botId: string | undefined) => string | undefined;
@@ -302,6 +305,11 @@ export const Transcript = memo(function Transcript({
     [onJumpToMessage],
   );
   const reactionView = useMemo(() => projectMessageReactions(pageView.visibleMessages), [pageView]);
+  const doubleTapLike = useDoubleTapLike(
+    (message) => reactionView.reactions.get(message.id)?.has("👍") ?? false,
+    onReact,
+    waitingRunIds,
+  );
   const committedSeparateAnswers = useRef<ReturnType<typeof separateAskAnswers>>(new Map());
   const separateAnswers = useMemo(() => {
     const next = separateAskAnswers(reactionView.visibleMessages);
@@ -789,6 +797,7 @@ export const Transcript = memo(function Transcript({
             const message = item.message;
             const peerReceipt = isPeerReceiptBlocks(message.blocks);
             const swipe = peerReceipt ? undefined : replySwipe(message);
+            const like = peerReceipt ? undefined : doubleTapLike(message);
             const messageReactions = reactionView.reactions.get(message.id);
             return (
               <Fragment key={message.id}>
@@ -800,6 +809,7 @@ export const Transcript = memo(function Transcript({
                 ) : null}
                 <div
                   data-message-id={message.id}
+                  {...like}
                   className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
                 >
                   <div
@@ -811,6 +821,7 @@ export const Transcript = memo(function Transcript({
                   >
                     <div
                       {...swipe}
+                      data-message-surface
                       data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt

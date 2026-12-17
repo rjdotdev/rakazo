@@ -5,7 +5,7 @@ import { useMemo, useRef } from "react";
 import { isPendingSendMessage } from "../../../lib/composer/pending-send";
 import { useEventListener } from "../../../lib/use-event-listener";
 
-function ownsTouch(target: EventTarget, frame: HTMLElement) {
+export function ownsTouch(target: EventTarget, frame: HTMLElement) {
   if (
     !(target instanceof Element) ||
     !frame.contains(target) ||

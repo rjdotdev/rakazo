@@ -10,6 +10,7 @@ import { Transcript } from "../../src/pages/shell/chat/transcript";
 export const BOT = { botId: "bot-1", name: "Chief", color: DEFAULT_BOT_AVATAR_COLOR };
 const NO_IDS = new Set<string>();
 const noop = () => {};
+const noWaitingRuns: ReadonlySet<string> = new Set();
 const resolved = async () => {};
 
 export function threadEvent(seq: number, overrides: Partial<ProductEvent>): ProductEvent {
@@ -95,6 +96,7 @@ export function FixtureTranscript({
         onMarkUnread={noop}
         onQuote={noop}
         onReact={resolved}
+        waitingRunIds={noWaitingRuns}
         onJumpToMessage={noop}
         onOpenPeerMessages={noop}
         memberName={(botId) => bot(botId)?.name}
