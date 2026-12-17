@@ -1483,6 +1483,38 @@ describe("thread composer isolation", () => {
     expect(props.startVoiceCall).toHaveBeenCalledOnce();
   });
 
+  it("replaces selected text as the transcript changes", () => {
+    type("Buy red apples");
+    select(4, 7);
+    press("Dictate");
+    act(() => dictation.onWords("blue"));
+    act(() => dictation.onWords("green"));
+    expect(field().value).toBe("Buy green apples");
+  });
+
+  it("keeps mention bindings after the insertion and restores the selection on cancel", () => {
+    type("ask @He");
+    press("@{name}");
+    select(0, 3);
+    press("Dictate");
+    dictation.status = "listening";
+    act(() => dictation.onWords("please ask"));
+    expect(field().value).toBe("please ask @Helper ");
+    expect(composer.current!.snapshot().mentions).toEqual([bot]);
+    press("Cancel dictation");
+    expect(field().value).toBe("ask @Helper ");
+    expect(JSON.parse(field().dataset.selection!)).toEqual({ start: 0, end: 3 });
+    expect(composer.current!.snapshot().mentions).toEqual([bot]);
+  });
+
+  it("inserts dictation at the caret", () => {
+    type("Buy apples");
+    select(4);
+    press("Dictate");
+    act(() => dictation.onWords("green"));
+    expect(field().value).toBe("Buy green apples");
+  });
+
   it("adds dictated words after the draft, and drops them once the draft is edited", () => {
     type("Remind me");
     press("Dictate");
@@ -1572,6 +1604,11 @@ describe("thread composer isolation", () => {
       dimensions.fontScale = fontScale;
       const textScale = Math.min(fontScale, MAX_FONT_SCALE);
       render();
+      const prompt = field().previousElementSibling as HTMLElement;
+      expect(prompt.textContent).toBe("Message…");
+      const promptStyle = JSON.parse(prompt.dataset.style!);
+      expect(promptStyle.lineHeight).toBeUndefined();
+      expect(promptStyle.paddingBottom).toBeGreaterThanOrEqual(2 * textScale);
       for (const draft of ["Hello", "Hello\nworld", "مرحبا\nبالعالم", "line\n".repeat(20)]) {
         type(draft);
         const field = container.querySelector("input")!;

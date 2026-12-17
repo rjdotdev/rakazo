@@ -168,9 +168,14 @@ export function ThreadComposer({
     setMentionBindings(next);
   }
   const [selectedSkill, setSelectedSkill] = useState<AgentSkillCatalogEntry | null>(null);
-  // Dictated words follow the text that was there when the mic opened. Once someone edits the
-  // box meanwhile, later words are dropped instead of overwriting the edit.
-  const dictatedBase = useRef<string | null>(null);
+  function dictationTarget() {
+    const text = draftRef.current;
+    const range = pendingNativeEdit.current
+      ? { start: text.length, end: text.length }
+      : nativeSelection.current;
+    return { text, range, bindings: bindingsRef.current };
+  }
+  const dictatedBase = useRef<ReturnType<typeof dictationTarget> | null>(null);
   const dictated = useRef("");
   function showDictation(words: string, final = false) {
     let base = dictatedBase.current;
@@ -178,16 +183,26 @@ export function ThreadComposer({
     // Live words never overwrite an edit; a provider's one-off transcript joins the edited text.
     if (draftRef.current !== dictated.current) {
       if (!final) return;
-      base = draftRef.current;
+      base = dictationTarget();
     }
-    const next = !words ? base : base.trim() ? `${base.trimEnd()} ${words}` : words;
+    const { text, range, bindings } = base;
+    const left = text.slice(0, range.start);
+    const right = text.slice(range.end);
+    const prefix = left && !/\s$/.test(left) ? left + " " : left;
+    const suffix = right && !/^[\s.,!?;:]/.test(right) ? " " + right : right;
+    const next = words ? prefix + words + suffix : text;
+    const end = words ? prefix.length + words.length : range.end;
+    const after = words ? { start: end, end } : range;
+    updateBindings(
+      resolveComposerMentionEdit(text, next, bindings, { before: [range], after }).bindings,
+    );
+    selectMention(null);
     dictated.current = next;
     draftRef.current = next;
     setDraft(next);
     if (!next) setWrapped(false);
-    const end = next.length;
     pendingNativeEdit.current = null;
-    nativeSelection.current = { start: end, end };
+    nativeSelection.current = after;
     selectionHistory.current = [nativeSelection.current];
     completedSelection.current = null;
     setSelection(nativeSelection.current);
@@ -198,7 +213,7 @@ export function ThreadComposer({
   const recording = dictation.status !== "idle";
   function toggleDictation() {
     if (dictation.status === "idle") {
-      dictatedBase.current = draftRef.current;
+      dictatedBase.current = dictationTarget();
       dictated.current = draftRef.current;
     }
     dictation.toggle();
@@ -787,7 +802,7 @@ export function ThreadComposer({
                     start: 0,
                     end: 0,
                     fontSize: 17,
-                    lineHeight: 22,
+                    paddingBottom: 2 * textScale,
                     color: tokens.faintForeground,
                   }}
                 >

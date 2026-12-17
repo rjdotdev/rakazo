@@ -66,7 +66,7 @@ public class RakazoFileDropModule: Module {
     guard limits.enabled, limits.maxFiles > 0, let textView = view as? UITextView,
       textView.isEditable, isComposer(textView)
     else { return false }
-    return UIPasteboard.general.hasImages
+    return textView.isFirstResponder
   }
 
   // React Native puts the testID on the text view or on the component view around it.
@@ -97,13 +97,14 @@ public class RakazoFileDropModule: Module {
       typealias Paste = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
       let original = unsafeBitCast(method_getImplementation(method), to: Paste.self)
       let wrapped: @convention(block) (AnyObject, AnyObject?) -> Void = { view, sender in
-        let pasteboard = UIPasteboard.general
-        guard RakazoFileDropModule.acceptsImages(view), let module = RakazoFileDropModule.current else {
+        guard RakazoFileDropModule.acceptsImages(view), let module = RakazoFileDropModule.current,
+          UIPasteboard.general.hasImages
+        else {
           original(view, pasteAction, sender)
           return
         }
-        module.attach(pasteboard.itemProviders, limits: RakazoFileDropModule.limits)
-        if pasteboard.hasStrings { original(view, pasteAction, sender) }
+        module.attach(UIPasteboard.general.itemProviders, limits: RakazoFileDropModule.limits)
+        if UIPasteboard.general.hasStrings { original(view, pasteAction, sender) }
       }
       class_replaceMethod(
         textView, pasteAction, imp_implementationWithBlock(wrapped), method_getTypeEncoding(method))
