@@ -68,7 +68,7 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   if (data.ok === true && "value" in data) {
     // The first reading replaces the snapshot the page opened with; only a later one is news.
     const news = entry.state.fresh && !sameValue(entry.state.value, data.value);
-    applyDataUpdate(() => {
+    const update = () =>
       commit(entry, {
         value: data.value,
         asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
@@ -77,8 +77,12 @@ function settle(entry: Entry, data: Record<string, unknown>) {
         status: "live",
         error: undefined,
       });
-      return news ? [entry.id] : [];
-    });
+    if (news)
+      applyDataUpdate(() => {
+        update();
+        return true;
+      });
+    else update();
   } else {
     const error =
       typeof data.error === "string" && KNOWN_ERRORS.has(data.error) ? data.error : "failed";
@@ -136,15 +140,27 @@ function declaredSnapshot(declared: unknown) {
 /**
  * Draws a newer saved version's data into the running page: the sources it declares now, without
  * redrawing the page. A source already read live keeps that reading, which is newer than any
- * snapshot. Returns the ids whose data changed.
+ * snapshot. Returns whether the data changed.
  */
-export function updateDeclaredSources(next: Record<string, unknown>): string[] {
+export function updateDeclaredSources(next: Record<string, unknown>): boolean {
   (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
-  const changed: string[] = [];
+  let changed = false;
   for (const entry of entries.values()) {
+    // A new version has its own host follower. Even a fresh reading needs a new subscription.
+    entry.inFlight = false;
+    entry.lastAt = 0;
     if (!Object.hasOwn(next, entry.id)) {
       // No longer declared: nothing may read it live or keep showing what it read.
       entry.live = false;
+      entries.delete(entry.id);
+      commit(entry, {
+        value: undefined,
+        asOf: undefined,
+        fresh: false,
+        updating: false,
+        status: "snapshot",
+        error: undefined,
+      });
       continue;
     }
     const { value, asOf, live, seconds } = declaredSnapshot(next[entry.id]);
@@ -153,11 +169,13 @@ export function updateDeclaredSources(next: Record<string, unknown>): string[] {
     // Live became static or the other way round: the old reading is not this source's any more.
     const rebound = entry.live !== liveNow;
     entry.live = liveNow;
-    if (rebound) entry.state = { ...entry.state, fresh: false, status: "snapshot" };
-    if (rebound && liveNow && entry.listeners.size > 0) fetchNow(entry);
+    if (rebound)
+      commit(entry, { fresh: false, updating: false, status: "snapshot", error: undefined });
+    if (liveNow && entry.listeners.size > 0) fetchNow(entry);
     if (entry.state.fresh) continue;
-    if (sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
-    if (!sameValue(entry.state.value, value)) changed.push(entry.id);
+    const same = sameValue(entry.state.value, value);
+    if (same && entry.state.asOf === asOf) continue;
+    if (!same) changed = true;
     commit(entry, { value, asOf });
   }
   return changed;

@@ -92,7 +92,7 @@ export function pageElements(source: string): SourceElement[] {
 export function stampElements(source: string): string {
   let out = "";
   let from = 0;
-  for (const element of [...pageElements(source)].sort((a, b) => a.nameEnd - b.nameEnd)) {
+  for (const element of pageElements(source)) {
     out += `${source.slice(from, element.nameEnd)} data-rk="${element.start}:${element.end}:${element.hash}:${element.name}"`;
     from = element.nameEnd;
   }
@@ -108,8 +108,11 @@ type PageAnchor = { start: number; end: number; hash: string; quote?: string };
  * holds the quote. Nothing past that: an anchor that finds none is lost, never moved to another
  * block or to the section around it.
  */
-export function resolveAnchor(source: string, anchor: PageAnchor): SourceElement | null {
-  const elements = pageElements(source);
+export function resolveAnchor(
+  source: string,
+  anchor: PageAnchor,
+  elements = pageElements(source),
+): SourceElement | null {
   const exact = elements.find(
     (element) =>
       element.start === anchor.start && element.end === anchor.end && element.hash === anchor.hash,
@@ -171,9 +174,13 @@ export function changesOutside(
  * The one smallest element that holds `words`, ignoring case, or why there is not one: how many
  * elements tie for smallest (0 when none holds them).
  */
-export function elementNamedBy(source: string, words: string): SourceElement | number {
+export function elementNamedBy(
+  source: string,
+  words: string,
+  elements = pageElements(source),
+): SourceElement | number {
   const wanted = words.toLowerCase();
-  const holding = pageElements(source).filter((element) =>
+  const holding = elements.filter((element) =>
     source.slice(element.start, element.end).toLowerCase().includes(wanted),
   );
   const smallest = Math.min(...holding.map((element) => element.end - element.start));

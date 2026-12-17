@@ -5,6 +5,8 @@ import {
   asSystem,
   ChatMovedError,
   createDb,
+  createGroupRepos,
+  createRepos,
   createThreadEvents,
   createThreadMessage,
   provisionMessagingIdentity,
@@ -180,6 +182,49 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
     };
     const sentToBot = () => system.message.count({ where: { thread: { botId }, role: "user" } });
 
+    it.each(
+      ["queued", "running", "waiting_input"].flatMap((status) => [
+        { status, group: false },
+        { status, group: true },
+      ]),
+    )("keeps a comment separate from a $status turn (group: $group)", async ({ status, group }) => {
+      const page = await savePage(["ask"], undefined, SOURCE);
+      if (group) {
+        const peer = await createRepos(system).createBot(actor, {
+          name: "Editor",
+          description: "",
+          instructions: "",
+          notifyOnFinish: true,
+        });
+        const team = await createGroupRepos(system).createGroup(actor, {
+          name: "Editors",
+          botIds: [botId, peer.id],
+        });
+        await system.page.update({ where: { id: page.id }, data: { groupId: team.id } });
+      }
+      const question = askFromPage(deps, actor, {
+        pageId: page.id,
+        text: "What's next?",
+        clientNonce: "nonce-active",
+      });
+      await runAsTenant(actor, () => question.next());
+      const prior = await system.run.findFirstOrThrow({ where: { botId } });
+      await system.run.update({ where: { id: prior.id }, data: { status } });
+      const comments = send(page.id, [comment("a", "Ship on Friday.", "Move to Thursday")]);
+      expect((await runAsTenant(actor, () => comments.next())).value).toEqual({
+        kind: "working",
+      });
+      const runs = await system.run.findMany({
+        where: { botId },
+        include: { sourceMessage: true },
+      });
+      expect(runs).toHaveLength(2);
+      expect(runs.find((run) => run.id === prior.id)).toMatchObject({ status, pageEdit: null });
+      const edit = runs.find((run) => run.id !== prior.id)!;
+      expect(edit.pageEdit).toMatchObject({ pageId: page.id, version: 1 });
+      expect(edit.sourceMessage?.runId).toBe(edit.id);
+    });
+
     it("asks the bot to change only the found blocks, tells the owner which were lost, and ends with the new version", async () => {
       const page = await savePage([], undefined, SOURCE);
       const thread = await system.thread.findFirstOrThrow({ where: { botId } });
@@ -203,6 +248,7 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       const run = await system.run.findUniqueOrThrow({ where: { id: asked.runId! } });
       const [spot] = (run.pageEdit as { spots: { start: number; end: number }[] }).spots;
       expect(SOURCE.slice(spot!.start, spot!.end)).toBe("<Text>Ship on Friday.</Text>");
+      expect(spot).toMatchObject({ target: { label: "Ship on Friday.", occurrence: 0 } });
 
       const done = next();
       await saveVersion(page.id, 2);

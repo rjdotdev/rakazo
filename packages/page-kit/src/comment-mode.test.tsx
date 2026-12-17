@@ -119,6 +119,23 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   expect([...badges].map((badge) => badge.textContent)).toEqual(["1"]);
   expect(picks()).toHaveLength(2);
 
+  Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [] });
+  await fromHost({
+    type: "rakazo-page:comment-track",
+    anchors: [
+      {
+        ...track,
+        ...(picks()[0]!.anchor as object),
+        path: [],
+        label: picks()[0]!.label,
+        state: "working",
+      },
+    ],
+  });
+  await vi.waitFor(() => expect(line.hasAttribute("data-rk-bar")).toBe(true));
+  await fromHost({ type: "rakazo-page:comment-track", anchors: [track] });
+  await vi.waitFor(() => expect(line.hasAttribute("data-rk-bar")).toBe(false));
+
   // A new version swaps in without reloading, and only the changed block flashes.
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(CHANGED), images: {} });
   expect(document.querySelector(".rk-text")?.textContent).toBe("Rent is due on the 5th.");

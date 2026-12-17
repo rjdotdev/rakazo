@@ -26,13 +26,14 @@ import {
   pageImageNames,
   pageImagesNamedIn,
   pageVersionImages,
+  readJsonColumn,
   readPageState,
   runAsSystem,
   signalPage,
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { changesOutside, elementNamedBy } from "@rakazo/page-kit/anchors";
+import { changesOutside, elementNamedBy, pageElements } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { dataOnlyProblem, hasDataBlock } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
@@ -145,10 +146,24 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   return argumentGiven(args.images);
 }
 
+function pageSettingsGiven(args: Record<string, unknown>): boolean {
+  return (
+    argumentGiven(args.title) ||
+    argumentGiven(args.icon) ||
+    argumentGiven(args.iconColor) ||
+    typeof args.pin === "boolean"
+  );
+}
+
 /** What a turn that answers an owner's comments on a page may change, when this run is one. */
 function pageEditScope(ctx: RunContext) {
-  const scope = PageEditScopeSchema.safeParse(ctx.run.pageEdit);
-  return scope.success ? scope.data : undefined;
+  if (ctx.run.pageEdit == null) return undefined;
+  return readJsonColumn(
+    PageEditScopeSchema,
+    ctx.run.pageEdit,
+    { table: "runs", column: "pageEdit", id: ctx.run.id },
+    "reject",
+  );
 }
 
 /** The most of one commented spot's source a read shows. */
@@ -165,6 +180,7 @@ function scopeProblem(
   page: { id: string; currentVersion: number } | null,
   current: string,
   source: string,
+  images: PageImageSources,
 ): string | undefined {
   const scope = pageEditScope(ctx);
   if (!scope) return undefined;
@@ -172,8 +188,11 @@ function scopeProblem(
     return "This turn answers comments on one page and can save only that page. Nothing was saved.";
   if (page.currentVersion !== scope.version)
     return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
+  if (pageSettingsGiven(args))
+    return "Page comments cannot change the title, icon, icon color or pin. Nothing was saved.";
   const ranges = scope.spots.map(({ start, end }) => ({ start, end }));
   const named = Array.isArray(args.alsoChange) ? args.alsoChange : [];
+  const elements = named.length ? pageElements(current) : [];
   for (const words of named.slice(0, 8)) {
     const text = typeof words === "string" ? words.trim() : "";
     if (
@@ -181,29 +200,33 @@ function scopeProblem(
       !scope.spots.some((spot) => spot.note.toLowerCase().includes(text.toLowerCase()))
     )
       return `alsoChange must quote, word for word, what a comment calls the other spot. Nothing was saved.`;
-    const element = elementNamedBy(current, text);
+    const element = elementNamedBy(current, text, elements);
     if (typeof element === "number")
       return element
         ? `alsoChange "${text}" names ${element} equally small parts of the page; quote more of the comment's words. Nothing was saved.`
         : `alsoChange "${text}" matches nothing in the page. Nothing was saved.`;
     ranges.push({ start: element.start, end: element.end });
   }
-  return changesOutside(current, source, ranges)
-    ? "This save changes more than the commented spots. Change only those spots; if a comment names another spot, save again with alsoChange set to the words it uses for it. Nothing was saved."
-    : undefined;
+  if (changesOutside(current, source, ranges))
+    return "This save changes more than the commented spots. Change only those spots; if a comment names another spot, save again with alsoChange set to the words it uses for it. Nothing was saved.";
+  const names = Object.keys(images);
+  if (names.length) {
+    const outside = pageImageNames(current, ranges);
+    if (names.some((name) => outside.has(name)))
+      return "An image is used outside the commented spots. Use a new name inside the spot instead. Nothing was saved.";
+  }
 }
 
 /** The source of each spot a comment turn was sent for, numbered as in its request. */
 function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
   const scope = pageEditScope(ctx);
   if (scope?.pageId !== pageId || scope.version !== version) return undefined;
-  return {
-    commentedSpots: scope.spots.map(({ n, component, start, end }) => ({
-      n,
-      component,
-      source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
-    })),
-  };
+  return scope.spots.map(({ n, component, start, end, target }) => ({
+    n,
+    component,
+    target,
+    source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
+  }));
 }
 
 /** Whether a save by a routine or with dataOnly may change only a page's data. */
@@ -222,13 +245,7 @@ function dataOnlyRefusal(
   source: string,
 ): string | undefined {
   if (!dataOnlySave(ctx, args, current)) return undefined;
-  if (
-    argumentGiven(args.title) ||
-    imagesGiven(args) ||
-    argumentGiven(args.icon) ||
-    argumentGiven(args.iconColor) ||
-    typeof args.pin === "boolean"
-  )
+  if (pageSettingsGiven(args) || imagesGiven(args))
     return "A data-only save changes only the page's data: pass edits or source for its values, without a title, images, icon or pin. Nothing was saved.";
   const problem = dataOnlyProblem(current, source);
   return problem && `${problem} Nothing was saved.`;
@@ -330,6 +347,8 @@ export async function holdSharedPageSave(
   const current = page.versions[0]?.source ?? "";
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return undefined;
+  const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
+  if (typeof sources === "string") return undefined;
   // A save that would be refused anyway is not put to the user.
   const refused =
     scopeProblem(
@@ -338,11 +357,10 @@ export async function holdSharedPageSave(
       { id: String(args.pageId), currentVersion: page.currentVersion },
       current,
       proposed.source,
+      sources,
     ) ?? dataOnlyRefusal(ctx, args, current, proposed.source);
   if (refused) return { error: refused };
   const check = checkPageSource(proposed.source);
-  const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
-  if (typeof sources === "string") return undefined;
   if (
     !check.ok ||
     containsSecret([proposed.source, check.code, ...Object.values(sources)], ctx.secrets)
@@ -447,24 +465,20 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       })
     : null;
   if (pageId && !page) return { error: "No page with that pageId belongs to this bot or chat." };
+  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   const currentVersion = page?.versions[0];
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
   // Refused before anything else happens: a comment turn stays on its spots, and a routine's
   // refresh stays on the page's data.
-  const writes =
-    hasSource ||
-    hasEdits ||
-    hasImages ||
-    title !== undefined ||
-    Object.keys(appIcon).length > 0 ||
-    pin !== undefined;
-  const wanted = writes ? proposedSource(current, args) : undefined;
-  if (wanted?.ok) {
+  const proposed = proposedSource(current, args);
+  if (!proposed.ok) return { error: proposed.error, unchanged: true };
+  const { source } = proposed;
+  if (hasSource || hasEdits || hasImages || pageSettingsGiven(args)) {
     const refused =
-      scopeProblem(ctx, args, page, current, wanted.source) ??
-      (page ? dataOnlyRefusal(ctx, args, current, wanted.source) : undefined);
+      scopeProblem(ctx, args, page, current, source, sources) ??
+      (page ? dataOnlyRefusal(ctx, args, current, source) : undefined);
     if (refused) return { error: refused, unchanged: true };
   }
 
@@ -524,20 +538,19 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     const readerState = await runAsSystem("read the user's saved page values", () =>
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
-    await markReadOutsideContent(ctx, current);
-    if (Object.keys(readerState).length) await markReadOutsideContent(ctx, readerState);
+    const spots = commentedSpots(ctx, page.id, page.currentVersion, current);
+    await markReadOutsideContent(ctx, [current, readerState, spots?.map((spot) => spot.target)]);
     return {
       pageId: page.id,
       version: page.currentVersion,
       title: page.title,
       ...pageSharingHint(page.visibility),
+      ...(spots ? { commentedSpots: spots } : {}),
       source: current,
-      ...(commentedSpots(ctx, page.id, page.currentVersion, current) ?? {}),
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
   }
-  if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
   const dataOnly = args.dataOnly === true;
@@ -557,9 +570,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(current, args);
-  if (!proposed.ok) return { error: proposed.error, unchanged: true };
-  const { source } = proposed;
   const check = checkPageSource(source);
   if (!check.ok) {
     return { error: "The page has problems; nothing was saved.", problems: check.errors };

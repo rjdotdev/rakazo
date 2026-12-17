@@ -1,11 +1,9 @@
-import { PAGE_ACTION_INPUTS_MAX } from "@rakazo/contracts";
+import { PAGE_ACTION_INPUTS_MAX, PAGE_ACTION_TEXT_MAX } from "@rakazo/contracts";
 import type { PageActionStateName } from "@rakazo/core";
 import { useEffect, useState } from "react";
 import { hostMessage } from "./host-messages.js";
 import { useWords } from "./labels.js";
 
-/** What the host reports about a button's run, while it asks the person and then does the work. */
-type ActionState = PageActionStateName;
 const STATES: readonly string[] = ["idle", "confirming", "running", "done", "failed"];
 const DONE_SHOWN_MS = 4000;
 
@@ -14,7 +12,7 @@ const DONE_SHOWN_MS = 4000;
  * when it runs and how it ended; a host that reports nothing leaves the button as it was.
  */
 function useActionState(kind: "action" | "routine", id: string) {
-  const [report, setReport] = useState<{ state: ActionState; message?: string }>({
+  const [report, setReport] = useState<{ state: PageActionStateName; message?: string }>({
     state: "idle",
   });
   useEffect(() => {
@@ -23,7 +21,7 @@ function useActionState(kind: "action" | "routine", id: string) {
       if (data?.type !== "rakazo-page:action-state" || data.kind !== kind || data.id !== id) return;
       if (typeof data.state !== "string" || !STATES.includes(data.state)) return;
       setReport({
-        state: data.state as ActionState,
+        state: data.state as PageActionStateName,
         message: typeof data.message === "string" ? data.message : undefined,
       });
     }
@@ -68,7 +66,7 @@ export function HostActionButton({
         : state === "done"
           ? words.t("done")
           : state === "failed"
-            ? words.t("actionFailed")
+            ? message || words.t("actionFailed")
             : label;
   return (
     <button
@@ -78,7 +76,6 @@ export function HostActionButton({
       data-state={state}
       disabled={!available || !id || busy}
       aria-busy={busy || undefined}
-      title={state === "failed" ? message : undefined}
       onClick={() => window.parent?.postMessage({ ...request, id }, "*")}
     >
       {state === "running" ? <span className="rk-spinner" aria-hidden="true" /> : null}
@@ -97,7 +94,7 @@ function actionValues(values: unknown): Record<string, string | number> | undefi
   if (!values || typeof values !== "object") return undefined;
   const picked: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(values).slice(0, PAGE_ACTION_INPUTS_MAX)) {
-    if (typeof value === "string") picked[name] = value.slice(0, 500);
+    if (typeof value === "string") picked[name] = value.slice(0, PAGE_ACTION_TEXT_MAX);
     else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
   }
   return picked;

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { flush } from "@rakazo/core/test-async";
+import { deferred, flush } from "@rakazo/core/test-async";
 import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -269,6 +269,22 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
     asOf,
   });
   await act(async () => pushing.root.unmount());
+
+  const pending = deferred<{ value: number }>();
+  const swapped = await render({ interactive: true, onSource: () => pending.promise });
+  await swapped.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  await act(async () =>
+    swapped.root.render(
+      <PageFrame document="<p>x</p>" title="Sales" interactive onSource={onSource} />,
+    ),
+  );
+  await swapped.send({ type: "rakazo-page:source-fetch", id: "sales" });
+  pending.resolve({ value: 0 });
+  await flush();
+  expect(swapped.answers()).toEqual([
+    { type: "rakazo-page:source", id: "sales", ok: true, value: [1, 2], asOf },
+  ]);
+  await act(async () => swapped.root.unmount());
 
   const failing = await render({
     interactive: true,

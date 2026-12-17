@@ -1,3 +1,9 @@
+import type {
+  PageFrameAnchor as FrameAnchor,
+  PageRect as Rect,
+  PageTrackedAnchor as Tracked,
+} from "@rakazo/contracts";
+import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
 import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { hostMessage } from "./kit/host-messages.js";
 
@@ -16,22 +22,6 @@ type Fiber = {
   alternate: Fiber | null;
   memoizedProps: Record<string, unknown> | null;
   stateNode: unknown;
-};
-
-export type Rect = { x: number; y: number; width: number; height: number };
-
-/** The part of a comment's anchor the page can know; the host adds the version. */
-type FrameAnchor = {
-  start: number;
-  end: number;
-  hash: string;
-  component: string;
-  /** Which of the elements the same source range drew, in drawing order. */
-  occurrence: number;
-  /** Child positions from the element down to the picked row or item. */
-  path?: number[];
-  /** Text the person selected. */
-  quote?: string;
 };
 
 type Stamped = {
@@ -64,7 +54,6 @@ const INLINE = new Set([
   "kbd",
   "br",
 ]);
-const MAX_TRACKED = 64;
 const MAX_QUOTE = 200;
 const MAX_FLASHES = 40;
 // How far an outline stands off the block it marks, so it never hugs the text.
@@ -204,16 +193,9 @@ function quoteRect(element: Element, quote: string): Rect | null {
   return rectOf(element);
 }
 
-type Tracked = FrameAnchor & {
-  id: string;
-  n: number;
-  state: "queued" | "pinned" | "working";
-  label?: string;
-};
-
 function trackedAnchors(value: unknown): Tracked[] {
   if (!Array.isArray(value)) return [];
-  return value.slice(0, MAX_TRACKED).flatMap((item): Tracked[] => {
+  return value.slice(0, PAGE_COMMENTS_MAX).flatMap((item): Tracked[] => {
     const a = item as Partial<Tracked> | null;
     return a &&
       typeof a.id === "string" &&
@@ -430,14 +412,12 @@ export function startCommentMode(root: Element) {
       mark.box.remove();
       drawn.delete(id);
     }
-    for (const element of root.querySelectorAll("[data-rk-working]")) {
-      if (busy.has(element)) continue;
-      element.removeAttribute("data-rk-working");
-      for (const bar of element.querySelectorAll("[data-rk-bar]"))
-        bar.removeAttribute("data-rk-bar");
-    }
     for (const [element, bars] of skeletons) {
       if (busy.has(element)) continue;
+      element.removeAttribute("data-rk-working");
+      element.removeAttribute("data-rk-bar");
+      for (const bar of element.querySelectorAll("[data-rk-bar]"))
+        bar.removeAttribute("data-rk-bar");
       for (const bar of bars) bar.remove();
       skeletons.delete(element);
     }
@@ -471,11 +451,11 @@ export function startCommentMode(root: Element) {
 
   const report = () => {
     scheduled = false;
-    const all = stampedElements(root);
+    const all = tracked.length ? stampedElements(root) : [];
     const found = new Map(tracked.map((anchor) => [anchor.id, place(all, anchor)]));
     draw(found);
-    const color = accent();
     if (!on && !tracked.length) return;
+    const color = accent();
     const rects = Object.fromEntries(tracked.map((a) => [a.id, found.get(a.id)?.rect ?? null]));
     const next = JSON.stringify({ rects, color });
     if (next === reported) return;
@@ -626,10 +606,17 @@ export function startCommentMode(root: Element) {
     flashChanged(before: { hashes: Set<string>; rows: Set<string> }) {
       const fresh = stampedElements(root).filter((s) => !before.hashes.has(s.hash));
       const hosts = new Set(fresh.map((s) => s.host));
+      for (const { host } of fresh) {
+        for (
+          let parent = host.parentElement;
+          parent && parent !== root;
+          parent = parent.parentElement
+        )
+          hosts.delete(parent);
+      }
       const blocks = new Set<Element>();
-      for (const s of fresh) {
-        if ([...hosts].some((other) => other !== s.host && s.host.contains(other))) continue;
-        const block = blockAt(s.host, root);
+      for (const host of hosts) {
+        const block = blockAt(host, root);
         if (block) blocks.add(block.stamp.host);
       }
       const marked = [...blocks].flatMap((block) => {

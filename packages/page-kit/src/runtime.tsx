@@ -253,18 +253,18 @@ function mount(boot: PageBoot) {
   addEventListener("message", (event) => {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
-    const before = comments.hashes();
-    const { scrollX, scrollY } = window;
-    setPageImages(data.images);
+    const imagesChanged = setPageImages(data.images);
     // A version that only changed its data keeps the running page: its state and scroll stay.
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
-    if (sources && next.layout === drawnLayout) {
+    if (!imagesChanged && sources && next.layout === drawnLayout) {
       applyDataUpdate(() => updateDeclaredSources(sources));
       reportAgain?.();
       return;
     }
     // The page is drawn again from scratch; its charts do not draw their lines in a second time.
+    const before = comments.hashes();
+    const { scrollX, scrollY } = window;
     document.documentElement.dataset.rkSwapped = "";
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);

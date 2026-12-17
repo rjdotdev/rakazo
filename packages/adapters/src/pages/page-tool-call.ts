@@ -4,18 +4,22 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { declaredRead } from "@rakazo/adapters";
 import type { PageSourceError } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
+  batchActions,
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   deadlineSignal,
-  resolveActionApprovalDetail,
+  resolveActionApprovalForTools,
   watchToolRefusal,
   withAbort,
 } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { listApprovalRules } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { connectedContextFor } from "../integrations/connection-context.js";
+import { declaredRead } from "../routines/routine-watch.js";
 
 type Viewer = { userId: string; spaceId: string };
 
@@ -27,7 +31,17 @@ export type PageToolDeps = {
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
 
-/** Why a page's tool did not run or did not finish; a code only, nothing the tool said. */
+export function pageToolDeps(deps: {
+  prisma: PrismaClient;
+  connectors: PageToolDeps["connector"];
+}): PageToolDeps {
+  return {
+    connector: deps.connectors,
+    context: (viewer) => connectedContextFor(deps.prisma, viewer),
+    rules: async (viewer) => (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
+  };
+}
+
 export class PageToolRefused extends Error {
   constructor(readonly code: PageSourceError) {
     super(code);
@@ -46,9 +60,14 @@ export async function runPageTool(
   viewer: Viewer,
   page: { pageId: string; what: string; tool: string },
   args: Record<string, unknown>,
-  options: { write: boolean; timeoutMs: number },
+  options: {
+    write: boolean;
+    timeoutMs: number;
+    operationId?: string;
+    beforeExecute?: () => Promise<void>;
+  },
 ): Promise<unknown> {
-  const operationId = `${options.write ? "page-action" : "page-source"}:${page.pageId}:${Date.now()}`;
+  const operationId = options.operationId ?? `page-source:${page.pageId}:${crypto.randomUUID()}`;
   const signal = deadlineSignal(options.timeoutMs);
   const connected = await deps.context(viewer);
   if (!connected.connectedConnections?.length) throw new PageToolRefused("not_connected");
@@ -89,36 +108,61 @@ export async function runPageTool(
     resolved.tool.route,
     resolved.tool.previousName,
   );
-  const connectorKind = connectorKindFromToolName(
-    approval.name,
-    ctx.connectedConnections?.map((row) => row.externalId),
-  );
+  const providers = connected.connectedConnections.map((row) => row.externalId);
+  const connectorKind = connectorKindFromToolName(approval.name, providers);
   const rules = await deps.rules(viewer);
   const readOnly = declaredRead(resolved.tool);
-  const refused = options.write
-    ? resolveActionApprovalDetail({
-        toolName: approval.name,
-        toolAliases: approval.aliases,
-        connectorKind,
-        readOnly,
-        rules,
-      }).decision === "deny"
-    : watchToolRefusal({
-        toolName: approval.name,
-        toolAliases: approval.aliases,
-        connectorKind,
-        readOnly,
-        rules,
-      });
-  if (refused) throw new PageToolRefused("forbidden");
+  const execution = { ...resolved.call, executionId: operationId };
+  if (options.write) {
+    const shape = resolved.tool.batch;
+    const batch = shape && batchActions(shape, execution.args);
+    if (batch && !batch.complete) throw new PageToolRefused("forbidden");
+    const scope = shape?.approvalScope;
+    const wrapper = { ...approval, connectorKind };
+    const policy = resolveActionApprovalForTools({
+      tools: batch
+        ? batch.actions.map((name) => ({
+            name,
+            connectorKind: connectorKindFromToolName(name, providers),
+            connectionId: scope?.connectionId,
+            connectionRevision: scope?.connectionRevision,
+            readOnly:
+              scope || resolved.tool.readOnly === false
+                ? false
+                : tools.find((tool) => tool.name === name)?.readOnly,
+          }))
+        : [{ ...wrapper, readOnly }],
+      wrapper: batch ? wrapper : undefined,
+      rules,
+    });
+    if (policy.decision === "deny") throw new PageToolRefused("forbidden");
+    if (scope && batch) {
+      execution.approvalBinding = await withAbort(scope.resolve(batch.actions, signal), signal);
+      if (!execution.approvalBinding) throw new PageToolRefused("forbidden");
+    }
+  } else if (
+    watchToolRefusal({
+      toolName: approval.name,
+      toolAliases: approval.aliases,
+      connectorKind,
+      readOnly,
+      rules,
+    })
+  )
+    throw new PageToolRefused("forbidden");
+  signal.throwIfAborted();
+  await options.beforeExecute?.();
   let data: unknown;
   let failed = false;
+  let received = false;
   try {
     await withAbort(
       (async () => {
-        for await (const event of deps.connector.execute(resolved.call, ctx)) {
-          if (event.type === "result") data = event.data;
-          else if (event.type === "error") failed = true;
+        for await (const event of deps.connector.execute(execution, ctx)) {
+          if (event.type === "result") {
+            received = true;
+            data = event.data;
+          } else if (event.type === "error") failed = true;
         }
       })(),
       signal,
@@ -135,6 +179,6 @@ export async function runPageTool(
     const result = data as { isError?: boolean; error?: unknown };
     if (result.isError === true || result.error != null) failed = true;
   }
-  if (failed) throw new PageToolRefused("failed");
+  if (failed || (options.write && !received)) throw new PageToolRefused("failed");
   return data;
 }

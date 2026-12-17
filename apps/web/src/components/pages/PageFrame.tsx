@@ -88,6 +88,8 @@ export function PageFrame({
 }) {
   const { open, dialog } = useExternalLinkOpener();
   const frameComments = usePageFrameComments(comments, swap);
+  const currentSource = useRef(onSource);
+  currentSource.current = onSource;
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
@@ -134,12 +136,10 @@ export function PageFrame({
       const source = interactive && onSource ? pageSourceRequest(data) : null;
       if (source) {
         // `push` carries the readings the host makes on the server's signals, to this page alone.
-        const push = (result: { value?: unknown; asOf?: unknown; error?: unknown }) =>
-          answer(pageSourceAnswer(source.id, result));
-        void onSource?.(source.id, push).then(
-          (result) => answer(pageSourceAnswer(source.id, result)),
-          () => answer(pageSourceAnswer(source.id, null)),
-        );
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) => {
+          if (currentSource.current === onSource) answer(pageSourceAnswer(source.id, result));
+        };
+        void onSource?.(source.id, push).then(push, () => push(null));
         return;
       }
       const { gesture } = message;

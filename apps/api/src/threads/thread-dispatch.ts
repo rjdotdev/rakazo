@@ -408,6 +408,27 @@ export async function sendThreadMessage(
             run.userId === actor.userId,
         )?.id;
 
+      const runsForSteering = (botId: string | { in: string[] }) =>
+        input.pageEdit
+          ? []
+          : tx.run.findMany({
+              where: { threadId: target.threadId, botId, status: { in: [...ACTIVE_RUN_STATUSES] } },
+              select: {
+                id: true,
+                taskId: true,
+                botId: true,
+                status: true,
+                trigger: true,
+                userId: true,
+                modelProvider: true,
+                modelId: true,
+                modelPinned: true,
+                thinkingLevel: true,
+                routine: { select: { inChat: true } },
+                updatedAt: true,
+              },
+            });
+
       if (target.kind === "bot") {
         const mentionTargets = splitMentionTargets(input.mentions);
         const { blocks: attachmentBlocks, artifacts } = await resolveSendAttachments(
@@ -437,25 +458,7 @@ export async function sendThreadMessage(
           }
         }
         routineRuns = (await startRoutines?.(tx)) ?? [];
-        const activeRuns = await tx.run.findMany({
-          where: {
-            threadId: target.threadId,
-            botId: target.botId,
-            status: { in: [...ACTIVE_RUN_STATUSES] },
-          },
-          select: {
-            id: true,
-            taskId: true,
-            status: true,
-            trigger: true,
-            userId: true,
-            modelProvider: true,
-            modelId: true,
-            modelPinned: true,
-            thinkingLevel: true,
-            routine: { select: { inChat: true } },
-          },
-        });
+        const activeRuns = await runsForSteering(target.botId);
         if (input.imageHandling === "confirm") {
           await assertImageRecipients(tx, actor, target, text, attachmentBlocks, {
             botId: target.botId,
@@ -492,7 +495,7 @@ export async function sendThreadMessage(
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
-        const answered: typeof activeRuns = [];
+        const answered: (typeof activeRuns)[number][] = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
@@ -639,11 +642,12 @@ export async function sendThreadMessage(
           },
         });
         await tx.message.update({ where: { id: message.id }, data: { runId: run.id } });
-        await cancelSupersededQueuedRuns(tx, {
-          threadId: target.threadId,
-          botIds: [target.botId],
-          keepRunIds: [run.id],
-        });
+        if (!input.pageEdit)
+          await cancelSupersededQueuedRuns(tx, {
+            threadId: target.threadId,
+            botIds: [target.botId],
+            keepRunIds: [run.id],
+          });
         const event = await appendEventInTransaction(tx, {
           spaceId: actor.spaceId,
           threadId: target.threadId,
@@ -686,27 +690,7 @@ export async function sendThreadMessage(
       // Group ownership is locked first, then the thread, as in the normal write path.
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
       routineRuns = (await startRoutines?.(tx)) ?? [];
-      let activeRuns = await tx.run.findMany({
-        where: {
-          threadId: target.threadId,
-          botId: { in: targetBotIds },
-          status: { in: [...ACTIVE_RUN_STATUSES] },
-        },
-        select: {
-          id: true,
-          taskId: true,
-          botId: true,
-          status: true,
-          trigger: true,
-          userId: true,
-          modelProvider: true,
-          modelId: true,
-          modelPinned: true,
-          routine: { select: { inChat: true } },
-          thinkingLevel: true,
-          updatedAt: true,
-        },
-      });
+      let activeRuns = await runsForSteering({ in: targetBotIds });
       // A plain message while members wait on the sender answers the sender's latest question
       // only; questions waiting on someone else stay on their cards, and so does a card that
       // waits for a click, which typed text cannot answer.
@@ -922,7 +906,7 @@ export async function sendThreadMessage(
         const createdRuns = runs.filter(
           (run) => !activeByBotId.has(run.botId) && !answeredByBotId.has(run.botId),
         );
-        if (createdRuns.length) {
+        if (createdRuns.length && !input.pageEdit) {
           await cancelSupersededQueuedRuns(tx, {
             threadId: target.threadId,
             botIds: createdRuns.map((run) => run.botId),

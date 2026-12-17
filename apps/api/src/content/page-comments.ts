@@ -1,13 +1,10 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import type { Actor, PageEditEvent, PageEditInput, PageEditScope } from "@rakazo/contracts";
 import { PageEditScopeSchema } from "@rakazo/contracts";
-import { resolveAnchor } from "@rakazo/page-kit/anchors";
+import { pageElements, resolveAnchor } from "@rakazo/page-kit/anchors";
 import type { RouterDeps } from "../router.js";
-import { askPageChat, ownPageChat, PageAskNotAllowedError } from "./page-ask.js";
+import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
 import { pageCommentsRequest } from "./page-comments.prompt.js";
-
-/** The send nonce the page's chat message is saved under, which names the turn's run. */
-const askNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
 
 /**
  * An owner's queued comments, sent to the page's bot as one request. Each comment's block is found
@@ -35,18 +32,22 @@ export async function* sendPageComments(
   });
   const lost: string[] = [];
   const spots: PageEditScope["spots"] = [];
+  const source = current?.source ?? "";
+  const elements = pageElements(source);
   for (const comment of input.comments) {
-    const element = current && resolveAnchor(current.source, comment.anchor);
+    const element = resolveAnchor(source, comment.anchor, elements);
     if (!element) {
       lost.push(comment.id);
       continue;
     }
+    const { occurrence, path, quote } = comment.anchor;
     spots.push({
       n: spots.length + 1,
       component: element.name,
       start: element.start,
       end: element.end,
       note: comment.note,
+      target: { label: comment.label, occurrence, path, quote },
     });
   }
   if (lost.length) yield { kind: "lost", ids: lost };
@@ -70,7 +71,7 @@ export async function* sendPageComments(
     }
     // The turn is over. Only a save made by this turn's own run counts, whatever else changed
     // the page meanwhile and whatever the bot said.
-    const saved = await savedByTurn(deps, actor, input.clientNonce);
+    const saved = await savedByTurn(deps, actor, input);
     if (saved) yield { kind: "edited", version: saved };
     else if (event.kind === "answer") yield { kind: "unchanged" };
     else yield event;
@@ -78,18 +79,24 @@ export async function* sendPageComments(
 }
 
 /** The version the comments' own run committed, if it did. */
-async function savedByTurn(deps: RouterDeps, actor: Actor, clientNonce: string) {
+async function savedByTurn(deps: RouterDeps, actor: Actor, input: PageEditInput) {
   const runs = await deps.prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      sourceMessage: { clientNonce: askNonce(clientNonce) },
+      sourceMessage: { clientNonce: pageAskNonce(input.clientNonce) },
     },
     select: { pageEdit: true },
   });
   for (const { pageEdit } of runs) {
     const scope = PageEditScopeSchema.safeParse(pageEdit);
-    if (scope.success && scope.data.saved) return scope.data.saved;
+    if (
+      scope.success &&
+      scope.data.pageId === input.pageId &&
+      scope.data.version === input.expectedVersion &&
+      scope.data.saved
+    )
+      return scope.data.saved;
   }
   return undefined;
 }

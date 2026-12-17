@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { connectedContextFor } from "@rakazo/adapters";
+import type { PageToolDeps } from "@rakazo/adapters";
+import { PageToolRefused, pageToolDeps, runPageTool } from "@rakazo/adapters";
 import type {
   PageLiveBinding,
   PageSourceError,
@@ -11,20 +12,17 @@ import {
   PAGE_SOURCE_ERROR_CODES,
   pageLiveRefreshSeconds,
 } from "@rakazo/contracts";
-import type { ActionApprovalRule, ClientErrorKind } from "@rakazo/core";
+import type { ClientErrorKind } from "@rakazo/core";
 import { abortableDelay, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { IsolationError, listApprovalRules } from "@rakazo/db";
+import { IsolationError } from "@rakazo/db";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
-import type { PageToolDeps } from "./page-tool-call.js";
-import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 
 type Viewer = { userId: string; spaceId: string };
 
 const READ_TIMEOUT_MS = 20_000;
-/** Per viewer and page, so one open page cannot use up the reads of another. */
 /** Counted per viewer and page, so one open page cannot use up another's reads. */
 const READS_PER_MINUTE = 60;
 const MINUTE_MS = 60_000;
@@ -149,15 +147,6 @@ export function createPageSourceReader(
 }
 
 const readers = new WeakMap<object, ReturnType<typeof createPageSourceReader>>();
-
-/** The reader's own connected apps and approval rules, which every page tool runs with. */
-export function pageToolDeps(deps: { prisma: PrismaClient; connectors: Reader }): PageToolDeps {
-  return {
-    connector: deps.connectors,
-    context: (viewer) => connectedContextFor(deps.prisma, viewer),
-    rules: async (viewer) => (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
-  };
-}
 
 /**
  * The one reader of a server's live page sources, so the web and the installed apps share its

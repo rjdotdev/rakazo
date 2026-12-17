@@ -74,6 +74,9 @@ export const PageEditScopeSchema = z.strictObject({
         start: z.number().int().min(0),
         end: z.number().int().min(0),
         note: z.string().max(PAGE_COMMENT_NOTE_MAX_LENGTH),
+        target: PageCommentAnchorSchema.pick({ occurrence: true, path: true, quote: true })
+          .extend({ label: PageCommentDraftSchema.shape.label })
+          .optional(),
       }),
     )
     .max(PAGE_COMMENTS_MAX),

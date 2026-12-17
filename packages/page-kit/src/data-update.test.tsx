@@ -12,6 +12,7 @@ export default function App() {
   const [taps, setTaps] = useState(0);
   return (
     <Page title="${heading}">
+      <Image src="image:logo" alt="Logo" />
       <Text>{stock.value.count} in stock</Text>
       <Button label="Tap" onClick={() => setTaps(taps + 1)} />
       <Text>{taps} taps</Text>
@@ -41,7 +42,12 @@ it("draws a data-only version into the running page, and keeps what the reader d
   await import("./runtime.js");
   const mount = (window as unknown as { RakazoPage: { mount: (boot: object) => void } }).RakazoPage;
   await act(async () => {
-    mount.mount({ code: pageViewerCode(source(4)), theme: "light", errorTitle: "Broken" });
+    mount.mount({
+      code: pageViewerCode(source(4)),
+      theme: "light",
+      errorTitle: "Broken",
+      images: { logo: "data:image/png;base64,AAAA" },
+    });
     await flush();
   });
   const texts = () => [...document.querySelectorAll(".rk-text")].map((node) => node.textContent);
@@ -53,10 +59,18 @@ it("draws a data-only version into the running page, and keeps what the reader d
 
   // Only the figure changes: the page is not redrawn, so the tap count stays.
   const root = document.querySelector("main");
-  await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(source(7)), images: {} });
+  await fromHost({
+    type: "rakazo-page:swap",
+    code: pageViewerCode(source(7)),
+    images: { logo: "data:image/png;base64,AAAA" },
+  });
   expect(texts()).toEqual(["7 in stock", "1 taps"]);
   expect(document.querySelector("main")).toBe(root);
   expect(document.querySelectorAll(".rk-flash")).toHaveLength(1);
+
+  const logo = "data:image/png;base64,BBBB";
+  await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(source(7)), images: { logo } });
+  expect(document.querySelector('img[alt="Logo"]')?.getAttribute("src")).toBe(logo);
 
   // A change to the layout redraws the page as before.
   await fromHost({

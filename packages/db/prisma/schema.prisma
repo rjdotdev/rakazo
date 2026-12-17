@@ -2862,6 +2862,7 @@ model Page {
   grants         PageGrant[]
   comments       PageComment[]
   readerStates   PageReaderState[]
+  actionRuns     PageActionRun[]
   images         PageImage[]
   apps           PageApp[]
   sidebarPins    SidebarPin[]
@@ -3061,6 +3062,23 @@ model PageReaderState {
   @@unique([pageId, userId])
   @@index([userId])
   @@map("page_reader_states")
+}
+
+model PageActionRun {
+  id          String   @id
+  pageId      String
+  page        Page     @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  userId      String
+  spaceId     String
+  version     Int
+  consent     String
+  digest      String
+  status      String
+  request     Json?
+  updatedAt   DateTime @updatedAt
+
+  @@index([pageId, digest, status])
+  @@map("page_action_runs")
 }
 
 /// A page installed as its own app on one of the owner's devices, reading it with its own token.

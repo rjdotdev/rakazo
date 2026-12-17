@@ -8,7 +8,7 @@ const PAGE_ACTIONS_MAX = 6;
 /** An action takes at most this many inputs; the page bridge and the button stop at the same count. */
 export const PAGE_ACTION_INPUTS_MAX = 8;
 const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
-const PAGE_ACTION_TEXT_MAX = 500;
+export const PAGE_ACTION_TEXT_MAX = 500;
 
 const PageActionInputSchema = z.union([
   z.strictObject({
@@ -35,10 +35,9 @@ const PageActionSchema = z.strictObject({
 });
 export type PageAction = z.infer<typeof PageActionSchema>;
 
-const PageActionValuesSchema = z.record(
-  z.string().regex(INPUT_NAME),
-  z.union([z.string().max(PAGE_ACTION_TEXT_MAX), z.number()]),
-);
+export const PageActionValuesSchema = z
+  .record(z.string().regex(INPUT_NAME), z.union([z.string().max(PAGE_ACTION_TEXT_MAX), z.number()]))
+  .refine((values) => Object.keys(values).length <= PAGE_ACTION_INPUTS_MAX);
 export type PageActionValues = z.infer<typeof PageActionValuesSchema>;
 
 const ActionRef = {

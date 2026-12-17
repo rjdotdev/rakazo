@@ -20,6 +20,8 @@ import { resolveThreadTarget, threadHead } from "../threads/thread-target.js";
 /** How long a page waits for its answer; a later reply still lands in the chat. */
 const PAGE_ASK_WAIT_MS = 10 * 60_000;
 
+export const pageAskNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
+
 export class PageAskNotAllowedError extends ClientError {
   constructor() {
     super("FORBIDDEN", "This page can't ask its bot.", "PAGE_ASK_NOT_ALLOWED");
@@ -102,7 +104,7 @@ export async function* askPageChat(
   }
   // Read before sending, so the follow sees every event the turn writes.
   const { cursor } = await threadHead(deps.prisma, target);
-  const clientNonce = `page-ask:${input.clientNonce}`;
+  const clientNonce = pageAskNonce(input.clientNonce);
   const sent = await sendAsUser(deps, actor, {
     ...chat,
     text: pageReply(input.text, [], page).text,
@@ -125,7 +127,7 @@ export async function* askPageChat(
   const owner = { taskId: own.taskId, userId: actor.userId, spaceId: actor.spaceId };
   // What the task said before this question, when the question joined a turn already going.
   const earlierOutput =
-    own.seq === undefined
+    pageEdit || own.seq === undefined
       ? ""
       : ((await readPublicTask(deps.prisma, owner, own.seq))?.output ?? "");
   let task = await readPublicTask(deps.prisma, owner);

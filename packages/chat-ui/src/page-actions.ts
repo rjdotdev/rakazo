@@ -1,4 +1,5 @@
 import type { PageActionPreview } from "@rakazo/contracts";
+import { humanizeToolName } from "@rakazo/core";
 
 /**
  * One run of a page's write action for its owner, in the order every app asks: what it would do;
@@ -20,7 +21,14 @@ export async function runConfirmedPageAction({
   ask: (kind: "allow" | "run", preview: PageActionPreview) => Promise<boolean>;
   onRunning: () => void;
 }): Promise<PageActionPreview | null> {
-  const shown = await preview();
+  const offered = await preview();
+  const shown = {
+    ...offered,
+    details: offered.details.map(({ name, value }) => ({
+      name: name.includes("_") ? humanizeToolName(name) : name,
+      value,
+    })),
+  };
   if (shown.consent) {
     if (!(await ask("allow", shown))) return null;
     await allow();

@@ -1,7 +1,13 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient, listPiCatalog } from "@rakazo/adapters";
+import type { InMemoryJobQueue } from "@rakazo/adapters";
+import {
+  ComposioConnector,
+  FakeComposioClient,
+  listPiCatalog,
+  pageActionJob,
+} from "@rakazo/adapters";
 import type { ThreadSnapshot } from "@rakazo/contracts";
 import { PAGE_SOURCE_ERROR_CODES, SHARED_PAGE_PATH_PREFIX } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -39,6 +45,15 @@ const message = (subject: string, label: string) => ({
 
 /** Composio tools carry no read-only metadata, so the test declares the one Gmail read it uses. */
 class ReadDeclaringComposio extends ComposioConnector {
+  loseReply = false;
+
+  override async *execute(...args: Parameters<ComposioConnector["execute"]>) {
+    for await (const event of super.execute(...args)) {
+      if (this.loseReply && event.type === "result") throw new Error("Response lost");
+      yield event;
+    }
+  }
+
   override async discoverTools(...args: Parameters<ComposioConnector["discoverTools"]>) {
     return (await super.discoverTools(...args)).map((tool) =>
       tool.name === "GMAIL_FETCH_EMAILS" ? { ...tool, readOnly: true } : tool,
@@ -50,6 +65,8 @@ describeLive("live page sources", () => {
   let app: App;
   let stop: () => Promise<void>;
   let fake: FakeComposioClient;
+  let connector: ReadDeclaringComposio;
+  let jobs: InMemoryJobQueue;
   let dataDir = "";
   const stamp = Date.now();
 
@@ -57,17 +74,19 @@ describeLive("live page sources", () => {
     dataDir = mkdtempSync(path.join(tmpdir(), "rakazo-pages-live-"));
     const { createApp } = await import("@rakazo/api/app");
     fake = new FakeComposioClient();
+    connector = new ReadDeclaringComposio({ client: fake });
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
       dataDir,
       sandboxProvider: "fake",
       agentRuntime: "scripted",
       modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
-      composio: new ReadDeclaringComposio({ client: fake }),
+      composio: connector,
     });
     app = handles.app;
     stop = handles.stop;
     harness = handles;
+    jobs = handles.jobs as InMemoryJobQueue;
   });
 
   afterAll(async () => {
@@ -333,6 +352,11 @@ describeLive("live page sources", () => {
       [owner.id, { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" }],
     ]);
     // One confirmation, one run: a repeat of the same request runs nothing.
+    const identical = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: run.values,
+    });
+    expect(identical.confirmation).not.toBe(run.confirmation);
     expect((await call("runAction", run)).status).toBe(409);
     expect(sends()).toHaveLength(1);
 
@@ -374,6 +398,43 @@ describeLive("live page sources", () => {
       expect((await call(proc, asked, "")).status).toBe(401);
     }
     expect(sends()).toHaveLength(2);
+
+    const saved = await db().pageActionRun.findFirstOrThrow({ where: { pageId, version: 2 } });
+    expect(saved).toMatchObject({ status: "succeeded", request: null });
+    expect(jobs.keyedJob(`page-action:${saved.id}`)).toBeUndefined();
+    const id = crypto.randomUUID();
+    await db().pageActionRun.create({
+      data: {
+        ...saved,
+        id,
+        status: "pending",
+        request: { tool: second.tool, args: second.args },
+      },
+    });
+    await jobs.enqueue(pageActionJob(id));
+    await jobs.awaitIdle();
+    expect(sends()).toHaveLength(3);
+    expect(await db().pageActionRun.findUnique({ where: { id } })).toMatchObject({
+      status: "succeeded",
+      request: null,
+    });
+
+    const uncertain = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", next);
+    connector.loseReply = true;
+    try {
+      expect(
+        (await call("runAction", { ...next, confirmation: uncertain.confirmation })).status,
+      ).toBe(409);
+    } finally {
+      connector.loseReply = false;
+    }
+    const lost = await db().pageActionRun.findFirstOrThrow({
+      where: { pageId, status: "uncertain" },
+    });
+    await jobs.enqueue(pageActionJob(lost.id));
+    await jobs.awaitIdle();
+    expect((await call("actionPreview", next)).status).toBe(409);
+    expect(sends()).toHaveLength(4);
   });
 });
 

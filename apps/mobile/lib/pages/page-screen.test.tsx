@@ -28,6 +28,8 @@ const host = vi.hoisted(() => ({
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
+  refresh: undefined as (() => void) | undefined,
+  images: new Map<number, Promise<Record<string, string>>>(),
   sharedListFails: false,
   page: {
     id: "page-1",
@@ -163,7 +165,11 @@ vi.mock("../navigation/screen-header", () => ({
     host.headerAction = action;
   },
 }));
-vi.mock("./page-review-reads", () => ({ usePageReviewSignals: () => {} }));
+vi.mock("./page-review-reads", () => ({
+  usePageReviewSignals: (refresh?: () => void) => {
+    host.refresh = refresh;
+  },
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
   SettingsRow: ({ title, onPress }: { title: string; onPress: () => void }) =>
@@ -221,6 +227,7 @@ vi.mock("./pages", async (original) => ({
     if (host.readError) throw host.readError;
     return host.page;
   },
+  readPageImages: async (_id: string, version: number) => host.images.get(version) ?? {},
   pageDocument: async (...args: unknown[]) => {
     if (host.runtimeFails) throw new Error("Page runtime returned 503");
     if (host.documentReady) await host.documentReady;
@@ -504,6 +511,43 @@ it("passes a reading made on the server's signal to the page that asked, and end
   expect(host.sourceSignal?.aborted).toBe(false);
   await act(async () => root.unmount());
   expect(host.sourceSignal?.aborted).toBe(true);
+});
+
+it("keeps the newer page when an older revision's images finish last", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const original = host.page;
+  const slow = deferred<Record<string, string>>();
+  host.images.set(2, slow.promise);
+  const answers: object[] = [];
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    await act(async () => {
+      host.message?.(JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" }), (answer) =>
+        answers.push(answer),
+      );
+      await flush();
+    });
+    answers.length = 0;
+    const first = host.sourceSignal;
+    for (const version of [2, 3]) {
+      host.page = { ...original, version, code: `page ${version}` };
+      await act(async () => {
+        host.refresh?.();
+        await flush();
+      });
+      expect(first?.aborted).toBe(version === 3);
+    }
+    await act(async () => {
+      slow.resolve({});
+      await flush();
+    });
+    expect(answers).toEqual([{ type: "rakazo-page:swap", code: "page 3", images: {} }]);
+  } finally {
+    host.page = original;
+    host.images.clear();
+    await act(async () => root.unmount());
+  }
 });
 
 it("pushes a live reading into the page's new view after a theme change reloads it", async () => {

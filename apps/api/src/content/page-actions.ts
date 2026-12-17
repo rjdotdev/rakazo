@@ -1,16 +1,16 @@
-import { createHash } from "node:crypto";
-import { stableStringify } from "@rakazo/adapters";
+import { createHash, randomBytes } from "node:crypto";
+import type { PageActionDeps } from "@rakazo/adapters";
+import { executePageAction, pageActionJob, stableStringify } from "@rakazo/adapters";
 import type {
   Actor,
   PageAction,
   PageActionPreview,
   PageActionRequest,
   PageActionRunInput,
-  PageSourceError,
 } from "@rakazo/contracts";
 import { pageActionArgs } from "@rakazo/contracts";
 import { ClientError, humanizeToolName } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
+import type { Prisma } from "@rakazo/db";
 import {
   allowPageActions,
   IsolationError,
@@ -18,24 +18,36 @@ import {
   readActionsConsent,
   takePageActionOffer,
 } from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
 import { pageActions } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { writePageReview } from "./page-collaboration.js";
-import { pageToolDeps } from "./page-source.js";
-import type { PageToolDeps } from "./page-tool-call.js";
-import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 
-const RUN_TIMEOUT_MS = 30_000;
 const RUNS_PER_MINUTE = 20;
 const MINUTE_MS = 60_000;
 
-const REFUSALS: Record<PageSourceError, string> = {
-  not_connected: "Connect the app this action uses, then try again.",
-  forbidden: "Your approval rules block this action.",
-  too_large: "The action's result was too large.",
-  rate_limited: "Too many actions in a minute. Try again soon.",
-  failed: "The action could not be done.",
-};
+function refuseOutcome(status: string | undefined): never {
+  switch (status) {
+    case "succeeded":
+      throw new ClientError("CONFLICT", "This action already ran.");
+    case "forbidden":
+      throw new ClientError("FORBIDDEN", "This action is no longer allowed.");
+    case "not_connected":
+      throw new ClientError(
+        "SERVICE_UNAVAILABLE",
+        "Connect the app this action uses, then try again.",
+      );
+    case "failed":
+      throw new ClientError("SERVICE_UNAVAILABLE", "The action could not be started.");
+    case "pending":
+      throw new ClientError("CONFLICT", "This action is still pending. Don’t send it again.");
+    default:
+      throw new ClientError(
+        "CONFLICT",
+        "This action may already have run. A duplicate is blocked. Check the connected app.",
+      );
+  }
+}
 
 /** What the reader allows: the whole declaration, so adding or changing an action asks again. */
 function pageActionsDigest(actions: Record<string, PageAction>): string {
@@ -46,7 +58,6 @@ type Declared = {
   actions: Record<string, PageAction>;
   digest: string;
   allowed: boolean;
-  page: { id: string; spaceId: string };
 };
 
 /**
@@ -76,7 +87,7 @@ async function declaredActions(
   }
   const digest = pageActionsDigest(actions);
   const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
-  return { actions, digest, allowed: consent === digest, page };
+  return { actions, digest, allowed: consent === digest };
 }
 
 function chosen(declared: Declared, input: PageActionRequest) {
@@ -90,7 +101,8 @@ function chosen(declared: Declared, input: PageActionRequest) {
 }
 
 /** Names this exact run: who, which page version, which action, and what it will run with. */
-function confirmationOf(
+function offerOf(
+  confirmation: string,
   viewer: Actor,
   input: PageActionRequest,
   declared: Declared,
@@ -99,11 +111,11 @@ function confirmationOf(
   return createHash("sha256")
     .update(
       stableStringify([
+        confirmation,
         viewer.userId,
         input.pageId,
         input.version,
         input.actionId,
-        declared.actions[input.actionId],
         args,
         declared.digest,
       ]),
@@ -111,24 +123,38 @@ function confirmationOf(
     .digest("hex");
 }
 
+async function checkPrevious(
+  tx: Prisma.TransactionClient,
+  pageId: string,
+  action: PageAction,
+  args: Record<string, unknown>,
+) {
+  const digest = createHash("sha256")
+    .update(stableStringify([action.tool, args]))
+    .digest("hex");
+  const previous = await tx.pageActionRun.findFirst({
+    where: { pageId, digest, status: { in: ["pending", "dispatched", "uncertain"] } },
+    select: { status: true },
+  });
+  if (previous) refuseOutcome(previous.status);
+  return digest;
+}
+
 const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
 const runners = new WeakMap<object, ReturnType<typeof createPageActionRunner>>();
 
 /** The one runner of a server's page actions, so its limits are shared. */
-export function pageActionRunner(deps: {
-  prisma: PrismaClient;
-  connectors: PageToolDeps["connector"];
-}) {
+export function pageActionRunner(deps: PageActionDeps) {
   let runner = runners.get(deps.prisma);
   if (!runner) {
-    runner = createPageActionRunner({ ...pageToolDeps(deps), prisma: deps.prisma });
+    runner = createPageActionRunner(deps);
     runners.set(deps.prisma, runner);
   }
   return runner;
 }
 
-function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
+function createPageActionRunner(deps: PageActionDeps) {
   const runs = windowCounter(MINUTE_MS);
 
   return {
@@ -141,13 +167,19 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
         async (tx, { page }) => {
           const declared = await declaredActions(tx, viewer, input, page);
           const { action, args } = chosen(declared, input);
-          const confirmation = confirmationOf(viewer, input, declared, args);
-          await offerPageAction(tx, page, viewer.userId, confirmation);
+          await checkPrevious(tx, input.pageId, action, args);
+          const confirmation = randomBytes(32).toString("hex");
+          await offerPageAction(
+            tx,
+            page,
+            viewer.userId,
+            offerOf(confirmation, viewer, input, declared, args),
+          );
           return {
             label: action.label,
             does: humanizeToolName(action.tool),
             details: Object.entries(args).map(([name, value]) => ({
-              name: humanizeToolName(name),
+              name,
               value: shown(value),
             })),
             confirmation,
@@ -184,11 +216,11 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
 
     async run(viewer: Actor, input: PageActionRunInput) {
       if (runs(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > RUNS_PER_MINUTE) {
-        throw new ClientError("TOO_MANY_REQUESTS", REFUSALS.rate_limited);
+        throw new ClientError("TOO_MANY_REQUESTS", "Too many actions in a minute. Try again soon.");
       }
       // Checked and spent under the page lock, so a version published meanwhile or a repeated
       // request finds nothing to run; the connector is called after the lock is released.
-      const { action, args } = await writePageReview(
+      const id = await writePageReview(
         deps.prisma,
         viewer,
         input.pageId,
@@ -199,33 +231,36 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
           if (!declared.allowed) {
             throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
           }
-          const confirmed =
-            confirmationOf(viewer, input, declared, picked.args) === input.confirmation &&
-            (await takePageActionOffer(tx, input.pageId, viewer.userId, input.confirmation));
-          if (!confirmed) {
+          const id = offerOf(input.confirmation, viewer, input, declared, picked.args);
+          if (!(await takePageActionOffer(tx, input.pageId, viewer.userId, id))) {
+            const previous = await tx.pageActionRun.findUnique({
+              where: { id },
+              select: { status: true },
+            });
+            if (previous) refuseOutcome(previous.status);
             throw new ClientError("CONFLICT", "This action was not confirmed. Review it again.");
           }
-          return picked;
+          const digest = await checkPrevious(tx, input.pageId, picked.action, picked.args);
+          await tx.pageActionRun.create({
+            data: {
+              id,
+              pageId: input.pageId,
+              version: input.version,
+              userId: viewer.userId,
+              spaceId: viewer.spaceId,
+              consent: declared.digest,
+              digest,
+              status: "pending",
+              request: { tool: picked.action.tool, args: picked.args as Prisma.InputJsonObject },
+            },
+          });
+          await deps.jobs.enqueueIn(tx, pageActionJob(id, true));
+          return id;
         },
         true,
       );
-      try {
-        await runPageTool(
-          deps,
-          viewer,
-          { pageId: input.pageId, what: `action ${input.actionId}`, tool: action.tool },
-          args,
-          { write: true, timeoutMs: RUN_TIMEOUT_MS },
-        );
-      } catch (error) {
-        if (error instanceof PageToolRefused) {
-          throw new ClientError(
-            error.code === "forbidden" ? "FORBIDDEN" : "SERVICE_UNAVAILABLE",
-            REFUSALS[error.code],
-          );
-        }
-        throw error;
-      }
+      const status = await bestEffort("start confirmed page action", executePageAction(deps, id));
+      if (status !== "succeeded") refuseOutcome(status);
       return { ok: true as const };
     },
   };

@@ -62,6 +62,7 @@ import {
   resolveDeploymentModel,
 } from "../../models/deployment-model.js";
 import { ExpoPushProvider } from "../../notifications/expo-push.js";
+import { executePageAction } from "../../pages/page-action-run.js";
 import { createPageRevisions } from "../../pages/page-revision.js";
 import { paidServicesProviderId } from "../../payments/paid-services-factory.js";
 import { reconcilePurchases } from "../../payments/purchase-poll.js";
@@ -440,6 +441,12 @@ export function createRunRuntime(
   });
   const jobHandlers = createBackgroundJobHandlers({
     pageRevisionWork: pageRevisions.work,
+    pageActionWork: (id, attempt) =>
+      executePageAction(
+        { prisma: deps.prisma, jobs: deps.jobs, connectors: connectors.stack.connector },
+        id,
+        attempt,
+      ),
     executor,
     prisma: deps.prisma,
     sandbox: deps.sandbox,

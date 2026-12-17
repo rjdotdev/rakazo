@@ -5,6 +5,7 @@ import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
+  anySignal,
   pageActionRequest,
   pageActionState,
   pageAskAnswer,
@@ -56,7 +57,7 @@ import { usePageCommenting } from "../lib/pages/use-page-commenting";
 type Loaded =
   | { status: "loading" }
   | { status: "error"; error: unknown }
-  | { status: "ready"; page: PageDetail; document: string };
+  | { status: "ready"; page: PageDetail; document: string; swap?: FrameSwap };
 
 /** A page full screen: the page itself under a close button and a share button. */
 export default function PageScreen() {
@@ -72,8 +73,6 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  // A version the bot saved after this document loaded, drawn into the running page.
-  const [swap, setSwap] = useState<FrameSwap | null>(null);
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
@@ -87,9 +86,11 @@ export default function PageScreen() {
   const { prepare: offerRoutine } = usePageRoutineAction();
   const pageActions = usePageActions();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
-  // The code the document booted with, and the newest version read: live sources read the latter.
-  const booted = useRef<string | null>(null);
-  const newest = useRef<PageDetail | null>(null);
+  const booted = useRef<{
+    version: number;
+    libraries: ReturnType<typeof pageLibraries>;
+    signal: AbortSignal;
+  } | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -100,15 +101,11 @@ export default function PageScreen() {
     }, []),
   );
   useEffect(() => {
-    let active = true;
     const controller = new AbortController();
     asking.current = controller;
-    sources.current = null;
     booted.current = null;
-    newest.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
-    setSwap(null);
     setLoaded({ status: "loading" });
     const load = async () => {
       if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
@@ -131,47 +128,62 @@ export default function PageScreen() {
             state: page.readerState,
           },
         );
-        if (!active) return;
-        booted.current = page.code;
-        newest.current = page;
+        if (controller.signal.aborted) return;
+        booted.current = {
+          version: page.version,
+          libraries: pageLibraries(page.code),
+          signal: controller.signal,
+        };
         setLoaded({ status: "ready", page, document });
       })
       .catch((error: unknown) => {
-        if (active) setLoaded({ status: "error", error });
+        if (!controller.signal.aborted) setLoaded({ status: "error", error });
       });
-    return () => {
-      active = false;
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [pageId, widgetOpen, theme, t, attempt]);
 
   // The page changed on the server: read it again and draw a newer version in, in place. One that
   // needs a library or typeface the document lacks loads the document again instead.
   const refresh = useCallback(() => {
+    const frame = booted.current;
+    if (!frame || frame.signal.aborted) return;
     void bestEffort(
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
-        if (!newest.current || page.version <= newest.current.version) return;
-        const lacking = pageLibraries(page.code).some(
-          (name) => !pageLibraries(booted.current ?? "").includes(name),
-        );
-        newest.current = page;
-        if (lacking) {
+        const newer = () =>
+          !frame.signal.aborted && page.id === pageId && page.version > frame.version;
+        if (!newer()) return;
+        if (pageLibraries(page.code).some((name) => !frame.libraries.includes(name))) {
           setAttempt((count) => count + 1);
           return;
         }
         const images = await readPageImages(page.id, page.version, page.images);
-        setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
-        setSwap({ code: page.code, images, revision: page });
+        if (!newer()) return;
+        frame.version = page.version;
+        const swap = { code: page.code, images, revision: page };
+        setLoaded((now) => (now.status === "ready" ? { ...now, page, swap } : now));
       })(),
     );
   }, [pageId]);
   usePageReviewSignals(refresh);
   const readyPage =
     loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
+  useEffect(() => {
+    if (!readyPage || !asking.current) return;
+    const controller = new AbortController();
+    const signal = anySignal([asking.current.signal, controller.signal]);
+    sources.current = createPageSourceReader(readyPage, signal);
+    return () => {
+      controller.abort();
+      sources.current = null;
+    };
+  }, [readyPage]);
   const commenting = usePageCommenting(readyPage, refresh);
-  const frameComments = usePageFrameComments(commenting.frame, swap);
+  const frameComments = usePageFrameComments(
+    commenting.frame,
+    loaded.status === "ready" ? loaded.swap : undefined,
+  );
   // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable =
     readyPage !== undefined &&
@@ -206,26 +218,16 @@ export default function PageScreen() {
       const source = pageSourceRequest(message);
       if (source) {
         // Reads need no tap, and only this screen's own page is read: the page names the source.
-        const signal = asking.current?.signal ?? AbortSignal.abort();
-        if (!page || page.id !== pageId) {
+        const read = sources.current;
+        if (!read || page?.id !== pageId) {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        // The reader names the newest version at each read, not the one it was opened on.
-        sources.current ??= createPageSourceReader(
-          {
-            id: page.id,
-            get version() {
-              return (newest.current ?? page).version;
-            },
-            viewerSpaceId: page.viewerSpaceId,
-          },
-          signal,
-        );
         // `push` carries the readings made on the server's signals, to this page alone.
-        const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
-          answer(pageSourceAnswer(source.id, result));
-        void sources.current(source.id, push).then(push);
+        const push = (result: Parameters<typeof pageSourceAnswer>[1]) => {
+          if (sources.current === read) answer(pageSourceAnswer(source.id, result));
+        };
+        void read(source.id, push).then(push);
         return;
       }
       const ask = pageAskRequest(message);

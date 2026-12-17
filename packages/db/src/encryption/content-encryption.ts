@@ -159,6 +159,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     ownerRelation: "user",
   },
   /** The text that starts a run: often the person's own words, answers to a bot's questions included. */
+  Run: {
+    table: "runs",
+    fields: { pageEdit: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "thread",
+  },
   Task: {
     table: "tasks",
     fields: { prompt: {}, routineScript: { hidden: true } },
@@ -174,6 +180,12 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
   PageReaderState: {
     table: "page_reader_states",
     fields: { values: { plainKeys: NO_PLAINTEXT_KEYS } },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
+  PageActionRun: {
+    table: "page_action_runs",
+    fields: { request: { plainKeys: NO_PLAINTEXT_KEYS } },
     space: { column: "spaceId" },
     ownerRelation: "user",
   },

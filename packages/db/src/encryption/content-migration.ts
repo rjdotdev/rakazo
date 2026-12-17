@@ -36,9 +36,11 @@ interface TableSpec {
     | "nativeCalendarRequest"
     | "routineItem"
     | "pageReaderState"
+    | "pageActionRun"
     | "collectionRecord"
     | "messagingOutbound"
     | "task"
+    | "run"
     | "externalMessage";
   /** Scans return them in this order as `values`. */
   columns: string[];
@@ -94,6 +96,17 @@ const TABLES: TableSpec[] = [
     writePlaintext: (id, row) => Prisma.sql`
       UPDATE native_calendar_requests SET operation = ${row.operation == null ? null : JSON.stringify(row.operation)}::jsonb,
         result = ${row.result == null ? null : JSON.stringify(row.result)}::jsonb WHERE id = ${id}`,
+  },
+  {
+    model: "PageActionRun",
+    delegate: "pageActionRun",
+    columns: ["request"],
+    json: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array(request) AS values, "spaceId", "userId" AS owner
+      FROM page_action_runs WHERE request IS NOT NULL AND id > ${cursor} ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) => Prisma.sql`
+      UPDATE page_action_runs SET request = ${JSON.stringify(row.request)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "PageReaderState",
@@ -273,6 +286,18 @@ const TABLES: TableSpec[] = [
       WHERE id > ${cursor} AND "historyCompactionSummary" IS NOT NULL ORDER BY id LIMIT ${limit}`,
     writePlaintext: (id, row) =>
       Prisma.sql`UPDATE threads SET "historyCompactionSummary" = ${row.historyCompactionSummary as string} WHERE id = ${id}`,
+  },
+  {
+    model: "Run",
+    delegate: "run",
+    columns: ["pageEdit"],
+    json: true,
+    updatedAt: true,
+    scan: (cursor, limit) => Prisma.sql`
+      SELECT id, jsonb_build_array("pageEdit") AS values, "spaceId", "threadId" AS owner FROM runs
+      WHERE id > ${cursor} AND "pageEdit" IS NOT NULL ORDER BY id LIMIT ${limit}`,
+    writePlaintext: (id, row) =>
+      Prisma.sql`UPDATE runs SET "pageEdit" = ${JSON.stringify(row.pageEdit)}::jsonb WHERE id = ${id}`,
   },
   {
     model: "Task",
@@ -614,6 +639,8 @@ export async function contentEncryptionStatus(
     UNION ALL
     SELECT 'messaging_outbound', count(*), count(*) FILTER (WHERE body !~ '^rkz1:[^:]+:') FROM messaging_outbound
     UNION ALL
+    SELECT 'runs', count(*), count(*) FILTER (WHERE NOT jsonb_exists("pageEdit", '$sealed')) FROM runs WHERE "pageEdit" IS NOT NULL
+    UNION ALL
     SELECT 'tasks', count(*), count(*) FILTER (WHERE prompt NOT LIKE 'rkz1:%' OR "routineScript" NOT LIKE 'rkz1:%') FROM tasks
     UNION ALL
     SELECT 'external_messages.content', count(*), count(*) FILTER (WHERE content !~ '^rkz1:[^:]+:'
@@ -644,6 +671,9 @@ export async function contentEncryptionStatus(
     SELECT 'page_reader_states', count(*), count(*) FILTER (WHERE jsonb_array_length("values") > 0
       AND NOT jsonb_exists("values"->0, '$sealed'))
       FROM page_reader_states
+    UNION ALL
+    SELECT 'page_action_runs', count(*), count(*) FILTER (WHERE request IS NOT NULL
+      AND NOT jsonb_exists(request, '$sealed')) FROM page_action_runs
     UNION ALL
     SELECT 'collection_records', count(*), count(*) FILTER (WHERE NOT CASE jsonb_typeof("values")
       WHEN 'object' THEN jsonb_exists("values", '$sealed')

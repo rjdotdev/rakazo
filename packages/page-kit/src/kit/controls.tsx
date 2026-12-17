@@ -429,7 +429,7 @@ export const CONTROLS_CSS = `
 .rk-action{gap:6px}
 .rk-action[data-state="confirming"],.rk-action[data-state="running"]{opacity:1}
 .rk-action[data-state="done"]{color:var(--rk-success)}
-.rk-action[data-state="failed"]{color:var(--rk-danger)}
+.rk-button.rk-action[data-state="failed"]{color:var(--rk-danger);height:auto;white-space:normal;overflow-wrap:anywhere}
 .rk-spinner{flex:none;width:12px;height:12px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:9999px;animation:rk-spin .8s linear infinite}
 .rk-done{flex:none;width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
 @keyframes rk-spin{to{transform:rotate(360deg)}}

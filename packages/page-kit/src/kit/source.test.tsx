@@ -149,6 +149,17 @@ describe("useSource", () => {
     expect(seen.now?.error).toBeUndefined();
   });
 
+  it("renews an active live subscription on each swap, even with a fresh or pending reading", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    answer({ type: "rakazo-page:source", id, ok: true, value: { total: 9 } });
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(seen.now).toMatchObject({ value: { total: 9 }, fresh: true, updating: true });
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toEqual(Array(2).fill({ type: "rakazo-page:source-fetch", id }));
+  });
+
   it("drops a live reading when a newer version makes the source static, and reads when it turns live", () => {
     const id = declare(live());
     const { seen } = mount(id);

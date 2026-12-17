@@ -10,13 +10,13 @@ export function observeDataUpdates(next: () => Finish) {
 
 /**
  * Draws a change to a source's data into the running page, then lets the observer flash what
- * moved. `apply` returns the ids of the sources whose data really changed.
+ * moved. `apply` returns whether the data changed.
  */
-export function applyDataUpdate(apply: () => string[]) {
-  const finish = observer?.();
-  let changed: string[] = [];
-  flushSync(() => {
-    changed = apply();
-  });
-  if (changed.length) finish?.();
+export function applyDataUpdate(apply: () => boolean) {
+  if (!observer) {
+    apply();
+    return;
+  }
+  const finish = observer();
+  if (flushSync(apply)) finish();
 }
