@@ -103,38 +103,20 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     type: "rakazo-page:comment-track",
     anchors: [
       track,
-      // Nothing like it is left and it names no section: lost. With its section, it falls back there.
-      {
-        ...track,
-        id: "gone",
-        n: 2,
-        hash: "deadbeef",
-        start: 1,
-        end: 2,
-        component: "Gone",
-        parent: undefined,
-      },
-      { ...track, id: "moved", n: 3, hash: "deadbeef", start: 1, end: 2, component: "Gone" },
+      // Nothing like it is left: lost, never moved to another block or to the section around it.
+      { ...track, id: "gone", n: 2, hash: "deadbeef", start: 1, end: 2, component: "Gone" },
     ],
   });
   await vi.waitFor(() =>
     expect(posted.at(-1)).toMatchObject({
       type: "rakazo-page:comment-rects",
-      rects: {
-        a: { x: 0, y: 0, width: 0, height: 0 },
-        gone: null,
-        moved: { x: 0, y: 0, width: 0, height: 0 },
-      },
+      rects: { a: { x: 0, y: 0, width: 0, height: 0 }, gone: null },
     }),
   );
 
-  // A queued block wears its number, and tapping the number tells the host which comment.
+  // A queued block wears its number, and only the one still on the page.
   const badges = document.querySelectorAll<HTMLElement>(".rk-badge");
-  expect([...badges].map((badge) => badge.textContent)).toEqual(["1", "3"]);
-  await click(badges[0]!);
-  expect(posted.filter((message) => message.type === "rakazo-page:comment-badge")).toEqual([
-    { type: "rakazo-page:comment-badge", id: "a" },
-  ]);
+  expect([...badges].map((badge) => badge.textContent)).toEqual(["1"]);
   expect(picks()).toHaveLength(2);
 
   // A new version swaps in without reloading, and only the changed block flashes.
@@ -142,7 +124,7 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   expect(document.querySelector(".rk-text")?.textContent).toBe("Rent is due on the 5th.");
   expect(document.querySelectorAll(".rk-flash")).toHaveLength(1);
 
-  // A row someone moved is followed to where it is now, not left on the row that took its place.
+  // A block someone rewrote is no longer the block that was picked: its marker drops.
   const real = Element.prototype.getBoundingClientRect;
   const layout = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
     this: Element,
@@ -162,7 +144,7 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
         .slice(before)
         .filter((message) => message.type === "rakazo-page:comment-rects")
         .at(-1),
-    ).toMatchObject({ rects: { a: { y: 0 } } }),
+    ).toMatchObject({ rects: { a: null } }),
   );
 
   // Of a block's rows, only the one that changed flashes: the second row, not the whole table.

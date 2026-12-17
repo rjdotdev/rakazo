@@ -207,13 +207,10 @@ function mount(boot: PageBoot) {
   const root = createRoot(host);
   const comments = startCommentMode(host);
   // What the page said before a data change is compared with what it says after, to flash the
-  // figures that moved; the host hears that data changed so it can say so near the header.
+  // figures that moved.
   observeDataUpdates(() => {
     const before = comments.texts();
-    return (_changed, live) => {
-      comments.flashTextChanges(before);
-      window.parent?.postMessage({ type: "rakazo-page:data-changed", live }, "*");
-    };
+    return () => comments.flashTextChanges(before);
   });
   let drawings = 0;
   let drawnLayout: string | undefined;
@@ -256,7 +253,7 @@ function mount(boot: PageBoot) {
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
     if (sources && next.layout === drawnLayout) {
-      applyDataUpdate(() => updateDeclaredSources(sources), false);
+      applyDataUpdate(() => updateDeclaredSources(sources));
       return;
     }
     flushSync(() => draw(data.code as string));

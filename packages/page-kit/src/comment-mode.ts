@@ -1,6 +1,5 @@
 import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { hostMessage } from "./kit/host-messages.js";
-import { SAME_TEXT, textSimilarity } from "./text-similarity.js";
 
 /**
  * Comment mode inside the viewer. The compiled page stamps every element with its source range
@@ -33,8 +32,6 @@ type FrameAnchor = {
   path?: number[];
   /** Text the person selected. */
   quote?: string;
-  /** The section around it. */
-  parent?: { component: string; occurrence: number };
 };
 
 type Stamped = {
@@ -143,20 +140,6 @@ function isBlock(name: string, host: Element): boolean {
 
 type Block = { stamp: Stamped; inner: Element | null; element: Element };
 
-/** The nearest block around a stamped element, as its kind and place among that kind. */
-function sectionOf(fiber: Fiber, host: Element, all: Stamped[]): FrameAnchor["parent"] {
-  for (let at = fiber.return; at; at = at.return) {
-    const stamp = stampOf(at);
-    const around = stamp && hostOf(at);
-    if (stamp && around && around !== host && isBlock(stamp.name, around)) {
-      const same = all.filter((s) => s.name === stamp.name);
-      const occurrence = same.findIndex((s) => s.host === around);
-      return occurrence < 0 ? undefined : { component: stamp.name, occurrence };
-    }
-  }
-  return undefined;
-}
-
 /** The block under a node: the nearest stamped element that is a block, and the row inside it. */
 function blockAt(target: Node, root: Element): Block | null {
   const start = target instanceof Element ? target : target.parentElement;
@@ -239,8 +222,6 @@ function trackedAnchors(value: unknown): Tracked[] {
       Number.isInteger(a.occurrence) &&
       (a.path === undefined || (Array.isArray(a.path) && a.path.every(Number.isInteger))) &&
       (a.quote === undefined || typeof a.quote === "string") &&
-      (a.parent === undefined ||
-        (typeof a.parent?.component === "string" && Number.isInteger(a.parent.occurrence))) &&
       (a.label === undefined || typeof a.label === "string") &&
       Number.isInteger(a.n) &&
       (a.state === "queued" || a.state === "pinned" || a.state === "working")
@@ -254,7 +235,6 @@ function trackedAnchors(value: unknown): Tracked[] {
             occurrence: a.occurrence!,
             path: a.path,
             quote: a.quote?.slice(0, MAX_QUOTE),
-            parent: a.parent && { component: a.parent.component, occurrence: a.parent.occurrence },
             label: a.label?.slice(0, MAX_LABEL),
             n: a.n!,
             state: a.state,
@@ -287,37 +267,15 @@ function within(base: Element | undefined, anchor: Tracked): Placed | null {
 }
 
 /**
- * Where a tracked anchor is drawn now, found as the server finds it: its range and text, the same
- * text elsewhere, then, for a block someone reworded, a block of the same kind that still says
- * most of the same words, one of that kind in the same section, and last the section itself.
+ * Where a tracked anchor is drawn now, found as the server finds it: its range and text, else the
+ * same text elsewhere. A block that is no longer there is not drawn: its marker drops.
  */
-function place(all: Stamped[], anchor: Tracked, root: Element): Placed | null {
+function place(all: Stamped[], anchor: Tracked): Placed | null {
   const exact = all.filter(
     (s) => s.start === anchor.start && s.end === anchor.end && s.hash === anchor.hash,
   );
   const same = exact.length ? exact : all.filter((s) => s.hash === anchor.hash);
-  const found = within(same[anchor.occurrence]?.host, anchor);
-  if (found) return found;
-  const kind = all.filter((s) => s.name === anchor.component && isBlock(s.name, s.host));
-  const words = anchor.quote ?? anchor.label ?? "";
-  const alike = kind
-    .map((s) => ({ s, score: textSimilarity(words, labelOf(s.host)) }))
-    .filter(({ score }) => words && score >= SAME_TEXT)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        a.s.host.getBoundingClientRect().height - b.s.host.getBoundingClientRect().height,
-    );
-  const reworded = within(alike[0]?.s.host, anchor);
-  if (reworded) return reworded;
-  const section = anchor.parent
-    ? all.filter((s) => s.name === anchor.parent?.component)[anchor.parent.occurrence]
-    : undefined;
-  if (!section) return null;
-  const inside = kind.filter((s) => s.host !== section.host && section.host.contains(s.host));
-  const sibling = within(inside[Math.min(anchor.occurrence, inside.length - 1)]?.host, anchor);
-  if (sibling && root.contains(sibling.element)) return sibling;
-  return { element: section.host, rect: rectOf(section.host) };
+  return within(same[anchor.occurrence]?.host, anchor);
 }
 
 function post(message: object) {
@@ -377,7 +335,7 @@ export function startCommentMode(root: Element) {
   const layer = document.createElement("div");
   layer.hidden = true;
   document.documentElement.append(outline, layer);
-  const drawn = new Map<string, { box: HTMLElement; badge: HTMLButtonElement }>();
+  const drawn = new Map<string, { box: HTMLElement; badge: HTMLElement }>();
   let tracked: Tracked[] = [];
   let reported = "";
   let scheduled = false;
@@ -400,10 +358,8 @@ export function startCommentMode(root: Element) {
       let mark = drawn.get(anchor.id);
       if (!mark) {
         const box = document.createElement("div");
-        const badge = document.createElement("button");
-        badge.type = "button";
+        const badge = document.createElement("span");
         badge.className = "rk-badge";
-        badge.dataset.id = anchor.id;
         box.className = "rk-mark";
         box.append(badge);
         layer.append(box);
@@ -439,7 +395,7 @@ export function startCommentMode(root: Element) {
   const report = () => {
     scheduled = false;
     const all = stampedElements(root);
-    const found = new Map(tracked.map((anchor) => [anchor.id, place(all, anchor, root)]));
+    const found = new Map(tracked.map((anchor) => [anchor.id, place(all, anchor)]));
     draw(found);
     const color = accent();
     if (!on && !tracked.length) return;
@@ -483,7 +439,6 @@ export function startCommentMode(root: Element) {
       hash: stamp.hash,
       component: stamp.name,
       occurrence: Math.max(0, occurrence),
-      parent: sectionOf(stamp.fiber, stamp.host, stampedElements(root)),
       ...(quote ? { quote } : {}),
       ...(!quote && inner ? { path: pathTo(stamp.host, inner) } : {}),
     };
@@ -497,12 +452,6 @@ export function startCommentMode(root: Element) {
   const click = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
-    const badge =
-      event.target instanceof Element ? event.target.closest<HTMLElement>(".rk-badge") : null;
-    if (badge?.dataset.id) {
-      post({ type: "rakazo-page:comment-badge", id: badge.dataset.id });
-      return;
-    }
     // The click that ends a text selection belongs to the selection, which `select` picks.
     if (!getSelection()?.isCollapsed) return;
     if (event.target instanceof Node) pick(event.target);

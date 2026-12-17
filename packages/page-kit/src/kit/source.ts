@@ -78,7 +78,7 @@ function settle(entry: Entry, data: Record<string, unknown>) {
         error: undefined,
       });
       return news ? [entry.id] : [];
-    }, true);
+    });
   } else {
     const error =
       typeof data.error === "string" && KNOWN_ERRORS.has(data.error) ? data.error : "failed";

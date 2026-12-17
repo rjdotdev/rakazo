@@ -8,7 +8,7 @@ html[data-rk-comment],html[data-rk-comment] *{cursor:pointer!important}
 .rk-mark[data-state=pinned],.rk-mark[data-state=working]{border-width:2px;background:color-mix(in srgb,var(--rk-accent) 8%,transparent)}
 .rk-mark[data-state=working][data-text]{animation:rk-pulse 1.4s ease-in-out infinite}
 .rk-badge[hidden]{display:none}
-.rk-badge{position:absolute;top:-11px;right:-11px;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:2px solid var(--background);border-radius:50%;background:var(--rk-accent);color:var(--background);font:600 11px/1 system-ui,sans-serif;pointer-events:auto;box-shadow:0 1px 3px color-mix(in srgb,var(--foreground) 30%,transparent);animation:rk-pop .16s ease-out}
+.rk-badge{position:absolute;top:-11px;right:-11px;display:flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:2px solid var(--background);border-radius:50%;background:var(--rk-accent);color:var(--background);font:600 11px/1 system-ui,sans-serif;box-shadow:0 1px 3px color-mix(in srgb,var(--foreground) 30%,transparent);animation:rk-pop .16s ease-out}
 .rk-flash{border:2px solid var(--rk-accent);background:color-mix(in srgb,var(--rk-accent) 9%,transparent);animation:rk-flash 3s ease-out forwards}
 [data-rk-working] img,[data-rk-working] canvas{opacity:.08!important}
 svg[data-rk-bar] *{visibility:hidden!important}
