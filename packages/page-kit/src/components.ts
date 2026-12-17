@@ -75,6 +75,11 @@ export const PAGE_KIT_COMPONENTS = [
   "WeekView",
   "DayView",
   "Icon",
+  "Statement",
+  "Gauge",
+  "Timeline",
+  "Countdown",
+  "Clock",
 ] as const;
 
 export type PageKitComponentName = (typeof PAGE_KIT_COMPONENTS)[number];

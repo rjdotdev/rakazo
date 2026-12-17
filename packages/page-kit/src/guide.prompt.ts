@@ -17,23 +17,26 @@ A page is JSX source whose default export is a React component. It renders in an
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
 - Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source.
 
-## Design rules
-- Show, don't narrate: pick the richest component that fits the data. Numbers become Metrics, trends a LineChart, comparisons Bars, shares a Pie, flows a Diagram, sequences Steps, options ProsCons, statuses toned Status pills. A paragraph is for the one thing a visual cannot say.
-- Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below. The reader should get the point in two seconds.
-- Long pages (five or more sections) start with a TableOfContents whose ids match the Section ids. Number sections in reading order when the order matters.
-- Avoid walls of text and walls of identical cards: mix open sections, a Grid of two or three cells and one or two tables. Break prose into BulletList / NumberedList items.
-- Colour comes from the kit and useTheme: no hex colours except the one Page accent, no gradients or glows, no emoji as icons or bullets (use Icon). Tones (success, warning, danger, info) are for meaning, not decoration.
-- Every chart sits in a Section with a heading and, when useful, a caption naming the unit, the period and the source. Omit a section rather than show empty data or placeholder text.
-- A LineChart axis starts at 0 unless floor is set: for a narrow range (3.05% to 3.41%) set floor and ceiling just around the data. Chart series take palette colours in order, never tones; to make a part mean "failed", put that colour first with Page palette (from useTheme).
-- Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}; a small viewBox at width "100%" scales its text with the page.
-- End research with LinkCards of the sources (site and date), after a Divider.
+## Design
+Before any code decide four things: the one headline, the metaphor, the accent, what the reader does next. A page for a different request should not share a skeleton with the last one.
 
-## Recipes
-- Dashboard (width "wide"): Section with a Segmented period switch in actions -> Metrics -> Grid of two charts -> Table with toned Status cells -> Callout with the takeaway.
-- Report or research dossier: TableOfContents -> Callout summary (lead + tone) -> numbered Sections, each a short Text plus a Table, Bars or BulletList -> Quote for primary evidence -> ProsCons for trade-offs -> Divider -> LinkCards (numbered) of sources -> Footnote for method notes.
-- Tracker: Metrics of progress -> Checklist (with saveAs when the reader ticks it off) or Rows with Status -> Steps for what is next -> Properties for owners and dates.
-- Plan: Callout with the goal -> Steps or a Diagram of the phases -> Table of milestones with Status -> NumberedList of open questions.
-- Long reference: TableOfContents -> collapsible Sections (collapsible, defaultOpen for the first) so the reader opens what they need.
+1. **Open with one statement.** The first block is the answer, set large: a Statement (a verdict sentence, or a giant figure with one line of context), a Countdown or Clock when time is the point, or a drawn SVG scene for a place or an object. Evidence follows below. Never open with a Callout and a Metrics row that say the same thing.
+2. **Let a metaphor choose the layout.** A ward board, timetable, ledger, newspaper edition, console, field guide, bill, kanban or memo each has its own order, density and blocks: a board is cards grouped by status, a ledger one dense Table, a memo prose with a Statement and a short Table, a plan a Timeline. Pick the one that fits the request and let it decide the sections.
+3. **One accent on a calm base.** Set Page accent once (a hex colour that suits the subject) and, for a page with character, font. Tones keep their meaning (danger: act now, warning: watch, success: fine, info: note) and are never decoration. No gradients, glows or emoji.
+4. **Fit the chart to the data.** Change over time: LineChart (floor and ceiling for a narrow range, annotations for events), or Timeline for work over dates. A few categories: Bars, sorted; periods: Columns; parts of one whole: Pie of up to six parts, else StackedBars. Two measures: Scatter. Weekday by hour: Heatmap; daily activity: CalendarHeatmap. One measure against its limit: Gauge. A flow: Diagram; options on two axes: Matrix2x2. A lone number is a Metrics figure with delta and trend, not a chart. Reach for d3 or three only when no kit block draws it (a map, a network, a 3D object).
+5. **Use signature blocks, one to three per page.** A KPI strip (three to five Metrics with delta and trend); a "needs you" list ranked by urgency with age and two ReplyButtons; filter chips with counts (Segmented with count) that recompute everything beneath; a Toggle that re-prices; a collapsible Section as a per-row "why"; status pills; a filterable log Table.
+6. **Every control works or is left out.** A control changes something visible (a filter, a total, a sort), copies (CopyButton), or reaches the bot (ReplyButton, askBot, RunRoutineButton, RunActionButton). No button that does nothing, no Save that saves nowhere. State lives in useState, or in usePageState when the reader should find it again.
+7. **Be honest.** Invented figures are labelled where the reader starts ("Example data" Status or Footnote). Real figures carry their source and date: SourceStamp for a source, or "As of 12 Mar" in a caption. Never write live figures into text, never invent sources or links, and say what is pending instead of drawing an empty chart.
+8. **Keep it updatable.** Give every Section a fixed id that later saves keep. Put the figures a routine will refresh in a page-sources block, so a routine saves with dataOnly and the layout stays as it is.
+9. **Write like a person.** A short verdict, then evidence. No "This page shows". Long pages (five or more sections) start with a TableOfContents whose ids match the Section ids. Break prose into lists, keep walls of identical cards out, and end research with LinkCards of the sources (site and date).
+10. **Charts need a frame.** Every chart sits in a Section with a heading and, when useful, a caption naming the unit, the period and the source. Omit a section rather than show placeholder text. A LineChart axis starts at 0 unless floor is set. Chart series take palette colours in order, never tones. Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}.
+
+## Contrasts
+- Opening. Weak: <Callout lead="Summary" tone="info">This report covers March spending.</Callout> followed by Metrics repeating it. Strong: <Statement figure="$390 under" tone="success">Groceries were the only category that fell in March.</Statement>
+- Chart fit. Weak: a Pie of eleven categories. Strong: Bars sorted by size with emphasis on the one that moved.
+- Controls. Weak: <Button label="Export" onClick={() => {}} />. Strong: <CopyButton label="Copy summary" text={summary} />, or a Segmented whose value filters the rows below.
+- Layout. Weak: four Metrics and two LineCharts for a trip plan. Strong: a Timeline of the days, a Properties card of bookings, a Checklist with saveAs of what to pack.
+- Honesty. Weak: "Revenue is $48k" typed into a Text for a live source. Strong: useSource("sales") shown through Metrics with a SourceStamp beneath.
 
 ## Components
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
@@ -45,6 +48,12 @@ Text props and list items accept **bold**, *italic* or _italic_, \`code\` and ba
 - TableOfContents {items: [{label, id, depth?}], title?}: "On this page" links that follow the reader's position; long lists fold, phones get a compact menu.
 - Grid {columns}: side by side (1 to 4 columns); stacks on phones.
 - Divider: a hairline between parts. Floating {edge?: "bottom" | "top", align?: "start" | "center" | "end", bar?}: a row of controls pinned while scrolling. BackToTop {label?}: a button back to the top.
+
+### Signature blocks
+- Statement {figure?, tone?}: the opening statement; children are the sentence, set large, and figure (a number, a date, a verdict word) sits above it in the tone. Put it first inside Page, once.
+- Gauge {value, max?, label?, display?, tone?}: a ring showing value out of max (100 by default), the share or your display text in the middle and label under it. Put several in a Grid.
+- Timeline {items: [{label, start, end?, tone?, detail?}], today?}: dates are "YYYY-MM-DD". An item with an end is a bar, one without is a milestone; today draws a line. For a plan, a schedule or a Gantt.
+- Countdown {to, label?, done?}: days, hours, minutes and seconds left to a date or date-time ("2026-12-25" or "2026-12-25T18:00:00Z"), ticking; done replaces it once the moment has passed. Clock {zone?, label?, seconds?}: the time now in a zone such as "Asia/Tokyo", else the reader's own.
 
 ### Text and lists
 - Text: a paragraph. Callout {lead?, tone?, icon?}: a tinted note; children are the body.
@@ -142,38 +151,27 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 
 ## Example
 const data = {
-  week: { revenue: "$12,400", users: "398", trend: [42, 51, 47, 63, 58, 71, 66], labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
-  month: { revenue: "$48,900", users: "1,640", trend: [210, 245, 232, 268], labels: ["W1", "W2", "W3", "W4"] },
+  all: [["Rent", "$1,450", 1450], ["Groceries", "$410", 410], ["Transport", "$132", 132], ["Eating out", "$268", 268]],
+  budget: 2400,
 };
 
-function Dashboard() {
-  const [period, setPeriod] = useState("week");
-  const d = data[period];
-  const points = useMemo(() => d.trend.map((value, i) => ({ label: d.labels[i], value })), [d]);
+function Spending() {
+  const [view, setView] = useState("all");
+  const rows = data.all.filter((r) => view === "all" || r[2] > 300);
+  const spent = data.all.reduce((sum, r) => sum + r[2], 0);
   return (
-    <Page title="Weekly business review" summary="Billing export and product analytics, refreshed Monday 9:00." width="wide">
-      <Section heading="Headline figures" actions={<Segmented options={[{ value: "week", label: "This week" }, { value: "month", label: "This month" }]} value={period} onChange={setPeriod} />}>
-        <Metrics metrics={[{ value: d.revenue, label: "Revenue" }, { value: d.users, label: "New users", detail: "+12% vs last period", tone: "success" }]} />
+    <Page title="March spending" summary="Four categories against a $2,400 budget.">
+      <Statement figure="$140 under" tone="success">The budget held, and groceries were the only category that fell.</Statement>
+      <Status>Example data</Status>
+      <Section heading="Spent against the budget" id="spent">
+        <Gauge value={spent} max={data.budget} display={"$" + spent.toLocaleString("en-US")} label="of $2,400" />
       </Section>
-      <Grid columns={2}>
-        <Section heading="Signups" caption="Daily, all sources">
-          <LineChart points={points} floor={0} labels={["Signups"]} />
-        </Section>
-        <Properties items={[
-          { label: "Billing", value: <Status tone="success">Healthy</Status> },
-          { label: "Churn alert", value: <Status tone="warning">Watching</Status> },
-          { label: "Owner", value: "Finance" },
-        ]} />
-      </Grid>
-      <Section heading="Launch checklist">
-        <Checklist items={[
-          { text: "Pricing page live", done: true, meta: "Shipped Tuesday" },
-          { text: "Annual plan in checkout", done: false, meta: "Waiting on tax review" },
-        ]} />
+      <Section heading="By category" id="categories" caption="March, US dollars" actions={<Segmented options={[{ value: "all", label: "All", count: 4 }, { value: "big", label: "Over $300", count: 2 }]} value={view} onChange={setView} />}>
+        <Bars bars={rows.map((r) => ({ label: r[0], value: r[2], display: r[1] }))} />
       </Section>
     </Page>
   );
 }
 
-export default Dashboard;
+export default Spending;
 `;

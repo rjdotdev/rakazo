@@ -112,6 +112,7 @@ export const BRAND_CSS = `
 [data-theme="light"] .rk-page[data-brand]{${use("light")}}
 @media print{.rk-page[data-brand]{${use("light")}}}
 .rk-page[data-brand] .rk-header::before{content:"";display:block;width:2.5rem;height:4px;border-radius:2px;background:var(--rk-accent)}
-.rk-page[data-font] :is(.rk-title,.rk-heading,.rk-metric-value){font-family:var(--rk-display)}
+.rk-page[data-font] :is(.rk-title,.rk-heading,.rk-metric-value,.rk-statement-figure){font-family:var(--rk-display)}
+.rk-page[data-font] .rk-statement[data-lead] .rk-statement-text{font-family:var(--rk-display)}
 .rk-logo{display:block;max-width:10rem;max-height:2.75rem;width:auto;height:auto;object-fit:contain;object-position:left center}
 `;
