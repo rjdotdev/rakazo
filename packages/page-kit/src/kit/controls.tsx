@@ -439,7 +439,7 @@ export const CONTROLS_CSS = `
 .rk-button:focus-visible,.rk-link-button:focus-visible,.rk-link-text:focus-visible,.rk-text-link:focus-visible,.rk-select select:focus-visible,.rk-input:focus-visible,.rk-toggle input:focus-visible+.rk-toggle-track{outline:2px solid var(--ring);outline-offset:2px}
 .rk-copy-fallback{display:block;max-height:8em;overflow:auto;padding:6px 8px;border-radius:8px;background:var(--rk-control);font-size:12px;line-height:16px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
 .rk-arrow{flex:none;width:12px;height:12px;margin-left:3px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.rk-link-button{display:flex;align-items:center;justify-content:center;width:100%;min-height:40px;padding:0 16px;border-radius:9999px;background:var(--rk-control);color:var(--foreground);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none;transition:background-color .14s}
+.rk-link-button{display:flex;flex:1 1 8rem;align-items:center;justify-content:center;box-sizing:border-box;min-height:40px;padding:0 16px;border-radius:9999px;background:var(--rk-control);color:var(--foreground);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none;transition:background-color .14s}
 a.rk-link-button:hover{background:var(--rk-control-hover)}
 .rk-link-text{display:inline-flex;align-self:flex-start;align-items:center;color:var(--rk-accent);font-size:14px;line-height:20px;font-weight:500;letter-spacing:.1px;text-decoration:none}
 .rk-text-link{color:var(--rk-accent);font-weight:500;text-decoration:none;overflow-wrap:anywhere}
