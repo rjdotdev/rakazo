@@ -51,7 +51,7 @@ describe("double tap reaction eligibility", () => {
     expect(
       canDoubleTapReact(
         true,
-        ["text", "image", "file", "chart"].map((kind) => ({ kind })),
+        ["text", "image", "file", "chart", "card"].map((kind) => ({ kind })),
         false,
       ),
     ).toBe(true);
