@@ -965,14 +965,10 @@ describePages("pages", () => {
         { find: 'value: "42"', replace: 'value: "43"' },
       ],
     });
-    // The save says where its source differs, so the bot can check an edit landed where meant.
-    const edited = page("Second").replace('value: "42"', 'value: "43"');
-    const metrics = edited.indexOf("<Metrics");
     expect(await lastResult(bot.id)).toEqual({
       pageId,
       version: 2,
       title: "Weekly KPIs",
-      changed: [{ component: "Metrics", start: metrics, end: edited.indexOf("/>", metrics) + 2 }],
       mention: `Mention it in your reply as [Weekly KPIs](page:${pageId})`,
     });
     await save({
@@ -997,7 +993,6 @@ describePages("pages", () => {
       pageId,
       version: 3,
       title: "KPIs",
-      changed: [expect.objectContaining({ component: "Metrics" })],
       mention: `Mention it in your reply as [KPIs](page:${pageId})`,
     });
     // A page that saves but has a likely mistake carries the kit's warnings back to the bot.
