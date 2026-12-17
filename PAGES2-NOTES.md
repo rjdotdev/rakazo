@@ -210,14 +210,14 @@ Found 48 infos.
 
 ## Load impact (measured with the real build path)
 
-| Script | Size | gzip | brotli | Loaded |
-| --- | --- | --- | --- | --- |
-| page runtime (every page) | 643,334 B | 193,454 | 163,075 | always |
-| d3 | 283,813 | 96,473 | 81,278 | only a page that imports d3 |
-| three | 749,813 | 192,249 | 155,871 | only a page that imports three |
-| font-serif | 24,354 | 18,409 | | only a page with `font: "serif"` |
-| font-grotesk | 17,943 | 13,577 | | likewise |
-| font-mono | 29,380 | 22,186 | | likewise |
+| Script                    | Size      | gzip    | brotli  | Loaded                           |
+| ------------------------- | --------- | ------- | ------- | -------------------------------- |
+| page runtime (every page) | 643,334 B | 193,454 | 163,075 | always                           |
+| d3                        | 283,813   | 96,473  | 81,278  | only a page that imports d3      |
+| three                     | 749,813   | 192,249 | 155,871 | only a page that imports three   |
+| font-serif                | 24,354    | 18,409  |         | only a page with `font: "serif"` |
+| font-grotesk              | 17,943    | 13,577  |         | likewise                         |
+| font-mono                 | 29,380    | 22,186  |         | likewise                         |
 
 A page that uses none of them loads only the runtime, which is unchanged by this phase. The first
 design put fonts into the runtime (714,676 B, 247,978 gzip); that is why they became separate
@@ -293,3 +293,154 @@ a second run asks only to confirm); `routine-01-before`, `-02-confirm-routine`,
   `pageActionState` (structured, no markup). Keep trusting only ids and structured data.
 - `HostActionButton` is the shared in-place progress button; use it for new host-run buttons.
 - Wire `actions` for mobile and desktop hosts before calling the feature cross-platform.
+
+# Pages 2.0, Phase 3: page generation quality
+
+Scope is Phase 3 only: rewrite the bot-facing guide, add only the missing primitives, add rendered
+page-quality evals, and show the variety. Phase 4 is not started. Local commits only, nothing pushed.
+
+## What was built
+
+- **Guide rewrite** (`packages/page-kit/src/guide.prompt.ts`, 26,404 bytes). The old "Design rules"
+  list is now `## Design`: ten numbered principles (open with one statement; a metaphor chooses the
+  layout; one accent on a calm base; fit the chart to the data; one to three signature blocks; every
+  control works; be honest about example data and sources; keep it updatable; write like a person;
+  give charts a frame), then `## Contrasts` (weak next to strong). It adds a `### Signature blocks`
+  reference and a new `## Example` (a spending page: Statement, Status, Gauge, a Segmented Section,
+  Bars). The run instructions and the `save_page` tool definition only point at the guide, so
+  nothing else changed.
+- **Five new kit blocks**, only where the new principles had no block to use:
+  `Statement` (the opening line, with an optional big figure and tone), `Gauge` (one measure against
+  its limit), `Timeline` (work over dates: spans, milestones, a today line), `Countdown` and `Clock`
+  (live, tick once a second, bare day means local midnight, a bad zone falls back).
+- **Rendered page-quality evals.** `renderPage` (testkit) draws a page's source in the real page
+  runtime with Playwright, at 1280x900 and 390x844, returns JPEG shots plus facts (draw error,
+  heights, sideways scroll on a phone, and which buttons did nothing when pressed). The judge now
+  takes images. `suites/page-quality.ts` adds eight request cases and one batch case
+  (`page-variety`) to the `pages` suite. `PAGES_FIXTURE_VERSION` is now `pages-v3`.
+- **Proof** in `proof/phase3/` (see below).
+
+## Files
+
+New: `kit/signature.tsx`, `kit/live-time.tsx`, `kit/signature-styles.ts`, `kit/signature.test.tsx`
+(page-kit); `evals/page-render.ts`, `evals/page-render.test.ts`, `evals/suites/page-quality.ts`,
+`evals/suites/page-quality.test.ts` (testkit); `proof/phase3/` (render script, 8 sources, 9 images).
+Changed: `guide.prompt.ts`, `components.ts`, `kit/index.ts`, `kit/styles.ts`, `kit/brand.ts`,
+`kit/data.tsx` (exports `toneClass`), `kit/hostile.test.tsx`; testkit `judge.ts`, `judge.test.ts`,
+`cases.ts`, `runner.ts`, `suites/pages.ts`; `vitest.processes.json`.
+
+## Decisions and why
+
+- **The guide is the lever.** Pages came out samey because the guide listed components and gave
+  rules, not a way to choose. Principle 2 (a metaphor picks the layout) and the contrasts carry that.
+  The guide stays in one file the bot already reads; no second prompt.
+- **Five blocks, not more.** Each fills a gap a principle needs and nothing in the kit covered:
+  an opening, one-measure-vs-limit, work over dates, and two time-driven blocks for start pages and
+  events. Everything else in the proof pages is existing kit.
+- **The guide example has no accent hex.** A page-kit test forbids colour literals in any source
+  file, guide included, so the text says "a hex colour that suits the subject" instead.
+- **Images go to the judge as images.** They travel on the judge's existing `currentTurnImages`
+  path, and the prompt stays `JSON.stringify({rubric, evidence})`, so reports keep plain JSON.
+- **Facts are graded without a model.** Draw error, sideways scroll on a phone, page count and (for
+  the batch) distinct openings, accents and block overlap are deterministic. Only fit, hierarchy,
+  honesty and distinctness go to the judge, which is unqualified until a judge is configured.
+- **Playwright loads lazily** inside `renderPage`, and its test is in `vitest.processes.json`
+  because it starts a browser. `renderPage` adds the libraries and display faces the page imports
+  (`pageLibraries`), the way the app does, so a `three` or `font: "serif"` page draws as a reader
+  sees it.
+
+## Proof: eight pages, desktop and phone, side by side (`proof/phase3/`, not committed)
+
+`00-contact-sheet.png` shows all eight; `01-...` to `08-...` show each with desktop and phone side
+by side. The eight pages are written by Pi from the guide alone, as the bot would, for eight
+different requests: mission control (dark, mono, orange), morning brief (serif, crimson, day view),
+spending report (Gauge and ledger, teal), reading tracker (filters, serif, gold), sprint board
+(board, burndown, Timeline, grotesk, indigo), memo, start page (clocks, countdown, notes, violet),
+and a 3D heat pump (three, dark, blue). Each passed `checkPageSource` (what `save_page` runs) and
+drew with no error. `render.mts` rebuilds the images:
+`LD_LIBRARY_PATH=... pnpm exec tsx proof/phase3/render.mts`.
+
+Rendering found three real problems that no test caught, all fixed:
+the `Timeline` plot covered one row (`grid-row: 1 / -1` spans only explicit rows), so labels, bars
+and the today line did not line up; display fonts were not loaded in my first render because the
+script skipped `pageLibraries`; and a fleet `Table` clipped its last column on a phone, so that page
+uses `Rows`. The 3D scene was cropped on a phone until the camera backed off with the aspect ratio.
+
+## Tests (real output)
+
+New tests fail on the base sources and pass with the change (new tests kept, sources stashed):
+
+```
+FAIL |isolated| packages/page-kit/src/kit/signature.test.tsx
+  Error: Failed to resolve import "./live-time.js" from "packages/page-kit/src/kit/signature.test.tsx"
+FAIL |shared| packages/page-kit/src/kit/hostile.test.tsx
+  Error: Cannot find module './live-time.js'
+FAIL |shared| packages/testkit/src/evals/judge.test.ts > semantic judge boundary > shows the judge a rendered picture as an image, not as text in the prompt
+FAIL |shared| packages/testkit/src/evals/suites/page-quality.test.ts
+  Error: Cannot find module './page-quality.js'
+FAIL |processes| packages/testkit/src/evals/page-render.test.ts
+  Error: Cannot find module './page-render.js'
+Test Files  5 failed (5)
+```
+
+With the change (`LD_LIBRARY_PATH` set so Chromium starts):
+
+```
+pnpm exec vitest run --root . packages/page-kit packages/testkit/src/evals packages/core/src/computers
+ Test Files  68 passed (68)
+      Tests  1023 passed (1023)
+```
+
+`pnpm checks` (includes the file-length and unreferenced-export ratchets): `ℹ tests 380  ℹ pass 380  ℹ fail 0`, exit 0.
+
+`pnpm lint`: the 55 warnings and 48 infos are not from this phase. The only error left before this
+file was formatted was the phase 2 table in these notes. After formatting: exit 0.
+
+`tsrs --noEmit -p tsconfig.json` in `packages/page-kit` and `packages/testkit`: exit 0.
+
+Runtime size (`buildPageRuntime`): 652,286 B raw, 195,868 gzip, 165,059 brotli, up from 643,334 /
+193,454 / 163,075 (+8.9 KB, +2.4 KB gzip) for the five blocks. d3, three and fonts are unchanged.
+
+`pnpm exec tsx packages/testkit/src/cli/evals.ts --suite pages --list` lists the nine new cases.
+
+## Not verified
+
+- **No eval was run against a model.** The nine new cases are listed and their graders tested on
+  fabricated evidence, but no subject or judge model was called, so the guide's effect on real Pi
+  output is shown only by the eight pages I wrote, not measured. Run `pnpm test:evals:compare`
+  with a judge connection before relying on the rubrics. The judge rubrics have never met a model.
+- The proof pages were written by Pi in this session, not by the product's bot in a chat, and I
+  fixed what the renders showed. They show the guide and kit can produce this range, not that a
+  given model will.
+- `ReplyButton`s are disabled outside a chat, so the proof shows them greyed; the dead-button probe
+  in `renderPage` skips disabled buttons for the same reason.
+- The `Timeline` layout bug was a CSS layout problem jsdom cannot see. The proof renders and the
+  eval's phone-width check cover it; no test pins the layout.
+- The 3D scene is deliberately simple and drawn with software WebGL.
+- `runtime.test.tsx` failed once in a parallel full run (a frame-timing assertion) and passed in
+  isolation three times. I did not touch it.
+- Mobile and desktop apps were not opened; Statement, Gauge and Timeline are plain DOM and CSS, and
+  Countdown and Clock use `Intl` and a timer.
+
+## Risks
+
+- A longer guide costs tokens on every page-making run. It is 26.4 KB; the principles replaced a
+  shorter rules list. Measure before shipping.
+- The eight request cases each take a Chromium launch per page, about 4 s; the batch case renders
+  eight pages. The suite needs a browser where it runs.
+- The variety grader's thresholds (four openings, four accents, overlap at most 0.6) were chosen
+  from fabricated pages, not from model output; they may need tuning after a first real run.
+- A bot that copies the guide example will make every page a spending page. The contrasts and the
+  "a metaphor chooses the layout" principle are the guard, and the batch case checks for it.
+
+## What Phase 4 must know
+
+- `renderPage(source)` is the way to see a page as a reader does: use it for any page screenshot
+  or check instead of mounting the runtime again. It needs `LD_LIBRARY_PATH` for Chromium in this
+  environment and the page's libraries (`pageLibraries`) loaded, which it does.
+- `Evidence.pages[].render` exists only for cases with `renderPages: true`.
+- `JudgeInput.images` is how any case shows the judge a picture.
+- A new kit block needs: `components.ts`, a module in `kit/` (plus `kit/index.ts` for a new module),
+  a guide entry under `## Components`, a `hostile.test.tsx` entry, and CSS in a `*-styles.ts` file.
+- pnpm rewrites `pnpm-lock.yaml` here when it self-bootstraps (adds `@pnpm/exe`). That is not part
+  of this work; revert it before committing.
