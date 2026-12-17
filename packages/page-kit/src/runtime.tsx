@@ -194,6 +194,11 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
       report();
     }, 100);
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
+  // A newer version is another page to the host, so its sections are reported even if equal.
+  return () => {
+    previous = "";
+    report();
+  };
 }
 
 function mount(boot: PageBoot) {
@@ -202,7 +207,9 @@ function mount(boot: PageBoot) {
   const host =
     document.getElementById("root") ?? document.body.appendChild(document.createElement("div"));
   reportHeight(host);
-  if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
+  const reportAgain = boot.review
+    ? reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence)
+    : undefined;
   startPageState(boot.state);
   const root = createRoot(host);
   const comments = startCommentMode(host);
@@ -254,11 +261,13 @@ function mount(boot: PageBoot) {
     const { data: sources } = next;
     if (sources && next.layout === drawnLayout) {
       applyDataUpdate(() => updateDeclaredSources(sources));
+      reportAgain?.();
       return;
     }
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);
     comments.flashChanged(before);
+    reportAgain?.();
   });
 }
 
