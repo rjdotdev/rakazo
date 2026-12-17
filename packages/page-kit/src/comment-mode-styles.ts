@@ -1,4 +1,3 @@
-/** Everything comment mode draws over the page, in the page's own accent; only the working skeleton bars are neutral grey. */
 export const COMMENT_CSS = `
 html[data-rk-comment],html[data-rk-comment] *{cursor:pointer!important}
 .rk-pick,.rk-mark,.rk-flash{position:absolute;z-index:2147483646;pointer-events:none;box-sizing:border-box}

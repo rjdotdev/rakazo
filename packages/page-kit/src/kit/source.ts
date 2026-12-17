@@ -1,17 +1,11 @@
-import { pageLiveRefreshSeconds } from "@rakazo/contracts";
+import { PAGE_SOURCE_ERRORS, pageLiveRefreshSeconds } from "@rakazo/contracts";
 import { useEffect, useSyncExternalStore } from "react";
 import { applyDataUpdate } from "./data-update.js";
 import { hostMessage } from "./host-messages.js";
 
 const FETCH_MESSAGE = "rakazo-page:source-fetch";
 const ANSWER_MESSAGE = "rakazo-page:source";
-const KNOWN_ERRORS: ReadonlySet<string> = new Set([
-  "not_connected",
-  "forbidden",
-  "too_large",
-  "rate_limited",
-  "failed",
-]);
+const KNOWN_ERRORS: ReadonlySet<string> = new Set(PAGE_SOURCE_ERRORS);
 
 type SourceRecord = {
   value: unknown;
@@ -66,7 +60,6 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   entry.inFlight = false;
   entry.lastAt = Date.now();
   if (data.ok === true && "value" in data) {
-    // The first reading replaces the snapshot the page opened with; only a later one is news.
     const news = entry.state.fresh && !sameValue(entry.state.value, data.value);
     const update = () =>
       commit(entry, {
@@ -116,10 +109,8 @@ function declaredSources(): Record<string, unknown> | undefined {
   return (globalThis as { __rakazoPageSources?: Record<string, unknown> }).__rakazoPageSources;
 }
 
-/** The sources the page just loaded declares, for a redrawn page to refresh what it already read. */
 export const declaredNow = () => declaredSources() ?? {};
 
-/** What a declared source holds: its snapshot and reading time, and how often it is live. */
 function declaredSnapshot(declared: unknown) {
   const record = declared as {
     value?: unknown;
@@ -137,20 +128,13 @@ function declaredSnapshot(declared: unknown) {
   };
 }
 
-/**
- * Draws a newer saved version's data into the running page: the sources it declares now, without
- * redrawing the page. A source already read live keeps that reading, which is newer than any
- * snapshot. Returns whether the data changed.
- */
 export function updateDeclaredSources(next: Record<string, unknown>): boolean {
   (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
   let changed = false;
   for (const entry of entries.values()) {
-    // A new version has its own host follower. Even a fresh reading needs a new subscription.
     entry.inFlight = false;
     entry.lastAt = 0;
     if (!Object.hasOwn(next, entry.id)) {
-      // No longer declared: nothing may read it live or keep showing what it read.
       entry.live = false;
       entries.delete(entry.id);
       commit(entry, {
@@ -166,7 +150,6 @@ export function updateDeclaredSources(next: Record<string, unknown>): boolean {
     const { value, asOf, live, seconds } = declaredSnapshot(next[entry.id]);
     entry.declaredSeconds = seconds;
     const liveNow = live && liveAvailable();
-    // Live became static or the other way round: the old reading is not this source's any more.
     const rebound = entry.live !== liveNow;
     entry.live = liveNow;
     if (rebound)

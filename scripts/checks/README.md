@@ -2,6 +2,10 @@
 
 Fast, offline checks of repo conventions. Run them with `pnpm checks`; CI runs every `*.test.mjs` here in the lint job, so keep each one to plain Node with no build step and well under a second.
 
+## New comments
+
+`pnpm lint` checks added or edited JavaScript and TypeScript comments against the PR merge commit’s first parent in CI and against `HEAD` locally, including untracked files. Use `BASE_SHA=<commit> pnpm lint` to check a whole branch. Prefer names, types and checks to narration. Keep license headers and tool directives. For behavior outside the project’s control, name the constraint: `// External (React): Fiber keys vary between renderers.`
+
 ## Ratchets
 
 A ratchet lets a rule land before the old code is clean. Each rule freezes today's count of violations per file in a baseline. A file above its count fails, and a file missing from the baseline is allowed none, so new code obeys the rule at once.

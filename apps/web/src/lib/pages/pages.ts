@@ -84,7 +84,6 @@ export type PageContent = {
   readImage: (imageId: string) => { queryKey: QueryKey; queryFn: () => Promise<PageImageSource> };
 };
 
-/** A page version as the frame draws it; `revision` tells one version from another with equal code. */
 type DrawnPage = { code: string; images: Record<string, string>; revision: PageContent };
 
 export function usePageContent(
@@ -173,15 +172,12 @@ export function usePageDocument(
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
   runRoutine = false,
-  /** A new version is drawn into the running frame instead of loading the document again. */
   inPlace = false,
-  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
   actions = false,
 ): {
   document: string | null;
   failed: boolean;
   retry: () => void;
-  /** The newest version, which differs from what `document` boots with once a newer one is saved. */
   latest?: DrawnPage;
   booted?: DrawnPage;
 } {
@@ -197,9 +193,6 @@ export function usePageDocument(
   savedState.current = state;
   const latestCode = content?.code;
   const latestImages = usePageImages(content);
-  // The document boots with a version that has everything it draws, and a newer one is drawn in
-  // place. It boots from the newest again whenever it is rebuilt for another reason (a theme change)
-  // or the newest needs a library or typeface the booted one lacks, which only a rebuild can load.
   const latest =
     latestCode !== undefined && latestImages !== undefined
       ? { code: latestCode, images: latestImages, revision: content! }
@@ -229,7 +222,6 @@ export function usePageDocument(
   if (builtFor !== rebuildKey) setBuiltFor(rebuildKey);
   const code = inPlace ? first?.code : latestCode;
   const images = inPlace ? first?.images : latestImages;
-  // A library is fetched only for a page that imports it, and then kept for the session.
   const libraryNames = code === undefined ? [] : pageLibraries(code);
   const libraries = useQueries({
     queries: libraryNames.map((name) => ({
@@ -384,7 +376,6 @@ export function usePageSourceReader(
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
-/** Confirms the person's AI data sharing before a message about a page goes to its chat. */
 export async function ensurePageAiConsent(
   rpc: RpcClient,
   chat: { botId: string } | { groupId: string },
@@ -393,9 +384,7 @@ export async function ensurePageAiConsent(
   await ensureAiDataConsent({
     uses: ASK_USES,
     status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
-    // A page that closes takes its unanswered prompt with it.
     prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-    // An accepted grant can also be serving another open page.
     allow: (input) => rpc.aiConsent.allow(input),
   });
 }
@@ -434,9 +423,7 @@ export async function askPageBot(
 type Dock = {
   node: HTMLElement | null;
   page: { id: string; title: string } | null;
-  /** The owner's queued page comments: the composer's send sends them when nothing is typed. */
   comments: { count: number; send: () => void } | null;
-  /** Where the composer shows the queued comments' count pill, left of its send button. */
   commentSlot: HTMLElement | null;
 };
 
@@ -535,7 +522,6 @@ export function usePageSession(): PageSession | null {
   return useContext(PagesContext)?.session ?? null;
 }
 
-/** Whether the open page has comments queued, which the composer's send then sends. */
 export function usePageCommentsQueued(): boolean {
   const dock = usePageSession()?.dock;
   return useSyncExternalStore(

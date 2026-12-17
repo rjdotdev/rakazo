@@ -40,12 +40,6 @@ export function pageWidget(source: string): DeclaredWidget | undefined {
   return found;
 }
 
-/**
- * Page JSX to a CommonJS body. The save check compiles once and keeps the viewer code. The
- * page-sources comment is blanked, line breaks kept, so the viewer never carries a live source's
- * tool or arguments. Every element carries its source range (`data-rk`), which is how a comment
- * picked in the viewer finds its place in the source.
- */
 export function compilePageSource(source: string): string {
   const blank = (comment: string) => comment.replace(/[^\n]/g, "");
   return transform(
@@ -59,7 +53,6 @@ export function compilePageSource(source: string): string {
   ).code;
 }
 
-/** The write actions a page declares, in a comment of their own on lines of their own. */
 const ACTIONS_PRAGMA = /^[ \t]*\/\*(?!\*)[ \t]*page-actions[ \t]*\r?\n([\s\S]*?)\*\/[ \t]*$/m;
 
 export const SOURCES_PRAGMA = /^\uFEFF?\s*\/\*(?!\*)[ \t]*page-sources[ \t]*\r?\n([\s\S]*?)\*\//;
@@ -100,11 +93,6 @@ function liveOf(id: string, entry: unknown): PageLiveBinding | null {
   return parsed.data;
 }
 
-/**
- * The write actions a page declares, by id, checked for shape and size. They are read back from
- * the stored source whenever a viewer asks to run one, never from the viewer, and the viewer code
- * carries none of them.
- */
 export function pageActions(source: string): Record<string, PageAction> {
   const match = ACTIONS_PRAGMA.exec(source);
   if (!match) return {};
@@ -136,12 +124,6 @@ export function pageLiveBindings(source: string): Record<string, PageLiveBinding
   return bindings;
 }
 
-/**
- * A page may open with a comment declaring data sources: `/* page-sources` then a JSON object
- * of snapshots keyed by id. useSource reads them back. A source with `live` is also refreshed by
- * the host; the viewer code keeps only whether it is live and how often, never the tool or args.
- * Returns the sources as JSON, or "" when the page declares none.
- */
 export function declaredSources(source: string): string {
   const declared = declaredObject(source);
   if (!declared) return "";
@@ -158,12 +140,6 @@ export function declaredSources(source: string): string {
   return JSON.stringify(visible);
 }
 
-/**
- * The page as the viewer runs it, compiled here so the viewer ships without the compiler. Its
- * sources come last, on a line of their own (see `viewer-code.ts`), so error line numbers still
- * match the source, and a page that cannot compile becomes code that throws, which the viewer
- * shows as the page's error.
- */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
     return withDataBlock(

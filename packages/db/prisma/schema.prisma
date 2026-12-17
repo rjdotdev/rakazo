@@ -1793,8 +1793,6 @@ model Run {
   delegatedFromRunId   String?
   checkpoint           String?
   clientNonce          String?
-  /// For a turn that answers an owner's comments on a page: the page, its version and the source
-  /// ranges the turn may change (PageEditScope). `saved` names the version it committed.
   pageEdit             Json?
   sourceMessageId      String?
   sourceMessage        Message?          @relation("RunSourceMessage", fields: [sourceMessageId], references: [id], onDelete: SetNull)
@@ -3053,9 +3051,7 @@ model PageReaderState {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   spaceId   String
   values    Json
-  /// Digest of the write actions this reader allowed the page to offer; none until they do.
   actionsConsent String?
-  /// The one run of a write action this reader was last shown and may still confirm; cleared when it runs.
   actionConfirmation String?
   updatedAt DateTime @updatedAt
 

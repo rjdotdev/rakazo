@@ -2,7 +2,6 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { activeBotId, completeOnboarding, rpc, signup } from "../helpers/helpers";
 
-/** The page document, two sandboxed frames down. */
 function pageFrame(page: Page, title: string) {
   return page
     .locator(`iframe[title="${title}"]`)
@@ -18,7 +17,6 @@ async function start(page: Page, label: string) {
   await completeOnboarding(page);
 }
 
-/** A scripted bot saves the page; the owner opens it from its card. */
 async function savePage(page: Page, call: Record<string, unknown>, title: string) {
   const composer = page.getByRole("combobox", { name: /^Message/ });
   await composer.fill(`call save_page with ${JSON.stringify({ title, ...call })}\nthen say Done.`);
@@ -62,14 +60,12 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   const button = frame.getByRole("button", { name: "Email the team" });
   await expect(button).toBeVisible();
 
-  // The first click asks once to allow what the page declares.
   await button.click();
   const allow = page.getByRole("alertdialog");
   await expect(allow.getByText("Let this page offer these actions?")).toBeVisible();
   await expect(allow.getByText("Gmail send email")).toBeVisible();
   await allow.getByRole("button", { name: "Allow" }).click();
 
-  // Then each run says exactly what it will do, and waits for a click.
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByText("team@example.test")).toBeVisible();
   await expect(confirm.getByText("Three on track, one in review.")).toBeVisible();
@@ -82,7 +78,6 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   await expect(frame.getByRole("button", { name: /Done/ })).toBeVisible({ timeout: 30_000 });
   await page.unroute("**/rpc/pages/runAction");
 
-  // The allowance is kept: the next run goes straight to its confirmation.
   await expect(frame.getByRole("button", { name: "Email the team" })).toBeVisible({
     timeout: 15_000,
   });
@@ -280,7 +275,6 @@ const BRAND_SOURCE = `export default function Fernhill() {
 test("a branded page reads well in light and dark", async ({ page }, testInfo) => {
   await start(page, "brand");
   await page.setViewportSize({ width: 1280, height: 1250 });
-  // An invented badge logo, drawn here and kept with the page.
   const logo = await page.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 440;

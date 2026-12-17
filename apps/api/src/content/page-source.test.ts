@@ -116,7 +116,7 @@ describe("confirmed page batches", () => {
       ALICE,
       { pageId: INPUT.pageId, what: "action", tool },
       { tools: [{ tool_slug: "GMAIL_FETCH_EMAILS" }, { tool_slug: second }] },
-      { write: true, timeoutMs: 1000, operationId: "confirmed" },
+      { write: true, timeoutMs: 1000, operationId: "confirmed", beforeExecute: async () => {} },
     );
     return { run, executed };
   }

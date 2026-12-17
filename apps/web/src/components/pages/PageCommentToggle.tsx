@@ -3,10 +3,6 @@ import { Button } from "@rakazo/ui-web";
 import { MessageCircle } from "lucide-react";
 import { IconTooltip } from "../IconTooltip";
 
-/**
- * Turns the owner's comment mode on the open page on or off: an outline pill beside Share, filled
- * with the accent while comment mode is on. The reviewers' Comments button is a separate icon button.
- */
 export function PageCommentToggle({
   on,
   onChange,

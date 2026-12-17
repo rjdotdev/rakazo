@@ -57,7 +57,6 @@ it("draws a data-only version into the running page, and keeps what the reader d
   });
   expect(texts()).toEqual(["4 in stock", "1 taps"]);
 
-  // Only the figure changes: the page is not redrawn, so the tap count stays.
   const root = document.querySelector("main");
   await fromHost({
     type: "rakazo-page:swap",
@@ -72,7 +71,6 @@ it("draws a data-only version into the running page, and keeps what the reader d
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(source(7)), images: { logo } });
   expect(document.querySelector('img[alt="Logo"]')?.getAttribute("src")).toBe(logo);
 
-  // A change to the layout redraws the page as before.
   await fromHost({
     type: "rakazo-page:swap",
     code: pageViewerCode(source(7, "Warehouse")),

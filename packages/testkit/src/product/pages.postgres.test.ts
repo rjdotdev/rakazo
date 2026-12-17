@@ -921,7 +921,6 @@ describePages("pages", () => {
     });
     expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 3 });
 
-    // Layout, or a bot asking for a new page this way, is refused and nothing is stored.
     await save({ pageId, dataOnly: true, source: source(20, "Renamed") });
     expect(await lastResult(bot.id)).toMatchObject({
       error: expect.stringMatching(/layout outside it changed/),

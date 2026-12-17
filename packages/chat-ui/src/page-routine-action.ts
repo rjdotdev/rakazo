@@ -4,7 +4,6 @@ import { isServerUnreachable, isUnreadableResponse, newClientId } from "@rakazo/
 import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
-/** How a button in the page can follow the run: asking, running and how it ended. */
 export type PageRunReport = (state: PageActionStateName) => void;
 type Offer = { name: string; retry: boolean; cancel(): void; run(): void };
 

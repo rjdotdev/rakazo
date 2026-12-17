@@ -55,7 +55,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
       await flush();
     });
 
-  // Comment mode off: a click is the page's own.
   await click(document.querySelector(".rk-text")!);
   expect(picks()).toHaveLength(0);
 
@@ -68,7 +67,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     label: "Rent is due on the first.",
   });
 
-  // The hover outline follows the pointer and leaves with it when it goes out of the frame.
   const outline = () => document.querySelector(".rk-pick")?.hasAttribute("data-show");
   const line = document.querySelector(".rk-text")!;
   line.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
@@ -76,13 +74,11 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   line.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
   expect(outline()).toBe(false);
 
-  // The click that ends a text selection is the selection's own; the next press starts afresh.
   getSelection()?.selectAllChildren(document.querySelector(".rk-text")!);
   await click(document.querySelector("tbody td")!);
   expect(picks()).toHaveLength(1);
   document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
 
-  // A table row is picked inside the table that draws it, by its position.
   await click(document.querySelectorAll("tbody tr")[1]!.querySelector("td")!);
   const table = range("Table");
   expect(picks()[1]).toMatchObject({
@@ -91,7 +87,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   const rowPath = (picks()[1]!.anchor as { path: number[] }).path;
   expect(rowPath.at(-1)).toBe(1);
 
-  // The host asks for the live position of the picked row and gets one; a lost one comes back empty.
   const track = {
     id: "a",
     n: 1,
@@ -103,7 +98,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     type: "rakazo-page:comment-track",
     anchors: [
       track,
-      // Nothing like it is left: lost, never moved to another block or to the section around it.
       { ...track, id: "gone", n: 2, hash: "deadbeef", start: 1, end: 2, component: "Gone" },
     ],
   });
@@ -114,7 +108,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     }),
   );
 
-  // A queued block wears its number, and only the one still on the page.
   const badges = document.querySelectorAll<HTMLElement>(".rk-badge");
   expect([...badges].map((badge) => badge.textContent)).toEqual(["1"]);
   expect(picks()).toHaveLength(2);
@@ -136,12 +129,10 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   await fromHost({ type: "rakazo-page:comment-track", anchors: [track] });
   await vi.waitFor(() => expect(line.hasAttribute("data-rk-bar")).toBe(false));
 
-  // A new version swaps in without reloading, and only the changed block flashes.
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(CHANGED), images: {} });
   expect(document.querySelector(".rk-text")?.textContent).toBe("Rent is due on the 5th.");
   expect(document.querySelectorAll(".rk-flash")).toHaveLength(1);
 
-  // A block someone rewrote is no longer the block that was picked: its marker drops.
   const real = Element.prototype.getBoundingClientRect;
   const layout = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (
     this: Element,
@@ -164,7 +155,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     ).toMatchObject({ rects: { a: null } }),
   );
 
-  // Of a block's rows, only the one that changed flashes: the second row, not the whole table.
   await fromHost({
     type: "rakazo-page:swap",
     code: pageViewerCode(reordered.replace("$3,340", "$3,400")),
@@ -177,7 +167,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
   ).toBe("4px");
   layout.mockRestore();
 
-  // Leaving comment mode gives the click back to the page.
   await fromHost({ type: "rakazo-page:comment-mode", on: false });
   await click(document.querySelector(".rk-text")!);
   expect(picks()).toHaveLength(2);

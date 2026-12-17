@@ -4,7 +4,6 @@ import { pageCommentStore } from "./page-comment-queue";
 
 type CommentPage = { id: string; version: number; botId: string | null; groupId: string | null };
 
-/** The owner's comment mode for the open page on the phone: the shared queue, sent to the bot. */
 export function usePageCommenting(page: CommentPage | undefined, onChanged: () => void) {
   return usePageComments({
     page,

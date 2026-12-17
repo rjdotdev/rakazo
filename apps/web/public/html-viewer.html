@@ -47,7 +47,6 @@ addEventListener("message", (event) => {
     } else if (data && data.type === "rakazo-page:run-routine" && typeof data.id === "string" && data.id.length <= 128) {
       parent.postMessage({ type: data.type, id: data.id, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:run-action" && typeof data.id === "string" && data.id.length <= 64) {
-      // Only the action's id and its bounded input values go up; the tool and arguments are in the stored page.
       const values = {};
       if (data.values && typeof data.values === "object") {
         for (const name of Object.keys(data.values).slice(0, 8)) {
@@ -63,7 +62,6 @@ addEventListener("message", (event) => {
       // Only the source's id goes up. The tool and arguments are in the stored page, never in this message.
       parent.postMessage({ type: data.type, id: data.id }, "*");
     } else if (data && data.type === "rakazo-page:comment-pick" && data.anchor && typeof data.anchor === "object" && data.rect && typeof data.rect === "object") {
-      // Display data for the host's comment form: the host checks every field before using one.
       const { start, end, hash, component, occurrence, path, quote } = data.anchor;
       const { x, y, width, height } = data.rect;
       parent.postMessage({ type: data.type, label: String(data.label).slice(0, 120), rect: { x, y, width, height },
@@ -112,7 +110,6 @@ addEventListener("message", (event) => {
     preview.contentWindow.postMessage(answer, "*");
     return;
   }
-  // How a run button's run is going: a state word and a short reason, rebuilt field by field.
   if (event.data && event.data.type === "rakazo-page:action-state") {
     const states = ["idle", "confirming", "running", "done", "failed"];
     if (!states.includes(event.data.state) || (event.data.kind !== "action" && event.data.kind !== "routine")) return;
@@ -137,8 +134,6 @@ addEventListener("message", (event) => {
     preview.contentWindow.postMessage(answer, "*");
     return;
   }
-  // Comment mode and the anchors to follow, and a new version of the page to draw in place. The
-  // app is as trusted as the page document it sent, so these pass with only their fields kept.
   if (event.data?.type === "rakazo-page:comment-mode") {
     preview.contentWindow.postMessage({ type: event.data.type, on: event.data.on === true }, "*");
     return;

@@ -10,12 +10,6 @@ import type { PageActionReport } from "./page-action-report";
 type Report = PageActionReport;
 type Step = { kind: "allow" | "run"; preview: PageActionPreview; answer: (yes: boolean) => void };
 
-/**
- * A page's write actions for its owner. The first time a page's actions are used, and again when
- * its declaration changes, the owner allows them as a set; every run is confirmed on its own.
- * The page reaches here only with an action's id and its declared inputs, and the server finds
- * the tool and fixed arguments in the stored page.
- */
 export function usePageActions(rpc: RpcClient, pageId: string | null, version: number | undefined) {
   const { t } = useLingui();
   const scope = useRef<{ pageId: string | null; version?: number; signal: AbortSignal }>(null);
@@ -28,7 +22,6 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
     return () => {
       controller.abort();
       busy.current = false;
-      // A question left open is answered no, so its run ends and its button goes back to idle.
       asking.current?.(false);
     };
   }, [pageId, version]);

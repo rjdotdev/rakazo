@@ -209,7 +209,6 @@ export type EvalCase = {
     instructions?: Record<string, string>;
   };
   grade: (evidence: Evidence) => Criterion[];
-  /** Draw each saved page in the real page runtime, so grading and the judge can see it. */
   renderPages?: true;
   judge?: (evidence: Evidence) => JudgeInput;
   /**

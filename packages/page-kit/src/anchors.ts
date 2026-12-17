@@ -1,19 +1,15 @@
 /// <reference path="./sucrase-parser.d.ts" />
-// Sucrase's own parser, pinned with it, so the ranges are the ones the compiler reads.
 import { parse } from "sucrase/dist/parser/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
 
-/** One JSX element in the page source: where it sits, what it is called, and what it says. */
 type SourceElement = {
   start: number;
   end: number;
-  /** Where the tag name ends, so an attribute can be written after it. */
   nameEnd: number;
   name: string;
   hash: string;
 };
 
-/** Eight hex digits that change with the text. It tells edited text from moved text, nothing more. */
 export function sourceHash(text: string): string {
   let hash = 0x811c9dc5;
   for (let index = 0; index < text.length; index++) {
@@ -24,10 +20,6 @@ export function sourceHash(text: string): string {
 
 type Frame = { start: number; name: string; nameEnd: number; opening: boolean };
 
-/**
- * Every JSX element of a page, in source order of their start. Fragments have no name to stamp and
- * are left out. A source the parser rejects has none.
- */
 export function pageElements(source: string): SourceElement[] {
   let tokens: ReturnType<typeof parse>["tokens"];
   try {
@@ -55,7 +47,6 @@ export function pageElements(source: string): SourceElement[] {
         closing = true;
         continue;
       }
-      // `<A.B>` is a name, a dot and a name; the attribute goes after the last of them.
       let at = index + 1;
       let nameEnd = token.end;
       while (tokens[at]?.type === TokenType.jsxName) {
@@ -88,7 +79,6 @@ export function pageElements(source: string): SourceElement[] {
   return found.sort((a, b) => a.start - b.start || b.end - a.end);
 }
 
-/** The source with each element carrying `data-rk="start:end:hash:name"`, positions in `source`. */
 export function stampElements(source: string): string {
   let out = "";
   let from = 0;
@@ -99,15 +89,8 @@ export function stampElements(source: string): string {
   return out + source.slice(from);
 }
 
-/** What a comment's anchor needs to find its element again. */
 type PageAnchor = { start: number; end: number; hash: string; quote?: string };
 
-/**
- * The element an anchor means in the page as it is now: the one at the same range with the same
- * text, else the one with the same text elsewhere (nearest first), else the smallest element that
- * holds the quote. Nothing past that: an anchor that finds none is lost, never moved to another
- * block or to the section around it.
- */
 export function resolveAnchor(
   source: string,
   anchor: PageAnchor,
@@ -133,11 +116,6 @@ export function resolveAnchor(
   return nearest(holding.filter((element) => element.end - element.start === smallest));
 }
 
-/**
- * Whether `after` differs from `before` anywhere outside `ranges` (positions in `before`): every
- * stretch of `before` between the ranges must come through unchanged and in order, and what sits
- * in a range, or grows out of its edge, may be anything.
- */
 export function changesOutside(
   before: string,
   after: string,
@@ -170,10 +148,6 @@ export function changesOutside(
   return false;
 }
 
-/**
- * The one smallest element that holds `words`, ignoring case, or why there is not one: how many
- * elements tie for smallest (0 when none holds them).
- */
 export function elementNamedBy(
   source: string,
   words: string,

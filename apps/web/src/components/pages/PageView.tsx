@@ -69,7 +69,6 @@ export function PageView({
   onAsk?: (text: string) => Promise<string | null>;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
   actionOutcomes?: ComponentProps<typeof PageDrawing>["actionOutcomes"];
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
     report: PageActionReport,
@@ -84,9 +83,7 @@ export function PageView({
   compact?: boolean;
   /** Said in place of the page when it could not be opened. */
   notice?: ReactNode;
-  /** The owner's comment mode; Escape leaves it before it closes the page. */
   comments?: PageFrameComments;
-  /** A newer version of the page, drawn in place whether or not comment mode exists. */
   swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();

@@ -3,16 +3,13 @@ import type {
   PageRect as Rect,
   PageTrackedAnchor as Tracked,
 } from "@rakazo/contracts";
-import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
+import {
+  PAGE_COMMENT_LABEL_MAX,
+  PAGE_COMMENT_QUOTE_MAX,
+  PAGE_COMMENTS_MAX,
+} from "@rakazo/contracts";
 import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { hostMessage } from "./kit/host-messages.js";
-
-/**
- * Comment mode inside the viewer. The compiled page stamps every element with its source range
- * (`data-rk`), and React keeps that stamp on the element's fiber, so a click maps to the source
- * without the stamp having to reach the DOM. The host only ever receives a structured anchor, a
- * short label and a rectangle; it never receives markup.
- */
 
 type Fiber = {
   tag: number;
@@ -35,7 +32,6 @@ type Stamped = {
 
 const HOST_COMPONENT = 5;
 const STAMP = /^(\d+):(\d+):([0-9a-f]{8}):([\w.$]+)$/;
-// Rows, headings and single figures are picked inside the component that draws them; a whole chart is not.
 const INNER = "tr,li,h1,h2,h3,h4,h5,h6,[role=row],[role=listitem],.rk-metric";
 const INLINE = new Set([
   "a",
@@ -54,39 +50,29 @@ const INLINE = new Set([
   "kbd",
   "br",
 ]);
-const MAX_QUOTE = 200;
 const MAX_FLASHES = 40;
-// How far an outline stands off the block it marks, so it never hugs the text.
 const PAD = 6;
 const TEXT_PAD = 3;
-const MAX_LABEL = 120;
 
 const normalize = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 
-/** What an element says, with its separate text pieces (a figure and its caption) kept apart. */
 function labelOf(element: Element) {
   const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   const pieces: string[] = [];
   for (let node = words.nextNode(); node; node = words.nextNode())
     pieces.push(node.nodeValue ?? "");
-  return normalize(pieces.join(" ")).slice(0, 120);
+  return normalize(pieces.join(" ")).slice(0, PAGE_COMMENT_LABEL_MAX);
 }
 
-// These read React's own fiber fields, which React does not promise to keep. The tests in
-// comment-mode.test.tsx run on the real React, so an upgrade that renames one fails them.
-function fiberOf(node: Node): Fiber | null {
-  for (const key in node) if (key.startsWith("__reactFiber$")) return (node as never)[key];
+// External (React): Fiber keys have a per-renderer suffix and the container can point to the stale alternate.
+function fiberOf(node: Node, prefix = "__reactFiber$"): Fiber | null {
+  for (const key in node) if (key.startsWith(prefix)) return Reflect.get(node, key);
   return null;
 }
 
-/** The page's current fiber tree: the container's first fiber may be the stale one of two. */
 function rootFiber(root: Element): Fiber | null {
-  for (const key in root) {
-    if (!key.startsWith("__reactContainer$")) continue;
-    const container = (root as never)[key] as Fiber;
-    return (container.stateNode as { current: Fiber } | null)?.current ?? null;
-  }
-  return null;
+  const container = fiberOf(root, "__reactContainer$");
+  return (container?.stateNode as { current: Fiber } | null)?.current ?? null;
 }
 
 function hostOf(fiber: Fiber): Element | null {
@@ -102,7 +88,6 @@ function stampOf(fiber: Fiber) {
   return match ? { start: +match[1]!, end: +match[2]!, hash: match[3]!, name: match[4]! } : null;
 }
 
-/** Every stamped element of the page now on screen, in drawing order. */
 function stampedElements(root: Element): Stamped[] {
   const top = rootFiber(root);
   const found: Stamped[] = [];
@@ -121,17 +106,14 @@ function stampedElements(root: Element): Stamped[] {
   return found;
 }
 
-/** The elements a person means by a block: not the whole page, not a word inside a line. */
 function isBlock(name: string, host: Element): boolean {
   if (name === "Page" || INLINE.has(name)) return false;
   const { width, height } = host.getBoundingClientRect();
-  // A box with no size at all cannot be pointed at; jsdom has no layout, so it passes.
   return !((width > 0 && width < 24) || (height > 0 && height < 16));
 }
 
 type Block = { stamp: Stamped; inner: Element | null; element: Element };
 
-/** The block under a node: the nearest stamped element that is a block, and the row inside it. */
 function blockAt(target: Node, root: Element): Block | null {
   const start = target instanceof Element ? target : target.parentElement;
   if (!start || !root.contains(start)) return null;
@@ -178,7 +160,6 @@ function pathTo(host: Element, element: Element): number[] {
   return path;
 }
 
-/** Where the quote is drawn inside an element; null when the element no longer says it. */
 function quoteRect(element: Element, quote: string): Rect | null {
   if (!normalize(element.textContent).includes(quote)) return null;
   const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
@@ -218,8 +199,8 @@ function trackedAnchors(value: unknown): Tracked[] {
             component: a.component,
             occurrence: a.occurrence!,
             path: a.path,
-            quote: a.quote?.slice(0, MAX_QUOTE),
-            label: a.label?.slice(0, MAX_LABEL),
+            quote: a.quote?.slice(0, PAGE_COMMENT_QUOTE_MAX),
+            label: a.label?.slice(0, PAGE_COMMENT_LABEL_MAX),
             n: a.n!,
             state: a.state,
           },
@@ -228,18 +209,15 @@ function trackedAnchors(value: unknown): Tracked[] {
   });
 }
 
-/** The rows and single figures inside a block, not its headings. */
 const rowsIn = (block: Element) =>
   [...block.querySelectorAll(INNER)].filter((row) => !row.matches("h1,h2,h3,h4,h5,h6"));
 
 type Placed = { element: Element; rect: Rect };
 
-/** The picked row or words inside a block found again, or null when the block no longer has them. */
 function within(base: Element | undefined, anchor: Tracked): Placed | null {
   let element: Element | undefined = base;
   for (const index of anchor.path ?? []) element = element?.children[index];
   if (!element) return null;
-  // A row someone moved still says what it said: follow it among its neighbours.
   if (!anchor.quote && anchor.path?.length && anchor.label && labelOf(element) !== anchor.label) {
     const moved = [...(element.parentElement?.children ?? [])].find(
       (sibling) => labelOf(sibling) === anchor.label,
@@ -250,10 +228,6 @@ function within(base: Element | undefined, anchor: Tracked): Placed | null {
   return rect && { element, rect };
 }
 
-/**
- * Where a tracked anchor is drawn now, found as the server finds it: its range and text, else the
- * same text elsewhere. A block that is no longer there is not drawn: its marker drops.
- */
 function place(all: Stamped[], anchor: Tracked): Placed | null {
   const exact = all.filter(
     (s) => s.start === anchor.start && s.end === anchor.end && s.hash === anchor.hash,
@@ -266,7 +240,6 @@ function post(message: object) {
   window.parent?.postMessage(message, "*");
 }
 
-/** Puts `box` over a rectangle of the page, `pad` off it and rounded like the element it marks. */
 function lay(box: HTMLElement, rect: Rect, element: Element | null, pad: number) {
   const radius = element ? Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) : 0;
   Object.assign(box.style, {
@@ -282,14 +255,9 @@ const SMALL_FIGURE = 32;
 
 const MAX_BLOCK_BARS = 4;
 const BAR_HEIGHT = 14;
-/** Bar widths as a share of the space they sit in, varied so the lines do not look stamped. */
 const BAR_WIDTHS = [0.7, 0.45, 0.85, 0.55];
 const CHART_BARS = [1, 0.7, 0.45];
 
-/**
- * What a skeleton replaces in a block: its text-bearing elements and large drawings. A row's every
- * cell is one; in any other block the first words and any heading stay as its title.
- */
 function skeletonOf(host: Element): { text: Element[]; figures: Element[] } {
   const leaves = [host, ...host.querySelectorAll("*")].filter(
     (element) =>
@@ -299,7 +267,6 @@ function skeletonOf(host: Element): { text: Element[]; figures: Element[] } {
     leaves.length > 1 && !host.matches("tr,[role=row],li")
       ? leaves.slice(1).filter((element) => !element.matches("h1,h2,h3,h4,h5,h6,[role=heading]"))
       : leaves;
-  // Icons stay as they are.
   const figures = [...host.querySelectorAll("svg")].filter(
     (svg) =>
       !svg.parentElement?.closest("svg") && svg.getBoundingClientRect().height > SMALL_FIGURE,
@@ -307,7 +274,6 @@ function skeletonOf(host: Element): { text: Element[]; figures: Element[] } {
   return { text, figures };
 }
 
-/** The page-space rectangles of the bars drawn in place of `host`'s body. */
 function barRects(host: Element, text: Element[], figures: Element[]): Rect[] {
   const rects: Rect[] = [];
   const row = host.matches("tr,[role=row]");
@@ -348,7 +314,6 @@ function barRects(host: Element, text: Element[], figures: Element[]): Rect[] {
   return rects;
 }
 
-/** A CSS colour as red, green and blue, whatever notation the browser resolved it to. */
 function channels(color: string): [number, number, number] | undefined {
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
   if (!pixel) return undefined;
@@ -358,7 +323,6 @@ function channels(color: string): [number, number, number] | undefined {
   return [r, g, b];
 }
 
-/** Starts listening for the host's comment messages; the page's root is `root`. */
 export function startCommentMode(root: Element) {
   const style = document.createElement("style");
   style.textContent = COMMENT_CSS;
@@ -375,13 +339,11 @@ export function startCommentMode(root: Element) {
   let scheduled = false;
   let on = false;
 
-  /** The page's accent as the browser resolves it. */
   const accent = () => {
     layer.style.color = "var(--rk-accent)";
     return channels(getComputedStyle(layer).color);
   };
 
-  /** Draws each tracked block: its outline and badge, and bars over a block being changed. */
   const draw = (found: Map<string, Placed | null>) => {
     const showing = new Set<string>();
     const busy = new Set<Element>();
@@ -427,7 +389,6 @@ export function startCommentMode(root: Element) {
       for (const hidden of [...text, ...figures]) {
         if (!hidden.hasAttribute("data-rk-bar")) hidden.setAttribute("data-rk-bar", "");
       }
-      // Bars are reused between draws so their shimmer does not restart as the page scrolls.
       const bars = skeletons.get(element) ?? [];
       const rects = barRects(element, text, figures);
       while (bars.length > rects.length) bars.pop()?.remove();
@@ -509,15 +470,13 @@ export function startCommentMode(root: Element) {
   const click = (event: Event) => {
     event.preventDefault();
     event.stopImmediatePropagation();
-    // The click that ends a text selection belongs to the selection, which `select` picks.
     if (!getSelection()?.isCollapsed) return;
     if (event.target instanceof Node) pick(event.target);
   };
   const select = () => {
-    // After the browser has settled the selection this mouse-up made.
     setTimeout(() => {
       const selection = getSelection();
-      const quote = normalize(selection?.toString() ?? "").slice(0, MAX_QUOTE);
+      const quote = normalize(selection?.toString() ?? "").slice(0, PAGE_COMMENT_QUOTE_MAX);
       if (!selection || selection.isCollapsed || !quote) return;
       const range = selection.getRangeAt(0);
       pick(range.commonAncestorContainer, quote, range.getBoundingClientRect());
@@ -526,14 +485,12 @@ export function startCommentMode(root: Element) {
   const events: [string, EventListener][] = [
     ["pointermove", hover],
     ["scroll", hideOutline],
-    // The pointer leaving the frame (onto the host's controls) takes the hover outline with it.
     [
       "pointerout",
       (event) => {
         if (!(event as PointerEvent).relatedTarget) hideOutline();
       },
     ],
-    // A press starts afresh, so only a drag that selected text leaves one for its click to skip.
     ["mousedown", () => getSelection()?.removeAllRanges()],
     ["click", click],
     ["mouseup", select],
@@ -561,7 +518,6 @@ export function startCommentMode(root: Element) {
     }
   });
 
-  /** Fades a 2px accent outline and tint over a changed block or figure, then removes itself. */
   const flash = (rect: Rect, element: Element, pad: number) => {
     const mark = document.createElement("div");
     mark.className = "rk-flash";
@@ -571,7 +527,6 @@ export function startCommentMode(root: Element) {
     setTimeout(() => mark.remove(), 3500);
   };
 
-  /** The words each element holds directly, so a changed figure is found where it is drawn. */
   const ownTexts = () => {
     const texts = new Map<Element, string>();
     for (const element of root.querySelectorAll("*")) {
@@ -587,22 +542,15 @@ export function startCommentMode(root: Element) {
 
   return {
     texts: ownTexts,
-    /** Flashes each element whose own words differ from `before`, new ones included. */
     flashTextChanges(before: Map<Element, string>) {
       const changed = [...ownTexts()].filter(([element, text]) => before.get(element) !== text);
       for (const [element] of changed.slice(0, MAX_FLASHES))
         flash(rectOf(element), element, TEXT_PAD);
     },
-    /** The source text of every element now drawn and what each row says, for `flashChanged`. */
     hashes: () => ({
       hashes: new Set(stampedElements(root).map((s) => s.hash)),
       rows: new Set(rowsIn(root).map(labelOf)),
     }),
-    /**
-     * Flashes the blocks drawn from source text that was not there before: the changed elements
-     * that hold no other changed element, each lifted to the block around it. In a block where
-     * only some rows or figures are new, those are what flashes.
-     */
     flashChanged(before: { hashes: Set<string>; rows: Set<string> }) {
       const fresh = stampedElements(root).filter((s) => !before.hashes.has(s.hash));
       const hosts = new Set(fresh.map((s) => s.host));

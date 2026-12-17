@@ -77,7 +77,6 @@ export function createPageAppApi(
   /** Headers the server's setup requires on every request, such as an access proxy's. */
   serverHeaders: Record<string, string> = {},
 ) {
-  /** A script the server serves to every caller: the page runtime, or a library or face a page uses. */
   async function script(path: string) {
     const response = await fetcher(new URL(path, server), { headers: serverHeaders });
     if (!response.ok) throw new PageAppRequestError(response.status);

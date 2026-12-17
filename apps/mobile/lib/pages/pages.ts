@@ -206,7 +206,6 @@ export async function pageDocument(
     reply?: boolean;
     ask?: boolean;
     runRoutine?: boolean;
-    /** The screen asks the owner to allow and confirm the page's write actions, and runs them. */
     actions?: boolean;
     /** The screen answers the page's live source reads. */
     live?: boolean;

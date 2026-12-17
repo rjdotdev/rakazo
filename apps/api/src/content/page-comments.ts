@@ -6,13 +6,6 @@ import type { RouterDeps } from "../router.js";
 import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
 import { pageCommentsRequest } from "./page-comments.prompt.js";
 
-/**
- * An owner's queued comments, sent to the page's bot as one request. Each comment's block is found
- * again in the page's current source first: the comments whose block is gone are reported and
- * dropped, and nothing is sent when the page moved past the version the owner was looking at or
- * when every block is gone. The turn runs with the blocks as its scope, which `save_page` enforces,
- * and the comments count as changed only when that run saved the page.
- */
 export async function* sendPageComments(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
   actor: Actor,
@@ -69,8 +62,6 @@ export async function* sendPageComments(
       yield event;
       continue;
     }
-    // The turn is over. Only a save made by this turn's own run counts, whatever else changed
-    // the page meanwhile and whatever the bot said.
     const saved = await savedByTurn(deps, actor, input);
     if (saved) yield { kind: "edited", version: saved };
     else if (event.kind === "answer") yield { kind: "unchanged" };
@@ -78,7 +69,6 @@ export async function* sendPageComments(
   }
 }
 
-/** The version the comments' own run committed, if it did. */
 async function savedByTurn(deps: RouterDeps, actor: Actor, input: PageEditInput) {
   const runs = await deps.prisma.run.findMany({
     where: {

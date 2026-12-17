@@ -25,9 +25,7 @@ type Viewer = { userId: string; spaceId: string };
 
 export type PageToolDeps = {
   connector: Pick<ConnectorProvider, "discoverTools" | "execute" | "resolveCall">;
-  /** The connected apps the viewer may use in their own Space. */
   context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
-  /** The viewer's own approval rules. */
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
 
@@ -49,25 +47,18 @@ export class PageToolRefused extends Error {
   }
 }
 
-/**
- * Runs one connector tool a page declares, as the viewer: with their connected apps and their
- * approval rules, never the page owner's. A read takes only tools declared read-only. A write
- * takes any tool the viewer's rules do not block; the viewer's confirmation, asked by the host
- * before this runs, stands in for the approval the rules would otherwise ask for.
- */
 export async function runPageTool(
   deps: PageToolDeps,
   viewer: Viewer,
   page: { pageId: string; what: string; tool: string },
   args: Record<string, unknown>,
-  options: {
-    write: boolean;
-    timeoutMs: number;
-    operationId?: string;
-    beforeExecute?: () => Promise<void>;
-  },
+  options:
+    | { write: false; timeoutMs: number }
+    | { write: true; timeoutMs: number; operationId: string; beforeExecute: () => Promise<void> },
 ): Promise<unknown> {
-  const operationId = options.operationId ?? `page-source:${page.pageId}:${crypto.randomUUID()}`;
+  const operationId = options.write
+    ? options.operationId
+    : `page-source:${page.pageId}:${crypto.randomUUID()}`;
   const signal = deadlineSignal(options.timeoutMs);
   const connected = await deps.context(viewer);
   if (!connected.connectedConnections?.length) throw new PageToolRefused("not_connected");
@@ -151,7 +142,7 @@ export async function runPageTool(
   )
     throw new PageToolRefused("forbidden");
   signal.throwIfAborted();
-  await options.beforeExecute?.();
+  if (options.write) await options.beforeExecute();
   let data: unknown;
   let failed = false;
   let received = false;

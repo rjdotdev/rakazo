@@ -229,6 +229,5 @@ it("reports its sections again for a newer version whose headings are the same",
     );
     await flush();
   });
-  // Pages mounted by earlier tests in this file answer the swap as well, so count at least one.
   expect(reports().length).toBeGreaterThan(before);
 });

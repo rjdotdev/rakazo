@@ -122,14 +122,12 @@ export async function readActionsConsent(
   return row?.actionsConsent ?? null;
 }
 
-/** Sets a reader's own consent fields; the row is made, with no saved values, if they have none. */
 async function writeReaderGrant(
   db: Db,
   page: { id: string; spaceId: string },
   userId: string,
   grant: { actionsConsent: string } | { actionConfirmation: string },
 ): Promise<void> {
-  // Not an upsert: a new row seals its saved values, which the encryption layer cannot do there.
   const row = await db.pageReaderState.findUnique({
     where: { pageId_userId: { pageId: page.id, userId } },
     select: { id: true },
@@ -143,7 +141,6 @@ async function writeReaderGrant(
   }
 }
 
-/** Records the digest of the actions this reader allowed the page, replacing an older one. */
 export function allowPageActions(
   db: Db,
   page: { id: string; spaceId: string },
@@ -153,7 +150,6 @@ export function allowPageActions(
   return writeReaderGrant(db, page, userId, { actionsConsent: digest });
 }
 
-/** Records the one run this reader was just shown, replacing any earlier one. */
 export function offerPageAction(
   db: Db,
   page: { id: string; spaceId: string },
@@ -163,7 +159,6 @@ export function offerPageAction(
   return writeReaderGrant(db, page, userId, { actionConfirmation: confirmation });
 }
 
-/** Spends the shown run: true once for the confirmation that was offered, false for anything else. */
 export async function takePageActionOffer(
   db: Db,
   pageId: string,

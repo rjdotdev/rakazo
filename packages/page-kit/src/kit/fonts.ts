@@ -1,4 +1,3 @@
-/** The display faces a page may pick: Latin, one weight each, embedded because a page loads nothing. */
 export const DISPLAY_FONTS = {
   serif: { family: "Fraunces", fallback: "Georgia,serif", file: "fraunces-600.woff2" },
   grotesk: {

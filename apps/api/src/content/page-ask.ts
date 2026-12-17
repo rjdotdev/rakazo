@@ -37,7 +37,6 @@ type OwnPage = {
   currentVersion: number;
 };
 
-/** A page of the actor's own, and the chat it belongs to. */
 export async function ownPageChat(deps: RouterDeps, actor: Actor, pageId: string) {
   const page: OwnPage | null = await deps.prisma.page.findFirst({
     where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
@@ -77,7 +76,6 @@ export async function* askFromPage(
   yield* askPageChat(deps, actor, page, chat, input, signal, stillAuthorized);
 }
 
-/** Sends `input.text` about the page into its chat and follows the turn it starts. */
 export async function* askPageChat(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
   actor: Actor,
@@ -86,7 +84,6 @@ export async function* askPageChat(
   input: Pick<PageAskInput, "text" | "clientNonce">,
   signal?: AbortSignal,
   stillAuthorized?: () => Promise<boolean>,
-  /** What the turn may change in the page, when it answers the owner's comments on it. */
   pageEdit?: PageEditScope,
 ): AsyncGenerator<PageAskEvent> {
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
@@ -155,7 +152,6 @@ export async function* askPageChat(
   yield pageAskOutcome(task, earlierOutput);
 }
 
-/** The failure for a bot still at work when the wait ended: its answer lands in the chat. */
 const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
 
 function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {

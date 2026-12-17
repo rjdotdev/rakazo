@@ -53,13 +53,9 @@ export function Page({
   width?: "column" | "wide" | "full" | "normal";
   lang?: string;
   palette?: string[];
-  /** The page's one brand colour, as a hex code; it is adjusted to read in light and dark. */
   accent?: string;
-  /** A display face for the title, headings and figures. */
   font?: "serif" | "grotesk" | "mono";
-  /** A picture from the page's images, as "image:<name>", shown above the title. */
   logo?: string;
-  /** "dark" keeps the page dark even when the reader's app is light; otherwise it follows the reader. */
   look?: "dark";
   sources?: string[];
   children?: ReactNode;
@@ -77,7 +73,6 @@ export function Page({
   useLayoutEffect(() => {
     if (look !== "dark") return;
     const html = document.documentElement;
-    // The reader's theme as the host set it, put back when a newer version no longer asks for dark.
     let theirs = html.dataset.theme;
     const keep = () => {
       if (html.dataset.theme === "dark") return;

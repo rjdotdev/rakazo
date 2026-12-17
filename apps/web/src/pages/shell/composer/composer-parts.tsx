@@ -380,7 +380,6 @@ export function ComposerActions({
 }) {
   const { t } = useLingui();
   const pageSession = usePageSession();
-  // Where the open page puts the count of its queued comments, left of the send button.
   const commentSlot = useCallback(
     (node: HTMLElement | null) => pageSession?.dock.set({ commentSlot: node }),
     [pageSession],

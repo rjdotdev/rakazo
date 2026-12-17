@@ -4,7 +4,6 @@ import { parseModelJson } from "@rakazo/adapters/model-json";
 import { z } from "zod";
 import type { JudgeSettings } from "./judge-identity.js";
 
-/** A picture the judge looks at, kept as base64 so the input stays plain data a report can store. */
 export type JudgeImage = { name: string; mimeType: "image/jpeg" | "image/png"; base64: string };
 export type JudgeInput = { rubric: string; evidence: unknown; images?: JudgeImage[] };
 export type Judgment = { pass: boolean; reason: string };

@@ -6,7 +6,6 @@ import { ensurePageAiConsent, pageAskChat } from "./pages";
 
 type CommentPage = { id: string; version: number; botId: string | null; groupId: string | null };
 
-/** The owner's comment mode for an open page on the web: the shared queue, sent through the RPC. */
 export function usePageCommenting({
   rpc,
   page,
@@ -14,7 +13,6 @@ export function usePageCommenting({
 }: {
   rpc: RpcClient;
   page: CommentPage | undefined;
-  /** The page may have a new version: read it again. */
   onChanged: () => void;
 }) {
   return usePageComments({

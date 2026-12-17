@@ -144,8 +144,6 @@ export default function PageScreen() {
     return () => controller.abort();
   }, [pageId, widgetOpen, theme, t, attempt]);
 
-  // The page changed on the server: read it again and draw a newer version in, in place. One that
-  // needs a library or typeface the document lacks loads the document again instead.
   const refresh = useCallback(() => {
     const frame = booted.current;
     if (!frame || frame.signal.aborted) return;
@@ -196,7 +194,6 @@ export default function PageScreen() {
     loaded.status === "ready" ? loaded.swap : undefined,
     readyPage?.actionOutcomes,
   );
-  // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable =
     readyPage !== undefined &&
     pageChat(readyPage) !== null &&

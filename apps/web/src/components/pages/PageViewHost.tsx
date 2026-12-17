@@ -115,9 +115,7 @@ function OpenPage({
     askChat,
     true,
     canRunRoutine,
-    // The frame stays across versions, so a new one is drawn in place instead of remounting it.
     true,
-    // This view is the owner's, who runs a page's actions as themselves.
     true,
   );
   const [shareOpen, setShareOpen] = useState(false);
@@ -175,10 +173,8 @@ function OpenPage({
       : undefined,
     onChanged: reconcile,
   });
-  // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable =
     !!data && pageAskChat(data) !== null && !!viewer.booted?.code.includes("data-rk");
-  // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
   const sendQueued = useRef(commenting.send);
   sendQueued.current = commenting.send;
   const queuedCount = commentable ? commenting.comments.length : 0;

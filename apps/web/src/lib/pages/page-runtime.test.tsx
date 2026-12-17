@@ -131,19 +131,15 @@ it("keeps the booted version for a newer one, and boots from the newest when it 
   const v1 = "export default () => 1;";
   await show(v1);
   await act(flush);
-  // A newer version is drawn in place: the document keeps what it booted with.
   await show("export default () => 2;");
   expect(hook?.booted?.code).toBe(v1);
   expect(hook?.latest?.code).toContain("=> 2");
-  // Back to the booted code is still a newer version than the one drawn, so it is drawn again.
   await show(v1);
   expect(hook?.latest?.code).toBe(v1);
   expect(hook?.latest?.revision).not.toBe(hook?.booted?.revision);
   await show("export default () => 2;");
-  // Any rebuild of the document starts from the newest version, not the first one.
   await show("export default () => 2;", true);
   expect(hook?.booted?.code).toContain("=> 2");
-  // A version that needs a library the booted one lacks is loaded by a rebuild, not a swap.
   await show('const d3 = require("d3"); export default () => 3;', true);
   await act(flush);
   expect(hook?.booted?.code).toContain('require("d3")');

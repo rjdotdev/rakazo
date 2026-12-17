@@ -12,7 +12,6 @@ type PageChat = Pick<PageDetail, "id" | "botId" | "groupId">;
 const chatOf = (page: PageChat) =>
   page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
 
-/** A message to the page's bot shares the chat with its model, so that is confirmed first. */
 async function ensureConsent(chat: NonNullable<ReturnType<typeof chatOf>>, signal: AbortSignal) {
   await ensureAiDataConsent({
     uses: ASK_USES,
@@ -47,10 +46,6 @@ export async function askPageBot(
   return answer ?? null;
 }
 
-/**
- * The owner's queued comments, sent to the page's bot as one request; each event of its turn goes
- * to `emit`. Like a question, the comments are a message in the chat, so consent comes first.
- */
 export async function sendCommentsToBot(
   page: PageChat,
   comments: PageCommentDraft[],

@@ -60,7 +60,6 @@ export function PageDrawing({
   onReply?: (text: unknown) => void;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
   actionOutcomes?: ComponentProps<typeof PageFrame>["actionOutcomes"];
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
     report: PageActionReport,

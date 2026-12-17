@@ -139,7 +139,6 @@ export async function askPage(
   );
   return answer;
 }
-/** The owner's queued comments sent to the page's bot; every event of its turn goes to `onEvent`. */
 export async function sendPageComments(
   input: PageEditInput,
   onEvent: (event: PageEditEvent) => void,

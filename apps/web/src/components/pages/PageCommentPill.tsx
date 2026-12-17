@@ -1,10 +1,6 @@
 import { Plural } from "@lingui/react/macro";
 import type { PageCommenting } from "../../lib/pages/use-page-commenting";
 
-/**
- * The queued comments, counted on a filled pill in the docked composer, left of its send button,
- * which sends them. Comments being worked on are not counted: their blocks show the work.
- */
 export function PageCommentPill({ commenting }: { commenting: PageCommenting }) {
   const waiting = commenting.comments.filter((comment) => !commenting.sending.includes(comment.id));
   if (!waiting.length) return null;

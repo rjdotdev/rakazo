@@ -2,12 +2,6 @@ import type { Page } from "@playwright/test";
 
 type Edit = { find: string; replace: string };
 
-/**
- * Stands in for what a model would do with a comment. The scripted bot only runs the `save_page`
- * call its prompt names, so the test keeps notes natural in the page and, when the comments go to
- * the server, writes the call for the notes it knows into the first one. A note with no recipe
- * is sent as written, and the bot then changes nothing.
- */
 export async function scriptCommentEdits(
   page: Page,
   pageId: string,

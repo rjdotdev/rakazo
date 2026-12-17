@@ -17,10 +17,6 @@ export function buildPageRuntime(): Promise<string> {
   return buildViewerRuntime("@rakazo/page-kit/runtime");
 }
 
-/**
- * A script a page may need. A library is one classic script that leaves it in `__rakazoLib_<name>`;
- * a display face is one that adds its `@font-face`, with the font file embedded.
- */
 export async function buildPageLibrary(name: PageLibrary): Promise<string> {
   if (!name.startsWith("font-")) return buildViewerRuntime(name, `__rakazoLib_${name}`);
   const { family, file } = DISPLAY_FONTS[name.slice(5) as DisplayFont];
@@ -34,7 +30,6 @@ document.head.append(style);`,
   );
 }
 
-/** Every such script, by name, for a build that serves them from memory. */
 export async function buildPageLibraries(): Promise<Record<PageLibrary, string>> {
   const built = await Promise.all(
     PAGE_LIBRARIES.map(async (name) => [name, await buildPageLibrary(name)] as const),
@@ -54,7 +49,6 @@ async function buildViewerRuntime(
   // Imported on use: a server bundle inlines the built runtime and never loads the bundler.
   const { build } = await import("esbuild");
   const result = await build({
-    // A library is the whole package under one global, so a page can import any part of it.
     ...(globalName || source
       ? {
           stdin: {
@@ -71,7 +65,6 @@ async function buildViewerRuntime(
     target: ["es2020", "safari15"],
     minify: true,
     jsx: "automatic",
-    // The viewer loads nothing from the network, so a font file is embedded in its script.
     loader: { ".woff2": "dataurl" },
     legalComments: "eof",
     define: { "process.env.NODE_ENV": '"production"' },

@@ -23,9 +23,7 @@ import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 import type { PageActionReport } from "./page-action-report";
 
-/** The owner's comment mode, as the frame is asked to show it and reports it. */
 export type PageFrameComments = FrameComments & {
-  /** Markers, shimmers and the note field, laid over the frame in its own pixels. */
   overlay: ReactNode;
   onExit: () => void;
 };
@@ -68,7 +66,6 @@ export function PageFrame({
   onAsk?: (text: string) => Promise<string | null>;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
   actionOutcomes?: PageDetail["actionOutcomes"];
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
     request: { id: string; values?: Record<string, string | number> },
     report: PageActionReport,
@@ -85,7 +82,6 @@ export function PageFrame({
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
   comments?: PageFrameComments;
-  /** A newer version of the page, drawn into the running frame. */
   swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();

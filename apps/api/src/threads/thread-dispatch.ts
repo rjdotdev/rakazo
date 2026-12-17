@@ -266,7 +266,6 @@ export async function sendThreadMessage(
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
-    /** The page and source ranges a comment turn may change; kept on the runs it starts. */
     pageEdit?: PageEditScope;
     pointSources?: PointSourceInput[];
     clientNonce?: string;

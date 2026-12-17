@@ -17,7 +17,6 @@ const type = (fontSize: number, lineHeight: number, letterSpacing: string) => ({
 });
 const FONT_TOKENS = {
   family: FONT,
-  /** The face of titles, headings and figures: the page's display face, else the body face. */
   display: FONT,
   mono: MONO,
   heading1: type(30, 36, "-0.4px"),
@@ -137,7 +136,6 @@ function subscribe(onChange: () => void) {
   };
 }
 
-// A branded page's theme is made once per accent and face, so its identity stays stable.
 const BRANDED = new Map<string, PageTheme>();
 
 function brandedTheme(base: PageTheme, brand: Brand): PageTheme {

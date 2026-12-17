@@ -7,10 +7,6 @@ import { useWords } from "./labels.js";
 const STATES: readonly string[] = ["idle", "confirming", "running", "done", "failed"];
 const DONE_SHOWN_MS = 4000;
 
-/**
- * Follows the host's reports for one run button. The host alone says when the person was asked,
- * when it runs and how it ended; a host that reports nothing leaves the button as it was.
- */
 function useActionState(kind: "action" | "routine", id: string) {
   const [report, setReport] = useState<{ state: PageActionStateName; message?: string }>({
     state: "idle",
@@ -36,10 +32,6 @@ function useActionState(kind: "action" | "routine", id: string) {
   return report;
 }
 
-/**
- * A button that asks the host to run something for the reader: its label while idle, then
- * waiting, working and done in the button itself. The host confirms with the person first.
- */
 export function HostActionButton({
   kind,
   id,
@@ -89,7 +81,6 @@ export function HostActionButton({
   );
 }
 
-/** Bounded inputs for an action, as the page's own fields hold them; the host checks each again. */
 function actionValues(values: unknown): Record<string, string | number> | undefined {
   if (!values || typeof values !== "object") return undefined;
   const picked: Record<string, string | number> = {};
@@ -100,11 +91,6 @@ function actionValues(values: unknown): Record<string, string | number> | undefi
   return picked;
 }
 
-/**
- * Runs a write action the page declares in its page-actions comment. The host asks the reader to
- * allow the page's actions once, then to confirm each run; the page supplies only the action's id
- * and the values of its declared inputs.
- */
 export function RunActionButton({
   label,
   action,

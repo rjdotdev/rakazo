@@ -155,7 +155,6 @@ function pageSettingsGiven(args: Record<string, unknown>): boolean {
   );
 }
 
-/** What a turn that answers an owner's comments on a page may change, when this run is one. */
 function pageEditScope(ctx: RunContext) {
   if (ctx.run.pageEdit == null) return undefined;
   return readJsonColumn(
@@ -166,14 +165,8 @@ function pageEditScope(ctx: RunContext) {
   );
 }
 
-/** The most of one commented spot's source a read shows. */
 const SPOT_SOURCE_MAX = 3_000;
 
-/**
- * Why a save by a comment turn goes beyond its comments, or undefined when it stays on them. The
- * turn may save only the page it was sent for, once, against the version it was sent for, and
- * change only the commented spots, plus a spot a comment names in words that `alsoChange` quotes.
- */
 function scopeProblem(
   ctx: RunContext,
   args: Record<string, unknown>,
@@ -217,7 +210,6 @@ function scopeProblem(
   }
 }
 
-/** The source of each spot a comment turn was sent for, numbered as in its request. */
 function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
   const scope = pageEditScope(ctx);
   if (scope?.pageId !== pageId || scope.version !== version) return undefined;
@@ -229,7 +221,6 @@ function commentedSpots(ctx: RunContext, pageId: string, version: number, source
   }));
 }
 
-/** Whether a save by a routine or with dataOnly may change only a page's data. */
 function dataOnlySave(ctx: RunContext, args: Record<string, unknown>, current: string | undefined) {
   return (
     args.dataOnly === true ||
@@ -237,7 +228,6 @@ function dataOnlySave(ctx: RunContext, args: Record<string, unknown>, current: s
   );
 }
 
-/** Why a data-only save (asked for, or a routine's on a page with a data block) goes beyond data. */
 function dataOnlyRefusal(
   ctx: RunContext,
   args: Record<string, unknown>,
@@ -349,7 +339,6 @@ export async function holdSharedPageSave(
   if (!proposed.ok) return undefined;
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return undefined;
-  // A save that would be refused anyway is not put to the user.
   const refused =
     scopeProblem(
       ctx,
@@ -470,8 +459,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  // Refused before anything else happens: a comment turn stays on its spots, and a routine's
-  // refresh stays on the page's data.
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
@@ -724,7 +711,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
-      // The comments' own run is credited with this version, and with no other.
       const scope = pageEditScope(ctx);
       if (scope) {
         await tx.run.update({

@@ -56,6 +56,18 @@ async function queueAndSend(events: PageEditEvent[]) {
   await act(async () => comments.send());
 }
 
+it("does not reread persisted comments as picks and positions change", () => {
+  const read = vi.spyOn(store, "read");
+  try {
+    act(() => root.render(<Probe events={[]} />));
+    act(() => comments.frame.onPick(pick));
+    act(() => comments.frame.onRects({ pick: pick.rect }));
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    read.mockRestore();
+  }
+});
+
 it("clears the queue, leaves comment mode and reads the page again when the bot changed it", async () => {
   act(() => root.render(<Probe events={[]} />));
   act(() => comments.setOn(true));

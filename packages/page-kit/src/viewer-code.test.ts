@@ -2,7 +2,6 @@ import { expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
 import { splitViewerCode } from "./viewer-code.js";
 
-// The note holds the mark itself, as JSON escapes allow inside a comment.
 const page = (total: number, title = "T") =>
   `/* page-sources\n{"sales":{"value":{"total":${total},"note":"\\n/*rk-data*\\/x;"}}}\n*/\nexport default function P(){ return <Page title="${title}" /> }`;
 

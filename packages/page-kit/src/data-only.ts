@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { declaredObject, SOURCES_PRAGMA } from "./compile.js";
 
-/** What a source holds as data: the keys a refresh may replace. Everything else is its declaration. */
 const DATA_KEYS = new Set(["value", "snapshot", "asOf"]);
 
 const declaration = (entry: unknown) =>
@@ -9,12 +8,6 @@ const declaration = (entry: unknown) =>
     ? Object.fromEntries(Object.entries(entry).filter(([key]) => !DATA_KEYS.has(key)))
     : null;
 
-/**
- * Why `after` is more than a refresh of `before`'s data, or undefined when it is only that. The
- * data block is the page-sources comment: a data-only save may replace the values and readings in
- * it, and nothing else: not the layout around it, not which sources exist, not what a source
- * reads or how it is drawn.
- */
 export function dataOnlyProblem(before: string, after: string): string | undefined {
   let old: Record<string, unknown> | null;
   let next: Record<string, unknown> | null;
@@ -39,5 +32,4 @@ export function dataOnlyProblem(before: string, after: string): string | undefin
   return undefined;
 }
 
-/** Whether a page keeps data in a page-sources comment, which a routine's refresh may change. */
 export const hasDataBlock = (source: string) => SOURCES_PRAGMA.test(source);

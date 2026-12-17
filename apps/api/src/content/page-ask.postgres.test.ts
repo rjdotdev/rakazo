@@ -154,7 +154,6 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       const start = SOURCE.indexOf(needle);
       return { start, end: start + needle.length };
     };
-    // `shown` is what the picked block said when it was picked, if that is no longer on the page.
     const comment = (id: string, needle: string, note: string, hash = "", shown = needle) => ({
       id,
       label: shown,

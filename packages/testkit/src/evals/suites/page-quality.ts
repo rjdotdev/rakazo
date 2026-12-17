@@ -1,7 +1,6 @@
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 
-/** Eight different things a person asks for; a good guide gives eight different looking pages. */
 export const PAGE_REQUESTS = [
   {
     id: "mission-control",
@@ -53,7 +52,6 @@ const VARIETY_RUBRIC = `${PAGE_JUDGE_VERSION}: The eight images are eight pages 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const pages = (e: Evidence) => e.pages ?? [];
 
-/** What the pages are built from, to tell a batch apart without a model. */
 export function pageShape(source: string) {
   const parts = /<Page\b[^>]*>\s*<([A-Z]\w*)/.exec(source);
   return {
@@ -63,7 +61,6 @@ export function pageShape(source: string) {
   };
 }
 
-/** How many ways a batch of pages differs: openings, accents and how much they are built alike. */
 export function variety(sources: readonly string[]) {
   const shapes = sources.map(pageShape);
   let alike = 0;

@@ -19,7 +19,6 @@ const SOURCE = `export default function Garden() {
   </Page>;
 }`;
 
-/** The page document, two sandboxed frames down. */
 function pageFrame(page: Page) {
   return page
     .locator(`iframe[title="${TITLE}"]`)
@@ -51,7 +50,6 @@ test("an owner comments on parts of a page and the page changes in place", async
     "Be exact.": [{ find: "Beans", replace: "Broad beans" }],
   });
 
-  // Leaving the frame's scroll where it is, a change lands without reloading the document.
   await frame.locator("body").evaluate((body) => {
     (body.ownerDocument.defaultView as unknown as { rkMarker: string }).rkMarker = "same document";
   });
@@ -63,7 +61,6 @@ test("an owner comments on parts of a page and the page changes in place", async
   await expect(field).toBeFocused();
   await field.fill("Make it daily.");
 
-  // The round button queues the comment; the composer's send sends the queue.
   await page.getByRole("button", { name: "Add a comment" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
@@ -74,10 +71,8 @@ test("an owner comments on parts of a page and the page changes in place", async
     }),
   ).toBe("same document");
 
-  // A change that lands ends comment mode; the next round starts it again.
   await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await view.getByRole("button", { name: "Comment", exact: true }).click();
-  // Two queued comments go together, as one new version.
   await frame.getByText("Sow the beans in May.").click();
   await page.getByLabel("Your comment").fill("Sow them earlier.");
   await page.getByLabel("Your comment").press("Enter");
@@ -88,7 +83,6 @@ test("an owner comments on parts of a page and the page changes in place", async
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
-  // A slow change shows where the bot is working until it lands.
   await view.getByRole("button", { name: "Comment", exact: true }).click();
   await frame.getByRole("cell", { name: "Beans" }).click();
   await page.getByLabel("Your comment").fill("Be exact.");
@@ -120,7 +114,6 @@ const FINANCE = `export default function CashFlow() {
   </Page>;
 }`;
 
-/** Waits for the page's own finite animations (a chart drawing its line in) to end. */
 const settled = (frame: FrameLocator) =>
   expect
     .poll(() =>
@@ -187,7 +180,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.mouse.move(640, 20);
   await frame.getByText("$16,300").hover();
 
-  // A metric, with the whole change to make in its note.
   await frame.getByText("$16,300").click();
   const field = page.getByLabel("Your comment");
   await expect(field).toBeFocused();
@@ -195,14 +187,12 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.getByRole("button", { name: "Add a comment" }).hover();
   await page.getByLabel("Your comment").press("Enter");
 
-  // Words picked inside a paragraph.
   await frame.getByText("grows every spring").scrollIntoViewIfNeeded();
   await frame.getByText("grows every spring").selectText();
   await frame.getByText("grows every spring").dispatchEvent("mouseup");
   await page.getByLabel("Your comment").fill("Say rises, not grows.");
   await page.getByLabel("Your comment").press("Enter");
 
-  // A chart.
   await frame
     .locator(".rk-section", { hasText: "Balance over the year" })
     .click({ position: { x: 500, y: 200 } });
@@ -225,7 +215,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.unroute("**/rpc/pages/sendComments", slow);
 
   await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
-  // A question gets an answer in the page chat, not an edit: the comment just finishes.
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");
   await page.getByLabel("Your comment").press("Enter");
@@ -233,7 +222,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
   await settled(frame);
 
-  // Another change above the table pushes it down: the marker follows its row without a word.
   await frame.getByRole("cell", { name: "Payroll" }).click();
   await page.getByLabel("Your comment").fill("Is payroll right?");
   await page.getByLabel("Your comment").press("Enter");
@@ -253,8 +241,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.mouse.move(640, 20);
   await settled(frame);
 
-  // Someone else removes that whole section: the page swaps in place and the comment's marker
-  // goes, with no block to move to; the comment itself stays queued.
   const costs = FINANCE.slice(
     FINANCE.indexOf('<Section heading="Largest costs">'),
     FINANCE.indexOf("</Section>", FINANCE.indexOf('<Section heading="Largest costs">')) +
@@ -274,7 +260,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.mouse.move(640, 20);
   await settled(frame);
 
-  // Escape leaves the mode and keeps the page open.
   await expect(async () => {
     await page.getByRole("button", { name: "Commenting" }).focus();
     await page.keyboard.press("Escape");

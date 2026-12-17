@@ -64,7 +64,6 @@ function loadPage(code: string): ComponentType {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
   };
-  // A library is in the document only when the page imports it; a host that cannot load it says so.
   factory(
     exports,
     (name: string) => {
@@ -194,7 +193,6 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
       report();
     }, 100);
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
-  // A newer version is another page to the host, so its sections are reported even if equal.
   return () => {
     previous = "";
     report();
@@ -213,8 +211,6 @@ function mount(boot: PageBoot) {
   startPageState(boot.state);
   const root = createRoot(host);
   const comments = startCommentMode(host);
-  // What the page said before a data change is compared with what it says after, to flash the
-  // figures that moved.
   observeDataUpdates(() => {
     const before = comments.texts();
     return () => comments.flashTextChanges(before);
@@ -240,7 +236,6 @@ function mount(boot: PageBoot) {
     root.render(
       <ErrorTitle.Provider value={boot.errorTitle}>
         <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
-          {/* A new key so a page that crashed draws again instead of keeping its error. */}
           <ErrorBoundary key={drawings}>
             <Page />
           </ErrorBoundary>
@@ -249,12 +244,10 @@ function mount(boot: PageBoot) {
     );
   };
   draw(boot.code);
-  // A new version of the page, drawn in place: the frame, its scroll and the reader's values stay.
   addEventListener("message", (event) => {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
     const imagesChanged = setPageImages(data.images);
-    // A version that only changed its data keeps the running page: its state and scroll stay.
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
     if (!imagesChanged && sources && next.layout === drawnLayout) {
@@ -262,7 +255,6 @@ function mount(boot: PageBoot) {
       reportAgain?.();
       return;
     }
-    // The page is drawn again from scratch; its charts do not draw their lines in a second time.
     const before = comments.hashes();
     const { scrollX, scrollY } = window;
     document.documentElement.dataset.rkSwapped = "";

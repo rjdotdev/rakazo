@@ -75,7 +75,6 @@ export async function pageActionOutcomes(
   });
 }
 
-/** What the reader allows: the whole declaration, so adding or changing an action asks again. */
 function pageActionsDigest(actions: Record<string, PageAction>): string {
   return createHash("sha256").update(stableStringify(actions)).digest("hex");
 }
@@ -86,11 +85,6 @@ type Declared = {
   allowed: boolean;
 };
 
-/**
- * The actions of the page's current version, from the stored source, and whether the owner has
- * allowed exactly that declaration. An older version's declaration is never offered or run. The
- * request names the page, version and action; the tool and fixed arguments are never taken from it.
- */
 async function declaredActions(
   tx: Prisma.TransactionClient,
   viewer: Actor,
@@ -105,11 +99,11 @@ async function declaredActions(
     select: { source: true },
   });
   if (!stored) throw new IsolationError();
-  let actions: Record<string, PageAction> = {};
+  let actions: Record<string, PageAction>;
   try {
     actions = pageActions(stored.source);
   } catch {
-    // A page that declares none it can use has nothing to allow or run.
+    actions = {};
   }
   const digest = pageActionsDigest(actions);
   const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
@@ -126,7 +120,6 @@ function chosen(declared: Declared, input: PageActionRequest) {
   return { action, args: built.args };
 }
 
-/** Names this exact run: who, which page version, which action, and what it will run with. */
 function offerOf(
   confirmation: string,
   viewer: Actor,
@@ -170,7 +163,6 @@ const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stri
 
 const runners = new WeakMap<object, ReturnType<typeof createPageActionRunner>>();
 
-/** The one runner of a server's page actions, so its limits are shared. */
 export function pageActionRunner(deps: PageActionDeps) {
   let runner = runners.get(deps.prisma);
   if (!runner) {
@@ -184,7 +176,6 @@ function createPageActionRunner(deps: PageActionDeps) {
   const runs = windowCounter(MINUTE_MS);
 
   return {
-    /** What the person is about to confirm, and the declaration they must allow first, if any. */
     preview(viewer: Actor, input: PageActionRequest): Promise<PageActionPreview> {
       return writePageReview(
         deps.prisma,
@@ -222,8 +213,6 @@ function createPageActionRunner(deps: PageActionDeps) {
     },
 
     async allow(viewer: Actor, input: { pageId: string; version: number }) {
-      // Allowing is the reader's own state, written under the page lock like their saved values,
-      // and for the declaration the lock sees as current.
       await writePageReview(
         deps.prisma,
         viewer,
@@ -244,8 +233,6 @@ function createPageActionRunner(deps: PageActionDeps) {
       if (runs(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > RUNS_PER_MINUTE) {
         throw new ClientError("TOO_MANY_REQUESTS", "Too many actions in a minute. Try again soon.");
       }
-      // Checked and spent under the page lock, so a version published meanwhile or a repeated
-      // request finds nothing to run; the connector is called after the lock is released.
       const id = await writePageReview(
         deps.prisma,
         viewer,
@@ -253,7 +240,6 @@ function createPageActionRunner(deps: PageActionDeps) {
         async (tx, { page }) => {
           const declared = await declaredActions(tx, viewer, input, page);
           const picked = chosen(declared, input);
-          // The page's actions are allowed per declaration; a changed one needs the reader again.
           if (!declared.allowed) {
             throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
           }

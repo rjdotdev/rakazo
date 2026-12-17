@@ -1,6 +1,5 @@
 import { pageKitPalette } from "@rakazo/ui-tokens";
 
-// Opening statement, gauge, timeline, countdown and clock: the blocks that give a page its face.
 export const SIGNATURE_CSS = `
 .rk-statement{display:flex;flex-direction:column;gap:.5rem;margin:.5rem 0 1rem;min-width:0}
 .rk-statement-figure{font-size:clamp(3rem,13vw,5.5rem);line-height:1;font-weight:600;letter-spacing:-.035em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}

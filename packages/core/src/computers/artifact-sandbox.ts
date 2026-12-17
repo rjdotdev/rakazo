@@ -40,19 +40,11 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
-/**
- * Scripts a page adds to its document only when it needs them: the libraries it may import, and
- * the display faces it may pick. Each is its own script, so every other page pays nothing for it.
- */
 export const PAGE_LIBRARIES = ["d3", "three", "font-serif", "font-grotesk", "font-mono"] as const;
 export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
 
 export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
 
-/**
- * The scripts a page's viewer code needs: a library the compiled code requires as `require('d3')`,
- * and a display face the page names as a literal, `font: "serif"`.
- */
 export function pageLibraries(code: string): PageLibrary[] {
   return PAGE_LIBRARIES.filter((name) =>
     new RegExp(
@@ -123,7 +115,6 @@ export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
  */
 export function pageViewerDocument(input: {
   runtime: string;
-  /** Scripts of the libraries the page imports (`pageLibraries`), inlined ahead of the runtime. */
   libraries?: string[];
   /** The page compiled for the viewer, as the API returns it. */
   code: string;
@@ -140,7 +131,6 @@ export function pageViewerDocument(input: {
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
   runRoutine?: boolean;
-  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
   actions?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
@@ -201,10 +191,6 @@ export function pageRoutineActionRequest(data: unknown): string | null {
     : null;
 }
 
-/**
- * A write action a page asked to run: its id and the values of its declared inputs. The tool and
- * arguments are never in the message; the host finds them in the stored page.
- */
 export function pageActionRequest(
   data: unknown,
 ): { id: string; values?: Record<string, string | number> } | null {
@@ -217,10 +203,8 @@ export function pageActionRequest(
   return parsed.success ? { id, values: parsed.data } : null;
 }
 
-/** How a run button follows a run: asking the person, running, and how it ended. */
 export type PageActionStateName = "idle" | "confirming" | "running" | "done" | "failed";
 
-/** What the host tells a run button. */
 export function pageActionState(
   kind: "action" | "routine",
   id: string,

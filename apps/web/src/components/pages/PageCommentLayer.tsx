@@ -8,14 +8,10 @@ import type { PageCommenting } from "../../lib/pages/use-page-commenting";
 
 const BAR_WIDTH = { min: 300, max: 560 };
 const BAR_HEIGHT = 44;
-// How far the frame's outline stands off the block it marks: the bar sits on that edge.
-// The bar starts just under the block's content, so it crosses the outline and covers no text.
 const BELOW = 2;
 const EDGE = 8;
-// The docked composer covers this much of the page's bottom.
 const DOCK = 64;
 
-/** The person's own avatar dot: their photo, else their first letter. */
 function PersonDot() {
   const user = authClient.useSession().data?.user;
   const initial = (user?.name || user?.email || "?").trim().charAt(0).toUpperCase();
@@ -31,16 +27,10 @@ function PersonDot() {
   );
 }
 
-/**
- * What the owner sees over the page in comment mode that the page's own frame does not draw: the
- * input bar pinned to the block just picked. The frame draws the outlines, the badges and the
- * skeletons itself, in the page's accent. This takes clicks only on its own controls.
- */
 export function PageCommentLayer({ commenting }: { commenting: PageCommenting }) {
   const layer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const { pick } = commenting;
-  // Read where the bar fits when it opens, and not again while it is open.
   useLayoutEffect(() => {
     if (layer.current) {
       setSize({ width: layer.current.clientWidth, height: layer.current.clientHeight });
@@ -53,7 +43,6 @@ export function PageCommentLayer({ commenting }: { commenting: PageCommenting })
   );
 }
 
-/** One floating pill on the block's bottom edge: one line and a round button that queues the note. */
 function NoteBar({
   commenting,
   size,
@@ -95,7 +84,6 @@ function NoteBar({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Escape") {
-            // Closes the bar only; Escape again leaves comment mode.
             event.stopPropagation();
             commenting.cancelPick();
           }

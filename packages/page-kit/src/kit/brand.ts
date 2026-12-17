@@ -6,14 +6,12 @@ import { DISPLAY_FONTS } from "./fonts.js";
 type Kind = "light" | "dark";
 type Rgb = [number, number, number];
 
-/** The colours one accent becomes in a theme: as text, as a fill, and the ink that reads on a fill. */
 type BrandTones = { text: string; fill: string; ink: string };
 export type Brand = { accent: string; font?: DisplayFont } & Record<Kind, BrandTones>;
 
 export const isDisplayFont = (value: unknown): value is DisplayFont =>
   typeof value === "string" && Object.hasOwn(DISPLAY_FONTS, value);
 
-/** The face is a separate script the host adds (`pageLibraries`); until it loads the fallback shows. */
 export const displayStack = (font: DisplayFont) =>
   `"${DISPLAY_FONTS[font].family}",${DISPLAY_FONTS[font].fallback}`;
 
@@ -47,7 +45,6 @@ function contrast(a: Rgb, b: Rgb) {
 const mix = (from: Rgb, to: Rgb, amount: number) =>
   from.map((c, i) => c + (to[i]! - c) * amount) as Rgb;
 
-/** The accent, moved toward the page's ink until it reads at `ratio` against the background. */
 function reach(accent: Rgb, background: Rgb, ink: Rgb, ratio: number): Rgb {
   for (let amount = 0; amount <= 1; amount += 0.05) {
     const candidate = mix(accent, ink, amount);
@@ -56,7 +53,6 @@ function reach(accent: Rgb, background: Rgb, ink: Rgb, ratio: number): Rgb {
   return ink;
 }
 
-// The theme's own background and ink, so an accent is judged against what it sits on.
 const tokens = { light: webLightTokens, dark: webDarkTokens };
 const colorOf = (value: string, fallback: Rgb) => parse(value.slice(0, 7)) ?? fallback;
 const BACKGROUND: Record<Kind, Rgb> = {
@@ -70,11 +66,6 @@ const INK: Record<Kind, Rgb> = {
 const DARK_INK = INK.light;
 const LIGHT_INK = colorOf(pageKitPalette.shared.onColor, [255, 255, 255]);
 
-/**
- * One accent for both themes. Text takes the accent at a readable contrast (4.5:1) and a fill at
- * a visible one (3:1), each moved toward the theme's ink only as far as needed, with a black or
- * white ink for what sits on the fill. Anything that is not a plain hex colour is no accent.
- */
 export function brandFor(accent: unknown, font?: unknown): Brand | null {
   const rgb = typeof accent === "string" ? parse(accent) : null;
   if (!rgb) return null;
@@ -94,7 +85,6 @@ export function brandFor(accent: unknown, font?: unknown): Brand | null {
   };
 }
 
-/** The variables a branded page sets on its own element; the sheet below picks by theme. */
 export function brandVariables(brand: Brand): Record<string, string> {
   const vars: Record<string, string> = {};
   for (const kind of ["light", "dark"] as const) {

@@ -9,12 +9,6 @@ import { errorText } from "../api/user-error";
 
 type Report = (state: PageActionStateName, message?: string) => void;
 
-/**
- * A page's write actions for its owner, as on the web: the first time a page's actions are used,
- * and again when its declaration changes, the owner allows them as a set in a native alert, and
- * every run is confirmed in one. The page names only an action's id and its declared inputs; the
- * server finds the tool and fixed arguments in the stored page.
- */
 export function usePageActions() {
   const { t } = useLingui();
   const busy = useRef(false);
@@ -46,7 +40,6 @@ export function usePageActions() {
     });
 
   return {
-    /** Confirms, then runs, one action of the page; `report` is how its button follows along. */
     async run(
       page: { id: string; version: number },
       request: { id: string; values?: PageActionValues },

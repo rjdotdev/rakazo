@@ -1,10 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parseDay } from "./calendar.js";
 import { useWords } from "./labels.js";
 
 const UNITS = ["day", "hour", "minute", "second"] as const;
 
-/** The date-time as written, or the start of a bare "YYYY-MM-DD" day in the reader's own zone. */
 function momentOf(value: unknown): number {
   const day = parseDay(value);
   if (day && typeof value === "string") {
@@ -13,7 +12,6 @@ function momentOf(value: unknown): number {
   return typeof value === "string" ? Date.parse(value) : Number.NaN;
 }
 
-/** The time left in whole days, hours, minutes and seconds; nothing is left once it has passed. */
 export function countdownParts(target: number, now: number) {
   const seconds = Math.max(0, Math.ceil((target - now) / 1000));
   return {
@@ -24,7 +22,6 @@ export function countdownParts(target: number, now: number) {
   };
 }
 
-/** The current time, moved on every second while `active`. */
 function useNow(active: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -36,13 +33,19 @@ function useNow(active: boolean) {
   return now;
 }
 
-/** Counts down to a moment, then shows `done` (else zeros) in its place. */
 export function Countdown({ to, label, done }: { to?: string; label?: string; done?: string }) {
   const words = useWords();
   const target = momentOf(to);
   const now = useNow(Number.isFinite(target));
+  const formats = useMemo(
+    () =>
+      UNITS.map(
+        (unit) => new Intl.NumberFormat(words.intl, { style: "unit", unit, unitDisplay: "long" }),
+      ),
+    [words.intl],
+  );
   if (!Number.isFinite(target)) return null;
-  const left = countdownParts(target, now);
+  const left = Object.values(countdownParts(target, now));
   const over = target <= now;
   return (
     <div className="rk-countdown" role="timer" aria-label={label}>
@@ -51,14 +54,10 @@ export function Countdown({ to, label, done }: { to?: string; label?: string; do
       ) : (
         <div className="rk-countdown-parts">
           {UNITS.map((unit, index) => {
-            const value = Object.values(left)[index]!;
-            const name = new Intl.NumberFormat(words.intl, {
-              style: "unit",
-              unit,
-              unitDisplay: "long",
-            })
-              .formatToParts(value)
-              .find((part) => part.type === "unit")?.value;
+            const value = left[index]!;
+            const name = formats[index]!.formatToParts(value).find(
+              (part) => part.type === "unit",
+            )?.value;
             return (
               <div className="rk-countdown-part" key={unit}>
                 <b>{index === 0 ? words.number(value) : String(value).padStart(2, "0")}</b>
@@ -73,7 +72,6 @@ export function Countdown({ to, label, done }: { to?: string; label?: string; do
   );
 }
 
-/** The time now in one place, ticking: a time zone name such as "Asia/Tokyo", else the reader's. */
 export function Clock({
   zone,
   label,

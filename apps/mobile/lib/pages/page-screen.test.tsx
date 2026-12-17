@@ -431,7 +431,6 @@ it("runs a page's write action only after the owner allowed its actions and conf
     });
   };
 
-  // A page cannot run anything without a tap.
   await request();
   expect(host.actionCalls).toEqual([]);
 

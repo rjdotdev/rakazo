@@ -10,10 +10,6 @@ const DAY_MS = 86_400_000;
 const GAUGE_TONES = new Set(["success", "warning", "danger", "accent", "info"]);
 const percent = (value: number) => `${Number(value.toFixed(3))}%`;
 
-/**
- * The one big thing a page opens with: a sentence set large, with an optional figure above it
- * (a giant number, a date, a verdict word) that carries the tone.
- */
 export function Statement({
   figure,
   tone,
@@ -22,7 +18,6 @@ export function Statement({
 }: {
   figure?: ReactNode;
   tone?: "success" | "warning" | "danger" | "accent" | "info";
-  /** Sets the statement full width on a tinted or solid band, the way a page opens. */
   band?: "tint" | "solid";
   children?: ReactNode;
 }) {
@@ -50,7 +45,6 @@ export function Statement({
   );
 }
 
-/** One measure against its limit, as a ring with the figure in the middle. */
 export function Gauge({
   value,
   max = 100,
@@ -61,7 +55,6 @@ export function Gauge({
   value?: number;
   max?: number;
   label?: string;
-  /** What the middle says; the share as a percentage by default. */
   display?: ReactNode;
   tone?: "success" | "warning" | "danger" | "accent" | "info";
 }) {
@@ -108,15 +101,12 @@ export function Gauge({
 
 type TimelineItem = {
   label?: string;
-  /** "YYYY-MM-DD". */
   start?: string;
-  /** "YYYY-MM-DD"; without it, or before the start, the item is a milestone. */
   end?: string;
   tone?: "success" | "warning" | "danger" | "accent" | "info";
   detail?: string;
 };
 
-/** Work laid out over dates: bars for spans, diamonds for milestones, a line for today. */
 export function Timeline({ items, today }: { items?: TimelineItem[]; today?: string }) {
   const words = useWords();
   const placed = objectItems(items).flatMap((item) => {
@@ -133,7 +123,6 @@ export function Timeline({ items, today }: { items?: TimelineItem[]; today?: str
     words.date(time, { month: "short", day: "numeric", timeZone: "UTC" });
   const first = new Date(low);
   const ticks = [low];
-  // The first of each month inside the span, so a long plan keeps its bearings.
   for (
     let month = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1);
     month < high;

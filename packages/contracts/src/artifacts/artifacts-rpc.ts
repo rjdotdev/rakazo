@@ -261,22 +261,11 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
-    /**
-     * The owner's queued comments on blocks of the page, sent to its bot as one request to change
-     * only those blocks; ends when the bot's turn does.
-     */
     sendComments: oc.input(PageEditInputSchema).output(eventIterator(PageEditEventSchema)),
     /** Read the current routine name and revision before offering confirmation. */
     routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
-    /** What a page's write action would do for the caller, and whether they must allow the page first. */
     actionPreview: oc.input(PageActionRequestSchema).output(PageActionPreviewSchema),
-    /** The caller allows the actions the viewed version declares; asked again when they change. */
     allowActions: oc.input(PageActionConsentInputSchema).output(z.object({ ok: z.literal(true) })),
-    /**
-     * Runs one declared action as the caller, with their connected apps and approval rules, only
-     * for the current version and the preview they confirmed, and only once. The tool and fixed
-     * arguments come from the stored page; the request adds only bounded inputs.
-     */
     runAction: oc
       .input(PageActionRunInputSchema)
       .output(z.object({ ok: z.literal(true), operationId: Id, pending: z.boolean() })),
