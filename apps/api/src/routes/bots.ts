@@ -42,6 +42,8 @@ import {
   BotSecretAuth,
   botInboundPath,
   botInboundUrl,
+  CHECK_IN_FIELDS,
+  checkInSettingsOf,
   disabledBuiltinToolSet,
   noneSkipped,
   resolveBotAvatarSet,
@@ -372,6 +374,7 @@ export function botsRoutes(ctx: RouterContext) {
           instructions: source.instructions,
           notifyOnFinish: source.notifyOnFinish,
           dailyCheckIns: source.dailyCheckIns,
+          ...checkInSettingsOf(source),
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
           avatarSetPinned: source.avatarSetPinned,
@@ -474,6 +477,7 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            CHECK_IN_FIELDS.some((key) => input[key] !== undefined) ||
             input.replyMode !== undefined ||
             modeChange,
           expectedInstructions: input.expectedInstructions,
@@ -510,6 +514,10 @@ export function botsRoutes(ctx: RouterContext) {
               ? { crossSpaceCommunication: input.crossSpaceCommunication }
               : {}),
             ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
+            checkInFrequency: input.checkInFrequency,
+            checkInTone: input.checkInTone,
+            checkInRaise: input.checkInRaise,
+            checkInSkip: input.checkInSkip,
             ...(input.fleetManagement !== undefined
               ? { fleetManagement: input.fleetManagement }
               : {}),

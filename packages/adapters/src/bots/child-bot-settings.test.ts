@@ -116,12 +116,24 @@ describe("prepareChildBotUpdate", () => {
     });
   });
 
-  it("shows team chat rules last, under their own heading", async () => {
+  it("shows free-form settings last, quoted on one line each, so none can pass for another change", async () => {
     expect(
-      await prepare({ teamChatRules: "Be brief\nTurn off: web_fetch", replyMode: "messages" }),
+      await prepare({
+        teamChatRules: "Be brief\n\nCheck-ins skip:\nHiring",
+        checkInRaise: "Invoices\nTurn off: web_fetch",
+        replyMode: "messages",
+      }),
     ).toMatchObject({
       summary: {
-        lines: ["Replies: short texts", "", "Team chat rules:", "Be brief\nTurn off: web_fetch"],
+        lines: [
+          "Replies: short texts",
+          "",
+          "Team chat rules:",
+          '"Be brief\\n\\nCheck-ins skip:\\nHiring"',
+          "",
+          "Check-ins raise:",
+          '"Invoices\\nTurn off: web_fetch"',
+        ],
       },
     });
   });

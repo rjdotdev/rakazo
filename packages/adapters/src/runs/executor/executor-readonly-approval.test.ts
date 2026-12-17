@@ -436,6 +436,7 @@ function fixture({
           where?: { trigger?: { in?: string[] } };
         }): Promise<{ id: string } | null> => null,
       ),
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => run),
       findUniqueOrThrow: vi.fn(async () => run),
       updateMany: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
@@ -3224,6 +3225,28 @@ describe("own settings through update_bot", () => {
     await f.run();
     expect(f.results).toEqual([{ error: "teamChatRules cannot contain credentials." }]);
     expect(f.prisma.bot.update).not.toHaveBeenCalled();
+  });
+  it("refuses a run credential in its own check-in topics", async () => {
+    const f = fixture({ name: "update_bot", builtin: true, secrets: ["fake-credential-value"] });
+    f.setCalls([{ args: { checkInSkip: "Use fake-credential-value" }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.results).toEqual([{ error: "checkInSkip cannot contain credentials." }]);
+    expect(f.prisma.bot.update).not.toHaveBeenCalled();
+  });
+  it("sets its own check-in preferences", async () => {
+    const f = fixture({ name: "update_bot", builtin: true });
+    f.setCalls([
+      {
+        args: { checkInFrequency: "weekly", checkInTone: "brief", checkInRaise: "Invoices" },
+        executionId: "call-1",
+      },
+    ]);
+    await f.run();
+    expect(f.prisma.bot.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { checkInFrequency: "weekly", checkInTone: "brief", checkInRaise: "Invoices" },
+      }),
+    );
   });
   it("lets the approval model check a reply mode change after outside content in Auto", async () => {
     reviewMock.mockResolvedValue({ decision: "ask", reason: "Unasked", model: "mock" });

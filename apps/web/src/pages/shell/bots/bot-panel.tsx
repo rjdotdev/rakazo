@@ -39,7 +39,9 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
+import type { CheckInPatch } from "./bot-settings-sections";
 import {
+  CheckInPreferences,
   ConversationModeRow,
   DescriptionGroup,
   ModelRow,
@@ -104,26 +106,7 @@ export function BotSettings({
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
-  onSave: (patch: {
-    name?: string;
-    description?: string;
-    instructions?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    computerMode?: ComputerMode;
-    autoSpeak?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    replyMode?: ReplyMode;
-    conversationMode?: ConversationMode;
-    voiceId?: string | null;
-    modelProvider?: string | null;
-    modelId?: string | null;
-    thinkingLevel?: ThinkingLevel | null;
-    disabledBuiltinTools?: string[];
-  }) => Promise<void>;
+  onSave: (patch: BotSavePatch) => Promise<void>;
   onExport: () => Promise<void>;
   onClear: () => void;
   /** Opens Settings → Models directly on a local CLI provider's setup form. */
@@ -256,19 +239,7 @@ export function BotSettings({
   const saveQueueRef = useRef(Promise.resolve());
   const executeSaveRef = useRef<
     (
-      patchOverrides?: {
-        name?: string;
-        description?: string;
-        color?: string;
-        avatarSet?: BotAvatarSet;
-        notifyOnFinish?: boolean;
-        fleetManagement?: boolean;
-        crossSpaceCommunication?: boolean;
-        dailyCheckIns?: boolean;
-        replyMode?: ReplyMode;
-        disabledBuiltinTools?: string[];
-        baseDisabledBuiltinTools?: string[];
-      },
+      patchOverrides?: BotSavePatch & { baseDisabledBuiltinTools?: string[] },
       revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
     ) => Promise<void>
   >(async () => undefined);
@@ -329,20 +300,7 @@ export function BotSettings({
     : undefined;
 
   async function executeSave(
-    patchOverrides?: {
-      name?: string;
-      description?: string;
-      color?: string;
-      avatarSet?: BotAvatarSet;
-      notifyOnFinish?: boolean;
-      fleetManagement?: boolean;
-      crossSpaceCommunication?: boolean;
-      dailyCheckIns?: boolean;
-      replyMode?: ReplyMode;
-      conversationMode?: ConversationMode;
-      disabledBuiltinTools?: string[];
-      baseDisabledBuiltinTools?: string[];
-    },
+    patchOverrides?: BotSavePatch & { baseDisabledBuiltinTools?: string[] },
     revisions?: { color: number; avatarSet: number; notifyOnFinish: number },
   ) {
     try {
@@ -354,6 +312,11 @@ export function BotSettings({
       }
       if (patchOverrides?.dailyCheckIns !== undefined) {
         await onSave({ dailyCheckIns: patchOverrides.dailyCheckIns });
+        return;
+      }
+      const checkIn = checkInPatchOf(patchOverrides);
+      if (checkIn) {
+        await onSave(checkIn);
         return;
       }
       if (patchOverrides?.fleetManagement !== undefined) {
@@ -513,19 +476,7 @@ export function BotSettings({
     void enqueueSave({ disabledBuiltinTools: next });
   }
 
-  function enqueueSave(patchOverrides?: {
-    name?: string;
-    description?: string;
-    color?: string;
-    avatarSet?: BotAvatarSet;
-    notifyOnFinish?: boolean;
-    fleetManagement?: boolean;
-    crossSpaceCommunication?: boolean;
-    dailyCheckIns?: boolean;
-    replyMode?: ReplyMode;
-    conversationMode?: ConversationMode;
-    disabledBuiltinTools?: string[];
-  }) {
+  function enqueueSave(patchOverrides?: BotSavePatch) {
     // Serialize full-object auto-saves so an older in-flight request cannot
     // finish after a newer one and clobber fields. Always call through a ref so
     // queued work reads the latest field values, not a stale render closure.
@@ -883,6 +834,14 @@ export function BotSettings({
               onCommit={() => void enqueueSave()}
               disabled={!canEdit}
             />
+            {dailyCheckIns ? (
+              <CheckInPreferences
+                ids={ids}
+                values={bot}
+                disabled={saving || !canEdit}
+                onChange={(patch) => void enqueueSave(patch)}
+              />
+            ) : null}
             {changed.tools ? (
               <ToolsGroup
                 ids={ids}
@@ -911,6 +870,36 @@ export function BotSettings({
 
 const NO_CREDENTIALS: never[] = [];
 const NO_CATALOG: ModelCatalogEntry[] = [];
+
+type BotSavePatch = {
+  name?: string;
+  description?: string;
+  instructions?: string;
+  color?: string;
+  avatarSet?: BotAvatarSet;
+  notifyOnFinish?: boolean;
+  computerMode?: ComputerMode;
+  autoSpeak?: boolean;
+  fleetManagement?: boolean;
+  crossSpaceCommunication?: boolean;
+  dailyCheckIns?: boolean;
+  replyMode?: ReplyMode;
+  conversationMode?: ConversationMode;
+  voiceId?: string | null;
+  modelProvider?: string | null;
+  modelId?: string | null;
+  thinkingLevel?: ThinkingLevel | null;
+  disabledBuiltinTools?: string[];
+} & CheckInPatch;
+
+function checkInPatchOf(patch: CheckInPatch | undefined): CheckInPatch | undefined {
+  if (!patch) return undefined;
+  const { checkInFrequency, checkInTone, checkInRaise, checkInSkip } = patch;
+  const given = { checkInFrequency, checkInTone, checkInRaise, checkInSkip };
+  return Object.values(given).some((value) => value !== undefined)
+    ? Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined))
+    : undefined;
+}
 
 function sameStringList(left: readonly string[], right: readonly string[]) {
   return left.length === right.length && left.every((entry, index) => entry === right[index]);

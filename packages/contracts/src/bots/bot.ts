@@ -9,6 +9,7 @@ import {
   BotAvatarSetSchema,
   BotAvatarValueSchema,
 } from "./bot-avatar.js";
+import { CheckInFrequencySchema, CheckInToneSchema, CheckInTopicsSchema } from "./bot-check-ins.js";
 import { MemoryScopeSchema } from "./bot-memory.js";
 import { DisabledBuiltinToolsSchema } from "./builtin-tools.js";
 
@@ -138,6 +139,10 @@ export const BotSchema = z.object({
   teamChatRules: z.string(),
   crossSpaceCommunication: z.boolean().optional(),
   dailyCheckIns: z.boolean().optional(),
+  checkInFrequency: CheckInFrequencySchema.optional(),
+  checkInTone: CheckInToneSchema.optional(),
+  checkInRaise: z.string().optional(),
+  checkInSkip: z.string().optional(),
   fleetManagement: z.boolean().default(true),
   replyMode: ReplyModeSchema.default("chat"),
   conversationMode: ConversationModeSchema.default("shared"),
@@ -271,6 +276,10 @@ export const UpdateBotInput = z
     teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).optional(),
     crossSpaceCommunication: z.boolean().optional(),
     dailyCheckIns: z.boolean().optional(),
+    checkInFrequency: CheckInFrequencySchema.optional(),
+    checkInTone: CheckInToneSchema.optional(),
+    checkInRaise: CheckInTopicsSchema.optional(),
+    checkInSkip: CheckInTopicsSchema.optional(),
     fleetManagement: z.boolean().optional(),
     replyMode: ReplyModeSchema.optional(),
     conversationMode: ConversationModeSchema.optional(),

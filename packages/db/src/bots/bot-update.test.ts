@@ -20,6 +20,120 @@ describe("botProfileLabelsChanged", () => {
   });
 });
 
+describe("commitBotUpdate while a check-in is running", () => {
+  const run = {
+    id: "run-checkin",
+    taskId: "task-1",
+    userId: "user-1",
+    spaceId: "space-1",
+    threadId: "thread-1",
+    status: "running",
+    leaseExpiresAt: new Date(0),
+  };
+  const stored = {
+    dailyCheckIns: true,
+    checkInFrequency: "daily",
+    checkInTone: "default",
+    checkInRaise: "",
+    checkInSkip: "",
+  };
+  async function save(data: Record<string, unknown>, recent: unknown[] = []) {
+    const findMany = vi.fn().mockResolvedValueOnce([run]).mockResolvedValue(recent);
+    const updateManyAndReturn = vi.fn(async () => [{ id: run.id }]);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([]),
+      bot: {
+        findUniqueOrThrow: vi.fn().mockResolvedValue(stored),
+        update: vi.fn().mockResolvedValue({ id: "bot-1", name: "Ada", description: "" }),
+      },
+      run: { findMany, updateManyAndReturn },
+      attempt: { updateMany: vi.fn() },
+      task: { updateMany: vi.fn() },
+      externalEffect: { deleteMany: vi.fn(), updateMany: vi.fn() },
+      message: { findMany: vi.fn().mockResolvedValue([]) },
+      secret: { deleteMany: vi.fn() },
+      computerExecutionLease: { updateMany: vi.fn() },
+      steeringMessage: { updateMany: vi.fn() },
+      event: { deleteMany: vi.fn() },
+    };
+    const appendEvent = vi.fn().mockResolvedValue({ seq: 4 });
+    await commitBotUpdate(
+      {
+        prisma: {
+          $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+        } as never,
+        notify: vi.fn().mockResolvedValue(undefined),
+        spaceId: "space-1",
+        threadId: "thread-1",
+        botId: "bot-1",
+        data,
+        emitBotUpdated: true,
+      },
+      appendEvent,
+    );
+    return { findMany, updateManyAndReturn, appendEvent };
+  }
+
+  it.each([
+    { dailyCheckIns: false },
+    { checkInRaise: "Invoices" },
+    { checkInSkip: "Hiring" },
+    { checkInTone: "brief" },
+  ])("cancels only this bot's in-flight check-in for %o", async (data) => {
+    const { findMany, updateManyAndReturn, appendEvent } = await save(data);
+    expect(findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        where: expect.objectContaining({
+          botId: "bot-1",
+          trigger: "routine",
+          clientNonce: { startsWith: "strategic-initiative:" },
+        }),
+      }),
+    );
+    expect(updateManyAndReturn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ["run-checkin"] } }),
+        data: expect.objectContaining({ status: "cancelled" }),
+      }),
+    );
+    expect(appendEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "run.cancelled", runId: "run-checkin" }),
+    );
+  });
+
+  it("stops the running check-in when a longer cadence makes it not due", async () => {
+    const { updateManyAndReturn, appendEvent } = await save({ checkInFrequency: "weekly" }, [
+      { id: "run-yesterday" },
+    ]);
+    expect(updateManyAndReturn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: { in: ["run-checkin"] } }) }),
+    );
+    expect(appendEvent).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "run.cancelled", runId: "run-checkin" }),
+    );
+  });
+
+  it.each([
+    { dailyCheckIns: true },
+    { checkInFrequency: "daily" },
+    { checkInTone: "default" },
+    { checkInRaise: "" },
+    { checkInSkip: "" },
+    { name: "Grace" },
+  ])("leaves a running check-in alone for %o", async (data) => {
+    const { findMany, updateManyAndReturn, appendEvent } = await save(data);
+    expect(findMany).not.toHaveBeenCalled();
+    expect(updateManyAndReturn).not.toHaveBeenCalled();
+    expect(appendEvent).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ type: "run.cancelled" }),
+    );
+  });
+});
+
 describe("commitBotUpdate", () => {
   it.each([
     ["keeps the connection when the same model is resent", "fast", {}],

@@ -1,7 +1,7 @@
 import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
 import { VoiceAccountError } from "@rakazo/adapter-kit";
 import type { Actor, BotSettingsValues, VoiceInfo } from "@rakazo/contracts";
-import { ThinkingLevelSchema } from "@rakazo/contracts";
+import { checkInFrequencyOf, checkInToneOf, ThinkingLevelSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { findDefaultVoiceCredential, ModelLockedError, readSpacePolicy } from "@rakazo/db";
 import {
@@ -35,6 +35,10 @@ export type OwnBotSettingsRow = {
   teamChatAmbientEnabled: boolean;
   teamChatRules: string;
   memoryScope: string | null;
+  checkInFrequency: string;
+  checkInTone: string;
+  checkInRaise: string;
+  checkInSkip: string;
   disabledBuiltinTools: string[];
 };
 
@@ -102,6 +106,10 @@ export async function readOwnBotSettings(
     avatar: bot.color.startsWith("data:image/") ? "image" : bot.color,
     notifyOnFinish: bot.notifyOnFinish,
     dailyCheckIns: bot.dailyCheckIns,
+    checkInFrequency: checkInFrequencyOf(bot.checkInFrequency),
+    checkInTone: checkInToneOf(bot.checkInTone),
+    ...(bot.checkInRaise && !paging ? { checkInRaise: bot.checkInRaise } : {}),
+    ...(bot.checkInSkip && !paging ? { checkInSkip: bot.checkInSkip } : {}),
     model: locked ? modelLabel(locked.provider, locked.modelId) : botModelLabel(bot, effective),
     thinkingLevel: bot.thinkingLevel ?? "default",
     readAloud: bot.autoSpeak,

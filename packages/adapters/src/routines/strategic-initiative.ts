@@ -1,4 +1,5 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
+import { CHECK_IN_FREQUENCIES, CHECK_IN_INTERVAL_DAYS } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -104,6 +105,7 @@ export async function parkForgottenOpenWork(deps: {
 }
 
 function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
+  const checkInNonce = { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` };
   return {
     archivedAt: null,
     dailyCheckIns: true,
@@ -119,17 +121,30 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
         updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
       },
     },
+    OR: CHECK_IN_FREQUENCIES.map((frequency) => ({
+      checkInFrequency:
+        frequency === "daily"
+          ? { notIn: CHECK_IN_FREQUENCIES.filter((other) => other !== "daily") }
+          : frequency,
+      runs: {
+        none: {
+          clientNonce: checkInNonce,
+          OR: [{ status: { not: "cancelled" } }, { firstResponseAt: { not: null } }],
+          createdAt: {
+            gt: new Date(
+              now.getTime() - CHECK_IN_INTERVAL_DAYS[frequency] * STRATEGIC_INITIATIVE_INTERVAL_MS,
+            ),
+          },
+        },
+      },
+    })),
     runs: {
       none: {
         OR: [
           // A background helper leaves its bot free, so it does not hold off the check-in.
           { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
           {
-            clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
-            createdAt: { gt: new Date(now.getTime() - STRATEGIC_INITIATIVE_INTERVAL_MS) },
-          },
-          {
-            clientNonce: { startsWith: `${STRATEGIC_INITIATIVE_NONCE_PREFIX}:` },
+            clientNonce: checkInNonce,
             status: "failed",
             createdAt: { gt: new Date(now.getTime() - FAILED_CHECK_IN_BACKOFF_MS) },
           },
@@ -297,7 +312,7 @@ async function queueStrategicInitiativeRun(
             memberships: { some: { userId: bot.userId } },
           },
         },
-        select: { id: true },
+        select: { checkInTone: true, checkInRaise: true, checkInSkip: true },
       });
       if (!eligible) return null;
       const existing = await tx.run.findUnique({
@@ -311,7 +326,7 @@ async function queueStrategicInitiativeRun(
           botId: bot.id,
           threadId: bot.thread!.id,
           userId: bot.userId,
-          prompt: initiativePrompt(bot),
+          prompt: initiativePrompt({ ...bot, preferences: eligible }),
           status: "queued",
         },
       });

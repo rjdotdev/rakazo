@@ -1,9 +1,21 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { ComputerMode, ConversationMode, ThinkingLevel } from "@rakazo/contracts";
+import type {
+  Bot,
+  CheckInFrequency,
+  CheckInTone,
+  ComputerMode,
+  ConversationMode,
+  ThinkingLevel,
+} from "@rakazo/contracts";
 import {
   BOT_COMPUTER_MODES,
   BOT_DESCRIPTION_MAX_LENGTH,
   BUILTIN_TOOL_NAMES,
+  CHECK_IN_FREQUENCIES,
+  CHECK_IN_TONES,
+  CHECK_IN_TOPICS_MAX_LENGTH,
+  checkInFrequencyOf,
+  checkInToneOf,
 } from "@rakazo/contracts";
 import type { ChatModelChoice, ConnectableCliProvider } from "@rakazo/core";
 import { thinkingLevelLabel } from "@rakazo/i18n/thinking-level";
@@ -19,7 +31,7 @@ import {
 } from "@rakazo/ui-web";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { ChatModelPicker } from "../chat/chat-model-picker";
 
@@ -257,6 +269,125 @@ export function ConversationModeRow({
         />
       ) : null}
     </div>
+  );
+}
+
+export type CheckInPatch = Partial<
+  Pick<Bot, "checkInFrequency" | "checkInTone" | "checkInRaise" | "checkInSkip">
+>;
+
+function useDraft(saved: string) {
+  const [draft, setDraft] = useState(saved);
+  const previous = useRef(saved);
+  useEffect(() => {
+    setDraft((current) => (current === previous.current ? saved : current));
+    previous.current = saved;
+  }, [saved]);
+  return [draft, setDraft] as const;
+}
+
+export function CheckInPreferences({
+  ids,
+  values,
+  disabled,
+  onChange,
+}: {
+  ids: string;
+  values: Pick<Bot, "checkInFrequency" | "checkInTone" | "checkInRaise" | "checkInSkip">;
+  disabled: boolean;
+  onChange: (patch: CheckInPatch) => void;
+}) {
+  const { t } = useLingui();
+  const frequencyLabels: Record<CheckInFrequency, string> = {
+    daily: t`Daily`,
+    every_3_days: t`Every 3 days`,
+    weekly: t`Weekly`,
+  };
+  const toneLabels: Record<CheckInTone, string> = {
+    default: t`Default`,
+    brief: t`Brief`,
+    warm: t`Warm`,
+    formal: t`Formal`,
+  };
+  const [raise, setRaise] = useDraft(values.checkInRaise ?? "");
+  const [skip, setSkip] = useDraft(values.checkInSkip ?? "");
+  return (
+    <PanelSection label={t`Check-ins`}>
+      <div data-testid="bot-settings-check-ins">
+        <SettingsCard>
+          <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+            <FieldLabel
+              htmlFor={`${ids}-check-in-frequency`}
+              className="font-normal text-foreground"
+            >
+              <Trans>How often</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id={`${ids}-check-in-frequency`}
+              className="w-fit max-w-2/3"
+              value={checkInFrequencyOf(values.checkInFrequency)}
+              disabled={disabled}
+              onValueChange={(next) => onChange({ checkInFrequency: checkInFrequencyOf(next) })}
+              options={CHECK_IN_FREQUENCIES.map((value) => ({
+                value,
+                label: frequencyLabels[value],
+              }))}
+            />
+          </Field>
+          <Field orientation="horizontal" className="min-h-12 justify-between gap-3">
+            <FieldLabel htmlFor={`${ids}-check-in-tone`} className="font-normal text-foreground">
+              <Trans>Tone</Trans>
+            </FieldLabel>
+            <OptionSelect
+              id={`${ids}-check-in-tone`}
+              className="w-fit max-w-2/3"
+              value={checkInToneOf(values.checkInTone)}
+              disabled={disabled}
+              onValueChange={(next) => onChange({ checkInTone: checkInToneOf(next) })}
+              options={CHECK_IN_TONES.map((value) => ({ value, label: toneLabels[value] }))}
+            />
+          </Field>
+        </SettingsCard>
+        <div className="mt-3 space-y-3">
+          <Field>
+            <FieldLabel htmlFor={`${ids}-check-in-raise`}>
+              <Trans>Raise</Trans>
+            </FieldLabel>
+            <Textarea
+              id={`${ids}-check-in-raise`}
+              value={raise}
+              maxLength={CHECK_IN_TOPICS_MAX_LENGTH}
+              disabled={disabled}
+              rows={2}
+              placeholder={t`Blocked work, decisions waiting on me`}
+              onChange={(event) => setRaise(event.target.value)}
+              onBlur={() => {
+                if (raise.trim() !== (values.checkInRaise ?? "")) onChange({ checkInRaise: raise });
+              }}
+              className="min-h-16 max-h-96 resize-none field-sizing-content"
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${ids}-check-in-skip`}>
+              <Trans>Skip</Trans>
+            </FieldLabel>
+            <Textarea
+              id={`${ids}-check-in-skip`}
+              value={skip}
+              maxLength={CHECK_IN_TOPICS_MAX_LENGTH}
+              disabled={disabled}
+              rows={2}
+              placeholder={t`Anything about the office move`}
+              onChange={(event) => setSkip(event.target.value)}
+              onBlur={() => {
+                if (skip.trim() !== (values.checkInSkip ?? "")) onChange({ checkInSkip: skip });
+              }}
+              className="min-h-16 max-h-96 resize-none field-sizing-content"
+            />
+          </Field>
+        </div>
+      </div>
+    </PanelSection>
   );
 }
 

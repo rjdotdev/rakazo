@@ -33,6 +33,7 @@ import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { BotSharing } from "../components/bots/bot-sharing";
+import { CheckInSettings } from "../components/bots/check-in-settings";
 import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
@@ -771,6 +772,9 @@ function BotSettings() {
                   }}
                 />
               </SettingsGroup>
+            ) : null}
+            {dailyCheckIns.value && bot ? (
+              <CheckInSettings botId={botId} bot={bot} canEdit={canEdit} onFailed={saveFailed} />
             ) : null}
             {changed?.dailyCheckIns ||
             changed?.crossSpaceCommunication ||

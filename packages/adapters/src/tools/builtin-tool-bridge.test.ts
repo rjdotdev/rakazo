@@ -86,8 +86,7 @@ describe("built-in tool bridge", () => {
     // teammate; find_tool's name index lists show_products; a watch can wait for a product page's
     // restock; handoff_to_bot is listed for a bot that can work in a group, where it is the only
     // way to start a teammate's turn. Web search describes publication dates, and stop_subagent
-    // sits beside run_subagent so a cancellation needs no lookup.
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(40_930);
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(41_133);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining([
         "render_plot",

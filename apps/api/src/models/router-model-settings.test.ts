@@ -1142,12 +1142,14 @@ describe("bot model auth on save", () => {
       title: bot.title,
       description: bot.description,
     }));
+    const runFindMany = vi.fn(async () => []);
     const tx = {
       spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
         sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
       ),
       bot: { update: botUpdate },
+      run: { findMany: runFindMany },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
@@ -1199,6 +1201,7 @@ describe("bot model auth on save", () => {
       credentialFindFirst,
       secretFindFirst,
       botUpdate,
+      runFindMany,
       handler: appHandler(deps),
     };
   }
@@ -1363,12 +1366,29 @@ describe("bot model auth on save", () => {
   });
 
   it("persists the daily check-in preference through the bot update route", async () => {
-    const { botUpdate, handler } = saveDeps({ modelId: spark, preferences: () => null });
+    const { botUpdate, runFindMany, handler } = saveDeps({
+      modelId: spark,
+      preferences: () => null,
+    });
     const response = await call(handler, "bots/update", { botId: "bot-1", dailyCheckIns: false });
     expect(response.status).toBe(200);
     expect(botUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ dailyCheckIns: false }) }),
     );
+    expect(runFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          botId: "bot-1",
+          clientNonce: { startsWith: "strategic-initiative:" },
+        }),
+      }),
+    );
+  });
+  it("leaves a running check-in alone when the update is unrelated to check-ins", async () => {
+    const { runFindMany, handler } = saveDeps({ modelId: spark, preferences: () => null });
+    const response = await call(handler, "bots/update", { botId: "bot-1", name: "Ada renamed" });
+    expect(response.status).toBe(200);
+    expect(runFindMany).not.toHaveBeenCalled();
   });
 
   it("saves a rename while resending an existing Spark override", async () => {

@@ -355,6 +355,10 @@ export const fleetTools: ToolHandlers = {
       teamChatRules,
       memoryScope,
       disableTools,
+      checkInFrequency,
+      checkInTone,
+      checkInRaise,
+      checkInSkip,
       ...profile
     } = args;
     const modelDeps = await fleetPrepareDeps(deps, run);
@@ -376,6 +380,10 @@ export const fleetTools: ToolHandlers = {
         teamChatAmbientEnabled: true,
         teamChatRules: true,
         memoryScope: true,
+        checkInFrequency: true,
+        checkInTone: true,
+        checkInRaise: true,
+        checkInSkip: true,
         disabledBuiltinTools: true,
       },
     });
@@ -415,7 +423,17 @@ export const fleetTools: ToolHandlers = {
     );
     if ("error" in settings) return call.finish(settings);
     const workSettings = parseBotSettingsPatch(
-      { replyMode, teamChatAmbientEnabled, teamChatRules, memoryScope, disableTools },
+      {
+        replyMode,
+        teamChatAmbientEnabled,
+        teamChatRules,
+        memoryScope,
+        disableTools,
+        checkInFrequency,
+        checkInTone,
+        checkInRaise,
+        checkInSkip,
+      },
       { id: bot.id, disabledBuiltinTools: live.disabledBuiltinTools },
     );
     if ("error" in workSettings) return call.finish(workSettings);

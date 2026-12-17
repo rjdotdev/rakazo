@@ -2,6 +2,11 @@ import * as z from "zod";
 import { PageIconColorSchema, PageSourceSchema, PageTitleSchema } from "../artifacts/pages.js";
 import { BotSchema } from "../bots/bot.js";
 import { BotAvatarSetSchema } from "../bots/bot-avatar.js";
+import {
+  CheckInFrequencySchema,
+  CheckInToneSchema,
+  CheckInTopicsSchema,
+} from "../bots/bot-check-ins.js";
 import { ConversationModeSchema, Id, IsoDate, ReplyModeSchema } from "../ids.js";
 import { RoutineEventFiltersSchema, RoutineSchema } from "../routines/routine.js";
 import { ReplyQuotesSchema, ThreadMessageSchema } from "../threads/thread-message.js";
@@ -90,6 +95,10 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     teamChatRules: z.string(),
     crossSpaceCommunication: z.boolean(),
     dailyCheckIns: z.boolean().default(true),
+    checkInFrequency: CheckInFrequencySchema.default("daily"),
+    checkInTone: CheckInToneSchema.default("default"),
+    checkInRaise: CheckInTopicsSchema.default(""),
+    checkInSkip: CheckInTopicsSchema.default(""),
     fleetManagement: z.boolean(),
     replyMode: ReplyModeSchema.default("chat"),
     // Older archives have none: their bots were shared.

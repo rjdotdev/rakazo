@@ -45,6 +45,10 @@ export type MobileBot = Pick<
     Pick<
       Bot,
       | "conversationMode"
+      | "checkInFrequency"
+      | "checkInTone"
+      | "checkInRaise"
+      | "checkInSkip"
       | "parentBotId"
       | "spaceId"
       | "instructions"

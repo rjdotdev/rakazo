@@ -86,13 +86,20 @@ export async function prepareChildBotUpdate(
       name: profile.patch.name,
       description: profile.patch.description,
       teamChatRules: args.teamChatRules,
+      checkInRaise: args.checkInRaise,
+      checkInSkip: args.checkInSkip,
     },
     secrets,
   );
   if (credential) return { error: credential };
   // The owner approves the rules as the card shows them, so none may hide from it.
-  const hidden =
-    typeof args.teamChatRules === "string" && invisibleField({ teamChatRules: args.teamChatRules });
+  const hidden = invisibleField(
+    Object.fromEntries(
+      (["teamChatRules", "checkInRaise", "checkInSkip"] as const).flatMap((key) =>
+        typeof args[key] === "string" ? [[key, args[key] as string]] : [],
+      ),
+    ),
+  );
   if (hidden) return { error: hidden };
   const child = await resolveBot(deps.prisma, run, { bot_id: args.bot_id });
   if ("error" in child) return child;
@@ -119,6 +126,10 @@ export async function prepareChildBotUpdate(
       teamChatAmbientEnabled: true,
       teamChatRules: true,
       memoryScope: true,
+      checkInFrequency: true,
+      checkInTone: true,
+      checkInRaise: true,
+      checkInSkip: true,
       autoSpeak: true,
       voiceId: true,
     },
@@ -179,6 +190,8 @@ export async function prepareChildBotUpdate(
     );
   if (settings.memoryScope)
     lines.push(settings.memoryScope === "shared" ? "Memory: shared" : "Memory: its own");
+  if (settings.checkInFrequency) lines.push(`Check-ins: ${settings.checkInFrequency}`);
+  if (settings.checkInTone) lines.push(`Check-in tone: ${settings.checkInTone}`);
   if (settings.disableTools) lines.push(`Turn off: ${settings.disableTools.join(", ")}`);
   if (settings.computerMode)
     lines.push(
@@ -186,7 +199,11 @@ export async function prepareChildBotUpdate(
     );
   // Last and under their own heading, so a line inside the rules can't pass for another change.
   if (settings.teamChatRules !== undefined)
-    lines.push("", "Team chat rules:", settings.teamChatRules);
+    lines.push("", "Team chat rules:", JSON.stringify(settings.teamChatRules));
+  if (settings.checkInRaise !== undefined)
+    lines.push("", "Check-ins raise:", JSON.stringify(settings.checkInRaise));
+  if (settings.checkInSkip !== undefined)
+    lines.push("", "Check-ins skip:", JSON.stringify(settings.checkInSkip));
   const summary = { title: `Change ${cardName(child.name)}’s settings?`, lines };
   if (
     redactSecrets(summary.title, [...secrets]).length > MAX_APPROVAL_SUMMARY_LENGTH ||

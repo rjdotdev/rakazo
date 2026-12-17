@@ -37,6 +37,7 @@ export type Step =
       /** Skip the wake when the bot has already cancelled the routine it authored. */
       ifScheduled?: true;
     }
+  | { checkIn: true; expectNone?: true }
   /** A JSON payload posted to the bot's webhook, which wakes its webhook routine. */
   | { webhook: Record<string, unknown> }
   /** A request from the case's peer bot, delivered through message_bot's product path. */
@@ -231,7 +232,7 @@ export const advancesClock = (scenario: EvalCase) =>
   scenario.steps.some((step) => "advanceDays" in step);
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
-  scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);
+  scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step || "checkIn" in step);
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const read = (e: Evidence, name: string) =>
