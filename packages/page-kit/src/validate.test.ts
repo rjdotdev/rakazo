@@ -1,7 +1,7 @@
 import { PAGE_SOURCE_MAX_BYTES } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { pageViewerCode } from "./compile.js";
-import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "./components.js";
+import { PAGE_HELPERS, PAGE_KIT_COMPONENTS, PAGE_LIBRARIES } from "./components.js";
 import { checkPageSource, PAGE_KIT_GUIDE } from "./validate.js";
 
 const page = (body: string) => `${body}\nexport default App;\n`;
@@ -20,7 +20,7 @@ describe("checkPageSource", () => {
   });
 
   it("documents every component and helper the kit gives a page", () => {
-    const undocumented = [...PAGE_KIT_COMPONENTS, ...PAGE_HELPERS].filter(
+    const undocumented = [...PAGE_KIT_COMPONENTS, ...PAGE_HELPERS, ...PAGE_LIBRARIES].filter(
       (name) =>
         !new RegExp(`(^|[\\s(,])${name}\\b`, "m").test(
           PAGE_KIT_GUIDE.slice(PAGE_KIT_GUIDE.indexOf("## Components")),
@@ -33,6 +33,10 @@ describe("checkPageSource", () => {
     [
       "kit components, hooks and fragments",
       "function App() { const [v] = useState(1); return <><Page title='t'><Text>{v}</Text></Page><React.Fragment /></>; }",
+    ],
+    [
+      "d3 and THREE without importing them",
+      "function App() { const x = d3.scaleLinear().domain([0, 1]).range([0, 10]); return <Text>{x(0.5)}{new THREE.Vector3(1, 2, 3).length()}</Text>; }",
     ],
     [
       "a helper component defined in the file",

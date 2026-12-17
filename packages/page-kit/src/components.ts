@@ -103,13 +103,15 @@ export const PAGE_HELPERS = [
 
 export type PageHelperName = (typeof PAGE_HELPERS)[number];
 
-/** Everything else a page's code is given: React, its hooks, Fragment and the kit. */
+export const PAGE_LIBRARIES = ["d3", "THREE"] as const;
+
 export const PAGE_GLOBALS = [
   "React",
   "Fragment",
   ...PAGE_HOOKS,
   ...PAGE_HELPERS,
   ...PAGE_KIT_COMPONENTS,
+  ...PAGE_LIBRARIES,
 ] as const;
 
 /** Modules a page may import from out of habit; both resolve to what is already in scope. */
