@@ -170,7 +170,7 @@ export default function PageScreen() {
   const readyPage =
     loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
   const commenting = usePageCommenting(readyPage, refresh);
-  const frameComments = usePageFrameComments({ ...commenting.frame, swap });
+  const frameComments = usePageFrameComments(commenting.frame, swap);
   // Pages saved before blocks carried their source range have nothing to comment on.
   const commentable =
     readyPage !== undefined &&

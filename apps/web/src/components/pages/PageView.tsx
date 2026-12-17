@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
@@ -51,6 +52,7 @@ export function PageView({
   compact = false,
   notice = null,
   comments,
+  swap,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -84,6 +86,8 @@ export function PageView({
   notice?: ReactNode;
   /** The owner's comment mode; Escape leaves it before it closes the page. */
   comments?: PageFrameComments;
+  /** A newer version of the page, drawn in place whether or not comment mode exists. */
+  swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -230,6 +234,7 @@ export function PageView({
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}
                   comments={comments}
+                  swap={swap}
                 />
               )}
             </section>

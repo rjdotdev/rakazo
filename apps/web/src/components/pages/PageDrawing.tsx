@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { useCallback, useState } from "react";
@@ -56,6 +57,7 @@ export function PageDrawing({
   onSaveState,
   onClose,
   comments,
+  swap,
 }: {
   drawing: PageDrawingState;
   title: string;
@@ -73,6 +75,7 @@ export function PageDrawing({
   onSaveState?: (values: PageState) => void;
   onClose?: () => void;
   comments?: PageFrameComments;
+  swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
   const { document, drawn, stalled, attempt, onDrawn, retry } = drawing;
@@ -97,6 +100,7 @@ export function PageDrawing({
             onHeight={onDrawn}
             onEscape={onClose}
             comments={comments}
+            swap={swap}
           />
         </div>
       ) : null}

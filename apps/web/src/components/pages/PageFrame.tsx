@@ -1,4 +1,4 @@
-import type { FrameComments } from "@rakazo/chat-ui/page-frame-comments";
+import type { FrameComments, FrameSwap } from "@rakazo/chat-ui/page-frame-comments";
 import { usePageFrameComments } from "@rakazo/chat-ui/page-frame-comments";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
@@ -53,6 +53,7 @@ export function PageFrame({
   onSaveState,
   onEscape,
   comments,
+  swap,
 }: {
   document: string;
   title: string;
@@ -82,9 +83,11 @@ export function PageFrame({
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
   comments?: PageFrameComments;
+  /** A newer version of the page, drawn into the running frame. */
+  swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();
-  const frameComments = usePageFrameComments(comments);
+  const frameComments = usePageFrameComments(comments, swap);
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);

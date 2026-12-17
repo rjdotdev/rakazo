@@ -62,15 +62,6 @@ export const PageViewHost = memo(function PageViewHost() {
   ) : null;
 });
 
-const NO_COMMENTS = {
-  on: false,
-  anchors: [],
-  onPick() {},
-  onRects() {},
-  overlay: null,
-  onExit() {},
-};
-
 function OpenPage({
   pageId,
   shownId,
@@ -306,13 +297,12 @@ function OpenPage({
         commentable
           ? {
               ...commenting.frame,
-              swap,
               overlay: <PageCommentLayer commenting={commenting} />,
               onExit: () => commenting.setOn(false),
             }
-          : // Whoever reads the page sees its newer versions drawn in place, commenting or not.
-            { ...NO_COMMENTS, swap }
+          : undefined
       }
+      swap={swap}
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined

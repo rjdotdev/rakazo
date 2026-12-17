@@ -14,9 +14,10 @@ export type FrameComments = {
   anchors: readonly PageTrackedAnchor[];
   onPick: (pick: { anchor: PageFrameAnchor; label: string; rect: PageRect }) => void;
   onRects: (rects: Record<string, PageRect | null>, accent?: [number, number, number]) => void;
-  /** A version newer than the one the document booted with, drawn into the running frame. */
-  swap: { code: string; images: Record<string, string> } | null;
 };
+
+/** A version newer than the one the document booted with, drawn into the running frame. */
+export type FrameSwap = { code: string; images: Record<string, string> };
 
 /**
  * The host's half of the comment protocol with a page frame, the same for every app: it tells the
@@ -24,9 +25,9 @@ export type FrameComments = {
  * changes and whenever a document has just drawn; and it takes the frame's picks and positions.
  * The frame is untrusted: only picks made in comment mode and checked shapes get through.
  */
-export function usePageFrameComments(comments: FrameComments | undefined) {
-  const latest = useRef(comments);
-  latest.current = comments;
+export function usePageFrameComments(comments: FrameComments | undefined, swap?: FrameSwap | null) {
+  const latest = useRef({ comments, swap });
+  latest.current = { comments, swap };
   const answerFrame = useRef<((message: object) => void) | null>(null);
   const drawn = useRef<string | null>(null);
   const post = useCallback((message: object) => {
@@ -34,12 +35,12 @@ export function usePageFrameComments(comments: FrameComments | undefined) {
   }, []);
   const on = comments?.on ?? false;
   const anchors = comments?.anchors;
-  const swapCode = comments?.swap?.code;
+  const swapCode = swap?.code;
   useEffect(() => post(pageCommentMode(on)), [post, on]);
   useEffect(() => post(pageCommentTrack(anchors ?? [])), [post, anchors]);
   useEffect(() => {
-    const swap = latest.current?.swap;
-    if (swapCode !== undefined && swap) post(pageSwap(swap.code, swap.images));
+    const next = latest.current.swap;
+    if (swapCode !== undefined && next) post(pageSwap(next.code, next.images));
   }, [post, swapCode]);
   // Stable, so a frame's message handler built on it is too.
   return useMemo(
@@ -50,16 +51,18 @@ export function usePageFrameComments(comments: FrameComments | undefined) {
       },
       /** A document that just drew starts with nothing of this page's comment state. */
       drew: (document: string, answer: (message: object) => void) => {
-        const now = latest.current;
-        if (drawn.current === document || !now) return;
+        const { comments: now, swap: newer } = latest.current;
+        if (drawn.current === document) return;
         drawn.current = document;
-        answer(pageCommentMode(now.on));
-        answer(pageCommentTrack(now.anchors));
-        if (now.swap) answer(pageSwap(now.swap.code, now.swap.images));
+        if (now) {
+          answer(pageCommentMode(now.on));
+          answer(pageCommentTrack(now.anchors));
+        }
+        if (newer) answer(pageSwap(newer.code, newer.images));
       },
       /** Takes a pick or positions the frame reported; false for any other message. */
       take: (data: unknown, interactive: boolean) => {
-        const now = latest.current;
+        const now = latest.current.comments;
         if (!interactive || !now) return false;
         const pick = now.on ? pageCommentPick(data) : null;
         if (pick) {
