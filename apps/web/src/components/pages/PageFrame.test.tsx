@@ -26,7 +26,7 @@ it("copies what its own page asks from the app's frame and answers whether it wo
   await act(async () => root.render(<PageFrame document="<p>x</p>" title="Board" interactive />));
   const frame = container.querySelector("iframe")!;
   // The page itself gets no clipboard: every copy comes through here, one per click.
-  expect(frame.hasAttribute("allow")).toBe(false);
+  expect(frame.getAttribute("allow")).toBe("fullscreen");
   frame.focus();
   const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   const send = (data: unknown, source: Window | null = frame.contentWindow) =>

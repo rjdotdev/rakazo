@@ -172,6 +172,7 @@ export function PageFrame({
           previewScrollTop={previewScrollTop}
           onFrameMessage={receive}
           onEscape={interactive ? onEscape : undefined}
+          screen={interactive}
         />
       </div>
       {dialog}

@@ -1,3 +1,4 @@
+import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
 import { secureHttpOrigin as httpOrigin } from "@rakazo/contracts/network-host";
 import type { Session, WebContents } from "electron";
 
@@ -26,13 +27,26 @@ export function installSessionPermissions(
     return { ...app, origin };
   }
 
+  function inPageViewer(contents: WebContents, origin: string) {
+    return contents.mainFrame.framesInSubtree.some(
+      (frame) =>
+        frame.url === "about:srcdoc" && frame.parent?.url === `${origin}${HTML_VIEWER_PATH}`,
+    );
+  }
+
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const app = currentApp(permission, details.requestingUrl, contents);
+    const pageScreen =
+      app !== null &&
+      (permission === "fullscreen" || permission === "pointerLock") &&
+      (details.isMainFrame
+        ? permission === "pointerLock" && httpOrigin(details.requestingUrl) === app.origin
+        : details.requestingUrl === "about:srcdoc") &&
+      inPageViewer(contents, app.origin);
     if (
       !app ||
       contents !== app.webContents ||
-      !details.isMainFrame ||
-      httpOrigin(details.requestingUrl) !== app.origin
+      (!pageScreen && (!details.isMainFrame || httpOrigin(details.requestingUrl) !== app.origin))
     ) {
       callback(false);
       return;
@@ -53,7 +67,8 @@ export function installSessionPermissions(
     callback(
       permission === "notifications" ||
         permission === "clipboard-sanitized-write" ||
-        permission === "fullscreen",
+        permission === "fullscreen" ||
+        pageScreen,
     );
   });
 
