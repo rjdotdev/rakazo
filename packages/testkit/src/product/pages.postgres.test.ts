@@ -931,10 +931,14 @@ describePages("pages", () => {
         { find: 'value: "42"', replace: 'value: "43"' },
       ],
     });
+    // The save says where its source differs, so the bot can check an edit landed where meant.
+    const edited = page("Second").replace('value: "42"', 'value: "43"');
+    const metrics = edited.indexOf("<Metrics");
     expect(await lastResult(bot.id)).toEqual({
       pageId,
       version: 2,
       title: "Weekly KPIs",
+      changed: [{ component: "Metrics", start: metrics, end: edited.indexOf("/>", metrics) + 2 }],
       mention: `Mention it in your reply as [Weekly KPIs](page:${pageId})`,
     });
     await save({
@@ -959,6 +963,7 @@ describePages("pages", () => {
       pageId,
       version: 3,
       title: "KPIs",
+      changed: [expect.objectContaining({ component: "Metrics" })],
       mention: `Mention it in your reply as [KPIs](page:${pageId})`,
     });
     // A page that saves but has a likely mistake carries the kit's warnings back to the bot.
@@ -999,7 +1004,7 @@ describePages("pages", () => {
       [1, "Weekly KPIs"],
     ]);
     const second = await rpc<PageDetail>(app, cookie, "pages/get", { pageId, version: 2 });
-    expect(second.code).toMatch(/React\.createElement\(Page, \{ title: "Second".*"43"/s);
+    expect(second.code).toMatch(/React\.createElement\(Page, \{ .*title: "Second".*"43"/s);
     expect(second).toMatchObject({ version: 2, currentVersion: 3, title: "KPIs", botId: bot.id });
 
     // Each save posted a page block in the chat it was saved from, never a file.
@@ -1235,7 +1240,7 @@ describePages("pages", () => {
     expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
     expect(await opened.json()).toEqual({
       title: "Q3 plan",
-      code: expect.stringMatching(/React\.createElement\(Page, \{ title: "Middle"/),
+      code: expect.stringMatching(/React\.createElement\(Page, \{ .*title: "Middle"/),
       images: {},
       version: 1,
       updatedAt: expect.any(String),

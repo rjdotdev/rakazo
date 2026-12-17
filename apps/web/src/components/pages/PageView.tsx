@@ -22,6 +22,7 @@ import {
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
+import type { PageFrameComments } from "./PageFrame";
 
 /**
  * A page full screen: close at the top left, the title pill in the middle (click to rename),
@@ -47,6 +48,7 @@ export function PageView({
   returnFocus,
   compact = false,
   notice = null,
+  comments,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -73,6 +75,8 @@ export function PageView({
   compact?: boolean;
   /** Said in place of the page when it could not be opened. */
   notice?: ReactNode;
+  /** The owner's comment mode; Escape leaves it before it closes the page. */
+  comments?: PageFrameComments;
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -112,6 +116,11 @@ export function PageView({
           )
         ) {
           details.cancel();
+          return;
+        }
+        if (!next && details.reason === "escape-key" && comments?.on) {
+          details.cancel();
+          comments.onExit();
           return;
         }
         onOpenChange(next);
@@ -212,6 +221,7 @@ export function PageView({
                   onSections={onSections}
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}
+                  comments={comments}
                 />
               )}
             </section>

@@ -20,6 +20,33 @@ export class PageAskNotAllowedError extends ClientError {
   }
 }
 
+type OwnPage = {
+  id: string;
+  title: string;
+  botId: string | null;
+  groupId: string | null;
+  memberUserId: string | null;
+  currentVersion: number;
+};
+
+/** A page of the actor's own, and the chat it belongs to. */
+export async function ownPageChat(deps: RouterDeps, actor: Actor, pageId: string) {
+  const page: OwnPage | null = await deps.prisma.page.findFirst({
+    where: { id: pageId, spaceId: actor.spaceId, userId: actor.userId },
+    select: {
+      id: true,
+      title: true,
+      botId: true,
+      groupId: true,
+      memberUserId: true,
+      currentVersion: true,
+    },
+  });
+  if (!page) throw new IsolationError();
+  const chat = page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
+  return { page, chat };
+}
+
 /**
  * A page's question to its bot: sent into the page's chat as its owner, naming the page, then
  * followed on the chat's live events until the bot's turn settles. `working` repeats while it
@@ -33,24 +60,25 @@ export async function* askFromPage(
   /** For a signed-in session: the stream ends as other session streams do once it is not. */
   stillAuthorized?: () => Promise<boolean>,
 ): AsyncGenerator<PageAskEvent> {
-  const page = await deps.prisma.page.findFirst({
-    where: { id: input.pageId, spaceId: actor.spaceId, userId: actor.userId },
-    select: {
-      id: true,
-      title: true,
-      botId: true,
-      groupId: true,
-      memberUserId: true,
-      currentVersion: true,
-    },
-  });
-  if (!page) throw new IsolationError();
+  const { page, chat } = await ownPageChat(deps, actor, input.pageId);
   const version = await deps.prisma.pageVersion.findUnique({
     where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
     select: { abilities: true },
   });
-  const chat = page.groupId ? { groupId: page.groupId } : page.botId ? { botId: page.botId } : null;
   if (!chat || !version?.abilities.includes("ask")) throw new PageAskNotAllowedError();
+  yield* askPageChat(deps, actor, page, chat, input, signal, stillAuthorized);
+}
+
+/** Sends `input.text` about the page into its chat and follows the turn it starts. */
+export async function* askPageChat(
+  deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
+  actor: Actor,
+  page: OwnPage,
+  chat: { groupId: string } | { botId: string },
+  input: Pick<PageAskInput, "text" | "clientNonce">,
+  signal?: AbortSignal,
+  stillAuthorized?: () => Promise<boolean>,
+): AsyncGenerator<PageAskEvent> {
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
   if (consent.recipients.some((recipient) => !recipient.allowed))
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");

@@ -1,0 +1,263 @@
+import type { Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { completeOnboarding, rpc, signup } from "../helpers/helpers";
+
+const TITLE = "Garden plan";
+const SOURCE = `export default function Garden() {
+  return <Page title="Garden plan" summary="A made-up weekly plan for a small vegetable bed.">
+    <Section heading="Watering">
+      <Text>Water twice a week.</Text>
+    </Section>
+    <Section heading="Planting">
+      <Text>Sow the beans in May.</Text>
+      <Text>Thin the carrots in June.</Text>
+    </Section>
+    <Section heading="Harvest">
+      <Table columns={["Crop", "Week"]} rows={[["Beans", "30"], ["Carrots", "27"]]} />
+    </Section>
+  </Page>;
+}`;
+
+/** The page document, two sandboxed frames down. */
+function pageFrame(page: Page) {
+  return page
+    .locator(`iframe[title="${TITLE}"]`)
+    .last()
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+}
+
+/** What a scripted bot does with a comment: the note carries the save it should make. */
+const edit = (pageId: string, find: string, replace: string) =>
+  `call save_page with ${JSON.stringify({ pageId, edits: [{ find, replace }] })}`;
+
+test("an owner comments on parts of a page and the page changes in place", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `page-comments-${Date.now()}@rakazo.test`, "password12", "Garden Owner");
+  await completeOnboarding(page);
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `call save_page with ${JSON.stringify({ title: TITLE, source: SOURCE })}\nthen say Done.`,
+  );
+  await composer.press("Enter");
+  const card = page.getByTestId("page-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByRole("button", { name: `Open ${TITLE}` }).click();
+  const pageId = new URL(page.url()).searchParams.get("page")!;
+  const view = page.getByTestId("page-view");
+  const frame = pageFrame(page);
+  await expect(frame.getByText("Water twice a week.")).toBeVisible();
+
+  // Leaving the frame's scroll where it is, a change lands without reloading the document.
+  await frame.locator("body").evaluate((body) => {
+    (body.ownerDocument.defaultView as unknown as { rkMarker: string }).rkMarker = "same document";
+  });
+
+  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  await frame.getByText("Water twice a week.").hover();
+  await page.screenshot({ path: testInfo.outputPath("01-hover-outline.png") });
+  await frame.getByText("Water twice a week.").click();
+  const field = page.getByLabel("Your comment");
+  await expect(field).toBeFocused();
+  await field.fill(`Make it daily. ${edit(pageId, "Water twice a week.", "Water every morning.")}`);
+  await page.screenshot({ path: testInfo.outputPath("02-note-field.png") });
+
+  // Change now: a queue of one, sent at once.
+  await page.getByRole("button", { name: "Change now" }).click();
+  await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
+  await expect(frame.getByText("Water twice a week.")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("03-applied-in-place.png") });
+  expect(
+    await frame.locator("body").evaluate((body) => {
+      return (body.ownerDocument.defaultView as unknown as { rkMarker?: string }).rkMarker;
+    }),
+  ).toBe("same document");
+  await expect(page.getByText("Changed the page")).toBeVisible();
+
+  // Two queued comments go together, as one new version.
+  await frame.getByText("Sow the beans in May.").click();
+  await page
+    .getByLabel("Your comment")
+    .fill(`Earlier. ${edit(pageId, "Sow the beans in May.", "Sow the beans in April.")}`);
+  await page.getByRole("button", { name: "Add" }).click();
+  await frame.getByText("Thin the carrots in June.").click();
+  await page.getByLabel("Your comment").fill("Say when to stop thinning.");
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("2 comments");
+  await page.screenshot({ path: testInfo.outputPath("04-queued-markers.png") });
+  await page.getByTestId("page-comment-pill").click();
+  await page.screenshot({ path: testInfo.outputPath("05-queue-list.png") });
+  await page.getByRole("button", { name: "Send 2 comments" }).click();
+  await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: testInfo.outputPath("06-sent-all.png") });
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
+  // A slow change shows where the bot is working until it lands.
+  await frame.getByRole("cell", { name: "Beans" }).click();
+  await page.getByLabel("Your comment").fill(`Be exact. ${edit(pageId, "Beans", "Broad beans")}`);
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.route("**/rpc/pages/sendComments", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    await route.continue();
+  });
+  await page.getByTestId("page-comment-pill").click();
+  await page.getByRole("button", { name: "Send 1 comment" }).click();
+  await expect(page.getByRole("status", { name: "Changing this part of the page" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("07-working.png") });
+  await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: testInfo.outputPath("08-table-row-changed.png") });
+  const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
+  expect(detail.currentVersion).toBe(4);
+});
+
+const FINANCE_TITLE = "Cash flow";
+const FINANCE = `export default function CashFlow() {
+  return <Page width="wide" title="Cash flow" summary="Made-up monthly figures for a small studio, to show how a page looks.">
+    <Section heading="This month">
+      <Metrics metrics={[{ value: "$48,200", label: "Cash in" }, { value: "$31,900", label: "Cash out" }, { value: "$16,300", label: "Net", tone: "success" }]} />
+    </Section>
+    <Section heading="Balance over the year">
+      <LineChart points={[{ label: "Jan", value: 21 }, { label: "Mar", value: 24 }, { label: "May", value: 23 }, { label: "Jul", value: 29 }, { label: "Sep", value: 33 }, { label: "Nov", value: 38 }]} floor={0} labels={["Balance"]} unit="k" />
+    </Section>
+    <Section heading="Largest costs">
+      <Table columns={["Cost", "Amount"]} rows={[["Rent", "$9,000"], ["Payroll", "$17,400"], ["Software", "$2,100"]]} />
+      <Text>Payroll is the biggest cost and grows every spring.</Text>
+    </Section>
+  </Page>;
+}`;
+
+const financeFrame = (page: Page) =>
+  page
+    .locator(`iframe[title="${FINANCE_TITLE}"]`)
+    .last()
+    .contentFrame()
+    .locator("iframe#preview")
+    .contentFrame();
+
+test("a finance page: every kind of block, a text selection, and what goes wrong", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await signup(page, `page-finance-${Date.now()}@rakazo.test`, "password12", "Studio Owner");
+  await completeOnboarding(page);
+  const composer = page.getByRole("combobox", { name: /^Message/ });
+  await composer.fill(
+    `call save_page with ${JSON.stringify({ title: FINANCE_TITLE, source: FINANCE })}\nthen say Done.`,
+  );
+  await composer.press("Enter");
+  const card = page.getByTestId("page-card");
+  await expect(card).toHaveCount(1, { timeout: 30_000 });
+  await card.getByRole("button", { name: `Open ${FINANCE_TITLE}` }).click();
+  const pageId = new URL(page.url()).searchParams.get("page")!;
+  const detail = await rpc<{ botId: string }>(page, "pages/get", { pageId });
+  const frame = financeFrame(page);
+  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
+  await expect(frame.getByText("$48,200")).toBeVisible();
+  await shot("01-open");
+
+  await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Commenting" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await shot("02-comment-mode-on");
+  await frame.getByText("$16,300").hover();
+  await shot("03-hover-metric");
+
+  // A metric, with the whole change to make in its note.
+  await frame.getByText("$16,300").click();
+  const field = page.getByLabel("Your comment");
+  await expect(field).toBeFocused();
+  await shot("04-pinned-input");
+  await field.pressSequentially("Call this ");
+  await shot("05-typing");
+  await field.fill(
+    `Call this Profit. ${(() => {
+      const call = {
+        pageId,
+        edits: [
+          { find: 'label: "Net"', replace: 'label: "Profit"' },
+          { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
+          {
+            find: "Payroll is the biggest cost and grows every spring.",
+            replace: "Payroll is the biggest cost and rises each spring.",
+          },
+        ],
+      };
+      return `call save_page with ${JSON.stringify(call)}`;
+    })()}`,
+  );
+  await page.getByRole("button", { name: "Add" }).click();
+
+  // Words picked inside a paragraph.
+  await frame.getByText("grows every spring").scrollIntoViewIfNeeded();
+  await frame.getByText("grows every spring").selectText();
+  await frame.getByText("grows every spring").dispatchEvent("mouseup");
+  await page.getByLabel("Your comment").fill("Say rises, not grows.");
+  await page.getByRole("button", { name: "Add" }).click();
+
+  // A chart.
+  await frame
+    .locator(".rk-section", { hasText: "Balance over the year" })
+    .click({ position: { x: 500, y: 200 } });
+  await page.getByLabel("Your comment").fill("Name the line Cash balance.");
+  await page.getByRole("button", { name: "Add" }).click();
+  await expect(page.getByTestId("page-comment-pill")).toHaveText("3 comments");
+  await shot("06-three-queued");
+
+  await page.route("**/rpc/pages/sendComments", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    await route.continue();
+  });
+  await page.getByTestId("page-comment-pill").click();
+  await shot("07-queue-list");
+  await page.getByRole("button", { name: "Send 3 comments" }).click();
+  await expect(page.getByRole("status", { name: "Changing this part of the page" })).toHaveCount(3);
+  await shot("08-working-skeletons");
+  await expect(frame.getByText("$16,300")).toBeVisible();
+  await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
+  await shot("09-result-highlights");
+  await page.unroute("**/rpc/pages/sendComments");
+
+  // A comment the bot does not act on stays queued, with its reason.
+  await frame.getByRole("cell", { name: "Software" }).click();
+  await page.getByLabel("Your comment").fill("Is software really that low?");
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByTestId("page-comment-pill").click();
+  await page.getByRole("button", { name: "Send 1 comment" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible({ timeout: 30_000 });
+  await shot("10-no-change-stays-queued");
+
+  // Someone else removes that part of the page: the page swaps in place, the comment cannot find
+  // its block and says so.
+  await rpc(page, "threads/send", {
+    botId: detail.botId,
+    text: `call save_page with ${JSON.stringify({
+      pageId,
+      edits: [
+        {
+          find: '<Table columns={["Cost", "Amount"]} rows={[["Rent", "$9,000"], ["Payroll", "$17,400"], ["Software", "$2,100"]]} />',
+          replace: "<Text>Costs moved to the ledger page.</Text>",
+        },
+      ],
+    })}\nthen say Moved the costs.`,
+    clientNonce: `finance-other-${Date.now()}`,
+  });
+  await expect(frame.getByText("Costs moved to the ledger page.")).toBeVisible({ timeout: 30_000 });
+  await expect(
+    page.getByText("This part of the page is gone, so the comment can't find it."),
+  ).toBeVisible();
+  await shot("11-lost-anchor-after-other-change");
+
+  // Escape leaves comment mode and keeps the page open.
+  await page.getByRole("button", { name: "Commenting" }).focus();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Comment", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  await shot("12-escape-leaves-comment-mode");
+});

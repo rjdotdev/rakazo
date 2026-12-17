@@ -7,6 +7,7 @@ import {
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
 import { transform } from "sucrase";
+import { stampElements } from "./anchors.js";
 
 export { widgetValues } from "./widget.js";
 
@@ -40,11 +41,12 @@ export function pageWidget(source: string): DeclaredWidget | undefined {
 /**
  * Page JSX to a CommonJS body. The save check compiles once and keeps the viewer code. The
  * page-sources comment is blanked, line breaks kept, so the viewer never carries a live source's
- * tool or arguments.
+ * tool or arguments. Every element carries its source range (`data-rk`), which is how a comment
+ * picked in the viewer finds its place in the source.
  */
 export function compilePageSource(source: string): string {
   return transform(
-    source.replace(SOURCES_PRAGMA, (comment) => comment.replace(/[^\n]/g, "")),
+    stampElements(source).replace(SOURCES_PRAGMA, (comment) => comment.replace(/[^\n]/g, "")),
     {
       transforms: ["jsx", "imports"],
       jsxRuntime: "classic",

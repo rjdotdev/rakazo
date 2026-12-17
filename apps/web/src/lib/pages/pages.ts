@@ -157,7 +157,16 @@ export function usePageDocument(
   live = false,
   runRoutine = false,
   routineVersion?: number,
-): { document: string | null; failed: boolean; retry: () => void } {
+  /** A new version is drawn into the running frame instead of loading the document again. */
+  inPlace = false,
+): {
+  document: string | null;
+  failed: boolean;
+  retry: () => void;
+  /** The newest code and pictures, which differ from what `document` boots with once swapped. */
+  latest?: { code: string; images: Record<string, string> };
+  booted?: string;
+} {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
   // The surface follows the theme, so it is read again whenever the theme changes.
@@ -168,8 +177,15 @@ export function usePageDocument(
   const errorTitle = t`This page couldn't be shown.`;
   const savedState = useRef(state);
   savedState.current = state;
-  const code = content?.code;
-  const images = usePageImages(content);
+  const latestCode = content?.code;
+  const latestImages = usePageImages(content);
+  // The document boots with the first version that has everything it draws, then keeps it.
+  const [first, setFirst] = useState<{ code: string; images: Record<string, string> }>();
+  if (inPlace && !first && latestCode !== undefined && latestImages !== undefined) {
+    setFirst({ code: latestCode, images: latestImages });
+  }
+  const code = inPlace ? first?.code : latestCode;
+  const images = inPlace ? first?.images : latestImages;
   const viewerDocument = useMemo(
     () =>
       runtime.data === undefined || code === undefined || images === undefined
@@ -214,7 +230,16 @@ export function usePageDocument(
   );
   const { refetch } = runtime;
   const retry = useCallback(() => void refetch(), [refetch]);
-  return { document: viewerDocument, failed: runtime.isError && runtime.data === undefined, retry };
+  return {
+    document: viewerDocument,
+    failed: runtime.isError && runtime.data === undefined,
+    retry,
+    latest:
+      latestCode !== undefined && latestImages !== undefined
+        ? { code: latestCode, images: latestImages }
+        : undefined,
+    booted: code,
+  };
 }
 
 /** The chat a page's questions go to; null for a page with none. */
@@ -298,6 +323,22 @@ export function usePageSourceReader(
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
+/** Confirms the person's AI data sharing before a message about a page goes to its chat. */
+export async function ensurePageAiConsent(
+  rpc: RpcClient,
+  chat: { botId: string } | { groupId: string },
+  signal?: AbortSignal,
+) {
+  await ensureAiDataConsent({
+    uses: ASK_USES,
+    status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
+    // A page that closes takes its unanswered prompt with it.
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+    // An accepted grant can also be serving another open page.
+    allow: (input) => rpc.aiConsent.allow(input),
+  });
+}
+
 /**
  * A page's question to its bot, answered with the text of the bot's reply; null when there is
  * none. The question is a message in the chat, so its AI data sharing is confirmed first.
@@ -313,14 +354,7 @@ export async function askPageBot(
   const answer = await bestEffort(
     "page ask",
     (async () => {
-      await ensureAiDataConsent({
-        uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
-        // A page that closes takes its unanswered prompt with it.
-        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        // An accepted grant can also be serving another open page.
-        allow: (input) => rpc.aiConsent.allow(input),
-      });
+      await ensurePageAiConsent(rpc, chat, signal);
       if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },

@@ -1,8 +1,12 @@
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
-import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageFrameAnchor, PageRect, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   pageAskAnswer,
   pageAskRequest,
+  pageCommentMode,
+  pageCommentPick,
+  pageCommentRects,
+  pageCommentTrack,
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
@@ -11,12 +15,26 @@ import {
   pageSourceAnswer,
   pageSourceRequest,
   pageStateRequest,
+  pageSwap,
 } from "@rakazo/core";
-import type { CSSProperties } from "react";
-import { useCallback, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+
+/** The owner's comment mode, as the frame is asked to show it and reports it. */
+export type PageFrameComments = {
+  on: boolean;
+  anchors: readonly (PageFrameAnchor & { id: string })[];
+  onPick: (pick: { anchor: PageFrameAnchor; label: string; rect: PageRect }) => void;
+  onRects: (rects: Record<string, PageRect | null>) => void;
+  /** A version newer than the one the document booted with, drawn into the running frame. */
+  swap: { code: string; images: Record<string, string> } | null;
+  /** Markers, skeletons and the note field, laid over the frame in its own pixels. */
+  overlay: ReactNode;
+  onExit: () => void;
+};
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -39,6 +57,7 @@ export function PageFrame({
   onSections,
   onSaveState,
   onEscape,
+  comments,
 }: {
   document: string;
   title: string;
@@ -62,8 +81,27 @@ export function PageFrame({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
+  comments?: PageFrameComments;
 }) {
   const { open, dialog } = useExternalLinkOpener();
+  const answerFrame = useRef<((message: object) => void) | null>(null);
+  const loaded = useRef<string | null>(null);
+  const latest = useRef(comments);
+  latest.current = comments;
+  const post = useCallback((message: object) => answerFrame.current?.(message), []);
+  const commentsOn = comments?.on ?? false;
+  const anchors = comments?.anchors;
+  const swapCode = comments?.swap?.code;
+  useEffect(() => {
+    post(pageCommentMode(commentsOn));
+  }, [post, commentsOn]);
+  useEffect(() => {
+    post(pageCommentTrack(anchors ?? []));
+  }, [post, anchors]);
+  useEffect(() => {
+    const swap = latest.current?.swap;
+    if (swapCode !== undefined && swap) post(pageSwap(swap.code, swap.images));
+  }, [post, swapCode]);
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
@@ -71,6 +109,7 @@ export function PageFrame({
   const receive = useCallback(
     (data: unknown, answer: (message: object) => void, focused: boolean) => {
       if (!data || typeof data !== "object") return;
+      answerFrame.current = answer;
       const message = data as {
         type?: unknown;
         height?: unknown;
@@ -86,6 +125,16 @@ export function PageFrame({
             "--page-height": `${height}px`,
           } as CSSProperties);
         }
+        // A document that just drew starts with nothing of this page's comment state.
+        if (loaded.current !== document) {
+          loaded.current = document;
+          const now = latest.current;
+          if (now) {
+            answer(pageCommentMode(now.on));
+            answer(pageCommentTrack(now.anchors));
+            if (now.swap) answer(pageSwap(now.swap.code, now.swap.images));
+          }
+        }
         const scrollHeight = message.scrollHeight;
         onHeight?.(
           scrollablePreview &&
@@ -95,6 +144,18 @@ export function PageFrame({
             ? pageFrameHeight(scrollHeight)
             : height,
         );
+        return;
+      }
+      if (interactive && latest.current?.on) {
+        const pick = pageCommentPick(data);
+        if (pick) {
+          latest.current.onPick(pick);
+          return;
+        }
+      }
+      const rects = interactive ? pageCommentRects(data) : null;
+      if (rects) {
+        latest.current?.onRects(rects);
         return;
       }
       const sections = onSections && pageReviewSections(data);
@@ -148,6 +209,7 @@ export function PageFrame({
     [
       interactive,
       onAsk,
+      document,
       onHeight,
       onReply,
       onRunRoutine,
@@ -163,7 +225,7 @@ export function PageFrame({
       <div
         ref={box}
         style={drawnAt}
-        className={`h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
+        className={`relative h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
       >
         <SandboxedHtmlViewer
           html={document}
@@ -171,8 +233,9 @@ export function PageFrame({
           className="bg-transparent"
           previewScrollTop={previewScrollTop}
           onFrameMessage={receive}
-          onEscape={interactive ? onEscape : undefined}
+          onEscape={interactive ? (comments?.on ? comments.onExit : onEscape) : undefined}
         />
+        {comments?.overlay}
       </div>
       {dialog}
     </>

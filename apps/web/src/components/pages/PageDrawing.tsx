@@ -3,6 +3,7 @@ import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { useCallback, useState } from "react";
+import type { PageFrameComments } from "./PageFrame";
 import { PageFrame } from "./PageFrame";
 import { PageLoading, PageNotice } from "./PageNotice";
 
@@ -52,6 +53,7 @@ export function PageDrawing({
   onSections,
   onSaveState,
   onClose,
+  comments,
 }: {
   drawing: PageDrawingState;
   title: string;
@@ -63,6 +65,7 @@ export function PageDrawing({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onClose?: () => void;
+  comments?: PageFrameComments;
 }) {
   const { t } = useLingui();
   const { document, drawn, stalled, attempt, onDrawn, retry } = drawing;
@@ -85,6 +88,7 @@ export function PageDrawing({
             onSaveState={onSaveState}
             onHeight={onDrawn}
             onEscape={onClose}
+            comments={comments}
           />
         </div>
       ) : null}

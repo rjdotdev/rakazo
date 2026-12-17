@@ -2,7 +2,9 @@ import type { PageSectionAnchor } from "@rakazo/contracts";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { startCommentMode } from "./comment-mode.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -11,6 +13,7 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
+import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
@@ -193,27 +196,45 @@ function mount(boot: PageBoot) {
   if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
   startPageState(boot.state);
   const root = createRoot(host);
-  let Page: ComponentType;
-  try {
-    Page = loadPage(boot.code);
-  } catch (error) {
+  const comments = startCommentMode(host);
+  let drawings = 0;
+  const draw = (code: string) => {
+    let Page: ComponentType;
+    try {
+      Page = loadPage(code);
+    } catch (error) {
+      root.render(
+        <ErrorPanel
+          title={boot.errorTitle}
+          message={error instanceof Error ? error.message : String(error)}
+        />,
+      );
+      return;
+    }
+    drawings += 1;
     root.render(
-      <ErrorPanel
-        title={boot.errorTitle}
-        message={error instanceof Error ? error.message : String(error)}
-      />,
+      <ErrorTitle.Provider value={boot.errorTitle}>
+        <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
+          {/* A new key so a page that crashed draws again instead of keeping its error. */}
+          <ErrorBoundary key={drawings}>
+            <Page />
+          </ErrorBoundary>
+        </PageLanguage.Provider>
+      </ErrorTitle.Provider>,
     );
-    return;
-  }
-  root.render(
-    <ErrorTitle.Provider value={boot.errorTitle}>
-      <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
-        <ErrorBoundary>
-          <Page />
-        </ErrorBoundary>
-      </PageLanguage.Provider>
-    </ErrorTitle.Provider>,
-  );
+  };
+  draw(boot.code);
+  // A new version of the page, drawn in place: the frame, its scroll and the reader's values stay.
+  addEventListener("message", (event) => {
+    const data = hostMessage(event);
+    if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
+    const before = comments.hashes();
+    const { scrollX, scrollY } = window;
+    setPageImages(data.images);
+    flushSync(() => draw(data.code as string));
+    scrollTo(scrollX, scrollY);
+    comments.flashChanged(before);
+  });
 }
 
 // Styled from the head, before the body exists, so the frame never paints an unstyled white.

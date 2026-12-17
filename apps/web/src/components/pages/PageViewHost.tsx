@@ -19,11 +19,15 @@ import {
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
+import { usePageCommenting } from "../../lib/pages/use-page-commenting";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
+import { PageCommentLayer } from "./PageCommentLayer";
+import { PageCommentPill } from "./PageCommentPill";
+import { PageCommentToggle } from "./PageCommentToggle";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
@@ -108,7 +112,9 @@ function OpenPage({
     askChat,
     true,
     canRunRoutine,
-    routineVersion,
+    // The frame stays across versions, so a new one is drawn in place instead of remounting it.
+    undefined,
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -153,6 +159,20 @@ function OpenPage({
   const reconcile = () => {
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
+  const data = page.data;
+  const commenting = usePageCommenting({
+    rpc,
+    page: data
+      ? { id: data.id, version: data.version, botId: data.botId, groupId: data.groupId }
+      : undefined,
+    onChanged: reconcile,
+  });
+  // Pages saved before blocks carried their source range have nothing to comment on.
+  const commentable = !!data && pageAskChat(data) !== null && !!viewer.booted?.includes("data-rk");
+  const swap =
+    viewer.latest && viewer.booted !== undefined && viewer.latest.code !== viewer.booted
+      ? viewer.latest
+      : null;
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
@@ -188,7 +208,6 @@ function OpenPage({
     (node: HTMLDivElement | null) => session.dock.set({ node }),
     [session],
   );
-  const data = page.data;
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
   const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
   useEffect(() => {
@@ -247,16 +266,26 @@ function OpenPage({
       }
       composer={
         <>
+          {commentable ? <PageCommentPill commenting={commenting} /> : null}
           <div ref={setDockNode} />
           {routineAction.dialog}
         </>
+      }
+      comments={
+        commentable
+          ? {
+              ...commenting.frame,
+              swap,
+              overlay: <PageCommentLayer commenting={commenting} />,
+              onExit: () => commenting.setOn(false),
+            }
+          : undefined
       }
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
-      routineVersion={routineVersion}
       onSource={readSource}
       onSections={
         data
@@ -268,6 +297,9 @@ function OpenPage({
       share={
         data ? (
           <>
+            {commentable ? (
+              <PageCommentToggle compact={compact} on={commenting.on} onChange={commenting.setOn} />
+            ) : null}
             <PageAppButton page={data} />
             <IconTooltip label={pinLabel}>
               <Button

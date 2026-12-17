@@ -15,6 +15,7 @@ import {
   revokePage,
   savePageReaderState,
 } from "../content/page-collaboration.js";
+import { sendPageComments } from "../content/page-comments.js";
 import { askPageRevision, getPageDraft, publishPageDraft } from "../content/page-revisions.js";
 import { pageRoutineRevision, pageRoutineTarget } from "../content/page-routine-action.js";
 import { followPageSource, pageSourceReader, storedPageBinding } from "../content/page-source.js";
@@ -141,6 +142,15 @@ export function pagesRoutes(ctx: RouterContext) {
         for await (const frame of frames) {
           yield frame === HEARTBEAT ? { type: "heartbeat" as const } : frame;
         }
+      }),
+      sendComments: authed.pages.sendComments.handler(async function* ({ context, input }) {
+        yield* sendPageComments(
+          { ...deps, codexCatalog },
+          context.actor,
+          input,
+          context.signal,
+          context.stillAuthorized,
+        );
       }),
       ask: authed.pages.ask.handler(async function* ({ context, input }) {
         yield* askFromPage(
