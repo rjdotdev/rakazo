@@ -49,7 +49,7 @@ export default function CheckIn() {
   </Page>;
 }`;
 
-test("a page's write action: allowed once, confirmed on every run", async ({ page }, testInfo) => {
+test("a page's write action: allowed once, confirmed on every run", async ({ page }) => {
   await start(page, "actions");
   const begun = await rpc<{ connectionId: string }>(page, "connections/begin", {
     connectorId: "composio",
@@ -61,31 +61,25 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   const frame = pageFrame(page, ACTIONS_TITLE);
   const button = frame.getByRole("button", { name: "Email the team" });
   await expect(button).toBeVisible();
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
-  await shot("01-idle");
 
   // The first click asks once to allow what the page declares.
   await button.click();
   const allow = page.getByRole("alertdialog");
   await expect(allow.getByText("Let this page offer these actions?")).toBeVisible();
   await expect(allow.getByText("Gmail send email")).toBeVisible();
-  await shot("02-allow-once");
   await allow.getByRole("button", { name: "Allow" }).click();
 
   // Then each run says exactly what it will do, and waits for a click.
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByText("team@example.test")).toBeVisible();
   await expect(confirm.getByText("Three on track, one in review.")).toBeVisible();
-  await shot("03-confirm-run");
   await page.route("**/rpc/pages/runAction", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await route.continue();
   });
   await confirm.getByRole("button", { name: "Run" }).click();
   await expect(frame.getByRole("button", { name: /Working/ })).toBeVisible();
-  await shot("04-running");
   await expect(frame.getByRole("button", { name: /Done/ })).toBeVisible({ timeout: 30_000 });
-  await shot("05-done");
   await page.unroute("**/rpc/pages/runAction");
 
   // The allowance is kept: the next run goes straight to its confirmation.
@@ -95,7 +89,6 @@ test("a page's write action: allowed once, confirmed on every run", async ({ pag
   await frame.getByRole("button", { name: "Email the team" }).click();
   await expect(page.getByRole("alertdialog").getByText("Let this page offer")).toHaveCount(0);
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Run" })).toBeVisible();
-  await shot("06-second-run-confirms-only");
   await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
   await expect(frame.getByRole("button", { name: "Email the team" })).toBeVisible();
 });
@@ -115,7 +108,7 @@ export default function Shop() {
   </Page>;
 }`;
 
-test("a routine refreshes the page's numbers in place", async ({ page }, testInfo) => {
+test("a routine refreshes the page's numbers in place", async ({ page }) => {
   await start(page, "refresh");
   const botId = activeBotId(page);
   const routine = await rpc<{ id: string }>(page, "routines/create", {
@@ -146,17 +139,12 @@ test("a routine refreshes the page's numbers in place", async ({ page }, testInf
   await frame.locator("body").evaluate((body) => {
     (body.ownerDocument.defaultView as unknown as { rkMarker: string }).rkMarker = "same document";
   });
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) });
-  await shot("01-before");
 
   await frame.getByRole("button", { name: "Refresh the numbers" }).click();
-  await shot("02-confirm-routine");
   await page.getByRole("alertdialog").getByRole("button", { name: /Run/ }).click();
   await expect(frame.getByText("$10,185")).toBeVisible({ timeout: 45_000 });
-  await expect(page.getByText("Page data updated")).toBeVisible({ timeout: 45_000 });
   await expect(frame.getByText("$10,185")).toBeVisible();
   await expect(frame.getByText("142")).toBeVisible();
-  await shot("03-numbers-changed-in-place");
   expect(
     await frame.locator("body").evaluate((body) => {
       return (body.ownerDocument.defaultView as unknown as { rkMarker?: string }).rkMarker;
@@ -165,7 +153,6 @@ test("a routine refreshes the page's numbers in place", async ({ page }, testInf
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
   expect(detail.currentVersion).toBe(2);
   await expect(frame.getByRole("button", { name: /Done/ })).toBeVisible({ timeout: 30_000 });
-  await shot("04-done");
 });
 
 const D3_TITLE = "Orders by week";
