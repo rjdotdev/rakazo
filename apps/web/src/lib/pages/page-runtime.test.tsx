@@ -94,6 +94,59 @@ it("rebuilds the review document when only its section changes", async () => {
   await act(async () => root.unmount());
 });
 
+it("keeps the booted version for a newer one, and boots from the newest when it must rebuild", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  vi.stubGlobal("fetch", async () => new Response("/*kit*/"));
+  let hook: ReturnType<typeof usePageDocument> | undefined;
+  function Page({ code, reply }: { code: string; reply: boolean }) {
+    hook = usePageDocument(
+      { ...content(), code },
+      "card",
+      reply,
+      0,
+      false,
+      undefined,
+      undefined,
+      false,
+      false,
+      false,
+      undefined,
+      true,
+    );
+    return null;
+  }
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  const show = (code: string, reply = false) =>
+    act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Page code={code} reply={reply} />
+        </QueryClientProvider>,
+      );
+    });
+  const v1 = "export default () => 1;";
+  await show(v1);
+  await act(flush);
+  // A newer version is drawn in place: the document keeps what it booted with.
+  await show("export default () => 2;");
+  expect(hook?.booted).toBe(v1);
+  expect(hook?.latest?.code).toContain("=> 2");
+  // Any rebuild of the document starts from the newest version, not the first one.
+  await show("export default () => 2;", true);
+  expect(hook?.booted).toContain("=> 2");
+  // A version that needs a library the booted one lacks is loaded by a rebuild, not a swap.
+  await show('const d3 = require("d3"); export default () => 3;', true);
+  await act(flush);
+  expect(hook?.booted).toContain('require("d3")');
+  expect(hook?.document).not.toBeNull();
+  await act(async () => root.unmount());
+});
+
 it("waits for a page's pictures and leaves out one that cannot be read", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({

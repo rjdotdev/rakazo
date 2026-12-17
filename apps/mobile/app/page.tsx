@@ -10,6 +10,7 @@ import {
   pageAskRequest,
   pageCopyRequest,
   pageCopyResult,
+  pageLibraries,
   pageLinkRequest,
   pageReplyText,
   pageRoutineActionRequest,
@@ -34,6 +35,7 @@ import { usePageActions } from "../lib/pages/page-actions";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageCommentLayer } from "../lib/pages/page-comment-layer";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
@@ -84,6 +86,9 @@ export default function PageScreen() {
   const { prepare: offerRoutine } = usePageRoutineAction();
   const pageActions = usePageActions();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  // The code the document booted with, and the newest version read: live sources read the latter.
+  const booted = useRef<string | null>(null);
+  const newest = useRef<PageDetail | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -98,6 +103,8 @@ export default function PageScreen() {
     const controller = new AbortController();
     asking.current = controller;
     sources.current = null;
+    booted.current = null;
+    newest.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
     setSwap(null);
@@ -124,6 +131,8 @@ export default function PageScreen() {
           },
         );
         if (!active) return;
+        booted.current = page.code;
+        newest.current = page;
         setLoaded({ status: "ready", page, document });
       })
       .catch((error: unknown) => {
@@ -135,18 +144,29 @@ export default function PageScreen() {
     };
   }, [pageId, widgetOpen, theme, t, attempt]);
 
-  // The page changed on the server: read it again and draw the new version in, in place.
+  // The page changed on the server: read it again and draw a newer version in, in place. One that
+  // needs a library or typeface the document lacks loads the document again instead.
   const refresh = useCallback(() => {
     void bestEffort(
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
+        if (!newest.current || page.version <= newest.current.version) return;
+        const lacking = pageLibraries(page.code).some(
+          (name) => !pageLibraries(booted.current ?? "").includes(name),
+        );
+        newest.current = page;
+        if (lacking) {
+          setAttempt((count) => count + 1);
+          return;
+        }
         const images = await readPageImages(page.id, page.version, page.images);
         setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
         setSwap({ code: page.code, images });
       })(),
     );
   }, [pageId]);
+  usePageReviewSignals(refresh);
   const readyPage =
     loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
   const commenting = usePageCommenting(readyPage, refresh);
@@ -190,7 +210,17 @@ export default function PageScreen() {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        sources.current ??= createPageSourceReader(page, signal);
+        // The reader names the newest version at each read, not the one it was opened on.
+        sources.current ??= createPageSourceReader(
+          {
+            id: page.id,
+            get version() {
+              return (newest.current ?? page).version;
+            },
+            viewerSpaceId: page.viewerSpaceId,
+          },
+          signal,
+        );
         // `push` carries the readings made on the server's signals, to this page alone.
         const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
           answer(pageSourceAnswer(source.id, result));

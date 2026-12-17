@@ -185,11 +185,36 @@ export function usePageDocument(
   savedState.current = state;
   const latestCode = content?.code;
   const latestImages = usePageImages(content);
-  // The document boots with the first version that has everything it draws, then keeps it.
-  const [first, setFirst] = useState<{ code: string; images: Record<string, string> }>();
-  if (inPlace && !first && latestCode !== undefined && latestImages !== undefined) {
-    setFirst({ code: latestCode, images: latestImages });
+  // The document boots with a version that has everything it draws, and a newer one is drawn in
+  // place. It boots from the newest again whenever it is rebuilt for another reason (a theme change)
+  // or the newest needs a library or typeface the booted one lacks, which only a rebuild can load.
+  const latest =
+    latestCode !== undefined && latestImages !== undefined
+      ? { code: latestCode, images: latestImages }
+      : undefined;
+  const [first, setFirst] = useState(latest);
+  const rebuildKey = [
+    theme,
+    surface,
+    touch,
+    reply,
+    ask,
+    runRoutine,
+    actions,
+    live,
+    bottomInset,
+    review,
+  ]
+    .concat(reviewAnchor?.section ?? "", String(reviewAnchor?.sectionOccurrence), i18n.locale)
+    .join("|");
+  const [builtFor, setBuiltFor] = useState(rebuildKey);
+  if (inPlace && latest) {
+    const lacking =
+      first !== undefined &&
+      pageLibraries(latest.code).some((name) => !pageLibraries(first.code).includes(name));
+    if (!first || lacking || builtFor !== rebuildKey) setFirst(latest);
   }
+  if (builtFor !== rebuildKey) setBuiltFor(rebuildKey);
   const code = inPlace ? first?.code : latestCode;
   const images = inPlace ? first?.images : latestImages;
   // A library is fetched only for a page that imports it, and then kept for the session.
@@ -262,10 +287,7 @@ export function usePageDocument(
     document: viewerDocument,
     failed: (runtime.isError && runtime.data === undefined) || librariesFailed,
     retry,
-    latest:
-      latestCode !== undefined && latestImages !== undefined
-        ? { code: latestCode, images: latestImages }
-        : undefined,
+    latest,
     booted: code,
   };
 }
