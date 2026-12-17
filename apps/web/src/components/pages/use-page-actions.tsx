@@ -20,6 +20,7 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
   const { t } = useLingui();
   const scope = useRef<{ pageId: string | null; version?: number; signal: AbortSignal }>(null);
   const busy = useRef(false);
+  const asking = useRef<((yes: boolean) => void) | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -27,20 +28,20 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
     return () => {
       controller.abort();
       busy.current = false;
-      setStep(null);
+      // A question left open is answered no, so its run ends and its button goes back to idle.
+      asking.current?.(false);
     };
   }, [pageId, version]);
 
   function ask(kind: Step["kind"], preview: PageActionPreview): Promise<boolean> {
     return new Promise((resolve) => {
-      setStep({
-        kind,
-        preview,
-        answer(yes) {
-          setStep(null);
-          resolve(yes);
-        },
-      });
+      const answer = (yes: boolean) => {
+        asking.current = null;
+        setStep(null);
+        resolve(yes);
+      };
+      asking.current = answer;
+      setStep({ kind, preview, answer });
     });
   }
 
@@ -51,9 +52,11 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
     busy.current = true;
     const { signal } = active;
     const input = { pageId, version, actionId: request.id, values: request.values };
+    // A run cut short by another version or page leaves its button idle again.
     const finish: Report = (state, message) => {
-      busy.current = false;
-      if (!signal.aborted) report(state, message);
+      if (scope.current?.signal === signal) busy.current = false;
+      if (signal.aborted) report("idle");
+      else report(state, message);
     };
     report("confirming");
     try {
@@ -67,7 +70,7 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
       if (!ran) return finish("idle");
       finish("done");
     } catch (error) {
-      if (signal.aborted) return;
+      if (signal.aborted) return finish("idle");
       const message = errorText(error, t`Could not run this action`);
       finish("failed", message);
     }
