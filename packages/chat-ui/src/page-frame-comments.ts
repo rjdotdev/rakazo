@@ -39,7 +39,7 @@ export function usePageFrameComments(
   const latest = useRef({ comments, swap, outcomes });
   latest.current = { comments, swap, outcomes };
   const answerFrame = useRef<((message: object) => void) | null>(null);
-  const drawn = useRef<string | null>(null);
+  const drawn = useRef<string | object | null>(null);
   const post = useCallback((message: object) => {
     answerFrame.current?.(message);
   }, []);
@@ -59,11 +59,13 @@ export function usePageFrameComments(
   useEffect(() => post(pageCommentTrack(anchors ?? [])), [post, anchors]);
   useEffect(() => {
     const next = latest.current.swap;
-    if (swapRevision !== undefined && next) post(pageSwap(next.code, next.images));
+    if (swapRevision === undefined || !next) return;
+    post(pageSwap(next.code, next.images));
+    reported.current.clear();
   }, [post, swapRevision]);
   useEffect(() => {
     if (answerFrame.current && outcomes) reportActions(answerFrame.current);
-  }, [outcomes, reportActions]);
+  }, [outcomes, swapRevision, reportActions]);
   // Stable, so a frame's message handler built on it is too.
   return useMemo(
     () => ({
@@ -72,10 +74,10 @@ export function usePageFrameComments(
         answerFrame.current = answer;
       },
       /** A document that just drew starts with nothing of this page's comment state. */
-      drew: (document: string, answer: (message: object) => void) => {
+      drew: (frame: string | object, answer: (message: object) => void) => {
         const { comments: now, swap: newer } = latest.current;
-        if (drawn.current === document) return;
-        drawn.current = document;
+        if (drawn.current === frame) return;
+        drawn.current = frame;
         if (now) {
           answer(pageCommentMode(now.on));
           answer(pageCommentTrack(now.anchors));

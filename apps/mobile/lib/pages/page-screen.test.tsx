@@ -547,6 +547,71 @@ it("restores a pending action on open and reports recovery without swapping the 
   }
 });
 
+it("replays a running action when a replacement WebView draws identical HTML", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const original = host.page;
+  try {
+    host.page = {
+      ...original,
+      actionOutcomes: [{ actionId: "add", operationId: "op", state: "running" }],
+    };
+    for (const theme of ["light", "dark"]) {
+      host.theme = theme;
+      await act(async () => root.render(createElement(PageScreen)));
+      const answers: object[] = [];
+      await act(async () => {
+        host.message?.(JSON.stringify({ type: "rakazo-page:height", height: 300 }), (answer) =>
+          answers.push(answer),
+        );
+      });
+      expect(answers).toContainEqual(expect.objectContaining({ id: "add", state: "running" }));
+    }
+  } finally {
+    host.theme = "light";
+    host.page = original;
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps the latest outcome when two reads of a revision wait for the same images", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  const original = host.page;
+  const images = deferred<Record<string, string>>();
+  host.images.set(2, images.promise);
+  const answers: object[] = [];
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    await act(async () => {
+      host.message?.(JSON.stringify({ type: "rakazo-page:height", height: 300 }), (answer) =>
+        answers.push(answer),
+      );
+    });
+    for (const state of ["running", "done"] as const) {
+      host.page = {
+        ...original,
+        version: 2,
+        actionOutcomes: [{ actionId: "add", operationId: "op", state }],
+      };
+      await act(async () => {
+        host.refresh?.();
+        await flush();
+      });
+    }
+    await act(async () => {
+      images.resolve({});
+      await flush();
+    });
+    expect(answers.filter((a) => "code" in a)).toHaveLength(1);
+    expect(answers.at(-1)).toMatchObject({ id: "add", state: "done" });
+  } finally {
+    host.images.clear();
+    host.page = original;
+    await act(async () => root.unmount());
+  }
+});
+
 it("keeps the newer page when an older revision's images finish last", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));

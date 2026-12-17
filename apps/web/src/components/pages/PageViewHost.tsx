@@ -309,7 +309,7 @@ function OpenPage({
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       onRunAction={pageId ? pageActions.run : undefined}
-      actionOutcomes={data?.actionOutcomes}
+      actionOutcomes={viewer.latest ? data?.actionOutcomes : undefined}
       onSource={readSource}
       onSections={
         data

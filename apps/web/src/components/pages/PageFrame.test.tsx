@@ -13,6 +13,38 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+it("replays an unchanged action outcome after the new layout swaps in", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const props = {
+    document: "<p>x</p>",
+    title: "Board",
+    interactive: true,
+    actionOutcomes: [{ actionId: "send", operationId: "op", state: "running" as const }],
+  };
+  await act(async () => root.render(<PageFrame {...props} />));
+  const frame = container.querySelector("iframe")!;
+  const answers = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  await act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: frame.contentWindow,
+        data: { type: "rakazo-page:height", height: 300 },
+      }),
+    );
+  });
+  answers.mockClear();
+  await act(async () =>
+    root.render(<PageFrame {...props} swap={{ code: "new", images: {}, revision: 2 }} />),
+  );
+  expect(answers.mock.calls.map(([message]) => message)).toMatchObject([
+    { type: "rakazo-page:swap" },
+    { type: "rakazo-page:action-state", id: "send", state: "running" },
+  ]);
+  await act(async () => root.unmount());
+});
+
 it("copies what its own page asks from the app's frame and answers whether it worked", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const writeText = vi

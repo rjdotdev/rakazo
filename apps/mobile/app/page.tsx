@@ -154,26 +154,26 @@ export default function PageScreen() {
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
-        if (frame.signal.aborted || page.id !== pageId) return;
-        if (page.version === frame.version) {
-          if (refreshId !== frame.refresh) return;
-          setLoaded((now) =>
-            now.status === "ready" && now.page.version === page.version
-              ? { ...now, page: { ...now.page, actionOutcomes: page.actionOutcomes } }
-              : now,
-          );
-          return;
-        }
-        if (page.version < frame.version) return;
-        if (pageLibraries(page.code).some((name) => !frame.libraries.includes(name))) {
+        if (frame.signal.aborted || page.id !== pageId || page.version < frame.version) return;
+        const newer = page.version > frame.version;
+        if (newer && pageLibraries(page.code).some((name) => !frame.libraries.includes(name))) {
           setAttempt((count) => count + 1);
           return;
         }
-        const images = await readPageImages(page.id, page.version, page.images);
-        if (frame.signal.aborted || page.version <= frame.version) return;
-        frame.version = page.version;
-        const swap = { code: page.code, images, revision: page };
-        setLoaded((now) => (now.status === "ready" ? { ...now, page, swap } : now));
+        const images = newer ? await readPageImages(page.id, page.version, page.images) : undefined;
+        if (frame.signal.aborted || page.version < frame.version) return;
+        if (images && page.version > frame.version) {
+          frame.version = page.version;
+          const swap = { code: page.code, images, revision: page };
+          setLoaded((now) => (now.status === "ready" ? { ...now, page, swap } : now));
+          return;
+        }
+        if (refreshId !== frame.refresh) return;
+        setLoaded((now) =>
+          now.status === "ready" && now.page.version === page.version
+            ? { ...now, page: { ...now.page, actionOutcomes: page.actionOutcomes } }
+            : now,
+        );
       })(),
     );
   }, [pageId]);
@@ -222,8 +222,8 @@ export default function PageScreen() {
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
       frameComments.remember(answer);
-      if (message?.type === "rakazo-page:height" && loaded.status === "ready") {
-        frameComments.drew(loaded.document, answer);
+      if (message?.type === "rakazo-page:height" && loaded.status === "ready" && booted.current) {
+        frameComments.drew(booted.current, answer);
       }
       if (frameComments.take(message, true)) return;
       const page = loaded.status === "ready" ? loaded.page : null;
