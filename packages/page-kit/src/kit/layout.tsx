@@ -77,13 +77,21 @@ export function Page({
   useLayoutEffect(() => {
     if (look !== "dark") return;
     const html = document.documentElement;
+    // The reader's theme as the host set it, put back when a newer version no longer asks for dark.
+    let theirs = html.dataset.theme;
     const keep = () => {
-      if (html.dataset.theme !== "dark") html.dataset.theme = "dark";
+      if (html.dataset.theme === "dark") return;
+      theirs = html.dataset.theme;
+      html.dataset.theme = "dark";
     };
     keep();
     const watch = new MutationObserver(keep);
     watch.observe(html, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => watch.disconnect();
+    return () => {
+      watch.disconnect();
+      if (theirs === undefined) delete html.dataset.theme;
+      else html.dataset.theme = theirs;
+    };
   }, [look]);
   const own = typeof lang === "string" && lang.trim() ? lang.trim() : undefined;
   // Without its own lang, a page's built-in words follow the reader's app language.
