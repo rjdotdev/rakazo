@@ -163,7 +163,6 @@ export function usePageDocument(
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
   runRoutine = false,
-  routineVersion?: number,
   /** A new version is drawn into the running frame instead of loading the document again. */
   inPlace = false,
   /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
@@ -263,7 +262,6 @@ export function usePageDocument(
       code,
       librariesReady,
       libraryNames.join(),
-      routineVersion,
       images,
       theme,
       errorTitle,

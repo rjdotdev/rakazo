@@ -19,17 +19,13 @@ export type PageDrawingState = ReturnType<typeof usePageDrawing>;
  * it has, so neither a blank frame nor a browser error page shows; a page that never draws gets a
  * way to try again. A new document (an update, a theme change) has to draw again before it shows.
  */
-export function usePageDrawing(
-  document: string | null,
-  waitingAllowed = true,
-  routineVersion?: number,
-) {
+export function usePageDrawing(document: string | null, waitingAllowed = true) {
   const [drawn, setDrawn] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [shown, setShown] = useState({ document, routineVersion });
-  if (shown.document !== document || shown.routineVersion !== routineVersion) {
-    setShown({ document, routineVersion });
+  const [shown, setShown] = useState({ document });
+  if (shown.document !== document) {
+    setShown({ document });
     setDrawn(false);
     setStalled(false);
   }
@@ -51,7 +47,6 @@ export function PageDrawing({
   onAsk,
   onRunRoutine,
   onRunAction,
-  routineVersion,
   onSource,
   onSections,
   onSaveState,
@@ -62,7 +57,6 @@ export function PageDrawing({
   drawing: PageDrawingState;
   title: string;
   onReply?: (text: unknown) => void;
-  routineVersion?: number;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
   /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
@@ -83,7 +77,7 @@ export function PageDrawing({
     <>
       {document !== null && !stalled ? (
         <div
-          key={`${attempt}:${routineVersion ?? ""}`}
+          key={attempt}
           className={`h-full transition-opacity duration-200 motion-reduce:transition-none ${drawn ? "opacity-100" : "opacity-0"}`}
         >
           <PageFrame

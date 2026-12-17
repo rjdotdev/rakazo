@@ -116,7 +116,6 @@ function OpenPage({
     true,
     canRunRoutine,
     // The frame stays across versions, so a new one is drawn in place instead of remounting it.
-    undefined,
     true,
     // This view is the owner's, who runs a page's actions as themselves.
     true,

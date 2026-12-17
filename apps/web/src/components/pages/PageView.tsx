@@ -44,7 +44,6 @@ export function PageView({
   onAsk,
   onRunRoutine,
   onRunAction,
-  routineVersion,
   onSource,
   onSections,
   onSaveState,
@@ -67,7 +66,6 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
-  routineVersion?: number;
   onRunRoutine?: (id: string, report: PageActionReport) => void;
   /** Runs one of the page's declared write actions after the person allows and confirms it. */
   onRunAction?: (
@@ -91,7 +89,7 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null, routineVersion);
+  const drawing = usePageDrawing(document, notice === null);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
@@ -228,7 +226,6 @@ export function PageView({
                   onAsk={onAsk}
                   onRunRoutine={onRunRoutine}
                   onRunAction={onRunAction}
-                  routineVersion={routineVersion}
                   onSource={onSource}
                   onSections={onSections}
                   onSaveState={onSaveState}
