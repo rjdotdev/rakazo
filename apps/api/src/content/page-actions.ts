@@ -51,11 +51,7 @@ type Declared = {
   page: { id: string; spaceId: string };
 };
 
-/**
- * The actions of the page's current version, from the stored source, and whether the owner has
- * allowed exactly that declaration. An older version's declaration is never offered or run. The
- * request names the page, version and action; the tool and fixed arguments are never taken from it.
- */
+/** The current version's actions from the stored source, and whether the reader allowed exactly them. */
 async function declaredActions(
   tx: Prisma.TransactionClient,
   viewer: Actor,
@@ -73,9 +69,7 @@ async function declaredActions(
   let actions: Record<string, PageAction> = {};
   try {
     actions = pageActions(stored.source);
-  } catch {
-    // A page that declares none it can use has nothing to allow or run.
-  }
+  } catch {}
   const digest = pageActionsDigest(actions);
   const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
   return { actions, digest, allowed: consent === digest, page };
@@ -91,7 +85,7 @@ function chosen(declared: Declared, input: PageActionRequest) {
   return { action, args: built.args };
 }
 
-/** Names this exact offer: its bytes, who, what version and declaration, and what it will run on. */
+/** Binds the random bytes to the viewer, version, declaration, action, arguments and resolved tool. */
 function offerOf(
   nonce: string,
   viewer: Actor,
@@ -146,7 +140,7 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
     throw error;
   }
 
-  /** The action as declared, and the viewer's own tool for it, found the same way every time. */
+  /** The declared action and the viewer's own tool for it; preview and run resolve the same way. */
   async function resolve(viewer: Actor, input: PageActionRequest, executionId?: string) {
     const { action, args } = await readPageReview(
       deps.prisma,
@@ -207,8 +201,6 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
     },
 
     async allow(viewer: Actor, input: { pageId: string; version: number }) {
-      // Allowing is the reader's own state, written under the page lock like their saved values,
-      // and for the declaration the lock sees as current.
       await writePageReview(
         deps.prisma,
         viewer,
@@ -234,15 +226,13 @@ function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
         input,
         `page-action:${input.pageId}:${input.confirmation}`,
       );
-      // Spent under the page lock, so a version published meanwhile or a repeated request finds
-      // nothing to run; the connector is called after the lock is released.
+      // Spent under the page lock; the connector is called after it is released.
       const { outcome, offer } = await writePageReview(
         deps.prisma,
         viewer,
         input.pageId,
         async (tx, { page }) => {
           const declared = await declaredActions(tx, viewer, input, page);
-          // The page's actions are allowed per declaration; a changed one needs the reader again.
           if (!declared.allowed) {
             throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
           }

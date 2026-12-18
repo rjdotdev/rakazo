@@ -24,7 +24,6 @@ import { PageToolRefused, runPageTool } from "./page-tool-call.js";
 type Viewer = { userId: string; spaceId: string };
 
 const READ_TIMEOUT_MS = 20_000;
-/** Per viewer and page, so one open page cannot use up the reads of another. */
 /** Counted per viewer and page, so one open page cannot use up another's reads. */
 const READS_PER_MINUTE = 60;
 const MINUTE_MS = 60_000;
