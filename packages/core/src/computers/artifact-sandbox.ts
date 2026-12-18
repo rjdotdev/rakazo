@@ -1,6 +1,5 @@
 import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
-  PAGE_ACTION_INPUTS_MAX,
   PAGE_ASK_MAX_LENGTH,
   PAGE_LIVE_RESULT_MAX_BYTES,
   PAGE_ROUTINE_KEY,
@@ -8,6 +7,7 @@ import {
   PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
   PAGE_STATE_MAX_KEYS,
+  PageActionFrameMessageSchema,
   PageSectionOccurrence,
   PageStateSchema,
   pageStateBytes,
@@ -198,8 +198,6 @@ export function pageRoutineActionRequest(data: unknown): string | null {
     : null;
 }
 
-const PAGE_ACTION_VALUE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
-
 /**
  * A write action a page asked to run: its id and the values of its declared inputs. The tool and
  * arguments are never in the message; the host finds them in the stored page.
@@ -207,21 +205,10 @@ const PAGE_ACTION_VALUE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 export function pageActionRequest(
   data: unknown,
 ): { id: string; values?: Record<string, string | number> } | null {
-  if (!data || typeof data !== "object") return null;
-  const { type, id, values } = data as { type?: unknown; id?: unknown; values?: unknown };
-  if (type !== "rakazo-page:run-action" || typeof id !== "string") return null;
-  if (id.length === 0 || id.length > 64) return null;
-  if (values === undefined || values === null) return { id };
-  if (typeof values !== "object" || Array.isArray(values)) return null;
-  const picked: Record<string, string | number> = {};
-  for (const [name, value] of Object.entries(values)) {
-    if (!PAGE_ACTION_VALUE.test(name) || Object.keys(picked).length >= PAGE_ACTION_INPUTS_MAX)
-      return null;
-    if (typeof value === "string" && value.length <= 500) picked[name] = value;
-    else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
-    else return null;
-  }
-  return { id, values: picked };
+  const message = PageActionFrameMessageSchema.safeParse(data);
+  if (!message.success) return null;
+  const { id, values } = message.data;
+  return values ? { id, values } : { id };
 }
 
 /** How a run button follows a run: asking the person, running, and how it ended. */

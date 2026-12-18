@@ -35,11 +35,17 @@ const PageActionSchema = z.strictObject({
 });
 export type PageAction = z.infer<typeof PageActionSchema>;
 
-const PageActionValuesSchema = z.record(
-  z.string().regex(INPUT_NAME),
-  z.union([z.string().max(PAGE_ACTION_TEXT_MAX), z.number()]),
-);
+const PageActionValuesSchema = z
+  .record(z.string().regex(INPUT_NAME), z.union([z.string().max(PAGE_ACTION_TEXT_MAX), z.number()]))
+  .refine((values) => Object.keys(values).length <= PAGE_ACTION_INPUTS_MAX);
 export type PageActionValues = z.infer<typeof PageActionValuesSchema>;
+
+/** What a page's frame sends to run an action: its id and the values of its inputs. */
+export const PageActionFrameMessageSchema = z.object({
+  type: z.literal("rakazo-page:run-action"),
+  id: z.string().min(1).max(PAGE_SOURCE_ID_MAX_LENGTH),
+  values: PageActionValuesSchema.nullish(),
+});
 
 const ActionRef = {
   pageId: Id,
