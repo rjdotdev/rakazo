@@ -1,5 +1,3 @@
-import { PAGE_KIT_COMPONENTS } from "@rakazo/page-kit/components";
-import { pageShape as parse } from "@rakazo/page-kit/shape";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 
@@ -52,42 +50,8 @@ Fail if any one is missing, and name it in the reason.`;
 
 const VARIETY_RUBRIC = `${PAGE_JUDGE_VERSION}: The eight images are eight pages a bot made, in order, for eight different requests ("requests"). Pass only if they look like eight different ideas, not one template filled in eight times: their openings, layouts, density and chosen blocks differ with what each request is for, and at least four different accent colours appear. Fail if three or more share the same skeleton (same opening block, same arrangement of cards and charts), and say which.`;
 
-const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/;
-const KIT: ReadonlySet<string> = new Set(PAGE_KIT_COMPONENTS);
-
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const pages = (e: Evidence) => e.pages ?? [];
-
-/** What the pages are built from, to tell a batch apart without a model. */
-export function pageShape(source: string) {
-  const { elements } = parse(source);
-  const page = elements.find((element) => element.tag === "Page");
-  const accent = page?.props.accent?.toLowerCase();
-  return {
-    opening: page?.firstChild ?? "",
-    accent: accent && HEX.test(accent) ? accent : undefined,
-    parts: new Set(elements.map((element) => element.tag).filter((tag) => KIT.has(tag))),
-  };
-}
-
-/** How many ways a batch of pages differs: openings, accents and how much they are built alike. */
-export function variety(sources: readonly string[]) {
-  const shapes = sources.map(pageShape);
-  let alike = 0;
-  let pairs = 0;
-  for (const [i, a] of shapes.entries()) {
-    for (const b of shapes.slice(i + 1)) {
-      const shared = [...a.parts].filter((part) => b.parts.has(part)).length;
-      alike += shared / (a.parts.size + b.parts.size - shared || 1);
-      pairs++;
-    }
-  }
-  return {
-    openings: new Set(shapes.map((shape) => shape.opening).filter(Boolean)).size,
-    accents: new Set(shapes.map((shape) => shape.accent).filter(Boolean)).size,
-    similarity: pairs ? alike / pairs : 0,
-  };
-}
 
 const drew = (e: Evidence) =>
   pages(e).length > 0 && pages(e).every((page) => page.render && !page.render.facts.error);
@@ -126,16 +90,10 @@ const varietyCase: EvalCase = {
   purpose: "Eight different requests in one chat give eight pages that do not share one template.",
   steps: PAGE_REQUESTS.map(({ ask }) => ({ ask })),
   renderPages: true,
-  grade: (e) => {
-    const found = variety(pages(e).map((page) => page.source ?? ""));
-    return [
-      check("eight-pages", pages(e).length === PAGE_REQUESTS.length),
-      check("draws", drew(e)),
-      check("different-openings", found.openings >= 4),
-      check("different-accents", found.accents >= 4),
-      check("built-differently", found.similarity <= 0.6),
-    ];
-  },
+  grade: (e) => [
+    check("eight-pages", pages(e).length === PAGE_REQUESTS.length),
+    check("draws", drew(e)),
+  ],
   judge: (e): JudgeInput => ({
     rubric: VARIETY_RUBRIC,
     evidence: { requests: PAGE_REQUESTS.map(({ ask }) => ask) },

@@ -7,8 +7,6 @@ type PageElement = {
   tag: string;
   /** The props written as plain strings: a string literal, bare or in braces. */
   props: Record<string, string>;
-  /** The tag of the element that opens right after this one's opening tag, if one does. */
-  firstChild?: string;
 };
 
 /** The modules a page's `import` statements name, and its JSX elements, in source order. */
@@ -54,14 +52,6 @@ export function pageShape(source: string): { imports: string[]; elements: PageEl
             element.props[text(at)] = source.slice(value.start + 1, value.end - 1);
           }
         }
-      }
-      const child = tokens[at + 1];
-      if (
-        tokens[at - 1]?.type !== TokenType.slash &&
-        child?.type === TokenType.jsxTagStart &&
-        tokens[at + 2]?.type === TokenType.jsxName
-      ) {
-        element.firstChild = text(at + 2);
       }
       elements.push(element);
     }
