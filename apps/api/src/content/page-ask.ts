@@ -75,6 +75,9 @@ export async function* askFromPage(
   yield* askPageChat(deps, actor, page, chat, input, signal, stillAuthorized);
 }
 
+/** The nonce a page's question or comments are sent to the chat under. */
+export const pageAskNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
+
 /** Sends `input.text` about the page into its chat and follows the turn it starts. */
 export async function* askPageChat(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
@@ -102,7 +105,7 @@ export async function* askPageChat(
   }
   // Read before sending, so the follow sees every event the turn writes.
   const { cursor } = await threadHead(deps.prisma, target);
-  const clientNonce = `page-ask:${input.clientNonce}`;
+  const clientNonce = pageAskNonce(input.clientNonce);
   const sent = await sendAsUser(deps, actor, {
     ...chat,
     text: pageReply(input.text, [], page).text,
@@ -153,12 +156,13 @@ export async function* askPageChat(
   yield pageAskOutcome(task, earlierOutput);
 }
 
-/** The failure for a bot still at work when the wait ended: its answer lands in the chat. */
-const PAGE_ASK_STILL_WORKING = "The bot is still working. Its answer will be in the chat.";
-
 function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {
   if (!task || !taskSettled(task.status))
-    return { kind: "failed", message: PAGE_ASK_STILL_WORKING };
+    return {
+      kind: "failed",
+      message: "The bot is still working. Its answer will be in the chat.",
+      stillWorking: true,
+    };
   if (task.status === "failed" || task.status === "cancelled")
     return { kind: "failed", message: "The bot couldn't answer." };
   const text = taskAnswer(task, earlierOutput).trim();

@@ -74,6 +74,9 @@ export const PageEditScopeSchema = z.strictObject({
         start: z.number().int().min(0),
         end: z.number().int().min(0),
         note: z.string().max(PAGE_COMMENT_NOTE_MAX_LENGTH),
+        /** What the person selected, and what the picked block or row showed: context to read. */
+        quote: z.string().max(200).optional(),
+        label: z.string().max(120).optional(),
       }),
     )
     .max(PAGE_COMMENTS_MAX),
@@ -96,7 +99,11 @@ export const PageEditEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("stale"), version: PageVersionNumber }),
   z.strictObject({ kind: z.literal("edited"), version: PageVersionNumber }),
   z.strictObject({ kind: z.literal("unchanged") }),
-  z.strictObject({ kind: z.literal("failed"), message: z.string().max(500) }),
+  z.strictObject({
+    kind: z.literal("failed"),
+    message: z.string().max(500),
+    stillWorking: z.literal(true).optional(),
+  }),
 ]);
 export type PageEditEvent = z.infer<typeof PageEditEventSchema>;
 

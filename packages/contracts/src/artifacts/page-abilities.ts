@@ -45,7 +45,12 @@ export type PageAskInput = z.infer<typeof PageAskInputSchema>;
 export const PageAskEventSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("working") }),
   z.strictObject({ kind: z.literal("answer"), text: z.string().max(PAGE_ANSWER_MAX_LENGTH) }),
-  z.strictObject({ kind: z.literal("failed"), message: z.string().max(500) }),
+  z.strictObject({
+    kind: z.literal("failed"),
+    message: z.string().max(500),
+    /** The bot is still at work, so the request may still finish and must not be sent again. */
+    stillWorking: z.literal(true).optional(),
+  }),
 ]);
 export type PageAskEvent = z.infer<typeof PageAskEventSchema>;
 

@@ -192,12 +192,23 @@ function scopeProblem(
 function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
   const scope = pageEditScope(ctx);
   if (scope?.pageId !== pageId || scope.version !== version) return undefined;
+  // A range shared by several comments shows its source once, under the first.
+  const shown = new Set<string>();
   return {
-    commentedSpots: scope.spots.map(({ n, component, start, end }) => ({
-      n,
-      component,
-      source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
-    })),
+    commentedSpots: scope.spots.map(({ n, component, start, end, quote, label }) => {
+      const range = `${start}-${end}`;
+      const first = !shown.has(range);
+      shown.add(range);
+      return {
+        n,
+        component,
+        start,
+        end,
+        quote,
+        label,
+        source: first ? source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)) : undefined,
+      };
+    }),
   };
 }
 

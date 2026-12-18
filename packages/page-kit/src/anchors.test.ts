@@ -58,7 +58,7 @@ it("keeps an anchor on its element when the page changed above it", () => {
     '<Page title="Budget">',
     '<Page title="Household budget for the year">',
   );
-  const found = resolveAnchor(edited, {
+  const found = resolveAnchor(pageElements(edited), {
     start: anchor.start,
     end: anchor.end,
     hash: anchor.hash,
@@ -73,18 +73,29 @@ it("loses an anchor whose text was edited", () => {
   const anchor = pageElements(SOURCE).find((element) => element.name === "Callout")!;
   const edited = SOURCE.replace("Rent is due on the first.", "Rent is due on the 5th.");
   const base = { start: anchor.start, end: anchor.end, hash: anchor.hash };
-  expect(resolveAnchor(edited, base)).toBeNull();
+  expect(resolveAnchor(pageElements(edited), base)).toBeNull();
 });
 
 it("never moves a lost block to another one or to the section around it", () => {
   const anchor = pageElements(SOURCE).find((element) => element.name === "Callout")!;
   const edited = SOURCE.replace(/<Callout[\s\S]*?<\/Callout>/, "");
   expect(
-    resolveAnchor(edited, { start: anchor.start, end: anchor.end, hash: anchor.hash }),
+    resolveAnchor(pageElements(edited), {
+      start: anchor.start,
+      end: anchor.end,
+      hash: anchor.hash,
+    }),
   ).toBeNull();
 });
 
 it("hashes text so that one changed character gives another hash", () => {
   expect(sourceHash("<Text>a</Text>")).toMatch(/^[0-9a-f]{8}$/);
   expect(sourceHash("<Text>a</Text>")).not.toBe(sourceHash("<Text>b</Text>"));
+});
+
+it("loses an anchor that moved when several blocks now have its text", () => {
+  const anchor = pageElements(SOURCE).find((element) => element.name === "Callout")!;
+  const callout = SOURCE.slice(anchor.start, anchor.end);
+  const doubled = `${callout}\n${SOURCE.replace(callout, `<Text>x</Text>${callout}`)}`;
+  expect(resolveAnchor(pageElements(doubled), { start: 0, end: 5, hash: anchor.hash })).toBeNull();
 });

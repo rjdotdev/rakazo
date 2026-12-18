@@ -106,19 +106,13 @@ type PageAnchor = { start: number; end: number; hash: string };
 
 /**
  * The element an anchor means in the page as it is now: the one at the same range with the same
- * text, else the one with the same text elsewhere (nearest first). Nothing past that: an anchor
- * that finds none is lost, never moved to another block or to the section around it.
+ * text, else the only one with the same text elsewhere. Nothing past that: an anchor that finds
+ * none, or cannot tell between several, is lost, never moved to another block.
  */
-export function resolveAnchor(source: string, anchor: PageAnchor): SourceElement | null {
-  const elements = pageElements(source);
-  const exact = elements.find(
-    (element) =>
-      element.start === anchor.start && element.end === anchor.end && element.hash === anchor.hash,
+export function resolveAnchor(elements: SourceElement[], anchor: PageAnchor): SourceElement | null {
+  const same = elements.filter((element) => element.hash === anchor.hash);
+  return (
+    same.find((element) => element.start === anchor.start && element.end === anchor.end) ??
+    (same.length === 1 ? same[0]! : null)
   );
-  if (exact) return exact;
-  const nearest = (candidates: SourceElement[]) =>
-    candidates.sort(
-      (a, b) => Math.abs(a.start - anchor.start) - Math.abs(b.start - anchor.start),
-    )[0] ?? null;
-  return nearest(elements.filter((element) => element.hash === anchor.hash));
 }

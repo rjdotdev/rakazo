@@ -153,7 +153,14 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
       return { start, end: start + needle.length };
     };
     // `shown` is what the picked block said when it was picked, if that is no longer on the page.
-    const comment = (id: string, needle: string, note: string, hash = "", shown = needle) => ({
+    const comment = (
+      id: string,
+      needle: string,
+      note: string,
+      hash = "",
+      shown = needle,
+      quote?: string,
+    ) => ({
       id,
       label: shown,
       note,
@@ -163,15 +170,15 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         hash: hash || sourceHash(`<Text>${needle}</Text>`),
         component: "Text",
         occurrence: 0,
+        quote,
       },
     });
-    const send = (pageId: string, comments: ReturnType<typeof comment>[], expectedVersion = 1) =>
-      sendPageComments(deps, actor, {
-        pageId,
-        expectedVersion,
-        comments,
-        clientNonce: `nonce-${randomUUID()}`,
-      });
+    const send = (
+      pageId: string,
+      comments: ReturnType<typeof comment>[],
+      expectedVersion = 1,
+      clientNonce = `nonce-${randomUUID()}`,
+    ) => sendPageComments(deps, actor, { pageId, expectedVersion, comments, clientNonce });
     const saveVersion = async (pageId: string, version: number) => {
       await system.pageVersion.create({
         data: { pageId, version, title: "Plan", source: SOURCE, code: "" },
@@ -183,10 +190,12 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
     it("asks the bot to change only the found blocks, tells the owner which were lost, and ends with the new version", async () => {
       const page = await savePage([], undefined, SOURCE);
       const thread = await system.thread.findFirstOrThrow({ where: { botId } });
-      const events = send(page.id, [
-        comment("a", "Ship on Friday.", "Make it Thursday"),
+      const nonce = `nonce-${randomUUID()}`;
+      const queued = [
+        comment("a", "Ship on Friday.", "Make it Thursday", "", "Ship on Friday.", "Friday"),
         comment("b", "Review on Monday.", "Drop this", "00000000", "A line that was deleted"),
-      ]);
+      ];
+      const events = send(page.id, queued, 1, nonce);
       const next = () => runAsTenant(actor, () => events.next());
 
       expect((await next()).value).toEqual({ kind: "lost", ids: ["b"] });
@@ -196,13 +205,17 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         select: { blocks: true, runId: true },
       });
       const text = (asked.blocks as { text: string }[])[0]!.text;
-      expect(text).toContain("1. <Text>: Make it Thursday");
+      expect(text).toContain("1. Make it Thursday");
       expect(text).toContain("save_page");
       expect(text).not.toContain("Drop this");
       expect(text).not.toContain("Ship on Friday.");
       const run = await system.run.findUniqueOrThrow({ where: { id: asked.runId! } });
-      const [spot] = (run.pageEdit as { spots: { start: number; end: number }[] }).spots;
+      const [spot] = (
+        run.pageEdit as { spots: { start: number; end: number; quote?: string; label?: string }[] }
+      ).spots;
       expect(SOURCE.slice(spot!.start, spot!.end)).toBe("<Text>Ship on Friday.</Text>");
+      // The selected words and what the block showed reach the scope the save tool reads out.
+      expect(spot).toMatchObject({ quote: "Friday", label: "Ship on Friday." });
 
       const done = next();
       await saveVersion(page.id, 2);
@@ -228,6 +241,14 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         }),
       );
       expect((await done).value).toEqual({ kind: "edited", version: 2 });
+
+      // The response was lost and the same send comes again: it reports the result, sends nothing.
+      const again = send(page.id, queued, 1, nonce);
+      expect((await runAsTenant(actor, () => again.next())).value).toEqual({
+        kind: "edited",
+        version: 2,
+      });
+      expect(await sentToBot()).toBe(1);
     });
 
     it("credits only a save made by the comments' own run, not someone else's", async () => {

@@ -270,14 +270,15 @@ function within(base: Element | undefined, anchor: Tracked): Placed | null {
 
 /**
  * Where a tracked anchor is drawn now, found as the server finds it: its range and text, else the
- * same text elsewhere. A block that is no longer there is not drawn: its marker drops.
+ * one place in the source with the same text. A block that is no longer there, or that several
+ * could be, is not drawn: its marker drops.
  */
 function place(all: Stamped[], anchor: Tracked): Placed | null {
-  const exact = all.filter(
-    (s) => s.start === anchor.start && s.end === anchor.end && s.hash === anchor.hash,
-  );
-  const same = exact.length ? exact : all.filter((s) => s.hash === anchor.hash);
-  return within(same[anchor.occurrence]?.host, anchor);
+  const same = all.filter((s) => s.hash === anchor.hash);
+  const exact = same.filter((s) => s.start === anchor.start && s.end === anchor.end);
+  const ranges = new Set(same.map((s) => `${s.start}:${s.end}`));
+  const found = exact.length ? exact : ranges.size === 1 ? same : [];
+  return within(found[anchor.occurrence]?.host, anchor);
 }
 
 function post(message: object) {

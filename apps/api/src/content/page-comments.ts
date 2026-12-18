@@ -1,13 +1,10 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import type { Actor, PageEditEvent, PageEditInput, PageEditScope } from "@rakazo/contracts";
 import { PageEditScopeSchema } from "@rakazo/contracts";
-import { resolveAnchor } from "@rakazo/page-kit/anchors";
+import { pageElements, resolveAnchor } from "@rakazo/page-kit/anchors";
 import type { RouterDeps } from "../router.js";
-import { askPageChat, ownPageChat, PageAskNotAllowedError } from "./page-ask.js";
+import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
 import { pageCommentsRequest } from "./page-comments.prompt.js";
-
-/** The send nonce the page's chat message is saved under, which names the turn's run. */
-const askNonce = (clientNonce: string) => `page-ask:${clientNonce}`;
 
 /**
  * An owner's queued comments, sent to the page's bot as one request. Each comment's block is found
@@ -25,6 +22,12 @@ export async function* sendPageComments(
 ): AsyncGenerator<PageEditEvent> {
   const { page, chat } = await ownPageChat(deps, actor, input.pageId);
   if (!chat) throw new PageAskNotAllowedError();
+  // A send repeated under the same nonce, after its response was lost, reports what its turn did.
+  const done = await savedByTurn(deps, actor, input.clientNonce);
+  if (done) {
+    yield { kind: "edited", version: done };
+    return;
+  }
   if (page.currentVersion !== input.expectedVersion) {
     yield { kind: "stale", version: page.currentVersion };
     return;
@@ -33,10 +36,11 @@ export async function* sendPageComments(
     where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
     select: { source: true },
   });
+  const elements = current ? pageElements(current.source) : [];
   const lost: string[] = [];
   const spots: PageEditScope["spots"] = [];
   for (const comment of input.comments) {
-    const element = current && resolveAnchor(current.source, comment.anchor);
+    const element = resolveAnchor(elements, comment.anchor);
     if (!element) {
       lost.push(comment.id);
       continue;
@@ -47,6 +51,8 @@ export async function* sendPageComments(
       start: element.start,
       end: element.end,
       note: comment.note,
+      quote: comment.anchor.quote,
+      label: comment.label,
     });
   }
   if (lost.length) yield { kind: "lost", ids: lost };
@@ -83,7 +89,7 @@ async function savedByTurn(deps: RouterDeps, actor: Actor, clientNonce: string) 
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
-      sourceMessage: { clientNonce: askNonce(clientNonce) },
+      sourceMessage: { clientNonce: pageAskNonce(clientNonce) },
     },
     select: { pageEdit: true },
   });
