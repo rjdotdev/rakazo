@@ -16,6 +16,9 @@ export type FrameComments = {
   onRects: (rects: Record<string, PageRect | null>, accent?: [number, number, number]) => void;
 };
 
+/** Whether a version's code stamps its blocks with their source range, which a comment points at. */
+export const stampsBlocks = (code: string) => code.includes(`'data-rk': "`);
+
 /** A version newer than the one the document booted with, drawn into the running frame. */
 export type FrameSwap = {
   code: string;

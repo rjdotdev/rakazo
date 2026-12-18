@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
-import { usePageFrame } from "@rakazo/chat-ui/page-frame";
+import { stampsBlocks, usePageFrame } from "@rakazo/chat-ui/page-frame";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
@@ -183,8 +183,7 @@ export default function PageScreen() {
   const commentable =
     readyPage !== undefined &&
     pageChat(readyPage) !== null &&
-    loaded.status === "ready" &&
-    loaded.document.includes("data-rk");
+    stampsBlocks((swap ?? readyPage).code);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),

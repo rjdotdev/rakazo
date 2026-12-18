@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { stampsBlocks } from "@rakazo/chat-ui/page-frame";
 import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import { pageReviewContent } from "@rakazo/core";
@@ -175,9 +176,13 @@ function OpenPage({
       : undefined,
     onChanged: reconcile,
   });
+  const swap =
+    viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
+      ? viewer.latest
+      : null;
   // Pages saved before blocks carried their source range have nothing to comment on.
-  const commentable =
-    !!data && pageAskChat(data) !== null && !!viewer.booted?.code.includes("data-rk");
+  const shown = swap ?? viewer.booted;
+  const commentable = !!data && pageAskChat(data) !== null && !!shown && stampsBlocks(shown.code);
   // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
   const sendQueued = useRef(commenting.send);
   sendQueued.current = commenting.send;
@@ -188,10 +193,6 @@ function OpenPage({
     });
     return () => session.dock.set({ comments: null });
   }, [session, queuedCount]);
-  const swap =
-    viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
-      ? viewer.latest
-      : null;
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
