@@ -85,8 +85,8 @@ export default function PageScreen() {
   const { prepare: offerRoutine } = usePageRoutineAction();
   const pageActions = usePageActions();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
-  // The code the document booted with, and the newest version read: live sources read the latter.
-  const booted = useRef<string | null>(null);
+  // The version the document booted with, and the newest one drawn in: live sources read the latter.
+  const booted = useRef<PageDetail | null>(null);
   const newest = useRef<PageDetail | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
@@ -130,7 +130,7 @@ export default function PageScreen() {
           },
         );
         if (!active) return;
-        booted.current = page.code;
+        booted.current = page;
         newest.current = page;
         setLoaded({ status: "ready", page, document });
       })
@@ -144,22 +144,29 @@ export default function PageScreen() {
   }, [pageId, widgetOpen, theme, t, attempt]);
 
   // The page changed on the server: read it again and draw a newer version in, in place. One that
-  // needs a library or typeface the document lacks loads the document again instead.
+  // needs a library, typeface or ability the document booted without loads the document again.
   const refresh = useCallback(() => {
+    const opening = asking.current;
     void bestEffort(
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
-        if (!newest.current || page.version <= newest.current.version) return;
-        const lacking = pageLibraries(page.code).some(
-          (name) => !pageLibraries(booted.current ?? "").includes(name),
-        );
-        newest.current = page;
-        if (lacking) {
+        const first = booted.current;
+        if (!newest.current || !first || page.version <= newest.current.version) return;
+        if (
+          pageLibraries(page.code).some((name) => !pageLibraries(first.code).includes(name)) ||
+          (pageAsks(page) && !pageAsks(first)) ||
+          (pageOffersRoutine(page) && !pageOffersRoutine(first))
+        ) {
           setAttempt((count) => count + 1);
           return;
         }
         const images = await readPageImages(page.id, page.version, page.images);
+        // The page, its images and the version reads follow change together, and only if this is
+        // still the page that was opened and no newer version was drawn while the images loaded.
+        if (asking.current !== opening || opening?.signal.aborted) return;
+        if (!newest.current || page.version <= newest.current.version) return;
+        newest.current = page;
         setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
         setSwap({ code: page.code, images, revision: page });
       })(),
@@ -187,9 +194,7 @@ export default function PageScreen() {
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
       frame.remember(answer);
-      if (message?.type === "rakazo-page:height" && loaded.status === "ready") {
-        frame.drew(loaded.document, answer);
-      }
+      if (message?.type === "rakazo-page:booted") frame.booted(answer);
       const page = loaded.status === "ready" ? loaded.page : null;
       const source = pageSourceRequest(message);
       if (source) {

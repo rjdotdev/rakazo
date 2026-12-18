@@ -1,6 +1,6 @@
 import { pageLiveRefreshSeconds } from "@rakazo/contracts";
 import { useEffect, useSyncExternalStore } from "react";
-import { applyDataUpdate } from "./data-update.js";
+import { flushSync } from "react-dom";
 import { hostMessage } from "./host-messages.js";
 
 const FETCH_MESSAGE = "rakazo-page:source-fetch";
@@ -34,6 +34,8 @@ type Entry = {
   record: SourceRecord;
   listeners: Set<() => void>;
   inFlight: boolean;
+  /** The request in flight was made for an earlier version; its answer is dropped and asked again. */
+  stale: boolean;
   /** When a reading last arrived, or 0 before the first request. */
   lastAt: number;
   subscribe: (listener: () => void) => () => void;
@@ -66,7 +68,7 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   entry.inFlight = false;
   entry.lastAt = Date.now();
   if (data.ok === true && "value" in data) {
-    applyDataUpdate(() =>
+    flushSync(() =>
       commit(entry, {
         value: data.value,
         asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
@@ -132,8 +134,9 @@ function declaredSnapshot(declared: unknown) {
 
 /**
  * Draws a newer saved version's data into the running page: the sources it declares now, without
- * redrawing the page. A source already read live keeps that reading, which is newer than any
- * snapshot.
+ * redrawing the page. The page never holds a source's tool or arguments, so a live reading cannot
+ * be shown to belong to the new version: it is dropped and read again, and an answer to a request
+ * made for the old version is dropped too.
  */
 export function updateDeclaredSources(next: Record<string, unknown>) {
   (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
@@ -141,19 +144,25 @@ export function updateDeclaredSources(next: Record<string, unknown>) {
     if (!Object.hasOwn(next, entry.id)) {
       // No longer declared: nothing may read it live or keep showing what it read.
       entry.live = false;
+      entries.delete(entry.id);
       continue;
     }
     const { value, asOf, live, seconds } = declaredSnapshot(next[entry.id]);
     entry.declaredSeconds = seconds;
-    const liveNow = live && liveAvailable();
-    // Live became static or the other way round: the old reading is not this source's any more.
-    const rebound = entry.live !== liveNow;
-    entry.live = liveNow;
-    if (rebound) entry.state = { ...entry.state, fresh: false, status: "snapshot" };
-    if (rebound && liveNow && entry.listeners.size > 0) fetchNow(entry);
-    if (entry.state.fresh) continue;
-    if (sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
-    commit(entry, { value, asOf });
+    const wasLive = entry.live;
+    entry.live = live && liveAvailable();
+    const rebound = wasLive || entry.live;
+    if (!rebound && sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
+    if (entry.inFlight) entry.stale = true;
+    commit(entry, {
+      value,
+      asOf,
+      fresh: false,
+      updating: false,
+      status: "snapshot",
+      error: undefined,
+    });
+    if (entry.live && entry.listeners.size > 0) fetchNow(entry);
   }
 }
 
@@ -180,6 +189,7 @@ function entryFor(id: string): Entry {
     record: { ...state, refresh: () => {} },
     listeners: new Set(),
     inFlight: false,
+    stale: false,
     lastAt: 0,
     subscribe(listener) {
       entry.listeners.add(listener);
@@ -202,8 +212,13 @@ function entryFor(id: string): Entry {
   };
   function onAnswer(event: MessageEvent) {
     const data = hostMessage(event);
-    if (!entry.live || data?.type !== ANSWER_MESSAGE || data.id !== entry.id) return;
-    settle(entry, data);
+    if (data?.type !== ANSWER_MESSAGE || data.id !== entry.id) return;
+    if (entry.live && !entry.stale) settle(entry, data);
+    else {
+      entry.inFlight = false;
+      entry.stale = false;
+      if (entry.live && entry.listeners.size > 0) fetchNow(entry);
+    }
     if (entry.listeners.size === 0) window.removeEventListener("message", onAnswer);
   }
   function onVisibility() {

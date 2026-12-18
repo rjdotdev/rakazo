@@ -168,6 +168,38 @@ describe("useSource", () => {
     expect(posted).toEqual([{ type: "rakazo-page:source-fetch", id }]);
   });
 
+  it("reads again after a newer version, and drops the answer to a request made before it", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    const reading = { type: "rakazo-page:source", id, ok: true, value: { total: 9 } };
+    answer(reading);
+    // Same declared data, but its tool or arguments may differ: the old reading is not kept.
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(seen.now).toMatchObject({ status: "loading", fresh: false, value: { total: 4 } });
+    expect(posted).toHaveLength(1);
+    // A request in flight for the old version is answered with the old version's value.
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toEqual([]);
+    answer({ ...reading, value: { total: 1 } });
+    expect(seen.now?.value).toEqual({ total: 4 });
+    expect(posted).toHaveLength(1);
+    answer({ ...reading, value: { total: 7 } });
+    expect(seen.now).toMatchObject({ status: "live", value: { total: 7 } });
+  });
+
+  it("does not stay busy when a request is answered after the source turned static", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    act(() => updateDeclaredSources({ [id]: { snapshot: { total: 5 } } }));
+    answer({ type: "rakazo-page:source", id, ok: true, value: { total: 9 } });
+    expect(seen.now).toMatchObject({ status: "snapshot", value: { total: 5 } });
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toHaveLength(1);
+  });
+
   it("cannot be made to send a tool or arguments, by the page or by what it declares", () => {
     const id = declare(live({ tool: "gmail.send", args: { to: "x" } }));
     mount(id, { refreshSeconds: 20, tool: "gmail.send", args: { to: "x" } } as never);

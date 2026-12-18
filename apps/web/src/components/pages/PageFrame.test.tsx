@@ -293,3 +293,31 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   await act(async () => preview.root.unmount());
   await act(async () => bare.root.unmount());
 });
+
+it("sends the newest version to every document that boots, even one with the same html", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const swap = { code: "v2", images: {}, revision: 2 };
+  await act(async () =>
+    root.render(<PageFrame document="<p>v1</p>" title="Board" interactive swap={swap} />),
+  );
+  const frame = container.querySelector("iframe")!;
+  const sent = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  const booted = () =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "rakazo-page:booted" },
+          source: frame.contentWindow,
+        }),
+      );
+      await flush();
+    });
+  await booted();
+  await booted();
+  expect(sent.mock.calls.filter(([message]) => message?.type === "rakazo-page:swap")).toHaveLength(
+    2,
+  );
+  await act(async () => root.unmount());
+});

@@ -28,6 +28,8 @@ const host = vi.hoisted(() => ({
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
+  refresh: undefined as (() => void) | undefined,
+  images: (async () => ({})) as (version: number) => Promise<Record<string, string>>,
   sharedListFails: false,
   page: {
     id: "page-1",
@@ -163,7 +165,11 @@ vi.mock("../navigation/screen-header", () => ({
     host.headerAction = action;
   },
 }));
-vi.mock("./page-review-reads", () => ({ usePageReviewSignals: () => {} }));
+vi.mock("./page-review-reads", () => ({
+  usePageReviewSignals: (refresh: () => void) => {
+    host.refresh = refresh;
+  },
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
   SettingsRow: ({ title, onPress }: { title: string; onPress: () => void }) =>
@@ -218,6 +224,7 @@ vi.mock("./pages", async (original) => ({
     if (host.readError) throw host.readError;
     return host.page;
   },
+  readPageImages: (_id: string, version: number) => host.images(version),
   pageDocument: async (...args: unknown[]) => {
     if (host.runtimeFails) throw new Error("Page runtime returned 503");
     if (host.documentReady) await host.documentReady;
@@ -537,6 +544,47 @@ it("pushes a live reading into the page's new view after a theme change reloads 
     },
   ]);
   host.theme = "light";
+  await act(async () => root.unmount());
+});
+
+it("draws the newest version in place, even when an older one's pictures arrive last", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const slow = deferred<Record<string, string>>();
+  host.images = (version) => (version === 2 ? slow.promise : Promise.resolve({}));
+  const read = async (version: number) => {
+    host.page = { ...host.page, version, code: `v${version}` };
+    await act(async () => {
+      host.refresh?.();
+      await flush();
+    });
+  };
+  await read(2);
+  await read(3);
+  slow.resolve({});
+  await act(async () => flush());
+  const answers: object[] = [];
+  host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) => answers.push(answer));
+  expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v3", images: {} }]);
+  host.images = async () => ({});
+  host.page = { ...host.page, version: 1, code: "" };
+  await act(async () => root.unmount());
+});
+
+it("loads the document again when a newer version adds a question to its bot", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.page = { ...host.page, abilities: [] };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(host.html).toContain('"ask":false');
+  host.page = { ...host.page, version: 2, abilities: ["ask"] };
+  await act(async () => {
+    host.refresh?.();
+    await flush();
+  });
+  expect(host.html).toContain('"ask":true');
+  host.page = { ...host.page, version: 1, abilities: ["ask"] };
   await act(async () => root.unmount());
 });
 

@@ -102,7 +102,6 @@ export function PageFrame({
             "--page-height": `${height}px`,
           } as CSSProperties);
         }
-        frame.drew(document, answer);
         const scrollHeight = message.scrollHeight;
         onHeight?.(
           scrollablePreview &&
@@ -112,6 +111,10 @@ export function PageFrame({
             ? pageFrameHeight(scrollHeight)
             : height,
         );
+        return;
+      }
+      if (message.type === "rakazo-page:booted") {
+        frame.booted(answer);
         return;
       }
       const sections = onSections && pageReviewSections(data);

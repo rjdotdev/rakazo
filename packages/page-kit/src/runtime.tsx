@@ -12,7 +12,6 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
-import { applyDataUpdate } from "./kit/data-update.js";
 import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
@@ -251,7 +250,7 @@ function mount(boot: PageBoot) {
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
     if (sources && next.layout === drawnLayout) {
-      applyDataUpdate(() => updateDeclaredSources(sources));
+      flushSync(() => updateDeclaredSources(sources));
       reportAgain?.();
       return;
     }
@@ -261,6 +260,8 @@ function mount(boot: PageBoot) {
     scrollTo(scrollX, scrollY);
     reportAgain?.();
   });
+  // Said once the swap listener is in place, so a host holding a newer version sends it.
+  window.parent?.postMessage({ type: "rakazo-page:booted" }, "*");
 }
 
 // Styled from the head, before the body exists, so the frame never paints an unstyled white.
