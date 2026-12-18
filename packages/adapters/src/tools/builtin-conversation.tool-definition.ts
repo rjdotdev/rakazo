@@ -303,8 +303,7 @@ export const conversationTools: ConnectorTool[] = [
         },
         dataOnly: {
           type: "boolean",
-          description:
-            "Refresh a page's figures: only the values in its page-sources comment may change, anything else is refused.",
+          description: "Only update page-sources values and asOf.",
         },
         icon: {
           type: "string",

@@ -18,15 +18,7 @@ A page is JSX source whose default export is a React component. It renders in an
 - Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source.
 
 ## Design
-Decide the one headline, the accent and what the reader does next before writing code. Pages for different requests should not share a skeleton.
-1. **Open with one statement**: a Statement (a verdict sentence or one large figure), a Countdown or Clock when time is the point, or a drawn SVG scene. Evidence follows; do not open with a Callout and a Metrics row that say the same thing.
-2. **Pick the form the request calls for** (board, timetable, ledger, memo, plan): it sets the order, density and blocks. Do not default to a dashboard.
-3. **One accent on a calm base**: set Page accent, and font for a page with character. Tones keep their meaning. No gradients, glows or emoji.
-4. **Fit the chart to the data**: LineChart or Timeline for time, Bars (sorted) for categories, Pie only for up to six parts of one whole, Scatter for two measures, Gauge for a figure against its limit. A lone number is a Metrics figure. Use d3 or three only when no kit block draws it.
-5. **Every control works or is left out**: it changes something visible, copies, or reaches the bot. State lives in useState, or usePageState to keep it.
-6. **Be honest**: label invented figures ("Example data"); real ones carry their source and date (SourceStamp). Never write live figures into text or invent sources.
-7. **Keep it updatable**: fixed Section ids; put the figures a routine refreshes in page-sources and save them with dataOnly.
-8. **Frame charts**: each in a Section with a heading and a caption naming unit, period and source. A LineChart axis starts at 0 unless floor is set; series take palette colours, never tones. Pages of five or more sections start with a TableOfContents.
+Choose a format that fits the request. Lead with the main finding, then evidence. Label examples and cite real data. Omit inert controls. Give charts units, period and source. Keep Section ids fixed so edits stay updatable.
 
 ## Components
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
@@ -86,11 +78,10 @@ Names: ${ICON_LIST}.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
 
 ### Branding
-- Brand a page only when it stands for something (a team, a product, a client). Page accent takes one hex colour, adjusted so text, links and buttons read in light and dark. font sets the face of the title, headings and figures: "serif", "grotesk" or "mono". logo is a saved page image ("image:logo"), shown above the title. Tones keep their meaning. useTheme() follows the accent and gives font.display.
+- Use Page accent, font and image:logo for a brand; useTheme follows them.
 
 ### Custom visuals
-- When no kit chart fits (a force layout, a map, a 3D object), import "d3" or "three"; each adds a heavy script only to pages that import it. There is no network, so no tiles, textures or fonts from URLs.
-- With d3, compute scales, layouts and paths and let React draw the SVG. With three, create the renderer on a canvas ref in useEffect, and in the cleanup cancel the animation frame and call renderer.dispose(). Put the figures a reader needs in text beside a visual that cannot print them.
+- For custom visuals import d3 or three offline. Draw d3 paths in React; cancel animation and dispose three on unmount.
 
 ### Controls
 - Segmented {options: (string | {value, label, count?})[], value, onChange}: tabs for switching views. Wraps onto more lines; the chosen tab always shows.
@@ -101,7 +92,7 @@ Keep each control's value in useState, or in usePageState when the reader should
 - LinkButton {label, href, variant?: "button" | "text"} and TextLink {href, children}: web or mail links, opened by the app.
 - CopyButton {label, text?, copiedLabel?}: copies text (else the label) and shows "Copied"; where copying is blocked it shows the text to select. For your own copy buttons call copyText(text), which resolves true once copied; navigator.clipboard is blocked in pages.
 - RunRoutineButton {label, routineId}: asks the owner to confirm running an existing routine in the same bot chat. Routines that use the owner’s paired computer must be run from Routines instead. It does not take prompt text or arguments.
-- RunActionButton {label, action, values?, variant?}: runs a write action the page declares in a second comment, each marker on its own line: "/* page-actions" then {"remind": {"label": "Remind the team", "tool": "<connector tool name>", "args": {...fixed...}, "inputs": {"note": {"type": "text", "max": 200}}}}, then "*/". At most 6 actions. args is fixed at save and holds no secrets; inputs (text with max, or number with min and max) are all the reader fills in, passed as values={{note: noteText}}. The reader allows the page's actions once and confirms every run; the tool runs as the reader with their own connected apps.
+- RunActionButton {label, action, values?, variant?}: runs a write action the page declares in a second comment, each marker on its own line: "/* page-actions" then {"remind": {"label": "Remind the team", "tool": "<connector tool name>", "args": {...fixed...}, "inputs": {"note": {"type": "text", "max": 200}}}}, then "*/". At most 6 actions. Fixed args contain no secrets. inputs (text with max, or number with min and max) are all the reader fills in, passed as values={{note: noteText}}. Readers confirm each run using their connections.
 - ReplyButton {label, reply?}: puts reply (or the label), up to 300 characters, in the chat's message box for the reader to send. It is inactive where there is no chat, such as a shared page.
 
 ### Media
@@ -132,7 +123,7 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - WidgetPreview {source}: For a Home Screen widget, declare one page-sources entry like {"sales":{"snapshot":{"count":43},"widget":{"layout":"metrics","fields":[{"label":"Demos","path":["count"]}]}}}. Render <WidgetPreview source="sales" /> inside Page. Use metrics for numbers or list for rows. Order 1–6 fields by importance; smaller sizes show the first few. Labels up to 32 characters, path is up to 8 JSON keys or array indices as strings leading to short text or a number. For background updates add live on that same source, with paths matching its actual response. Keep the Page private. Tell the user to open it on iPhone and tap the widget button. Edit the same Page to change the widget.
 - useSource(id, {refreshSeconds?}): reads a source declared in a comment that opens the file: "/* page-sources" on the first line, then a JSON object such as {"sales": {"snapshot": {...}, "asOf": "2026-10-30"}}, then "*/". It returns {value, asOf, fresh, updating, error?, status: "snapshot" | "loading" | "live" | "error", refresh()}. The snapshot is the first paint and what shows wherever live data is not offered (shared links, previews, PDF).
   To make a source live add {"live": {"tool": "<a read-only tool name>", "args": {...}, "refreshSeconds": 300}}. The app runs that tool for whoever is viewing, with their own connected apps, so each reader sees their own data; a reader without the app sees the snapshot and a connect hint. Only read-only tools are accepted, args is fixed when you save and must hold no secrets, at most 8 live sources, refreshSeconds is 15 to 86400 and optional. A failed refresh keeps the last value (status "error"). Render value defensively and never write live figures into the page text. SourceStamp {source: the useSource record} shows "Updating…", "Updated 3 min ago", or the failure, with a refresh button.
-  To refresh only the figures, save with {"pageId", "dataOnly": true, "edits": [...]} touching just the values and asOf in that comment; anything else is refused.
+  Refresh page-sources values/asOf with dataOnly edits.
   Table: const sales = useSource("sales"); <Table columns={["Day", "Total"]} rows={sales.value?.rows ?? []} /> then <SourceStamp source={sales} />.
   Chart: <LineChart points={(sales.value?.points ?? [])} /> then <SourceStamp source={sales} />.
   Card: <Metrics metrics={[{label: "Open", value: String(tickets.value?.open ?? "-")}]} />.
