@@ -16,8 +16,8 @@ import {
   modelFallbackFailure,
   STEERING_CONTINUATION_PROMPT,
 } from "@rakazo/core";
+
 import { BACKGROUND_HELPER_TASK_CUE } from "../tasks/background-helpers.prompt.js";
-import { savePageScript } from "./scripted-page-script.js";
 import { REPLY_CONTEXT, withoutRunningSubagents } from "./scripted-prompt-blocks.js";
 
 const running = new Map<string, AbortController>();
@@ -203,8 +203,20 @@ export function inferScript(
   // keyword by chance ("crm" inside a cuid), so the branches key on the words alone.
   const words = peerMessage(prompt)?.text ?? prompt.replace(REPLY_CONTEXT, "");
   const lower = words.toLowerCase();
-  const saved = savePageScript(words, jsonObject);
-  if (saved) return saved;
+  // In a group the words open with the mention that picked this bot.
+  const page = /^(?:@\S+\s+)?call save_page with (.+?)(?:\nthen say ([\s\S]+))?$/s.exec(
+    words.trim(),
+  );
+  const pageArgs = page ? jsonObject(page[1]!) : undefined;
+  if (page && pageArgs) {
+    return [
+      {
+        assistant: page[2],
+        toolCalls: [{ name: "save_page", args: pageArgs }],
+        complete: true,
+      },
+    ];
+  }
   if (lower.includes("can you check my gmail inbox?")) {
     return [
       {

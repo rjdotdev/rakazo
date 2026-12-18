@@ -1,7 +1,7 @@
 import type { FrameLocator, Page, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { completeOnboarding, rpc, signup } from "../helpers/helpers";
-import { scriptCommentEdits } from "../helpers/page-comment-script";
+import { saveAsBot } from "../helpers/page-bot-save";
 
 const TITLE = "Garden plan";
 const SOURCE = `export default function Garden() {
@@ -29,6 +29,9 @@ function pageFrame(page: Page) {
     .contentFrame();
 }
 
+// The scripted bot answers a comment turn in the chat without changing the page, so a change is
+// the bot's own save, made once the comments' turn has ended. Edits made to a comment's block by
+// a comment turn are held to its spots by the server, which the Postgres suites cover.
 test("an owner comments on parts of a page and the page changes in place", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await signup(page, `page-comments-${Date.now()}@rakazo.test`, "password12", "Garden Owner");
@@ -45,11 +48,7 @@ test("an owner comments on parts of a page and the page changes in place", async
   const view = page.getByTestId("page-view");
   const frame = pageFrame(page);
   await expect(frame.getByText("Water twice a week.")).toBeVisible();
-  await scriptCommentEdits(page, pageId, {
-    "Make it daily.": [{ find: "Water twice a week.", replace: "Water every morning." }],
-    "Sow them earlier.": [{ find: "Sow the beans in May.", replace: "Sow the beans in April." }],
-    "Be exact.": [{ find: "Beans", replace: "Broad beans" }],
-  });
+  const { botId } = await rpc<{ botId: string }>(page, "pages/get", { pageId });
 
   // Leaving the frame's scroll where it is, a change lands without reloading the document.
   await frame.locator("body").evaluate((body) => {
@@ -66,6 +65,10 @@ test("an owner comments on parts of a page and the page changes in place", async
   // The round button queues the comment; the composer's send sends the queue.
   await page.getByRole("button", { name: "Add a comment" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await saveAsBot(page, botId, pageId, [
+    { find: "Water twice a week.", replace: "Water every morning." },
+  ]);
   await expect(frame.getByText("Water every morning.")).toBeVisible({ timeout: 30_000 });
   await expect(frame.getByText("Water twice a week.")).toHaveCount(0);
   expect(
@@ -74,9 +77,8 @@ test("an owner comments on parts of a page and the page changes in place", async
     }),
   ).toBe("same document");
 
-  // A change that lands ends comment mode; the next round starts it again.
-  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeVisible();
-  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  // An answer in the chat leaves comment mode on for the next round.
+  await expect(page.getByRole("button", { name: "Commenting" })).toBeVisible();
   // Two queued comments go together, as one new version.
   await frame.getByText("Sow the beans in May.").click();
   await page.getByLabel("Your comment").fill("Sow them earlier.");
@@ -86,10 +88,12 @@ test("an owner comments on parts of a page and the page changes in place", async
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("2 comments");
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await saveAsBot(page, botId, pageId, [
+    { find: "Sow the beans in May.", replace: "Sow the beans in April." },
+  ]);
   await expect(frame.getByText("Sow the beans in April.")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0);
-  // A slow change shows where the bot is working until it lands.
-  await view.getByRole("button", { name: "Comment", exact: true }).click();
+  // A slow send shows where the bot is working until its turn ends.
   await frame.getByRole("cell", { name: "Beans" }).click();
   await page.getByLabel("Your comment").fill("Be exact.");
   await page.getByLabel("Your comment").press("Enter");
@@ -99,6 +103,8 @@ test("an owner comments on parts of a page and the page changes in place", async
   });
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.locator(".rk-skel").first()).toBeVisible();
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await saveAsBot(page, botId, pageId, [{ find: "Beans", replace: "Broad beans" }]);
   await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
   expect(detail.currentVersion).toBe(4);
@@ -159,18 +165,6 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   const pageId = new URL(page.url()).searchParams.get("page")!;
   const detail = await rpc<{ botId: string }>(page, "pages/get", { pageId });
   const frame = financeFrame(page);
-  await scriptCommentEdits(page, pageId, {
-    "Call this Profit.": [{ find: 'label: "Net"', replace: 'label: "Profit"' }],
-    "Name the line Cash balance.": [
-      { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
-    ],
-    "Say rises, not grows.": [
-      {
-        find: "Payroll is the biggest cost and grows every spring.",
-        replace: "Payroll is the biggest cost and rises each spring.",
-      },
-    ],
-  });
   await expect(frame.getByText("$48,200")).toBeVisible();
   await settled(frame);
   await frame.getByText("$16,300").hover();
@@ -219,12 +213,20 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(frame.locator(".rk-skel").first()).toBeVisible();
   await expect(frame.getByText("$16,300")).toBeVisible();
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await page.unroute("**/rpc/pages/sendComments", slow);
+  await saveAsBot(page, detail.botId, pageId, [
+    { find: 'label: "Net"', replace: 'label: "Profit"' },
+    { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
+    {
+      find: "Payroll is the biggest cost and grows every spring.",
+      replace: "Payroll is the biggest cost and rises each spring.",
+    },
+  ]);
   await expect(frame.getByText("Profit")).toBeVisible({ timeout: 30_000 });
   await frame.locator("body").evaluate(() => scrollTo(0, 0));
   await expect(frame.locator(".rk-flash")).toHaveCount(0, { timeout: 10_000 });
-  await page.unroute("**/rpc/pages/sendComments", slow);
 
-  await page.getByTestId("page-view").getByRole("button", { name: "Comment", exact: true }).click();
   // A question gets an answer in the page chat, not an edit: the comment just finishes.
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");

@@ -33,19 +33,6 @@ describe("inferScript ask resumes", () => {
   });
 });
 
-describe("inferScript page comments", () => {
-  it("runs the save_page call an owner's note carries", () => {
-    const call = { pageId: "page-1", edits: [{ find: "Old", replace: "New" }] };
-    const prompt = [
-      "I commented on this spot of the page. Change only what it asks.",
-      `1. <Text>, showing "Old": call save_page with ${JSON.stringify(call)}`,
-      "   Source of version 1, characters 0-20:",
-      "   <Text>Old</Text>",
-    ].join("\n");
-    expect(inferScript(prompt)[0]?.toolCalls).toEqual([{ name: "save_page", args: call }]);
-  });
-});
-
 describe("inferScript background helpers", () => {
   it("skips a complete helper list but preserves an unfinished one", () => {
     const unfinished = "<running_subagents>".repeat(1000);
