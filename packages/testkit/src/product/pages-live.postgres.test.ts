@@ -332,7 +332,14 @@ describeLive("live page sources", () => {
     expect(sends().map((sent) => [sent.userId, sent.args])).toEqual([
       [owner.id, { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" }],
     ]);
-    // One confirmation, one run: a repeat of the same request runs nothing.
+    // One confirmation, one run: a repeat, even after a lost reply, answers done and runs nothing.
+    expect((await call("runAction", run)).status).toBe(200);
+    // A fresh preview of the same request is a new offer; the spent confirmation cannot run again.
+    const reshown = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(reshown.confirmation).not.toBe(offered.confirmation);
     expect((await call("runAction", run)).status).toBe(409);
     expect(sends()).toHaveLength(1);
 

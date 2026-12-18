@@ -4,13 +4,14 @@ import type {
   ConnectorProvider,
   ConnectorTool,
 } from "@rakazo/adapter-kit";
-import { declaredRead } from "@rakazo/adapters";
+import { declaredRead, stableStringify } from "@rakazo/adapters";
 import type { PageSourceError } from "@rakazo/contracts";
 import type { ActionApprovalRule } from "@rakazo/core";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
   deadlineSignal,
+  humanizeToolName,
   resolveActionApprovalDetail,
   watchToolRefusal,
   withAbort,
@@ -35,6 +36,16 @@ export class PageToolRefused extends Error {
   }
 }
 
+/** The viewer's connector tool a page's call resolves to, before anything is sent. */
+export type ResolvedPageTool = {
+  /** The tool as the viewer's connector names it, and the accounts it would use. */
+  label: string;
+  accounts: string[];
+  /** Names the resolved tool and accounts, so a changed connection reads as a different one. */
+  identity: string;
+  execute: () => Promise<unknown>;
+};
+
 /**
  * Runs one connector tool a page declares, as the viewer: with their connected apps and their
  * approval rules, never the page owner's. A read takes only tools declared read-only. A write
@@ -48,7 +59,24 @@ export async function runPageTool(
   args: Record<string, unknown>,
   options: { write: boolean; timeoutMs: number },
 ): Promise<unknown> {
-  const operationId = `${options.write ? "page-action" : "page-source"}:${page.pageId}:${Date.now()}`;
+  return (await resolvePageTool(deps, viewer, page, args, options)).execute();
+}
+
+/**
+ * Finds and checks the viewer's tool for a page call, with their rules, and returns it ready to
+ * run. Nothing is sent until `execute`. `executionId` names the call to the provider, so one
+ * confirmed run keeps one identity across attempts.
+ */
+export async function resolvePageTool(
+  deps: PageToolDeps,
+  viewer: Viewer,
+  page: { pageId: string; what: string; tool: string },
+  args: Record<string, unknown>,
+  options: { write: boolean; timeoutMs: number; executionId?: string },
+): Promise<ResolvedPageTool> {
+  const operationId =
+    options.executionId ??
+    `${options.write ? "page-action" : "page-source"}:${page.pageId}:${Date.now()}`;
   const signal = deadlineSignal(options.timeoutMs);
   const connected = await deps.context(viewer);
   if (!connected.connectedConnections?.length) throw new PageToolRefused("not_connected");
@@ -111,30 +139,44 @@ export async function runPageTool(
         rules,
       });
   if (refused) throw new PageToolRefused("forbidden");
-  let data: unknown;
-  let failed = false;
-  try {
-    await withAbort(
-      (async () => {
-        for await (const event of deps.connector.execute(resolved.call, ctx)) {
-          if (event.type === "result") data = event.data;
-          else if (event.type === "error") failed = true;
-        }
-      })(),
-      signal,
-    );
-  } catch (error) {
-    getLogger().warn("page tool failed", {
-      "page.id": page.pageId,
-      "page.tool": page.what,
-      reason: error instanceof Error ? error.name : "unknown",
-    });
-    throw new PageToolRefused("failed");
-  }
-  if (data && typeof data === "object") {
-    const result = data as { isError?: boolean; error?: unknown };
-    if (result.isError === true || result.error != null) failed = true;
-  }
-  if (failed) throw new PageToolRefused("failed");
-  return data;
+  const { route } = resolved.tool;
+  const accounts = (ctx.connectedConnections ?? []).filter(
+    (row) =>
+      row.externalId.toLowerCase() === connectorKind &&
+      (!route?.connectionId || row.id === route.connectionId),
+  );
+  const run = resolved;
+  return {
+    label: run.tool.label ?? humanizeToolName(approval.name),
+    accounts: accounts.map((row) => row.displayName),
+    identity: stableStringify([approval.name, route ?? null, accounts.map((row) => row.id).sort()]),
+    execute: async () => {
+      let data: unknown;
+      let failed = false;
+      try {
+        await withAbort(
+          (async () => {
+            for await (const event of deps.connector.execute(run.call, ctx)) {
+              if (event.type === "result") data = event.data;
+              else if (event.type === "error") failed = true;
+            }
+          })(),
+          signal,
+        );
+      } catch (error) {
+        getLogger().warn("page tool failed", {
+          "page.id": page.pageId,
+          "page.tool": page.what,
+          reason: error instanceof Error ? error.name : "unknown",
+        });
+        throw new PageToolRefused("failed");
+      }
+      if (data && typeof data === "object") {
+        const result = data as { isError?: boolean; error?: unknown };
+        if (result.isError === true || result.error != null) failed = true;
+      }
+      if (failed) throw new PageToolRefused("failed");
+      return data;
+    },
+  };
 }

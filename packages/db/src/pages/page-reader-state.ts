@@ -153,26 +153,46 @@ export function allowPageActions(
   return writeReaderGrant(db, page, userId, { actionsConsent: digest });
 }
 
-/** Records the one run this reader was just shown, replacing any earlier one. */
+/**
+ * A reader's one run in progress, as `<stage>:<offer>`: offered when shown, started when spent,
+ * done when it finished. A later preview replaces it, so only the last offer can be spent.
+ */
 export function offerPageAction(
   db: Db,
   page: { id: string; spaceId: string },
   userId: string,
-  confirmation: string,
+  offer: string,
 ) {
-  return writeReaderGrant(db, page, userId, { actionConfirmation: confirmation });
+  return writeReaderGrant(db, page, userId, { actionConfirmation: `offered:${offer}` });
 }
 
-/** Spends the shown run: true once for the confirmation that was offered, false for anything else. */
+/**
+ * Spends the shown offer once. Anything but the current offer is "none"; an offer already spent
+ * answers "started" (the run may not have finished) or "done", so a repeat never runs it again.
+ */
 export async function takePageActionOffer(
   db: Db,
   pageId: string,
   userId: string,
-  confirmation: string,
-): Promise<boolean> {
+  offer: string,
+): Promise<"taken" | "started" | "done" | "none"> {
   const { count } = await db.pageReaderState.updateMany({
-    where: { pageId, userId, actionConfirmation: confirmation },
-    data: { actionConfirmation: null },
+    where: { pageId, userId, actionConfirmation: `offered:${offer}` },
+    data: { actionConfirmation: `started:${offer}` },
   });
-  return count === 1;
+  if (count === 1) return "taken";
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId, userId } },
+    select: { actionConfirmation: true },
+  });
+  if (row?.actionConfirmation === `started:${offer}`) return "started";
+  return row?.actionConfirmation === `done:${offer}` ? "done" : "none";
+}
+
+/** Records that the spent offer's run finished. */
+export async function finishPageAction(db: Db, pageId: string, userId: string, offer: string) {
+  await db.pageReaderState.updateMany({
+    where: { pageId, userId, actionConfirmation: `started:${offer}` },
+    data: { actionConfirmation: `done:${offer}` },
+  });
 }
