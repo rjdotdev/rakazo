@@ -53,10 +53,10 @@ export const DATAVIZ_CSS = `
 .rk-heatmap-row{padding:6px 8px 0 0;max-width:9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rk-heatmap-cell{height:27px;border-radius:4px;outline-offset:1px}
 .rk-calendar{position:relative;display:flex;flex-direction:column;gap:1rem;min-width:0}
-.rk-calendar-grid{display:grid;grid-template-columns:auto repeat(var(--rk-weeks),12px);grid-template-rows:16px repeat(7,12px);gap:3px;width:max-content;font-size:.6875rem;line-height:1rem;color:var(--rk-secondary)}
+.rk-calendar-grid{display:grid;grid-template-columns:max-content repeat(var(--rk-weeks),minmax(12px,1.75rem));grid-template-rows:16px repeat(7,auto);justify-content:start;gap:3px;width:100%;min-width:calc(var(--rk-weeks) * 15px + 2.5rem);font-size:.6875rem;line-height:1rem;color:var(--rk-secondary)}
 .rk-calendar-month{font-size:.75rem;white-space:nowrap;align-self:start;line-height:12px}
-.rk-calendar-weekday{padding-right:5px;line-height:12px}
-.rk-day{border-radius:2px}
+.rk-calendar-weekday{padding-right:5px;line-height:12px;align-self:center}
+.rk-day{border-radius:3px;aspect-ratio:1;min-width:0}
 .rk-day[data-active],.rk-heatmap-cell[data-active]{outline:2px solid var(--foreground);outline-offset:1px}
 .rk-calendar-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem;font-size:.75rem;line-height:1rem;color:var(--rk-secondary)}
 .rk-venn svg{overflow:visible}
@@ -99,7 +99,7 @@ export const DATAVIZ_CSS = `
 .rk-chart [data-comparison]{fill-opacity:.45}
 .rk-chart [data-dim]{opacity:.45;transition:opacity .14s}
 @media (prefers-reduced-motion:no-preference){
-.rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}
+html:not([data-rk-swapped]) .rk-draw{stroke-dasharray:1;stroke-dashoffset:1;animation:rk-draw .7s cubic-bezier(.16,1,.3,1) forwards}
 }
 @keyframes rk-draw{to{stroke-dashoffset:0}}
 @media (max-width:720px){

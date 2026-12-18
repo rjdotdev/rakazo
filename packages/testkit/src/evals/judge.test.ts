@@ -30,6 +30,25 @@ describe("semantic judge boundary", () => {
     expect(abort).toHaveBeenCalledWith(request.runId);
   });
 
+  it("shows the judge a rendered picture as an image, not as text in the prompt", async () => {
+    const { judge, run } = fixture([{ type: "text", text: '{"pass":true,"reason":"Reads well"}' }]);
+    const base64 = Buffer.from("not really a picture").toString("base64");
+    const images = [{ name: "desktop.jpg", mimeType: "image/jpeg" as const, base64 }];
+    await judge(
+      { rubric: "Judge the page", evidence: { title: "T" }, images },
+      new AbortController().signal,
+    );
+    const request = run.mock.calls[0]![0];
+    expect(JSON.parse(request.prompt)).toEqual({
+      rubric: "Judge the page",
+      evidence: { title: "T" },
+    });
+    expect(request.prompt).not.toContain(base64);
+    expect(request.currentTurnImages).toEqual([
+      { name: "desktop.jpg", mimeType: "image/jpeg", data: Buffer.from("not really a picture") },
+    ]);
+  });
+
   it("preserves a negative verdict", async () => {
     const { judge } = fixture([
       { type: "text", text: '{"pass":false,"reason":"Contradicts the source"}' },

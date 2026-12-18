@@ -7,13 +7,16 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
 } from "react";
 import { isPageIcon } from "../icon-names.js";
 import { ErrorBoundary } from "./boundary.js";
+import { BrandContext, brandFor, brandVariables, displayStack, isDisplayFont } from "./brand.js";
 import { Icon } from "./icon.js";
 import { Inline, Link, webUrl } from "./inline.js";
 import { documentLanguage, PageLanguage, wordsFor } from "./labels.js";
+import { imageSource } from "./media.js";
 import { PageHero, PageMeta, slugify } from "./text.js";
 
 /**
@@ -38,6 +41,10 @@ export function Page({
   width = "column",
   lang,
   palette,
+  accent,
+  font,
+  logo,
+  look,
   sources,
   children,
 }: {
@@ -46,6 +53,14 @@ export function Page({
   width?: "column" | "wide" | "full" | "normal";
   lang?: string;
   palette?: string[];
+  /** The page's one brand colour, as a hex code; it is adjusted to read in light and dark. */
+  accent?: string;
+  /** A display face for the title, headings and figures. */
+  font?: "serif" | "grotesk" | "mono";
+  /** A picture from the page's images, as "image:<name>", shown above the title. */
+  logo?: string;
+  /** "dark" keeps the page dark even when the reader's app is light; otherwise it follows the reader. */
+  look?: "dark";
   sources?: string[];
   children?: ReactNode;
 }) {
@@ -59,6 +74,25 @@ export function Page({
   useEffect(() => {
     document.title = title;
   }, [title]);
+  useLayoutEffect(() => {
+    if (look !== "dark") return;
+    const html = document.documentElement;
+    // The reader's theme as the host set it, put back when a newer version no longer asks for dark.
+    let theirs = html.dataset.theme;
+    const keep = () => {
+      if (html.dataset.theme === "dark") return;
+      theirs = html.dataset.theme;
+      html.dataset.theme = "dark";
+    };
+    keep();
+    const watch = new MutationObserver(keep);
+    watch.observe(html, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => {
+      watch.disconnect();
+      if (theirs === undefined) delete html.dataset.theme;
+      else html.dataset.theme = theirs;
+    };
+  }, [look]);
   const own = typeof lang === "string" && lang.trim() ? lang.trim() : undefined;
   // Without its own lang, a page's built-in words follow the reader's app language.
   const inherited = useContext(PageLanguage);
@@ -102,39 +136,52 @@ export function Page({
           .filter(([, color]) => typeof color === "string" && COLOR.test(color.trim())),
       )
     : undefined;
+  const brand = useMemo(() => brandFor(accent, font), [accent, font]);
+  const face = isDisplayFont(font) ? font : undefined;
+  const logoSource = imageSource(logo);
+  const style = {
+    ...colors,
+    ...(brand ? brandVariables(brand) : null),
+    ...(face ? { "--rk-display": displayStack(face) } : null),
+  } as CSSProperties;
   return (
     <InPage.Provider value={true}>
       <PageLanguage.Provider value={language}>
-        <main
-          className="rk-page"
-          data-width={WIDTHS.has(width) ? width : "column"}
-          lang={own}
-          dir={direction}
-          style={colors as CSSProperties}
-        >
-          <header className="rk-header">
-            {hero}
-            <h1 className="rk-title">{title}</h1>
-            {summary ? (
-              <p className="rk-summary">
-                <Inline>{summary}</Inline>
-              </p>
+        <BrandContext.Provider value={brand}>
+          <main
+            className="rk-page"
+            data-width={WIDTHS.has(width) ? width : "column"}
+            data-brand={brand ? "" : undefined}
+            data-font={face}
+            lang={own}
+            dir={direction}
+            style={style}
+          >
+            <header className="rk-header">
+              {logoSource ? <img className="rk-logo" src={logoSource} alt="" /> : null}
+              {hero}
+              <h1 className="rk-title">{title}</h1>
+              {summary ? (
+                <p className="rk-summary">
+                  <Inline>{summary}</Inline>
+                </p>
+              ) : null}
+              {meta}
+            </header>
+            {blocks}
+            {links.length ? (
+              <footer className="rk-sources">
+                <h2 className="rk-sources-heading">{words.t("sources")}</h2>
+                <ol>
+                  {links.map((source, index) => {
+                    const href = webUrl(source);
+                    return <li key={index}>{href ? <Link href={href}>{source}</Link> : source}</li>;
+                  })}
+                </ol>
+              </footer>
             ) : null}
-            {meta}
-          </header>
-          {blocks}
-          {links.length ? (
-            <footer className="rk-sources">
-              <h2 className="rk-sources-heading">{words.t("sources")}</h2>
-              <ol>
-                {links.map((source, index) => {
-                  const href = webUrl(source);
-                  return <li key={index}>{href ? <Link href={href}>{source}</Link> : source}</li>;
-                })}
-              </ol>
-            </footer>
-          ) : null}
-        </main>
+          </main>
+        </BrandContext.Provider>
       </PageLanguage.Provider>
     </InPage.Provider>
   );

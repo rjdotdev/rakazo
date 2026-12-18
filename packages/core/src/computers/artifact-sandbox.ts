@@ -12,6 +12,8 @@ import {
   PageStateSchema,
   pageStateBytes,
 } from "@rakazo/contracts";
+import type { PageLibrary } from "./page-libraries.js";
+import { PAGE_LIBRARIES } from "./page-libraries.js";
 
 // Same policy as the web preview: nothing loads from the network, so a script
 // cannot send what it reads to a remote image or font URL.
@@ -40,12 +42,8 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
 
-/**
- * Scripts a page adds to its document only when it needs them: the libraries it may import, and
- * the display faces it may pick. Each is its own script, so every other page pays nothing for it.
- */
-export const PAGE_LIBRARIES = ["d3", "three", "font-serif", "font-grotesk", "font-mono"] as const;
-export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+export type { PageLibrary };
+export { PAGE_LIBRARIES };
 
 export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
 
