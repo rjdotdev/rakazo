@@ -382,6 +382,37 @@ describeLive("live page sources", () => {
     }
     expect(sends()).toHaveLength(2);
   });
+
+  it("needs a new preview when the viewer's connection changes after the first one", async () => {
+    const owner = await viewer("rebind-owner", { connected: true });
+    const bot = await createBot(app, owner.cookie, "Rebind bot");
+    const hello = {
+      label: "Hello",
+      tool: "GMAIL_SEND_EMAIL",
+      args: { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" },
+    };
+    const source = `/* page-actions\n${JSON.stringify({ hello })}\n*/\nexport default () => <Page title="Hello"><RunActionButton label="Hello" action="hello" /></Page>;\n`;
+    const pageId = await savePage(owner.cookie, bot.id, source);
+    const ref = { pageId, version: 1, actionId: "hello" };
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
+    const sends = () => fake.executions.filter((run) => run.tool === "GMAIL_SEND_EMAIL").length;
+    const preview = () =>
+      rpc<{ confirmation: string }>(app, owner.cookie, "pages/actionPreview", ref);
+    const run = (confirmation: string) =>
+      raw(app, owner.cookie, "pages/runAction", { ...ref, confirmation });
+    const before = sends();
+    const shown = await preview();
+
+    const [account] = await rpc<{ id: string }[]>(app, owner.cookie, "connections/list");
+    await rpc(app, owner.cookie, "connections/rename", {
+      connectionId: account!.id,
+      displayName: "Another inbox",
+    });
+    expect((await run(shown.confirmation)).status).toBe(409);
+    expect(sends()).toBe(before);
+    expect((await run((await preview()).confirmation)).status).toBe(200);
+    expect(sends()).toBe(before + 1);
+  });
 });
 
 async function createBot(app: App, cookie: string, name: string) {

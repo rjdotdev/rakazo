@@ -139,17 +139,21 @@ export async function resolvePageTool(
         rules,
       });
   if (refused) throw new PageToolRefused("forbidden");
-  const { route } = resolved.tool;
+  const run = resolved;
+  const { route } = run.tool;
   const accounts = (ctx.connectedConnections ?? []).filter(
     (row) =>
       row.externalId.toLowerCase() === connectorKind &&
       (!route?.connectionId || row.id === route.connectionId),
   );
-  const run = resolved;
   return {
     label: run.tool.label ?? humanizeToolName(approval.name),
     accounts: accounts.map((row) => row.displayName),
-    identity: stableStringify([approval.name, route ?? null, accounts.map((row) => row.id).sort()]),
+    identity: stableStringify([
+      approval.name,
+      route ?? null,
+      accounts.map((row) => [row.id, row.displayName]).sort(),
+    ]),
     execute: async () => {
       let data: unknown;
       let failed = false;
