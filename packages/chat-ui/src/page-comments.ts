@@ -29,26 +29,31 @@ type CommentStore = {
  * The owner's comment mode for one open page, the same in every app: the queue (kept where the
  * device keeps it), the pick being written, where the frame draws each queued block, and the
  * send. Everything the bot does with the comments happens on the server. A comment whose turn
- * ends without a change, or that failed, simply stays queued; one the server cannot find in the
- * page any more is dropped with its marker. `send` asks for any consent the send needs, then
- * reports the server's events until its turn ends.
+ * ends without a change stays queued; one the server cannot find in the page any more is dropped
+ * with its marker. A send that never hears back goes again under the same nonce while the queue is
+ * the same, so the server joins the turn it already started instead of starting another. `send` asks for any consent the send needs, then reports the server's events until its
+ * turn ends.
  */
 export function usePageComments({
   page,
   store,
   send,
   onChanged,
+  onFailed,
 }: {
   page: { id: string; version: number } | undefined;
   store: CommentStore;
   send: (
     comments: PageCommentDraft[],
     expectedVersion: number,
+    clientNonce: string,
     signal: AbortSignal,
     emit: (event: PageEditEvent) => void,
   ) => Promise<void>;
   /** The page may have a new version: read it again. */
   onChanged: () => void;
+  /** A send did not finish; the comments stay queued. */
+  onFailed: () => void;
 }) {
   const pageId = page?.id;
   const [on, setOn] = useState(false);
@@ -64,6 +69,8 @@ export function usePageComments({
   const [accent, setAccent] = useState<[number, number, number]>();
   const [sending, setSending] = useState<readonly string[]>([]);
   const turn = useRef<AbortController | null>(null);
+  // The nonce of a send that has not ended for good, and the queue it was for.
+  const attempt = useRef<{ key: string; nonce: string } | null>(null);
   useEffect(() => () => turn.current?.abort(), []);
 
   const keep = useCallback(
@@ -115,6 +122,9 @@ export function usePageComments({
     if (!page || !comments.length || sending.length) return;
     const batch = comments;
     const ids = batch.map((comment) => comment.id);
+    const key = `${page.version}:${ids.join()}`;
+    if (attempt.current?.key !== key) attempt.current = { key, nonce: newClientId() };
+    const { nonce } = attempt.current;
     const controller = new AbortController();
     turn.current = controller;
     setSending(ids);
@@ -122,6 +132,13 @@ export function usePageComments({
     const drop = (gone: readonly string[]) =>
       keep(latest.current.filter((comment) => !gone.includes(comment.id)));
     const emit = (event: PageEditEvent) => {
+      // A turn that ended for good is not joined again: the next send is a new request.
+      const open =
+        event.kind === "working" ||
+        event.kind === "lost" ||
+        (event.kind === "failed" && event.stillWorking);
+      if (!open) attempt.current = null;
+      if (event.kind === "failed") onFailed();
       if (event.kind === "lost") drop(event.ids);
       else if (event.kind === "stale") onChanged();
       else if (event.kind === "edited") {
@@ -132,9 +149,10 @@ export function usePageComments({
       } else if (event.kind === "unchanged") drop(ids);
     };
     try {
-      await send(batch, page.version, controller.signal, emit);
+      await send(batch, page.version, nonce, controller.signal, emit);
     } catch {
-      // The comments stay queued, and the button is ready again.
+      // The comments stay queued and the same send can go again.
+      onFailed();
     } finally {
       if (turn.current === controller) turn.current = null;
       setSending([]);

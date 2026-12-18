@@ -1,5 +1,5 @@
 import type { AiDataUse, PageCommentDraft, PageDetail, PageEditEvent } from "@rakazo/contracts";
-import { ensureAiDataConsent, newClientId } from "@rakazo/core";
+import { ensureAiDataConsent } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { allowPromptedAiConsent, rpc } from "../api/api";
 import { askPage, sendPageComments } from "../api/api-live";
@@ -55,15 +55,12 @@ export async function sendCommentsToBot(
   page: PageChat,
   comments: PageCommentDraft[],
   expectedVersion: number,
+  clientNonce: string,
   signal: AbortSignal,
   emit: (event: PageEditEvent) => void,
 ): Promise<void> {
   const chat = chatOf(page);
   if (!chat) throw new Error("This page has no chat to send comments to.");
   await ensureConsent(chat, signal);
-  await sendPageComments(
-    { pageId: page.id, expectedVersion, comments, clientNonce: newClientId() },
-    emit,
-    signal,
-  );
+  await sendPageComments({ pageId: page.id, expectedVersion, comments, clientNonce }, emit, signal);
 }

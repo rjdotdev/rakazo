@@ -23,16 +23,21 @@ const store = {
   },
 };
 const onChanged = vi.fn();
+const onFailed = vi.fn();
 const sent: PageCommentDraft[][] = [];
+const nonces: string[] = [];
 
-function Probe({ events }: { events: PageEditEvent[] }) {
+function Probe({ events, lose }: { events: PageEditEvent[]; lose?: boolean }) {
   comments = usePageComments({
     page: { id: "p1", version: 3 },
     store,
     onChanged,
-    send: async (batch, _version, _signal, emit) => {
+    onFailed,
+    send: async (batch, _version, nonce, _signal, emit) => {
       sent.push(batch);
+      nonces.push(nonce);
       for (const event of events) emit(event);
+      if (lose) throw new Error("connection lost");
     },
   });
   return null;
@@ -43,6 +48,8 @@ beforeEach(() => {
   root = createRoot(document.createElement("div"));
   kept = [];
   onChanged.mockClear();
+  onFailed.mockClear();
+  nonces.length = 0;
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -110,4 +117,25 @@ it("keeps the pick when the queue is full, so the note is not lost", () => {
   act(() => void comments.add("One more"));
   expect(comments.comments).toHaveLength(64);
   expect(comments.pick).not.toBeNull();
+});
+
+it("sends again under the same nonce after a lost response, and under a new one after a failed turn", async () => {
+  act(() => root.render(<Probe events={[]} lose />));
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("First"));
+  await act(async () => comments.send());
+  await act(async () => comments.send());
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(onFailed).toHaveBeenCalledTimes(2);
+
+  // The server says the turn is over for good: a retry is a new request.
+  act(() => root.render(<Probe events={[{ kind: "failed", message: "x" }]} />));
+  await act(async () => comments.send());
+  await act(async () => comments.send());
+  expect(nonces[3]).not.toBe(nonces[2]);
+  // A turn still going is joined again.
+  act(() => root.render(<Probe events={[{ kind: "failed", message: "x", stillWorking: true }]} />));
+  await act(async () => comments.send());
+  await act(async () => comments.send());
+  expect(nonces[5]).toBe(nonces[4]);
 });

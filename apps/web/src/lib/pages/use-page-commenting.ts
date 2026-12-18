@@ -1,5 +1,6 @@
+import { useLingui } from "@lingui/react/macro";
 import { usePageComments } from "@rakazo/chat-ui/page-comments";
-import { newClientId } from "@rakazo/core";
+import { toast } from "@rakazo/ui-web";
 import type { RpcClient } from "../query/rpc";
 import { pageCommentStore } from "./page-comments";
 import { ensurePageAiConsent, pageAskChat } from "./pages";
@@ -17,16 +18,18 @@ export function usePageCommenting({
   /** The page may have a new version: read it again. */
   onChanged: () => void;
 }) {
+  const { t } = useLingui();
   return usePageComments({
     page,
     store: pageCommentStore,
     onChanged,
-    async send(comments, expectedVersion, signal, emit) {
+    onFailed: () => toast.error(t`The comments were not sent. They stay queued; send again.`),
+    async send(comments, expectedVersion, clientNonce, signal, emit) {
       const chat = page ? pageAskChat(page) : null;
       if (!page || !chat) throw new Error("This page has no chat to send comments to.");
       await ensurePageAiConsent(rpc, chat, signal);
       const events = await rpc.pages.sendComments(
-        { pageId: page.id, expectedVersion, comments, clientNonce: newClientId() },
+        { pageId: page.id, expectedVersion, comments, clientNonce },
         { signal },
       );
       for await (const event of events) emit(event);
