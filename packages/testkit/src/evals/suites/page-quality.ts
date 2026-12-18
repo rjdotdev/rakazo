@@ -2,7 +2,7 @@ import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 
 /** Eight different things a person asks for; a good guide gives eight different looking pages. */
-export const PAGE_REQUESTS = [
+const PAGE_REQUESTS = [
   {
     id: "mission-control",
     ask: "Build me a mission control page for my five bots: what each one is doing right now, what needs my attention, and what ran overnight. Example data is fine.",
