@@ -1,5 +1,6 @@
 import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
+  PAGE_ACTION_INPUTS_MAX,
   PAGE_ASK_MAX_LENGTH,
   PAGE_LIVE_RESULT_MAX_BYTES,
   PAGE_ROUTINE_KEY,
@@ -38,6 +39,28 @@ const HEX_COLOR = /^#[0-9a-f]{3,8}$/i;
 /** Served by the API; the viewer inlines it, since the sandbox policy loads nothing. */
 export const PAGE_RUNTIME_PATH = "/api/v1/assets/page-runtime.js";
 export const CHART_RUNTIME_PATH = "/api/v1/assets/chart-runtime.js";
+
+/**
+ * Scripts a page adds to its document only when it needs them: the libraries it may import, and
+ * the display faces it may pick. Each is its own script, so every other page pays nothing for it.
+ */
+export const PAGE_LIBRARIES = ["d3", "three", "font-serif", "font-grotesk", "font-mono"] as const;
+export type PageLibrary = (typeof PAGE_LIBRARIES)[number];
+
+export const pageLibraryPath = (name: PageLibrary) => `/api/v1/assets/page-library-${name}.js`;
+
+/** What the page compiler writes at the very start of viewer code to name the scripts a page needs. */
+const LIBRARIES_HEAD = '"use strict";/*rk-libs ';
+
+export const pageLibrariesHead = (names: readonly PageLibrary[]) =>
+  names.length ? `${LIBRARIES_HEAD}${names.join(" ")}*/` : '"use strict";';
+
+/** The scripts a page's viewer code needs, as the page compiler named them (see `pageViewerCode`). */
+export function pageLibraries(code: string): PageLibrary[] {
+  if (!code.startsWith(LIBRARIES_HEAD)) return [];
+  const named = code.slice(LIBRARIES_HEAD.length, code.indexOf("*/")).split(" ");
+  return PAGE_LIBRARIES.filter((name) => named.includes(name));
+}
 
 export function chartViewerDocument(
   runtime: string,
@@ -99,6 +122,8 @@ export function pagePreviewScrollGuard(requireFinePointer: boolean): string {
  */
 export function pageViewerDocument(input: {
   runtime: string;
+  /** Scripts of the libraries the page imports (`pageLibraries`), inlined ahead of the runtime. */
+  libraries?: string[];
   /** The page compiled for the viewer, as the API returns it. */
   code: string;
   theme: "light" | "dark";
@@ -114,6 +139,8 @@ export function pageViewerDocument(input: {
   /** The host can send the page's questions into its chat and answer them. */
   ask?: boolean;
   runRoutine?: boolean;
+  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
+  actions?: boolean;
   /** The host replies with JSON strings and asks the reader to confirm page actions. */
   confirmActions?: boolean;
   /** The host reads live sources for the viewer; without it a page shows its snapshots. */
@@ -144,9 +171,10 @@ export function pageViewerDocument(input: {
       ? `<style>:root{--rk-bottom-inset:${Math.round(input.bottomInset)}px}</style>`
       : "";
   return [
-    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
+    `<!DOCTYPE html><html${input.touch ? " data-touch" : ""}${input.reply ? " data-reply" : ""}${input.ask ? " data-ask" : ""}${input.runRoutine ? " data-run-routine" : ""}${input.actions ? " data-actions" : ""}${input.confirmActions ? " data-confirm-actions" : ""}${input.live ? " data-live" : ""}><head><meta charset="utf-8">`,
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     input.scrollPreview ? pagePreviewScrollGuard(false) : "",
+    ...(input.libraries ?? []).map((library) => `<script>${library}</script>`),
     `<script>${input.runtime}</script>`,
     input.surface !== undefined && HEX_COLOR.test(input.surface)
       ? `<style>@media screen{:root[data-theme]{--background:${input.surface}}}</style>`
@@ -170,6 +198,50 @@ export function pageRoutineActionRequest(data: unknown): string | null {
   return type === "rakazo-page:run-routine" && typeof id === "string" && PAGE_ROUTINE_KEY.test(id)
     ? id
     : null;
+}
+
+const PAGE_ACTION_VALUE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
+
+/**
+ * A write action a page asked to run: its id and the values of its declared inputs. The tool and
+ * arguments are never in the message; the host finds them in the stored page.
+ */
+export function pageActionRequest(
+  data: unknown,
+): { id: string; values?: Record<string, string | number> } | null {
+  if (!data || typeof data !== "object") return null;
+  const { type, id, values } = data as { type?: unknown; id?: unknown; values?: unknown };
+  if (type !== "rakazo-page:run-action" || typeof id !== "string") return null;
+  if (id.length === 0 || id.length > 64) return null;
+  if (values === undefined || values === null) return { id };
+  if (typeof values !== "object" || Array.isArray(values)) return null;
+  const picked: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(values)) {
+    if (!PAGE_ACTION_VALUE.test(name) || Object.keys(picked).length >= PAGE_ACTION_INPUTS_MAX)
+      return null;
+    if (typeof value === "string" && value.length <= 500) picked[name] = value;
+    else if (typeof value === "number" && Number.isFinite(value)) picked[name] = value;
+    else return null;
+  }
+  return { id, values: picked };
+}
+
+/** How a run button follows a run: asking the person, running, and how it ended. */
+export type PageActionStateName = "idle" | "confirming" | "running" | "done" | "failed";
+
+/** What the host tells a run button. */
+export function pageActionState(
+  kind: "action" | "routine",
+  id: string,
+  state: PageActionStateName,
+  message?: string,
+) {
+  return { type: "rakazo-page:action-state", kind, id, state, message };
+}
+
+/** A new version of the page for the running frame to draw in place. */
+export function pageSwap(code: string, images: Record<string, string>) {
+  return { type: "rakazo-page:swap", code, images };
 }
 
 /** A question a page asked its bot through `askBot`; null when it is not one the host sends. */

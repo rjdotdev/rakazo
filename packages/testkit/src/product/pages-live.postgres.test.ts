@@ -257,6 +257,124 @@ describeLive("live page sources", () => {
     expect(fake.executions.some((run) => run.tool === "GMAIL_SEND_EMAIL")).toBe(false);
     expect(sent()).toBe(messages);
   });
+
+  it("runs a page's write action for its owner only, after they allow the declared set", async () => {
+    const owner = await viewer("actions-owner", { connected: true });
+    const reviewer = await viewer("actions-reviewer", { connected: true });
+    const bot = await createBot(app, owner.cookie, "Actions bot");
+    const welcome = {
+      label: "Send welcome",
+      tool: "GMAIL_SEND_EMAIL",
+      args: { subject: "Hi", recipient_email: "friend@example.test" },
+      inputs: { body: { type: "text", max: 20 } },
+    };
+    const actionsPage = (actions: Record<string, unknown>) =>
+      `/* page-actions\n${JSON.stringify(actions)}\n*/\nconst App = () => (\n  <Page title="Welcome">\n    <RunActionButton label="Send welcome" action="welcome" values={{ body: "Hello" }} />\n  </Page>\n);\nexport default App;\n`;
+    const pageId = await savePage(owner.cookie, bot.id, actionsPage({ welcome }));
+    const sends = () => fake.executions.filter((run) => run.tool === "GMAIL_SEND_EMAIL");
+    const ref = { pageId, version: 1, actionId: "welcome" };
+    const call = (proc: string, body: unknown, cookie = owner.cookie) =>
+      raw(app, cookie, `pages/${proc}`, body);
+
+    // The viewer code carries no tool and no arguments, and the preview names what will run.
+    const shared = await rpc<{ code: string }>(app, owner.cookie, "pages/get", { pageId });
+    for (const hidden of ["GMAIL_SEND_EMAIL", "friend@example.test"]) {
+      expect(shared.code).not.toContain(hidden);
+    }
+    type Preview = {
+      does: string;
+      details: { name: string }[];
+      confirmation: string;
+      consent: unknown[] | null;
+    };
+    const preview = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(preview.does).toBe("Gmail send email");
+    expect(preview.details.map((detail) => detail.name).sort()).toEqual([
+      "Body",
+      "Recipient email",
+      "Subject",
+    ]);
+    expect(preview.consent).toHaveLength(1);
+
+    // Nothing runs until the page's actions are allowed.
+    const confirmed = { ...ref, values: { body: "Hello" }, confirmation: preview.confirmation };
+    expect((await call("runAction", confirmed)).status).toBe(403);
+    expect(sends()).toHaveLength(0);
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
+    const offered = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", {
+      ...ref,
+      values: { body: "Hello" },
+    });
+    expect(offered.consent).toBeNull();
+    const run = { ...confirmed, confirmation: offered.confirmation };
+
+    // Inputs stay within their bounds and name only what the action declares.
+    const confirmation = offered.confirmation;
+    for (const values of [{ body: "x".repeat(21) }, {}, { body: "Hi", cc: "boss@example.test" }]) {
+      expect((await call("runAction", { ...ref, values, confirmation })).status).toBe(400);
+    }
+    for (const extra of [{ tool: "GMAIL_FETCH_EMAILS" }, { args: { subject: "Else" } }]) {
+      expect(
+        (await call("runAction", { ...ref, values: { body: "Hi" }, confirmation, ...extra }))
+          .status,
+      ).toBe(400);
+    }
+    // Different values than the ones the owner was shown are not what they confirmed.
+    expect(
+      (await call("runAction", { ...ref, values: { body: "Other" }, confirmation })).status,
+    ).toBe(409);
+    expect(sends()).toHaveLength(0);
+
+    await rpc(app, owner.cookie, "pages/runAction", run);
+    expect(sends().map((sent) => [sent.userId, sent.args])).toEqual([
+      [owner.id, { subject: "Hi", recipient_email: "friend@example.test", body: "Hello" }],
+    ]);
+    // One confirmation, one run: a repeat of the same request runs nothing.
+    expect((await call("runAction", run)).status).toBe(409);
+    expect(sends()).toHaveLength(1);
+
+    // A new version that adds an action changes the declaration, so the owner is asked again.
+    const second = {
+      label: "Send reminder",
+      tool: "GMAIL_SEND_EMAIL",
+      args: { subject: "Reminder", recipient_email: "friend@example.test" },
+    };
+    await savePage(owner.cookie, bot.id, actionsPage({ welcome, second }), pageId);
+    // The older version no longer runs, or allows, anything.
+    expect((await call("actionPreview", ref)).status).toBe(409);
+    expect((await call("allowActions", { pageId, version: 1 })).status).toBe(409);
+    expect((await call("runAction", { ...run, confirmation: offered.confirmation })).status).toBe(
+      409,
+    );
+    const again = { ...ref, version: 2, values: { body: "Hello" } };
+    const second2 = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", again);
+    expect(second2.consent).toHaveLength(2);
+    expect((await call("runAction", { ...again, confirmation: second2.confirmation })).status).toBe(
+      403,
+    );
+    expect(sends()).toHaveLength(1);
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 2 });
+    const next = { ...again, actionId: "second", values: undefined };
+    const reminder = await rpc<Preview>(app, owner.cookie, "pages/actionPreview", next);
+    await rpc(app, owner.cookie, "pages/runAction", {
+      ...next,
+      confirmation: reminder.confirmation,
+    });
+    expect(sends()).toHaveLength(2);
+
+    // Reviewers and signed-out visitors run nothing, whatever the page says.
+    await rpc(app, owner.cookie, "pages/setVisibility", { pageId, visibility: "people" });
+    await rpc(app, owner.cookie, "pageReviews/grant", { pageId, email: reviewer.email });
+    const asked = { ...again, confirmation: reminder.confirmation };
+    for (const proc of ["actionPreview", "allowActions", "runAction"]) {
+      expect((await call(proc, asked, reviewer.cookie)).status).toBeGreaterThanOrEqual(400);
+      expect((await call(proc, asked, "")).status).toBe(401);
+    }
+    expect(sends()).toHaveLength(2);
+  });
 });
 
 async function createBot(app: App, cookie: string, name: string) {

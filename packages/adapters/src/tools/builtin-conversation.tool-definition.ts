@@ -301,6 +301,11 @@ export const conversationTools: ConnectorTool[] = [
             required: ["find", "replace"],
           },
         },
+        dataOnly: {
+          type: "boolean",
+          description:
+            "Refresh a page's figures: only the values in its page-sources comment may change, anything else is refused.",
+        },
         icon: {
           type: "string",
           description: "The page's app icon: one of the kit's icon names. Set it on a new page.",
