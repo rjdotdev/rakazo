@@ -27,6 +27,7 @@ const SPACE_CHANGE_PROCEDURES: Record<string, readonly SpaceChangeKind[]> = {
   "bots.setAccess": ["runs", "routines", "artifacts", "memory"],
   "bots.restore": ["runs", "routines"],
   "bots.remove": ["runs", "routines"],
+  "bots.setMinutesSaved": ["botAnalytics"],
 };
 
 export function spaceChangesFor(path: readonly string[]): readonly SpaceChangeKind[] {

@@ -32,6 +32,7 @@ export * from "./bot-access/bot-access.js";
 export * from "./bot-access/mcp-paths.js";
 export * from "./bots/agent-secret-name.js";
 export * from "./bots/bot.js";
+export * from "./bots/bot-analytics.js";
 export * from "./bots/bot-avatar.js";
 export * from "./bots/bot-email.js";
 export * from "./bots/bot-memory.js";

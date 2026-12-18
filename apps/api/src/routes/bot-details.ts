@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { browserEgressBotScope, browserEgressDeviceScope } from "@rakazo/adapters";
 import { BrowserEgressSettings } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
-import { runAsSystem } from "@rakazo/db";
+import { getBotAnalytics, runAsSystem, setBotMinutesSaved } from "@rakazo/db";
 import type { RouterContext } from "./context.js";
 
 export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
@@ -10,6 +10,13 @@ export function botDetailsRoutes({ authed, deps, repos }: RouterContext) {
     get: authed.bots.get.handler(async ({ context, input }) => {
       const found = await repos.getBotView(context.actor, input.botId);
       return { ...found, meetingsEnabled: await deps.meetings?.visible(context.actor, found.id) };
+    }),
+    analytics: authed.bots.analytics.handler(({ context, input }) =>
+      getBotAnalytics(deps.prisma, context.actor, input),
+    ),
+    setMinutesSaved: authed.bots.setMinutesSaved.handler(async ({ context, input }) => {
+      await setBotMinutesSaved(deps.prisma, context.actor, input);
+      return { ok: true as const };
     }),
     browserEgress: authed.bots.browserEgress.handler(async ({ context, input }) => {
       const bot = await repos.getBot(context.actor, input.botId);

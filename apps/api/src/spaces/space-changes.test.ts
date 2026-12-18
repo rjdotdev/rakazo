@@ -223,4 +223,8 @@ describe("space change procedures", () => {
   it("maps a created artifact to the artifacts signal", () => {
     expect(spaceChangesFor(["artifacts", "create"])).toEqual(["artifacts"]);
   });
+
+  it("maps a saved time estimate to the bot analytics signal", () => {
+    expect(spaceChangesFor(["bots", "setMinutesSaved"])).toEqual(["botAnalytics"]);
+  });
 });
