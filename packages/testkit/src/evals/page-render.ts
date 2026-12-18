@@ -1,4 +1,5 @@
-import { pageLibraries } from "@rakazo/core/page-viewer";
+import type { Page } from "@playwright/test";
+import { pageLibraries, pageViewerDocument } from "@rakazo/core/page-viewer";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { buildPageLibrary, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 import type { JudgeImage } from "./judge.js";
@@ -36,16 +37,17 @@ export async function renderPage(source: string): Promise<PageRender> {
   runtime ??= buildPageRuntime();
   const code = pageViewerCode(source);
   // The libraries and display faces the page imports, as the app adds them.
-  const scripts = await Promise.all([runtime, ...pageLibraries(code).map(buildPageLibrary)]);
-  const tags = scripts
-    .map((text) => `<script>${text.replaceAll("</script", "<\\/script")}</script>`)
-    .join("");
-  const boot = JSON.stringify({
+  const [script, ...libraries] = await Promise.all([
+    runtime,
+    ...pageLibraries(code).map(buildPageLibrary),
+  ]);
+  const html = pageViewerDocument({
+    runtime: script!,
+    libraries,
     code,
     theme: "light",
     errorTitle: "This page could not be drawn",
-  }).replaceAll("<", "\\u003c");
-  const html = `<!doctype html><html><body><div id="root"></div>${tags}<script>RakazoPage.mount(${boot});</script></body></html>`;
+  });
   const browser = await chromium.launch();
   try {
     const images: JudgeImage[] = [];
@@ -60,10 +62,7 @@ export async function renderPage(source: string): Promise<PageRender> {
         // The product's frame has no network; model-written page code gets none here either.
         offline: true,
       });
-      await page.setContent(html);
-      await page.waitForSelector("main.rk-page, .rk-error", { timeout: 15_000 });
-      // Charts measure themselves after the first paint, and a 3D scene needs a frame or two.
-      await page.waitForTimeout(800);
+      await draw(page, html);
       error ??=
         (await page
           .locator(".rk-error")
@@ -83,7 +82,7 @@ export async function renderPage(source: string): Promise<PageRender> {
         clip: { x: 0, y: 0, width, height: Math.min(size.height, SHOT_MAX_HEIGHT) },
       });
       images.push({ name: `${name}.jpg`, mimeType: "image/jpeg", base64: shot.toString("base64") });
-      if (name === "desktop") controls = await pressButtons(page);
+      if (name === "desktop") controls = await pressButtons(page, html);
       await page.close();
     }
     return {
@@ -95,11 +94,24 @@ export async function renderPage(source: string): Promise<PageRender> {
   }
 }
 
-async function pressButtons(page: import("@playwright/test").Page) {
+/** Loads the document and waits for the page to draw: charts and 3D scenes settle after a frame. */
+async function draw(page: Page, html: string) {
+  await page.setContent(html);
+  await page.waitForSelector("main.rk-page, .rk-error", { timeout: 15_000 });
+  await page.evaluate(() =>
+    document.fonts.ready.then(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    ),
+  );
+}
+
+/** Each button is pressed on a freshly drawn page, so an earlier press cannot shift which one it is. */
+async function pressButtons(page: Page, html: string) {
   const buttons = page.locator("main button:not([disabled])");
   const found: PageRender["facts"]["controls"] = [];
   const count = Math.min(await buttons.count(), CONTROLS_MAX);
   for (let index = 0; index < count; index++) {
+    await draw(page, html);
     const button = buttons.nth(index);
     const label = ((await button.getAttribute("aria-label")) ?? (await button.innerText())).trim();
     const before = await page.locator("main").innerHTML();
@@ -108,7 +120,9 @@ async function pressButtons(page: import("@playwright/test").Page) {
       () => true,
       () => false,
     );
-    await page.waitForTimeout(150);
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
     found.push({
       label: label.slice(0, 60),
       changed: clicked && (await page.locator("main").innerHTML()) !== before,
