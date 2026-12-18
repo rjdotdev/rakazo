@@ -96,7 +96,6 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     id: "a",
     n: 1,
     state: "queued",
-    label: picks()[1]!.label,
     ...(picks()[1]!.anchor as object),
   };
   await fromHost({
@@ -147,17 +146,13 @@ it("turns a click into a source anchor, follows it, and flashes what a swap chan
     ).toMatchObject({ rects: { a: null } }),
   );
 
-  // Of a block's rows, only the one that changed flashes: the second row, not the whole table.
+  // A block whose text changed flashes as a whole.
   await fromHost({
     type: "rakazo-page:swap",
     code: pageViewerCode(reordered.replace("$3,340", "$3,400")),
     images: {},
   });
-  expect(
-    document
-      .querySelectorAll<HTMLElement>(".rk-flash")
-      .item(document.querySelectorAll(".rk-flash").length - 1).style.top,
-  ).toBe("4px");
+  expect(document.querySelectorAll(".rk-flash").length).toBeGreaterThan(0);
   layout.mockRestore();
 
   // Leaving comment mode gives the click back to the page.

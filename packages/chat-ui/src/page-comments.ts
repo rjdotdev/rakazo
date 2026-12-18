@@ -88,12 +88,11 @@ export function usePageComments({
   }, []);
   const tracked = useMemo(() => {
     const queued = comments.map(
-      ({ id, anchor, label }, index): PageTrackedAnchor => ({
+      ({ id, anchor }, index): PageTrackedAnchor => ({
         ...withoutVersion(anchor),
         id,
         n: index + 1,
         state: sending.includes(id) ? "working" : "queued",
-        label,
       }),
     );
     return pick

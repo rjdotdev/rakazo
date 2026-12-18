@@ -145,6 +145,4 @@ export type PageTrackedAnchor = PageFrameAnchor & {
   /** The badge number. */
   n: number;
   state: "queued" | "pinned" | "working";
-  /** What the picked row showed, so a row that moved is followed. */
-  label?: string;
 };
