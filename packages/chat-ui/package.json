@@ -10,6 +10,8 @@
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
+    "./page-actions": "./src/page-actions.ts",
+    "./page-frame": "./src/page-frame.ts",
     "./page-state": "./src/page-state.ts",
     "./reply-swipe": "./src/reply-swipe.ts",
     "./text-direction": "./src/text-direction.ts",

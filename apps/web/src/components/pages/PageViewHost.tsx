@@ -29,6 +29,7 @@ import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageActions } from "./use-page-actions";
 import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
@@ -96,6 +97,7 @@ function OpenPage({
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
+  const pageActions = usePageActions(rpc, pageId, page.data?.version);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   const viewer = usePageDocument(
     content,
@@ -108,7 +110,10 @@ function OpenPage({
     askChat,
     true,
     canRunRoutine,
-    routineVersion,
+    // The frame stays across versions, so a new one is drawn in place instead of remounting it.
+    true,
+    // This view is the owner's, who runs a page's actions as themselves.
+    true,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -153,6 +158,10 @@ function OpenPage({
   const reconcile = () => {
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
+  const swap =
+    viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
+      ? viewer.latest
+      : null;
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
@@ -249,14 +258,16 @@ function OpenPage({
         <>
           <div ref={setDockNode} />
           {routineAction.dialog}
+          {pageActions.dialog}
         </>
       }
+      swap={swap}
       onReply={session.offerReply}
       onAsk={
         data && askChat ? (text) => askPageBot(rpc, data, text, asking.current?.signal) : undefined
       }
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
-      routineVersion={routineVersion}
+      onRunAction={pageId ? pageActions.run : undefined}
       onSource={readSource}
       onSections={
         data

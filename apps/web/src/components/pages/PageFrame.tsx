@@ -1,6 +1,10 @@
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
+import { usePageFrame } from "@rakazo/chat-ui/page-frame";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCopyRequest,
@@ -17,6 +21,7 @@ import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
+import type { PageActionReport } from "./page-action-report";
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -35,10 +40,12 @@ export function PageFrame({
   onReply,
   onAsk,
   onRunRoutine,
+  onRunAction,
   onSource,
   onSections,
   onSaveState,
   onEscape,
+  swap,
 }: {
   document: string;
   title: string;
@@ -50,7 +57,12 @@ export function PageFrame({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
-  onRunRoutine?: (id: string) => void;
+  onRunRoutine?: (id: string, report: PageActionReport) => void;
+  /** Runs one of the page's declared write actions after the person allows and confirms it. */
+  onRunAction?: (
+    request: { id: string; values?: Record<string, string | number> },
+    report: PageActionReport,
+  ) => void;
   /**
    * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
    * interactive frame is answered, and the page supplies nothing but the source's id.
@@ -62,8 +74,11 @@ export function PageFrame({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
+  /** A newer version of the page, drawn into the running frame. */
+  swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();
+  const frame = usePageFrame(swap);
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
@@ -71,6 +86,7 @@ export function PageFrame({
   const receive = useCallback(
     (data: unknown, answer: (message: object) => void, focused: boolean) => {
       if (!data || typeof data !== "object") return;
+      frame.remember(answer);
       const message = data as {
         type?: unknown;
         height?: unknown;
@@ -86,6 +102,7 @@ export function PageFrame({
             "--page-height": `${height}px`,
           } as CSSProperties);
         }
+        frame.drew(document, answer);
         const scrollHeight = message.scrollHeight;
         onHeight?.(
           scrollablePreview &&
@@ -133,7 +150,17 @@ export function PageFrame({
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
-        onRunRoutine(routineId);
+        onRunRoutine(routineId, (state, text) =>
+          answer(pageActionState("routine", routineId, state, text)),
+        );
+        return;
+      }
+      const action = pageActionRequest(data);
+      if (action && onRunAction) {
+        usedGesture.current = gesture;
+        onRunAction(action, (state, text) =>
+          answer(pageActionState("action", action.id, state, text)),
+        );
         return;
       }
       const copy = pageCopyRequest(data);
@@ -147,10 +174,13 @@ export function PageFrame({
     },
     [
       interactive,
+      frame,
       onAsk,
+      document,
       onHeight,
       onReply,
       onRunRoutine,
+      onRunAction,
       onSaveState,
       onSections,
       onSource,
