@@ -14,6 +14,7 @@ import {
 import type {
   Actor,
   MessageBlock,
+  PageEditScope,
   PointSourceInput,
   ReplyPreview,
   ReplyQuoteInput,
@@ -265,6 +266,8 @@ export async function sendThreadMessage(
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
+    /** The page and source ranges a comment turn may change; kept on the runs it starts. */
+    pageEdit?: PageEditScope;
     pointSources?: PointSourceInput[];
     clientNonce?: string;
     nativeCalendarSessionId?: string;
@@ -631,6 +634,7 @@ export async function sendThreadMessage(
             status: "queued",
             trigger: "user",
             clientNonce: sendRunClientNonce(input.clientNonce, message.id),
+            pageEdit: input.pageEdit,
             sourceMessageId: message.id,
           },
         });
@@ -899,6 +903,7 @@ export async function sendThreadMessage(
             trigger: "user",
             groupReplyOptional: namesNobody,
             clientNonce: sendRunClientNonce(input.clientNonce, message.id, botId),
+            pageEdit: input.pageEdit,
             sourceMessageId: message.id,
           },
         });

@@ -77,6 +77,7 @@ import {
   PageSectionOccurrence,
   PageVersionNumber,
 } from "./page-collaboration.js";
+import { PageEditEventSchema, PageEditInputSchema } from "./page-comments.js";
 import {
   PageSourceReadInputSchema,
   PageSourceReadSchema,
@@ -260,6 +261,11 @@ export const artifactsRpc = {
     ask: oc
       .input(PageAskInputSchema.extend({ pageId: Id }))
       .output(eventIterator(PageAskEventSchema)),
+    /**
+     * The owner's queued comments on blocks of the page, sent to its bot as one request to change
+     * only those blocks; ends when the bot's turn does.
+     */
+    sendComments: oc.input(PageEditInputSchema).output(eventIterator(PageEditEventSchema)),
     /** Read the current routine name and revision before offering confirmation. */
     routineAction: oc.input(PageRoutineActionInput).output(PageRoutineActionPreview),
     /** What a page's write action would do for the caller, and whether they must allow the page first. */
