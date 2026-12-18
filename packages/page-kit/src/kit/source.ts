@@ -66,7 +66,9 @@ function settle(entry: Entry, data: Record<string, unknown>) {
   entry.inFlight = false;
   entry.lastAt = Date.now();
   if (data.ok === true && "value" in data) {
-    applyDataUpdate(() =>
+    // The first reading replaces the snapshot the page opened with; only a later one is news.
+    const news = entry.state.fresh && !sameValue(entry.state.value, data.value);
+    applyDataUpdate(() => {
       commit(entry, {
         value: data.value,
         asOf: typeof data.asOf === "string" ? data.asOf : new Date().toISOString(),
@@ -74,8 +76,9 @@ function settle(entry: Entry, data: Record<string, unknown>) {
         updating: false,
         status: "live",
         error: undefined,
-      }),
-    );
+      });
+      return news ? [entry.id] : [];
+    });
   } else {
     const error =
       typeof data.error === "string" && KNOWN_ERRORS.has(data.error) ? data.error : "failed";
@@ -133,10 +136,11 @@ function declaredSnapshot(declared: unknown) {
 /**
  * Draws a newer saved version's data into the running page: the sources it declares now, without
  * redrawing the page. A source already read live keeps that reading, which is newer than any
- * snapshot.
+ * snapshot. Returns the ids whose data changed.
  */
-export function updateDeclaredSources(next: Record<string, unknown>) {
+export function updateDeclaredSources(next: Record<string, unknown>): string[] {
   (globalThis as { __rakazoPageSources?: unknown }).__rakazoPageSources = next;
+  const changed: string[] = [];
   for (const entry of entries.values()) {
     if (!Object.hasOwn(next, entry.id)) {
       // No longer declared: nothing may read it live or keep showing what it read.
@@ -153,8 +157,10 @@ export function updateDeclaredSources(next: Record<string, unknown>) {
     if (rebound && liveNow && entry.listeners.size > 0) fetchNow(entry);
     if (entry.state.fresh) continue;
     if (sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
+    if (!sameValue(entry.state.value, value)) changed.push(entry.id);
     commit(entry, { value, asOf });
   }
+  return changed;
 }
 
 function entryFor(id: string): Entry {

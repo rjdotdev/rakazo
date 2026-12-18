@@ -4,6 +4,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { startCommentMode } from "./comment-mode.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -12,7 +13,7 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
-import { applyDataUpdate } from "./kit/data-update.js";
+import { applyDataUpdate, observeDataUpdates } from "./kit/data-update.js";
 import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
@@ -211,6 +212,13 @@ function mount(boot: PageBoot) {
     : undefined;
   startPageState(boot.state);
   const root = createRoot(host);
+  const comments = startCommentMode(host);
+  // What the page said before a data change is compared with what it says after, to flash the
+  // figures that moved.
+  observeDataUpdates(() => {
+    const before = comments.texts();
+    return () => comments.flashTextChanges(before);
+  });
   let drawings = 0;
   let drawnLayout: string | undefined;
   const draw = (code: string) => {
@@ -245,6 +253,7 @@ function mount(boot: PageBoot) {
   addEventListener("message", (event) => {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
+    const before = comments.hashes();
     const { scrollX, scrollY } = window;
     setPageImages(data.images);
     // A version that only changed its data keeps the running page: its state and scroll stay.
@@ -259,6 +268,7 @@ function mount(boot: PageBoot) {
     document.documentElement.dataset.rkSwapped = "";
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);
+    comments.flashChanged(before);
     reportAgain?.();
   });
 }
