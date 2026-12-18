@@ -32,7 +32,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
-import { dataOnlyProblem, hasDataBlock } from "@rakazo/page-kit/data-only";
+import { dataOnlyProblem } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -143,22 +143,18 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   return argumentGiven(args.images);
 }
 
-/** Whether a save by a routine or with dataOnly may change only a page's data. */
-function dataOnlySave(ctx: RunContext, args: Record<string, unknown>, current: string | undefined) {
-  return (
-    args.dataOnly === true ||
-    (ctx.run.trigger === "routine" && current !== undefined && hasDataBlock(current))
-  );
-}
-
-/** Why a data-only save (asked for, or a routine's on a page with a data block) goes beyond data. */
+/**
+ * Why a save to an existing page goes beyond its data. A routine's saves, and any save that asks
+ * for dataOnly, may replace only the values in the page's data block, so a page without one has
+ * nothing a routine may change.
+ */
 function dataOnlyRefusal(
   ctx: RunContext,
   args: Record<string, unknown>,
   current: string,
   source: string,
 ): string | undefined {
-  if (!dataOnlySave(ctx, args, current)) return undefined;
+  if (args.dataOnly !== true && ctx.run.trigger !== "routine") return undefined;
   if (
     argumentGiven(args.title) ||
     imagesGiven(args) ||
@@ -381,7 +377,15 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  // Refused before anything else happens: a routine's refresh stays on the page's data.
+  // Refused before anything else happens, reads and new pages aside: a routine's save, or a
+  // dataOnly one, stays on the page's data.
+  if (args.dataOnly === true && (!page || (!hasSource && !hasEdits))) {
+    return {
+      error: "dataOnly changes an existing page: pass its pageId with edits or source.",
+      unchanged: true,
+    };
+  }
+  const proposed = proposedSource(current, args);
   const writes =
     hasSource ||
     hasEdits ||
@@ -389,9 +393,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     title !== undefined ||
     Object.keys(appIcon).length > 0 ||
     pin !== undefined;
-  const wanted = writes ? proposedSource(current, args) : undefined;
-  if (wanted?.ok) {
-    const refused = page ? dataOnlyRefusal(ctx, args, current, wanted.source) : undefined;
+  if (page && writes && proposed.ok) {
+    const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
     if (refused) return { error: refused, unchanged: true };
   }
 
@@ -466,12 +469,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   if (!page && hasEdits) return { error: "edits need the pageId of the page to change." };
   if (!page && !hasSource) return { error: "A new page needs source." };
   if (!page && !title) return { error: "A new page needs a title." };
-  const dataOnly = args.dataOnly === true;
-  if (dataOnly && (!page || (!hasSource && !hasEdits)))
-    return {
-      error: "dataOnly changes an existing page: pass its pageId with edits or source.",
-      unchanged: true,
-    };
 
   // An approved change applies only to the version the user saw it against.
   if (page && args.approvedVersion !== undefined && args.approvedVersion !== page.currentVersion)
@@ -483,7 +480,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
   const check = checkPageSource(source);

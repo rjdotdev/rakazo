@@ -38,6 +38,3 @@ export function dataOnlyProblem(before: string, after: string): string | undefin
   }
   return undefined;
 }
-
-/** Whether a page keeps data in a page-sources comment, which a routine's refresh may change. */
-export const hasDataBlock = (source: string) => SOURCES_PRAGMA.test(source);
