@@ -39,6 +39,7 @@ import { ROUTINE_PREVIEW_COUNT, RoutineList } from "../../routines/RoutineList";
 import { PanelHeader } from "../panel-header";
 import { AvatarStudioPopover } from "./avatar-studio-popover";
 import { BotAccessSection } from "./bot-access-section";
+import { BotAnalyticsSection } from "./bot-analytics-section";
 import {
   ConversationModeRow,
   DescriptionGroup,
@@ -865,6 +866,9 @@ export function BotSettings({
                 refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
                 privateChats={bot.conversationMode === "private"}
               />
+            ) : null}
+            {me && bot.ownerId === me.userId && settingsOpen ? (
+              <BotAnalyticsSection botId={bot.id} />
             ) : null}
             <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
             <ErrorBoundary fallback={<SectionLoadFailed />}>

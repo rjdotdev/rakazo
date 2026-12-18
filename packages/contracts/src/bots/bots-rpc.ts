@@ -33,6 +33,7 @@ import {
   SetBotAccessInput,
   UpdateBotInput,
 } from "./bot.js";
+import { BotAnalyticsInput, BotAnalyticsSchema, SetBotMinutesSavedInput } from "./bot-analytics.js";
 import { BotEmailAddressesSchema, BotEmailAddressSchema, BotEmailNameSchema } from "./bot-email.js";
 import {
   MemoryDocumentSchema,
@@ -124,6 +125,8 @@ export const botsRpc = {
       .input(z.object({ botId: Id, userId: Id, expectedUpdatedAt: z.string() }))
       .output(BotAccessDetailsSchema),
     setAccess: oc.input(SetBotAccessInput).output(BotAccessDetailsSchema),
+    analytics: oc.input(BotAnalyticsInput).output(BotAnalyticsSchema),
+    setMinutesSaved: oc.input(SetBotMinutesSavedInput).output(z.object({ ok: z.literal(true) })),
     restoreInstructions: oc
       .input(
         z.object({

@@ -1448,6 +1448,7 @@ model Bot {
   access                 String  @default("space")
   /// Role for Space members when `access = "space"` (and not private): "editor" (default) or "user".
   spaceRole              String  @default("editor")
+  minutesSavedPerRequest Int?
   members           BotMember[]
   memberThreads     Thread[]          @relation("BotMemberThreads")
   memberComputers   Computer[]        @relation("BotMemberComputers")

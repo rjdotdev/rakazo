@@ -545,6 +545,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetings/ask", { id: "missing-meeting", question: "What was decided?" }],
       ["bots/get", { botId: "missing-bot" }],
       ["bots/browserEgress", { botId: "missing-bot" }],
+      ["bots/analytics", { botId: "missing-bot", days: 7 }],
+      ["bots/setMinutesSaved", { botId: "missing-bot", minutes: 5 }],
       ["bots/clearBrowserEgress", { botId: "missing-bot" }],
       ["bots/create", botInput("Unauthenticated")],
       ["bots/duplicate", { botId: "missing-bot" }],
@@ -1169,6 +1171,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
     const botIdCalls: Array<[string, unknown]> = [
       ["bots/get", { botId: ownerBot.id }],
       ["bots/browserEgress", { botId: ownerBot.id }],
+      ["bots/analytics", { botId: ownerBot.id, days: 7 }],
+      ["bots/setMinutesSaved", { botId: ownerBot.id, minutes: 5 }],
       ["bots/clearBrowserEgress", { botId: ownerBot.id }],
       ["bots/duplicate", { botId: ownerBot.id }],
       ["bots/update", { botId: ownerBot.id, name: "Stolen Bot" }],

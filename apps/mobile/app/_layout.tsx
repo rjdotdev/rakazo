@@ -782,6 +782,10 @@ function LayoutContent() {
                           ),
                         })}
                       />
+                      <Stack.Screen
+                        name="bot-analytics/index"
+                        options={glassHeaderOptions(t`Analytics`)}
+                      />
                       <Stack.Screen name="routines" options={glassHeaderOptions(t`Routines`)} />
                       <Stack.Screen name="routine" options={glassHeaderOptions(t`Routine`)} />
                       <Stack.Screen

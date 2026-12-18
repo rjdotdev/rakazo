@@ -157,6 +157,22 @@ function BotProfileScreen() {
           }
           onPress={() => router.push({ pathname: "/artifacts", params: { botId } })}
         />
+        {me && bot?.ownerId === me.userId ? (
+          <SettingsRow
+            key="analytics"
+            accessibilityRole="button"
+            chevron="right"
+            title={t`Analytics`}
+            leading={
+              <NativeSymbol
+                ios="chart.bar"
+                android="stats-chart-outline"
+                color={tokens.mutedForeground}
+              />
+            }
+            onPress={() => router.push({ pathname: "/bot-analytics", params: { botId } })}
+          />
+        ) : null}
         {bot ? (
           <SettingsRow
             key="meetings"
