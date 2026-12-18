@@ -47,7 +47,7 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { usePageSession } from "../../../lib/pages/pages";
+import { usePageCommentsQueued, usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -435,7 +435,8 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend = hasDraft || quoted;
+  const queuedComments = usePageCommentsQueued();
+  const canSend = hasDraft || quoted || queuedComments;
 
   function markEdited() {
     setLargePaste(null);
@@ -966,7 +967,7 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
+const noDockState = { node: null, page: null, comments: null, commentSlot: null };
 const noDock = { subscribe: () => () => {}, get: () => noDockState };
 
 /**

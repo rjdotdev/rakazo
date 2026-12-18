@@ -34,6 +34,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { usePageActions } from "../lib/pages/page-actions";
 import { askPageBot } from "../lib/pages/page-ask";
+import { PageCommentLayer } from "../lib/pages/page-comment-layer";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
@@ -50,6 +51,7 @@ import {
   pageTapStart,
   readPageImages,
 } from "../lib/pages/pages";
+import { usePageCommenting } from "../lib/pages/use-page-commenting";
 
 type Loaded =
   | { status: "loading" }
@@ -166,7 +168,16 @@ export default function PageScreen() {
     );
   }, [pageId]);
   usePageReviewSignals(refresh);
-  const frame = usePageFrame(swap);
+  const readyPage =
+    loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
+  const commenting = usePageCommenting(readyPage, refresh);
+  const frameComments = usePageFrame(commenting.frame, swap);
+  // Pages saved before blocks carried their source range have nothing to comment on.
+  const commentable =
+    readyPage !== undefined &&
+    pageChat(readyPage) !== null &&
+    loaded.status === "ready" &&
+    loaded.document.includes("data-rk");
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -186,10 +197,11 @@ export default function PageScreen() {
       }
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
-      frame.remember(answer);
+      frameComments.remember(answer);
       if (message?.type === "rakazo-page:height" && loaded.status === "ready") {
-        frame.drew(loaded.document, answer);
+        frameComments.drew(loaded.document, answer);
       }
+      if (frameComments.take(message, true)) return;
       const page = loaded.status === "ready" ? loaded.page : null;
       const source = pageSourceRequest(message);
       if (source) {
@@ -283,7 +295,7 @@ export default function PageScreen() {
       navigation,
       offerRoutine,
       pageActions,
-      frame,
+      frameComments,
       pageId,
       router,
       saving,
@@ -312,11 +324,14 @@ export default function PageScreen() {
             tapStart.current = null;
           }}
         >
-          <SandboxedHtmlPreview
-            html={loaded.document}
-            background={pageBackground}
-            onMessage={receive}
-          />
+          <View style={styles.screen}>
+            <SandboxedHtmlPreview
+              html={loaded.document}
+              background={pageBackground}
+              onMessage={receive}
+            />
+            {commentable ? <PageCommentLayer commenting={commenting} /> : null}
+          </View>
         </View>
       ) : loaded.status === "error" ? (
         <View style={styles.center}>
@@ -357,6 +372,16 @@ export default function PageScreen() {
         />
         {loaded.status === "ready" ? (
           <View style={styles.actions}>
+            {commentable ? (
+              <NativeActionButton
+                accessibilityLabel={t`Comment on this page`}
+                icon={{ ios: "pencil.line", android: "create-outline", size: 20 }}
+                prominence="secondary"
+                selected={commenting.on}
+                style={round}
+                onPress={() => commenting.setOn(!commenting.on)}
+              />
+            ) : null}
             <PageWidgetButton page={loaded.page} />
             <NativeActionButton
               accessibilityLabel={t`Review page`}

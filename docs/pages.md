@@ -22,6 +22,25 @@ Ticks and notes you add on a page stay there for you, on every device. Each pers
 shared with keeps their own, and the bot can read yours when you ask about them. On a page opened
 from a link, they last until it reloads.
 
+## Comment on a page
+
+On a page you own, select **Comment** in the page header (**Commenting** while it is on), then point at what should
+change: a card, a figure, a chart, a table row or cell, an image, a list item or a heading, or
+select words in a paragraph. Write one line about it. Press Esc to leave comment mode.
+
+- Enter or the arrow queues the comment. The composer shows how many are queued, and its send
+  button sends them together as one message to the page's chat. Queued comments stay on the device,
+  up to 64 per page.
+- The bot changes only the spots you commented on, in one edit of the page; a save that touches
+  anything else is refused. A comment whose block is gone
+  is dropped with its marker.
+- The open page updates in place: your scroll position and ticks stay, each commented block shows a
+  placeholder while the bot works, and the changed blocks are highlighted briefly afterwards. If
+  the bot answers without changing the page, its answer is in the page's chat and the comment
+  finishes; if the turn fails, the comments stay queued.
+- Only the owner can comment this way. Reading a page, and what it shows from your connected apps,
+  works as before; the page never runs an edit by itself. Reviewers keep the **Comments** popover, opened from its own icon button.
+
 ## Live data
 
 A table, chart or card can show data from your connected apps and refresh it. The bot saves the
