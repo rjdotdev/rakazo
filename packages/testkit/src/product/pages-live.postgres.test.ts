@@ -291,7 +291,7 @@ describeLive("live page sources", () => {
       ...ref,
       values: { body: "Hello" },
     });
-    expect(preview.does).toBe("Gmail send email");
+    expect(preview.does).toBe("Gmail send email (actions-owner)");
     expect(preview.details.map((detail) => detail.name).sort()).toEqual([
       "Body",
       "Recipient email",
