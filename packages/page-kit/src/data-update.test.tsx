@@ -56,6 +56,7 @@ it("draws a data-only version into the running page, and keeps what the reader d
   await fromHost({ type: "rakazo-page:swap", code: pageViewerCode(source(7)), images: {} });
   expect(texts()).toEqual(["7 in stock", "1 taps"]);
   expect(document.querySelector("main")).toBe(root);
+  expect(document.querySelectorAll(".rk-flash")).toHaveLength(1);
 
   // A change to the layout redraws the page as before.
   await fromHost({

@@ -24,12 +24,12 @@ it("tells a layout change by its layout, and finds no data block in older code",
   expect(splitViewerCode(pageViewerCode("export default () => null")).data).toBeUndefined();
 });
 
-it("keeps the layout when a longer data block adds blank lines before the page", () => {
+it("keeps the layout when a longer data block moves the page's text in the source", () => {
   const body = 'export default function P(){ return <Page title="T"><Text>Hi</Text></Page> }';
   const short = `/* page-sources\n{"a":{"value":1}}\n*/\n${body}`;
   const long = `/* page-sources\n{\n  "a": {\n    "value": 123456789\n  }\n}\n*/\n${body}`;
   const first = splitViewerCode(pageViewerCode(short));
   const second = splitViewerCode(pageViewerCode(long));
-  expect(first.layout).toContain("Hi");
+  expect(first.layout).toContain("data-rk");
   expect(first.layout).toBe(second.layout);
 });
