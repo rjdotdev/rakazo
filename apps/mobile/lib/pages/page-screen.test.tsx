@@ -189,6 +189,9 @@ vi.mock("./page-review-comments", () => ({
     );
   },
 }));
+vi.mock("./page-comment-queue", () => ({
+  pageCommentStore: { read: () => [], write: () => {} },
+}));
 vi.mock("./page-runtime", () => ({ loadPageRuntime: async () => "" }));
 vi.mock("./page-ask", () => ({
   askPageBot: async (_page: unknown, text: string) => {
