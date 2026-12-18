@@ -8,6 +8,7 @@ import {
   PAGE_IMAGES_MAX,
   PAGE_LIST_MAX_LIMIT,
   PAGE_TITLE_MAX_LENGTH,
+  PageEditScopeSchema,
   PageIconColorSchema,
   PageTitleSchema,
 } from "@rakazo/contracts";
@@ -31,6 +32,7 @@ import {
   signalPageUsers,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { changesOutside } from "@rakazo/page-kit/anchors";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { dataOnlyProblem } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
@@ -141,6 +143,50 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   if (typeof args.images === "object" && args.images !== null)
     return Object.keys(args.images).length > 0;
   return argumentGiven(args.images);
+}
+
+/** What a turn that answers an owner's comments on a page may change, when this run is one. */
+function pageEditScope(ctx: RunContext) {
+  const scope = PageEditScopeSchema.safeParse(ctx.run.pageEdit);
+  return scope.success ? scope.data : undefined;
+}
+
+/** The most of one commented spot's source a read shows. */
+const SPOT_SOURCE_MAX = 3_000;
+
+/**
+ * Why a save by a comment turn goes beyond its comments, or undefined when it stays on them. The
+ * turn may save only the page it was sent for, once, against the version it was sent for, and
+ * change only the commented spots.
+ */
+function scopeProblem(
+  ctx: RunContext,
+  page: { id: string; currentVersion: number } | null,
+  current: string,
+  source: string,
+): string | undefined {
+  const scope = pageEditScope(ctx);
+  if (!scope) return undefined;
+  if (!page || page.id !== scope.pageId)
+    return "This turn answers comments on one page and can save only that page. Nothing was saved.";
+  if (page.currentVersion !== scope.version)
+    return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
+  return changesOutside(current, source, scope.spots)
+    ? "This save changes more than the commented spots. Change only those spots. Nothing was saved."
+    : undefined;
+}
+
+/** The source of each spot a comment turn was sent for, numbered as in its request. */
+function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
+  const scope = pageEditScope(ctx);
+  if (scope?.pageId !== pageId || scope.version !== version) return undefined;
+  return {
+    commentedSpots: scope.spots.map(({ n, component, start, end }) => ({
+      n,
+      component,
+      source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)),
+    })),
+  };
 }
 
 /**
@@ -264,7 +310,13 @@ export async function holdSharedPageSave(
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return undefined;
   // A save that would be refused anyway is not put to the user.
-  const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+  const refused =
+    scopeProblem(
+      ctx,
+      { id: String(args.pageId), currentVersion: page.currentVersion },
+      current,
+      proposed.source,
+    ) ?? dataOnlyRefusal(ctx, args, current, proposed.source);
   if (refused) return { error: refused };
   const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
@@ -377,8 +429,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  // Refused before anything else happens, reads and new pages aside: a routine's save, or a
-  // dataOnly one, stays on the page's data.
+  // Refused before anything else happens, reads and new pages aside: a comment turn stays on its
+  // spots, and a routine's save or a dataOnly one on the page's data.
   if (args.dataOnly === true && (!page || (!hasSource && !hasEdits))) {
     return {
       error: "dataOnly changes an existing page: pass its pageId with edits or source.",
@@ -393,8 +445,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     title !== undefined ||
     Object.keys(appIcon).length > 0 ||
     pin !== undefined;
-  if (page && writes && proposed.ok) {
-    const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+  if (writes && proposed.ok) {
+    const refused =
+      scopeProblem(ctx, page, current, proposed.source) ??
+      (page ? dataOnlyRefusal(ctx, args, current, proposed.source) : undefined);
     if (refused) return { error: refused, unchanged: true };
   }
 
@@ -462,6 +516,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       title: page.title,
       ...pageSharingHint(page.visibility),
       source: current,
+      ...(commentedSpots(ctx, page.id, page.currentVersion, current) ?? {}),
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
@@ -636,6 +691,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
+      // The comments' own run is credited with this version, and with no other.
+      const scope = pageEditScope(ctx);
+      if (scope) {
+        await tx.run.update({
+          where: { id: run.id },
+          data: { pageEdit: { ...scope, saved: version } },
+        });
+      }
       return { pageId: page.id, version, title: nextTitle, kept: keptImages };
     });
     saved = committed;
