@@ -523,6 +523,91 @@ describe("saving a shared page", () => {
   );
 });
 
+describe("saving for an owner's comments", () => {
+  const text = source("Plan");
+  const start = text.indexOf("<Text>Hi</Text>");
+  const scoped = (tx: Record<string, unknown>, version = 1) => {
+    const ctx = context(tx, { currentVersion: version });
+    const pageEdit = {
+      pageId: "page-1",
+      version: 1,
+      spots: [{ n: 1, component: "Text", start, end: start + "<Text>Hi</Text>".length, note: "x" }],
+    };
+    Object.assign((ctx as RunContext).run, { pageEdit });
+    return ctx;
+  };
+  const tx = () => ({
+    page: {
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      findUniqueOrThrow: vi.fn(async () => ({ title: "Plan" })),
+    },
+    pageVersion: { create: vi.fn() },
+    run: { update: vi.fn() },
+  });
+
+  it("saves edits inside a commented spot and credits the run with the version", async () => {
+    const db = tx();
+    const result = await pageTools.save_page!(
+      scoped(db),
+      call({ pageId: "page-1", edits: [{ find: "Hi", replace: "Hello" }] }),
+    );
+    expect(result).toMatchObject({ version: 2 });
+    expect(db.run.update).toHaveBeenCalledWith({
+      where: { id: "run-1" },
+      data: { pageEdit: expect.objectContaining({ saved: 2 }) },
+    });
+  });
+
+  it("keeps a later edit in the spot after an earlier one grew it, and refuses one outside", async () => {
+    const db = tx();
+    const inside = await pageTools.save_page!(
+      scoped(db),
+      call({
+        pageId: "page-1",
+        edits: [
+          { find: "<Text>Hi</Text>", replace: "<Text>Hi there, friend</Text>" },
+          { find: "friend", replace: "all" },
+        ],
+      }),
+    );
+    expect(inside).toMatchObject({ version: 2 });
+
+    const refused = tx();
+    const outside = (await pageTools.save_page!(
+      scoped(refused),
+      call({ pageId: "page-1", edits: [{ find: "Plan", replace: "Other" }] }),
+    )) as Record<string, unknown>;
+    expect(outside.error).toMatch(/outside the commented spots/);
+    expect(refused.pageVersion.create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a new source", { source: source("Plan") }],
+    ["a title with an edit", { title: "Other", edits: [{ find: "Hi", replace: "Hello" }] }],
+    ["a pin alone", { pin: true }],
+    ["an icon with an edit", { icon: "star", edits: [{ find: "Hi", replace: "Hello" }] }],
+  ])("refuses %s, saving nothing", async (_, args) => {
+    const db = tx();
+    const result = (await pageTools.save_page!(
+      scoped(db),
+      call({ pageId: "page-1", ...args }),
+    )) as Record<string, unknown>;
+    expect(result).toMatchObject({ unchanged: true });
+    expect(result.error).toMatch(/only edits to the commented spots/);
+    expect(db.pageVersion.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses to save at all when its scope cannot be read", async () => {
+    const ctx = scoped(tx());
+    Object.assign((ctx as RunContext).run, { pageEdit: { spots: "x" } });
+    const result = (await pageTools.save_page!(
+      ctx,
+      call({ pageId: "page-1", edits: [{ find: "Hi", replace: "Hello" }] }),
+    )) as Record<string, unknown>;
+    expect(result.error).toMatch(/could not be read/);
+  });
+});
+
 describe("saving a page's pictures", () => {
   const pictured = (...names: string[]) =>
     `const App = () => (\n  <Page title="Trip">\n${names.map((name) => `    <Image src="image:${name}" alt="${name}" />\n`).join("")}  </Page>\n);\nexport default App;\n`;
