@@ -215,8 +215,8 @@ function mount(boot: PageBoot) {
   const comments = startCommentMode(host);
   let drawings = 0;
   let drawnLayout: string | undefined;
+  let Page: ComponentType;
   const draw = (code: string) => {
-    let Page: ComponentType;
     try {
       Page = loadPage(code);
       drawnLayout = splitViewerCode(code).layout;
@@ -231,6 +231,9 @@ function mount(boot: PageBoot) {
       return;
     }
     drawings += 1;
+    render();
+  };
+  const render = () => {
     root.render(
       <ErrorTitle.Provider value={boot.errorTitle}>
         <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
@@ -253,8 +256,11 @@ function mount(boot: PageBoot) {
     // A version that only changed its data keeps the running page: its state and scroll stay.
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
-    if (!imagesChanged && sources && next.layout === drawnLayout) {
-      flushSync(() => updateDeclaredSources(sources));
+    if (sources && next.layout === drawnLayout) {
+      flushSync(() => {
+        updateDeclaredSources(sources);
+        if (imagesChanged) render();
+      });
       reportAgain?.();
       return;
     }

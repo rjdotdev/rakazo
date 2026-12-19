@@ -67,10 +67,12 @@ it("draws a data-only version into the running page, and keeps what the reader d
   expect(document.title).toBe("Warehouse");
 
   const src = "data:image/png;base64,AAAA";
+  await act(async () => document.querySelector<HTMLButtonElement>("button.rk-button")!.click());
   await fromHost({
     type: "rakazo-page:swap",
     code: pageViewerCode(source(7, "Warehouse")),
     images: { stock: src },
   });
   expect(document.querySelector("img")?.getAttribute("src")).toBe(src);
+  expect(texts()).toEqual(["7 in stock", "1 taps"]);
 });
