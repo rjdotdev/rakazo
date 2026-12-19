@@ -9,6 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { PAGE_LIBRARIES, pageLibrariesHead } from "@rakazo/core/page-viewer";
 import { transform } from "sucrase";
+import { stampElements } from "./anchors.js";
 import { importedModules } from "./shape.js";
 import { withDataBlock } from "./viewer-code.js";
 
@@ -44,16 +45,20 @@ export function pageWidget(source: string): DeclaredWidget | undefined {
 /**
  * Page JSX to a CommonJS body. The save check compiles once and keeps the viewer code. The
  * page-sources comment is blanked, line breaks kept, so the viewer never carries a live source's
- * tool or arguments.
+ * tool or arguments. Every element carries its source range (`data-rk`), which is how a comment
+ * picked in the viewer finds its place in the source.
  */
 export function compilePageSource(source: string): string {
   const blank = (comment: string) => comment.replace(/[^\n]/g, "");
-  return transform(source.replace(SOURCES_PRAGMA, blank).replace(ACTIONS_PRAGMA, blank), {
-    transforms: ["jsx", "imports"],
-    jsxRuntime: "classic",
-    production: true,
-    filePath: "page.jsx",
-  }).code;
+  return transform(
+    stampElements(source).replace(SOURCES_PRAGMA, blank).replace(ACTIONS_PRAGMA, blank),
+    {
+      transforms: ["jsx", "imports"],
+      jsxRuntime: "classic",
+      production: true,
+      filePath: "page.jsx",
+    },
+  ).code;
 }
 
 /** The write actions a page declares, in a comment of their own on lines of their own. */

@@ -189,6 +189,9 @@ vi.mock("./page-review-comments", () => ({
     );
   },
 }));
+vi.mock("./page-comment-queue", () => ({
+  pageCommentStore: { read: () => [], write: () => {} },
+}));
 vi.mock("./page-runtime", () => ({ loadPageRuntime: async () => "" }));
 vi.mock("./page-ask", () => ({
   askPageBot: async (_page: unknown, text: string) => {
@@ -566,7 +569,11 @@ it("draws the newest version in place, even when an older one's pictures arrive 
   await act(async () => flush());
   const answers: object[] = [];
   host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) => answers.push(answer));
-  expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v3", images: {} }]);
+  // The comment mode and anchors go first, then the newest version.
+  expect(answers.at(-1)).toEqual({ type: "rakazo-page:swap", code: "v3", images: {} });
+  expect(
+    answers.filter((answer) => (answer as { type: string }).type === "rakazo-page:swap"),
+  ).toHaveLength(1);
   host.images = async () => ({});
   host.page = { ...host.page, version: 1, code: "" };
   await act(async () => root.unmount());

@@ -4,6 +4,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
+    "./anchors": "./src/anchors.ts",
     "./app-icon": "./src/app-icon.ts",
     "./compile": "./src/compile.ts",
     "./components": "./src/components.ts",

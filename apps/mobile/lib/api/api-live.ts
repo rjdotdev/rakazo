@@ -1,7 +1,14 @@
-import type { IncomingBotCall, PageAskEvent, PageSourceTick } from "@rakazo/contracts";
+import type {
+  IncomingBotCall,
+  PageAskEvent,
+  PageEditEvent,
+  PageEditInput,
+  PageSourceTick,
+} from "@rakazo/contracts";
 import {
   IncomingBotCallSchema,
   PageAskEventSchema,
+  PageEditEventSchema,
   PageSourceTickSchema,
   SpaceChangeKind,
 } from "@rakazo/contracts";
@@ -131,6 +138,23 @@ export async function askPage(
     (json) => PageAskEventSchema.safeParse(json).data ?? null,
   );
   return answer;
+}
+/** The owner's queued comments sent to the page's bot; every event of its turn goes to `onEvent`. */
+export async function sendPageComments(
+  input: PageEditInput,
+  onEvent: (event: PageEditEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const context = await captureApiRequestContext();
+  await subscribeRpcEvents<PageEditEvent>(
+    "pages/sendComments",
+    input,
+    onEvent,
+    signal,
+    context,
+    undefined,
+    (json) => PageEditEventSchema.safeParse(json).data ?? null,
+  );
 }
 /**
  * The server's signals for one live source of a page, as this viewer: a content-free tick at the

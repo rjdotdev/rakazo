@@ -23,6 +23,7 @@ import {
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
+import type { PageFrameComments } from "./PageFrame";
 import type { PageActionReport } from "./page-action-report";
 
 /**
@@ -49,6 +50,7 @@ export function PageView({
   returnFocus,
   compact = false,
   notice = null,
+  comments,
   swap,
 }: {
   open: boolean;
@@ -80,7 +82,9 @@ export function PageView({
   compact?: boolean;
   /** Said in place of the page when it could not be opened. */
   notice?: ReactNode;
-  /** A newer version of the page, drawn into the running frame. */
+  /** The owner's comment mode; Escape leaves it before it closes the page. */
+  comments?: PageFrameComments;
+  /** A newer version of the page, drawn in place whether or not comment mode exists. */
   swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
@@ -121,6 +125,11 @@ export function PageView({
           )
         ) {
           details.cancel();
+          return;
+        }
+        if (!next && details.reason === "escape-key" && comments?.on) {
+          details.cancel();
+          comments.onExit();
           return;
         }
         onOpenChange(next);
@@ -221,6 +230,7 @@ export function PageView({
                   onSections={onSections}
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}
+                  comments={comments}
                   swap={swap}
                 />
               )}

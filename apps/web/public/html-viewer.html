@@ -64,6 +64,19 @@ addEventListener("message", (event) => {
       parent.postMessage({ type: data.type, id: data.id }, "*");
     } else if (data && data.type === "rakazo-page:booted") {
       parent.postMessage({ type: data.type }, "*");
+    } else if (data && data.type === "rakazo-page:comment-pick" && data.anchor && typeof data.anchor === "object" && data.rect && typeof data.rect === "object") {
+      // Display data for the host's comment form: the host checks every field before using one.
+      const { start, end, hash, component, occurrence, path, quote } = data.anchor;
+      const { x, y, width, height } = data.rect;
+      parent.postMessage({ type: data.type, label: String(data.label).slice(0, 120), rect: { x, y, width, height },
+        anchor: { start, end, hash, component, occurrence, path: Array.isArray(path) ? path.slice(0, 24) : undefined, quote: typeof quote === "string" ? quote.slice(0, 200) : undefined } }, "*");
+    } else if (data && data.type === "rakazo-page:comment-rects" && data.rects && typeof data.rects === "object") {
+      const rects = {};
+      for (const id of Object.keys(data.rects).slice(0, 64)) {
+        const box = data.rects[id];
+        rects[id] = box && typeof box === "object" ? { x: box.x, y: box.y, width: box.width, height: box.height } : null;
+      }
+      parent.postMessage({ type: data.type, rects, accent: Array.isArray(data.accent) && data.accent.length === 3 ? data.accent.map(Number) : undefined }, "*");
     } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
     } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
@@ -126,7 +139,16 @@ addEventListener("message", (event) => {
     preview.contentWindow.postMessage(answer, "*");
     return;
   }
-  // A new version of the page to draw in place; only its fields are kept.
+  // Comment mode and the anchors to follow, and a new version of the page to draw in place. The
+  // app is as trusted as the page document it sent, so these pass with only their fields kept.
+  if (event.data?.type === "rakazo-page:comment-mode") {
+    preview.contentWindow.postMessage({ type: event.data.type, on: event.data.on === true }, "*");
+    return;
+  }
+  if (event.data?.type === "rakazo-page:comment-track" && Array.isArray(event.data.anchors)) {
+    preview.contentWindow.postMessage({ type: event.data.type, anchors: event.data.anchors.slice(0, 64) }, "*");
+    return;
+  }
   if (event.data?.type === "rakazo-page:swap" && typeof event.data.code === "string") {
     preview.contentWindow.postMessage({ type: event.data.type, code: event.data.code, images: event.data.images && typeof event.data.images === "object" ? event.data.images : {} }, "*");
     return;

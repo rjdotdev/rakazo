@@ -8,6 +8,7 @@ import {
   PAGE_IMAGES_MAX,
   PAGE_LIST_MAX_LIMIT,
   PAGE_TITLE_MAX_LENGTH,
+  PageEditScopeSchema,
   PageIconColorSchema,
   PageTitleSchema,
 } from "@rakazo/contracts";
@@ -143,6 +144,74 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   return argumentGiven(args.images);
 }
 
+/** What a turn that answers an owner's comments on a page may change, when this run is one. */
+function pageEditScope(ctx: RunContext) {
+  const scope = PageEditScopeSchema.safeParse(ctx.run.pageEdit);
+  return scope.success ? scope.data : undefined;
+}
+
+/** The most of one commented spot's source a read shows. */
+const SPOT_SOURCE_MAX = 3_000;
+
+/** What a save changes besides the page's source. */
+function metadataGiven(args: Record<string, unknown>): boolean {
+  return (
+    argumentGiven(args.title) ||
+    imagesGiven(args) ||
+    argumentGiven(args.icon) ||
+    argumentGiven(args.iconColor) ||
+    typeof args.pin === "boolean"
+  );
+}
+
+/**
+ * Why a save by a comment turn goes beyond its comments, or undefined when it stays on them. The
+ * turn may save only the page it was sent for, against the version it was sent for, and only by
+ * edits, with no other change; `editText` holds each edit to a spot. This holds the source to the
+ * spots; it does not isolate what a spot's own text may become.
+ */
+function scopeProblem(
+  ctx: RunContext,
+  page: { id: string; currentVersion: number } | null,
+  args: Record<string, unknown>,
+): string | undefined {
+  if (ctx.run.pageEdit == null) return undefined;
+  const scope = pageEditScope(ctx);
+  if (!scope)
+    return "This turn's comments could not be read, so it cannot save. Nothing was saved.";
+  if (!page || page.id !== scope.pageId)
+    return "This turn answers comments on one page and can save only that page. Nothing was saved.";
+  if (page.currentVersion !== scope.version)
+    return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
+  return !editsGiven(args) || metadataGiven(args)
+    ? "A comment turn saves only edits to the commented spots, without a title, images, icon or pin. Nothing was saved."
+    : undefined;
+}
+
+/** The source of each spot a comment turn was sent for, numbered as in its request. */
+function commentedSpots(ctx: RunContext, pageId: string, version: number, source: string) {
+  const scope = pageEditScope(ctx);
+  if (scope?.pageId !== pageId || scope.version !== version) return undefined;
+  // A range shared by several comments shows its source once, under the first.
+  const shown = new Set<string>();
+  return {
+    commentedSpots: scope.spots.map(({ n, component, start, end, quote, label }) => {
+      const range = `${start}-${end}`;
+      const first = !shown.has(range);
+      shown.add(range);
+      return {
+        n,
+        component,
+        start,
+        end,
+        quote,
+        label,
+        source: first ? source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)) : undefined,
+      };
+    }),
+  };
+}
+
 /**
  * Why a save to an existing page goes beyond its data. A routine's saves, and any save that asks
  * for dataOnly, may replace only the values in the page's data block, so a page without one has
@@ -155,13 +224,7 @@ function dataOnlyRefusal(
   source: string,
 ): string | undefined {
   if (args.dataOnly !== true && ctx.run.trigger !== "routine") return undefined;
-  if (
-    argumentGiven(args.title) ||
-    imagesGiven(args) ||
-    argumentGiven(args.icon) ||
-    argumentGiven(args.iconColor) ||
-    typeof args.pin === "boolean"
-  )
+  if (metadataGiven(args))
     return "A data-only save changes only the page's data: pass edits or source for its values, without a title, images, icon or pin. Nothing was saved.";
   const problem = dataOnlyProblem(current, source);
   return problem && `${problem} Nothing was saved.`;
@@ -169,12 +232,13 @@ function dataOnlyRefusal(
 
 /** The page a save would store: the given source, or the current source with the edits applied. */
 function proposedSource(
+  ctx: RunContext,
   current: string,
   args: Record<string, unknown>,
 ): { ok: true; source: string } | { ok: false; error: string } {
   if (!editsGiven(args))
     return { ok: true, source: argumentGiven(args.source) ? String(args.source) : current };
-  const edited = editText(current, args.edits, "edits", "the page");
+  const edited = editText(current, args.edits, "edits", "the page", pageEditScope(ctx)?.spots);
   return edited.ok ? { ok: true, source: edited.text } : edited;
 }
 
@@ -261,10 +325,12 @@ export async function holdSharedPageSave(
   const parsedTitle = hasTitle ? PageTitleSchema.safeParse(args.title) : undefined;
   if (parsedTitle && !parsedTitle.success) return undefined;
   const current = page.versions[0]?.source ?? "";
-  const proposed = proposedSource(current, args);
+  const proposed = proposedSource(ctx, current, args);
   if (!proposed.ok) return undefined;
   // A save that would be refused anyway is not put to the user.
-  const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+  const refused =
+    scopeProblem(ctx, { id: String(args.pageId), currentVersion: page.currentVersion }, args) ??
+    dataOnlyRefusal(ctx, args, current, proposed.source);
   if (refused) return { error: refused };
   const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
@@ -377,15 +443,15 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
-  // Refused before anything else happens, reads and new pages aside: a routine's save, or a
-  // dataOnly one, stays on the page's data.
+  // Refused before anything else happens, reads and new pages aside: a comment turn stays on its
+  // spots, and a routine's save or a dataOnly one on the page's data.
   if (args.dataOnly === true && (!page || (!hasSource && !hasEdits))) {
     return {
       error: "dataOnly changes an existing page: pass its pageId with edits or source.",
       unchanged: true,
     };
   }
-  const proposed = proposedSource(current, args);
+  const proposed = proposedSource(ctx, current, args);
   const writes =
     hasSource ||
     hasEdits ||
@@ -393,8 +459,10 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     title !== undefined ||
     Object.keys(appIcon).length > 0 ||
     pin !== undefined;
-  if (page && writes && proposed.ok) {
-    const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+  if (writes && proposed.ok) {
+    const refused =
+      scopeProblem(ctx, page, args) ??
+      (page ? dataOnlyRefusal(ctx, args, current, proposed.source) : undefined);
     if (refused) return { error: refused, unchanged: true };
   }
 
@@ -462,6 +530,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       title: page.title,
       ...pageSharingHint(page.visibility),
       source: current,
+      ...(commentedSpots(ctx, page.id, page.currentVersion, current) ?? {}),
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
@@ -636,6 +705,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
           images,
         },
       });
+      // The comments' own run is credited with this version, and with no other.
+      const scope = pageEditScope(ctx);
+      if (scope) {
+        await tx.run.update({
+          where: { id: run.id },
+          data: { pageEdit: { ...scope, saved: version } },
+        });
+      }
       return { pageId: page.id, version, title: nextTitle, kept: keptImages };
     });
     saved = committed;

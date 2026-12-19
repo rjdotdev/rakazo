@@ -4,6 +4,7 @@ import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { startCommentMode } from "./comment-mode.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -210,6 +211,7 @@ function mount(boot: PageBoot) {
     : undefined;
   startPageState(boot.state);
   const root = createRoot(host);
+  const comments = startCommentMode(host);
   let drawings = 0;
   let drawnLayout: string | undefined;
   const draw = (code: string) => {
@@ -244,6 +246,7 @@ function mount(boot: PageBoot) {
   addEventListener("message", (event) => {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
+    const before = comments.hashes();
     const { scrollX, scrollY } = window;
     setPageImages(data.images);
     // A version that only changed its data keeps the running page: its state and scroll stay.
@@ -258,6 +261,7 @@ function mount(boot: PageBoot) {
     document.documentElement.dataset.rkSwapped = "";
     flushSync(() => draw(data.code as string));
     scrollTo(scrollX, scrollY);
+    comments.flashChanged(before);
     reportAgain?.();
   });
   // Said once the swap listener is in place, so a host holding a newer version sends it.
