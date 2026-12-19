@@ -116,8 +116,7 @@ export function Page({
       )
     : undefined;
   const brand = useMemo(
-    () =>
-      typeof accent === "string" && ACCENT.test(accent) ? brandFor(accent) : null,
+    () => (typeof accent === "string" && ACCENT.test(accent) ? brandFor(accent) : null),
     [accent],
   );
   const logoSource = imageSource(logo);
@@ -133,7 +132,9 @@ export function Page({
             className="rk-page"
             data-width={WIDTHS.has(width) ? width : "column"}
             data-brand={brand ? "" : undefined}
-            data-font={typeof font === "string" && Object.hasOwn(DISPLAY_FONTS, font) ? font : undefined}
+            data-font={
+              typeof font === "string" && Object.hasOwn(DISPLAY_FONTS, font) ? font : undefined
+            }
             lang={own}
             dir={direction}
             style={style}

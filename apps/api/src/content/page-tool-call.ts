@@ -153,7 +153,13 @@ export async function resolvePageTool(
       approval.name,
       route ?? null,
       (ctx.connectedConnections ?? [])
-        .map((row) => [row.id, row.connectorId, row.displayName, row.providerRef, row.organizationId])
+        .map((row) => [
+          row.id,
+          row.connectorId,
+          row.displayName,
+          row.providerRef,
+          row.organizationId,
+        ])
         .sort(),
     ]),
     execute: async () => {

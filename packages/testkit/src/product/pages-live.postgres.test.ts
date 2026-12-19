@@ -410,6 +410,21 @@ describeLive("live page sources", () => {
     });
     expect((await run(shown.confirmation)).status).toBe(409);
     expect(sends()).toBe(before);
+    const second = await preview();
+    const held = await db().connection.findUniqueOrThrow({
+      where: { id: account!.id },
+      select: { providerRef: true },
+    });
+    await db().connection.update({
+      where: { id: account!.id },
+      data: { providerRef: "another-account" },
+    });
+    expect((await run(second.confirmation)).status).toBe(409);
+    expect(sends()).toBe(before);
+    await db().connection.update({
+      where: { id: account!.id },
+      data: { providerRef: held.providerRef },
+    });
     expect((await run((await preview()).confirmation)).status).toBe(200);
     expect(sends()).toBe(before + 1);
   });

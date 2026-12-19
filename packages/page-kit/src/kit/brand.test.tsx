@@ -11,7 +11,6 @@ import { useTheme } from "./theme.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-
 describe("a page's brand", () => {
   it("keeps one accent readable as text and visible as a fill in both themes", () => {
     for (const accent of ["#f5c518", "#101a4b", "#c2410c", "#00ff00", "#ffffff", "#000000"]) {

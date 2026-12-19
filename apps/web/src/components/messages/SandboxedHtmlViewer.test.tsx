@@ -250,6 +250,13 @@ it("passes up only the id of a live source request from its own frame, and rebui
   });
   listener?.({ source: {}, data: { type: "rakazo-page:source", id: "sales", ok: true, value: 1 } });
   expect(answered()).toEqual([]);
+
+  // The page's boot signal goes up with nothing else, so the app can send it a newer version.
+  posted.length = 0;
+  const booted = { type: "rakazo-page:booted" };
+  listener?.({ source: {}, data: booted });
+  page({ ...booted, code: "x" });
+  expect(posted).toEqual([booted]);
 });
 
 it("vouches for one click or key the guard saw, never a forged, stale or inactive one", () => {
