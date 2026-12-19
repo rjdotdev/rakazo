@@ -16,7 +16,7 @@ import { BrandContext, brandFor, brandVariables, DISPLAY_FONTS } from "./brand.j
 import { Icon } from "./icon.js";
 import { Inline, Link, webUrl } from "./inline.js";
 import { documentLanguage, PageLanguage, wordsFor } from "./labels.js";
-import { imageSource } from "./media.js";
+import { useImageSource } from "./media.js";
 import { PageHero, PageMeta, slugify } from "./text.js";
 
 /**
@@ -119,7 +119,7 @@ export function Page({
     () => (typeof accent === "string" && ACCENT.test(accent) ? brandFor(accent) : null),
     [accent],
   );
-  const logoSource = imageSource(logo);
+  const logoSource = useImageSource()(logo);
   const style = {
     ...colors,
     ...(brand ? brandVariables(brand) : null),

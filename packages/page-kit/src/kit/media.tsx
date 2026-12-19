@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { Children, useEffect, useId, useRef, useState } from "react";
+import { Children, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { LinkButton, linkUrl, ReplyButton } from "./controls.js";
 import { graphemes } from "./graphemes.js";
 import { openViaHost } from "./inline.js";
@@ -12,10 +12,16 @@ const text = (value: unknown) =>
 const DATA_IMAGE = /^data:image\/[a-z0-9.+-]+[;,]/i;
 const PAGE_IMAGE = "image:";
 let pageImages = new Map<string, string>();
+const listeners = new Set<() => void>();
+const snapshot = () => pageImages;
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 export function setPageImages(images: unknown) {
-  const previous = pageImages;
-  pageImages = new Map(
+  const next = new Map(
     images && typeof images === "object"
       ? Object.entries(images).filter(
           (entry): entry is [string, string] =>
@@ -23,17 +29,23 @@ export function setPageImages(images: unknown) {
         )
       : [],
   );
-  return (
-    previous.size !== pageImages.size ||
-    [...pageImages].some(([name, src]) => previous.get(name) !== src)
-  );
+  if (
+    next.size === pageImages.size &&
+    [...next].every(([name, src]) => pageImages.get(name) === src)
+  )
+    return;
+  pageImages = next;
+  for (const listener of listeners) listener();
 }
 
 /** The viewer loads nothing from the network, so pictures come embedded in the page. */
-export function imageSource(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  if (value.startsWith(PAGE_IMAGE)) return pageImages.get(value.slice(PAGE_IMAGE.length));
-  return DATA_IMAGE.test(value) ? value : undefined;
+export function useImageSource() {
+  const images = useSyncExternalStore(subscribe, snapshot, snapshot);
+  return (value: unknown): string | undefined => {
+    if (typeof value !== "string") return undefined;
+    if (value.startsWith(PAGE_IMAGE)) return images.get(value.slice(PAGE_IMAGE.length));
+    return DATA_IMAGE.test(value) ? value : undefined;
+  };
 }
 
 /** Sound and video may also be a blob the page made itself. */
@@ -121,7 +133,7 @@ export function Image({
   ratio?: number | string;
 }) {
   const words = useWords();
-  const source = imageSource(src);
+  const source = useImageSource()(src);
   const [zoomed, setZoomed] = useState(false);
   if (!source) return null;
   const style = boxStyle({ width, height, ratio });
@@ -217,7 +229,7 @@ export function Video({
   ratio?: number | string;
 }) {
   const source = mediaSource(src, "video");
-  const still = imageSource(poster);
+  const still = useImageSource()(poster);
   const [failed, setFailed] = useState<string | undefined>(undefined);
   if (!source && !still) return null;
   const style = boxStyle({ width, height, ratio: ratio ?? (height ? undefined : 16 / 9) });
@@ -306,6 +318,7 @@ export function Gallery({
   radius?: number;
 }) {
   const words = useWords();
+  const imageSource = useImageSource();
   const items = (Array.isArray(photos) ? photos : [])
     .flatMap((photo) => {
       const src = imageSource(photo?.src);
@@ -465,6 +478,7 @@ export function PhotoStrip({
   imageHeight?: number;
 }) {
   const words = useWords();
+  const imageSource = useImageSource();
   const tiles = (Array.isArray(items) ? items : []).filter(
     (item) => item && (imageSource(item.image) || text(item.title)),
   );
@@ -648,6 +662,7 @@ export function ProductCard({
   compact?: boolean;
 }) {
   const words = useWords();
+  const imageSource = useImageSource();
   const title = text(item.title);
   if (!title) return null;
   const href = linkUrl(item.href);
@@ -720,6 +735,7 @@ function Chevron() {
 }
 
 export function ProductRows({ items }: { items?: ProductItem[] }) {
+  const imageSource = useImageSource();
   const rows = (Array.isArray(items) ? items : []).filter((item) => item && text(item.title));
   if (rows.length === 0) return null;
   return (
