@@ -1,9 +1,16 @@
 import type { CodexLiveCatalog } from "@rakazo/adapters";
+import { readPublicTask } from "@rakazo/adapters";
 import type { Actor, PageEditEvent, PageEditInput, PageEditScope } from "@rakazo/contracts";
 import { PageEditScopeSchema } from "@rakazo/contracts";
 import { pageElements, resolveAnchor } from "@rakazo/page-kit/anchors";
 import type { RouterDeps } from "../router.js";
-import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
+import {
+  askPageChat,
+  ownPageChat,
+  PageAskNotAllowedError,
+  pageAskNonce,
+  pageAskOutcome,
+} from "./page-ask.js";
 import { pageCommentsRequest } from "./page-comments.prompt.js";
 
 export async function* sendPageComments(
@@ -16,13 +23,23 @@ export async function* sendPageComments(
   const { page, chat } = await ownPageChat(deps, actor, input.pageId);
   if (!chat) throw new PageAskNotAllowedError();
   // A send repeated under the same nonce, after its response was lost, reports what its turn did.
-  const done = await savedByTurn(deps, actor, input);
-  if (done) {
-    yield { kind: "edited", version: done };
+  const previous = await commentTurn(deps, actor, input);
+  if (previous?.saved) {
+    yield { kind: "edited", version: previous.saved };
     return;
   }
   if (page.currentVersion !== input.expectedVersion) {
-    yield { kind: "stale", version: page.currentVersion };
+    if (!previous) {
+      yield { kind: "stale", version: page.currentVersion };
+      return;
+    }
+    const task = await readPublicTask(deps.prisma, {
+      taskId: previous.taskId,
+      userId: actor.userId,
+      spaceId: actor.spaceId,
+    });
+    const result = pageAskOutcome(task);
+    yield result.kind === "answer" ? { kind: "unchanged" } : result;
     return;
   }
   const current = await deps.prisma.pageVersion.findUnique({
@@ -64,26 +81,26 @@ export async function* sendPageComments(
     }
     // The turn is over. Only a save made by this turn's own run counts, whatever else changed
     // the page meanwhile and whatever the bot said.
-    const saved = await savedByTurn(deps, actor, input);
+    const saved = (await commentTurn(deps, actor, input))?.saved;
     if (saved) yield { kind: "edited", version: saved };
     else if (event.kind === "answer") yield { kind: "unchanged" };
     else yield event;
   }
 }
 
-async function savedByTurn(deps: RouterDeps, actor: Actor, input: PageEditInput) {
+async function commentTurn(deps: RouterDeps, actor: Actor, input: PageEditInput) {
   const runs = await deps.prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
       userId: actor.userId,
       sourceMessage: { clientNonce: pageAskNonce(input.clientNonce) },
     },
-    select: { pageEdit: true },
+    select: { pageEdit: true, taskId: true },
   });
-  for (const { pageEdit } of runs) {
+  for (const { pageEdit, taskId } of runs) {
     const scope = PageEditScopeSchema.safeParse(pageEdit);
-    if (scope.success && scope.data.pageId === input.pageId && scope.data.saved)
-      return scope.data.saved;
+    if (scope.success && scope.data.pageId === input.pageId)
+      return { taskId, saved: scope.data.saved };
   }
   return undefined;
 }

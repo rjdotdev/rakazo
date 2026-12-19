@@ -156,7 +156,7 @@ export async function* askPageChat(
   yield pageAskOutcome(task, earlierOutput);
 }
 
-function pageAskOutcome(task: PublicTask | null, earlierOutput: string): PageAskEvent {
+export function pageAskOutcome(task: PublicTask | null, earlierOutput = ""): PageAskEvent {
   if (!task || !taskSettled(task.status))
     return {
       kind: "failed",

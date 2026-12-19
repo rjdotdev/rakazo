@@ -253,7 +253,9 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
     it("credits only a save made by the comments' own run, not someone else's", async () => {
       const page = await savePage([], undefined, SOURCE);
       const thread = await system.thread.findFirstOrThrow({ where: { botId } });
-      const events = send(page.id, [comment("a", "Ship on Friday.", "Thursday")]);
+      const nonce = `nonce-${randomUUID()}`;
+      const queued = [comment("a", "Ship on Friday.", "Thursday")];
+      const events = send(page.id, queued, 1, nonce);
       const next = () => runAsTenant(actor, () => events.next());
       expect((await next()).value).toEqual({ kind: "working" });
       const asked = await system.message.findFirstOrThrow({
@@ -281,6 +283,9 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         }),
       );
       expect((await done).value).toEqual({ kind: "unchanged" });
+      const again = send(page.id, queued, 1, nonce);
+      expect((await runAsTenant(actor, () => again.next())).value).toEqual({ kind: "unchanged" });
+      expect(await sentToBot()).toBe(1);
     });
 
     it("does not join comments to a run already working, which would lose their scope", async () => {
