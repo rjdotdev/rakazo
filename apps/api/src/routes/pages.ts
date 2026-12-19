@@ -34,6 +34,7 @@ import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 export function pagesRoutes(ctx: RouterContext) {
   const { deps, authed, codexCatalog } = ctx;
+  const actions = pageActionRunner(deps);
   const pageDeps = () => ({
     prisma: deps.prisma,
     secrets: deps.secrets,
@@ -134,13 +135,13 @@ export function pagesRoutes(ctx: RouterContext) {
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
       actionPreview: authed.pages.actionPreview.handler(({ context, input }) =>
-        pageActionRunner(deps).preview(context.actor, input),
+        actions.preview(context.actor, input),
       ),
       allowActions: authed.pages.allowActions.handler(({ context, input }) =>
-        pageActionRunner(deps).allow(context.actor, input),
+        actions.allow(context.actor, input),
       ),
       runAction: authed.pages.runAction.handler(({ context, input }) =>
-        pageActionRunner(deps).run(context.actor, input),
+        actions.run(context.actor, input),
       ),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),

@@ -21,7 +21,7 @@ import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
-import type { PageActionReport } from "./page-action-report";
+import type { PageRunHandlers } from "./use-page-actions";
 
 /** The owner's comment mode, as the frame is asked to show it and reports it. */
 export type PageFrameComments = FrameComments & {
@@ -54,7 +54,7 @@ export function PageFrame({
   onEscape,
   comments,
   swap,
-}: {
+}: PageRunHandlers & {
   document: string;
   title: string;
   interactive?: boolean;
@@ -65,12 +65,6 @@ export function PageFrame({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot; without it the page asks nothing. */
   onAsk?: (text: string) => Promise<string | null>;
-  onRunRoutine?: (id: string, report: PageActionReport) => void;
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
-  onRunAction?: (
-    request: { id: string; values?: Record<string, string | number> },
-    report: PageActionReport,
-  ) => void;
   /**
    * Reads a live source as the person viewing; without it the page keeps its snapshots. Only an
    * interactive frame is answered, and the page supplies nothing but the source's id.

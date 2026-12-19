@@ -19,7 +19,7 @@ import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
 import type { PageToolDeps } from "./page-tool-call.js";
-import { PageToolRefused, runPageTool } from "./page-tool-call.js";
+import { PageToolRefused, resolvePageTool } from "./page-tool-call.js";
 
 type Viewer = { userId: string; spaceId: string };
 
@@ -98,13 +98,14 @@ export function createPageSourceReader(
   ): Promise<PageSourceRead> {
     let data: unknown;
     try {
-      data = await runPageTool(
+      const tool = await resolvePageTool(
         deps,
         viewer,
         { pageId: input.pageId, what: `source ${input.sourceId}`, tool: binding.tool },
         binding.args ?? {},
         { write: false, timeoutMs },
       );
+      data = await tool.execute();
     } catch (error) {
       if (error instanceof PageToolRefused) throw refuse(error.code);
       throw error;

@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 import { parseDay } from "./calendar.js";
+import type { Tone } from "./data.js";
 import { toneClass } from "./data.js";
 import { finite } from "./dataviz.js";
 import { Inline } from "./inline.js";
@@ -9,10 +10,6 @@ import { useWords } from "./labels.js";
 const DAY_MS = 86_400_000;
 const percent = (value: number) => `${Number(value.toFixed(3))}%`;
 
-/**
- * The one big thing a page opens with: a sentence set large, with an optional figure above it
- * (a giant number, a date, a verdict word) that carries the tone.
- */
 export function Statement({
   figure,
   tone,
@@ -20,8 +17,7 @@ export function Statement({
   children,
 }: {
   figure?: ReactNode;
-  tone?: "success" | "warning" | "danger" | "accent" | "info";
-  /** Sets the statement full width on a tinted or solid band, the way a page opens. */
+  tone?: Tone;
   band?: "tint" | "solid";
   children?: ReactNode;
 }) {
@@ -49,7 +45,6 @@ export function Statement({
   );
 }
 
-/** One measure against its limit, as a ring with the figure in the middle. */
 export function Gauge({
   value,
   max = 100,
@@ -60,9 +55,8 @@ export function Gauge({
   value?: number;
   max?: number;
   label?: string;
-  /** What the middle says; the share as a percentage by default. */
   display?: ReactNode;
-  tone?: "success" | "warning" | "danger" | "accent" | "info";
+  tone?: Tone;
 }) {
   const words = useWords();
   const limit = finite(max) && max > 0 ? max : 100;
@@ -105,15 +99,12 @@ export function Gauge({
 
 type TimelineItem = {
   label?: string;
-  /** "YYYY-MM-DD". */
   start?: string;
-  /** "YYYY-MM-DD"; without it, or before the start, the item is a milestone. */
   end?: string;
-  tone?: "success" | "warning" | "danger" | "accent" | "info";
+  tone?: Tone;
   detail?: string;
 };
 
-/** Work laid out over dates: bars for spans, diamonds for milestones, a line for today. */
 export function Timeline({ items, today }: { items?: TimelineItem[]; today?: string }) {
   const words = useWords();
   const placed = objectItems(items).flatMap((item) => {
@@ -128,16 +119,9 @@ export function Timeline({ items, today }: { items?: TimelineItem[]; today?: str
   const at = (time: number) => ((time - low) / (high - low)) * 100;
   const day = (time: number) =>
     words.date(time, { month: "short", day: "numeric", timeZone: "UTC" });
-  const first = new Date(low);
   const ticks = [low];
-  // The first of each month inside the span, so a long plan keeps its bearings.
-  for (
-    let month = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1);
-    month < high;
-    month = Date.UTC(new Date(month).getUTCFullYear(), new Date(month).getUTCMonth() + 1, 1)
-  ) {
-    ticks.push(month);
-  }
+  const month = new Date(low);
+  while (month.setUTCMonth(month.getUTCMonth() + 1, 1) < high) ticks.push(month.getTime());
   const now = parseDay(today)?.getTime();
   return (
     <div className="rk-timeline">

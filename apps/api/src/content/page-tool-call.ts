@@ -22,13 +22,10 @@ type Viewer = { userId: string; spaceId: string };
 
 export type PageToolDeps = {
   connector: Pick<ConnectorProvider, "discoverTools" | "execute" | "resolveCall">;
-  /** The connected apps the viewer may use in their own Space. */
   context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
-  /** The viewer's own approval rules. */
   rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
 
-/** Why a page's tool did not run or did not finish; a code only, nothing the tool said. */
 export class PageToolRefused extends Error {
   constructor(readonly code: PageSourceError) {
     super(code);
@@ -36,44 +33,13 @@ export class PageToolRefused extends Error {
   }
 }
 
-/** The viewer's connector tool a page's call resolves to, before anything is sent. */
-export type ResolvedPageTool = {
-  /** The tool as the viewer's connector names it, and the accounts it would use. */
-  label: string;
-  accounts: string[];
-  /** Names the tool and every credential the call could run with, so a changed one needs a new preview. */
-  identity: string;
-  execute: () => Promise<unknown>;
-};
-
-/**
- * Runs one connector tool a page declares, as the viewer: with their connected apps and their
- * approval rules, never the page owner's. A read takes only tools declared read-only. A write
- * takes any tool the viewer's rules do not block; the viewer's confirmation, asked by the host
- * before this runs, stands in for the approval the rules would otherwise ask for.
- */
-export async function runPageTool(
-  deps: PageToolDeps,
-  viewer: Viewer,
-  page: { pageId: string; what: string; tool: string },
-  args: Record<string, unknown>,
-  options: { write: boolean; timeoutMs: number },
-): Promise<unknown> {
-  return (await resolvePageTool(deps, viewer, page, args, options)).execute();
-}
-
-/**
- * Finds and checks the viewer's tool for a page call, with their rules, and returns it ready to
- * run. Nothing is sent until `execute`. `executionId` names the call to the provider, so one
- * confirmed run keeps one identity across attempts.
- */
 export async function resolvePageTool(
   deps: PageToolDeps,
   viewer: Viewer,
   page: { pageId: string; what: string; tool: string },
   args: Record<string, unknown>,
   options: { write: boolean; timeoutMs: number; executionId?: string },
-): Promise<ResolvedPageTool> {
+) {
   const operationId =
     options.executionId ??
     `${options.write ? "page-action" : "page-source"}:${page.pageId}:${Date.now()}`;
@@ -121,23 +87,16 @@ export async function resolvePageTool(
     approval.name,
     ctx.connectedConnections?.map((row) => row.externalId),
   );
-  const rules = await deps.rules(viewer);
-  const readOnly = declaredRead(resolved.tool);
+  const policy = {
+    toolName: approval.name,
+    toolAliases: approval.aliases,
+    connectorKind,
+    readOnly: declaredRead(resolved.tool),
+    rules: await deps.rules(viewer),
+  };
   const refused = options.write
-    ? resolveActionApprovalDetail({
-        toolName: approval.name,
-        toolAliases: approval.aliases,
-        connectorKind,
-        readOnly,
-        rules,
-      }).decision === "deny"
-    : watchToolRefusal({
-        toolName: approval.name,
-        toolAliases: approval.aliases,
-        connectorKind,
-        readOnly,
-        rules,
-      });
+    ? resolveActionApprovalDetail(policy).decision === "deny"
+    : watchToolRefusal(policy);
   if (refused) throw new PageToolRefused("forbidden");
   const run = resolved;
   const { route } = run.tool;

@@ -383,6 +383,29 @@ describeLive("live page sources", () => {
     expect(sends()).toHaveLength(2);
   });
 
+  it("retains an uncertain write across retries and warns on another preview", async () => {
+    const owner = await viewer("uncertain-owner", { connected: true });
+    const bot = await createBot(app, owner.cookie, "Mail");
+    const actions = { send: { label: "Send", tool: "GMAIL_SEND_EMAIL", args: { subject: "Hi" } } };
+    const pageId = await savePage(
+      owner.cookie,
+      bot.id,
+      `/* page-actions\n${JSON.stringify(actions)}\n*/\nexport default () => <Page title="Mail"><RunActionButton label="Send" action="send" /></Page>;`,
+    );
+    const ref = { pageId, version: 1, actionId: "send" };
+    await rpc(app, owner.cookie, "pages/allowActions", { pageId, version: 1 });
+    const preview = () =>
+      rpc<{ confirmation: string; does: string }>(app, owner.cookie, "pages/actionPreview", ref);
+    const { confirmation } = await preview();
+    const run = () => raw(app, owner.cookie, "pages/runAction", { ...ref, confirmation });
+    const before = fake.executions.length;
+    expect((await run()).status).toBe(503);
+    expect((await run()).status).toBe(409);
+    expect((await preview()).does).toContain("Check the connected app");
+    expect((await preview()).does).toContain("Check the connected app");
+    expect(fake.executions).toHaveLength(before + 1);
+  });
+
   it("needs a new preview when the viewer's connection changes after the first one", async () => {
     const owner = await viewer("rebind-owner", { connected: true });
     const bot = await createBot(app, owner.cookie, "Rebind bot");

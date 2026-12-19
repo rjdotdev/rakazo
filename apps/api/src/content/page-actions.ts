@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { stableStringify } from "@rakazo/adapters";
 import type {
   Actor,
-  PageAction,
   PageActionPreview,
   PageActionRequest,
   PageActionRunInput,
@@ -10,258 +9,199 @@ import type {
 } from "@rakazo/contracts";
 import { pageActionArgs } from "@rakazo/contracts";
 import { ClientError, humanizeToolName } from "@rakazo/core";
-import type { Prisma, PrismaClient } from "@rakazo/db";
-import {
-  allowPageActions,
-  finishPageAction,
-  IsolationError,
-  offerPageAction,
-  readActionsConsent,
-  takePageActionOffer,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { IsolationError, writePageGrant } from "@rakazo/db";
 import { pageActions } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview, writePageReview } from "./page-collaboration.js";
 import { pageToolDeps } from "./page-source.js";
-import type { PageToolDeps, ResolvedPageTool } from "./page-tool-call.js";
+import type { PageToolDeps } from "./page-tool-call.js";
 import { PageToolRefused, resolvePageTool } from "./page-tool-call.js";
 
-const RUN_TIMEOUT_MS = 30_000;
-const RUNS_PER_MINUTE = 20;
-const MINUTE_MS = 60_000;
-
-const REFUSALS: Record<PageSourceError | "unfinished", string> = {
+const REFUSALS: Record<PageSourceError, string> = {
   not_connected: "Connect the app this action uses, then try again.",
   forbidden: "Your approval rules block this action.",
   too_large: "The action's result was too large.",
   rate_limited: "Too many actions in a minute. Try again soon.",
   failed: "The action could not be done.",
-  unfinished: "This action may not have finished. Check the connected app before trying again.",
 };
+const uncertain = "This action may not have finished. Check the connected app before trying again.";
+const digest = (value: unknown) =>
+  createHash("sha256").update(stableStringify(value)).digest("hex");
+type Version = Pick<PageActionRequest, "pageId" | "version">;
 
-/** What the reader allows: the whole declaration, so adding or changing an action asks again. */
-function pageActionsDigest(actions: Record<string, PageAction>): string {
-  return createHash("sha256").update(stableStringify(actions)).digest("hex");
-}
-
-type Declared = {
-  actions: Record<string, PageAction>;
-  digest: string;
-  allowed: boolean;
-  page: { id: string; spaceId: string };
-};
-
-/** The current version's actions from the stored source, and whether the reader allowed exactly them. */
-async function declaredActions(
-  tx: Prisma.TransactionClient,
-  viewer: Actor,
-  input: { pageId: string; version: number },
-  page: { id: string; spaceId: string; currentVersion: number },
-): Promise<Declared> {
-  if (page.currentVersion !== input.version) {
+function checkVersion(page: { currentVersion: number }, input: Version) {
+  if (page.currentVersion !== input.version)
     throw new ClientError("CONFLICT", "The page changed. Reopen it before using its actions.");
-  }
-  const stored = await tx.pageVersion.findUnique({
-    where: { pageId_version: { pageId: input.pageId, version: input.version } },
-    select: { source: true },
-  });
-  if (!stored) throw new IsolationError();
-  let actions: Record<string, PageAction> = {};
-  try {
-    actions = pageActions(stored.source);
-  } catch {}
-  const digest = pageActionsDigest(actions);
-  const consent = await readActionsConsent(tx, input.pageId, viewer.userId);
-  return { actions, digest, allowed: consent === digest, page };
 }
 
-function chosen(declared: Declared, input: PageActionRequest) {
-  const action = Object.hasOwn(declared.actions, input.actionId)
-    ? declared.actions[input.actionId]
-    : undefined;
-  if (!action) throw new ClientError("NOT_FOUND", "This page does not offer that action.");
-  const built = pageActionArgs(action, input.values);
-  if ("error" in built) throw new ClientError("BAD_REQUEST", built.error);
-  return { action, args: built.args };
-}
-
-/** Binds the random bytes to the viewer, version, declaration, action, arguments and resolved tool. */
-function offerOf(
-  nonce: string,
-  viewer: Actor,
-  input: PageActionRequest,
-  declared: Declared,
-  args: Record<string, unknown>,
-  tool: ResolvedPageTool,
-) {
-  return createHash("sha256")
-    .update(
-      stableStringify([
-        nonce,
-        viewer.userId,
-        input.pageId,
-        input.version,
-        input.actionId,
-        args,
-        declared.digest,
-        tool.identity,
-      ]),
-    )
-    .digest("hex");
-}
-
-const shown = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
-
-const runners = new WeakMap<object, ReturnType<typeof createPageActionRunner>>();
-
-/** The one runner of a server's page actions, so its limits are shared. */
 export function pageActionRunner(deps: {
   prisma: PrismaClient;
   connectors: PageToolDeps["connector"];
 }) {
-  let runner = runners.get(deps.prisma);
-  if (!runner) {
-    runner = createPageActionRunner({ ...pageToolDeps(deps), prisma: deps.prisma });
-    runners.set(deps.prisma, runner);
+  const { prisma } = deps;
+  const tools = pageToolDeps(deps);
+  const runs = windowCounter(60_000);
+
+  async function declaration(viewer: Actor, input: Version) {
+    return readPageReview(
+      prisma,
+      viewer,
+      input.pageId,
+      async (tx, { page }) => {
+        checkVersion(page, input);
+        const stored = await tx.pageVersion.findUnique({
+          where: { pageId_version: { pageId: input.pageId, version: input.version } },
+          select: { source: true },
+        });
+        if (!stored) throw new IsolationError();
+        const actions = pageActions(stored.source);
+        if (!Object.keys(actions).length)
+          throw new ClientError("NOT_FOUND", "This page offers no actions.");
+        return { actions, actionsConsent: digest(actions) };
+      },
+      true,
+    );
   }
-  return runner;
-}
 
-function createPageActionRunner(deps: PageToolDeps & { prisma: PrismaClient }) {
-  const runs = windowCounter(MINUTE_MS);
-
-  function refused(error: unknown): never {
-    if (error instanceof PageToolRefused) {
+  async function resolve(viewer: Actor, input: PageActionRequest, confirmation: string) {
+    const { actions, actionsConsent } = await declaration(viewer, input);
+    const { pageId, version, actionId } = input;
+    const action = Object.hasOwn(actions, actionId) ? actions[actionId] : undefined;
+    if (!action) throw new ClientError("NOT_FOUND", "This page does not offer that action.");
+    const built = pageActionArgs(action, input.values);
+    if ("error" in built) throw new ClientError("BAD_REQUEST", built.error);
+    const { args } = built;
+    try {
+      const tool = await resolvePageTool(
+        tools,
+        viewer,
+        { pageId, what: `action ${actionId}`, tool: action.tool },
+        args,
+        { write: true, timeoutMs: 30_000, executionId: `page-action:${pageId}:${confirmation}` },
+      );
+      const request = digest([viewer.userId, pageId, action.tool, args, tool.identity]);
+      const offer = digest([request, version, actionId, actionsConsent, confirmation]);
+      return { actions, actionsConsent, action, args, tool, offer, request };
+    } catch (error) {
+      if (!(error instanceof PageToolRefused)) throw error;
       throw new ClientError(
         error.code === "forbidden" ? "FORBIDDEN" : "SERVICE_UNAVAILABLE",
         REFUSALS[error.code],
       );
     }
-    throw error;
-  }
-
-  /** The declared action and the viewer's own tool for it; preview and run resolve the same way. */
-  async function resolve(viewer: Actor, input: PageActionRequest, executionId?: string) {
-    const { action, args } = await readPageReview(
-      deps.prisma,
-      viewer,
-      input.pageId,
-      async (tx, { page }) => chosen(await declaredActions(tx, viewer, input, page), input),
-      true,
-    );
-    try {
-      const tool = await resolvePageTool(
-        deps,
-        viewer,
-        { pageId: input.pageId, what: `action ${input.actionId}`, tool: action.tool },
-        args,
-        { write: true, timeoutMs: RUN_TIMEOUT_MS, executionId },
-      );
-      return { action, args, tool };
-    } catch (error) {
-      return refused(error);
-    }
   }
 
   return {
-    /** What the person is about to confirm, and the declaration they must allow first, if any. */
     async preview(viewer: Actor, input: PageActionRequest): Promise<PageActionPreview> {
-      const { action, args, tool } = await resolve(viewer, input);
       const confirmation = randomBytes(32).toString("hex");
-      return writePageReview(
-        deps.prisma,
+      const { actions, actionsConsent, action, args, tool, offer, request } = await resolve(
+        viewer,
+        input,
+        confirmation,
+      );
+      const grant = await writePageReview(
+        prisma,
         viewer,
         input.pageId,
-        async (tx, { page }) => {
-          const declared = await declaredActions(tx, viewer, input, page);
-          await offerPageAction(
-            tx,
-            page,
-            viewer.userId,
-            offerOf(confirmation, viewer, input, declared, args, tool),
-          );
-          return {
-            label: action.label,
-            does: tool.accounts.length ? `${tool.label} (${tool.accounts.join(", ")})` : tool.label,
-            details: Object.entries(args).map(([name, value]) => ({
-              name: humanizeToolName(name),
-              value: shown(value),
-            })),
-            confirmation,
-            consent: declared.allowed
-              ? null
-              : Object.values(declared.actions).map(({ label, tool }) => ({
-                  label,
-                  does: humanizeToolName(tool),
-                })),
-          };
+        (tx, { page }) => {
+          checkVersion(page, input);
+          return writePageGrant(tx, page, viewer.userId, { actionConfirmation: offer });
         },
         true,
       );
+      const account = tool.accounts.length ? ` (${tool.accounts.join(", ")})` : "";
+      const pending = grant.actionReceipts.some((receipt) => receipt.startsWith(`${request}:`));
+      return {
+        label: action.label,
+        does: `${tool.label}${account}${pending ? ` — ${uncertain}` : ""}`,
+        details: Object.entries(args).map(([name, value]) => ({
+          name: humanizeToolName(name),
+          value: typeof value === "string" ? value : JSON.stringify(value),
+        })),
+        confirmation,
+        consent:
+          grant.actionsConsent === actionsConsent
+            ? null
+            : Object.values(actions).map(({ label, tool }) => ({
+                label,
+                does: humanizeToolName(tool),
+              })),
+      };
     },
-
-    async allow(viewer: Actor, input: { pageId: string; version: number }) {
+    async allow(viewer: Actor, input: Version) {
+      const { actionsConsent } = await declaration(viewer, input);
       await writePageReview(
-        deps.prisma,
+        prisma,
         viewer,
         input.pageId,
-        async (tx, { page }) => {
-          const declared = await declaredActions(tx, viewer, input, page);
-          if (!Object.keys(declared.actions).length) {
-            throw new ClientError("NOT_FOUND", "This page offers no actions.");
-          }
-          await allowPageActions(tx, page, viewer.userId, declared.digest);
+        (tx, { page }) => {
+          checkVersion(page, input);
+          return writePageGrant(tx, page, viewer.userId, { actionsConsent });
         },
         true,
       );
       return { ok: true as const };
     },
-
     async run(viewer: Actor, input: PageActionRunInput) {
-      if (runs(`${viewer.spaceId}:${viewer.userId}:${input.pageId}`) > RUNS_PER_MINUTE) {
+      const { pageId } = input;
+      const { userId } = viewer;
+      if (runs(`${viewer.spaceId}:${userId}:${pageId}`) > 20)
         throw new ClientError("TOO_MANY_REQUESTS", REFUSALS.rate_limited);
-      }
-      const { args, tool } = await resolve(
+      const { tool, offer, actionsConsent, request } = await resolve(
         viewer,
         input,
-        `page-action:${input.pageId}:${input.confirmation}`,
+        input.confirmation,
       );
-      // Spent under the page lock; the connector is called after it is released.
-      const { outcome, offer } = await writePageReview(
-        deps.prisma,
+      const where = { pageId_userId: { pageId, userId } };
+      const started = `${request}:${offer}`;
+      const execute = await writePageReview(
+        prisma,
         viewer,
-        input.pageId,
+        pageId,
         async (tx, { page }) => {
-          const declared = await declaredActions(tx, viewer, input, page);
-          if (!declared.allowed) {
+          checkVersion(page, input);
+          const grant = await tx.pageReaderState.findUnique({
+            where,
+            select: { actionsConsent: true, actionConfirmation: true, actionReceipts: true },
+          });
+          if (grant?.actionsConsent !== actionsConsent)
             throw new ClientError("FORBIDDEN", "Allow this page's actions before running one.");
-          }
-          const offer = offerOf(input.confirmation, viewer, input, declared, args, tool);
-          return {
-            offer,
-            outcome: await takePageActionOffer(tx, input.pageId, viewer.userId, offer),
-          };
+          if (grant.actionConfirmation !== offer)
+            throw new ClientError("CONFLICT", "This action was not confirmed. Review it again.");
+          if (grant.actionReceipts.includes(offer)) return false;
+          if (grant.actionReceipts.includes(started)) throw new ClientError("CONFLICT", uncertain);
+          await tx.pageReaderState.update({
+            where,
+            data: { actionReceipts: [started, ...grant.actionReceipts.slice(0, 63)] },
+          });
+          return true;
         },
         true,
       );
-      if (outcome === "done") return { ok: true as const };
-      if (outcome === "started") throw new ClientError("CONFLICT", REFUSALS.unfinished);
-      if (outcome === "none") {
-        throw new ClientError("CONFLICT", "This action was not confirmed. Review it again.");
+      if (execute) {
+        try {
+          await tool.execute();
+          await writePageReview(
+            prisma,
+            viewer,
+            pageId,
+            async (tx) => {
+              const { actionReceipts } = await tx.pageReaderState.findUniqueOrThrow({
+                where,
+                select: { actionReceipts: true },
+              });
+              await tx.pageReaderState.update({
+                where,
+                data: { actionReceipts: actionReceipts.map((r) => (r === started ? offer : r)) },
+              });
+            },
+            true,
+          );
+        } catch {
+          throw new ClientError("SERVICE_UNAVAILABLE", uncertain);
+        }
       }
-      try {
-        await tool.execute();
-      } catch {
-        // The provider may have acted before the failure, so the spent offer is not run again.
-        throw new ClientError("SERVICE_UNAVAILABLE", REFUSALS.unfinished);
-      }
-      await writePageReview(
-        deps.prisma,
-        viewer,
-        input.pageId,
-        (tx) => finishPageAction(tx, input.pageId, viewer.userId, offer),
-        true,
-      );
       return { ok: true as const };
     },
   };

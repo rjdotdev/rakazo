@@ -50,6 +50,7 @@ import {
   neverAsks,
 } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { pageSaveErrors } from "./page-save.prompt.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import type { PageImageSources } from "./run-tools-page-images.js";
@@ -222,7 +223,7 @@ function dataOnlyRefusal(
 ): string | undefined {
   if (args.dataOnly !== true && ctx.run.trigger !== "routine") return undefined;
   if (metadataGiven(args))
-    return "A data-only save changes only the page's data: pass edits or source for its values, without a title, images, icon or pin. Nothing was saved.";
+    return pageSaveErrors.metadata;
   const problem = dataOnlyProblem(current, source);
   return problem && `${problem} Nothing was saved.`;
 }
@@ -444,7 +445,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   // spots, and a routine's save or a dataOnly one on the page's data.
   if (args.dataOnly === true && (!page || (!hasSource && !hasEdits))) {
     return {
-      error: "dataOnly changes an existing page: pass its pageId with edits or source.",
+      error: pageSaveErrors.dataOnly,
       unchanged: true,
     };
   }

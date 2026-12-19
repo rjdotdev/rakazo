@@ -15,12 +15,25 @@ export function buildPageRuntime(): Promise<string> {
   return buildViewerRuntime({ entryPoints: [require.resolve("@rakazo/page-kit/runtime")] });
 }
 
-/** A library is the whole package under one global, so a page can import any part of it. */
-export const buildPageLibrary = (name: PageLibrary) =>
-  buildViewerRuntime({
-    stdin: { contents: `export * from "${name}"`, resolveDir: here },
-    globalName: `__rakazoLib_${name}`,
-  });
+const faces = {
+  "font-serif": ["fraunces", "Fraunces"],
+  "font-mono": ["jetbrains-mono", "JetBrains Mono"],
+  "font-grotesk": ["space-grotesk", "Space Grotesk"],
+} as const;
+export async function buildPageLibrary(name: PageLibrary) {
+  if (name === "d3" || name === "three")
+    return buildViewerRuntime({
+      stdin: { contents: `export * from "${name}"`, resolveDir: here },
+      globalName: `__rakazoLib_${name}`,
+    });
+  const [id, family] = faces[name];
+  const { readFile } = await import("node:fs/promises");
+  const data = await readFile(
+    require.resolve(`@fontsource/${id}/files/${id}-latin-600-normal.woff2`),
+    "base64",
+  );
+  return `document.fonts.add(new FontFace("${family}","url(data:font/woff2;base64,${data})",{weight:"600"}));`;
+}
 
 export async function buildPageLibraries(): Promise<Record<PageLibrary, string>> {
   const built = await Promise.all(

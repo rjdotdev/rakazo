@@ -7,7 +7,7 @@ import { useCallback, useState } from "react";
 import type { PageFrameComments } from "./PageFrame";
 import { PageFrame } from "./PageFrame";
 import { PageLoading, PageNotice } from "./PageNotice";
-import type { PageActionReport } from "./page-action-report";
+import type { PageRunHandlers } from "./use-page-actions";
 
 /** How long a page may take to draw before the view offers to load it again. */
 const FRAME_TIMEOUT_MS = 15_000;
@@ -53,16 +53,10 @@ export function PageDrawing({
   onClose,
   comments,
   swap,
-}: {
+}: PageRunHandlers & {
   drawing: PageDrawingState;
   title: string;
   onReply?: (text: unknown) => void;
-  onRunRoutine?: (id: string, report: PageActionReport) => void;
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
-  onRunAction?: (
-    request: { id: string; values?: Record<string, string | number> },
-    report: PageActionReport,
-  ) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
