@@ -10,9 +10,10 @@ const source = (stock: number, heading = "Stock") => `/* page-sources
 export default function App() {
   const stock = useSource("stock");
   const [taps, setTaps] = useState(0);
+  const picture = useMemo(() => <Image src="image:stock" alt="Stock" />, []);
   return (
     <Page title="${heading}">
-      <Image src="image:stock" alt="Stock" />
+      {picture}
       <Text>{stock.value.count} in stock</Text>
       <Button label="Tap" onClick={() => setTaps(taps + 1)} />
       <Text>{taps} taps</Text>
