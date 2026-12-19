@@ -42,15 +42,18 @@ export const PageAskInputSchema = z.strictObject({
 export type PageAskInput = z.infer<typeof PageAskInputSchema>;
 
 /** `working` repeats while the bot runs, so a waiting client knows the request is alive. */
-export const PageAskEventSchema = z.discriminatedUnion("kind", [
+export const PageTurnEvents = [
   z.strictObject({ kind: z.literal("working") }),
-  z.strictObject({ kind: z.literal("answer"), text: z.string().max(PAGE_ANSWER_MAX_LENGTH) }),
   z.strictObject({
     kind: z.literal("failed"),
     message: z.string().max(500),
     /** The bot is still at work, so the request may still finish and must not be sent again. */
     stillWorking: z.literal(true).optional(),
   }),
+] as const;
+export const PageAskEventSchema = z.discriminatedUnion("kind", [
+  ...PageTurnEvents,
+  z.strictObject({ kind: z.literal("answer"), text: z.string().max(PAGE_ANSWER_MAX_LENGTH) }),
 ]);
 export type PageAskEvent = z.infer<typeof PageAskEventSchema>;
 

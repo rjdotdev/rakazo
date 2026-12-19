@@ -64,7 +64,6 @@ import {
 } from "../content/artifacts.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
-import { refuseScopedSteering } from "./scoped-steering.js";
 import {
   enqueueRunsNeedingContinue,
   replayExistingSend,
@@ -398,15 +397,18 @@ export async function sendThreadMessage(
         ...(replyToMessageId ? { replyToMessageId } : {}),
         answerMessageId: message.id,
       });
-      const targetedQuestionRun = (
+      const checkSteeringTarget = (
         runs: readonly { id: string; status: string; userId: string }[],
-      ) =>
-        runs.find(
+      ) => {
+        if (input.pageEdit && runs.length)
+          throw new ClientError("CONFLICT", "The bot is busy. Send the comments later.");
+        return runs.find(
           (run) =>
             run.id === repliedQuestionRunId &&
             run.status === "waiting_input" &&
             run.userId === actor.userId,
         )?.id;
+      };
 
       if (target.kind === "bot") {
         const mentionTargets = splitMentionTargets(input.mentions);
@@ -493,8 +495,7 @@ export async function sendThreadMessage(
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
         const answered: typeof activeRuns = [];
-        const targetedRunId = targetedQuestionRun(activeRuns);
-        refuseScopedSteering(input.pageEdit, activeRuns);
+        const targetedRunId = checkSteeringTarget(activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
@@ -804,8 +805,7 @@ export async function sendThreadMessage(
       const rank = (candidate: (typeof activeRuns)[number]) =>
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
-      const targetedRunId = targetedQuestionRun(activeRuns);
-      refuseScopedSteering(input.pageEdit, activeRuns);
+      const targetedRunId = checkSteeringTarget(activeRuns);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.

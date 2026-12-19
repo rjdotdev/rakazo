@@ -6,8 +6,7 @@ import { pageReviewContent } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
-import { memo, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
@@ -28,7 +27,6 @@ import { errorCode } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
 import { PageCommentLayer } from "./PageCommentLayer";
-import { PageCommentPill } from "./PageCommentPill";
 import { PageCommentToggle } from "./PageCommentToggle";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
@@ -165,15 +163,9 @@ function OpenPage({
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
   const data = page.data;
-  const commentSlot = useSyncExternalStore(
-    session.dock.subscribe,
-    () => session.dock.get().commentSlot,
-  );
   const commenting = usePageCommenting({
     rpc,
-    page: data
-      ? { id: data.id, version: data.version, botId: data.botId, groupId: data.groupId }
-      : undefined,
+    page: data,
     onChanged: reconcile,
   });
   const swap =
@@ -186,7 +178,7 @@ function OpenPage({
   // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
   const sendQueued = useRef(commenting.send);
   sendQueued.current = commenting.send;
-  const queuedCount = pageId !== null && commentable ? commenting.comments.length : 0;
+  const queuedCount = pageId !== null && commentable ? commenting.waiting : 0;
   useEffect(() => {
     session.dock.set({
       comments: queuedCount ? { count: queuedCount, send: () => void sendQueued.current() } : null,
@@ -286,9 +278,6 @@ function OpenPage({
       }
       composer={
         <>
-          {commentSlot && commentable
-            ? createPortal(<PageCommentPill commenting={commenting} />, commentSlot)
-            : null}
           <div ref={setDockNode} />
           {routineAction.dialog}
           {pageActions.dialog}
@@ -298,7 +287,7 @@ function OpenPage({
         commentable
           ? {
               ...commenting.frame,
-              overlay: <PageCommentLayer commenting={commenting} />,
+              overlay: commenting.pick ? <PageCommentLayer commenting={commenting} /> : null,
               onExit: () => commenting.setOn(false),
             }
           : undefined

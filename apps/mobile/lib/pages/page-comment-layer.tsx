@@ -10,12 +10,6 @@ import { useMobileTokens } from "../native/native";
 
 const SEND_ICON = { ios: "arrow.up", android: "arrow-up" } as const;
 
-/**
- * What the owner sees over the page in comment mode that the page's own frame does not draw (it
- * draws the outlines, the numbered badges and the skeleton bars itself, in the page's accent): the
- * one-line input bar docked above the keyboard for the block just tapped, and above the page's
- * bottom the count pill with its round send.
- */
 export function PageCommentLayer({ commenting }: { commenting: PageComments }) {
   const { on, pick } = commenting;
   return (
@@ -31,7 +25,6 @@ export function PageCommentLayer({ commenting }: { commenting: PageComments }) {
   );
 }
 
-/** One pill: the line to type, and a round button that queues the note. */
 function NoteBar({ commenting }: { commenting: PageComments }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -75,31 +68,26 @@ function NoteBar({ commenting }: { commenting: PageComments }) {
   );
 }
 
-/** The count of queued comments that wait, and the round button that sends them all. */
 function QueueBar({ commenting }: { commenting: PageComments }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const { comments, sending } = commenting;
-  // Comments being worked on are not counted: their blocks show the work.
-  const count = comments.filter((comment) => !sending.includes(comment.id)).length;
+  const { waiting: count, sending } = commenting;
   if (!count) return null;
   return (
     <View style={[styles.sheet, { backgroundColor: tokens.popover, borderColor: tokens.border }]}>
-      <View style={styles.row}>
-        <View style={[styles.pill, { backgroundColor: tokens.primary }]}>
-          <Text style={[styles.pillText, { color: tokens.primaryForeground }]}>
-            {t`${plural(count, { one: "# comment", other: "# comments" })}`}
-          </Text>
-        </View>
-        <NativeActionButton
-          accessibilityLabel={t`${plural(count, { one: "Send # comment", other: "Send # comments" })}`}
-          icon={SEND_ICON}
-          size="compact"
-          fill={false}
-          disabled={sending.length > 0}
-          onPress={() => void commenting.send()}
-        />
+      <View style={[styles.pill, { backgroundColor: tokens.primary }]}>
+        <Text style={[styles.pillText, { color: tokens.primaryForeground }]}>
+          {t`${plural(count, { one: "# comment", other: "# comments" })}`}
+        </Text>
       </View>
+      <NativeActionButton
+        accessibilityLabel={t`${plural(count, { one: "Send # comment", other: "Send # comments" })}`}
+        icon={SEND_ICON}
+        size="compact"
+        fill={false}
+        disabled={sending.length > 0}
+        onPress={() => void commenting.send()}
+      />
     </View>
   );
 }
@@ -107,6 +95,9 @@ function QueueBar({ commenting }: { commenting: PageComments }) {
 const styles = StyleSheet.create({
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0, padding: 12, gap: 8 },
   sheet: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
     gap: 10,
     padding: 12,
     borderRadius: 18,
@@ -123,7 +114,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   field: { ...typeScale.body, flex: 1, minHeight: 36, paddingVertical: 0 },
-  row: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10 },
   pill: {
     flexDirection: "row",
     alignItems: "center",

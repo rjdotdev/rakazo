@@ -129,6 +129,27 @@ it("keeps the pick when the queue is full, so the note is not lost", () => {
   expect(comments.pick).not.toBeNull();
 });
 
+it("keeps the draft when another tab takes the last slot before the write", () => {
+  act(() => root.render(<Probe events={[]} />));
+  act(() => comments.frame.onPick(pick));
+  kept = Array.from({ length: 64 }, (_, index) => ({
+    id: `other-${index}`,
+    anchor: { ...pick.anchor, version: 3 },
+    label: "Chart",
+    note: "n",
+  }));
+  act(() => void comments.add("Still typing"));
+  expect(kept).toHaveLength(64);
+  expect(comments.full).toBe(true);
+  expect(comments.pick).toEqual(pick);
+});
+
+it("distinguishes a pending turn from a failed one", async () => {
+  await queueAndSend([{ kind: "failed", message: "waiting", stillWorking: true }]);
+  expect(onFailed).toHaveBeenCalledWith(true);
+  expect(kept).toHaveLength(1);
+});
+
 it("sends again under the same nonce after a lost response, and under a new one after a failed turn", async () => {
   act(() => root.render(<Probe events={[]} lose />));
   act(() => comments.frame.onPick(pick));

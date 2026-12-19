@@ -13,6 +13,15 @@ const comment = {
 
 beforeEach(() => files.clear());
 
+it("keeps the note in memory when the phone cannot save it", () => {
+  const write = vi.spyOn(files, "set").mockImplementationOnce(() => {
+    throw new Error("full");
+  });
+  pageCommentStore.write("full", [comment]);
+  write.mockRestore();
+  expect(pageCommentStore.read("full")).toEqual([comment]);
+});
+
 it("keeps a page's queue across launches, and forgets it once it is empty", () => {
   expect(pageCommentStore.read("p1")).toEqual([]);
   pageCommentStore.write("p1", [comment, { ...comment, id: "c2", note: "Longer" }]);

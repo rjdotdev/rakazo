@@ -1,7 +1,8 @@
 /// <reference path="./sucrase-parser.d.ts" />
 // Sucrase's own parser, pinned with it, so the ranges are the ones the compiler reads.
-import { parse } from "sucrase/dist/parser/index.js";
+import { shippedHash } from "@rakazo/core";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
+import { pageTokens } from "./shape.js";
 
 /** One JSX element in the page source: where it sits, what it is called, and what it says. */
 type SourceElement = {
@@ -15,40 +16,21 @@ type SourceElement = {
 
 /** Eight hex digits that change with the text. It tells edited text from moved text, nothing more. */
 export function sourceHash(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < text.length; index++) {
-    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
+  return shippedHash(text).toString(16).padStart(8, "0");
 }
 
 const FRAGMENTS = new Set(["Fragment", "React.Fragment"]);
 
-type Frame = { start: number; name: string; nameEnd: number; opening: boolean };
+type Frame = Pick<SourceElement, "start" | "name" | "nameEnd">;
 
 /**
  * Every JSX element of a page, in source order of their start. Fragments have no name to stamp and
  * are left out. A source the parser rejects has none.
  */
 export function pageElements(source: string): SourceElement[] {
-  let tokens: ReturnType<typeof parse>["tokens"];
-  try {
-    tokens = parse(source, true, false, false).tokens;
-  } catch {
-    return [];
-  }
+  const tokens = pageTokens(source);
   const found: SourceElement[] = [];
   const open: Frame[] = [];
-  const finish = (frame: Frame, end: number) => {
-    if (frame.name)
-      found.push({
-        start: frame.start,
-        end,
-        nameEnd: frame.nameEnd,
-        name: frame.name,
-        hash: sourceHash(source.slice(frame.start, end)),
-      });
-  };
   let closing = false;
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index]!;
@@ -70,21 +52,17 @@ export function pageElements(source: string): SourceElement[] {
         start: token.start,
         name: FRAGMENTS.has(name) ? "" : name,
         nameEnd,
-        opening: true,
       });
     } else if (token.type === TokenType.jsxTagEnd) {
-      const top = open.at(-1);
-      if (!top) continue;
-      if (closing) {
-        closing = false;
-        open.pop();
-        finish(top, token.end);
-      } else if (top.opening) {
-        if (tokens[index - 1]?.type === TokenType.slash) {
-          open.pop();
-          finish(top, token.end);
-        } else top.opening = false;
-      }
+      if (!closing && tokens[index - 1]?.type !== TokenType.slash) continue;
+      closing = false;
+      const frame = open.pop();
+      if (frame?.name)
+        found.push({
+          ...frame,
+          end: token.end,
+          hash: sourceHash(source.slice(frame.start, token.end)),
+        });
     }
   }
   return found.sort((a, b) => a.start - b.start || b.end - a.end);
@@ -94,7 +72,7 @@ export function pageElements(source: string): SourceElement[] {
 export function stampElements(source: string): string {
   let out = "";
   let from = 0;
-  for (const element of [...pageElements(source)].sort((a, b) => a.nameEnd - b.nameEnd)) {
+  for (const element of pageElements(source)) {
     out += `${source.slice(from, element.nameEnd)} data-rk="${element.start}:${element.end}:${element.hash}:${element.name}"`;
     from = element.nameEnd;
   }

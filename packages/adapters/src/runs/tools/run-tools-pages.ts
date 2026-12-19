@@ -165,12 +165,6 @@ function metadataGiven(args: Record<string, unknown>): boolean {
   );
 }
 
-/**
- * Why a save by a comment turn goes beyond its comments, or undefined when it stays on them. The
- * turn may save only the page it was sent for, against the version it was sent for, and only by
- * edits, with no other change; `editText` holds each edit to a spot. This holds the source to the
- * spots; it does not isolate what a spot's own text may become.
- */
 function scopeProblem(
   ctx: RunContext,
   page: { id: string; currentVersion: number } | null,
@@ -178,15 +172,10 @@ function scopeProblem(
 ): string | undefined {
   if (ctx.run.pageEdit == null) return undefined;
   const scope = pageEditScope(ctx);
-  if (!scope)
-    return "This turn's comments could not be read, so it cannot save. Nothing was saved.";
-  if (!page || page.id !== scope.pageId)
-    return "This turn answers comments on one page and can save only that page. Nothing was saved.";
-  if (page.currentVersion !== scope.version)
-    return "The page changed after these comments were sent, or this turn already saved it. Nothing was saved.";
-  return !editsGiven(args) || metadataGiven(args)
-    ? "A comment turn saves only edits to the commented spots, without a title, images, icon or pin. Nothing was saved."
-    : undefined;
+  if (!scope) return pageSaveErrors.invalidScope;
+  if (page?.id !== scope.pageId) return pageSaveErrors.wrongPage;
+  if (page.currentVersion !== scope.version || scope.saved) return pageSaveErrors.stale;
+  if (!editsGiven(args) || metadataGiven(args)) return pageSaveErrors.edits;
 }
 
 /** The source of each spot a comment turn was sent for, numbered as in its request. */
@@ -196,16 +185,12 @@ function commentedSpots(ctx: RunContext, pageId: string, version: number, source
   // A range shared by several comments shows its source once, under the first.
   const shown = new Set<string>();
   return {
-    commentedSpots: scope.spots.map(({ n, start, end }) => {
-      const range = `${start}-${end}`;
-      const first = !shown.has(range);
-      shown.add(range);
-      return {
-        n,
-        start,
-        end,
-        source: first ? source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)) : undefined,
-      };
+    commentedSpots: scope.spots.map((spot) => {
+      const { start, end } = spot;
+      const key = `${start}-${end}`;
+      if (shown.has(key)) return spot;
+      shown.add(key);
+      return { ...spot, source: source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)) };
     }),
   };
 }
@@ -222,8 +207,7 @@ function dataOnlyRefusal(
   source: string,
 ): string | undefined {
   if (args.dataOnly !== true && ctx.run.trigger !== "routine") return undefined;
-  if (metadataGiven(args))
-    return pageSaveErrors.metadata;
+  if (metadataGiven(args)) return pageSaveErrors.metadata;
   const problem = dataOnlyProblem(current, source);
   return problem && `${problem} Nothing was saved.`;
 }

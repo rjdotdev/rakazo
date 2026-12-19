@@ -12,9 +12,12 @@ function folder() {
   );
 }
 const name = (pageId: string) => `${encodeURIComponent(pageId)}.json`;
+const unsaved = new Map<string, PageCommentDraft[]>();
 
 /** The comments queued on this phone for a page; anything unreadable is dropped. */
 function read(pageId: string): PageCommentDraft[] {
+  const pending = unsaved.get(`${currentApiBase()}/${pageId}`);
+  if (pending) return pending;
   try {
     const file = new File(folder(), name(pageId));
     if (!file.exists) return [];
@@ -25,6 +28,8 @@ function read(pageId: string): PageCommentDraft[] {
 }
 
 function write(pageId: string, comments: readonly PageCommentDraft[]) {
+  const key = `${currentApiBase()}/${pageId}`;
+  unsaved.delete(key);
   try {
     const file = new File(folder(), name(pageId));
     if (!comments.length) {
@@ -38,7 +43,7 @@ function write(pageId: string, comments: readonly PageCommentDraft[]) {
     next.writeSync(JSON.stringify(comments));
     next.moveSync(file, { overwrite: true });
   } catch {
-    // A queue that cannot be saved still works while the app runs.
+    unsaved.set(key, [...comments]);
   }
 }
 

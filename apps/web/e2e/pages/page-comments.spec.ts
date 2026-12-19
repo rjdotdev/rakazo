@@ -1,6 +1,6 @@
-import type { FrameLocator, Page, Route } from "@playwright/test";
+import type { FrameLocator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { completeOnboarding, rpc, signup } from "../helpers/helpers";
+import { captureScreenshot, completeOnboarding, rpc, signup } from "../helpers/helpers";
 import { saveAsBot } from "../helpers/page-bot-save";
 
 const TITLE = "Garden plan";
@@ -27,6 +27,24 @@ function pageFrame(page: Page) {
     .contentFrame()
     .locator("iframe#preview")
     .contentFrame();
+}
+
+async function sendComments(page: Page, frame: FrameLocator, workingText?: string) {
+  const markers = frame.locator(".rk-mark");
+  await expect(markers.first()).toBeVisible();
+  if (workingText)
+    await page.route(
+      "**/rpc/pages/sendComments",
+      async (route) => {
+        await expect(frame.locator(".rk-skel").first()).toBeVisible();
+        await expect(frame.getByText(workingText, { exact: true })).toBeVisible();
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(markers).toHaveCount(0, { timeout: 45_000 });
+  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
 }
 
 // The scripted bot answers a comment turn in the chat without changing the page, so a change is
@@ -61,11 +79,11 @@ test("an owner comments on parts of a page and the page changes in place", async
   const field = page.getByLabel("Your comment");
   await expect(field).toBeFocused();
   await field.fill("Make it daily.");
+  await captureScreenshot(page, test.info(), "page-note");
 
   // The round button queues the comment; the composer's send sends the queue.
   await page.getByRole("button", { name: "Add a comment" }).click();
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await sendComments(page, frame);
   await saveAsBot(page, botId, pageId, [
     { find: "Water twice a week.", replace: "Water every morning." },
   ]);
@@ -87,8 +105,7 @@ test("an owner comments on parts of a page and the page changes in place", async
   await page.getByLabel("Your comment").fill("Say when to stop thinning.");
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("2 comments");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await sendComments(page, frame);
   await saveAsBot(page, botId, pageId, [
     { find: "Sow the beans in May.", replace: "Sow the beans in April." },
   ]);
@@ -97,13 +114,7 @@ test("an owner comments on parts of a page and the page changes in place", async
   await frame.getByRole("cell", { name: "Beans" }).click();
   await page.getByLabel("Your comment").fill("Be exact.");
   await page.getByLabel("Your comment").press("Enter");
-  await page.route("**/rpc/pages/sendComments", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    await route.fallback();
-  });
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(frame.locator(".rk-skel").first()).toBeVisible();
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
+  await sendComments(page, frame, "Beans");
   await saveAsBot(page, botId, pageId, [{ find: "Beans", replace: "Broad beans" }]);
   await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
@@ -152,6 +163,7 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
+  await page.emulateMedia({ colorScheme: "dark" });
   await signup(page, `page-finance-${Date.now()}@rakazo.test`, "password12", "Studio Owner");
   await completeOnboarding(page);
   const composer = page.getByRole("combobox", { name: /^Message/ });
@@ -204,17 +216,9 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await page.getByLabel("Your comment").press("Enter");
   await expect(page.getByTestId("page-comment-pill")).toHaveText("3 comments");
   await expect(frame.locator(".rk-badge:not([hidden])")).toHaveCount(3);
+  await captureScreenshot(page, test.info(), "page-queued");
 
-  const slow = async (route: Route) => {
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
-    await route.fallback();
-  };
-  await page.route("**/rpc/pages/sendComments", slow);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(frame.locator(".rk-skel").first()).toBeVisible();
-  await expect(frame.getByText("$16,300")).toBeVisible();
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 30_000 });
-  await page.unroute("**/rpc/pages/sendComments", slow);
+  await sendComments(page, frame, "$16,300");
   await saveAsBot(page, detail.botId, pageId, [
     { find: 'label: "Net"', replace: 'label: "Profit"' },
     { find: 'labels={["Balance"]}', replace: 'labels={["Cash balance"]}' },
@@ -231,8 +235,7 @@ test("a finance page: every kind of block, a text selection, and what goes wrong
   await frame.getByRole("cell", { name: "Software" }).click();
   await page.getByLabel("Your comment").fill("Is software really that low?");
   await page.getByLabel("Your comment").press("Enter");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByTestId("page-comment-pill")).toHaveCount(0, { timeout: 45_000 });
+  await sendComments(page, frame);
   await settled(frame);
 
   // Another change above the table pushes it down: the marker follows its row without a word.

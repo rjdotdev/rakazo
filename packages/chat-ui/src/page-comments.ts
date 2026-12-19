@@ -1,39 +1,20 @@
 import type {
   PageCommentDraft,
   PageEditEvent,
-  PageFrameAnchor,
-  PageRect,
+  PageFramePick,
   PageTrackedAnchor,
 } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
 import { newClientId } from "@rakazo/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-/** The tracked id of the block being written about, which is not in the queue yet. */
-const PICK_ID = "pick";
-
-/** A block or words the owner picked, waiting for a note. */
-type CommentPick = {
-  anchor: PageFrameAnchor;
-  label: string;
-  rect: PageRect;
-};
-
-/** Where one device keeps a page's queue. */
 type CommentStore = {
+  lock?: (id: string, change: () => void) => Promise<void> | void;
+  subscribe?: (id: string, refresh: () => void) => () => void;
   read: (pageId: string) => PageCommentDraft[];
   write: (pageId: string, comments: readonly PageCommentDraft[]) => void;
 };
 
-/**
- * The owner's comment mode for one open page, the same in every app: the queue (kept where the
- * device keeps it), the pick being written, where the frame draws each queued block, and the
- * send. Everything the bot does with the comments happens on the server. A comment whose turn
- * ends without a change stays queued; one the server cannot find in the page any more is dropped
- * with its marker. A send that never hears back goes again under the same nonce while the queue is
- * the same, so the server joins the turn it already started instead of starting another. `send` asks for any consent the send needs, then reports the server's events until its
- * turn ends.
- */
 export function usePageComments({
   page,
   store,
@@ -50,57 +31,58 @@ export function usePageComments({
     signal: AbortSignal,
     emit: (event: PageEditEvent) => void,
   ) => Promise<void>;
-  /** The page may have a new version: read it again. */
   onChanged: () => void;
-  /** A send did not finish; the comments stay queued. */
-  onFailed: () => void;
+  onFailed: (pending?: boolean) => void;
 }) {
   const pageId = page?.id;
   const [on, setOn] = useState(false);
-  // The queue of the page now open, read again whenever the open page is another or has just loaded.
-  const [queue, setQueue] = useState({ pageId, comments: pageId ? store.read(pageId) : [] });
-  if (queue.pageId !== pageId) setQueue({ pageId, comments: pageId ? store.read(pageId) : [] });
-  const comments = queue.pageId === pageId ? queue.comments : [];
-  const [pick, setPick] = useState<CommentPick | null>(null);
-  const [rects, setRects] = useState<Record<string, PageRect | null>>({});
-  const [accent, setAccent] = useState<[number, number, number]>();
+  const [comments, setComments] = useState(() => (pageId ? store.read(pageId) : []));
+  const [pick, setPick] = useState<PageFramePick | null>(null);
   const [sending, setSending] = useState<readonly string[]>([]);
   const turn = useRef<AbortController | null>(null);
   // The nonce of a send that has not ended for good, and the queue it was for.
   const attempt = useRef<{ key: string; nonce: string } | null>(null);
-  useEffect(() => () => turn.current?.abort(), []);
+  useEffect(() => {
+    const refresh = () => setComments(pageId ? store.read(pageId) : []);
+    refresh();
+    const unsubscribe = pageId ? store.subscribe?.(pageId, refresh) : undefined;
+    return () => {
+      unsubscribe?.();
+      turn.current?.abort();
+    };
+  }, [store, pageId]);
 
-  // Every change is made on what the store holds now, so another tab's comments are not overwritten.
-  const keep = useCallback(
-    (change: (queued: PageCommentDraft[]) => PageCommentDraft[]) => {
-      if (!pageId) return;
-      const next = change(store.read(pageId));
-      setQueue({ pageId, comments: next });
-      store.write(pageId, next);
-    },
-    [pageId, store],
-  );
+  function update(change: (queued: PageCommentDraft[]) => PageCommentDraft[]) {
+    if (!pageId) return;
+    const apply = () => {
+      const queued = store.read(pageId);
+      const next = change(queued);
+      if (next !== queued) store.write(pageId, next);
+      setComments(next);
+    };
+    return store.lock ? store.lock(pageId, apply) : apply();
+  }
 
   const exit = useCallback(() => {
     setOn(false);
     setPick(null);
   }, []);
+  const anchorPicked = pick?.anchor;
   const tracked = useMemo(() => {
     const queued = comments.map(
-      ({ id, anchor }, index): PageTrackedAnchor => ({
-        ...withoutVersion(anchor),
+      ({ id, anchor: { version: _version, ...anchor } }, index): PageTrackedAnchor => ({
+        ...anchor,
         id,
         n: index + 1,
         state: sending.includes(id) ? "working" : "queued",
       }),
     );
-    return pick
-      ? [...queued, { ...pick.anchor, id: PICK_ID, n: 0, state: "pinned" as const }]
+    return anchorPicked
+      ? [...queued, { ...anchorPicked, id: "pick", n: 0, state: "pinned" as const }]
       : queued;
-  }, [comments, sending, pick]);
+  }, [comments, sending, anchorPicked]);
 
   const full = comments.length >= PAGE_COMMENTS_MAX;
-  /** Queues the note on the picked block; at the cap the pick stays, so the note is not lost. */
   const add = (note: string) => {
     const text = note.trim();
     if (!pick || !page || !text || full) return;
@@ -110,15 +92,17 @@ export function usePageComments({
       label: pick.label,
       note: text,
     };
-    keep((queued) => [...queued, comment]);
-    setRects((current) => ({ ...current, [comment.id]: pick.rect }));
-    setPick(null);
+    return update((queued) => {
+      if (queued.length >= PAGE_COMMENTS_MAX) return queued;
+      setPick((current) => (current?.anchor === pick.anchor ? null : current));
+      return [...queued, comment];
+    });
   };
 
-  /** Sends everything queued as one message; the comments show as working until the turn ends. */
   async function sendAll() {
-    if (!page || !comments.length || sending.length) return;
-    const batch = comments;
+    if (!page || turn.current) return;
+    const batch = store.read(page.id);
+    if (!batch.length) return;
     const ids = batch.map((comment) => comment.id);
     const key = `${page.version}:${ids.join()}`;
     if (attempt.current?.key !== key) attempt.current = { key, nonce: newClientId() };
@@ -127,32 +111,26 @@ export function usePageComments({
     turn.current = controller;
     setSending(ids);
     setPick(null);
-    const drop = (gone: readonly string[]) =>
-      keep((queued) => queued.filter((comment) => !gone.includes(comment.id)));
+    const gone = new Set<string>();
     const emit = (event: PageEditEvent) => {
-      // A turn that ended for good is not joined again: the next send is a new request.
-      const open =
-        event.kind === "working" ||
-        event.kind === "lost" ||
-        (event.kind === "failed" && event.stillWorking);
-      if (!open) attempt.current = null;
-      if (event.kind === "failed") onFailed();
-      if (event.kind === "lost") drop(event.ids);
-      else if (event.kind === "stale") onChanged();
-      else if (event.kind === "edited") {
-        drop(ids);
-        // The change is in: the page is for reading again.
-        exit();
-        onChanged();
-      } else if (event.kind === "unchanged") drop(ids);
+      if (event.kind === "working") return;
+      if (event.kind === "lost") {
+        for (const id of event.ids) gone.add(id);
+        return;
+      }
+      if (event.kind !== "failed" || !event.stillWorking) attempt.current = null;
+      if (event.kind === "failed") return onFailed(event.stillWorking);
+      if (event.kind !== "stale") for (const id of ids) gone.add(id);
+      if (event.kind === "edited") exit();
+      if (event.kind !== "unchanged") onChanged();
     };
     try {
       await send(batch, page.version, nonce, controller.signal, emit);
     } catch {
-      // The comments stay queued and the same send can go again.
-      onFailed();
+      if (!controller.signal.aborted) onFailed();
     } finally {
-      if (turn.current === controller) turn.current = null;
+      if (gone.size) await update((queued) => queued.filter((c) => !gone.has(c.id)));
+      turn.current = null;
       setSending([]);
     }
   }
@@ -163,27 +141,21 @@ export function usePageComments({
     comments,
     full,
     pick,
-    rects,
-    /** The page's accent as the frame draws it, so the host's controls match. */
-    accent,
+    waiting: comments.filter((c) => !sending.includes(c.id)).length,
     sending,
     frame: {
       on,
       anchors: tracked,
-      onPick: (next: CommentPick) => setPick(next),
-      onRects: (next: Record<string, PageRect | null>, color?: [number, number, number]) => {
-        setRects(next);
-        if (color) setAccent(color);
+      onPick: setPick,
+      onRects: (rects: Record<string, PageFramePick["rect"] | null>) => {
+        const rect = rects.pick;
+        if (rect) setPick((current) => (current ? { ...current, rect } : null));
       },
     },
     cancelPick: () => setPick(null),
     add,
     send: sendAll,
   };
-}
-
-function withoutVersion<T extends { version: number }>({ version: _version, ...rest }: T) {
-  return rest;
 }
 
 export type PageComments = ReturnType<typeof usePageComments>;

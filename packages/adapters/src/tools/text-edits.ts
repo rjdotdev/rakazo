@@ -1,3 +1,5 @@
+import { pageSaveErrors } from "../runs/tools/page-save.prompt.js";
+
 const MAX_EDITS = 50;
 
 type TextEdit = { find: string; replace: string };
@@ -53,7 +55,7 @@ export function editText(
     const found = at + edit.find.length;
     if (within) {
       if (!spans.some((span) => at >= span.start && found <= span.end))
-        return { ok: false, error: `${label}: find text is outside the commented spots.` };
+        return { ok: false, error: `${label}: ${pageSaveErrors.outside}` };
       const grew = edit.replace.length - edit.find.length;
       for (const span of spans) {
         if (span.start >= found) span.start += grew;

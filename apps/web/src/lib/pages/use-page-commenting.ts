@@ -1,20 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { usePageComments } from "@rakazo/chat-ui/page-comments";
+import type { PageDetail } from "@rakazo/contracts";
 import { toast } from "@rakazo/ui-web";
 import type { RpcClient } from "../query/rpc";
 import { pageCommentStore } from "./page-comments";
 import { ensurePageAiConsent, pageAskChat } from "./pages";
 
-type CommentPage = { id: string; version: number; botId: string | null; groupId: string | null };
-
-/** The owner's comment mode for an open page on the web: the shared queue, sent through the RPC. */
 export function usePageCommenting({
   rpc,
   page,
   onChanged,
 }: {
   rpc: RpcClient;
-  page: CommentPage | undefined;
+  page: PageDetail | undefined;
   /** The page may have a new version: read it again. */
   onChanged: () => void;
 }) {
@@ -23,7 +21,10 @@ export function usePageCommenting({
     page,
     store: pageCommentStore,
     onChanged,
-    onFailed: () => toast.error(t`The comments were not sent. They stay queued; send again.`),
+    onFailed: (pending) =>
+      pending
+        ? toast.info(t`The bot is still working. Check the chat for its reply.`)
+        : toast.error(t`The comments are still queued. Try again.`),
     async send(comments, expectedVersion, clientNonce, signal, emit) {
       const chat = page ? pageAskChat(page) : null;
       if (!page || !chat) throw new Error("This page has no chat to send comments to.");
@@ -36,5 +37,3 @@ export function usePageCommenting({
     },
   });
 }
-
-export type PageCommenting = ReturnType<typeof usePageCommenting>;

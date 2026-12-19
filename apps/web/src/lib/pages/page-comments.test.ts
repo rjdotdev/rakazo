@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { readQueuedComments, writeQueuedComments } from "./page-comments";
 
 const comment = (id: string) => ({
@@ -11,6 +11,19 @@ const comment = (id: string) => ({
 });
 
 beforeEach(() => localStorage.clear());
+
+it("retains accepted notes when storage is full and persists them when it recovers", () => {
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+    throw new Error("full");
+  });
+  writeQueuedComments("quota", [comment("a")]);
+  blocked.mockRestore();
+  writeQueuedComments("quota", [...readQueuedComments("quota"), comment("b")]);
+  expect(JSON.parse(localStorage.getItem("rakazo.pageComments.quota")!)).toEqual([
+    comment("a"),
+    comment("b"),
+  ]);
+});
 
 it("keeps each page's queue on the device, and clears it when it empties", () => {
   writeQueuedComments("page-a", [comment("1"), comment("2")]);

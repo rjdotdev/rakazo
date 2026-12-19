@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { startCommentMode } from "./comment-mode.js";
+import { COMMENT_CSS } from "./comment-mode-styles.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -270,7 +271,7 @@ function mount(boot: PageBoot) {
 
 // Styled from the head, before the body exists, so the frame never paints an unstyled white.
 const style = document.createElement("style");
-style.textContent = PAGE_STYLES;
+style.textContent = PAGE_STYLES + COMMENT_CSS;
 document.head.append(style);
 
 window.RakazoPage = { mount };
