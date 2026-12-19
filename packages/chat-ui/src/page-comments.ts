@@ -38,10 +38,10 @@ export function usePageComments({
   const [on, setOn] = useState(false);
   const [comments, setComments] = useState(() => (pageId ? store.read(pageId) : []));
   const [pick, setPick] = useState<PageFramePick | null>(null);
+  const editing = useRef(false);
+  editing.current = pick !== null;
   const [sending, setSending] = useState<readonly string[]>([]);
   const turn = useRef<AbortController | null>(null);
-  // The nonce of a send that has not ended for good, and the queue it was for.
-  const attempt = useRef<{ key: string; nonce: string } | null>(null);
   useEffect(() => {
     const refresh = () => setComments(pageId ? store.read(pageId) : []);
     refresh();
@@ -101,16 +101,11 @@ export function usePageComments({
 
   async function sendAll() {
     if (!page || turn.current) return;
-    const batch = store.read(page.id);
-    if (!batch.length) return;
-    const ids = batch.map((comment) => comment.id);
-    const key = `${page.version}:${ids.join()}`;
-    if (attempt.current?.key !== key) attempt.current = { key, nonce: newClientId() };
-    const { nonce } = attempt.current;
     const controller = new AbortController();
     turn.current = controller;
-    setSending(ids);
-    setPick(null);
+    let attempt = { nonce: newClientId(), version: page.version };
+    const batch: PageCommentDraft[] = [];
+    let reset = false;
     const gone = new Set<string>();
     const emit = (event: PageEditEvent) => {
       if (event.kind === "working") return;
@@ -118,20 +113,38 @@ export function usePageComments({
         for (const id of event.ids) gone.add(id);
         return;
       }
-      if (event.kind !== "failed" || !event.stillWorking) attempt.current = null;
+      reset = event.kind === "stale" || (event.kind === "failed" && !event.stillWorking);
       if (event.kind === "failed") return onFailed(event.stillWorking);
-      if (event.kind !== "stale") for (const id of ids) gone.add(id);
-      if (event.kind === "edited") exit();
+      if (event.kind !== "stale") for (const { id } of batch) gone.add(id);
+      if (event.kind === "edited" && !editing.current) exit();
       if (event.kind !== "unchanged") onChanged();
     };
     try {
-      await send(batch, page.version, nonce, controller.signal, emit);
+      await update((queued) => {
+        if (!queued.length || controller.signal.aborted) return queued;
+        const pending = queued[0]?.attempt;
+        if (pending) attempt = pending;
+        for (const { attempt: previous, ...comment } of queued) {
+          if (previous?.nonce === pending?.nonce) batch.push(comment);
+        }
+        return pending ? queued : queued.map((comment) => ({ ...comment, attempt }));
+      });
+      if (!batch.length || controller.signal.aborted) return;
+      setSending(batch.map((comment) => comment.id));
+      await send(batch, attempt.version, attempt.nonce, controller.signal, emit);
     } catch {
       if (!controller.signal.aborted) onFailed();
     } finally {
-      if (gone.size) await update((queued) => queued.filter((c) => !gone.has(c.id)));
       turn.current = null;
       setSending([]);
+      if (gone.size || reset)
+        await update((queued) =>
+          queued.flatMap((comment) => {
+            if (comment.attempt?.nonce !== attempt.nonce) return [comment];
+            if (gone.has(comment.id)) return [];
+            return [reset ? { ...comment, attempt: undefined } : comment];
+          }),
+        );
     }
   }
 

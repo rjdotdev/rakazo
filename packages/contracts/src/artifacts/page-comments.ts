@@ -24,13 +24,18 @@ const PageCommentDraftSchema = z.strictObject({
   label: z.string().max(120),
   note: z.string().trim().min(1).max(PAGE_COMMENT_NOTE_MAX_LENGTH),
 });
-export type PageCommentDraft = z.infer<typeof PageCommentDraftSchema>;
+const QueuedCommentSchema = PageCommentDraftSchema.extend({
+  attempt: z
+    .strictObject({ nonce: PageAskInputSchema.shape.clientNonce, version: PageVersionNumber })
+    .optional(),
+});
+export type PageCommentDraft = z.infer<typeof QueuedCommentSchema>;
 
 export function validPageComments(stored: unknown): PageCommentDraft[] {
   if (!Array.isArray(stored)) return [];
   return stored
     .flatMap((item) => {
-      const parsed = PageCommentDraftSchema.safeParse(item);
+      const parsed = QueuedCommentSchema.safeParse(item);
       return parsed.success ? [parsed.data] : [];
     })
     .slice(0, PAGE_COMMENTS_MAX);

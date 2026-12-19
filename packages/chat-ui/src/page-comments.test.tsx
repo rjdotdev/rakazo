@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { PageCommentDraft, PageEditEvent } from "@rakazo/contracts";
+import { validPageComments } from "@rakazo/contracts";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -8,7 +9,7 @@ import type { PageComments } from "./page-comments";
 import { usePageComments } from "./page-comments";
 
 const pick = {
-  anchor: { start: 10, end: 40, hash: "h", component: "Chart", occurrence: 0 },
+  anchor: { start: 10, end: 40, hash: "ab12cd34", component: "Chart", occurrence: 0 },
   label: "Chart",
   rect: { x: 0, y: 0, width: 10, height: 10 },
 };
@@ -148,6 +149,55 @@ it("distinguishes a pending turn from a failed one", async () => {
   await queueAndSend([{ kind: "failed", message: "waiting", stillWorking: true }]);
   expect(onFailed).toHaveBeenCalledWith(true);
   expect(kept).toHaveLength(1);
+});
+
+it("rejoins a disconnected batch after reopening, without consuming later notes", async () => {
+  act(() => root.render(<Probe events={[]} lose />));
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("First"));
+  await act(async () => comments.send());
+  act(() => root.unmount());
+  kept = validPageComments(JSON.parse(JSON.stringify(kept)));
+  root = createRoot(document.createElement("div"));
+  act(() => root.render(<Probe events={[{ kind: "unchanged" }]} />));
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("Later"));
+  await act(async () => comments.send());
+  expect(nonces[1]).toBe(nonces[0]);
+  expect(sent.at(-1)?.[0]).not.toHaveProperty("attempt");
+  expect(sent.at(-1)?.map((c) => c.note)).toEqual(["First"]);
+  expect(kept.map((c) => c.note)).toEqual(["Later"]);
+});
+
+it("keeps a note still being written when the owner sends the queued ones", async () => {
+  act(() => root.render(<Probe events={[{ kind: "edited", version: 4 }]} />));
+  act(() => comments.setOn(true));
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("First"));
+  const next = { ...pick, label: "Another chart" };
+  act(() => comments.frame.onPick(next));
+  await act(async () => comments.send());
+  expect(comments.pick).toEqual(next);
+  expect(comments.on).toBe(true);
+  expect(kept).toHaveLength(0);
+});
+
+it("uses one request identity when two tabs send the same queue", async () => {
+  const second = createRoot(document.createElement("div"));
+  try {
+    act(() => root.render(<Probe events={[]} lose />));
+    act(() => comments.frame.onPick(pick));
+    act(() => void comments.add("First"));
+    const first = comments;
+    act(() => second.render(<Probe events={[]} lose />));
+    const other = comments;
+    await act(async () => {
+      await Promise.all([first.send(), other.send()]);
+    });
+    expect(nonces).toEqual([nonces[0], nonces[0]]);
+  } finally {
+    act(() => second.unmount());
+  }
 });
 
 it("sends again under the same nonce after a lost response, and under a new one after a failed turn", async () => {

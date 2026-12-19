@@ -165,7 +165,7 @@ function OpenPage({
   const data = page.data;
   const commenting = usePageCommenting({
     rpc,
-    page: data,
+    page: pageId === null ? undefined : data,
     onChanged: reconcile,
   });
   const swap =

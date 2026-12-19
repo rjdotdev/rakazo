@@ -119,6 +119,29 @@ test("an owner comments on parts of a page and the page changes in place", async
   await expect(frame.getByRole("cell", { name: "Broad beans" })).toBeVisible({ timeout: 30_000 });
   const detail = await rpc<{ currentVersion: number }>(page, "pages/get", { pageId });
   expect(detail.currentVersion).toBe(4);
+
+  await frame.getByText("Water every morning.").click();
+  await field.fill("Earlier.");
+  await field.press("Enter");
+  await expect(page.getByTestId("page-comment-pill")).toBeVisible();
+  await page.evaluate(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname !== "/rpc/pages/sendComments") return original(request);
+      document.body.dataset.comments = "sending";
+      return new Promise<Response>((_, reject) => {
+        request.signal.addEventListener("abort", () => {
+          document.body.dataset.comments = "closed";
+          reject(request.signal.reason);
+        });
+      });
+    };
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-comments", "sending");
+  await view.getByRole("button", { name: "Close page" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-comments", "closed");
 });
 
 const FINANCE_TITLE = "Cash flow";

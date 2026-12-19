@@ -568,7 +568,11 @@ it("catches up on a save signalled while the initial document is loading", async
     host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) =>
       answers.push(answer),
     );
-    expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v2", images: {} }]);
+    expect(answers).toEqual([
+      { type: "rakazo-page:comment-mode", on: false },
+      { type: "rakazo-page:comment-track", anchors: [] },
+      { type: "rakazo-page:swap", code: "v2", images: {} },
+    ]);
   } finally {
     host.documentReady = undefined;
     host.page = { ...host.page, version: 1, code: "" };
