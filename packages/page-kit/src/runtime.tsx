@@ -212,8 +212,8 @@ function mount(boot: PageBoot) {
   const root = createRoot(host);
   let drawings = 0;
   let drawnLayout: string | undefined;
+  let Page: ComponentType;
   const draw = (code: string) => {
-    let Page: ComponentType;
     try {
       Page = loadPage(code);
       drawnLayout = splitViewerCode(code).layout;
@@ -228,6 +228,9 @@ function mount(boot: PageBoot) {
       return;
     }
     drawings += 1;
+    render();
+  };
+  const render = () => {
     root.render(
       <ErrorTitle.Provider value={boot.errorTitle}>
         <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
@@ -245,12 +248,15 @@ function mount(boot: PageBoot) {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
     const { scrollX, scrollY } = window;
-    setPageImages(data.images);
+    const imagesChanged = setPageImages(data.images);
     // A version that only changed its data keeps the running page: its state and scroll stay.
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
     if (sources && next.layout === drawnLayout) {
-      flushSync(() => updateDeclaredSources(sources));
+      flushSync(() => {
+        updateDeclaredSources(sources);
+        if (imagesChanged) render();
+      });
       reportAgain?.();
       return;
     }
