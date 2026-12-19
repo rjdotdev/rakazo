@@ -7,12 +7,9 @@ const ICON_LIST = Object.entries(PAGE_ICON_GROUPS)
 /** Returned by save_page {"help": true}, so ordinary turns do not pay for it. */
 export const PAGE_KIT_GUIDE = `# Pages
 
-A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
-
-## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react", "rakazo/page" (the kit), "d3" and "three" are allowed. No require, network or CSS files.
-- Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
-- Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
+Export one default React component in JSX. The viewer supports light, dark and print.
+- React, Fragment, hooks (useState, useMemo, useEffect, useRef, useCallback, useReducer) and the kit are in scope. Only import "react", "rakazo/page", "d3" or "three". No require, network or CSS files.
+- Never shadow kit names, even in helpers.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
 - For custom visuals import d3 or three offline. Draw d3 paths in React; cancel animation and dispose three on unmount.
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
@@ -25,17 +22,17 @@ Choose a format that fits the request. Lead with the main finding, then evidence
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
 
 ### Structure
-- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "mono", logo?: "image:<name>", sources?: [url]}: the page. "column" (default) for reading, "wide" for dashboards; palette replaces the first chart colours; sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
+- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "mono" | "grotesk", logo?: "image:<name>", sources?: [url]}: column for reading, wide for dashboards. lang localizes controls, dates, numbers and direction; palette overrides chart colours; sources link in the footer.
 - PageHero {eyebrow?, eyebrowMark?}: a small label and any art above the title. PageMeta: a byline or date line. Footnote: a small trailing note.
 - Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}: a block with a heading; nesting steps the heading down a level; inside a Grid it becomes a card. id (else the heading) is the anchor a TableOfContents links to. caption sits under the first table or chart, else under the first block. actions sits on the heading line (put a Segmented there). collapsible folds it behind its heading, closed unless defaultOpen.
 - TableOfContents {items: [{label, id, depth?}], title?}: "On this page" links that follow the reader's position; long lists fold, phones get a compact menu.
 - Grid {columns}: side by side (1 to 4 columns); stacks on phones.
 - Divider: a hairline between parts. Floating {edge?: "bottom" | "top", align?: "start" | "center" | "end", bar?}: a row of controls pinned while scrolling. BackToTop {label?}: a button back to the top.
 
-### Signature blocks
-- Statement {figure?, tone?, band?: "tint" | "solid"}: the opening statement; children are the sentence, set large, and figure (a number, a date, a verdict word) sits above it in the tone. band sets it full width on a tinted or solid band. Put it first inside Page, once.
-- Gauge {value, max?, label?, display?, tone?}: a ring showing value out of max (100 by default), the share or your display text in the middle and label under it. Put several in a Grid.
-- Timeline {items: [{label, start, end?, tone?, detail?}], today?}: dates are "YYYY-MM-DD". An item with an end is a bar, one without is a milestone; today draws a line. For a plan, a schedule or a Gantt.
+- Statement {figure?, tone?, band?: "tint" | "solid"}: one opening sentence as children, figure above.
+- Gauge {value, max?, label?, display?, tone?}: ring, default max 100.
+- Timeline {items: [{label, start, end?, tone?, detail?}], today?}: YYYY-MM-DD bars or milestones without end.
+- Countdown {to, label?, done?}: ISO target. Clock {zone?, label?, seconds?}: IANA time zone, default local.
 
 ### Text and lists
 - Text: a paragraph. Callout {lead?, tone?, icon?}: a tinted note; children are the body.
@@ -86,7 +83,7 @@ Keep each control's value in useState, or in usePageState when the reader should
 - LinkButton {label, href, variant?: "button" | "text"} and TextLink {href, children}: web or mail links, opened by the app.
 - CopyButton {label, text?, copiedLabel?}: copies text (else the label) and shows "Copied"; where copying is blocked it shows the text to select. For your own copy buttons call copyText(text), which resolves true once copied; navigator.clipboard is blocked in pages.
 - RunRoutineButton {label, routineId}: asks the owner to confirm running an existing routine in the same bot chat. Routines that use the owner’s paired computer must be run from Routines instead. It does not take prompt text or arguments.
-- RunActionButton {label, action, values?, variant?}: runs a write action the page declares in a second comment, each marker on its own line: "/* page-actions" then {"remind": {"label": "Remind the team", "tool": "<connector tool name>", "args": {...fixed...}, "inputs": {"note": {"type": "text", "max": 200}}}}, then "*/". At most 6 actions. Fixed args contain no secrets. inputs (text with max, or number with min and max) are all the reader fills in, passed as values={{note: noteText}}. Readers confirm each run using their connections.
+- RunActionButton {label, action, values?, variant?}: declare up to 6 writes between standalone /* page-actions and */ lines: {"remind":{"label":"Remind","tool":"<connector tool>","args":{},"inputs":{"note":{"type":"text","max":200}}}}. No secrets. Pass values={{note: noteText}} for inputs (text with max or number with min/max). Owners confirm each run on their connections.
 - ReplyButton {label, reply?}: puts reply (or the label), up to 300 characters, in the chat's message box for the reader to send. It is inactive where there is no chat, such as a shared page.
 
 ### Media

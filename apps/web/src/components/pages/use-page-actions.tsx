@@ -1,21 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
+import type { PageRunReport as Report } from "@rakazo/chat-ui/hooks";
 import { runConfirmedPageAction } from "@rakazo/chat-ui/page-actions";
 import type { PageActionPreview, PageActionValues } from "@rakazo/contracts";
 import { useEffect, useRef, useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { errorText } from "../../lib/query/user-error";
 import { ConfirmDialog } from "../ConfirmDialog";
-import type { PageActionReport } from "./page-action-report";
-
-type Report = PageActionReport;
+export type PageRunHandlers = {
+  onRunRoutine?: (id: string, report: Report) => void;
+  onRunAction?: (request: { id: string; values?: PageActionValues }, report: Report) => void;
+};
 type Step = { kind: "allow" | "run"; preview: PageActionPreview; answer: (yes: boolean) => void };
 
-/**
- * A page's write actions for its owner. The first time a page's actions are used, and again when
- * its declaration changes, the owner allows them as a set; every run is confirmed on its own.
- * The page reaches here only with an action's id and its declared inputs, and the server finds
- * the tool and fixed arguments in the stored page.
- */
 export function usePageActions(rpc: RpcClient, pageId: string | null, version: number | undefined) {
   const { t } = useLingui();
   const scope = useRef<{ pageId: string | null; version?: number; signal: AbortSignal }>(null);
@@ -85,16 +81,21 @@ export function usePageActions(rpc: RpcClient, pageId: string | null, version: n
 function ActionDialog({ step }: { step: Step }) {
   const { t } = useLingui();
   const { preview } = step;
-  if (step.kind === "allow") {
-    return (
-      <ConfirmDialog
-        title={t`Let this page offer these actions?`}
-        description={t`It can run only these, with your connected apps, and each run still asks you first.`}
-        confirmLabel={t`Allow`}
-        variant="default"
-        onCancel={() => step.answer(false)}
-        onConfirm={() => step.answer(true)}
-      >
+  const allow = step.kind === "allow";
+  return (
+    <ConfirmDialog
+      title={allow ? t`Let this page offer these actions?` : preview.label}
+      description={
+        allow
+          ? t`It can run only these, with your connected apps, and each run still asks you first.`
+          : preview.does
+      }
+      confirmLabel={allow ? t`Allow` : t`Run`}
+      variant="default"
+      onCancel={() => step.answer(false)}
+      onConfirm={() => step.answer(true)}
+    >
+      {allow ? (
         <ul className="flex flex-col gap-1 text-body">
           {(preview.consent ?? []).map((action) => (
             <li key={`${action.label}:${action.does}`} className="flex flex-col">
@@ -103,19 +104,7 @@ function ActionDialog({ step }: { step: Step }) {
             </li>
           ))}
         </ul>
-      </ConfirmDialog>
-    );
-  }
-  return (
-    <ConfirmDialog
-      title={preview.label}
-      description={preview.does}
-      confirmLabel={t`Run`}
-      variant="default"
-      onCancel={() => step.answer(false)}
-      onConfirm={() => step.answer(true)}
-    >
-      {preview.details.length ? (
+      ) : preview.details.length ? (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body">
           {preview.details.map((detail) => (
             <div key={detail.name} className="contents">

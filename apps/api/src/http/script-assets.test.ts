@@ -44,6 +44,12 @@ describe("script asset routes", () => {
       /^"page-library-three-[\w-]{22}"$/,
       "__rakazoLib_three",
     ],
+    [
+      pageLibraryPath("font-serif"),
+      "public, no-cache",
+      /^"page-library-font-serif-[\w-]{22}"$/,
+      '"Fraunces"',
+    ],
   ])("serves %s as a cacheable public script", async (path, cacheControl, etag, global) => {
     const response = await app.request(path);
     expect(response.status).toBe(200);

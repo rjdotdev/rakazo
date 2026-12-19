@@ -57,6 +57,24 @@ it("lets a page import a library the host added, and names the libraries only fo
   expect(document.querySelector(".rk-text")?.textContent).toBe("50 of 100");
 });
 
+it("names a display face only for a page that picks one as a literal", () => {
+  const branded = checkPageSource(
+    'export default () => <Page title="t" accent="#c2410c" font="serif"><Text>hi</Text></Page>;',
+  );
+  if (!branded.ok) throw new Error(branded.errors.join("\n"));
+  expect(pageLibraries(branded.code)).toEqual(["font-serif"]);
+  const other = checkPageSource(
+    'export default () => <Page title="t"><Text>the font: "mono" is a word</Text></Page>;',
+  );
+  if (!other.ok) throw new Error(other.errors.join("\n"));
+  expect(pageLibraries(other.code)).toEqual([]);
+  const quoted = checkPageSource(
+    `export default () => <Page title="t"><Text>{'font: "mono"'}</Text></Page>;`,
+  );
+  if (!quoted.ok) throw new Error(quoted.errors.join("\n"));
+  expect(pageLibraries(quoted.code)).toEqual([]);
+});
+
 it("shows the error page, not a blank one, where the host cannot load the library", async () => {
   const checked = checkPageSource(page);
   if (!checked.ok) throw new Error(checked.errors.join("\n"));

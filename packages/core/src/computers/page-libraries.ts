@@ -1,3 +1,8 @@
-/** Libraries a page may import; the host adds one's script only to a page that does. Imports nothing, because the server build loads it with plain Node. */
-export const PAGE_LIBRARIES = ["d3", "three"] as const;
+export const PAGE_MODULES_EXTRA = ["d3", "three"] as const;
+export const PAGE_LIBRARIES = [
+  ...PAGE_MODULES_EXTRA,
+  "font-serif",
+  "font-mono",
+  "font-grotesk",
+] as const;
 export type PageLibrary = (typeof PAGE_LIBRARIES)[number];

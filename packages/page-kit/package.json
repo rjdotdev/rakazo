@@ -20,6 +20,9 @@
     "test": "vitest run --root ../.. packages/page-kit/src"
   },
   "dependencies": {
+    "@fontsource/fraunces": "5.3.2",
+    "@fontsource/jetbrains-mono": "5.3.1",
+    "@fontsource/space-grotesk": "5.3.1",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
     "@rakazo/ui-tokens": "workspace:*",

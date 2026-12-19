@@ -110,89 +110,22 @@ export async function savePageState(
   }
 }
 
-export async function readActionsConsent(
-  db: Db,
-  pageId: string,
-  userId: string,
-): Promise<string | null> {
-  const row = await db.pageReaderState.findUnique({
-    where: { pageId_userId: { pageId, userId } },
-    select: { actionsConsent: true },
-  });
-  return row?.actionsConsent ?? null;
-}
-
-/** Sets a reader's own consent fields; the row is made, with no saved values, if they have none. */
-async function writeReaderGrant(
+export async function writePageGrant(
   db: Db,
   page: { id: string; spaceId: string },
   userId: string,
   grant: { actionsConsent: string } | { actionConfirmation: string },
-): Promise<void> {
+) {
   // Not an upsert: a new row seals its saved values, which the encryption layer cannot do there.
   const row = await db.pageReaderState.findUnique({
     where: { pageId_userId: { pageId: page.id, userId } },
     select: { id: true },
   });
-  if (row) {
-    await db.pageReaderState.update({ where: { id: row.id }, data: grant });
-  } else {
-    await db.pageReaderState.create({
-      data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], ...grant },
-    });
-  }
-}
-
-/** Records the digest of the actions this reader allowed the page, replacing an older one. */
-export function allowPageActions(
-  db: Db,
-  page: { id: string; spaceId: string },
-  userId: string,
-  digest: string,
-) {
-  return writeReaderGrant(db, page, userId, { actionsConsent: digest });
-}
-
-/**
- * A reader's one run in progress, as `<stage>:<offer>`: offered when shown, started when spent,
- * done when it finished. A later preview replaces it, so only the last offer can be spent.
- */
-export function offerPageAction(
-  db: Db,
-  page: { id: string; spaceId: string },
-  userId: string,
-  offer: string,
-) {
-  return writeReaderGrant(db, page, userId, { actionConfirmation: `offered:${offer}` });
-}
-
-/**
- * Spends the shown offer once. Anything but the current offer is "none"; an offer already spent
- * answers "started" (the run may not have finished) or "done", so a repeat never runs it again.
- */
-export async function takePageActionOffer(
-  db: Db,
-  pageId: string,
-  userId: string,
-  offer: string,
-): Promise<"taken" | "started" | "done" | "none"> {
-  const { count } = await db.pageReaderState.updateMany({
-    where: { pageId, userId, actionConfirmation: `offered:${offer}` },
-    data: { actionConfirmation: `started:${offer}` },
-  });
-  if (count === 1) return "taken";
-  const row = await db.pageReaderState.findUnique({
-    where: { pageId_userId: { pageId, userId } },
-    select: { actionConfirmation: true },
-  });
-  if (row?.actionConfirmation === `started:${offer}`) return "started";
-  return row?.actionConfirmation === `done:${offer}` ? "done" : "none";
-}
-
-/** Records that the spent offer's run finished. */
-export async function finishPageAction(db: Db, pageId: string, userId: string, offer: string) {
-  await db.pageReaderState.updateMany({
-    where: { pageId, userId, actionConfirmation: `started:${offer}` },
-    data: { actionConfirmation: `done:${offer}` },
-  });
+  const select = { actionsConsent: true, actionReceipts: true };
+  return row
+    ? db.pageReaderState.update({ where: { id: row.id }, data: grant, select })
+    : db.pageReaderState.create({
+        data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], ...grant },
+        select,
+      });
 }

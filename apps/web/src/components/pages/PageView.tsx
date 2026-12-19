@@ -23,7 +23,7 @@ import {
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
-import type { PageActionReport } from "./page-action-report";
+import type { PageRunHandlers } from "./use-page-actions";
 
 /**
  * A page full screen: close at the top left, the title pill in the middle (click to rename),
@@ -50,7 +50,7 @@ export function PageView({
   compact = false,
   notice = null,
   swap,
-}: {
+}: PageRunHandlers & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -64,12 +64,6 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
-  onRunRoutine?: (id: string, report: PageActionReport) => void;
-  /** Runs one of the page's declared write actions after the person allows and confirms it. */
-  onRunAction?: (
-    request: { id: string; values?: Record<string, string | number> },
-    report: PageActionReport,
-  ) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;

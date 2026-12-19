@@ -1,4 +1,4 @@
-import { PAGE_LIBRARIES } from "@rakazo/core/page-libraries";
+import { PAGE_MODULES_EXTRA } from "@rakazo/core/page-libraries";
 /** The kit a page can use without importing it. Props only ever get added, never changed. */
 export const PAGE_KIT_COMPONENTS = [
   "Page",
@@ -78,6 +78,8 @@ export const PAGE_KIT_COMPONENTS = [
   "Statement",
   "Gauge",
   "Timeline",
+  "Countdown",
+  "Clock",
 ] as const;
 
 export type PageKitComponentName = (typeof PAGE_KIT_COMPONENTS)[number];
@@ -122,5 +124,5 @@ export const PAGE_KIT_MODULE = "rakazo/page";
 export const PAGE_MODULES: ReadonlySet<string> = new Set([
   "react",
   PAGE_KIT_MODULE,
-  ...PAGE_LIBRARIES,
+  ...PAGE_MODULES_EXTRA,
 ]);

@@ -9,7 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { PAGE_LIBRARIES, pageLibrariesHead } from "@rakazo/core/page-viewer";
 import { transform } from "sucrase";
-import { importedModules } from "./shape.js";
+import { pageAssets } from "./shape.js";
 import { withDataBlock } from "./viewer-code.js";
 
 export { widgetValues } from "./widget.js";
@@ -163,8 +163,9 @@ export function declaredSources(source: string): string {
  */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
+    const assets = new Set(pageAssets(source));
     return withDataBlock(
-      `${pageLibrariesHead(PAGE_LIBRARIES.filter((name) => importedModules(source).includes(name)))}${compiled ?? compilePageSource(source)}`,
+      `${pageLibrariesHead(PAGE_LIBRARIES.filter((name) => assets.has(name)))}${compiled ?? compilePageSource(source)}`,
       declaredSources(source) || undefined,
     );
   } catch (error) {

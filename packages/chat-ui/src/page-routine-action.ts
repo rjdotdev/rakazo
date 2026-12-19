@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 
 type RunFromPage = PageRoutineAction & { revision: string; clientNonce: string };
 /** How a button in the page can follow the run: asking, running and how it ended. */
-export type PageRunReport = (state: PageActionStateName) => void;
+export type PageRunReport = (state: PageActionStateName, message?: string) => void;
 type Offer = { name: string; retry: boolean; cancel(): void; run(): void };
 
 /** The web and native hosts render their own dialogs and share the same one-shot action. */

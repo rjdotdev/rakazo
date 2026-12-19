@@ -9,8 +9,9 @@ type BrandTones = { text: string; fill: string; ink: string };
 export type Brand = { accent: string } & Record<Kind, BrandTones>;
 
 export const DISPLAY_FONTS = {
-  serif: 'ui-serif,Georgia,"Times New Roman",serif',
-  mono: "ui-monospace,SFMono-Regular,Menlo,Consolas,monospace",
+  serif: '"Fraunces",ui-serif,Georgia,serif',
+  mono: '"JetBrains Mono",ui-monospace,monospace',
+  grotesk: '"Space Grotesk",system-ui,sans-serif',
 } as const;
 
 export const BrandContext = createContext<Brand | null>(null);
