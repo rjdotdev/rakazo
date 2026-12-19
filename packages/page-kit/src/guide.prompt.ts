@@ -14,6 +14,7 @@ A page is JSX source whose default export is a React component. It renders in an
 - Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
 - Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
+- For custom visuals import d3 or three offline. Draw d3 paths in React; cancel animation and dispose three on unmount.
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
 - Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source.
 
@@ -24,7 +25,7 @@ Choose a format that fits the request. Lead with the main finding, then evidence
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
 
 ### Structure
-- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "mono", logo?: "image:<name>", sources?: [url]}: the page. "column" (default) for reading and memos, "wide" (about 1200px) for dashboards, boards, trackers and anything with a grid; palette replaces the first chart colours; accent, font and logo brand the page (see Branding); sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
+- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "mono", logo?: "image:<name>", sources?: [url]}: the page. "column" (default) for reading, "wide" for dashboards; palette replaces the first chart colours; sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
 - PageHero {eyebrow?, eyebrowMark?}: a small label and any art above the title. PageMeta: a byline or date line. Footnote: a small trailing note.
 - Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}: a block with a heading; nesting steps the heading down a level; inside a Grid it becomes a card. id (else the heading) is the anchor a TableOfContents links to. caption sits under the first table or chart, else under the first block. actions sits on the heading line (put a Segmented there). collapsible folds it behind its heading, closed unless defaultOpen.
 - TableOfContents {items: [{label, id, depth?}], title?}: "On this page" links that follow the reader's position; long lists fold, phones get a compact menu.
@@ -32,7 +33,7 @@ Text props and list items accept **bold**, *italic* or _italic_, \`code\` and ba
 - Divider: a hairline between parts. Floating {edge?: "bottom" | "top", align?: "start" | "center" | "end", bar?}: a row of controls pinned while scrolling. BackToTop {label?}: a button back to the top.
 
 ### Signature blocks
-- Statement {figure?, tone?, band?: "tint" | "solid"}: the opening statement; children are the sentence, set large, and figure (a number, a date, a verdict word) sits above it in the tone. band sets it full width on a tinted or solid band (use it when the page has one headline figure). Put it first inside Page, once.
+- Statement {figure?, tone?, band?: "tint" | "solid"}: the opening statement; children are the sentence, set large, and figure (a number, a date, a verdict word) sits above it in the tone. band sets it full width on a tinted or solid band. Put it first inside Page, once.
 - Gauge {value, max?, label?, display?, tone?}: a ring showing value out of max (100 by default), the share or your display text in the middle and label under it. Put several in a Grid.
 - Timeline {items: [{label, start, end?, tone?, detail?}], today?}: dates are "YYYY-MM-DD". An item with an end is a bar, one without is a milestone; today draws a line. For a plan, a schedule or a Gantt.
 
@@ -75,12 +76,6 @@ Names: ${ICON_LIST}.
 - SourceStamp {source}: pass the useSource record. When data was read: "As of Oct 30, 2026" for a snapshot, "Updated 3 min ago" when live, with loading and failure states and a refresh button.
 - Diagram {nodes: [{id, label, detail?, kind?: "box" | "terminal", series?: 0..4}], edges: [{from, to, label?, dashed?}], direction?: "vertical" | "horizontal"}: a flow laid out automatically.
 LineChart, Columns, ColumnSeries, Scatter, Heatmap and CalendarHeatmap show exact values on hover and with the arrow keys once focused; Bars, Pie, StackedBars, Venn, Matrix2x2 and Diagram print theirs, so put every figure a reader needs in their labels or display text. Give each a Section heading and say the unit in the heading, caption or unit prop.
-
-### Branding
-- Use Page accent, font and image:logo for a brand; useTheme follows them.
-
-### Custom visuals
-- For custom visuals import d3 or three offline. Draw d3 paths in React; cancel animation and dispose three on unmount.
 
 ### Controls
 - Segmented {options: (string | {value, label, count?})[], value, onChange}: tabs for switching views. Wraps onto more lines; the chosen tab always shows.
