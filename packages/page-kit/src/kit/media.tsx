@@ -14,6 +14,7 @@ const PAGE_IMAGE = "image:";
 let pageImages = new Map<string, string>();
 
 export function setPageImages(images: unknown) {
+  const previous = pageImages;
   pageImages = new Map(
     images && typeof images === "object"
       ? Object.entries(images).filter(
@@ -21,6 +22,10 @@ export function setPageImages(images: unknown) {
             typeof entry[1] === "string" && DATA_IMAGE.test(entry[1]),
         )
       : [],
+  );
+  return (
+    previous.size !== pageImages.size ||
+    [...pageImages].some(([name, src]) => previous.get(name) !== src)
   );
 }
 

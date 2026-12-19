@@ -550,6 +550,57 @@ it("pushes a live reading into the page's new view after a theme change reloads 
   await act(async () => root.unmount());
 });
 
+it("catches up on a save signalled while the initial document is loading", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const ready = deferred<void>();
+  host.documentReady = ready.promise;
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    host.page = { ...host.page, version: 2, code: "v2" };
+    await act(async () => {
+      host.refresh?.();
+      await flush();
+      ready.resolve();
+      await flush();
+    });
+    const answers: object[] = [];
+    host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) =>
+      answers.push(answer),
+    );
+    expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v2", images: {} }]);
+  } finally {
+    host.documentReady = undefined;
+    host.page = { ...host.page, version: 1, code: "" };
+    await act(async () => root.unmount());
+  }
+});
+
+it("ends the previous version's live stream when swapping in place", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const request = JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" });
+  await act(async () => {
+    host.message?.(request, () => {});
+    await flush();
+  });
+  const first = host.sourceSignal;
+  host.page = { ...host.page, version: 2 };
+  await act(async () => {
+    host.refresh?.();
+    await flush();
+  });
+  host.page = { ...host.page, version: 1 };
+  expect(first?.aborted).toBe(true);
+  await act(async () => {
+    host.message?.(request, () => {});
+    await flush();
+  });
+  expect(host.sourceSignal?.aborted).toBe(false);
+  await act(async () => root.unmount());
+});
+
 it("draws the newest version in place, even when an older one's pictures arrive last", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));

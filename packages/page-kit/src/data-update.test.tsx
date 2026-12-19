@@ -12,6 +12,7 @@ export default function App() {
   const [taps, setTaps] = useState(0);
   return (
     <Page title="${heading}">
+      <Image src="image:stock" alt="Stock" />
       <Text>{stock.value.count} in stock</Text>
       <Button label="Tap" onClick={() => setTaps(taps + 1)} />
       <Text>{taps} taps</Text>
@@ -64,4 +65,12 @@ it("draws a data-only version into the running page, and keeps what the reader d
     images: {},
   });
   expect(document.title).toBe("Warehouse");
+
+  const src = "data:image/png;base64,AAAA";
+  await fromHost({
+    type: "rakazo-page:swap",
+    code: pageViewerCode(source(7, "Warehouse")),
+    images: { stock: src },
+  });
+  expect(document.querySelector("img")?.getAttribute("src")).toBe(src);
 });

@@ -103,6 +103,16 @@ it.each(["metrics", "list"])(
 );
 
 describe("useSource", () => {
+  it("restarts a live source hidden behind a tab during a version swap", () => {
+    const id = declare(live());
+    mount(id).unmount();
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    act(() => updateDeclaredSources({ [id]: live() }));
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(2);
+    expect(seen.now?.updating).toBe(true);
+  });
+
   it("stays on its snapshot and never asks the host when the page is not live", () => {
     const id = declare({ snapshot: { total: 4 }, asOf: "2026-10-30T00:00:00Z" });
     const { seen } = mount(id);

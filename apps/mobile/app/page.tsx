@@ -5,6 +5,7 @@ import { stampsBlocks, usePageFrame } from "@rakazo/chat-ui/page-frame";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
+  anySignal,
   pageActionRequest,
   pageActionState,
   pageAskAnswer,
@@ -86,7 +87,11 @@ export default function PageScreen() {
   const asking = useRef<AbortController | null>(null);
   const { prepare: offerRoutine } = usePageRoutineAction();
   const pageActions = usePageActions();
-  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  const sources = useRef<{
+    controller: AbortController;
+    read: ReturnType<typeof createPageSourceReader>;
+  } | null>(null);
+  const refreshOnLoad = useRef(false);
   // The version the document booted with, and the newest one drawn in: live sources read the latter.
   const booted = useRef<PageDetail | null>(null);
   const newest = useRef<PageDetail | null>(null);
@@ -104,6 +109,7 @@ export default function PageScreen() {
     const controller = new AbortController();
     asking.current = controller;
     sources.current = null;
+    refreshOnLoad.current = false;
     booted.current = null;
     newest.current = null;
     // A tap on the page before it reloads is not one on the new page.
@@ -149,10 +155,15 @@ export default function PageScreen() {
   // needs a library, typeface or ability the document booted without loads the document again.
   const refresh = useCallback(() => {
     const opening = asking.current;
+    if (!booted.current) {
+      refreshOnLoad.current = true;
+      return;
+    }
     void bestEffort(
       "read the changed page",
       (async () => {
         const page = await getLatestPage(pageId, { refresh: true });
+        if (asking.current !== opening || opening?.signal.aborted) return;
         const first = booted.current;
         if (!newest.current || !first || page.version <= newest.current.version) return;
         if (
@@ -168,12 +179,20 @@ export default function PageScreen() {
         // still the page that was opened and no newer version was drawn while the images loaded.
         if (asking.current !== opening || opening?.signal.aborted) return;
         if (!newest.current || page.version <= newest.current.version) return;
+        sources.current?.controller.abort();
+        sources.current = null;
         newest.current = page;
         setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
         setSwap({ code: page.code, images, revision: page });
       })(),
     );
   }, [pageId]);
+  useEffect(() => {
+    if (loaded.status === "ready" && refreshOnLoad.current) {
+      refreshOnLoad.current = false;
+      refresh();
+    }
+  }, [loaded.status, refresh]);
   usePageReviewSignals(refresh);
   const readyPage =
     loaded.status === "ready" && loaded.page.id === pageId ? loaded.page : undefined;
@@ -215,21 +234,20 @@ export default function PageScreen() {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        // The reader names the newest version at each read, not the one it was opened on.
-        sources.current ??= createPageSourceReader(
-          {
-            id: page.id,
-            get version() {
-              return (newest.current ?? page).version;
-            },
-            viewerSpaceId: page.viewerSpaceId,
-          },
-          signal,
-        );
+        if (!sources.current) {
+          const controller = new AbortController();
+          sources.current = {
+            controller,
+            read: createPageSourceReader(
+              newest.current ?? page,
+              anySignal([signal, controller.signal]),
+            ),
+          };
+        }
         // `push` carries the readings made on the server's signals, to this page alone.
         const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
           answer(pageSourceAnswer(source.id, result));
-        void sources.current(source.id, push).then(push);
+        void sources.current.read(source.id, push).then(push);
         return;
       }
       const ask = pageAskRequest(message);
