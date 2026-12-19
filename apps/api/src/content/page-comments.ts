@@ -97,10 +97,12 @@ async function commentTurn(deps: RouterDeps, actor: Actor, input: PageEditInput)
     },
     select: { pageEdit: true, taskId: true },
   });
+  let replyTaskId: string | undefined;
   for (const { pageEdit, taskId } of runs) {
     const scope = PageEditScopeSchema.safeParse(pageEdit);
-    if (scope.success && scope.data.pageId === input.pageId)
-      return { taskId, saved: scope.data.saved };
+    if (!scope.success || scope.data.pageId !== input.pageId) continue;
+    if (scope.data.saved) return { taskId, saved: scope.data.saved };
+    replyTaskId ??= taskId;
   }
-  return undefined;
+  return replyTaskId ? { taskId: replyTaskId, saved: undefined } : undefined;
 }
