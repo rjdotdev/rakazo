@@ -41,7 +41,7 @@ export type ResolvedPageTool = {
   /** The tool as the viewer's connector names it, and the accounts it would use. */
   label: string;
   accounts: string[];
-  /** Names the resolved tool and accounts, so a changed connection reads as a different one. */
+  /** Names the tool and every credential the call could run with, so a changed one needs a new preview. */
   identity: string;
   execute: () => Promise<unknown>;
 };
@@ -152,7 +152,9 @@ export async function resolvePageTool(
     identity: stableStringify([
       approval.name,
       route ?? null,
-      accounts.map((row) => [row.id, row.displayName]).sort(),
+      (ctx.connectedConnections ?? [])
+        .map((row) => [row.id, row.connectorId, row.displayName, row.providerRef, row.organizationId])
+        .sort(),
     ]),
     execute: async () => {
       let data: unknown;

@@ -62,6 +62,8 @@ addEventListener("message", (event) => {
     } else if (data && data.type === "rakazo-page:source-fetch" && typeof data.id === "string" && data.id.length > 0 && data.id.length <= 64) {
       // Only the source's id goes up. The tool and arguments are in the stored page, never in this message.
       parent.postMessage({ type: data.type, id: data.id }, "*");
+    } else if (data && data.type === "rakazo-page:booted") {
+      parent.postMessage({ type: data.type }, "*");
     } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
     } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
