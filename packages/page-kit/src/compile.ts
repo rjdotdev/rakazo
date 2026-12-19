@@ -7,10 +7,9 @@ import {
   pageActionsProblem,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
-import type { PageLibrary } from "@rakazo/core/page-viewer";
 import { PAGE_LIBRARIES, pageLibrariesHead } from "@rakazo/core/page-viewer";
 import { transform } from "sucrase";
-import { pageShape } from "./shape.js";
+import { importedModules } from "./shape.js";
 import { withDataBlock } from "./viewer-code.js";
 
 export { widgetValues } from "./widget.js";
@@ -156,15 +155,6 @@ export function declaredSources(source: string): string {
   return JSON.stringify(visible);
 }
 
-/** The libraries a page imports and the display face its elements name; the host loads only those. */
-function pageLibraryNames(source: string): PageLibrary[] {
-  const { imports, elements } = pageShape(source);
-  const fonts = elements.flatMap((element) =>
-    element.tag === "Page" ? [`font-${element.props.font}`] : [],
-  );
-  return PAGE_LIBRARIES.filter((name) => imports.includes(name) || fonts.includes(name));
-}
-
 /**
  * The page as the viewer runs it, compiled here so the viewer ships without the compiler. Its
  * sources come last, on a line of their own (see `viewer-code.ts`), so error line numbers still
@@ -174,7 +164,7 @@ function pageLibraryNames(source: string): PageLibrary[] {
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
     return withDataBlock(
-      `${pageLibrariesHead(pageLibraryNames(source))}${compiled ?? compilePageSource(source)}`,
+      `${pageLibrariesHead(PAGE_LIBRARIES.filter((name) => importedModules(source).includes(name)))}${compiled ?? compilePageSource(source)}`,
       declaredSources(source) || undefined,
     );
   } catch (error) {

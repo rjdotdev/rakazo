@@ -1,7 +1,7 @@
 import { pageKitPalette, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
 import { useContext, useSyncExternalStore } from "react";
 import type { Brand } from "./brand.js";
-import { BrandContext, displayStack } from "./brand.js";
+import { BrandContext } from "./brand.js";
 import type { DiagramEdge, DiagramNode } from "./diagram.js";
 import { layoutDiagram } from "./diagram.js";
 
@@ -17,8 +17,6 @@ const type = (fontSize: number, lineHeight: number, letterSpacing: string) => ({
 });
 const FONT_TOKENS = {
   family: FONT,
-  /** The face of titles, headings and figures: the page's display face, else the body face. */
-  display: FONT,
   mono: MONO,
   heading1: type(30, 36, "-0.4px"),
   heading2: type(24, 30, "-0.25px"),
@@ -137,11 +135,11 @@ function subscribe(onChange: () => void) {
   };
 }
 
-// A branded page's theme is made once per accent and face, so its identity stays stable.
+// A branded page's theme is made once per accent, so its identity stays stable.
 const BRANDED = new Map<string, PageTheme>();
 
 function brandedTheme(base: PageTheme, brand: Brand): PageTheme {
-  const key = `${base.kind}:${brand.accent}:${brand.font ?? ""}`;
+  const key = `${base.kind}:${brand.accent}`;
   let themed = BRANDED.get(key);
   if (!themed) {
     const tones = brand[base.kind];
@@ -155,7 +153,6 @@ function brandedTheme(base: PageTheme, brand: Brand): PageTheme {
         accent: tones.fill,
         accentSubtle: `${tones.fill}${alpha}`,
       },
-      font: { ...base.font, display: brand.font ? displayStack(brand.font) : FONT },
       dataviz: { ...base.dataviz, categorical: [tones.fill, ...base.dataviz.categorical.slice(1)] },
     } as PageTheme;
     BRANDED.set(key, themed);

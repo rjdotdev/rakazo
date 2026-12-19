@@ -1,60 +1,23 @@
 /// <reference path="./sucrase-parser.d.ts" />
-// The compiler's own parser, so a page's structure is read the way the page runs.
 import { parse } from "sucrase/dist/parser/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
 
-type PageElement = {
-  tag: string;
-  /** The props written as plain strings: a string literal, bare or in braces. */
-  props: Record<string, string>;
-};
-
-/** The modules a page's `import` statements name, and its JSX elements, in source order. */
-export function pageShape(source: string): { imports: string[]; elements: PageElement[] } {
-  const imports: string[] = [];
-  const elements: PageElement[] = [];
+/** The modules a page's `import` statements name, read with the compiler's own parser. */
+export function importedModules(source: string): string[] {
+  const modules: string[] = [];
   let tokens: ReturnType<typeof parse>["tokens"];
   try {
     tokens = parse(source, true, false, false).tokens;
   } catch {
-    return { imports, elements };
+    return modules;
   }
-  const text = (index: number) => source.slice(tokens[index]!.start, tokens[index]!.end);
   tokens.forEach((token, index) => {
-    if (token.type === TokenType._import) {
-      let at = index + 1;
-      while (at < tokens.length && tokens[at]!.type !== TokenType.string) {
-        const type = tokens[at]!.type;
-        if (type === TokenType.parenL || type === TokenType.dot) return;
-        at++;
-      }
-      if (at < tokens.length) imports.push(text(at).slice(1, -1));
-    } else if (
-      token.type === TokenType.jsxTagStart &&
-      tokens[index + 1]?.type === TokenType.jsxName
-    ) {
-      const element: PageElement = { tag: text(index + 1), props: {} };
-      let braces = 0;
-      let at = index + 2;
-      for (; at < tokens.length; at++) {
-        const type = tokens[at]!.type;
-        if (type === TokenType.braceL) braces++;
-        else if (type === TokenType.braceR) braces--;
-        else if (type === TokenType.jsxTagEnd && braces === 0) break;
-        else if (
-          type === TokenType.jsxName &&
-          braces === 0 &&
-          tokens[at + 1]?.type === TokenType.eq
-        ) {
-          const braced = tokens[at + 2]?.type === TokenType.braceL;
-          const value = tokens[at + (braced ? 3 : 2)];
-          if (value?.type === TokenType.string) {
-            element.props[text(at)] = source.slice(value.start + 1, value.end - 1);
-          }
-        }
-      }
-      elements.push(element);
+    if (token.type !== TokenType._import) return;
+    for (let at = index + 1; at < tokens.length; at++) {
+      const { type, start, end } = tokens[at]!;
+      if (type === TokenType.parenL || type === TokenType.dot) return;
+      if (type === TokenType.string) return void modules.push(source.slice(start + 1, end - 1));
     }
   });
-  return { imports, elements };
+  return modules;
 }

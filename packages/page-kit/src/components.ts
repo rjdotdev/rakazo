@@ -1,4 +1,4 @@
-import type { PageLibrary } from "@rakazo/core/page-viewer";
+import { PAGE_LIBRARIES } from "@rakazo/core/page-libraries";
 /** The kit a page can use without importing it. Props only ever get added, never changed. */
 export const PAGE_KIT_COMPONENTS = [
   "Page",
@@ -121,10 +121,8 @@ export const PAGE_GLOBALS = [
 
 /** Modules a page may import from out of habit; both resolve to what is already in scope. */
 export const PAGE_KIT_MODULE = "rakazo/page";
-/** Libraries the host adds to a page's document when its code imports them. */
-const PAGE_LIBRARY_MODULES = ["d3", "three"] as const satisfies readonly PageLibrary[];
 export const PAGE_MODULES: ReadonlySet<string> = new Set([
   "react",
   PAGE_KIT_MODULE,
-  ...PAGE_LIBRARY_MODULES,
+  ...PAGE_LIBRARIES,
 ]);

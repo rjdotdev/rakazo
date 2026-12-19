@@ -12,7 +12,7 @@ import {
 } from "react";
 import { isPageIcon } from "../icon-names.js";
 import { ErrorBoundary } from "./boundary.js";
-import { BrandContext, brandFor, brandVariables, displayStack, isDisplayFont } from "./brand.js";
+import { BrandContext, brandFor, brandVariables, DISPLAY_FONTS } from "./brand.js";
 import { Icon } from "./icon.js";
 import { Inline, Link, webUrl } from "./inline.js";
 import { documentLanguage, PageLanguage, wordsFor } from "./labels.js";
@@ -33,6 +33,7 @@ const Depth = createContext(0);
 const WIDTHS = new Set(["column", "wide", "full"]);
 const InPage = createContext(false);
 
+const ACCENT = /^#[0-9a-f]{6}$/i;
 const COLOR = /^(#[0-9a-f]{3,8}|(?:rgb|hsl|oklch|oklab)a?\([^;{}]*\))$/i;
 
 export function Page({
@@ -44,7 +45,6 @@ export function Page({
   accent,
   font,
   logo,
-  look,
   sources,
   children,
 }: {
@@ -56,11 +56,9 @@ export function Page({
   /** The page's one brand colour, as a hex code; it is adjusted to read in light and dark. */
   accent?: string;
   /** A display face for the title, headings and figures. */
-  font?: "serif" | "grotesk" | "mono";
+  font?: keyof typeof DISPLAY_FONTS;
   /** A picture from the page's images, as "image:<name>", shown above the title. */
   logo?: string;
-  /** "dark" keeps the page dark even when the reader's app is light; otherwise it follows the reader. */
-  look?: "dark";
   sources?: string[];
   children?: ReactNode;
 }) {
@@ -74,25 +72,6 @@ export function Page({
   useEffect(() => {
     document.title = title;
   }, [title]);
-  useLayoutEffect(() => {
-    if (look !== "dark") return;
-    const html = document.documentElement;
-    // The reader's theme as the host set it, put back when a newer version no longer asks for dark.
-    let theirs = html.dataset.theme;
-    const keep = () => {
-      if (html.dataset.theme === "dark") return;
-      theirs = html.dataset.theme;
-      html.dataset.theme = "dark";
-    };
-    keep();
-    const watch = new MutationObserver(keep);
-    watch.observe(html, { attributes: true, attributeFilter: ["data-theme"] });
-    return () => {
-      watch.disconnect();
-      if (theirs === undefined) delete html.dataset.theme;
-      else html.dataset.theme = theirs;
-    };
-  }, [look]);
   const own = typeof lang === "string" && lang.trim() ? lang.trim() : undefined;
   // Without its own lang, a page's built-in words follow the reader's app language.
   const inherited = useContext(PageLanguage);
@@ -136,13 +115,15 @@ export function Page({
           .filter(([, color]) => typeof color === "string" && COLOR.test(color.trim())),
       )
     : undefined;
-  const brand = useMemo(() => brandFor(accent, font), [accent, font]);
-  const face = isDisplayFont(font) ? font : undefined;
+  const brand = useMemo(
+    () =>
+      typeof accent === "string" && ACCENT.test(accent) ? brandFor(accent) : null,
+    [accent],
+  );
   const logoSource = imageSource(logo);
   const style = {
     ...colors,
     ...(brand ? brandVariables(brand) : null),
-    ...(face ? { "--rk-display": displayStack(face) } : null),
   } as CSSProperties;
   return (
     <InPage.Provider value={true}>
@@ -152,7 +133,7 @@ export function Page({
             className="rk-page"
             data-width={WIDTHS.has(width) ? width : "column"}
             data-brand={brand ? "" : undefined}
-            data-font={face}
+            data-font={typeof font === "string" && Object.hasOwn(DISPLAY_FONTS, font) ? font : undefined}
             lang={own}
             dir={direction}
             style={style}
