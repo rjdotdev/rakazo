@@ -245,11 +245,11 @@ function mount(boot: PageBoot) {
     const data = hostMessage(event);
     if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
     const { scrollX, scrollY } = window;
-    setPageImages(data.images);
+    const imagesChanged = setPageImages(data.images);
     // A version that only changed its data keeps the running page: its state and scroll stay.
     const next = splitViewerCode(data.code);
     const { data: sources } = next;
-    if (sources && next.layout === drawnLayout) {
+    if (!imagesChanged && sources && next.layout === drawnLayout) {
       flushSync(() => updateDeclaredSources(sources));
       reportAgain?.();
       return;

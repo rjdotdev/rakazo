@@ -153,6 +153,7 @@ export function updateDeclaredSources(next: Record<string, unknown>) {
     entry.live = live && liveAvailable();
     const rebound = wasLive || entry.live;
     if (!rebound && sameValue(entry.state.value, value) && entry.state.asOf === asOf) continue;
+    entry.lastAt = 0;
     if (entry.inFlight) entry.stale = true;
     commit(entry, {
       value,
