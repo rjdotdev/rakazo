@@ -42,7 +42,7 @@ beforeEach(() => {
   Element.prototype.scrollTo ??= () => {};
 });
 afterEach(() => {
-  setPageImages(undefined);
+  act(() => setPageImages(undefined));
   host.remove();
   document.documentElement.removeAttribute("data-reply");
   vi.restoreAllMocks();
