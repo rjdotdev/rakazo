@@ -30,6 +30,7 @@ export function usePageRoutineConfirmation({
     function release() {
       signal.removeEventListener("abort", release);
       if (pending.current !== signal) return;
+      if (signal.aborted) report?.("idle");
       pending.current = null;
       setOffer(null);
     }

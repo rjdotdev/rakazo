@@ -20,11 +20,12 @@ it("confirms the server's routine name and runs only the approved revision", asy
   } as unknown as RpcClient;
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
+  const report = vi.fn();
   function Page({ version }: { version: number }) {
     const { prepare, dialog } = usePageRoutineAction(rpc, "page-1", version);
     return (
       <>
-        <button type="button" onClick={() => void prepare("routine-1")}>
+        <button type="button" onClick={() => void prepare("routine-1", report)}>
           Page label
         </button>
         {dialog}
@@ -52,6 +53,7 @@ it("confirms the server's routine name and runs only the approved revision", asy
 
     await click("Page label");
     await act(async () => root.render(<Page version={2} />));
+    expect(report).toHaveBeenLastCalledWith("idle");
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
     expect(runFromPage).not.toHaveBeenCalled();
 

@@ -109,6 +109,7 @@ export function RunActionButton({
   if (!name) return null;
   return (
     <HostActionButton
+      key={id}
       kind="action"
       id={id}
       label={name}
