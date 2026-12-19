@@ -52,9 +52,9 @@ describe("a page's brand", () => {
     const main = host.querySelector<HTMLElement>("main.rk-page")!;
     expect(main.dataset.brand).toBeDefined();
     expect(main.dataset.font).toBe("serif");
-    expect(main.style.getPropertyValue("--rk-brand-fill-dark")).toMatch(/^#[0-9a-f]{6}$/);
+    expect(main.style.getPropertyValue("--rk-brand-fill-dark")).toMatch(/^#[0-9a-f]{6}$/i);
     expect(host.querySelector<HTMLImageElement>("img.rk-logo")?.src).toContain("data:image/png");
-    expect(accent).toMatch(/^#[0-9a-f]{6}$/);
+    expect(accent).toMatch(/^#[0-9a-f]{6}$/i);
 
     await act(async () => {
       root.render(
