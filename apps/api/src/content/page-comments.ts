@@ -4,6 +4,7 @@ import { PageEditScopeSchema } from "@rakazo/contracts";
 import { pageElements, resolveAnchor } from "@rakazo/page-kit/anchors";
 import type { RouterDeps } from "../router.js";
 import { askPageChat, ownPageChat, PageAskNotAllowedError, pageAskNonce } from "./page-ask.js";
+import type { PageCommentNote } from "./page-comments.prompt.js";
 import { pageCommentsRequest } from "./page-comments.prompt.js";
 
 /**
@@ -39,21 +40,16 @@ export async function* sendPageComments(
   const elements = current ? pageElements(current.source) : [];
   const lost: string[] = [];
   const spots: PageEditScope["spots"] = [];
+  const notes: PageCommentNote[] = [];
   for (const comment of input.comments) {
     const element = resolveAnchor(elements, comment.anchor);
     if (!element) {
       lost.push(comment.id);
       continue;
     }
-    spots.push({
-      n: spots.length + 1,
-      component: element.name,
-      start: element.start,
-      end: element.end,
-      note: comment.note,
-      quote: comment.anchor.quote,
-      label: comment.label,
-    });
+    const n = spots.length + 1;
+    spots.push({ n, start: element.start, end: element.end });
+    notes.push({ n, note: comment.note, quote: comment.anchor.quote, label: comment.label });
   }
   if (lost.length) yield { kind: "lost", ids: lost };
   if (!spots.length) return;
@@ -64,7 +60,7 @@ export async function* sendPageComments(
     actor,
     page,
     chat,
-    { text: pageCommentsRequest(spots), clientNonce: input.clientNonce },
+    { text: pageCommentsRequest(notes), clientNonce: input.clientNonce },
     signal,
     stillAuthorized,
     pageEdit,

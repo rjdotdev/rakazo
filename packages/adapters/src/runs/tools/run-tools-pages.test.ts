@@ -531,7 +531,7 @@ describe("saving for an owner's comments", () => {
     const pageEdit = {
       pageId: "page-1",
       version: 1,
-      spots: [{ n: 1, component: "Text", start, end: start + "<Text>Hi</Text>".length, note: "x" }],
+      spots: [{ n: 1, start, end: start + "<Text>Hi</Text>".length }],
     };
     Object.assign((ctx as RunContext).run, { pageEdit });
     return ctx;
@@ -585,6 +585,10 @@ describe("saving for an owner's comments", () => {
     ["a new source", { source: source("Plan") }],
     ["a title with an edit", { title: "Other", edits: [{ find: "Hi", replace: "Hello" }] }],
     ["a pin alone", { pin: true }],
+    [
+      "images with an edit",
+      { images: { hero: "data:image/png;base64,AAAA" }, edits: [{ find: "Hi", replace: "Hello" }] },
+    ],
     ["an icon with an edit", { icon: "star", edits: [{ find: "Hi", replace: "Hello" }] }],
   ])("refuses %s, saving nothing", async (_, args) => {
     const db = tx();

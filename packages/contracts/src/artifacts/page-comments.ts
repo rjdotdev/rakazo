@@ -70,13 +70,8 @@ export const PageEditScopeSchema = z.strictObject({
     .array(
       z.strictObject({
         n: z.number().int().positive(),
-        component: z.string().max(80),
         start: z.number().int().min(0),
         end: z.number().int().min(0),
-        note: z.string().max(PAGE_COMMENT_NOTE_MAX_LENGTH),
-        /** What the person selected, and what the picked block or row showed: context to read. */
-        quote: z.string().max(200).optional(),
-        label: z.string().max(120).optional(),
       }),
     )
     .max(PAGE_COMMENTS_MAX),

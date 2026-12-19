@@ -110,6 +110,8 @@ function steersMessageFrom(
   return steersUserMessage(run) && run.userId === actor.userId;
 }
 
+const PAGE_EDIT_BUSY = "The bot is busy. Send the comments when it has finished.";
+
 export async function cancelSupersededQueuedRuns(
   tx: Prisma.TransactionClient,
   input: { threadId: string; botIds: string[]; keepRunIds: string[] },
@@ -494,6 +496,7 @@ export async function sendThreadMessage(
         }
         const answered: typeof activeRuns = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
+        if (input.pageEdit && activeRuns.length) throw new ClientError("CONFLICT", PAGE_EDIT_BUSY);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
@@ -804,6 +807,7 @@ export async function sendThreadMessage(
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
       const targetedRunId = targetedQuestionRun(activeRuns);
+      if (input.pageEdit && activeRuns.length) throw new ClientError("CONFLICT", PAGE_EDIT_BUSY);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.

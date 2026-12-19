@@ -195,17 +195,14 @@ function commentedSpots(ctx: RunContext, pageId: string, version: number, source
   // A range shared by several comments shows its source once, under the first.
   const shown = new Set<string>();
   return {
-    commentedSpots: scope.spots.map(({ n, component, start, end, quote, label }) => {
+    commentedSpots: scope.spots.map(({ n, start, end }) => {
       const range = `${start}-${end}`;
       const first = !shown.has(range);
       shown.add(range);
       return {
         n,
-        component,
         start,
         end,
-        quote,
-        label,
         source: first ? source.slice(start, Math.min(end, start + SPOT_SOURCE_MAX)) : undefined,
       };
     }),

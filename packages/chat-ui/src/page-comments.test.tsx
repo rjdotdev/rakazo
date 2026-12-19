@@ -105,6 +105,16 @@ it("leaves a stale or failed send queued, and keeps what was queued while the bo
   expect(comments.sending).toEqual([]);
 });
 
+it("adds to what another tab queued meanwhile instead of replacing it", () => {
+  act(() => root.render(<Probe events={[]} />));
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("First"));
+  kept = [...kept, { ...kept[0]!, id: "other-tab", note: "Elsewhere" }];
+  act(() => comments.frame.onPick(pick));
+  act(() => void comments.add("Second"));
+  expect(kept.map((comment) => comment.note)).toEqual(["First", "Elsewhere", "Second"]);
+});
+
 it("keeps the pick when the queue is full, so the note is not lost", () => {
   kept = Array.from({ length: 64 }, (_, index) => ({
     id: `c${index}`,

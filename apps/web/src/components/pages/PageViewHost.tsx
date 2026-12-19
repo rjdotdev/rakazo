@@ -186,7 +186,7 @@ function OpenPage({
   // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
   const sendQueued = useRef(commenting.send);
   sendQueued.current = commenting.send;
-  const queuedCount = commentable ? commenting.comments.length : 0;
+  const queuedCount = pageId !== null && commentable ? commenting.comments.length : 0;
   useEffect(() => {
     session.dock.set({
       comments: queuedCount ? { count: queuedCount, send: () => void sendQueued.current() } : null,

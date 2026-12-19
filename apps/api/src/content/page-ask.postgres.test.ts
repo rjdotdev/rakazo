@@ -205,17 +205,16 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         select: { blocks: true, runId: true },
       });
       const text = (asked.blocks as { text: string }[])[0]!.text;
-      expect(text).toContain("1. Make it Thursday");
+      expect(text).toContain('"note":"Make it Thursday"');
       expect(text).toContain("save_page");
       expect(text).not.toContain("Drop this");
-      expect(text).not.toContain("Ship on Friday.");
+      expect(text).not.toContain("<Text>");
       const run = await system.run.findUniqueOrThrow({ where: { id: asked.runId! } });
-      const [spot] = (
-        run.pageEdit as { spots: { start: number; end: number; quote?: string; label?: string }[] }
-      ).spots;
+      const [spot] = (run.pageEdit as { spots: { start: number; end: number }[] }).spots;
       expect(SOURCE.slice(spot!.start, spot!.end)).toBe("<Text>Ship on Friday.</Text>");
-      // The selected words and what the block showed reach the scope the save tool reads out.
-      expect(spot).toMatchObject({ quote: "Friday", label: "Ship on Friday." });
+      // The selected words and what the block showed go to the bot in the message; the run keeps only ranges.
+      expect(text).toContain('"quote":"Friday","label":"Ship on Friday."');
+      expect(JSON.stringify(run.pageEdit)).not.toContain("Thursday");
 
       const done = next();
       await saveVersion(page.id, 2);
@@ -282,6 +281,17 @@ describe.skipIf(!enabled)("asking a page's bot (PostgreSQL)", () => {
         }),
       );
       expect((await done).value).toEqual({ kind: "unchanged" });
+    });
+
+    it("does not join comments to a run already working, which would lose their scope", async () => {
+      const page = await savePage([], undefined, SOURCE);
+      const first = send(page.id, [comment("a", "Ship on Friday.", "Thursday")]);
+      expect((await runAsTenant(actor, () => first.next())).value).toEqual({ kind: "working" });
+      const second = send(page.id, [comment("b", "Review on Monday.", "Tuesday")]);
+      await expect(runAsTenant(actor, () => second.next())).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(await sentToBot()).toBe(1);
     });
 
     it("sends nothing when the page moved on, or when every block is gone", async () => {

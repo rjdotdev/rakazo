@@ -61,9 +61,6 @@ export function usePageComments({
   const [queue, setQueue] = useState({ pageId, comments: pageId ? store.read(pageId) : [] });
   if (queue.pageId !== pageId) setQueue({ pageId, comments: pageId ? store.read(pageId) : [] });
   const comments = queue.pageId === pageId ? queue.comments : [];
-  // The latest queue in memory, so a send that ends later never rebuilds it from storage.
-  const latest = useRef(comments);
-  latest.current = comments;
   const [pick, setPick] = useState<CommentPick | null>(null);
   const [rects, setRects] = useState<Record<string, PageRect | null>>({});
   const [accent, setAccent] = useState<[number, number, number]>();
@@ -73,11 +70,13 @@ export function usePageComments({
   const attempt = useRef<{ key: string; nonce: string } | null>(null);
   useEffect(() => () => turn.current?.abort(), []);
 
+  // Every change is made on what the store holds now, so another tab's comments are not overwritten.
   const keep = useCallback(
-    (next: PageCommentDraft[]) => {
-      latest.current = next;
+    (change: (queued: PageCommentDraft[]) => PageCommentDraft[]) => {
+      if (!pageId) return;
+      const next = change(store.read(pageId));
       setQueue({ pageId, comments: next });
-      if (pageId) store.write(pageId, next);
+      store.write(pageId, next);
     },
     [pageId, store],
   );
@@ -111,7 +110,7 @@ export function usePageComments({
       label: pick.label,
       note: text,
     };
-    keep([...comments, comment]);
+    keep((queued) => [...queued, comment]);
     setRects((current) => ({ ...current, [comment.id]: pick.rect }));
     setPick(null);
   };
@@ -129,7 +128,7 @@ export function usePageComments({
     setSending(ids);
     setPick(null);
     const drop = (gone: readonly string[]) =>
-      keep(latest.current.filter((comment) => !gone.includes(comment.id)));
+      keep((queued) => queued.filter((comment) => !gone.includes(comment.id)));
     const emit = (event: PageEditEvent) => {
       // A turn that ended for good is not joined again: the next send is a new request.
       const open =

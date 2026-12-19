@@ -20,7 +20,7 @@ function parseTextEdits(value: unknown, argument: string): TextEdit[] | string {
  * `text` with the edits a call sent under `argument` applied, all or none: each `find` must occur
  * exactly once in the result of the edits before it. `where` names the text in an error, as in
  * "the page". With `within`, each find must also sit inside one of those ranges (positions in
- * `text`), which are kept in step as edits change the length.
+ * `text`), which are merged where they overlap and kept in step as edits change the length.
  */
 export function editText(
   text: string,
@@ -33,7 +33,12 @@ export function editText(
   if (typeof edits === "string") return { ok: false, error: edits };
   let next = text;
   // Positions in `next` that edits may touch, kept in step as earlier edits change its length.
-  const spans = within?.map(({ start, end }) => ({ start, end }));
+  const spans: { start: number; end: number }[] = [];
+  for (const { start, end } of [...(within ?? [])].sort((a, b) => a.start - b.start)) {
+    const last = spans.at(-1);
+    if (last && start <= last.end) last.end = Math.max(last.end, end);
+    else spans.push({ start, end });
+  }
   for (const [index, edit] of edits.entries()) {
     const label = `Edit ${index + 1}`;
     if (!edit.find) return { ok: false, error: `${label}: find is empty.` };
@@ -46,7 +51,7 @@ export function editText(
       };
     }
     const found = at + edit.find.length;
-    if (spans) {
+    if (within) {
       if (!spans.some((span) => at >= span.start && found <= span.end))
         return { ok: false, error: `${label}: find text is outside the commented spots.` };
       const grew = edit.replace.length - edit.find.length;
