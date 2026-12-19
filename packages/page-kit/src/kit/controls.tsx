@@ -135,11 +135,13 @@ export function ReplyButton({
 /** Asks the signed-in app to offer the owner a confirmation. */
 export function RunRoutineButton({ label, routineId }: { label: string; routineId: string }) {
   const name = text(label);
+  const id = text(routineId);
   if (!name) return null;
   return (
     <HostActionButton
+      key={id}
       kind="routine"
-      id={text(routineId)}
+      id={id}
       label={name}
       available={
         typeof document !== "undefined" && document.documentElement.hasAttribute("data-run-routine")

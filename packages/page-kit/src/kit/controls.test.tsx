@@ -108,7 +108,7 @@ describe("controls", () => {
 
   it("follows the host's reports in the button, for its own action only", () => {
     document.documentElement.setAttribute("data-run-routine", "");
-    render(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
+    const { rerender } = render(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
     const report = (id: string, state: string) =>
       act(() => {
         window.dispatchEvent(
@@ -126,6 +126,10 @@ describe("controls", () => {
     expect(q("button")!.getAttribute("data-state")).toBe("done");
     report("routine-1", "nonsense");
     expect(q("button")!.getAttribute("data-state")).toBe("done");
+    report("routine-1", "running");
+    rerender(<RunRoutineButton label="Other" routineId="routine-2" />);
+    expect(q<HTMLButtonElement>("button")!.disabled).toBe(false);
+    expect(q("button")!.textContent).toBe("Other");
   });
 
   it("waits for an Exact confirmation and reads the frame bridge's string reply", async () => {
