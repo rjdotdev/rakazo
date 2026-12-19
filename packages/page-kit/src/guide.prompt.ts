@@ -35,7 +35,6 @@ Text props and list items accept **bold**, *italic* or _italic_, \`code\` and ba
 - Statement {figure?, tone?, band?: "tint" | "solid"}: the opening statement; children are the sentence, set large, and figure (a number, a date, a verdict word) sits above it in the tone. band sets it full width on a tinted or solid band (use it when the page has one headline figure). Put it first inside Page, once.
 - Gauge {value, max?, label?, display?, tone?}: a ring showing value out of max (100 by default), the share or your display text in the middle and label under it. Put several in a Grid.
 - Timeline {items: [{label, start, end?, tone?, detail?}], today?}: dates are "YYYY-MM-DD". An item with an end is a bar, one without is a milestone; today draws a line. For a plan, a schedule or a Gantt.
-- Countdown {to, label?, done?}: days, hours, minutes and seconds left to a date or date-time ("2026-12-25" or "2026-12-25T18:00:00Z"), ticking; done replaces it once the moment has passed. Clock {zone?, label?, seconds?}: the time now in a zone such as "Asia/Tokyo", else the reader's own.
 
 ### Text and lists
 - Text: a paragraph. Callout {lead?, tone?, icon?}: a tinted note; children are the body.

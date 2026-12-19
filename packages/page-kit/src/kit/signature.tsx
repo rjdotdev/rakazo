@@ -7,7 +7,6 @@ import { objectItems } from "./items.js";
 import { useWords } from "./labels.js";
 
 const DAY_MS = 86_400_000;
-const GAUGE_TONES = new Set(["success", "warning", "danger", "accent", "info"]);
 const percent = (value: number) => `${Number(value.toFixed(3))}%`;
 
 /**
@@ -87,9 +86,7 @@ export function Gauge({
       <svg className="rk-gauge-ring" viewBox="0 0 36 36" aria-hidden="true">
         <circle className="rk-gauge-track" cx="18" cy="18" r="15" pathLength="100" />
         <circle
-          className={["rk-gauge-arc", GAUGE_TONES.has(String(tone)) && toneClass(tone)]
-            .filter(Boolean)
-            .join(" ")}
+          className={["rk-gauge-arc", toneClass(tone)].filter(Boolean).join(" ")}
           cx="18"
           cy="18"
           r="15"

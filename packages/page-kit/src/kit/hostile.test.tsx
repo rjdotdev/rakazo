@@ -13,7 +13,6 @@ import * as dataviz from "./dataviz.js";
 import * as diagram from "./diagram.js";
 import * as icon from "./icon.js";
 import * as layout from "./layout.js";
-import * as liveTime from "./live-time.js";
 import * as media from "./media.js";
 import * as signature from "./signature.js";
 import * as text from "./text.js";
@@ -28,7 +27,7 @@ const modules = {
   ...diagram,
   ...layout,
 };
-const kit = { ...modules, ...liveTime, ...media, ...signature, ...text, ...icon };
+const kit = { ...modules, ...media, ...signature, ...text, ...icon };
 type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 
 // Every list or object prop of the kit, with the fields its items carry. A page's code is
@@ -111,8 +110,6 @@ const PLAIN = new Set<PageKitComponentName>([
   "Icon",
   "Statement",
   "Gauge",
-  "Countdown",
-  "Clock",
   "Section",
   "Grid",
   "Text",

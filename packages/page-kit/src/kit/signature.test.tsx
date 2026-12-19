@@ -1,9 +1,6 @@
-// @vitest-environment jsdom
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Clock, Countdown, countdownParts } from "./live-time.js";
+import { describe, expect, it } from "vitest";
 import { Gauge, Statement, Timeline } from "./signature.js";
 
 const html = (element: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(element);
@@ -69,66 +66,5 @@ describe("Timeline", () => {
     expect(out).toContain("Ok");
     expect(out).not.toContain("Bad");
     expect(html(createElement(Timeline, { items: [] }))).toBe("");
-  });
-});
-
-describe("countdownParts", () => {
-  it("splits the time left, and holds at zero once it has passed", () => {
-    expect(countdownParts(Date.UTC(2026, 0, 3, 4, 5, 6), Date.UTC(2026, 0, 1))).toEqual({
-      days: 2,
-      hours: 4,
-      minutes: 5,
-      seconds: 6,
-    });
-    expect(countdownParts(1000, 5000)).toEqual({ days: 0, hours: 0, minutes: 0, seconds: 0 });
-  });
-});
-
-describe("Countdown", () => {
-  let host: HTMLDivElement;
-  beforeEach(() => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) });
-    host = document.createElement("div");
-    document.body.append(host);
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    host.remove();
-  });
-
-  it("ticks each second and shows the done text once the moment arrives", () => {
-    const root = createRoot(host);
-    act(() =>
-      root.render(createElement(Countdown, { to: "2026-01-01T00:00:03Z", done: "Doors open" })),
-    );
-    expect(host.textContent).toContain("3");
-    act(() => {
-      vi.advanceTimersByTime(1000);
-    });
-    expect(host.textContent).toContain("2");
-    act(() => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(host.textContent).toContain("Doors open");
-    act(() => root.unmount());
-  });
-
-  it("draws nothing for a moment it cannot read", () => {
-    expect(html(createElement(Countdown, { to: "someday" }))).toBe("");
-  });
-
-  it("shows a clock in the named zone, and in the reader's own when the zone is wrong", () => {
-    const root = createRoot(host);
-    act(() => root.render(createElement(Clock, { zone: "Asia/Tokyo", label: "Tokyo" })));
-    expect(host.textContent).toContain("9:00");
-    expect(host.textContent).toContain("Tokyo");
-    act(() => {
-      vi.advanceTimersByTime(60_000);
-    });
-    expect(host.textContent).toContain("9:01");
-    act(() => root.render(createElement(Clock, { zone: "Not/AZone" })));
-    expect(host.textContent).toMatch(/\d:\d\d/);
-    act(() => root.unmount());
   });
 });

@@ -78,8 +78,6 @@ export const PAGE_KIT_COMPONENTS = [
   "Statement",
   "Gauge",
   "Timeline",
-  "Countdown",
-  "Clock",
 ] as const;
 
 export type PageKitComponentName = (typeof PAGE_KIT_COMPONENTS)[number];
