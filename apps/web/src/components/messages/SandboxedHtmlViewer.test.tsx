@@ -127,6 +127,7 @@ it("keeps the nested preview opaque and blocks remote images, media and fonts", 
     shell.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1] ?? "";
   expect(shellPolicy).toContain("img-src data:;");
   expect(shellPolicy).toContain("media-src data: blob:;");
+  expect(shellPolicy).toContain("font-src data:;");
   expect(shellPolicy).not.toMatch(/https?:/);
   expect(shell).not.toContain("allow-same-origin");
 });
@@ -250,6 +251,13 @@ it("passes up only the id of a live source request from its own frame, and rebui
   });
   listener?.({ source: {}, data: { type: "rakazo-page:source", id: "sales", ok: true, value: 1 } });
   expect(answered()).toEqual([]);
+
+  // The page's boot signal goes up with nothing else, so the app can send it a newer version.
+  posted.length = 0;
+  const booted = { type: "rakazo-page:booted" };
+  listener?.({ source: {}, data: booted });
+  page({ ...booted, code: "x" });
+  expect(posted).toEqual([booted]);
 });
 
 it("vouches for one click or key the guard saw, never a forged, stale or inactive one", () => {

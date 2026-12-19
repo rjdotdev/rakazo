@@ -32,6 +32,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
+import { dataOnlyProblem } from "@rakazo/page-kit/data-only";
 import { isPageIcon } from "@rakazo/page-kit/icon-names";
 import { checkPageSource, PAGE_KIT_GUIDE } from "@rakazo/page-kit/validate";
 import { z } from "zod";
@@ -48,6 +49,7 @@ import {
   neverAsks,
 } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { pageSaveErrors } from "./page-save.prompt.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import type { PageImageSources } from "./run-tools-page-images.js";
@@ -140,6 +142,30 @@ function imagesGiven(args: Record<string, unknown>): boolean {
   if (typeof args.images === "object" && args.images !== null)
     return Object.keys(args.images).length > 0;
   return argumentGiven(args.images);
+}
+
+/**
+ * Why a save to an existing page goes beyond its data. A routine's saves, and any save that asks
+ * for dataOnly, may replace only the values in the page's data block, so a page without one has
+ * nothing a routine may change.
+ */
+function dataOnlyRefusal(
+  ctx: RunContext,
+  args: Record<string, unknown>,
+  current: string,
+  source: string,
+): string | undefined {
+  if (args.dataOnly !== true && ctx.run.trigger !== "routine") return undefined;
+  if (
+    argumentGiven(args.title) ||
+    imagesGiven(args) ||
+    argumentGiven(args.icon) ||
+    argumentGiven(args.iconColor) ||
+    typeof args.pin === "boolean"
+  )
+    return pageSaveErrors.metadata;
+  const problem = dataOnlyProblem(current, source);
+  return problem && `${problem} Nothing was saved.`;
 }
 
 /** The page a save would store: the given source, or the current source with the edits applied. */
@@ -238,6 +264,9 @@ export async function holdSharedPageSave(
   const current = page.versions[0]?.source ?? "";
   const proposed = proposedSource(current, args);
   if (!proposed.ok) return undefined;
+  // A save that would be refused anyway is not put to the user.
+  const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+  if (refused) return { error: refused };
   const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return undefined;
@@ -349,6 +378,27 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
 
+  // Refused before anything else happens, reads and new pages aside: a routine's save, or a
+  // dataOnly one, stays on the page's data.
+  if (args.dataOnly === true && (!page || (!hasSource && !hasEdits))) {
+    return {
+      error: pageSaveErrors.dataOnly,
+      unchanged: true,
+    };
+  }
+  const proposed = proposedSource(current, args);
+  const writes =
+    hasSource ||
+    hasEdits ||
+    hasImages ||
+    title !== undefined ||
+    Object.keys(appIcon).length > 0 ||
+    pin !== undefined;
+  if (page && writes && proposed.ok) {
+    const refused = dataOnlyRefusal(ctx, args, current, proposed.source);
+    if (refused) return { error: refused, unchanged: true };
+  }
+
   if (
     page &&
     !hasSource &&
@@ -431,7 +481,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = proposedSource(current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
   const check = checkPageSource(source);

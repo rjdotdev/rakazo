@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { PageHelperName, PageKitComponentName } from "../components.js";
 import { PAGE_HELPERS, PAGE_KIT_COMPONENTS } from "../components.js";
+import * as actions from "./actions.js";
 import * as ask from "./ask.js";
 import * as calendar from "./calendar.js";
 import * as charts from "./charts.js";
@@ -10,12 +11,15 @@ import * as dataviz from "./dataviz.js";
 import * as diagram from "./diagram.js";
 import * as icon from "./icon.js";
 import * as layout from "./layout.js";
+import * as liveTime from "./live-time.js";
 import * as media from "./media.js";
 import * as pageState from "./page-state.js";
+import * as signature from "./signature.js";
 import * as text from "./text.js";
 import * as theme from "./theme.js";
 
 const modules = {
+  ...actions,
   ...ask,
   ...calendar,
   ...charts,
@@ -25,8 +29,10 @@ const modules = {
   ...diagram,
   ...icon,
   ...layout,
+  ...liveTime,
   ...media,
   ...pageState,
+  ...signature,
   ...text,
   ...theme,
 };
@@ -58,6 +64,8 @@ for (const name of [
   "CalendarHeatmap",
   "Venn",
   "Matrix2x2",
+  "Gauge",
+  "Timeline",
 ] as const) {
   layout.FIGURES.add(kit[name]);
 }

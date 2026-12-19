@@ -1,10 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { useCallback, useState } from "react";
 import { PageFrame } from "./PageFrame";
 import { PageLoading, PageNotice } from "./PageNotice";
+import type { PageRunHandlers } from "./use-page-actions";
 
 /** How long a page may take to draw before the view offers to load it again. */
 const FRAME_TIMEOUT_MS = 15_000;
@@ -16,17 +18,13 @@ export type PageDrawingState = ReturnType<typeof usePageDrawing>;
  * it has, so neither a blank frame nor a browser error page shows; a page that never draws gets a
  * way to try again. A new document (an update, a theme change) has to draw again before it shows.
  */
-export function usePageDrawing(
-  document: string | null,
-  waitingAllowed = true,
-  routineVersion?: number,
-) {
+export function usePageDrawing(document: string | null, waitingAllowed = true) {
   const [drawn, setDrawn] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [shown, setShown] = useState({ document, routineVersion });
-  if (shown.document !== document || shown.routineVersion !== routineVersion) {
-    setShown({ document, routineVersion });
+  const [shown, setShown] = useState({ document });
+  if (shown.document !== document) {
+    setShown({ document });
     setDrawn(false);
     setStalled(false);
   }
@@ -47,22 +45,22 @@ export function PageDrawing({
   onReply,
   onAsk,
   onRunRoutine,
-  routineVersion,
+  onRunAction,
   onSource,
   onSections,
   onSaveState,
   onClose,
-}: {
+  swap,
+}: PageRunHandlers & {
   drawing: PageDrawingState;
   title: string;
   onReply?: (text: unknown) => void;
-  routineVersion?: number;
-  onRunRoutine?: (id: string) => void;
   onAsk?: ComponentProps<typeof PageFrame>["onAsk"];
   onSource?: ComponentProps<typeof PageFrame>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onClose?: () => void;
+  swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
   const { document, drawn, stalled, attempt, onDrawn, retry } = drawing;
@@ -70,7 +68,7 @@ export function PageDrawing({
     <>
       {document !== null && !stalled ? (
         <div
-          key={`${attempt}:${routineVersion ?? ""}`}
+          key={attempt}
           className={`h-full transition-opacity duration-200 motion-reduce:transition-none ${drawn ? "opacity-100" : "opacity-0"}`}
         >
           <PageFrame
@@ -80,11 +78,13 @@ export function PageDrawing({
             onReply={onReply}
             onAsk={onAsk}
             onRunRoutine={onRunRoutine}
+            onRunAction={onRunAction}
             onSource={onSource}
             onSections={onSections}
             onSaveState={onSaveState}
             onHeight={onDrawn}
             onEscape={onClose}
+            swap={swap}
           />
         </div>
       ) : null}

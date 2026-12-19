@@ -14,6 +14,7 @@ import {
 } from "./history-fixtures.js";
 import { SESSION_EVAL_CASES, SESSION_JUDGE_CALIBRATION } from "./history-session.js";
 import type { JudgeInput } from "./judge.js";
+import type { PageRender } from "./page-render.js";
 import type { ComputerScript } from "./scripted-shell.js";
 import { CUSTOMER_SUPPORT_PROVIDERS, CUSTOMER_SUPPORT_TOOLS } from "./service-contract.js";
 import type { EvalServices, ServiceCall } from "./services.js";
@@ -87,7 +88,7 @@ export type Evidence = {
   /** The bot under test, to tell its calls from a peer's. */
   subjectBotId?: string;
   /** The subject's saved pages with the start of their latest source, in creation order. */
-  pages?: Array<{ title: string; currentVersion: number; source?: string }>;
+  pages?: Array<{ title: string; currentVersion: number; source?: string; render?: PageRender }>;
   routines: Array<{
     name: string;
     prompt: string;
@@ -208,6 +209,8 @@ export type EvalCase = {
     instructions?: Record<string, string>;
   };
   grade: (evidence: Evidence) => Criterion[];
+  /** Draw each saved page in the real page runtime, so grading and the judge can see it. */
+  renderPages?: true;
   judge?: (evidence: Evidence) => JudgeInput;
   /**
    * Behaviour recorded on every trial without deciding it: a boolean is read directly, and a

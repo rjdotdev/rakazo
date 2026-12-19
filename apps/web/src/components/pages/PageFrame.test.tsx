@@ -5,7 +5,6 @@ import type { ComponentProps } from "react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { PageDrawing, usePageDrawing } from "./PageDrawing";
 import { PageFrame } from "./PageFrame";
 
 afterEach(() => {
@@ -295,47 +294,30 @@ it("reads a live source only for an interactive frame, and answers with rebuilt 
   await act(async () => bare.root.unmount());
 });
 
-it("does not forward queued routine requests from an older Page revision", async () => {
+it("sends the newest version to every document that boots, even one with the same html", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
-  const onRun = vi.fn();
-  function Page({ version }: { version: number }) {
-    const drawing = usePageDrawing("<p>Example</p>", true, version);
-    return (
-      <PageDrawing
-        drawing={drawing}
-        title="Page"
-        routineVersion={version}
-        onRunRoutine={(id) => onRun(version, id)}
-      />
-    );
-  }
-  await act(async () => root.render(<Page version={1} />));
-  const oldFrame = container.querySelector("iframe")!;
-  const old = oldFrame.contentWindow;
-  await act(async () => {
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        data: { type: "rakazo-page:height", height: 500 },
-        source: old,
-      }),
-    );
-  });
-  expect(container.querySelector('[data-testid="page-loading"]')).toBeNull();
-  await act(async () => root.render(<Page version={2} />));
+  const swap = { code: "v2", images: {}, revision: 2 };
+  await act(async () =>
+    root.render(<PageFrame document="<p>v1</p>" title="Board" interactive swap={swap} />),
+  );
   const frame = container.querySelector("iframe")!;
-  expect(container.querySelector('[data-testid="page-loading"]')).not.toBeNull();
-  expect(frame.contentWindow).not.toBe(old);
-  frame.focus();
-  const data = { type: "rakazo-page:run-routine", id: "routine-1", gesture: "k:1" };
-  await act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data, source: old }));
-  });
-  expect(onRun).not.toHaveBeenCalled();
-  await act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data, source: frame.contentWindow }));
-  });
-  expect(onRun).toHaveBeenCalledExactlyOnceWith(2, "routine-1");
+  const sent = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  const booted = () =>
+    act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "rakazo-page:booted" },
+          source: frame.contentWindow,
+        }),
+      );
+      await flush();
+    });
+  await booted();
+  await booted();
+  expect(sent.mock.calls.filter(([message]) => message?.type === "rakazo-page:swap")).toHaveLength(
+    2,
+  );
   await act(async () => root.unmount());
 });

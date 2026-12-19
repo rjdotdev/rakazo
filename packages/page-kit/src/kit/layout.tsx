@@ -7,13 +7,16 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
 } from "react";
 import { isPageIcon } from "../icon-names.js";
 import { ErrorBoundary } from "./boundary.js";
+import { BrandContext, brandFor, brandVariables, DISPLAY_FONTS } from "./brand.js";
 import { Icon } from "./icon.js";
 import { Inline, Link, webUrl } from "./inline.js";
 import { documentLanguage, PageLanguage, wordsFor } from "./labels.js";
+import { useImageSource } from "./media.js";
 import { PageHero, PageMeta, slugify } from "./text.js";
 
 /**
@@ -30,6 +33,7 @@ const Depth = createContext(0);
 const WIDTHS = new Set(["column", "wide", "full"]);
 const InPage = createContext(false);
 
+const ACCENT = /^#[0-9a-f]{6}$/i;
 const COLOR = /^(#[0-9a-f]{3,8}|(?:rgb|hsl|oklch|oklab)a?\([^;{}]*\))$/i;
 
 export function Page({
@@ -38,6 +42,9 @@ export function Page({
   width = "column",
   lang,
   palette,
+  accent,
+  font,
+  logo,
   sources,
   children,
 }: {
@@ -46,6 +53,12 @@ export function Page({
   width?: "column" | "wide" | "full" | "normal";
   lang?: string;
   palette?: string[];
+  /** The page's one brand colour, as a hex code; it is adjusted to read in light and dark. */
+  accent?: string;
+  /** A display face for the title, headings and figures. */
+  font?: keyof typeof DISPLAY_FONTS;
+  /** A picture from the page's images, as "image:<name>", shown above the title. */
+  logo?: string;
   sources?: string[];
   children?: ReactNode;
 }) {
@@ -102,39 +115,55 @@ export function Page({
           .filter(([, color]) => typeof color === "string" && COLOR.test(color.trim())),
       )
     : undefined;
+  const brand = useMemo(
+    () => (typeof accent === "string" && ACCENT.test(accent) ? brandFor(accent) : null),
+    [accent],
+  );
+  const logoSource = useImageSource()(logo);
+  const style = {
+    ...colors,
+    ...(brand ? brandVariables(brand) : null),
+  } as CSSProperties;
   return (
     <InPage.Provider value={true}>
       <PageLanguage.Provider value={language}>
-        <main
-          className="rk-page"
-          data-width={WIDTHS.has(width) ? width : "column"}
-          lang={own}
-          dir={direction}
-          style={colors as CSSProperties}
-        >
-          <header className="rk-header">
-            {hero}
-            <h1 className="rk-title">{title}</h1>
-            {summary ? (
-              <p className="rk-summary">
-                <Inline>{summary}</Inline>
-              </p>
+        <BrandContext.Provider value={brand}>
+          <main
+            className="rk-page"
+            data-width={WIDTHS.has(width) ? width : "column"}
+            data-brand={brand ? "" : undefined}
+            data-font={
+              typeof font === "string" && Object.hasOwn(DISPLAY_FONTS, font) ? font : undefined
+            }
+            lang={own}
+            dir={direction}
+            style={style}
+          >
+            <header className="rk-header">
+              {logoSource ? <img className="rk-logo" src={logoSource} alt="" /> : null}
+              {hero}
+              <h1 className="rk-title">{title}</h1>
+              {summary ? (
+                <p className="rk-summary">
+                  <Inline>{summary}</Inline>
+                </p>
+              ) : null}
+              {meta}
+            </header>
+            {blocks}
+            {links.length ? (
+              <footer className="rk-sources">
+                <h2 className="rk-sources-heading">{words.t("sources")}</h2>
+                <ol>
+                  {links.map((source, index) => {
+                    const href = webUrl(source);
+                    return <li key={index}>{href ? <Link href={href}>{source}</Link> : source}</li>;
+                  })}
+                </ol>
+              </footer>
             ) : null}
-            {meta}
-          </header>
-          {blocks}
-          {links.length ? (
-            <footer className="rk-sources">
-              <h2 className="rk-sources-heading">{words.t("sources")}</h2>
-              <ol>
-                {links.map((source, index) => {
-                  const href = webUrl(source);
-                  return <li key={index}>{href ? <Link href={href}>{source}</Link> : source}</li>;
-                })}
-              </ol>
-            </footer>
-          ) : null}
-        </main>
+          </main>
+        </BrandContext.Provider>
       </PageLanguage.Provider>
     </InPage.Provider>
   );

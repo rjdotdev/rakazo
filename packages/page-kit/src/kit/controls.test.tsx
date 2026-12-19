@@ -106,6 +106,32 @@ describe("controls", () => {
     expect(posted).toEqual([{ type: "rakazo-page:run-routine", id: "routine-1" }]);
   });
 
+  it("follows the host's reports in the button, for its own action only", () => {
+    document.documentElement.setAttribute("data-run-routine", "");
+    const { rerender } = render(<RunRoutineButton label="Refresh report" routineId="routine-1" />);
+    const report = (id: string, state: string) =>
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            data: { type: "rakazo-page:action-state", kind: "routine", id, state },
+          }),
+        );
+      });
+    report("routine-2", "running");
+    expect(q("button")!.textContent).toBe("Refresh report");
+    report("routine-1", "running");
+    expect(q<HTMLButtonElement>("button")!.disabled).toBe(true);
+    expect(q("button")!.textContent).not.toBe("Refresh report");
+    report("routine-1", "done");
+    expect(q("button")!.getAttribute("data-state")).toBe("done");
+    report("routine-1", "nonsense");
+    expect(q("button")!.getAttribute("data-state")).toBe("done");
+    report("routine-1", "running");
+    rerender(<RunRoutineButton label="Other" routineId="routine-2" />);
+    expect(q<HTMLButtonElement>("button")!.disabled).toBe(false);
+    expect(q("button")!.textContent).toBe("Other");
+  });
+
   it("waits for an Exact confirmation and reads the frame bridge's string reply", async () => {
     vi.useFakeTimers();
     document.documentElement.setAttribute("data-confirm-actions", "");

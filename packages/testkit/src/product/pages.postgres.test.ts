@@ -48,6 +48,9 @@ let harness: BotIntroHarness | undefined;
 const page = (heading: string) =>
   `const App = () => (\n  <Page title="${heading}">\n    <Metrics metrics={[{ value: "42", label: "Users" }]} />\n  </Page>\n);\nexport default App;\n`;
 
+const board = (total: number) =>
+  `/* page-sources\n${JSON.stringify({ sales: { value: { total } } })}\n*/\nexport default function App() {\n  const sales = useSource("sales");\n  return <Page title="Board"><Text>{String(sales.value.total)}</Text></Page>;\n}\n`;
+
 describePages("pages", () => {
   let app: App;
   let stop: () => Promise<void>;
@@ -902,6 +905,40 @@ describePages("pages", () => {
     ).toBe(400);
   });
 
+  it("refreshes only the data block on a data-only save", async () => {
+    const cookie = await signup(app, `data-only-${stamp}@rakazo.test`, "Data Owner");
+    const bot = await createBot(app, cookie, "Refresher");
+    const save = (args: unknown) =>
+      sendAndWait(app, cookie, bot.id, { text: `call save_page with ${JSON.stringify(args)}` });
+    const source = (total: number, heading = "Sales") =>
+      `/* page-sources\n${JSON.stringify({ sales: { value: { total } } })}\n*/\nexport default function App() {\n  const sales = useSource("sales");\n  return <Page title="${heading}"><Text>{String(sales.value.total)}</Text></Page>;\n}\n`;
+    await save({ title: "Sales", source: source(10) });
+    const { pageId } = (await lastResult(bot.id)) as { pageId: string };
+
+    await save({ pageId, dataOnly: true, source: source(12) });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 2 });
+    await save({
+      pageId,
+      dataOnly: true,
+      edits: [{ find: '"total":12', replace: '"total":15' }],
+    });
+    expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 3 });
+
+    // Layout, or a bot asking for a new page this way, is refused and nothing is stored.
+    await save({ pageId, dataOnly: true, source: source(20, "Renamed") });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/layout outside it changed/),
+      unchanged: true,
+    });
+    await save({ dataOnly: true, title: "New", source: source(1) });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/existing page/),
+    });
+    expect(await db().page.findUnique({ where: { id: pageId } })).toMatchObject({
+      currentVersion: 3,
+    });
+  });
+
   it("saves, edits and guards pages through the bot's save_page", async () => {
     const cookie = await signup(app, `pages-${stamp}@rakazo.test`, "Page Owner");
     const bot = await createBot(app, cookie, "Reporter");
@@ -1120,7 +1157,7 @@ describePages("pages", () => {
     const routine = await rpc<{ id: string }>(app, cookie, "routines/create", {
       botId: bot.id,
       name: "Hourly board",
-      prompt: `call save_page with ${JSON.stringify({ title: "Hourly board", source: page("v1") })}`,
+      prompt: `call save_page with ${JSON.stringify({ title: "Hourly board", source: board(1) })}`,
       crons: ["0 * * * *"],
       timezone: "UTC",
       notify: true,
@@ -1156,18 +1193,35 @@ describePages("pages", () => {
     expect(JSON.stringify(first)).toContain('"kind":"page"');
     const { pageId } = (await lastResult(bot.id)) as { pageId: string };
 
-    // Later runs edit it in place; one with nothing to report stays silent.
-    await db().routine.update({
-      where: { id: routine.id },
-      data: {
-        prompt: `call save_page with ${JSON.stringify({ pageId, edits: [{ find: 'title="v1"', replace: 'title="v2"' }] })}\nthen say NO_RESPONSE`,
-      },
-    });
-    expect(await fire()).toEqual([]);
+    // Later runs refresh its data in place; one with nothing to report stays silent.
+    const rerun = async (args: unknown) => {
+      await db().routine.update({
+        where: { id: routine.id },
+        data: { prompt: `call save_page with ${JSON.stringify(args)}\nthen say NO_RESPONSE` },
+      });
+      return fire();
+    };
+    expect(await rerun({ pageId, edits: [{ find: '"total":1', replace: '"total":2' }] })).toEqual(
+      [],
+    );
     expect(await lastResult(bot.id)).toMatchObject({ pageId, version: 2 });
     expect(
       await db().pageVersion.findFirst({ where: { pageId, version: 2 }, select: { source: true } }),
-    ).toMatchObject({ source: expect.stringContaining('title="v2"') });
+    ).toMatchObject({ source: expect.stringContaining('"total":2') });
+
+    // A routine never changes the layout, and a page with no data block has nothing it may change.
+    await rerun({ pageId, edits: [{ find: 'title="Board"', replace: 'title="Other"' }] });
+    expect(await lastResult(bot.id)).toMatchObject({ unchanged: true });
+    expect(await db().pageVersion.count({ where: { pageId } })).toBe(2);
+    await sendAndWait(app, cookie, bot.id, {
+      text: `call save_page with ${JSON.stringify({ title: "Plain", source: page("Plain") })}`,
+    });
+    const plainId = ((await lastResult(bot.id)) as { pageId: string }).pageId;
+    await rerun({ pageId: plainId, edits: [{ find: 'title="Plain"', replace: 'title="Other"' }] });
+    expect(await lastResult(bot.id)).toMatchObject({
+      error: expect.stringMatching(/no data block/),
+      unchanged: true,
+    });
   });
 
   it("lists, renames, pins, shares and removes pages only for their owner", async () => {

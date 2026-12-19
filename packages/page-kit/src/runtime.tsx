@@ -2,6 +2,7 @@ import type { PageSectionAnchor } from "@rakazo/contracts";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import {
   PAGE_GLOBALS,
@@ -11,11 +12,14 @@ import {
   PAGE_KIT_MODULE,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
+import { hostMessage } from "./kit/host-messages.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
 import { setPageImages } from "./kit/media.js";
 import { startPageState } from "./kit/page-state.js";
+import { declaredNow, updateDeclaredSources } from "./kit/source.js";
 import { PAGE_STYLES } from "./kit/styles.js";
+import { splitViewerCode } from "./viewer-code.js";
 
 /** What the host's boot script passes to `RakazoPage.mount`; `code` comes from `pageViewerCode`. */
 type PageBoot = {
@@ -58,9 +62,15 @@ function loadPage(code: string): ComponentType {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
   };
+  // A library is in the document only when the page imports it; a host that cannot load it says so.
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => {
+      if (name in modules) return modules[name];
+      const library = Reflect.get(window, `__rakazoLib_${name}`);
+      if (library === undefined) throw new Error(`"${name}" is not available in this app.`);
+      return library;
+    },
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),
@@ -182,6 +192,11 @@ function reportSections(host: HTMLElement, anchor?: string, anchorOccurrence?: n
       report();
     }, 100);
   }).observe(host, { childList: true, characterData: true, subtree: true, attributes: true });
+  // A newer version is another page to the host, so its sections are reported even if equal.
+  return () => {
+    previous = "";
+    report();
+  };
 }
 
 function mount(boot: PageBoot) {
@@ -190,30 +205,69 @@ function mount(boot: PageBoot) {
   const host =
     document.getElementById("root") ?? document.body.appendChild(document.createElement("div"));
   reportHeight(host);
-  if (boot.review) reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence);
+  const reportAgain = boot.review
+    ? reportSections(host, boot.reviewAnchor, boot.reviewAnchorOccurrence)
+    : undefined;
   startPageState(boot.state);
   const root = createRoot(host);
+  let drawings = 0;
+  let drawnLayout: string | undefined;
   let Page: ComponentType;
-  try {
-    Page = loadPage(boot.code);
-  } catch (error) {
+  const draw = (code: string) => {
+    try {
+      Page = loadPage(code);
+      drawnLayout = splitViewerCode(code).layout;
+      updateDeclaredSources(declaredNow());
+    } catch (error) {
+      root.render(
+        <ErrorPanel
+          title={boot.errorTitle}
+          message={error instanceof Error ? error.message : String(error)}
+        />,
+      );
+      return;
+    }
+    drawings += 1;
+    render();
+  };
+  const render = () => {
     root.render(
-      <ErrorPanel
-        title={boot.errorTitle}
-        message={error instanceof Error ? error.message : String(error)}
-      />,
+      <ErrorTitle.Provider value={boot.errorTitle}>
+        <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
+          {/* A new key so a page that crashed draws again instead of keeping its error. */}
+          <ErrorBoundary key={drawings}>
+            <Page />
+          </ErrorBoundary>
+        </PageLanguage.Provider>
+      </ErrorTitle.Provider>,
     );
-    return;
-  }
-  root.render(
-    <ErrorTitle.Provider value={boot.errorTitle}>
-      <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
-        <ErrorBoundary>
-          <Page />
-        </ErrorBoundary>
-      </PageLanguage.Provider>
-    </ErrorTitle.Provider>,
-  );
+  };
+  draw(boot.code);
+  // A new version of the page, drawn in place: the frame, its scroll and the reader's values stay.
+  addEventListener("message", (event) => {
+    const data = hostMessage(event);
+    if (data?.type !== "rakazo-page:swap" || typeof data.code !== "string") return;
+    const { scrollX, scrollY } = window;
+    const imagesChanged = setPageImages(data.images);
+    // A version that only changed its data keeps the running page: its state and scroll stay.
+    const next = splitViewerCode(data.code);
+    const { data: sources } = next;
+    if (sources && next.layout === drawnLayout) {
+      flushSync(() => {
+        updateDeclaredSources(sources);
+        if (imagesChanged) render();
+      });
+      reportAgain?.();
+      return;
+    }
+    // The page is drawn again from scratch; its charts do not draw their lines in a second time.
+    document.documentElement.dataset.rkSwapped = "";
+    flushSync(() => draw(data.code as string));
+    scrollTo(scrollX, scrollY);
+    reportAgain?.();
+  });
+  // Said once the swap listener is in place, so a host holding a newer version sends it.
+  window.parent?.postMessage({ type: "rakazo-page:booted" }, "*");
 }
 
 // Styled from the head, before the body exists, so the frame never paints an unstyled white.

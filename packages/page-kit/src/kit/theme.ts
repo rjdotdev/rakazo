@@ -1,5 +1,7 @@
 import { pageKitPalette, webDarkTokens, webLightTokens } from "@rakazo/ui-tokens";
-import { useSyncExternalStore } from "react";
+import { useContext, useSyncExternalStore } from "react";
+import type { Brand } from "./brand.js";
+import { BrandContext } from "./brand.js";
 import type { DiagramEdge, DiagramNode } from "./diagram.js";
 import { layoutDiagram } from "./diagram.js";
 
@@ -133,10 +135,36 @@ function subscribe(onChange: () => void) {
   };
 }
 
+// A branded page's theme is made once per accent, so its identity stays stable.
+const BRANDED = new Map<string, PageTheme>();
+
+function brandedTheme(base: PageTheme, brand: Brand): PageTheme {
+  const key = `${base.kind}:${brand.accent}`;
+  let themed = BRANDED.get(key);
+  if (!themed) {
+    const tones = brand[base.kind];
+    const alpha = SUBTLE_ALPHA[base.kind];
+    themed = {
+      ...base,
+      text: { ...base.text, accent: tones.text, onPrimary: tones.ink },
+      fill: {
+        ...base.fill,
+        primary: tones.fill,
+        accent: tones.fill,
+        accentSubtle: `${tones.fill}${alpha}`,
+      },
+      dataviz: { ...base.dataviz, categorical: [tones.fill, ...base.dataviz.categorical.slice(1)] },
+    } as PageTheme;
+    BRANDED.set(key, themed);
+  }
+  return themed;
+}
+
 /** The page's colours, type and radii as values, so hand-drawn elements match the kit. */
 export function useTheme(): PageTheme {
   const kind = useSyncExternalStore(subscribe, currentKind, () => "dark" as Kind);
-  return THEMES[kind];
+  const brand = useContext(BrandContext);
+  return brand ? brandedTheme(THEMES[kind], brand) : THEMES[kind];
 }
 
 /** The automatic flow layout the Diagram uses, for pages that draw their own. */

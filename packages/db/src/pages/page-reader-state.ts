@@ -109,3 +109,23 @@ export async function savePageState(
     });
   }
 }
+
+export async function writePageGrant(
+  db: Db,
+  page: { id: string; spaceId: string },
+  userId: string,
+  grant: { actionsConsent: string } | { actionConfirmation: string },
+) {
+  // Not an upsert: a new row seals its saved values, which the encryption layer cannot do there.
+  const row = await db.pageReaderState.findUnique({
+    where: { pageId_userId: { pageId: page.id, userId } },
+    select: { id: true },
+  });
+  const select = { actionsConsent: true, actionReceipts: true };
+  return row
+    ? db.pageReaderState.update({ where: { id: row.id }, data: grant, select })
+    : db.pageReaderState.create({
+        data: { pageId: page.id, userId, spaceId: page.spaceId, values: [], ...grant },
+        select,
+      });
+}

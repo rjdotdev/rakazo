@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PageKitComponentName } from "../components.js";
 import { PAGE_KIT_COMPONENTS } from "../components.js";
+import * as actions from "./actions.js";
 import * as calendar from "./calendar.js";
 import * as charts from "./charts.js";
 import * as controls from "./controls.js";
@@ -12,11 +13,22 @@ import * as dataviz from "./dataviz.js";
 import * as diagram from "./diagram.js";
 import * as icon from "./icon.js";
 import * as layout from "./layout.js";
+import * as liveTime from "./live-time.js";
 import * as media from "./media.js";
+import * as signature from "./signature.js";
 import * as text from "./text.js";
 
-const modules = { ...calendar, ...charts, ...controls, ...data, ...dataviz, ...diagram, ...layout };
-const kit = { ...modules, ...media, ...text, ...icon };
+const modules = {
+  ...actions,
+  ...calendar,
+  ...charts,
+  ...controls,
+  ...data,
+  ...dataviz,
+  ...diagram,
+  ...layout,
+};
+const kit = { ...modules, ...liveTime, ...media, ...signature, ...text, ...icon };
 type Props<K extends PageKitComponentName> = ComponentProps<(typeof kit)[K]>;
 
 // Every list or object prop of the kit, with the fields its items carry. A page's code is
@@ -90,12 +102,17 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   AvatarStack: { people: ["name"] },
   MonthView: { events: ["title", "free", "selected", "date"] },
   WeekView: { events: ["title", "free", "selected", "date", "start", "end"] },
+  Timeline: { items: ["label", "start", "end", "tone", "detail"] },
   DayView: { events: ["title", "free", "selected", "start", "end"], mark: ["at"] },
 };
 
 // Components whose props are all text, numbers, flags, callbacks or children.
 const PLAIN = new Set<PageKitComponentName>([
   "Icon",
+  "Statement",
+  "Gauge",
+  "Countdown",
+  "Clock",
   "Section",
   "Grid",
   "Text",
@@ -118,6 +135,7 @@ const PLAIN = new Set<PageKitComponentName>([
   "Button",
   "ReplyButton",
   "RunRoutineButton",
+  "RunActionButton",
   "CopyButton",
   "LinkButton",
   "TextLink",

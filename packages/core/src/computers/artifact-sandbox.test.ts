@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   chartViewerDocument,
   PAGE_COPY_MAX_LENGTH,
+  pageActionRequest,
   pageAskRequest,
   pageCopyRequest,
   pageLinkRequest,
@@ -315,5 +316,30 @@ describe("pageLinkRequest", () => {
     }
     expect(pageLinkRequest(ask("https://example.com", "rakazo-page:other"))).toBeNull();
     expect(pageLinkRequest(null)).toBeNull();
+  });
+});
+
+describe("pageActionRequest", () => {
+  const run = (extra: Record<string, unknown>) => ({ type: "rakazo-page:run-action", ...extra });
+
+  it("takes an action id and bounded values, and nothing that names a tool", () => {
+    expect(pageActionRequest(run({ id: "send", values: { body: "Hi", n: 2 } }))).toEqual({
+      id: "send",
+      values: { body: "Hi", n: 2 },
+    });
+    expect(pageActionRequest(run({ id: "send", tool: "GMAIL_SEND_EMAIL" }))).toEqual({
+      id: "send",
+    });
+    for (const bad of [
+      run({ id: "" }),
+      run({ id: "send", values: { "bad name": "x" } }),
+      run({ id: "send", values: { body: { nested: true } } }),
+      run({ id: "send", values: { body: "x".repeat(501) } }),
+      run({ id: "send", values: ["x"] }),
+      { type: "rakazo-page:other", id: "send" },
+      null,
+    ]) {
+      expect(pageActionRequest(bad)).toBeNull();
+    }
   });
 });

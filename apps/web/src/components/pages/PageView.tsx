@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
 import { PageIcon } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import { PAGE_TITLE_MAX_LENGTH } from "@rakazo/contracts";
@@ -22,6 +23,7 @@ import {
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
+import type { PageRunHandlers } from "./use-page-actions";
 
 /**
  * A page full screen: close at the top left, the title pill in the middle (click to rename),
@@ -40,14 +42,15 @@ export function PageView({
   onReply,
   onAsk,
   onRunRoutine,
-  routineVersion,
+  onRunAction,
   onSource,
   onSections,
   onSaveState,
   returnFocus,
   compact = false,
   notice = null,
-}: {
+  swap,
+}: PageRunHandlers & {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
@@ -61,8 +64,6 @@ export function PageView({
   onReply?: (text: unknown) => void;
   /** Sends a page's question to its bot and resolves with the answer. */
   onAsk?: (text: string) => Promise<string | null>;
-  routineVersion?: number;
-  onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
   onSections?: (sections: PageSectionAnchor[]) => void;
@@ -73,10 +74,12 @@ export function PageView({
   compact?: boolean;
   /** Said in place of the page when it could not be opened. */
   notice?: ReactNode;
+  /** A newer version of the page, drawn into the running frame. */
+  swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null, routineVersion);
+  const drawing = usePageDrawing(document, notice === null);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const macChrome = !compact && windowChromeKind(desktopBridge()) === "darwin";
@@ -207,11 +210,12 @@ export function PageView({
                   onReply={onReply}
                   onAsk={onAsk}
                   onRunRoutine={onRunRoutine}
-                  routineVersion={routineVersion}
+                  onRunAction={onRunAction}
                   onSource={onSource}
                   onSections={onSections}
                   onSaveState={onSaveState}
                   onClose={() => onOpenChange(false)}
+                  swap={swap}
                 />
               )}
             </section>

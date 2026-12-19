@@ -41,6 +41,7 @@ import type { DiagnosticToolObservation, HistoryDiagnostic } from "./history-obs
 import type { EvalJudge } from "./judge.js";
 import type { CacheDecisionMeasurement, EvalPricing } from "./measurement.js";
 import { measureCalls } from "./measurement.js";
+import { renderPage } from "./page-render.js";
 import type { FailureCategory, TrialResult } from "./report.js";
 import { emptyTrial, evidenceSnapshot, redact } from "./report.js";
 import { browserScreen } from "./sandbox.js";
@@ -1330,20 +1331,25 @@ export async function runTrial(
           )
         ).suggestions.map((suggestion) => suggestion.content)
       : undefined;
-    const pages = (
-      await prisma.page.findMany({
-        where: { botId },
-        orderBy: { createdAt: "asc" },
-        select: {
-          title: true,
-          currentVersion: true,
-          versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
-        },
-      })
-    ).map(({ versions, ...page }) => ({
-      ...page,
-      source: versions[0]?.source.slice(0, PAGE_SOURCE_CHARS) ?? "",
-    }));
+    const rows = await prisma.page.findMany({
+      where: { botId },
+      orderBy: { createdAt: "asc" },
+      select: {
+        title: true,
+        currentVersion: true,
+        versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+      },
+    });
+    const pages = [];
+    for (const { versions, ...page } of rows) {
+      const source = versions[0]?.source ?? "";
+      const render = scenario.renderPages ? await renderPage(source) : undefined;
+      pages.push({
+        ...page,
+        source: source.slice(0, PAGE_SOURCE_CHARS),
+        ...(render && { render }),
+      });
+    }
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },

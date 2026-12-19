@@ -1,11 +1,5 @@
 import { createHash } from "node:crypto";
-import type {
-  AdapterContext,
-  ConnectorCall,
-  ConnectorProvider,
-  ConnectorTool,
-} from "@rakazo/adapter-kit";
-import { connectedContextFor, declaredRead } from "@rakazo/adapters";
+import { connectedContextFor } from "@rakazo/adapters";
 import type {
   PageLiveBinding,
   PageSourceError,
@@ -18,26 +12,18 @@ import {
   pageLiveRefreshSeconds,
 } from "@rakazo/contracts";
 import type { ActionApprovalRule, ClientErrorKind } from "@rakazo/core";
-import {
-  abortableDelay,
-  ClientError,
-  connectorKindFromToolName,
-  connectorToolApprovalIdentity,
-  deadlineSignal,
-  watchToolRefusal,
-  withAbort,
-} from "@rakazo/core";
+import { abortableDelay, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { IsolationError, listApprovalRules } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
 import { pageLiveBindings } from "@rakazo/page-kit/compile";
 import { windowCounter } from "../http/window-counter.js";
 import { readPageReview } from "./page-collaboration.js";
+import type { PageToolDeps } from "./page-tool-call.js";
+import { PageToolRefused, resolvePageTool } from "./page-tool-call.js";
 
 type Viewer = { userId: string; spaceId: string };
 
 const READ_TIMEOUT_MS = 20_000;
-/** Per viewer and page, so one open page cannot use up the reads of another. */
 /** Counted per viewer and page, so one open page cannot use up another's reads. */
 const READS_PER_MINUTE = 60;
 const MINUTE_MS = 60_000;
@@ -85,15 +71,10 @@ export function storedPageBinding(prisma: PrismaClient) {
   };
 }
 
-type Reader = Pick<ConnectorProvider, "discoverTools" | "execute" | "resolveCall">;
+type Reader = PageToolDeps["connector"];
 
-type PageSourceDeps = {
-  connector: Reader;
+type PageSourceDeps = PageToolDeps & {
   binding: (viewer: Viewer, input: PageSourceReadInput) => Promise<PageLiveBinding | null>;
-  /** The connected apps the viewer may use in their own Space. */
-  context: (viewer: Viewer) => Promise<Pick<AdapterContext, "connectedConnections">>;
-  /** The viewer's own approval rules. */
-  rules: (viewer: Viewer) => Promise<ActionApprovalRule[]>;
 };
 
 /**
@@ -115,88 +96,20 @@ export function createPageSourceReader(
     input: PageSourceReadInput,
     binding: PageLiveBinding,
   ): Promise<PageSourceRead> {
-    const operationId = `page-source:${input.pageId}:${Date.now()}`;
-    const signal = deadlineSignal(timeoutMs);
-    const connected = await deps.context(viewer);
-    if (!connected.connectedConnections?.length) throw refuse("not_connected");
-    const ctx: AdapterContext = {
-      operationId,
-      traceId: operationId,
-      spaceId: viewer.spaceId,
-      userId: viewer.userId,
-      signal,
-      ...connected,
-    };
-    const args = binding.args ?? {};
-    let tools: ConnectorTool[];
-    try {
-      tools = await withAbort(deps.connector.discoverTools(ctx), signal);
-    } catch {
-      throw refuse("failed");
-    }
-    const call: ConnectorCall = { tool: binding.tool, args, executionId: operationId };
-    const tool = tools.find((candidate) => candidate.name === binding.tool);
-    let resolved: { call: ConnectorCall; tool: ConnectorTool } | undefined = tool
-      ? { call: { ...call, route: tool.route }, tool }
-      : undefined;
-    if (!resolved) {
-      try {
-        resolved = await withAbort(
-          Promise.resolve(deps.connector.resolveCall?.(call, ctx)),
-          signal,
-        );
-      } catch (error) {
-        getLogger().warn("page source lookup failed", {
-          "page.id": input.pageId,
-          "source.id": input.sourceId,
-          reason: error instanceof Error ? error.name : "unknown",
-        });
-        throw refuse("failed");
-      }
-    }
-    if (!resolved) throw refuse("not_connected");
-    const approval = connectorToolApprovalIdentity(
-      resolved.tool.name,
-      resolved.tool.route,
-      resolved.tool.previousName,
-    );
-    const refusal = watchToolRefusal({
-      toolName: approval.name,
-      toolAliases: approval.aliases,
-      connectorKind: connectorKindFromToolName(
-        approval.name,
-        ctx.connectedConnections?.map((row) => row.externalId),
-      ),
-      readOnly: declaredRead(resolved.tool),
-      rules: await deps.rules(viewer),
-    });
-    if (refusal) throw refuse("forbidden");
-    const target = resolved.call;
     let data: unknown;
-    let failed = false;
     try {
-      await withAbort(
-        (async () => {
-          for await (const event of deps.connector.execute(target, ctx)) {
-            if (event.type === "result") data = event.data;
-            else if (event.type === "error") failed = true;
-          }
-        })(),
-        signal,
+      const tool = await resolvePageTool(
+        deps,
+        viewer,
+        { pageId: input.pageId, what: `source ${input.sourceId}`, tool: binding.tool },
+        binding.args ?? {},
+        { write: false, timeoutMs },
       );
+      data = await tool.execute();
     } catch (error) {
-      getLogger().warn("page source read failed", {
-        "page.id": input.pageId,
-        "source.id": input.sourceId,
-        reason: error instanceof Error ? error.name : "unknown",
-      });
-      throw refuse("failed");
+      if (error instanceof PageToolRefused) throw refuse(error.code);
+      throw error;
     }
-    if (data && typeof data === "object") {
-      const result = data as { isError?: boolean; error?: unknown };
-      if (result.isError === true || result.error != null) failed = true;
-    }
-    if (failed) throw refuse("failed");
     const value = data ?? null;
     if (encoder.encode(JSON.stringify(value)).length > PAGE_LIVE_RESULT_MAX_BYTES) {
       throw refuse("too_large");
@@ -237,6 +150,15 @@ export function createPageSourceReader(
 
 const readers = new WeakMap<object, ReturnType<typeof createPageSourceReader>>();
 
+/** The reader's own connected apps and approval rules, which every page tool runs with. */
+export function pageToolDeps(deps: { prisma: PrismaClient; connectors: Reader }): PageToolDeps {
+  return {
+    connector: deps.connectors,
+    context: (viewer) => connectedContextFor(deps.prisma, viewer),
+    rules: async (viewer) => (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
+  };
+}
+
 /**
  * The one reader of a server's live page sources, so the web and the installed apps share its
  * limits. It reads with each viewer's own connected apps and approval rules.
@@ -245,11 +167,8 @@ export function pageSourceReader(deps: { prisma: PrismaClient; connectors: Reade
   let reader = readers.get(deps.prisma);
   if (!reader) {
     reader = createPageSourceReader({
-      connector: deps.connectors,
+      ...pageToolDeps(deps),
       binding: storedPageBinding(deps.prisma),
-      context: (viewer) => connectedContextFor(deps.prisma, viewer),
-      rules: async (viewer) =>
-        (await listApprovalRules(deps.prisma, viewer)) as ActionApprovalRule[],
     });
     readers.set(deps.prisma, reader);
   }

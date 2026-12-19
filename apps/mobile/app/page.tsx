@@ -1,12 +1,18 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
+import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
+import { usePageFrame } from "@rakazo/chat-ui/page-frame";
 import type { PageDetail } from "@rakazo/contracts";
 import { pageOffersRoutine } from "@rakazo/contracts";
 import {
+  anySignal,
+  pageActionRequest,
+  pageActionState,
   pageAskAnswer,
   pageAskRequest,
   pageCopyRequest,
   pageCopyResult,
+  pageLibraries,
   pageLinkRequest,
   pageReplyText,
   pageRoutineActionRequest,
@@ -14,6 +20,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
@@ -26,8 +33,10 @@ import { currentApiBase } from "../lib/api/api";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
+import { usePageActions } from "../lib/pages/page-actions";
 import { askPageBot } from "../lib/pages/page-ask";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
@@ -40,6 +49,7 @@ import {
   pageDocument,
   pageMessage,
   pageTapStart,
+  readPageImages,
 } from "../lib/pages/pages";
 
 type Loaded =
@@ -61,6 +71,8 @@ export default function PageScreen() {
   const pageBackground = webTokensForAppearance(theme).background;
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // A version the bot saved after this document loaded, drawn into the running page.
+  const [swap, setSwap] = useState<FrameSwap | null>(null);
 
   // iOS keeps the native glass button as it is; Android's bordered button becomes a card circle.
   const round =
@@ -72,7 +84,15 @@ export default function PageScreen() {
   // pushes reach it and not the one that unmounted.
   const asking = useRef<AbortController | null>(null);
   const { prepare: offerRoutine } = usePageRoutineAction();
-  const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
+  const pageActions = usePageActions();
+  const sources = useRef<{
+    controller: AbortController;
+    read: ReturnType<typeof createPageSourceReader>;
+  } | null>(null);
+  const refreshOnLoad = useRef(false);
+  // The version the document booted with, and the newest one drawn in: live sources read the latter.
+  const booted = useRef<PageDetail | null>(null);
+  const newest = useRef<PageDetail | null>(null);
   const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -87,8 +107,12 @@ export default function PageScreen() {
     const controller = new AbortController();
     asking.current = controller;
     sources.current = null;
+    refreshOnLoad.current = false;
+    booted.current = null;
+    newest.current = null;
     // A tap on the page before it reloads is not one on the new page.
     tappedAt.current = null;
+    setSwap(null);
     setLoaded({ status: "loading" });
     const load = async () => {
       if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
@@ -106,11 +130,14 @@ export default function PageScreen() {
             reply: pageChat(page) !== null,
             ask: pageAsks(page),
             runRoutine: pageOffersRoutine(page),
+            actions: true,
             live: true,
             state: page.readerState,
           },
         );
         if (!active) return;
+        booted.current = page;
+        newest.current = page;
         setLoaded({ status: "ready", page, document });
       })
       .catch((error: unknown) => {
@@ -121,6 +148,51 @@ export default function PageScreen() {
       controller.abort();
     };
   }, [pageId, widgetOpen, theme, t, attempt]);
+
+  // The page changed on the server: read it again and draw a newer version in, in place. One that
+  // needs a library, typeface or ability the document booted without loads the document again.
+  const refresh = useCallback(() => {
+    const opening = asking.current;
+    if (!booted.current) {
+      refreshOnLoad.current = true;
+      return;
+    }
+    void bestEffort(
+      "read the changed page",
+      (async () => {
+        const page = await getLatestPage(pageId, { refresh: true });
+        if (asking.current !== opening || opening?.signal.aborted) return;
+        const first = booted.current;
+        if (!newest.current || !first || page.version <= newest.current.version) return;
+        if (
+          pageLibraries(page.code).some((name) => !pageLibraries(first.code).includes(name)) ||
+          (pageAsks(page) && !pageAsks(first)) ||
+          (pageOffersRoutine(page) && !pageOffersRoutine(first))
+        ) {
+          setAttempt((count) => count + 1);
+          return;
+        }
+        const images = await readPageImages(page.id, page.version, page.images);
+        // The page, its images and the version reads follow change together, and only if this is
+        // still the page that was opened and no newer version was drawn while the images loaded.
+        if (asking.current !== opening || opening?.signal.aborted) return;
+        if (!newest.current || page.version <= newest.current.version) return;
+        sources.current?.controller.abort();
+        sources.current = null;
+        newest.current = page;
+        setLoaded((now) => (now.status === "ready" ? { ...now, page } : now));
+        setSwap({ code: page.code, images, revision: page });
+      })(),
+    );
+  }, [pageId]);
+  useEffect(() => {
+    if (loaded.status === "ready" && refreshOnLoad.current) {
+      refreshOnLoad.current = false;
+      refresh();
+    }
+  }, [loaded.status, refresh]);
+  usePageReviewSignals(refresh);
+  const frame = usePageFrame(swap);
 
   const openLink = useNativeLinkConfirm();
   // The app sees every touch on the WebView too (React Native's root handler, on iOS and Android),
@@ -140,6 +212,8 @@ export default function PageScreen() {
       }
       const allowed = pageActionAllowed(tappedAt.current, Date.now());
       const message = pageMessage(data) as { type?: unknown; text?: unknown } | null;
+      frame.remember(answer);
+      if (message?.type === "rakazo-page:booted") frame.booted(answer);
       const page = loaded.status === "ready" ? loaded.page : null;
       const source = pageSourceRequest(message);
       if (source) {
@@ -149,11 +223,20 @@ export default function PageScreen() {
           answer(pageSourceAnswer(source.id, { error: "failed" }));
           return;
         }
-        sources.current ??= createPageSourceReader(page, signal);
+        if (!sources.current) {
+          const controller = new AbortController();
+          sources.current = {
+            controller,
+            read: createPageSourceReader(
+              newest.current ?? page,
+              anySignal([signal, controller.signal]),
+            ),
+          };
+        }
         // `push` carries the readings made on the server's signals, to this page alone.
         const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
           answer(pageSourceAnswer(source.id, result));
-        void sources.current(source.id, push).then(push);
+        void sources.current.read(source.id, push).then(push);
         return;
       }
       const ask = pageAskRequest(message);
@@ -173,7 +256,22 @@ export default function PageScreen() {
       if (routineId && page?.id === pageId && pageOffersRoutine(page)) {
         tappedAt.current = null;
         const signal = asking.current?.signal;
-        if (signal) void offerRoutine({ pageId, version: page.version, routineId }, signal);
+        if (signal) {
+          void offerRoutine({ pageId, version: page.version, routineId }, signal, (state) =>
+            answer(pageActionState("routine", routineId, state)),
+          );
+        }
+        return;
+      }
+      const action = pageActionRequest(message);
+      if (action && page?.id === pageId) {
+        tappedAt.current = null;
+        const signal = asking.current?.signal;
+        if (signal) {
+          void pageActions.run(page, action, signal, (state, text) =>
+            answer(pageActionState("action", action.id, state, text)),
+          );
+        }
         return;
       }
       const reply = message?.type === "rakazo-page:reply" ? pageReplyText(message.text) : null;
@@ -202,7 +300,18 @@ export default function PageScreen() {
           .then((ok) => answer(pageCopyResult(copy.id, ok !== false)));
       }
     },
-    [openLink, loaded, navigation, offerRoutine, pageId, router, saving, stateSaver],
+    [
+      openLink,
+      loaded,
+      navigation,
+      offerRoutine,
+      pageActions,
+      frame,
+      pageId,
+      router,
+      saving,
+      stateSaver,
+    ],
   );
 
   return (

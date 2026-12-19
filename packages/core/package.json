@@ -200,6 +200,16 @@
       "development": "./src/integrations/mcp-app.ts",
       "default": "./src/integrations/mcp-app.ts"
     },
+    "./color-contrast": {
+      "types": "./src/avatars/color-contrast.ts",
+      "development": "./src/avatars/color-contrast.ts",
+      "default": "./src/avatars/color-contrast.ts"
+    },
+    "./page-libraries": {
+      "types": "./src/computers/page-libraries.ts",
+      "development": "./src/computers/page-libraries.ts",
+      "default": "./src/computers/page-libraries.ts"
+    },
     "./page-viewer": {
       "types": "./src/computers/artifact-sandbox.ts",
       "development": "./src/computers/artifact-sandbox.ts",

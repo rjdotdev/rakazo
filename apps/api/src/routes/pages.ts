@@ -1,6 +1,7 @@
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { aiConsentStatus } from "../account/ai-consent.js";
+import { pageActionRunner } from "../content/page-actions.js";
 import { installPageApp, removePageApp } from "../content/page-apps.js";
 import { askFromPage } from "../content/page-ask.js";
 import {
@@ -32,6 +33,7 @@ import { HEARTBEAT, withHeartbeats } from "./shared.js";
 
 export function pagesRoutes(ctx: RouterContext) {
   const { deps, authed, codexCatalog } = ctx;
+  const actions = pageActionRunner(deps);
   const pageDeps = () => ({
     prisma: deps.prisma,
     secrets: deps.secrets,
@@ -131,6 +133,15 @@ export function pagesRoutes(ctx: RouterContext) {
         );
         return { name: routine.name, revision: pageRoutineRevision(routine, threadId, prompt) };
       }),
+      actionPreview: authed.pages.actionPreview.handler(({ context, input }) =>
+        actions.preview(context.actor, input),
+      ),
+      allowActions: authed.pages.allowActions.handler(({ context, input }) =>
+        actions.allow(context.actor, input),
+      ),
+      runAction: authed.pages.runAction.handler(({ context, input }) =>
+        actions.run(context.actor, input),
+      ),
       readSource: authed.pages.readSource.handler(({ context, input }) =>
         pageSourceReader(deps)(context.actor, input),
       ),

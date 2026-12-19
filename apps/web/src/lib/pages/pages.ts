@@ -14,6 +14,8 @@ import {
   followStream,
   newClientId,
   PAGE_RUNTIME_PATH,
+  pageLibraries,
+  pageLibraryPath,
   pageReply,
   pageReplyText,
   pageViewerDocument,
@@ -68,17 +70,22 @@ export function useAppTheme(): "light" | "dark" {
   return useSyncExternalStore(subscribeTheme, readTheme, () => "dark" as const);
 }
 
-async function fetchPageRuntime(): Promise<string> {
-  const response = await fetch(PAGE_RUNTIME_PATH);
-  if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
+async function fetchScript(path: string): Promise<string> {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(`${path} returned ${response.status}`);
   return response.text();
 }
+
+const fetchPageRuntime = () => fetchScript(PAGE_RUNTIME_PATH);
 
 export type PageContent = {
   code: string;
   images: PageImages;
   readImage: (imageId: string) => { queryKey: QueryKey; queryFn: () => Promise<PageImageSource> };
 };
+
+/** A page version as the frame draws it; `revision` tells one version from another with equal code. */
+type DrawnPage = { code: string; images: Record<string, string>; revision: PageContent };
 
 export function usePageContent(
   page: { code: string; images: PageImages } | null | undefined,
@@ -156,8 +163,18 @@ export function usePageDocument(
   /** The host answers live source reads as the person viewing; without it a page shows snapshots. */
   live = false,
   runRoutine = false,
-  routineVersion?: number,
-): { document: string | null; failed: boolean; retry: () => void } {
+  /** A new version is drawn into the running frame instead of loading the document again. */
+  inPlace = false,
+  /** The host asks the reader to allow and confirm the page's write actions, and runs them. */
+  actions = false,
+): {
+  document: string | null;
+  failed: boolean;
+  retry: () => void;
+  /** The newest version, which differs from what `document` boots with once a newer one is saved. */
+  latest?: DrawnPage;
+  booted?: DrawnPage;
+} {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
   // The surface follows the theme, so it is read again whenever the theme changes.
@@ -168,14 +185,60 @@ export function usePageDocument(
   const errorTitle = t`This page couldn't be shown.`;
   const savedState = useRef(state);
   savedState.current = state;
-  const code = content?.code;
-  const images = usePageImages(content);
+  const latestCode = content?.code;
+  const latestImages = usePageImages(content);
+  // The document boots with a version that has everything it draws, and a newer one is drawn in
+  // place. It boots from the newest again whenever it is rebuilt for another reason (a theme change)
+  // or the newest needs a library or typeface the booted one lacks, which only a rebuild can load.
+  const latest =
+    latestCode !== undefined && latestImages !== undefined
+      ? { code: latestCode, images: latestImages, revision: content! }
+      : undefined;
+  const [first, setFirst] = useState(latest);
+  const rebuildKey = [
+    theme,
+    surface,
+    touch,
+    reply,
+    ask,
+    runRoutine,
+    actions,
+    live,
+    bottomInset,
+    review,
+  ]
+    .concat(reviewAnchor?.section ?? "", String(reviewAnchor?.sectionOccurrence), i18n.locale)
+    .join("|");
+  const [builtFor, setBuiltFor] = useState(rebuildKey);
+  if (inPlace && latest) {
+    const lacking =
+      first !== undefined &&
+      pageLibraries(latest.code).some((name) => !pageLibraries(first.code).includes(name));
+    if (!first || lacking || builtFor !== rebuildKey) setFirst(latest);
+  }
+  if (builtFor !== rebuildKey) setBuiltFor(rebuildKey);
+  const code = inPlace ? first?.code : latestCode;
+  const images = inPlace ? first?.images : latestImages;
+  // A library is fetched only for a page that imports it, and then kept for the session.
+  const libraryNames = code === undefined ? [] : pageLibraries(code);
+  const libraries = useQueries({
+    queries: libraryNames.map((name) => ({
+      queryKey: ["page-library", name],
+      queryFn: () => fetchScript(pageLibraryPath(name)),
+      staleTime: Infinity,
+    })),
+  });
+  const librariesReady = libraries.every((library) => library.data !== undefined);
+  const librariesFailed = libraries.some(
+    (library) => library.isError && library.data === undefined,
+  );
   const viewerDocument = useMemo(
     () =>
-      runtime.data === undefined || code === undefined || images === undefined
+      runtime.data === undefined || code === undefined || images === undefined || !librariesReady
         ? null
         : pageViewerDocument({
             runtime: runtime.data,
+            libraries: libraries.map((library) => library.data!),
             code,
             images,
             theme,
@@ -185,6 +248,7 @@ export function usePageDocument(
             reply,
             ask,
             runRoutine,
+            actions,
             live,
             bottomInset,
             review,
@@ -196,7 +260,8 @@ export function usePageDocument(
     [
       runtime.data,
       code,
-      routineVersion,
+      librariesReady,
+      libraryNames.join(),
       images,
       theme,
       errorTitle,
@@ -205,6 +270,7 @@ export function usePageDocument(
       reply,
       ask,
       runRoutine,
+      actions,
       live,
       bottomInset,
       review,
@@ -213,8 +279,18 @@ export function usePageDocument(
     ],
   );
   const { refetch } = runtime;
-  const retry = useCallback(() => void refetch(), [refetch]);
-  return { document: viewerDocument, failed: runtime.isError && runtime.data === undefined, retry };
+  const client = useQueryClient();
+  const retry = useCallback(() => {
+    void refetch();
+    void client.refetchQueries({ queryKey: ["page-library"], type: "active" });
+  }, [refetch, client]);
+  return {
+    document: viewerDocument,
+    failed: (runtime.isError && runtime.data === undefined) || librariesFailed,
+    retry,
+    latest,
+    booted: inPlace ? first : undefined,
+  };
 }
 
 /** The chat a page's questions go to; null for a page with none. */

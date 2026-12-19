@@ -14,6 +14,7 @@ const host = vi.hoisted(() => ({
   asked: [] as string[],
   alerts: [] as { title: string; detail?: string; buttons?: { text: string; onPress(): void }[] }[],
   routineCalls: [] as unknown[],
+  actionCalls: [] as string[],
   sourced: [] as unknown[],
   pushSource: undefined as ((reading: object) => void) | undefined,
   sourceSignal: undefined as AbortSignal | undefined,
@@ -27,6 +28,8 @@ const host = vi.hoisted(() => ({
   headerAction: undefined as { label: string; onPress: () => void } | undefined,
   reviewSections: [] as PageSectionAnchor[],
   documentReady: undefined as Promise<void> | undefined,
+  refresh: undefined as (() => void) | undefined,
+  images: (async () => ({})) as (version: number) => Promise<Record<string, string>>,
   sharedListFails: false,
   page: {
     id: "page-1",
@@ -119,6 +122,20 @@ vi.mock("../api/api", () => ({
       host.routineCalls.push({ proc, input });
       return { name: "Refresh report", revision: "a".repeat(64) };
     }
+    if (proc.startsWith("pages/") && proc.toLowerCase().includes("action")) {
+      host.actionCalls.push(proc);
+      if (proc === "pages/actionPreview") {
+        return {
+          label: "Add row",
+          does: "Sheets append",
+          details: [{ name: "note", value: "Water the beds" }],
+          confirmation: "c".repeat(64),
+          consent:
+            host.actionCalls.length === 1 ? [{ label: "Add row", does: "Sheets append" }] : null,
+        };
+      }
+      return { ok: true };
+    }
     if (proc === "pageReviews/get")
       return {
         id: "page-1",
@@ -148,7 +165,11 @@ vi.mock("../navigation/screen-header", () => ({
     host.headerAction = action;
   },
 }));
-vi.mock("./page-review-reads", () => ({ usePageReviewSignals: () => {} }));
+vi.mock("./page-review-reads", () => ({
+  usePageReviewSignals: (refresh: () => void) => {
+    host.refresh = refresh;
+  },
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
   SettingsRow: ({ title, onPress }: { title: string; onPress: () => void }) =>
@@ -203,6 +224,7 @@ vi.mock("./pages", async (original) => ({
     if (host.readError) throw host.readError;
     return host.page;
   },
+  readPageImages: (_id: string, version: number) => host.images(version),
   pageDocument: async (...args: unknown[]) => {
     if (host.runtimeFails) throw new Error("Page runtime returned 503");
     if (host.documentReady) await host.documentReady;
@@ -381,6 +403,53 @@ it("starts a Page routine only via the native confirmation, using the server's n
   host.theme = "light";
 });
 
+it("runs a page's write action only after the owner allowed its actions and confirmed the run", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.alerts.length = 0;
+  host.actionCalls.length = 0;
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const states: object[] = [];
+  const request = () =>
+    act(async () => {
+      host.message?.(
+        JSON.stringify({ type: "rakazo-page:run-action", id: "add", values: { note: "x" } }),
+        (message) => states.push(message),
+      );
+      await flush();
+    });
+  const press = async (label: string) => {
+    const button = host.alerts.at(-1)?.buttons?.find((button) => button.text === label);
+    expect(button).toBeDefined();
+    await act(async () => {
+      button?.onPress();
+      await flush();
+    });
+  };
+
+  // A page cannot run anything without a tap.
+  await request();
+  expect(host.actionCalls).toEqual([]);
+
+  host.touch.onTouchStart?.(at(10, 10));
+  host.touch.onTouchEnd?.(at(10, 10));
+  await request();
+  expect(host.alerts.at(-1)?.title).toBe("Let this page offer these actions?");
+  expect(host.actionCalls).toEqual(["pages/actionPreview"]);
+  await press("Allow");
+  expect(host.alerts.at(-1)).toMatchObject({ title: "Add row" });
+  expect(host.alerts.at(-1)?.detail).toContain("note: Water the beds");
+  expect(host.actionCalls).toEqual(["pages/actionPreview", "pages/allowActions"]);
+  await press("Run");
+  expect(host.actionCalls.at(-1)).toBe("pages/runAction");
+  expect(states.map((state) => (state as { state: string }).state)).toEqual([
+    "confirming",
+    "running",
+    "done",
+  ]);
+  await act(async () => root.unmount());
+});
+
 it("answers a page's live source reads with only the source id it named, no tap needed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const root = createRoot(document.createElement("div"));
@@ -478,6 +547,98 @@ it("pushes a live reading into the page's new view after a theme change reloads 
   await act(async () => root.unmount());
 });
 
+it("catches up on a save signalled while the initial document is loading", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const ready = deferred<void>();
+  host.documentReady = ready.promise;
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(PageScreen)));
+    host.page = { ...host.page, version: 2, code: "v2" };
+    await act(async () => {
+      host.refresh?.();
+      await flush();
+      ready.resolve();
+      await flush();
+    });
+    const answers: object[] = [];
+    host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) =>
+      answers.push(answer),
+    );
+    expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v2", images: {} }]);
+  } finally {
+    host.documentReady = undefined;
+    host.page = { ...host.page, version: 1, code: "" };
+    await act(async () => root.unmount());
+  }
+});
+
+it("ends the previous version's live stream when swapping in place", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const request = JSON.stringify({ type: "rakazo-page:source-fetch", id: "mine" });
+  await act(async () => {
+    host.message?.(request, () => {});
+    await flush();
+  });
+  const first = host.sourceSignal;
+  host.page = { ...host.page, version: 2 };
+  await act(async () => {
+    host.refresh?.();
+    await flush();
+  });
+  host.page = { ...host.page, version: 1 };
+  expect(first?.aborted).toBe(true);
+  await act(async () => {
+    host.message?.(request, () => {});
+    await flush();
+  });
+  expect(host.sourceSignal?.aborted).toBe(false);
+  await act(async () => root.unmount());
+});
+
+it("draws the newest version in place, even when an older one's pictures arrive last", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  const slow = deferred<Record<string, string>>();
+  host.images = (version) => (version === 2 ? slow.promise : Promise.resolve({}));
+  const read = async (version: number) => {
+    host.page = { ...host.page, version, code: `v${version}` };
+    await act(async () => {
+      host.refresh?.();
+      await flush();
+    });
+  };
+  await read(2);
+  await read(3);
+  slow.resolve({});
+  await act(async () => flush());
+  const answers: object[] = [];
+  host.message?.(JSON.stringify({ type: "rakazo-page:booted" }), (answer) => answers.push(answer));
+  expect(answers).toEqual([{ type: "rakazo-page:swap", code: "v3", images: {} }]);
+  host.images = async () => ({});
+  host.page = { ...host.page, version: 1, code: "" };
+  await act(async () => root.unmount());
+});
+
+it("loads the document again when a newer version adds a question to its bot", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host.page = { ...host.page, abilities: [] };
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(PageScreen)));
+  expect(host.html).toContain('"ask":false');
+  host.page = { ...host.page, version: 2, abilities: ["ask"] };
+  await act(async () => {
+    host.refresh?.();
+    await flush();
+  });
+  expect(host.html).toContain('"ask":true');
+  host.page = { ...host.page, version: 1, abilities: ["ask"] };
+  await act(async () => root.unmount());
+});
+
 it("does not let a page that reloads right after a tap act on that tap", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(Date, "now").mockReturnValue(3_000_000);
@@ -526,7 +687,9 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   // Opened from its chat: the reply goes back there.
   host.routes = [{ name: "thread", params: { botId: "bot-1" } }];
   let root = await show();
-  expect(host.html).toContain('{"reply":true,"ask":true,"runRoutine":true,"live":true}');
+  expect(host.html).toContain(
+    '{"reply":true,"ask":true,"runRoutine":true,"actions":true,"live":true}',
+  );
   await act(async () =>
     host.message?.(JSON.stringify({ type: "rakazo-page:reply", text: "B" }), () => {}),
   );
@@ -559,7 +722,9 @@ it("puts a tapped reply in the page's own chat unsent, closing the page or openi
   host.went = [];
   host.page = { ...host.page, botId: null, groupId: null };
   root = await show();
-  expect(host.html).toContain('{"reply":false,"ask":false,"runRoutine":false,"live":true}');
+  expect(host.html).toContain(
+    '{"reply":false,"ask":false,"runRoutine":false,"actions":true,"live":true}',
+  );
   await tapThenReply("Orphan");
   expect(host.went).toEqual([]);
   host.page = { ...host.page, botId: "bot-1" };

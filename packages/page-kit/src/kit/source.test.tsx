@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WidgetPreview } from "./data.js";
 import { SourceStamp } from "./dataviz.js";
+import { updateDeclaredSources } from "./source.js";
 import { useSource } from "./theme.js";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,6 +103,16 @@ it.each(["metrics", "list"])(
 );
 
 describe("useSource", () => {
+  it("restarts a live source hidden behind a tab during a version swap", () => {
+    const id = declare(live());
+    mount(id).unmount();
+    answer({ type: "rakazo-page:source", id, ok: true, value: 1 });
+    act(() => updateDeclaredSources({ [id]: live() }));
+    const { seen } = mount(id);
+    expect(posted).toHaveLength(2);
+    expect(seen.now?.updating).toBe(true);
+  });
+
   it("stays on its snapshot and never asks the host when the page is not live", () => {
     const id = declare({ snapshot: { total: 4 }, asOf: "2026-10-30T00:00:00Z" });
     const { seen } = mount(id);
@@ -146,6 +157,57 @@ describe("useSource", () => {
       asOf: "2026-10-31T11:59:00Z",
     });
     expect(seen.now?.error).toBeUndefined();
+  });
+
+  it("drops a live reading when a newer version makes the source static, and reads when it turns live", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    answer({
+      type: "rakazo-page:source",
+      id,
+      ok: true,
+      value: { total: 9 },
+      asOf: "2026-10-31T11:59:00Z",
+    });
+    act(() =>
+      updateDeclaredSources({ [id]: { snapshot: { total: 5 }, asOf: "2026-10-31T12:00:00Z" } }),
+    );
+    expect(seen.now).toMatchObject({ status: "snapshot", fresh: false, value: { total: 5 } });
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toEqual([{ type: "rakazo-page:source-fetch", id }]);
+  });
+
+  it("reads again after a newer version, and drops the answer to a request made before it", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    const reading = { type: "rakazo-page:source", id, ok: true, value: { total: 9 } };
+    answer(reading);
+    // Same declared data, but its tool or arguments may differ: the old reading is not kept.
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(seen.now).toMatchObject({ status: "loading", fresh: false, value: { total: 4 } });
+    expect(posted).toHaveLength(1);
+    // A request in flight for the old version is answered with the old version's value.
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toEqual([]);
+    answer({ ...reading, value: { total: 1 } });
+    expect(seen.now?.value).toEqual({ total: 4 });
+    expect(posted).toHaveLength(1);
+    answer({ ...reading, value: { total: 7 } });
+    expect(seen.now).toMatchObject({ status: "live", value: { total: 7 } });
+  });
+
+  it("does not stay busy when a request is answered after the source turned static", () => {
+    const id = declare(live());
+    const { seen } = mount(id);
+    act(() => updateDeclaredSources({ [id]: { snapshot: { total: 5 } } }));
+    answer({ type: "rakazo-page:source", id, ok: true, value: { total: 9 } });
+    expect(seen.now).toMatchObject({ status: "snapshot", value: { total: 5 } });
+    posted = [];
+    act(() => updateDeclaredSources({ [id]: live() }));
+    expect(posted).toHaveLength(1);
   });
 
   it("cannot be made to send a tool or arguments, by the page or by what it declares", () => {

@@ -7,44 +7,32 @@ const ICON_LIST = Object.entries(PAGE_ICON_GROUPS)
 /** Returned by save_page {"help": true}, so ordinary turns do not pay for it. */
 export const PAGE_KIT_GUIDE = `# Pages
 
-A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
-
-## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports are optional; only "react" and "rakazo/page" (the kit) are allowed. No require, network or CSS files.
-- Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
-- Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
+Export one default React component in JSX. The viewer supports light, dark and print.
+- React, Fragment, hooks (useState, useMemo, useEffect, useRef, useCallback, useReducer) and the kit are in scope. Only import "react", "rakazo/page", "d3" or "three". No require, network or CSS files.
+- Never shadow kit names, even in helpers.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
+- For custom visuals import d3 or three offline. Draw d3 paths in React; cancel animation and dispose three on unmount.
 - Plain HTML and SVG elements (div, span, svg, path, rect, circle, text, linearGradient, animate...) with style={{...}} are allowed for custom visuals; take colours from useTheme() so they match both themes. script, style, iframe, object, embed and foreignObject are not allowed, and handlers are functions, never strings. Pictures go through kit components as "image:<name>" or data: URIs (see Media).
 - Save with save_page {title, source}. To change it later, pass the pageId you got back with edits [{find, replace}] (all apply or none do) or the whole new source; pass only pageId to read the current source.
 
-## Design rules
-- Show, don't narrate: pick the richest component that fits the data. Numbers become Metrics, trends a LineChart, comparisons Bars, shares a Pie, flows a Diagram, sequences Steps, options ProsCons, statuses toned Status pills. A paragraph is for the one thing a visual cannot say.
-- Lead with the answer: a Callout (lead + tone) or Metrics first, evidence below. The reader should get the point in two seconds.
-- Long pages (five or more sections) start with a TableOfContents whose ids match the Section ids. Number sections in reading order when the order matters.
-- Avoid walls of text and walls of identical cards: mix open sections, a Grid of two or three cells and one or two tables. Break prose into BulletList / NumberedList items.
-- Colour comes from the kit and useTheme: no hex colours, no gradients or glows, no emoji as icons or bullets (use Icon). Tones (success, warning, danger, info) are for meaning, not decoration.
-- Every chart sits in a Section with a heading and, when useful, a caption naming the unit, the period and the source. Omit a section rather than show empty data or placeholder text.
-- A LineChart axis starts at 0 unless floor is set: for a narrow range (3.05% to 3.41%) set floor and ceiling just around the data. Chart series take palette colours in order, never tones; to make a part mean "failed", put that colour first with Page palette (from useTheme).
-- Custom SVG with text gets a fixed width and height plus style={{maxWidth: "100%"}}; a small viewBox at width "100%" scales its text with the page.
-- End research with LinkCards of the sources (site and date), after a Divider.
-
-## Recipes
-- Dashboard (width "wide"): Section with a Segmented period switch in actions -> Metrics -> Grid of two charts -> Table with toned Status cells -> Callout with the takeaway.
-- Report or research dossier: TableOfContents -> Callout summary (lead + tone) -> numbered Sections, each a short Text plus a Table, Bars or BulletList -> Quote for primary evidence -> ProsCons for trade-offs -> Divider -> LinkCards (numbered) of sources -> Footnote for method notes.
-- Tracker: Metrics of progress -> Checklist (with saveAs when the reader ticks it off) or Rows with Status -> Steps for what is next -> Properties for owners and dates.
-- Plan: Callout with the goal -> Steps or a Diagram of the phases -> Table of milestones with Status -> NumberedList of open questions.
-- Long reference: TableOfContents -> collapsible Sections (collapsible, defaultOpen for the first) so the reader opens what they need.
+## Design
+Choose a format that fits the request. Lead with the main finding, then evidence. Label examples and cite real data. Omit inert controls. Give charts units, period and source. Keep Section ids fixed so edits stay updatable.
 
 ## Components
 Text props and list items accept **bold**, *italic* or _italic_, \`code\` and bare https:// or www. links. Tones: "success" | "warning" | "danger" | "accent" | "info".
 
 ### Structure
-- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], sources?: [url]}: the page. "column" (default) for reading, "wide" for dashboards; palette replaces the first chart colours; sources become a footer of links. lang is the content's language tag ("fr", "he"); the kit's own buttons, empty states, dates and numbers follow it, and Hebrew or Arabic read right to left. A PageHero given first sits above the title.
+- Page {title, summary?, width?: "column" | "wide" | "full", lang?, palette?: [colour], accent?: "#rrggbb", font?: "serif" | "mono" | "grotesk", logo?: "image:<name>", sources?: [url]}: column for reading, wide for dashboards. lang localizes controls, dates, numbers and direction; palette overrides chart colours; sources link in the footer.
 - PageHero {eyebrow?, eyebrowMark?}: a small label and any art above the title. PageMeta: a byline or date line. Footnote: a small trailing note.
 - Section {heading?, id?, caption?, actions?, collapsible?, defaultOpen?}: a block with a heading; nesting steps the heading down a level; inside a Grid it becomes a card. id (else the heading) is the anchor a TableOfContents links to. caption sits under the first table or chart, else under the first block. actions sits on the heading line (put a Segmented there). collapsible folds it behind its heading, closed unless defaultOpen.
 - TableOfContents {items: [{label, id, depth?}], title?}: "On this page" links that follow the reader's position; long lists fold, phones get a compact menu.
 - Grid {columns}: side by side (1 to 4 columns); stacks on phones.
 - Divider: a hairline between parts. Floating {edge?: "bottom" | "top", align?: "start" | "center" | "end", bar?}: a row of controls pinned while scrolling. BackToTop {label?}: a button back to the top.
+
+- Statement {figure?, tone?, band?: "tint" | "solid"}: one opening sentence as children, figure above.
+- Gauge {value, max?, label?, display?, tone?}: ring, default max 100.
+- Timeline {items: [{label, start, end?, tone?, detail?}], today?}: YYYY-MM-DD bars or milestones without end.
+- Countdown {to, label?, done?}: ISO target. Clock {zone?, label?, seconds?}: IANA time zone, default local.
 
 ### Text and lists
 - Text: a paragraph. Callout {lead?, tone?, icon?}: a tinted note; children are the body.
@@ -95,6 +83,7 @@ Keep each control's value in useState, or in usePageState when the reader should
 - LinkButton {label, href, variant?: "button" | "text"} and TextLink {href, children}: web or mail links, opened by the app.
 - CopyButton {label, text?, copiedLabel?}: copies text (else the label) and shows "Copied"; where copying is blocked it shows the text to select. For your own copy buttons call copyText(text), which resolves true once copied; navigator.clipboard is blocked in pages.
 - RunRoutineButton {label, routineId}: asks the owner to confirm running an existing routine in the same bot chat. Routines that use the owner’s paired computer must be run from Routines instead. It does not take prompt text or arguments.
+- RunActionButton {label, action, values?, variant?}: declare up to 6 writes between standalone /* page-actions and */ lines: {"remind":{"label":"Remind","tool":"<connector tool>","args":{},"inputs":{"note":{"type":"text","max":200}}}}. No secrets. Pass values={{note: noteText}} for inputs (text with max or number with min/max). Owners confirm each run on their connections.
 - ReplyButton {label, reply?}: puts reply (or the label), up to 300 characters, in the chat's message box for the reader to send. It is inactive where there is no chat, such as a shared page.
 
 ### Media
@@ -117,7 +106,7 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
 
 ### Helpers
-- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
+- useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font {family, mono}, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
 - computeDAGLayout(nodes, edges, {direction?}): the Diagram's layout, for drawing your own flow.
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.
 - askBot(text): asks the page's bot in its chat, as the reader, and resolves with its reply's text (up to 2,000 characters in, 20,000 back). Call it from a click or key handler, once per click, and show a waiting state. It rejects where there is no chat, such as a shared page, so catch it.
@@ -125,44 +114,34 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - WidgetPreview {source}: For a Home Screen widget, declare one page-sources entry like {"sales":{"snapshot":{"count":43},"widget":{"layout":"metrics","fields":[{"label":"Demos","path":["count"]}]}}}. Render <WidgetPreview source="sales" /> inside Page. Use metrics for numbers or list for rows. Order 1–6 fields by importance; smaller sizes show the first few. Labels up to 32 characters, path is up to 8 JSON keys or array indices as strings leading to short text or a number. For background updates add live on that same source, with paths matching its actual response. Keep the Page private. Tell the user to open it on iPhone and tap the widget button. Edit the same Page to change the widget.
 - useSource(id, {refreshSeconds?}): reads a source declared in a comment that opens the file: "/* page-sources" on the first line, then a JSON object such as {"sales": {"snapshot": {...}, "asOf": "2026-10-30"}}, then "*/". It returns {value, asOf, fresh, updating, error?, status: "snapshot" | "loading" | "live" | "error", refresh()}. The snapshot is the first paint and what shows wherever live data is not offered (shared links, previews, PDF).
   To make a source live add {"live": {"tool": "<a read-only tool name>", "args": {...}, "refreshSeconds": 300}}. The app runs that tool for whoever is viewing, with their own connected apps, so each reader sees their own data; a reader without the app sees the snapshot and a connect hint. Only read-only tools are accepted, args is fixed when you save and must hold no secrets, at most 8 live sources, refreshSeconds is 15 to 86400 and optional. A failed refresh keeps the last value (status "error"). Render value defensively and never write live figures into the page text. SourceStamp {source: the useSource record} shows "Updating…", "Updated 3 min ago", or the failure, with a refresh button.
+  Refresh page-sources values/asOf with dataOnly edits.
   Table: const sales = useSource("sales"); <Table columns={["Day", "Total"]} rows={sales.value?.rows ?? []} /> then <SourceStamp source={sales} />.
   Chart: <LineChart points={(sales.value?.points ?? [])} /> then <SourceStamp source={sales} />.
   Card: <Metrics metrics={[{label: "Open", value: String(tickets.value?.open ?? "-")}]} />.
 
 ## Example
 const data = {
-  week: { revenue: "$12,400", users: "398", trend: [42, 51, 47, 63, 58, 71, 66], labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] },
-  month: { revenue: "$48,900", users: "1,640", trend: [210, 245, 232, 268], labels: ["W1", "W2", "W3", "W4"] },
+  all: [["Rent", "$1,450", 1450], ["Groceries", "$410", 410], ["Transport", "$132", 132], ["Eating out", "$268", 268]],
+  budget: 2400,
 };
 
-function Dashboard() {
-  const [period, setPeriod] = useState("week");
-  const d = data[period];
-  const points = useMemo(() => d.trend.map((value, i) => ({ label: d.labels[i], value })), [d]);
+function Spending() {
+  const [view, setView] = useState("all");
+  const rows = data.all.filter((r) => view === "all" || r[2] > 300);
+  const spent = data.all.reduce((sum, r) => sum + r[2], 0);
   return (
-    <Page title="Weekly business review" summary="Billing export and product analytics, refreshed Monday 9:00." width="wide">
-      <Section heading="Headline figures" actions={<Segmented options={[{ value: "week", label: "This week" }, { value: "month", label: "This month" }]} value={period} onChange={setPeriod} />}>
-        <Metrics metrics={[{ value: d.revenue, label: "Revenue" }, { value: d.users, label: "New users", detail: "+12% vs last period", tone: "success" }]} />
+    <Page title="March spending" summary="Four categories against a $2,400 budget.">
+      <Statement figure="$140 under" tone="success">The budget held, and groceries were the only category that fell.</Statement>
+      <Status>Example data</Status>
+      <Section heading="Spent against the budget" id="spent">
+        <Gauge value={spent} max={data.budget} display={"$" + spent.toLocaleString("en-US")} label="of $2,400" />
       </Section>
-      <Grid columns={2}>
-        <Section heading="Signups" caption="Daily, all sources">
-          <LineChart points={points} floor={0} labels={["Signups"]} />
-        </Section>
-        <Properties items={[
-          { label: "Billing", value: <Status tone="success">Healthy</Status> },
-          { label: "Churn alert", value: <Status tone="warning">Watching</Status> },
-          { label: "Owner", value: "Finance" },
-        ]} />
-      </Grid>
-      <Section heading="Launch checklist">
-        <Checklist items={[
-          { text: "Pricing page live", done: true, meta: "Shipped Tuesday" },
-          { text: "Annual plan in checkout", done: false, meta: "Waiting on tax review" },
-        ]} />
+      <Section heading="By category" id="categories" caption="March, US dollars" actions={<Segmented options={[{ value: "all", label: "All", count: 4 }, { value: "big", label: "Over $300", count: 2 }]} value={view} onChange={setView} />}>
+        <Bars bars={rows.map((r) => ({ label: r[0], value: r[2], display: r[1] }))} />
       </Section>
     </Page>
   );
 }
 
-export default Dashboard;
+export default Spending;
 `;

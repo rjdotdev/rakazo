@@ -3049,6 +3049,10 @@ model PageReaderState {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   spaceId   String
   values    Json
+  /// Digest of the write actions this reader allowed the page to offer; none until they do.
+  actionsConsent String?
+  actionConfirmation String?
+  actionReceipts String[] @default([])
   updatedAt DateTime @updatedAt
 
   @@unique([pageId, userId])
