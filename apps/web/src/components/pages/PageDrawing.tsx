@@ -4,6 +4,7 @@ import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import type { ComponentProps } from "react";
 import { useCallback, useState } from "react";
+import type { PageFrameComments } from "./PageFrame";
 import { PageFrame } from "./PageFrame";
 import { PageLoading, PageNotice } from "./PageNotice";
 import type { PageRunHandlers } from "./use-page-actions";
@@ -50,6 +51,7 @@ export function PageDrawing({
   onSections,
   onSaveState,
   onClose,
+  comments,
   swap,
 }: PageRunHandlers & {
   drawing: PageDrawingState;
@@ -60,6 +62,7 @@ export function PageDrawing({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onClose?: () => void;
+  comments?: PageFrameComments;
   swap?: FrameSwap | null;
 }) {
   const { t } = useLingui();
@@ -84,6 +87,7 @@ export function PageDrawing({
             onSaveState={onSaveState}
             onHeight={onDrawn}
             onEscape={onClose}
+            comments={comments}
             swap={swap}
           />
         </div>

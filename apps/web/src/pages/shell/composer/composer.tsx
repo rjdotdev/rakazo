@@ -317,18 +317,18 @@ const ComposerBody = memo(function Composer({
   // An open page rewrites what this chat sends (pageReply), so it is part of the payload.
   const pageSession = usePageSession();
   const dock = pageSession?.dock ?? noDock;
-  const openPageId = useSyncExternalStore(dock.subscribe, () => dock.get().page?.id ?? null);
+  const { page, comments } = useSyncExternalStore(dock.subscribe, dock.get);
   // A draft reloaded without edits may still belong to a send whose answer never
   // came; its nonce is stored beside it. Anything that would change the next
   // payload (attachments, an armed reply, an open page) disqualifies the stored nonce.
   const [storedRetryNonce] = useState(() =>
-    !pickKeys && pendingAttachments.length === 0 && !replyTarget && openPageId === null
+    !pickKeys && pendingAttachments.length === 0 && !replyTarget && !page
       ? readComposerRetryNonce(draftKey)
       : null,
   );
   const retryNonce = useRef(storedRetryNonce);
   // Opening or closing a page counts as an edit, like a reply change.
-  const payloadKey = JSON.stringify([pickKeys, openPageId]);
+  const payloadKey = JSON.stringify([pickKeys, page?.id]);
   const previousPayload = useRef(payloadKey);
   useEffect(() => {
     if (previousPayload.current === payloadKey) return;
@@ -435,7 +435,7 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend = hasDraft || quoted;
+  const canSend = hasDraft || quoted || !!comments?.count;
 
   function markEdited() {
     setLargePaste(null);
@@ -497,7 +497,7 @@ const ComposerBody = memo(function Composer({
     setLargePaste(null);
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
-    const nonceRecoverable = !replyTarget && !hasExtras && openPageId === null;
+    const nonceRecoverable = !replyTarget && !hasExtras && !page;
     const clientNonce =
       retryNonce.current ??
       // A chat reopened before its unsettled send failed has not edited since
@@ -947,6 +947,7 @@ const ComposerBody = memo(function Composer({
           </div>
         </div>
         <ComposerActions
+          commentCount={comments?.count}
           actionsRef={composerActionsRef}
           secondRow={grid.secondRow}
           talk={talk}
@@ -966,7 +967,7 @@ const ComposerBody = memo(function Composer({
   );
 });
 
-const noDockState = { node: null, page: null };
+const noDockState = { node: null, page: null, comments: null };
 const noDock = { subscribe: () => () => {}, get: () => noDockState };
 
 /**

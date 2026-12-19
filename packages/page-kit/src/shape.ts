@@ -2,14 +2,17 @@
 import { parse } from "sucrase/dist/parser/index.js";
 import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
 
+export function pageTokens(source: string) {
+  try {
+    return parse(source, true, false, false).tokens;
+  } catch {
+    return [];
+  }
+}
+
 export function pageAssets(source: string): string[] {
   const modules: string[] = [];
-  let tokens: ReturnType<typeof parse>["tokens"];
-  try {
-    tokens = parse(source, true, false, false).tokens;
-  } catch {
-    return modules;
-  }
+  const tokens = pageTokens(source);
   tokens.forEach((token, index) => {
     if (
       token.type === TokenType.jsxName &&

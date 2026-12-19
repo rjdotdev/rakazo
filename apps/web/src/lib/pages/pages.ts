@@ -374,6 +374,22 @@ export function usePageSourceReader(
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
+/** Confirms the person's AI data sharing before a message about a page goes to its chat. */
+export async function ensurePageAiConsent(
+  rpc: RpcClient,
+  chat: { botId: string } | { groupId: string },
+  signal?: AbortSignal,
+) {
+  await ensureAiDataConsent({
+    uses: ASK_USES,
+    status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
+    // A page that closes takes its unanswered prompt with it.
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+    // An accepted grant can also be serving another open page.
+    allow: (input) => rpc.aiConsent.allow(input),
+  });
+}
+
 /**
  * A page's question to its bot, answered with the text of the bot's reply; null when there is
  * none. The question is a message in the chat, so its AI data sharing is confirmed first.
@@ -389,14 +405,7 @@ export async function askPageBot(
   const answer = await bestEffort(
     "page ask",
     (async () => {
-      await ensureAiDataConsent({
-        uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
-        // A page that closes takes its unanswered prompt with it.
-        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        // An accepted grant can also be serving another open page.
-        allow: (input) => rpc.aiConsent.allow(input),
-      });
+      await ensurePageAiConsent(rpc, chat, signal);
       if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
@@ -412,7 +421,12 @@ export async function askPageBot(
   return answer ?? null;
 }
 
-type Dock = { node: HTMLElement | null; page: { id: string; title: string } | null };
+type Dock = {
+  node: HTMLElement | null;
+  page: { id: string; title: string } | null;
+  /** The owner's queued page comments: the composer's send sends them when nothing is typed. */
+  comments: { count: number; send: () => void } | null;
+};
 
 /**
  * One chat's open-page state: what opened the page (for focus), a Share asked for with it, and
@@ -421,7 +435,7 @@ type Dock = { node: HTMLElement | null; page: { id: string; title: string } | nu
 export function createPageSession() {
   let opener: { element: HTMLElement; ring: boolean } | null = null;
   let shareRequest: string | null = null;
-  let dock: Dock = { node: null, page: null };
+  let dock: Dock = { node: null, page: null, comments: null };
   const dockListeners = new Set<() => void>();
   const replyListeners = new Set<(text: string) => void>();
   return {
@@ -453,7 +467,9 @@ export function createPageSession() {
         if (
           merged.node === dock.node &&
           merged.page?.title === dock.page?.title &&
-          merged.page?.id === dock.page?.id
+          merged.page?.id === dock.page?.id &&
+          merged.comments?.count === dock.comments?.count &&
+          merged.comments?.send === dock.comments?.send
         )
           return;
         dock = merged;

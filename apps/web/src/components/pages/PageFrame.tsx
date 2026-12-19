@@ -1,4 +1,4 @@
-import type { FrameSwap } from "@rakazo/chat-ui/page-frame";
+import type { FrameComments, FrameSwap } from "@rakazo/chat-ui/page-frame";
 import { usePageFrame } from "@rakazo/chat-ui/page-frame";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
@@ -16,12 +16,19 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 import type { PageRunHandlers } from "./use-page-actions";
+
+/** The owner's comment mode, as the frame is asked to show it and reports it. */
+export type PageFrameComments = FrameComments & {
+  /** Markers, shimmers and the note field, laid over the frame in its own pixels. */
+  overlay: ReactNode;
+  onExit: () => void;
+};
 
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
@@ -45,6 +52,7 @@ export function PageFrame({
   onSections,
   onSaveState,
   onEscape,
+  comments,
   swap,
 }: PageRunHandlers & {
   document: string;
@@ -68,11 +76,12 @@ export function PageFrame({
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
   onEscape?: () => void;
+  comments?: PageFrameComments;
   /** A newer version of the page, drawn into the running frame. */
   swap?: FrameSwap | null;
 }) {
   const { open, dialog } = useExternalLinkOpener();
-  const frame = usePageFrame(swap);
+  const frameComments = usePageFrame(comments, swap);
   const box = useRef<HTMLDivElement>(null);
   const [drawnAt, setDrawnAt] = useState<CSSProperties | undefined>(undefined);
   const usedGesture = useRef<string | null>(null);
@@ -80,7 +89,7 @@ export function PageFrame({
   const receive = useCallback(
     (data: unknown, answer: (message: object) => void, focused: boolean) => {
       if (!data || typeof data !== "object") return;
-      frame.remember(answer);
+      frameComments.remember(answer);
       const message = data as {
         type?: unknown;
         height?: unknown;
@@ -108,9 +117,10 @@ export function PageFrame({
         return;
       }
       if (message.type === "rakazo-page:booted") {
-        frame.booted(answer);
+        frameComments.booted(answer);
         return;
       }
+      if (frameComments.take(data, interactive)) return;
       const sections = onSections && pageReviewSections(data);
       if (sections) onSections(sections);
       const values = interactive && onSaveState ? pageStateRequest(data) : null;
@@ -171,7 +181,7 @@ export function PageFrame({
     },
     [
       interactive,
-      frame,
+      frameComments,
       onAsk,
       document,
       onHeight,
@@ -190,7 +200,7 @@ export function PageFrame({
       <div
         ref={box}
         style={drawnAt}
-        className={`h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
+        className={`relative h-full ${interactive ? "print:mx-auto print:h-(--page-height) print:w-(--page-width)" : ""}`}
       >
         <SandboxedHtmlViewer
           html={document}
@@ -198,8 +208,9 @@ export function PageFrame({
           className="bg-transparent"
           previewScrollTop={previewScrollTop}
           onFrameMessage={receive}
-          onEscape={interactive ? onEscape : undefined}
+          onEscape={interactive ? (comments?.on ? comments.onExit : onEscape) : undefined}
         />
+        {comments?.overlay}
       </div>
       {dialog}
     </>

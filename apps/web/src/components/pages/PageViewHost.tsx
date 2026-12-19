@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { stampsBlocks } from "@rakazo/chat-ui/page-frame";
 import type { PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import { pageReviewContent } from "@rakazo/core";
@@ -19,11 +20,14 @@ import {
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
+import { usePageCommenting } from "../../lib/pages/use-page-commenting";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { IconTooltip } from "../IconTooltip";
 import { PageAppButton } from "./PageAppButton";
+import { PageCommentLayer } from "./PageCommentLayer";
+import { PageCommentToggle } from "./PageCommentToggle";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
@@ -158,10 +162,29 @@ function OpenPage({
   const reconcile = () => {
     void queryClient.invalidateQueries({ queryKey: reads[0] });
   };
+  const data = page.data;
+  const commenting = usePageCommenting({
+    rpc,
+    page: pageId === null ? undefined : data,
+    onChanged: reconcile,
+  });
   const swap =
     viewer.latest && viewer.booted && viewer.latest.revision !== viewer.booted.revision
       ? viewer.latest
       : null;
+  // Pages saved before blocks carried their source range have nothing to comment on.
+  const shown = swap ?? viewer.booted;
+  const commentable = !!data && pageAskChat(data) !== null && !!shown && stampsBlocks(shown.code);
+  // The composer's send sends the queue; the latest send is read at the time, so the dock is stable.
+  const sendQueued = useRef(commenting.send);
+  sendQueued.current = commenting.send;
+  const queuedCount = pageId !== null && commentable ? commenting.waiting : 0;
+  useEffect(() => {
+    session.dock.set({
+      comments: queuedCount ? { count: queuedCount, send: () => void sendQueued.current() } : null,
+    });
+    return () => session.dock.set({ comments: null });
+  }, [session, queuedCount]);
   const rename = useSave({
     save: (title: string, rpc) => rpc.pages.rename({ pageId: shownId, title }),
     stale: reads,
@@ -197,7 +220,6 @@ function OpenPage({
     (node: HTMLDivElement | null) => session.dock.set({ node }),
     [session],
   );
-  const data = page.data;
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
   const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
   useEffect(() => {
@@ -261,6 +283,15 @@ function OpenPage({
           {pageActions.dialog}
         </>
       }
+      comments={
+        commentable
+          ? {
+              ...commenting.frame,
+              overlay: commenting.pick ? <PageCommentLayer commenting={commenting} /> : null,
+              onExit: () => commenting.setOn(false),
+            }
+          : undefined
+      }
       swap={swap}
       onReply={session.offerReply}
       onAsk={
@@ -279,6 +310,9 @@ function OpenPage({
       share={
         data ? (
           <>
+            {commentable ? (
+              <PageCommentToggle compact={compact} on={commenting.on} onChange={commenting.setOn} />
+            ) : null}
             <PageAppButton page={data} />
             <IconTooltip label={pinLabel}>
               <Button

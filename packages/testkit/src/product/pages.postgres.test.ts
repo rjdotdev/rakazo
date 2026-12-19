@@ -1036,7 +1036,7 @@ describePages("pages", () => {
       [1, "Weekly KPIs"],
     ]);
     const second = await rpc<PageDetail>(app, cookie, "pages/get", { pageId, version: 2 });
-    expect(second.code).toMatch(/React\.createElement\(Page, \{ title: "Second".*"43"/s);
+    expect(second.code).toMatch(/React\.createElement\(Page, \{ .*title: "Second".*"43"/s);
     expect(second).toMatchObject({ version: 2, currentVersion: 3, title: "KPIs", botId: bot.id });
 
     // Each save posted a page block in the chat it was saved from, never a file.
@@ -1289,7 +1289,7 @@ describePages("pages", () => {
     expect(opened.headers.get("referrer-policy")).toBe("no-referrer");
     expect(await opened.json()).toEqual({
       title: "Q3 plan",
-      code: expect.stringMatching(/React\.createElement\(Page, \{ title: "Middle"/),
+      code: expect.stringMatching(/React\.createElement\(Page, \{ .*title: "Middle"/),
       images: {},
       version: 1,
       updatedAt: expect.any(String),

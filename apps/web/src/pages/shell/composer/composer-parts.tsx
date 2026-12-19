@@ -1,4 +1,4 @@
-import { useLingui } from "@lingui/react/macro";
+import { Plural, useLingui } from "@lingui/react/macro";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type { ComposerMention, SLASH_ACTIONS, SlashActionId } from "@rakazo/core";
 import { mentionChipKey, truncateSlashDescription } from "@rakazo/core";
@@ -347,6 +347,7 @@ export function ComposerAttach({
 
 /** Dictation sits beside the primary action. Stop stays separate while a reply runs. */
 export function ComposerActions({
+  commentCount,
   actionsRef,
   secondRow,
   talk,
@@ -376,6 +377,7 @@ export function ComposerActions({
   modelPicker?: ReactNode;
   onSend: () => void;
   onStop: () => void;
+  commentCount?: number;
 }) {
   const { t } = useLingui();
   // The same chat-user colors your bubbles in this chat wear (set the same way in the transcript).
@@ -406,6 +408,14 @@ export function ComposerActions({
       className={`col-start-3 flex min-w-0 max-w-full items-center gap-2 justify-self-end ${secondRow}`}
     >
       {talk.recording?.locked ? null : modelPicker}
+      {commentCount ? (
+        <span
+          data-testid="page-comment-pill"
+          className="inline-flex h-8 shrink-0 items-center rounded-full bg-primary px-3 text-body-sm font-medium text-primary-foreground"
+        >
+          <Plural value={commentCount} one="# comment" other="# comments" />
+        </span>
+      ) : null}
       {talk.recording?.locked ? (
         <HoldToTalkControls talk={talk} />
       ) : (
