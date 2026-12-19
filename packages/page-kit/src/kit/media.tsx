@@ -33,9 +33,10 @@ export function setPageImages(images: unknown) {
     next.size === pageImages.size &&
     [...next].every(([name, src]) => pageImages.get(name) === src)
   )
-    return;
+    return false;
   pageImages = next;
   for (const listener of listeners) listener();
+  return true;
 }
 
 /** The viewer loads nothing from the network, so pictures come embedded in the page. */

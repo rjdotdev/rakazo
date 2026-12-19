@@ -76,4 +76,19 @@ it("draws a data-only version into the running page, and keeps what the reader d
   });
   expect(document.querySelector("img")?.getAttribute("src")).toBe(src);
   expect(texts()).toEqual(["7 in stock", "1 taps"]);
+
+  const formatted = source(8).replace("stock.value.count", "stock.value.count.toFixed()");
+  await fromHost({
+    type: "rakazo-page:swap",
+    code: pageViewerCode(formatted.replace('"count":8', '"count":null')),
+    images: {},
+  });
+  expect(document.querySelector(".rk-error-title")?.textContent).toBe("Broken");
+  await fromHost({
+    type: "rakazo-page:swap",
+    code: pageViewerCode(formatted),
+    images: { stock: src },
+  });
+  expect(texts()).toEqual(["8 in stock", "0 taps"]);
+  expect(document.querySelector("img")?.getAttribute("src")).toBe(src);
 });
