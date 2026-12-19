@@ -64,6 +64,7 @@ import {
 } from "../content/artifacts.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
+import { refuseScopedSteering } from "./scoped-steering.js";
 import {
   enqueueRunsNeedingContinue,
   replayExistingSend,
@@ -109,8 +110,6 @@ function steersMessageFrom(
 ) {
   return steersUserMessage(run) && run.userId === actor.userId;
 }
-
-const PAGE_EDIT_BUSY = "The bot is busy. Send the comments when it has finished.";
 
 export async function cancelSupersededQueuedRuns(
   tx: Prisma.TransactionClient,
@@ -268,7 +267,6 @@ export async function sendThreadMessage(
     replyQuote?: string;
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
-    /** The page and source ranges a comment turn may change; kept on the runs it starts. */
     pageEdit?: PageEditScope;
     pointSources?: PointSourceInput[];
     clientNonce?: string;
@@ -496,7 +494,7 @@ export async function sendThreadMessage(
         }
         const answered: typeof activeRuns = [];
         const targetedRunId = targetedQuestionRun(activeRuns);
-        if (input.pageEdit && activeRuns.length) throw new ClientError("CONFLICT", PAGE_EDIT_BUSY);
+        refuseScopedSteering(input.pageEdit, activeRuns);
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
@@ -807,7 +805,7 @@ export async function sendThreadMessage(
         steersMessageFrom(candidate, actor) ? 2 : steersUserMessage(candidate) ? 1 : 0;
       const answeredByBotId = new Map<string, Array<(typeof activeRuns)[number]>>();
       const targetedRunId = targetedQuestionRun(activeRuns);
-      if (input.pageEdit && activeRuns.length) throw new ClientError("CONFLICT", PAGE_EDIT_BUSY);
+      refuseScopedSteering(input.pageEdit, activeRuns);
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.
