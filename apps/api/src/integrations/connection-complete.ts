@@ -19,6 +19,8 @@ import {
   allowConnectedTool,
   ConnectorDomainNotAllowedError,
   IsolationError,
+  isConnectorDomainRestricted,
+  lockAndReadConnectorDomainPolicy,
   organizationConnectorDomainPolicy,
   ProviderTransactionBusyError,
   recordSecurityEvent,
@@ -309,14 +311,33 @@ export async function completeConnection(
             return current;
           }
         }
+        let resolvedIdentity:
+          | { identity: string | undefined; identify: (ref: string) => Promise<string | undefined> }
+          | undefined;
+        const rejectDisallowedDomain = async (accountId: string) => {
+          await tx.connection.update({
+            where: { id: current.id },
+            data: { status: "revoked", providerRef: accountId },
+          });
+          await deps.jobs.enqueueIn(
+            tx,
+            connectionCleanupJob({
+              ...owner,
+              connectorId: current.connectorId,
+              provider: current.provider,
+              ref: accountId,
+            }),
+          );
+          domainRefused = true;
+          return current;
+        };
         if (resolvedAccountId) {
           const domainPolicy = await organizationConnectorDomainPolicy(tx, {
             spaceId: context.actor.spaceId,
             organizationId,
           });
-          const restrictDomains =
-            domainPolicy.restrictConnectorDomains && domainPolicy.allowedDomains.length > 0;
-          const resolvedIdentity = restrictDomains
+          const restrictDomains = isConnectorDomainRestricted(domainPolicy);
+          const lookup = restrictDomains
             ? await lookupAccountIdentity(
                 transactionConnector,
                 current,
@@ -324,27 +345,14 @@ export async function completeConnection(
                 adapterContext,
               )
             : undefined;
-          if (resolvedIdentity === "retry") return current;
+          if (lookup === "retry") return current;
+          resolvedIdentity = lookup;
           if (
             restrictDomains &&
             resolvedIdentity?.identity?.includes("@") &&
             !emailMatchesAllowedDomains(resolvedIdentity.identity, domainPolicy.allowedDomains)
           ) {
-            await tx.connection.update({
-              where: { id: current.id },
-              data: { status: "revoked", providerRef: resolvedAccountId },
-            });
-            await deps.jobs.enqueueIn(
-              tx,
-              connectionCleanupJob({
-                ...owner,
-                connectorId: current.connectorId,
-                provider: current.provider,
-                ref: resolvedAccountId,
-              }),
-            );
-            domainRefused = true;
-            return current;
+            return rejectDisallowedDomain(resolvedAccountId);
           }
           const match = await findDuplicateAccount(
             tx,
@@ -371,6 +379,27 @@ export async function completeConnection(
             );
             duplicateFound = true;
             return match;
+          }
+        }
+        // Re-check under the organization lock right before committing so a concurrent domain
+        // removal or policy enable cannot slip an unverified account through.
+        if (resolvedAccountId) {
+          const lockedPolicy = await lockAndReadConnectorDomainPolicy(tx, {
+            spaceId: context.actor.spaceId,
+            organizationId,
+          });
+          if (isConnectorDomainRestricted(lockedPolicy)) {
+            const hasIdentityLookup = Boolean(
+              transactionConnector.prepareAccountIdentityLookup ||
+                transactionConnector.connectedAccountIdentity,
+            );
+            if (!resolvedIdentity && hasIdentityLookup) return current;
+            if (
+              resolvedIdentity?.identity?.includes("@") &&
+              !emailMatchesAllowedDomains(resolvedIdentity.identity, lockedPolicy.allowedDomains)
+            ) {
+              return rejectDisallowedDomain(resolvedAccountId);
+            }
           }
         }
         // An organization's connection serves every Space it reaches; each Space's runs filter it

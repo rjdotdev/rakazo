@@ -1,7 +1,7 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockOrganizationMembers, requireOrganizationManager } from "./organization-members.js";
 
 export class ConnectorDomainNotAllowedError extends ClientError {
@@ -37,10 +37,22 @@ export async function organizationPolicyForSpace(
   return organization;
 }
 
+type ConnectorDomainPolicy = {
+  restrictConnectorDomains: boolean;
+  allowedDomains: string[];
+};
+
+export function isConnectorDomainRestricted(policy: {
+  restrictConnectorDomains: boolean;
+  allowedDomains: readonly string[];
+}): boolean {
+  return policy.restrictConnectorDomains && policy.allowedDomains.length > 0;
+}
+
 export async function organizationConnectorDomainPolicy(
   db: Pick<PrismaClient, "space" | "organization">,
   scope: { spaceId: string; organizationId?: string },
-): Promise<{ restrictConnectorDomains: boolean; allowedDomains: string[] }> {
+): Promise<ConnectorDomainPolicy> {
   if (scope.organizationId) {
     return db.organization.findUniqueOrThrow({
       where: { id: scope.organizationId },
@@ -56,6 +68,26 @@ export async function organizationConnectorDomainPolicy(
     },
   });
   return organization;
+}
+
+/** Serialize domain-policy reads with manager updates until the transaction commits. */
+export async function lockAndReadConnectorDomainPolicy(
+  tx: Prisma.TransactionClient,
+  scope: { spaceId: string; organizationId?: string },
+): Promise<ConnectorDomainPolicy> {
+  const organizationId =
+    scope.organizationId ??
+    (
+      await tx.space.findUniqueOrThrow({
+        where: { id: scope.spaceId },
+        select: { organizationId: true },
+      })
+    ).organizationId;
+  await lockOrganizationMembers(tx, organizationId);
+  return tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: { restrictConnectorDomains: true, allowedDomains: true },
+  });
 }
 
 export async function setOrganizationPolicy(

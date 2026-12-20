@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
-import { organizationConnectorDomainPolicy, setOrganizationPolicy } from "./organization-policy.js";
+import {
+  isConnectorDomainRestricted,
+  lockAndReadConnectorDomainPolicy,
+  organizationConnectorDomainPolicy,
+  setOrganizationPolicy,
+} from "./organization-policy.js";
 
 describe("organizationConnectorDomainPolicy", () => {
   it("reads domain restriction from the organization directly for shared connections", async () => {
@@ -45,6 +50,34 @@ describe("organizationConnectorDomainPolicy", () => {
       },
     });
     expect(db.organization.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+});
+
+describe("lockAndReadConnectorDomainPolicy", () => {
+  it("acquires the organization members lock before reading domain policy for a space", async () => {
+    const calls: string[] = [];
+    const tx = {
+      space: {
+        findUniqueOrThrow: vi.fn(async () => {
+          calls.push("space");
+          return { organizationId: "org-1" };
+        }),
+      },
+      $queryRaw: vi.fn(async () => {
+        calls.push("lock");
+        return [];
+      }),
+      organization: {
+        findUniqueOrThrow: vi.fn(async () => {
+          calls.push("organization");
+          return { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
+        }),
+      },
+    };
+    const policy = await lockAndReadConnectorDomainPolicy(tx as never, { spaceId: "space-1" });
+    expect(policy).toEqual({ restrictConnectorDomains: true, allowedDomains: ["acme.test"] });
+    expect(isConnectorDomainRestricted(policy)).toBe(true);
+    expect(calls).toEqual(["space", "lock", "organization"]);
   });
 });
 

@@ -532,20 +532,23 @@ export async function connectRun(
   hold.detachShutdown = () => deps.shutdownSignal?.removeEventListener("abort", onShutdown);
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
+  let domainRestricted = false;
   if (needsLivePluginSync(composioRows)) {
     const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
     if (listing.ok) {
       liveSlugs = listing.slugs;
-      await bestEffort(
-        "save live plugin connections",
-        persistLivePluginConnections(deps.prisma, run, composioRows, listing),
-      );
+      domainRestricted =
+        (await bestEffort(
+          "save live plugin connections",
+          persistLivePluginConnections(deps.prisma, run, composioRows, listing),
+        )) ?? true;
     }
   }
   const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
   const connectedPlugins = selectRunConnections(
     storedConnections,
     connectedComposio.map((connection) => connection.provider),
+    { allowPendingRecovery: !domainRestricted },
   );
   const context = {
     operationId: runId,

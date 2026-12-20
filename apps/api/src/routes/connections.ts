@@ -4,6 +4,7 @@ import {
   isLazyCatalogControlRoute,
   loadOrganizationReconnectCheck,
   planLiveConnectionSync,
+  prepareManagedConnectorForTransaction,
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
@@ -22,8 +23,9 @@ import {
   connectionIn,
   connectionListIn,
   IsolationError,
+  isConnectorDomainRestricted,
+  lockAndReadConnectorDomainPolicy,
   managedOrganizationId,
-  organizationConnectorDomainPolicy,
   recordSecurityEvent,
   ToolNotAllowedError,
 } from "@rakazo/db";
@@ -57,6 +59,7 @@ async function reconcileConnections(
   reconnectRefs: string[],
   listConnectedRefs: () => Promise<string[] | undefined>,
   hasAccountIdentityLookup: boolean,
+  recheckProvider?: (tx: Prisma.TransactionClient) => Promise<boolean>,
 ): Promise<void> {
   const connectedProviderKeys = new Set(
     connectedProviders.map((provider) => provider.trim().toLowerCase()),
@@ -108,11 +111,12 @@ async function reconcileConnections(
         if (error instanceof ToolNotAllowedError) return;
         throw error;
       }
+      if (recheckProvider && !(await recheckProvider(tx))) return;
       if (hasAccountIdentityLookup) {
-        const domainPolicy = await organizationConnectorDomainPolicy(tx, {
+        const domainPolicy = await lockAndReadConnectorDomainPolicy(tx, {
           spaceId: owner.spaceId,
         });
-        if (domainPolicy.restrictConnectorDomains && domainPolicy.allowedDomains.length > 0) return;
+        if (isConnectorDomainRestricted(domainPolicy)) return;
       }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
@@ -257,16 +261,20 @@ export function connectionsRoutes(ctx: RouterContext) {
                   .filter((item) => item.connected)
                   .map((item) => item.slug);
                 if (nowConnected.length > 0 || reconnectRefs.length > 0) {
+                  const prepared = await prepareManagedConnectorForTransaction(provider);
+                  if (!prepared.provider) return items;
                   await reconcileConnections(
                     deps,
                     context.actor,
                     provider.describe().id,
                     nowConnected,
                     reconnectRefs,
-                    async () => provider.listConnectedRefs?.(adapterContext),
+                    async () => prepared.provider?.listConnectedRefs?.(adapterContext),
                     Boolean(
-                      provider.prepareAccountIdentityLookup || provider.connectedAccountIdentity,
+                      prepared.provider.prepareAccountIdentityLookup ||
+                        prepared.provider.connectedAccountIdentity,
                     ),
+                    prepared.recheck,
                   ).catch((error) => {
                     getLogger().error(
                       `${provider.describe().id} connection reconciliation failed`,

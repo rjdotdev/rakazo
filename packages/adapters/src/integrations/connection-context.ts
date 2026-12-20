@@ -1,7 +1,14 @@
 import type { AdapterContext, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import { spaceToolAllowed, spaceToolKey } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { allowedConnections, connectionListIn, isSpaceOwner, readSpacePolicy } from "@rakazo/db";
+import {
+  allowedConnections,
+  connectionListIn,
+  isConnectorDomainRestricted,
+  isSpaceOwner,
+  lockAndReadConnectorDomainPolicy,
+  readSpacePolicy,
+} from "@rakazo/db";
 import type { PluginConnectionRow } from "../providers/integration/composio/composio-connector.js";
 import { planLiveConnectionSync } from "../providers/integration/composio/composio-connector.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -13,7 +20,11 @@ export function selectRunConnections<
     status: string;
     organizationId?: string | null;
   },
->(rows: T[], connectedComposioProviders: string[]): T[] {
+>(
+  rows: T[],
+  connectedComposioProviders: string[],
+  options?: { allowPendingRecovery?: boolean },
+): T[] {
   const liveProviders = new Set(
     connectedComposioProviders.map((provider) => provider.trim().toLowerCase()).filter(Boolean),
   );
@@ -24,6 +35,7 @@ export function selectRunConnections<
   );
   return rows.filter((row) => {
     if (row.status === "connected") return true;
+    if (options?.allowPendingRecovery === false) return false;
     if (row.status === "revoked" || row.organizationId) return false;
     // Recover a pending/error Composio row only when this provider has no
     // connected row of its own. A sibling that shares the slug must not
@@ -140,23 +152,34 @@ export async function persistLivePluginConnections(
   owner: { userId: string; spaceId: string },
   rows: PluginConnectionRow[],
   live: { slugs: string[]; refs?: string[]; refsFailed?: boolean },
-): Promise<void> {
+): Promise<boolean> {
   // The rows wait for a pass that can tell whose account is signed in.
-  if (live.refsFailed) return;
+  if (live.refsFailed) return true;
   const sync = planLiveConnectionSync(rows, live.slugs, Date.now(), live.refs);
-  if (sync.connectIds.length > 0) {
-    await prisma.connection.updateMany({
-      where: {
-        id: { in: sync.connectIds },
-        userId: owner.userId,
-        spaceId: owner.spaceId,
-        // A row revoked since the run read it stays revoked.
-        status: { in: ["pending", "error"] },
-      },
-      data: { status: "connected" },
+  let domainRestricted = false;
+  const hasPendingRows = rows.some((row) => row.status === "pending" || row.status === "error");
+  if (sync.connectIds.length > 0 || hasPendingRows) {
+    const connectedIds = await prisma.$transaction(async (tx) => {
+      const policy = await lockAndReadConnectorDomainPolicy(tx, { spaceId: owner.spaceId });
+      if (isConnectorDomainRestricted(policy)) {
+        domainRestricted = true;
+        return [];
+      }
+      if (sync.connectIds.length === 0) return [];
+      await tx.connection.updateMany({
+        where: {
+          id: { in: sync.connectIds },
+          userId: owner.userId,
+          spaceId: owner.spaceId,
+          // A row revoked since the run read it stays revoked.
+          status: { in: ["pending", "error"] },
+        },
+        data: { status: "connected" },
+      });
+      return sync.connectIds;
     });
     for (const row of rows) {
-      if (sync.connectIds.includes(row.id)) row.status = "connected";
+      if (connectedIds.includes(row.id)) row.status = "connected";
     }
   }
   if (sync.revokeIds.length > 0) {
@@ -173,4 +196,5 @@ export async function persistLivePluginConnections(
       if (sync.revokeIds.includes(row.id)) row.status = "revoked";
     }
   }
+  return domainRestricted;
 }

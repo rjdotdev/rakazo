@@ -480,7 +480,14 @@ describe("connections.complete", () => {
       spacePolicy: { findUnique: async () => null },
       space: {
         findUniqueOrThrow: async () => ({
+          organizationId: "org-1",
           organization: { restrictConnectorDomains: false, allowedDomains: [] },
+        }),
+      },
+      organization: {
+        findUniqueOrThrow: async () => ({
+          restrictConnectorDomains: false,
+          allowedDomains: [],
         }),
       },
     };
@@ -1107,6 +1114,7 @@ describe("connections.complete", () => {
       space: {
         findUnique: async () => null,
         findUniqueOrThrow: async () => ({
+          organizationId: "org-1",
           organization: {
             allowPersonalModels: true,
             allowNeverAsk: true,
@@ -1118,6 +1126,9 @@ describe("connections.complete", () => {
             ...policy,
           },
         }),
+      },
+      organization: {
+        findUniqueOrThrow: async () => policy,
       },
     };
     const prisma = {
@@ -1171,7 +1182,7 @@ describe("connections.complete", () => {
       );
       return { status: response.status, body: await response.json() };
     };
-    return { complete, row, jobs, connector };
+    return { complete, row, jobs, connector, client };
   }
 
   it("connects an account on an allowed organization domain", async () => {
@@ -1246,7 +1257,69 @@ describe("connections.complete", () => {
     },
   );
 
-  it("leaves a sign-in pending during catalog sync when connector domain restriction is active", async () => {
+  it("refuses activation when a manager removes the domain before the locked commit check", async () => {
+    const policy = { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
+    const { complete, row, jobs, connector } = domainFixture(policy, "ada@acme.test");
+    connector.connectedAccountIdentity.mockImplementationOnce(async () => {
+      policy.allowedDomains = ["other.test"];
+      return "ada@acme.test";
+    });
+    const result = await complete();
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({ json: { code: "CONNECTOR_DOMAIN_NOT_ALLOWED" } });
+    expect(row).toMatchObject({ status: "revoked", providerRef: "account-1" });
+    expect(jobs.enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "connection.cleanup",
+        payload: expect.objectContaining({ ref: "account-1" }),
+      }),
+    );
+  });
+
+  it("leaves the connection pending when a manager enables domain restriction mid-completion", async () => {
+    const policy = { restrictConnectorDomains: false, allowedDomains: ["acme.test"] };
+    const { complete, row, jobs, client } = domainFixture(policy, "ada@personal.test");
+    let reads = 0;
+    client.space.findUniqueOrThrow = async () => {
+      reads += 1;
+      const snapshot = { ...policy };
+      if (reads === 1) policy.restrictConnectorDomains = true;
+      return {
+        organizationId: "org-1",
+        organization: {
+          allowPersonalModels: true,
+          allowNeverAsk: true,
+          allowPermanentApprovals: true,
+          allowPersonalMcp: true,
+          allowCustomApis: true,
+          allowPersonalPlugins: true,
+          allowGuests: true,
+          ...snapshot,
+        },
+      };
+    };
+    await expect(complete()).resolves.toMatchObject({
+      status: 200,
+      body: { json: { status: "pending" } },
+    });
+    expect(row.status).toBe("pending");
+    expect(jobs.enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("prepares configured providers during catalog sync so domain restriction leaves pending sign-ins pending", async () => {
+    const secrets = new EncryptedSecretStore("test-encryption-key");
+    const stored = await secrets.put(
+      JSON.stringify({ provider: "composio", apiKey: "fake-key" }),
+      {
+        operationId: "test",
+        traceId: "test",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "integration-provider:composio" },
+    );
     const row = {
       id: "conn-1",
       provider: "gmail",
@@ -1261,44 +1334,54 @@ describe("connections.complete", () => {
         return { count: 1 };
       }),
     };
-    const prisma = {
+    const tx = {
       connection,
-      $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
-        fn({
-          connection,
-          spacePolicy: { findUnique: async () => null },
-          spaceMember: { findUnique: async () => ({ role: "member" }) },
-          space: {
-            findUniqueOrThrow: async () => ({
-              organization: {
-                restrictConnectorDomains: true,
-                allowedDomains: ["acme.test"],
-              },
-            }),
-          },
-          $queryRaw: async () => [],
+      integrationProviderConfig: {
+        findUnique: vi.fn(async () => ({ id: "composio", ciphertext: stored.ref })),
+      },
+      spacePolicy: { findUnique: async () => null },
+      spaceMember: { findUnique: async () => ({ role: "member" }) },
+      space: { findUniqueOrThrow: async () => ({ organizationId: "org-1" }) },
+      organization: {
+        findUniqueOrThrow: async () => ({
+          restrictConnectorDomains: true,
+          allowedDomains: ["acme.test"],
         }),
-      ),
-    } as unknown as PrismaClient;
-    const provider = {
-      describe: () => ({ id: "composio" }),
-      catalog: vi.fn(async () => [
-        {
-          connectorId: "composio",
-          slug: "gmail",
-          name: "Gmail",
-          logo: null,
-          connected: true,
-          noAuth: false,
-        },
-      ]),
-      connectedAccountIdentity: vi.fn(async () => undefined),
+      },
+      $queryRaw: async () => [],
     };
+    const prisma = {
+      ...tx,
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    } as unknown as PrismaClient;
+    const settings = new IntegrationProviderSettings(
+      prisma,
+      secrets,
+      "test-identity-secret",
+      {},
+      () =>
+        ({
+          describe: () => ({ id: "composio" }),
+          catalog: vi.fn(async () => [
+            {
+              connectorId: "composio",
+              slug: "gmail",
+              name: "Gmail",
+              logo: null,
+              connected: true,
+              noAuth: false,
+            },
+          ]),
+          connectedAccountIdentity: vi.fn(async () => undefined),
+        }) as unknown as ManagedConnectorProvider,
+    );
+    const wrapper = settings.providers().find((p) => p.describe().id === "composio")!;
+    expect(wrapper.connectedAccountIdentity).toBeUndefined();
     const client = createRouterClient(
       createRouter({
         prisma,
         analytics: { capture: vi.fn(), flush: vi.fn() },
-        connectors: { managed: () => provider },
+        connectors: { managed: () => wrapper },
         env: {
           defaultProvider: "fake",
           defaultModel: "fake-model",
