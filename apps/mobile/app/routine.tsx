@@ -17,11 +17,7 @@ import {
   routineMessagingApp,
   wallClock,
 } from "@rakazo/core";
-import {
-  WEBHOOK_PRESETS,
-  webhookPresetById,
-  webhookPresetFromFilters,
-} from "@rakazo/core/routine-presets";
+import { WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -404,18 +400,7 @@ function RoutineEditor({
   // Triggers set up on web stay listed here so the person sees them and can remove them.
   const source = base ?? template;
   const kept = draftWebTriggers(source, draft);
-  const selectedWebhookPreset = kept.webhookEnabled
-    ? webhookPresetById(
-        draft.webhookPreset !== undefined
-          ? draft.webhookPreset
-          : webhookPresetFromFilters(source?.eventFilters),
-      )
-    : undefined;
-  const webTriggers = routineWebTriggers(kept).map((trigger) =>
-    trigger.key === "webhookEnabled" && selectedWebhookPreset
-      ? { ...trigger, label: t`${selectedWebhookPreset.name} webhook` }
-      : trigger,
-  );
+  const webTriggers = routineWebTriggers(kept);
   const draftCrons = draft.schedules.map(cronFromPreset);
   const repeats =
     !locked &&

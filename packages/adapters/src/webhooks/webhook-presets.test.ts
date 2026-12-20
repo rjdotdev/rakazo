@@ -252,6 +252,13 @@ describe("webhookPresetRoutineEvent and filtering", () => {
     ]);
     expect(webhookPresetFromFilters(linearRoutine.eventFilters)).toBe("linear");
     expect(webhookFiltersWithoutPreset(linearRoutine.eventFilters)).toEqual({});
+    const wrongCase = { webhook: { where: { [WEBHOOK_PRESET_FILTER_FIELD]: ["Linear"] } } };
+    const multiValue = {
+      webhook: { where: { [WEBHOOK_PRESET_FILTER_FIELD]: ["linear", "sentry"] } },
+    };
+    expect(webhookPresetFromFilters(wrongCase)).toBeNull();
+    expect(webhookFiltersWithoutPreset(wrongCase)).toEqual(wrongCase);
+    expect(webhookFiltersWithoutPreset(multiValue)).toEqual(multiValue);
   });
 
   it("marks filters edited when switching webhook presets with the same field count", () => {

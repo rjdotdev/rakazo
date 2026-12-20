@@ -254,6 +254,41 @@ it("replaces the key when asked to rotate it", async () => {
   expect(editor.editorProps!.webhook.secret).toBe("secret-new");
 });
 
+it("serializes overlapping custom-secret saves and rotations so a stale key is never shown", async () => {
+  const customCall = deferred<{ secret: string }>();
+  const rotateCall = deferred<{ secret: string }>();
+  rotateWebhookSecret
+    .mockReturnValueOnce(customCall.promise)
+    .mockReturnValueOnce(rotateCall.promise);
+  let savingCustom!: Promise<boolean>;
+  let rotating!: Promise<boolean>;
+  act(() => {
+    savingCustom = editor.editorProps!.onRotateWebhook("custom-provider-secret-12345");
+    rotating = editor.editorProps!.onRotateWebhook();
+  });
+  // Flush microtasks so the first queued call starts while the second waits for it.
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(rotateWebhookSecret).toHaveBeenCalledTimes(1);
+  expect(rotateWebhookSecret).toHaveBeenLastCalledWith({
+    botId: "bot-1",
+    secret: "custom-provider-secret-12345",
+  });
+  await act(async () => {
+    customCall.resolve({ secret: "custom-provider-secret-12345" });
+    await savingCustom;
+  });
+  expect(rotateWebhookSecret).toHaveBeenCalledTimes(2);
+  expect(rotateWebhookSecret).toHaveBeenLastCalledWith({ botId: "bot-1" });
+  expect(editor.editorProps!.webhook.secret).toBeNull();
+  await act(async () => {
+    rotateCall.resolve({ secret: "rotated-secret-new" });
+    await rotating;
+  });
+  expect(editor.editorProps!.webhook.secret).toBe("rotated-secret-new");
+});
+
 it("never shows a made key once a later rotation has landed", async () => {
   const made = deferred<{ secret: string }>();
   ensureWebhookSecret.mockReturnValue(made.promise);

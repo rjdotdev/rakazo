@@ -43,17 +43,33 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", () => ({
-  deviceTimeZone: () => "UTC",
-  routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
-    "Every day at 9:00 AM",
-    ...(routine.webhookEnabled ? ["Webhook"] : []),
-  ],
-  routineWebTriggers: (routine: { webhookEnabled?: boolean; messageProvider?: string | null }) => [
-    ...(routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : []),
-    ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
-  ],
-}));
+vi.mock("./routine", async () => {
+  const { webhookPresetById, webhookPresetFromFilters } = await import(
+    "@rakazo/core/routine-presets"
+  );
+  return {
+    deviceTimeZone: () => "UTC",
+    routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
+      "Every day at 9:00 AM",
+      ...(routine.webhookEnabled ? ["Webhook"] : []),
+    ],
+    routineWebTriggers: (routine: {
+      webhookEnabled?: boolean;
+      messageProvider?: string | null;
+      eventFilters?: import("@rakazo/contracts").RoutineEventFilters;
+    }) => {
+      const preset = routine.webhookEnabled
+        ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
+        : undefined;
+      return [
+        ...(routine.webhookEnabled
+          ? [{ key: "webhookEnabled", label: preset ? `${preset.name} webhook` : "Webhook" }]
+          : []),
+        ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
+      ];
+    },
+  };
+});
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
     createElement("div", null, children, footer),
@@ -258,6 +274,53 @@ it("adds a webhook preset, labels it, and persists its discriminator in eventFil
     },
     { addsWebhook: true },
   );
+});
+
+it("drops a removed chat filter when adding a webhook preset in the same edit", async () => {
+  const chatted = {
+    ...routine,
+    messageProvider: "slack",
+    eventFilters: { chat: { contains: ["invoice"] } },
+  };
+  state.useBotRoutines.mockReturnValue({ routines: [chatted] });
+  state.saveBotRoutine.mockImplementation(async () => chatted);
+  await press("Edit routine");
+  await press("Remove Chat");
+  const [, , buttons] = state.alert.mock.calls.at(-1) as [
+    string,
+    string,
+    Array<{ text: string; onPress?: () => void }>,
+  ];
+  act(() => buttons.find((button) => button.text === "Remove")?.onPress?.());
+  await press("Linear webhook");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    {
+      update: {
+        routineId: "routine-1",
+        messageProvider: null,
+        webhookEnabled: true,
+        eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
+      },
+    },
+    { addsWebhook: true },
+  );
+});
+
+it("drops the old preset label when switching a saved preset webhook to Custom", async () => {
+  const linear = {
+    ...routine,
+    webhookEnabled: true,
+    eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
+  };
+  state.useBotRoutines.mockReturnValue({ routines: [linear] });
+  await press("Edit routine");
+  expect(container.textContent).toContain("Remove Linear webhook");
+  await press("Remove Linear webhook");
+  await press("Webhook");
+  expect(container.textContent).toContain("Remove Webhook");
+  expect(container.textContent).not.toContain("Remove Linear webhook");
 });
 
 it("confirms before removing a chat app whose message filter would go with it", async () => {

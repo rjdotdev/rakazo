@@ -57,21 +57,40 @@ function filtersWithWebhookPreset(
   };
 }
 
+function eventFiltersForDraft(
+  filters: RoutineEventFilters,
+  kept: Pick<Routine, RoutineWebTrigger>,
+  source: Pick<Routine, "messageProvider">,
+  emailSenders: Routine["emailSenders"],
+): RoutineEventFilters {
+  return filtersForActiveTriggers(
+    filters,
+    routineEventTriggers({
+      ...kept,
+      messageProvider:
+        kept.messageProvider === source.messageProvider ? kept.messageProvider : null,
+      emailSenders,
+    }),
+  );
+}
+
 /** The routine as this draft would leave it, for the triggers mobile can't edit. */
-export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigger>>(
-  routine: R,
-  draft: MobileRoutineDraft,
-): R {
+export function routineWithDraftTriggers<
+  R extends Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">>,
+>(routine: R, draft: MobileRoutineDraft): R {
   return {
     ...routine,
     ...(draft.webhookEnabled !== undefined ? { webhookEnabled: draft.webhookEnabled } : {}),
     ...(draft.githubEnabled === false ? { githubEnabled: false } : {}),
     ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
+    ...(draft.webhookPreset !== undefined
+      ? { eventFilters: filtersWithWebhookPreset(routine.eventFilters ?? {}, draft.webhookPreset) }
+      : {}),
   };
 }
 
-const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
+const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">> = {
   webhookEnabled: false,
   githubEnabled: false,
   messageProvider: null,
@@ -82,7 +101,7 @@ const NO_WEB_TRIGGERS: Pick<Routine, RoutineWebTrigger> = {
 export function draftWebTriggers(
   source: Routine | null,
   draft: MobileRoutineDraft,
-): Pick<Routine, RoutineWebTrigger> {
+): Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">> {
   return routineWithDraftTriggers(source ?? NO_WEB_TRIGGERS, draft);
 }
 
@@ -129,7 +148,14 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...(draft.webhookPreset !== undefined &&
     draft.webhookPreset !== webhookPresetFromFilters(routine.eventFilters) &&
     draft.webhookEnabled !== false
-      ? { eventFilters: filtersWithWebhookPreset(routine.eventFilters, draft.webhookPreset) }
+      ? {
+          eventFilters: eventFiltersForDraft(
+            filtersWithWebhookPreset(routine.eventFilters, draft.webhookPreset),
+            routineWithDraftTriggers(routine, draft),
+            routine,
+            draft.emailSenders,
+          ),
+        }
       : {}),
     ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
     ...(draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
@@ -230,16 +256,11 @@ export function routineSaveRequest(
               inChat: kept.inChat,
               // A copy starts on the same events as its original, so it keeps what narrows them,
               // except a chat condition when it now starts from another app.
-              eventFilters: filtersForActiveTriggers(
-                draft.webhookPreset !== undefined
-                  ? filtersWithWebhookPreset(kept.eventFilters, draft.webhookPreset)
-                  : kept.eventFilters,
-                routineEventTriggers({
-                  ...kept,
-                  messageProvider:
-                    kept.messageProvider === source?.messageProvider ? kept.messageProvider : null,
-                  emailSenders: draft.emailSenders,
-                }),
+              eventFilters: eventFiltersForDraft(
+                kept.eventFilters,
+                kept,
+                source ?? kept,
+                draft.emailSenders,
               ),
             }
           : {

@@ -18,6 +18,7 @@ import {
   WEBHOOK_PRESET_FILTER_FIELD,
   WEBHOOK_PRESETS,
   webhookPresetById,
+  webhookPresetFromFilters,
 } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -645,7 +646,12 @@ export function EventWhereList({
 }) {
   const { t, i18n } = useLingui();
   const fields = Object.entries(where).filter(
-    ([field]) => !(trigger === "webhook" && field === WEBHOOK_PRESET_FILTER_FIELD),
+    ([field]) =>
+      !(
+        trigger === "webhook" &&
+        field === WEBHOOK_PRESET_FILTER_FIELD &&
+        webhookPresetFromFilters({ webhook: { where } }) !== null
+      ),
   );
   if (fields.length === 0) return null;
   return (

@@ -71,7 +71,7 @@ export function withWebhookPresetFilter(
 /** Strips `webhook_preset` from webhook filters for display where the preset name is already shown. */
 export function webhookFiltersWithoutPreset(filters: RoutineEventFilters): RoutineEventFilters {
   const webhook = filters.webhook;
-  if (!webhook?.where || !(WEBHOOK_PRESET_FILTER_FIELD in webhook.where)) return filters;
+  if (!webhook?.where || !webhookPresetFromFilters(filters)) return filters;
   const where = withWebhookPresetFilter(webhook.where, null);
   const hasWhere = Object.keys(where).length > 0;
   if (!webhook.contains && !hasWhere) {

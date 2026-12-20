@@ -100,23 +100,27 @@ export function useRoutineEditor({
   const [routineError, setRoutineError] = useState<string | null>(null);
   const routineSavePending = useRef(false);
   const webhookSecretProvisionRef = useRef(new Map<string, Promise<void>>());
+  const webhookKeyReplaceRef = useRef(new Map<string, Promise<void>>());
   // Bumped when a bot's key rotates or the person hides it, so a reveal that started before
   // never shows a revoked key or brings back one they hid.
   const webhookKeyGenerations = useRef(new Map<string, number>());
-  const bumpWebhookKeyGeneration = (botId: string) =>
-    webhookKeyGenerations.current.set(botId, (webhookKeyGenerations.current.get(botId) ?? 0) + 1);
-  // `replace` is the Rotate action; otherwise the server keeps a key the bot already has, and
-  // only a new key comes back to show.
+  const bumpWebhookKeyGeneration = (botId: string) => {
+    const next = (webhookKeyGenerations.current.get(botId) ?? 0) + 1;
+    webhookKeyGenerations.current.set(botId, next);
+    return next;
+  };
+  // `replace` is a Rotate or custom-secret save; otherwise the server keeps a key the bot already
+  // has, and only a new key comes back to show.
   const applyWebhookSecret = (
     botId: string,
     replace: boolean,
     generation: number,
     secret?: string,
   ) => {
-    // A key made before a rotation that already landed is revoked, so it is never shown.
-    const superseded = !replace && (webhookKeyGenerations.current.get(botId) ?? 0) !== generation;
+    // A key made before a newer rotation or hide is stale, so it is never shown.
+    const superseded = (webhookKeyGenerations.current.get(botId) ?? 0) !== generation;
     if (secret && !superseded) {
-      bumpWebhookKeyGeneration(botId);
+      if (!replace) bumpWebhookKeyGeneration(botId);
       showWebhookSecret(botId, secret);
     }
     setBots((current) =>
@@ -124,19 +128,33 @@ export function useRoutineEditor({
     );
   };
   const requestWebhookSecret = (botId: string, replace: boolean, customSecret?: string) => {
-    if (customSecret !== undefined) {
-      const generation = webhookKeyGenerations.current.get(botId) ?? 0;
-      return rpc.bots.rotateWebhookSecret({ botId, secret: customSecret }).then(({ secret }) => {
-        applyWebhookSecret(botId, true, generation, secret);
+    if (!replace) {
+      return sharedInflight(webhookSecretProvisionRef.current, botId, async () => {
+        const generation = webhookKeyGenerations.current.get(botId) ?? 0;
+        const { secret } = await rpc.bots.ensureWebhookSecret({ botId });
+        applyWebhookSecret(botId, false, generation, secret);
       });
     }
-    return sharedInflight(webhookSecretProvisionRef.current, `${replace}:${botId}`, async () => {
-      const generation = webhookKeyGenerations.current.get(botId) ?? 0;
-      const { secret } = replace
-        ? await rpc.bots.rotateWebhookSecret({ botId })
-        : await rpc.bots.ensureWebhookSecret({ botId });
-      applyWebhookSecret(botId, replace, generation, secret);
+    // Serialize all replacements per bot so overlapping rotate/save calls cannot show a revoked key.
+    const generation = bumpWebhookKeyGeneration(botId);
+    const previous = webhookKeyReplaceRef.current.get(botId) ?? Promise.resolve();
+    const next = previous.then(async () => {
+      const { secret } = await rpc.bots.rotateWebhookSecret(
+        customSecret !== undefined ? { botId, secret: customSecret } : { botId },
+      );
+      applyWebhookSecret(botId, true, generation, secret);
     });
+    const tail = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    webhookKeyReplaceRef.current.set(botId, tail);
+    void tail.finally(() => {
+      if (webhookKeyReplaceRef.current.get(botId) === tail) {
+        webhookKeyReplaceRef.current.delete(botId);
+      }
+    });
+    return next;
   };
   // A key on screen, new or read back, hides again after a while, as the Vault's values do.
   // Each bot's key keeps its own hide time, on a clock a system time change cannot move, and one
