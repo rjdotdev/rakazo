@@ -19,7 +19,13 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
+import {
+  admitSpeech,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
+  runAsTenant,
+  settleSpeech,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -48,6 +54,9 @@ export async function openInAppRealtime(
   expectedAccount?: string,
 ): Promise<OpenedLiveVoice> {
   return runAsTenant(actor, async () => {
+    if (!(await organizationPolicyForSpace(deps.prisma, actor.spaceId)).allowPhoneCalls) {
+      throw new PhoneCallsDisabledError();
+    }
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
       throw new ClientError(

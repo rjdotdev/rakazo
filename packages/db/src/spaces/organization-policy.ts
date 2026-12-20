@@ -1,7 +1,14 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { PrismaClient } from "../database/client.js";
 import { lockOrganizationMembers, requireOrganizationManager } from "./organization-members.js";
+
+export class PhoneCallsDisabledError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Phone calls are turned off by your organization admin.");
+  }
+}
 
 export const organizationPolicySelect = {
   allowGuests: true,
@@ -11,6 +18,7 @@ export const organizationPolicySelect = {
   allowPersonalModels: true,
   allowNeverAsk: true,
   allowPermanentApprovals: true,
+  allowPhoneCalls: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
 
 export async function organizationPolicyForSpace(

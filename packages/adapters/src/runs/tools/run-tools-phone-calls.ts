@@ -1,3 +1,4 @@
+import { organizationPolicyForSpace, PhoneCallsDisabledError } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { PlaceCallInput } from "../../phone-calls/phone-call-service.js";
 import { canonicalPlaceCall, placeCallCardSummary } from "../../phone-calls/phone-call-service.js";
@@ -12,6 +13,9 @@ export async function preparePlaceCall(
 ): Promise<{ args: PlaceCallInput; summary: FleetCardSummary } | { error: string }> {
   const phoneCalls = ctx.deps.phoneCalls;
   if (!phoneCalls) return refusal("phone_calls_unavailable", "Phone calls are not available.");
+  if (!(await organizationPolicyForSpace(ctx.deps.prisma, ctx.run.spaceId)).allowPhoneCalls) {
+    return refusal("phone_calls_disabled", new PhoneCallsDisabledError().message);
+  }
   const canonical = canonicalPlaceCall(args);
   if ("error" in canonical) return refusal("place_call_invalid", canonical.error);
   return {

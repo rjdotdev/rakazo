@@ -40,6 +40,7 @@ describe("incoming-call stream snapshots", () => {
               pausedAt: null,
               deletingAt: null,
               memberships: { some: { userId: "user-1" } },
+              organization: { allowPhoneCalls: true },
             },
             externalConversationId: null,
             OR: [

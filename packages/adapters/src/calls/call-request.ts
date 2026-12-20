@@ -20,6 +20,8 @@ import {
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -286,6 +288,8 @@ export async function requestUserCall(
       });
       const targetBot = target?.bot ?? target?.memberBot;
       if (!targetBot) return { error: "Calls require the bot's own one-to-one chat." };
+      if (!(await organizationPolicyForSpace(tx, run.spaceId)).allowPhoneCalls)
+        return { error: new PhoneCallsDisabledError().message };
       const refusal = await callRequestRefusal(tx, {
         ...run,
         groupChat: false,
@@ -356,13 +360,21 @@ export async function requestUserCall(
 
 const botFields = { id: true, spaceId: true, name: true, color: true, avatarSet: true } as const;
 
-export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput {
+export function incomingCallThreadWhere(
+  userId: string,
+  options?: { requireAllowed?: boolean },
+): Prisma.ThreadWhereInput {
   return {
     userId,
     groupId: null,
     externalConversationId: null,
     // Account-wide calls depend on the ringing Space, not the current landing Space.
-    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+    space: {
+      pausedAt: null,
+      deletingAt: null,
+      memberships: { some: { userId } },
+      ...(options?.requireAllowed ? { organization: { allowPhoneCalls: true } } : {}),
+    },
     OR: [
       { bot: { userId, archivedAt: null, conversationMode: "shared" } },
       {
@@ -384,7 +396,7 @@ export async function loadUserIncomingCalls(
         role: "bot",
         clientNonce: { startsWith: CALL_CLIENT_NONCE_PREFIX, endsWith: ":request" },
         blocks: { path: ["0", "status"], equals: "ringing" },
-        thread: incomingCallThreadWhere(userId),
+        thread: incomingCallThreadWhere(userId, { requireAllowed: true }),
       },
       select: {
         role: true,

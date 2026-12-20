@@ -399,6 +399,9 @@ describe("requestUserCall security", () => {
     const tx = {
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(async () => []),
+      space: {
+        findUniqueOrThrow: vi.fn(async () => ({ organization: { allowPhoneCalls: true } })),
+      },
       thread: {
         findFirst: vi.fn(
           async (): Promise<{ bot: { name: string } } | null> => ({ bot: { name: "Caller" } }),
@@ -590,6 +593,16 @@ describe("requestUserCall security", () => {
       ),
     ).toHaveLength(2);
     expect(deps.jobs.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to ring the user when the organization disabled phone calls", async () => {
+    const { deps, tx } = fixture();
+    tx.space.findUniqueOrThrow.mockResolvedValueOnce({ organization: { allowPhoneCalls: false } });
+    expect(await requestUserCall(deps, run, input)).toEqual({
+      error: "Phone calls are turned off by your organization admin.",
+    });
+    expect(tx.message.create).not.toHaveBeenCalled();
+    expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });
 
   it("settles missed when expiry cannot be enqueued", async () => {

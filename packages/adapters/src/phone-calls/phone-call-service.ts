@@ -35,6 +35,8 @@ import {
   appendEventInTransaction,
   assertLeaseHeld,
   createThreadMessageInTransaction,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -218,6 +220,10 @@ export class PhoneCallService {
     executor: Pick<ExecutorDeps, "runLease">,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
+    const policy = await runAsSystem("check organization phone call policy", () =>
+      organizationPolicyForSpace(this.deps.prisma, run.spaceId),
+    );
+    if (!policy.allowPhoneCalls) return { error: new PhoneCallsDisabledError().message };
     const callId = callIdFor(effectKey);
     const existing = await runAsSystem("find a placed call", () =>
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),

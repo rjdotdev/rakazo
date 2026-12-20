@@ -67,6 +67,7 @@ export const OrganizationPolicySchema = z.object({
   allowPersonalModels: z.boolean(),
   allowNeverAsk: z.boolean(),
   allowPermanentApprovals: z.boolean(),
+  allowPhoneCalls: z.boolean(),
 });
 export type OrganizationPolicy = z.infer<typeof OrganizationPolicySchema>;
 export const OrganizationPolicyKeySchema = OrganizationPolicySchema.keyof();

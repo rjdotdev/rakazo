@@ -3,6 +3,9 @@ import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { withModelRoles } from "../router-test-support.js";
+import { meDto } from "../routes/shared.js";
+import { openInAppRealtime } from "./app-live-voice.js";
 
 const unpausedSpace = { findUnique: async () => null };
 
@@ -42,6 +45,80 @@ describe("call route gates", () => {
       expect(query).not.toHaveBeenCalled();
     },
   );
+
+  it("refuses threads.answerCall when the organization disabled phone calls", async () => {
+    const client = createRouterClient(
+      createRouter({
+        env: { phoneCallsEnabled: true },
+        prisma: {
+          space: {
+            ...unpausedSpace,
+            findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
+          },
+        },
+      } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+    await expect(
+      client.threads.answerCall({ botId: "bot-1", callId: "call-1" }),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Phone calls are turned off by your organization admin.",
+    });
+  });
+
+  it("refuses openInAppRealtime when the organization disabled phone calls", async () => {
+    await expect(
+      openInAppRealtime(
+        {
+          prisma: {
+            space: {
+              findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
+            },
+          },
+        } as never,
+        actor,
+        { instructions: "hi", tools: [] } as never,
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Phone calls are turned off by your organization admin.",
+    });
+  });
+
+  it("reports phoneCallsEnabled false in meDto when disabled by organization policy", async () => {
+    const prismaFor = (allowPhoneCalls: boolean) => {
+      const prisma = {
+        user: {
+          findFirst: async () => null,
+          findUniqueOrThrow: async () => ({
+            email: actor.email,
+            emailVerified: true,
+            name: "User",
+            timezone: null,
+            locale: null,
+            botAvatarSet: "rakazo",
+            notificationSounds: true,
+            openLinksWithoutPrompt: false,
+            unifiedInbox: false,
+            labs: [],
+            createdAt: new Date("2026-01-01T00:00:00Z"),
+            dismissedChangelogIds: [],
+            signupSurvey: null,
+            trialModelPicker: null,
+          }),
+        },
+        deploymentSettings: { findUnique: async () => null },
+        space: { findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls } }) },
+      };
+      return withModelRoles(prisma as never);
+    };
+    const base = { env: { phoneCallsEnabled: true, sandboxProvider: "docker" } };
+    const off = await meDto({ ...base, prisma: prismaFor(false) } as never, actor);
+    const on = await meDto({ ...base, prisma: prismaFor(true) } as never, actor);
+    expect(off.phoneCallsEnabled).toBe(false);
+    expect(on.phoneCallsEnabled).toBe(true);
+  });
 
   it("requires authentication even when enabled", async () => {
     const client = createRouterClient(
