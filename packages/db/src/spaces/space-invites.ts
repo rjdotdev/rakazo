@@ -42,6 +42,13 @@ export class SpaceInviteNotFoundError extends ClientError {
   }
 }
 
+export class InviteLinksDisabledError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Invite links are disabled by organization policy");
+    this.name = "InviteLinksDisabledError";
+  }
+}
+
 function hashInviteToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -86,9 +93,15 @@ export async function createSpaceInvite(
     // A Space being deleted would refuse the link the moment it is opened.
     const space = await tx.space.findUnique({
       where: { id: input.spaceId },
-      select: { deletingAt: true, name: true, organizationId: true },
+      select: {
+        deletingAt: true,
+        name: true,
+        organizationId: true,
+        organization: { select: { allowInviteLinks: true } },
+      },
     });
     if (!space || space.deletingAt) throw new SpaceNotFoundError();
+    if (!space.organization.allowInviteLinks) throw new InviteLinksDisabledError();
     const open = await tx.spaceInvite.count({
       where: { spaceId: input.spaceId, acceptedAt: null, expiresAt: { gt: new Date() } },
     });
@@ -143,7 +156,7 @@ type InviteRow = {
     organizationId: string;
     isDefault: boolean;
     deletingAt: Date | null;
-    organization: { allowedDomains: string[]; allowGuests: boolean };
+    organization: { allowedDomains: string[]; allowGuests: boolean; allowInviteLinks: boolean };
   };
 };
 
@@ -167,7 +180,9 @@ async function findInvite(
           organizationId: true,
           isDefault: true,
           deletingAt: true,
-          organization: { select: { allowedDomains: true, allowGuests: true } },
+          organization: {
+            select: { allowedDomains: true, allowGuests: true, allowInviteLinks: true },
+          },
         },
       },
     },
@@ -197,13 +212,15 @@ export async function previewSpaceInvite(
   input: SpaceInviteeInput,
 ): Promise<{ spaceId: string; spaceName: string; inviterName: string; alreadyMember: boolean }> {
   const { invite, alreadyMember } = await findInvite(prisma, input.token, input.userId);
-  if (!alreadyMember)
+  if (!alreadyMember) {
+    if (!invite.space.organization.allowInviteLinks) throw new InviteLinksDisabledError();
     await enforceSpaceInvitePolicy(prisma, {
       organizationId: invite.space.organizationId,
       ...invite.space.organization,
       userId: input.userId,
       requireVerifiedEmail: input.requireVerifiedEmail,
     });
+  }
   return {
     spaceId: invite.spaceId,
     spaceName: invite.space.name,
@@ -231,6 +248,7 @@ export async function acceptSpaceInvite(
         // read below checks the current policy even if it changed during the wait.
         if (
           !invite.space.organization.allowGuests ||
+          !invite.space.organization.allowInviteLinks ||
           invite.space.organization.allowedDomains.length
         )
           await lockOrganizationMembers(tx, invite.space.organizationId);
@@ -244,6 +262,7 @@ export async function acceptSpaceInvite(
         // Recheck the link too, before reporting an idempotent join.
         if ((await findInvite(tx, input.token, input.userId)).alreadyMember)
           return { ...result, joined: false };
+        if (!policy.allowInviteLinks) throw new InviteLinksDisabledError();
         await enforceSpaceInvitePolicy(tx, {
           organizationId: invite.space.organizationId,
           ...policy,

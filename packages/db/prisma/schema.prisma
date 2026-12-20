@@ -764,6 +764,7 @@ model Organization {
   createdAt    DateTime
   metadata     String?
   allowGuests Boolean @default(true)
+  allowInviteLinks Boolean @default(true)
   allowPersonalMcp Boolean @default(true)
   allowCustomApis Boolean @default(true)
   allowPersonalPlugins Boolean @default(true)

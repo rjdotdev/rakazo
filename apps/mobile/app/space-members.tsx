@@ -159,12 +159,14 @@ export default function SpaceMembersScreen() {
   }
 
   const canManage = members?.canManage === true;
+  const inviteLinksDisabled = members?.allowInviteLinks === false;
   const addable = members?.addable ?? [];
   const invitee = members && email !== null ? spaceInvitee(members, email) : null;
 
   function inviteByEmail() {
     if (!invitee || email === null || pending) return;
     if (invitee.kind === "outside") {
+      if (inviteLinksDisabled) return;
       change.run({ kind: "email", email: email.trim() });
       return;
     }
@@ -196,7 +198,14 @@ export default function SpaceMembersScreen() {
         {error ? <LoadFailure message={error} onRetry={() => void membersQuery.refetch()} /> : null}
         {!members && !error ? <ActivityIndicator /> : null}
         {members ? (
-          <SettingsGroup accessibilityLabel={t`Members`}>
+          <SettingsGroup
+            accessibilityLabel={t`Members`}
+            footer={
+              canManage && inviteLinksDisabled
+                ? t`Invite links are disabled by organization policy.`
+                : undefined
+            }
+          >
             {members.enrollOrganizationMembers !== undefined ? (
               <SettingsSwitch
                 label={t`Automatically add organization members`}
@@ -254,10 +263,21 @@ export default function SpaceMembersScreen() {
                   ...addable.map((person) => ({
                     id: person.userId,
                     title: accountDisplay(person, person.email).label,
+                    attributes: { disabled: pending },
                   })),
-                  { id: EMAIL_ACTION, title: t`Invite by email`, image: "envelope" as const },
-                  { id: LINK_ACTION, title: t`Share invite link`, image: "link" as const },
-                ].map((action) => ({ ...action, attributes: { disabled: pending } }))}
+                  {
+                    id: EMAIL_ACTION,
+                    title: t`Invite by email`,
+                    image: "envelope" as const,
+                    attributes: { disabled: pending || inviteLinksDisabled },
+                  },
+                  {
+                    id: LINK_ACTION,
+                    title: t`Share invite link`,
+                    image: "link" as const,
+                    attributes: { disabled: pending || inviteLinksDisabled },
+                  },
+                ]}
                 onPressAction={({ nativeEvent }) =>
                   nativeEvent.event === EMAIL_ACTION
                     ? setEmail("")
@@ -299,8 +319,8 @@ export default function SpaceMembersScreen() {
               key="send"
               title={t`Invite`}
               tinted
-              disabled={pending || !invitee}
-              dimmed={!invitee}
+              disabled={pending || !invitee || (invitee.kind === "outside" && inviteLinksDisabled)}
+              dimmed={!invitee || (invitee.kind === "outside" && inviteLinksDisabled)}
               accessibilityRole="button"
               onPress={inviteByEmail}
             />

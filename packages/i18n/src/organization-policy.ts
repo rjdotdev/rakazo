@@ -4,6 +4,7 @@ import type { OrganizationPolicy } from "@rakazo/contracts";
 export function organizationPolicyRows(policy: OrganizationPolicy) {
   const labels: Record<keyof OrganizationPolicy, string> = {
     allowGuests: t`Allow new guests`,
+    allowInviteLinks: t`Allow invite links`,
     allowPersonalMcp: t`Allow personal MCP servers`,
     allowCustomApis: t`Allow custom API connections`,
     allowPersonalPlugins: t`Allow personal plugins`,

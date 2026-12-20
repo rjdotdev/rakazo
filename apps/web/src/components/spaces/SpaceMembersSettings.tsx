@@ -167,10 +167,12 @@ export function SpaceMembersSettings({
   const invitee = members && email !== null ? spaceInvitee(members, email) : null;
   const organizationName = members?.organizationName ?? "";
 
+  const inviteLinksDisabled = members?.allowInviteLinks === false;
+
   function inviteByEmail() {
     if (!invitee || email === null) return;
     if (invitee.kind === "outside") {
-      if (cancelRunning) return;
+      if (cancelRunning || inviteLinksDisabled) return;
       forgetFailures();
       emailing.run({ spaceId: space.id, email: email.trim() });
       return;
@@ -180,7 +182,7 @@ export function SpaceMembersSettings({
     setEmail(null);
   }
   function copyInviteLink() {
-    if (cancelRunning) return;
+    if (cancelRunning || inviteLinksDisabled) return;
     forgetFailures();
     linking.run({ spaceId: space.id });
   }
@@ -224,7 +226,7 @@ export function SpaceMembersSettings({
           ))}
           {addable.length ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem
-            disabled={cancelRunning}
+            disabled={cancelRunning || inviteLinksDisabled}
             onClick={() => {
               emailing.reset();
               setEmail("");
@@ -233,7 +235,10 @@ export function SpaceMembersSettings({
             <Mail />
             <Trans>Invite by email</Trans>
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={cancelRunning} onClick={copyInviteLink}>
+          <DropdownMenuItem
+            disabled={cancelRunning || inviteLinksDisabled}
+            onClick={copyInviteLink}
+          >
             <Link />
             <Trans>Copy invite link</Trans>
           </DropdownMenuItem>
@@ -303,6 +308,11 @@ export function SpaceMembersSettings({
           </p>
         )}
       </SettingsGroup>
+      {canManage && inviteLinksDisabled ? (
+        <p className="px-1 text-body-sm text-muted-foreground">
+          <Trans>Invite links are disabled by organization policy.</Trans>
+        </p>
+      ) : null}
       {canManage && email !== null ? (
         <form
           className="space-y-1.5"
@@ -330,7 +340,12 @@ export function SpaceMembersSettings({
             <Button
               type="submit"
               size="lg"
-              disabled={emailing.pending || cancelRunning || !invitee}
+              disabled={
+                emailing.pending ||
+                cancelRunning ||
+                !invitee ||
+                (invitee.kind === "outside" && inviteLinksDisabled)
+              }
             >
               <Trans>Invite</Trans>
             </Button>

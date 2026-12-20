@@ -95,6 +95,8 @@ export const SpaceMembersSchema = z.object({
   canManage: z.boolean(),
   /** For the owner: links created but not yet used or expired. */
   openInvites: z.number().int().nonnegative().optional(),
+  /** For the owner: whether the organization allows space invite links. */
+  allowInviteLinks: z.boolean().optional(),
   /** For the owner: people in the Space's organization who are not in it yet. */
   addable: z.array(PersonSchema).optional(),
   /** For the owner: the Space's organization, which anyone invited from outside does not join. */

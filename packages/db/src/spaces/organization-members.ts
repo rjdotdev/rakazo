@@ -381,9 +381,9 @@ export async function lockJoinChecks(
 ) {
   await lockKey(tx, `organization-join:${input.organizationId}:${input.userId}`);
   const [organization] = await tx.$queryRaw<
-    Array<{ allowedDomains: string[]; allowGuests: boolean }>
+    Array<{ allowedDomains: string[]; allowGuests: boolean; allowInviteLinks: boolean }>
   >`
-    SELECT o."allowedDomains", o."allowGuests" FROM "organization" o
+    SELECT o."allowedDomains", o."allowGuests", o."allowInviteLinks" FROM "organization" o
     JOIN "user" u ON u.id = ${input.userId} AND u."deactivatedAt" IS NULL
     WHERE o.id = ${input.organizationId} FOR SHARE OF o, u
   `;
