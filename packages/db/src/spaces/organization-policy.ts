@@ -1,7 +1,19 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { PrismaClient } from "../database/client.js";
 import { lockOrganizationMembers, requireOrganizationManager } from "./organization-members.js";
+
+export class ConnectorDomainNotAllowedError extends ClientError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "Connected account domain is not allowed by your organization",
+      "CONNECTOR_DOMAIN_NOT_ALLOWED",
+    );
+    this.name = "ConnectorDomainNotAllowedError";
+  }
+}
 
 export const organizationPolicySelect = {
   allowGuests: true,
@@ -11,6 +23,7 @@ export const organizationPolicySelect = {
   allowPersonalModels: true,
   allowNeverAsk: true,
   allowPermanentApprovals: true,
+  restrictConnectorDomains: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
 
 export async function organizationPolicyForSpace(
@@ -20,6 +33,27 @@ export async function organizationPolicyForSpace(
   const { organization } = await db.space.findUniqueOrThrow({
     where: { id: spaceId },
     select: { organization: { select: organizationPolicySelect } },
+  });
+  return organization;
+}
+
+export async function organizationConnectorDomainPolicy(
+  db: Pick<PrismaClient, "space" | "organization">,
+  scope: { spaceId: string; organizationId?: string },
+): Promise<{ restrictConnectorDomains: boolean; allowedDomains: string[] }> {
+  if (scope.organizationId) {
+    return db.organization.findUniqueOrThrow({
+      where: { id: scope.organizationId },
+      select: { restrictConnectorDomains: true, allowedDomains: true },
+    });
+  }
+  const { organization } = await db.space.findUniqueOrThrow({
+    where: { id: scope.spaceId },
+    select: {
+      organization: {
+        select: { restrictConnectorDomains: true, allowedDomains: true },
+      },
+    },
   });
   return organization;
 }

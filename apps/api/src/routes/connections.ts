@@ -23,6 +23,7 @@ import {
   connectionListIn,
   IsolationError,
   managedOrganizationId,
+  organizationConnectorDomainPolicy,
   recordSecurityEvent,
   ToolNotAllowedError,
 } from "@rakazo/db";
@@ -55,6 +56,7 @@ async function reconcileConnections(
   connectedProviders: string[],
   reconnectRefs: string[],
   listConnectedRefs: () => Promise<string[] | undefined>,
+  hasAccountIdentityLookup: boolean,
 ): Promise<void> {
   const connectedProviderKeys = new Set(
     connectedProviders.map((provider) => provider.trim().toLowerCase()),
@@ -105,6 +107,12 @@ async function reconcileConnections(
         // A blocked app stays pending; completing the sign-in ends it and removes the account.
         if (error instanceof ToolNotAllowedError) return;
         throw error;
+      }
+      if (hasAccountIdentityLookup) {
+        const domainPolicy = await organizationConnectorDomainPolicy(tx, {
+          spaceId: owner.spaceId,
+        });
+        if (domainPolicy.restrictConnectorDomains && domainPolicy.allowedDomains.length > 0) return;
       }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
@@ -256,6 +264,9 @@ export function connectionsRoutes(ctx: RouterContext) {
                     nowConnected,
                     reconnectRefs,
                     async () => provider.listConnectedRefs?.(adapterContext),
+                    Boolean(
+                      provider.prepareAccountIdentityLookup || provider.connectedAccountIdentity,
+                    ),
                   ).catch((error) => {
                     getLogger().error(
                       `${provider.describe().id} connection reconciliation failed`,

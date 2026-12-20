@@ -14,10 +14,12 @@ import {
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { spaceToolKey } from "@rakazo/contracts";
-import { ClientError } from "@rakazo/core";
+import { ClientError, emailMatchesAllowedDomains } from "@rakazo/core";
 import {
   allowConnectedTool,
+  ConnectorDomainNotAllowedError,
   IsolationError,
+  organizationConnectorDomainPolicy,
   ProviderTransactionBusyError,
   recordSecurityEvent,
   ToolNotAllowedError,
@@ -32,7 +34,7 @@ import {
   expireHostedSignIn,
   requireNoPendingSignIn,
 } from "./connection-flows.js";
-import { findDuplicateAccount } from "./connection-identity.js";
+import { findDuplicateAccount, lookupAccountIdentity } from "./connection-identity.js";
 import {
   connectionDto,
   findManagedConnection,
@@ -72,6 +74,7 @@ export async function completeConnection(
   let duplicateFound = false;
   let expiredNow = false;
   let refused = false;
+  let domainRefused = false;
   if (settling(existing)) {
     // Hold the provider lock across remote completion, account-id resolution,
     // providerRef persistence, and any overlapping revokeUnreferencedAccounts cleanup
@@ -307,12 +310,49 @@ export async function completeConnection(
           }
         }
         if (resolvedAccountId) {
+          const domainPolicy = await organizationConnectorDomainPolicy(tx, {
+            spaceId: context.actor.spaceId,
+            organizationId,
+          });
+          const restrictDomains =
+            domainPolicy.restrictConnectorDomains && domainPolicy.allowedDomains.length > 0;
+          const resolvedIdentity = restrictDomains
+            ? await lookupAccountIdentity(
+                transactionConnector,
+                current,
+                resolvedAccountId,
+                adapterContext,
+              )
+            : undefined;
+          if (resolvedIdentity === "retry") return current;
+          if (
+            restrictDomains &&
+            resolvedIdentity?.identity?.includes("@") &&
+            !emailMatchesAllowedDomains(resolvedIdentity.identity, domainPolicy.allowedDomains)
+          ) {
+            await tx.connection.update({
+              where: { id: current.id },
+              data: { status: "revoked", providerRef: resolvedAccountId },
+            });
+            await deps.jobs.enqueueIn(
+              tx,
+              connectionCleanupJob({
+                ...owner,
+                connectorId: current.connectorId,
+                provider: current.provider,
+                ref: resolvedAccountId,
+              }),
+            );
+            domainRefused = true;
+            return current;
+          }
           const match = await findDuplicateAccount(
             tx,
             transactionConnector,
             current,
             resolvedAccountId,
             adapterContext,
+            resolvedIdentity,
           );
           if (match === "retry") return current;
           if (match) {
@@ -393,6 +433,10 @@ export async function completeConnection(
   if (refused) {
     await publishConnectionChange(deps, context.actor, organizationId);
     throw new ToolNotAllowedError();
+  }
+  if (domainRefused) {
+    await publishConnectionChange(deps, context.actor, organizationId);
+    throw new ConnectorDomainNotAllowedError();
   }
   // Clients poll this procedure, so it records the credential once, on the transition.
   if (connectedNow) {

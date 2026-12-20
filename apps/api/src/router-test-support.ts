@@ -32,6 +32,8 @@ function withUnpausedSpaces(prisma: RouterDeps["prisma"]) {
       allowCustomApis: true,
       allowPersonalPlugins: true,
       allowGuests: true,
+      restrictConnectorDomains: false,
+      allowedDomains: [],
     },
   });
 }

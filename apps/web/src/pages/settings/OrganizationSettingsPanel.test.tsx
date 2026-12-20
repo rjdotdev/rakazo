@@ -12,6 +12,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
     list: vi.fn(),
     integrations: vi.fn(),
     rename: vi.fn(),
+    setPolicy: vi.fn(),
     vault: { settings: vi.fn(), revokeSession: vi.fn() },
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
     invitations: { createMany: vi.fn(), cancel: vi.fn() },
@@ -32,6 +33,7 @@ vi.mock("../../lib/query/rpc", async (original) => {
       },
       members: organizations.members,
       invitations: organizations.invitations,
+      setPolicy: organizations.setPolicy,
       rename: (input: unknown) => {
         wrote.push(spaceId);
         return organizations.rename(input);
@@ -90,6 +92,33 @@ vi.mock("@rakazo/ui-web", () => {
     DropdownMenuItem: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     DropdownMenuSeparator: () => null,
     DropdownMenuTrigger: () => null,
+    Switch: ({
+      checked,
+      disabled,
+      onCheckedChange,
+      id,
+      "aria-labelledby": labelledBy,
+      "aria-describedby": describedBy,
+    }: {
+      checked: boolean;
+      disabled?: boolean;
+      onCheckedChange: (next: boolean) => void;
+      id?: string;
+      "aria-labelledby"?: string;
+      "aria-describedby"?: string;
+    }) => (
+      <input
+        type="checkbox"
+        role="switch"
+        id={id}
+        aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
+        aria-checked={checked}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+      />
+    ),
     toast,
     writeClipboard: copy,
   };
@@ -533,4 +562,100 @@ it("reads and revokes shared logins through the displayed organization's Space",
     loginId: "login-1",
   });
   client.clear();
+});
+
+describe("connector domain restriction policy toggle", () => {
+  const basePolicy = {
+    allowGuests: true,
+    allowPersonalMcp: true,
+    allowCustomApis: true,
+    allowPersonalPlugins: true,
+    allowPersonalModels: true,
+    allowNeverAsk: true,
+    allowPermanentApprovals: true,
+    restrictConnectorDomains: false,
+  };
+
+  async function renderPolicies(policy: typeof basePolicy, allowedDomains: string[]) {
+    queryClient.clear();
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+    organizations.setPolicy.mockReset().mockResolvedValue({ ok: true });
+    organizations.list.mockResolvedValue({
+      activeOrganizationId: "org-work",
+      organizations: [
+        {
+          id: "org-work",
+          name: "Work",
+          role: "owner",
+          canManage: true,
+          memberCount: 2,
+          defaultSpaceId: "space-work",
+          spaceIds: ["space-work"],
+          policy,
+          allowedDomains,
+        },
+      ],
+    });
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <QueryUserProvider value="user-owner">
+            <SpaceRpcProvider spaceId="space-work">
+              <OrganizationSettingsPanel page="policies" onPageChange={() => {}} />
+            </SpaceRpcProvider>
+          </QueryUserProvider>
+        </QueryClientProvider>,
+      ),
+    );
+    await vi.waitFor(() => expect(container.querySelector('[role="switch"]')).not.toBeNull());
+    const label = [...container.querySelectorAll("label")].find((item) =>
+      item.textContent?.includes("Limit connected accounts to allowed domains"),
+    )!;
+    const toggle = container.querySelector<HTMLInputElement>(`#${CSS.escape(label.htmlFor)}`)!;
+    return { toggle, client: queryClient };
+  }
+
+  it("disables enabling the toggle when no allowed domains are configured", async () => {
+    const { toggle, client } = await renderPolicies(basePolicy, []);
+    expect(toggle.checked).toBe(false);
+    expect(toggle.disabled).toBe(true);
+    expect(container.textContent).toContain("Add allowed domains in Members first.");
+    client.clear();
+  });
+
+  it("keeps the toggle actionable to disable when allowed domains were removed", async () => {
+    const { toggle, client } = await renderPolicies(
+      { ...basePolicy, restrictConnectorDomains: true },
+      [],
+    );
+    expect(toggle.checked).toBe(true);
+    expect(toggle.disabled).toBe(false);
+    expect(container.textContent).toContain(
+      "No allowed domains are set, so all accounts are currently allowed.",
+    );
+    await act(async () => toggle.click());
+    await act(flush);
+    expect(organizations.setPolicy).toHaveBeenCalledWith({
+      organizationId: "org-work",
+      key: "restrictConnectorDomains",
+      allowed: false,
+    });
+    client.clear();
+  });
+
+  it("enables and saves the policy toggle when allowed domains are configured", async () => {
+    const { toggle, client } = await renderPolicies(basePolicy, ["acme.test"]);
+    expect(toggle.disabled).toBe(false);
+    expect(container.textContent).toContain(
+      "Applies when the provider reports an account email address.",
+    );
+    await act(async () => toggle.click());
+    await act(flush);
+    expect(organizations.setPolicy).toHaveBeenCalledWith({
+      organizationId: "org-work",
+      key: "restrictConnectorDomains",
+      allowed: true,
+    });
+    client.clear();
+  });
 });

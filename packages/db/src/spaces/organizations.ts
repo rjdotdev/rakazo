@@ -100,6 +100,7 @@ export async function listMemberOrganizations(
       select: {
         id: true,
         name: true,
+        allowedDomains: true,
         ...organizationPolicySelect,
         spaces: { where: { isDefault: true }, select: { id: true }, take: 1 },
         members: { where: { userId: actor.userId }, select: { role: true }, take: 1 },
@@ -155,6 +156,7 @@ export async function listMemberOrganizations(
           defaultSpaceId,
         canManage: role === "owner",
         policy: role === "member" ? undefined : OrganizationPolicySchema.parse(organization),
+        allowedDomains: role === "member" ? undefined : organization.allowedDomains,
         role,
         memberCount: memberCount.get(organization.id) ?? 0,
         hasUnread: unread.has(organization.id),

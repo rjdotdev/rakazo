@@ -4,14 +4,45 @@ import { mapConcurrent } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
+type AccountIdentityLookup = {
+  identity: string | undefined;
+  identify: (ref: string) => Promise<string | undefined>;
+};
+
+export async function lookupAccountIdentity(
+  connector: ManagedConnectorProvider,
+  current: { id: string; provider: string },
+  accountId: string,
+  context: AdapterContext,
+): Promise<AccountIdentityLookup | "retry" | undefined> {
+  if (!connector.prepareAccountIdentityLookup && !connector.connectedAccountIdentity)
+    return undefined;
+  try {
+    const identify = connector.prepareAccountIdentityLookup
+      ? await connector.prepareAccountIdentityLookup(current.provider, context)
+      : async (ref: string) => connector.connectedAccountIdentity?.(current.provider, ref, context);
+    const identity = await identify(accountId);
+    return { identity, identify };
+  } catch (error) {
+    context.signal.throwIfAborted();
+    getLogger().warn("connections.complete could not verify account identity", {
+      error,
+      connectionId: current.id,
+    });
+    return "retry" as const;
+  }
+}
+
 export async function findDuplicateAccount(
   tx: Pick<Prisma.TransactionClient, "connection">,
   connector: ManagedConnectorProvider,
   current: { id: string; connectorId: string; provider: string },
   accountId: string,
   context: AdapterContext,
+  resolved?: AccountIdentityLookup,
 ) {
-  if (!connector.prepareAccountIdentityLookup && !connector.connectedAccountIdentity) return;
+  if (!resolved && !connector.prepareAccountIdentityLookup && !connector.connectedAccountIdentity)
+    return;
   const siblings = await tx.connection.findMany({
     where: {
       ...connectionOwnerWhere(context),
@@ -26,13 +57,12 @@ export async function findDuplicateAccount(
     return ref && ref !== sibling.provider && ref !== accountId ? [{ sibling, ref }] : [];
   });
   try {
-    const identify = connector.prepareAccountIdentityLookup
-      ? await connector.prepareAccountIdentityLookup(current.provider, context)
-      : (ref: string) => connector.connectedAccountIdentity?.(current.provider, ref, context);
-    const identity = await identify(accountId);
-    if (!identity) return;
-    const identities = await mapConcurrent(candidates, 4, async ({ ref }) => identify(ref));
-    return candidates.find((_, index) => identities[index] === identity)?.sibling;
+    const lookup =
+      resolved ?? (await lookupAccountIdentity(connector, current, accountId, context));
+    if (lookup === "retry") return "retry" as const;
+    if (!lookup?.identity) return;
+    const identities = await mapConcurrent(candidates, 4, async ({ ref }) => lookup.identify(ref));
+    return candidates.find((_, index) => identities[index] === lookup.identity)?.sibling;
   } catch (error) {
     context.signal.throwIfAborted();
     getLogger().warn("connections.complete could not verify account identity", {

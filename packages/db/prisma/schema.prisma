@@ -772,6 +772,8 @@ model Organization {
   allowPermanentApprovals Boolean @default(true)
   /// Email domains new members must be on; empty lets anyone in.
   allowedDomains String[]          @default([])
+  /// Limit connected accounts reporting an email address to allowedDomains.
+  restrictConnectorDomains Boolean @default(false)
   members      Member[]
   invitations  Invitation[]
   spaces       Space[]

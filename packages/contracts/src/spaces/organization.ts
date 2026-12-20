@@ -67,6 +67,7 @@ export const OrganizationPolicySchema = z.object({
   allowPersonalModels: z.boolean(),
   allowNeverAsk: z.boolean(),
   allowPermanentApprovals: z.boolean(),
+  restrictConnectorDomains: z.boolean(),
 });
 export type OrganizationPolicy = z.infer<typeof OrganizationPolicySchema>;
 export const OrganizationPolicyKeySchema = OrganizationPolicySchema.keyof();
@@ -87,6 +88,8 @@ export const OrganizationListSchema = z.object({
       role: OrganizationRoleSchema,
       /** Everyone in it but guests, the user included. */
       policy: OrganizationPolicySchema.optional(),
+      /** Configured email domains for managers; empty allows any domain. */
+      allowedDomains: z.array(z.string()).optional(),
       memberCount: z.number().int().positive(),
       /** A chat in it is unread for the user and not snoozed. Missing from an older server. */
       hasUnread: z.boolean().optional(),
