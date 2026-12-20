@@ -23,17 +23,23 @@ DROP TRIGGER IF EXISTS routines_bump_definition_revision ON routines;
 CREATE TRIGGER routines_bump_definition_revision BEFORE UPDATE ON routines
 FOR EACH ROW EXECUTE FUNCTION bump_routine_definition_revision();
 
--- Snapshot the routine's current revision on every routine run insert unless the caller copied one
--- (for example, a retry of an earlier failed run).
+-- Snapshot the routine's current revision on every fresh routine run insert. Retries inherit
+-- their source run's revision (including NULL) so an old task is never stamped with a newer edit.
 CREATE OR REPLACE FUNCTION snapshot_run_routine_definition_revision() RETURNS trigger
 LANGUAGE plpgsql AS $snap$
 BEGIN
   IF NEW.trigger = 'routine'
      AND NEW."routineId" IS NOT NULL
      AND NEW."routineDefinitionRevision" IS NULL THEN
-    SELECT r."definitionRevision" INTO NEW."routineDefinitionRevision"
-    FROM routines r
-    WHERE r.id = NEW."routineId" AND r."spaceId" = NEW."spaceId";
+    IF NEW."retryOfRunId" IS NOT NULL THEN
+      SELECT prev."routineDefinitionRevision" INTO NEW."routineDefinitionRevision"
+      FROM runs prev
+      WHERE prev.id = NEW."retryOfRunId" AND prev."spaceId" = NEW."spaceId";
+    ELSE
+      SELECT r."definitionRevision" INTO NEW."routineDefinitionRevision"
+      FROM routines r
+      WHERE r.id = NEW."routineId" AND r."spaceId" = NEW."spaceId";
+    END IF;
   END IF;
   RETURN NEW;
 END;
