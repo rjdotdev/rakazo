@@ -9,6 +9,8 @@ export type MarkdownCopy = {
   /** Shared confirmation for every copy button. */
   copied: string;
   copyCode: string;
+  copyDiagramImage: string;
+  downloadDiagramPng: string;
   copyDiagramSource: string;
   /** Scrollable regions and the expanded dialog's title. */
   table: string;
@@ -29,6 +31,8 @@ export type MarkdownCopy = {
 export const defaultMarkdownCopy: MarkdownCopy = {
   copied: "Copied",
   copyCode: "Copy code",
+  copyDiagramImage: "Copy image",
+  downloadDiagramPng: "Download PNG",
   copyDiagramSource: "Copy diagram source",
   table: "Table",
   markdownTable: "Markdown table",

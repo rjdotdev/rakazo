@@ -13,6 +13,8 @@ export function MarkdownChrome({ children }: { children: ReactNode }) {
       locale,
       copied: t`Copied`,
       copyCode: t`Copy code`,
+      copyDiagramImage: t`Copy image`,
+      downloadDiagramPng: t`Download PNG`,
       copyDiagramSource: t`Copy diagram source`,
       table: t`Table`,
       markdownTable: t`Markdown table`,

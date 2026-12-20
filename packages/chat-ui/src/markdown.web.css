@@ -256,7 +256,25 @@
   cursor: pointer;
 }
 
+.rk-chat-markdown-actions {
+  position: absolute;
+  top: 0.5em;
+  right: 0.5em;
+  display: flex;
+  align-items: center;
+  gap: 0.25em;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.rk-chat-markdown-actions .rk-chat-markdown-copy {
+  position: static;
+  opacity: 1;
+}
+
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
+.rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-actions,
+.rk-chat-markdown-pre-wrap:focus-within .rk-chat-markdown-actions,
 .rk-chat-markdown-copy:focus-visible {
   opacity: 1;
 }
@@ -264,6 +282,11 @@
 .rk-chat-markdown-copy:hover {
   background: var(--accent);
   color: var(--foreground);
+}
+
+.rk-chat-markdown-copy:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .rk-chat-markdown blockquote {

@@ -13,14 +13,15 @@ const XML_ENTITIES: Record<string, string> = {
   "&#39;": "'",
 };
 
+const SVG_XMLNS = 'xmlns="http://www.w3.org/2000/svg"';
+
 /**
- * Mermaid's SVG as an image source. Mermaid sizes the SVG to its container (`width="100%"`), which
- * gives an image no size of its own, so the viewBox becomes its width and height. The alt text is
- * the diagram's `accTitle` when it has one.
+ * Normalizes Mermaid's SVG markup with explicit pixel dimensions from its viewBox and an XML
+ * namespace so it renders identically in `<img>` tags and standalone SVG blobs.
  */
-export function mermaidSvgImage(
+export function sizedMermaidSvg(
   svg: string,
-): { src: string; width: number; height: number; alt: string } | undefined {
+): { markup: string; width: number; height: number; alt: string } | undefined {
   const open = /<svg\b[^>]*>/.exec(svg)?.[0];
   const viewBox =
     open &&
@@ -31,18 +32,39 @@ export function mermaidSvgImage(
   const width = Number(viewBox?.[2]);
   const height = Number(viewBox?.[3]);
   if (!open || !(width > 0) || !(height > 0)) return undefined;
+  const prefix = open.includes("xmlns=")
+    ? `<svg width="${width}" height="${height}"`
+    : `<svg ${SVG_XMLNS} width="${width}" height="${height}"`;
   const sized = open
     .replace(/\s(width|height)="[^"]*"/g, "")
     .replace(/max-width:\s*[^;"]+;?\s*/, "")
-    .replace(/^<svg\b/, `<svg width="${width}" height="${height}"`);
+    .replace(/^<svg\b/, prefix);
   const title = /<title\b[^>]*>([^<]*)<\/title>/.exec(svg)?.[1]?.trim();
   return {
-    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace(open, () => sized))}`,
+    markup: svg.replace(open, () => sized),
     width: Math.ceil(width),
     height: Math.ceil(height),
     alt: title
       ? title.replace(/&(?:amp|lt|gt|quot|#39);/g, (e) => XML_ENTITIES[e] ?? e)
       : "Diagram",
+  };
+}
+
+/**
+ * Mermaid's SVG as an image source. Mermaid sizes the SVG to its container (`width="100%"`), which
+ * gives an image no size of its own, so the viewBox becomes its width and height. The alt text is
+ * the diagram's `accTitle` when it has one.
+ */
+export function mermaidSvgImage(
+  svg: string,
+): { src: string; width: number; height: number; alt: string } | undefined {
+  const sized = sizedMermaidSvg(svg);
+  if (!sized) return undefined;
+  return {
+    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(sized.markup)}`,
+    width: sized.width,
+    height: sized.height,
+    alt: sized.alt,
   };
 }
 

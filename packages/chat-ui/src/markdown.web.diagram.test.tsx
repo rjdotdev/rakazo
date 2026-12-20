@@ -5,7 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./markdown.web";
+import { ChatMarkdown, defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown.web";
 
 // jsdom cannot lay out SVG, so Mermaid itself is replaced. The browser spec draws real diagrams.
 const mermaid = vi.hoisted(() => ({
@@ -50,6 +50,9 @@ afterEach(async () => {
   });
   container.remove();
   delete document.documentElement.dataset.theme;
+  Reflect.deleteProperty(navigator, "clipboard");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -157,5 +160,93 @@ describe("web markdown diagrams", () => {
       expect.objectContaining({ darkMode: false }),
     );
     expect(container.querySelector('[data-testid="chat-diagram"] img')).not.toBeNull();
+  });
+
+  it("hides Copy image when ClipboardItem PNG write is unsupported and keeps Download PNG", async () => {
+    Reflect.deleteProperty(navigator, "clipboard");
+    await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
+
+    expect(container.querySelector('button[aria-label="Copy image"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="Download PNG"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Copy diagram source"]')).not.toBeNull();
+  });
+
+  it("copies PNG image, downloads diagram.png, and uses MarkdownCopyProvider labels", async () => {
+    const context = { fillStyle: "", scale: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: vi.fn(() => context),
+      toBlob: vi.fn((callback: (blob: Blob | null) => void) =>
+        callback(new Blob(["png"], { type: "image/png" })),
+      ),
+    };
+    const createElement = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tagName: string) =>
+      tagName === "canvas" ? (canvas as unknown as HTMLCanvasElement) : createElement(tagName),
+    );
+    const createObjectURL = vi.fn(() => "blob:diagram");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+    const write = vi.fn(async (items: Array<{ data: Record<string, Promise<Blob>> }>) => {
+      await items[0]!.data["image/png"];
+    });
+    class FakeClipboardItem {
+      data: Record<string, Promise<Blob>>;
+      constructor(data: Record<string, Promise<Blob>>) {
+        this.data = data;
+      }
+    }
+    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    await act(async () => {
+      root.render(
+        <MarkdownCopyProvider
+          copy={{
+            ...defaultMarkdownCopy,
+            copyDiagramImage: "Copiar imagen",
+            downloadDiagramPng: "Descargar PNG",
+          }}
+        >
+          <ChatMarkdown>{`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``}</ChatMarkdown>
+        </MarkdownCopyProvider>,
+      );
+    });
+    await act(async () => {
+      await flush();
+    });
+
+    const copyBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Copiar imagen"]',
+    );
+    const downloadBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Descargar PNG"]',
+    );
+    expect(copyBtn).not.toBeNull();
+    expect(downloadBtn).not.toBeNull();
+
+    await act(async () => {
+      copyBtn?.click();
+      await flush();
+    });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(copyBtn?.getAttribute("aria-label")).toBe("Copied");
+
+    await act(async () => {
+      downloadBtn?.click();
+      await flush();
+    });
+    expect(click).toHaveBeenCalledTimes(1);
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe("diagram.png");
   });
 });
