@@ -4,6 +4,7 @@ import type { TaughtSkill } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
+import { computerExitShortcutPreference } from "../../lib/preferences/computer-exit-shortcut-pref";
 import { TeachCaptureOverlay } from "./TeachCaptureOverlay";
 
 const computerInput = vi.hoisted(() =>
@@ -39,6 +40,43 @@ const escapeInput = { botId: "bot-1", kind: "key", payload: { key: "Escape", ski
 afterEach(() => {
   computerInput.mockClear();
   vi.unstubAllGlobals();
+});
+
+it("leaves Shift+Escape unconsumed when shift_escape is the selected exit shortcut", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  computerExitShortcutPreference.set("shift_escape");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(<TeachCaptureOverlay botId="bot-1" skill={skill} enabled />);
+    });
+    const shiftEscape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      document.body.dispatchEvent(shiftEscape);
+    });
+    expect(shiftEscape.defaultPrevented).toBe(false);
+    expect(computerInput).not.toHaveBeenCalled();
+
+    // Plain Escape still records while Teach is active.
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    await vi.waitFor(() => expect(computerInput).toHaveBeenCalledWith(escapeInput));
+    expect(computerInput).toHaveBeenCalledTimes(1);
+  } finally {
+    computerExitShortcutPreference.set(null);
+    act(() => root.unmount());
+    container.remove();
+  }
 });
 
 it("marks a recorded Escape as handled before the page's own Escape handler sees it", async () => {

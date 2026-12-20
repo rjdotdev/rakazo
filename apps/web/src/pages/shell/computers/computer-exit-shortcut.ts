@@ -49,6 +49,23 @@ function isWithinWindow(startAt: number, now: number): boolean {
   return now >= startAt && now - startAt <= DOUBLE_TAP_EXIT_WINDOW_MS;
 }
 
+export function isShiftEscapeExitChord(
+  event: ComputerExitKeyEvent,
+  shortcut: ComputerExitShortcut,
+): boolean {
+  return (
+    shortcut === "shift_escape" &&
+    !event.repeat &&
+    !event.defaultPrevented &&
+    !isComposingKey(event as KeyboardEvent) &&
+    event.key === "Escape" &&
+    event.shiftKey &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey
+  );
+}
+
 export function createComputerExitMatcher(shortcut: ComputerExitShortcut) {
   let pendingDownAt: number | null = null;
   let lastTapDownAt: number | null = null;
@@ -65,14 +82,7 @@ export function createComputerExitMatcher(shortcut: ComputerExitShortcut) {
     }
     const target = targetModifierKey(shortcut);
     if (!target) {
-      return (
-        !event.repeat &&
-        event.key === "Escape" &&
-        event.shiftKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.metaKey
-      );
+      return isShiftEscapeExitChord(event, shortcut);
     }
     if (event.key !== target || hasOtherModifier(event, target)) {
       reset();

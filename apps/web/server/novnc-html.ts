@@ -167,31 +167,113 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
-  // Only signal activity. Neither keystrokes nor coordinates leave the screen.
+  // Only signal activity or the selected exit chord. Raw keystrokes never leave the screen.
+  let nextPulse = 0;
+  const pulseInput = () => {
+    if (${viewOnly} || Date.now() < nextPulse) return;
+    nextPulse = Date.now() + 5000;
+    report("input");
+  };
+  let exitShortcut = null;
+  let pendingDownAt = null;
+  let lastTapDownAt = null;
+  const EXIT_WINDOW_MS = 400;
+  const EXIT_SHORTCUTS = new Set(["double_alt", "double_ctrl", "shift_escape"]);
+  const resetExit = () => { pendingDownAt = null; lastTapDownAt = null; };
+  const exitTarget = () =>
+    exitShortcut === "double_alt" ? "Alt" : exitShortcut === "double_ctrl" ? "Control" : null;
+  const hasOtherExitMod = (event, target) =>
+    target === "Alt"
+      ? Boolean(event.ctrlKey || event.shiftKey || event.metaKey)
+      : Boolean(event.altKey || event.shiftKey || event.metaKey);
+  const withinExitWindow = (start, now) => now >= start && now - start <= EXIT_WINDOW_MS;
+  const postExit = (event) => {
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    try { window.parent.postMessage({ rakazoScreen: "exit" }, "*"); } catch {}
+  };
+  const onExitKeyDown = (event) => {
+    if (!exitShortcut) return false;
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      resetExit();
+      return false;
+    }
+    const now = Date.now();
+    const target = exitTarget();
+    if (!target) {
+      if (
+        !event.repeat &&
+        event.key === "Escape" &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        postExit(event);
+        return true;
+      }
+      return false;
+    }
+    if (event.key !== target || hasOtherExitMod(event, target)) {
+      resetExit();
+      return false;
+    }
+    if (event.repeat) return false;
+    if (lastTapDownAt !== null && withinExitWindow(lastTapDownAt, now)) {
+      resetExit();
+      postExit(event);
+      return true;
+    }
+    lastTapDownAt = null;
+    pendingDownAt = now;
+    return false;
+  };
+  window.addEventListener("keydown", (event) => {
+    if (onExitKeyDown(event)) return;
+    pulseInput();
+  }, true);
+  window.addEventListener("keyup", (event) => {
+    const target = exitTarget();
+    if (!target || event.key !== target) return;
+    if (event.isComposing || event.keyCode === 229 || hasOtherExitMod(event, target)) {
+      resetExit();
+      return;
+    }
+    if (pendingDownAt !== null && withinExitWindow(pendingDownAt, Date.now())) {
+      lastTapDownAt = pendingDownAt;
+      pendingDownAt = null;
+    } else {
+      resetExit();
+    }
+  }, true);
+  window.addEventListener("blur", resetExit);
   if (!${viewOnly}) {
-    let nextPulse = 0;
-    const input = () => {
-      if (Date.now() < nextPulse) return;
-      nextPulse = Date.now() + 5000;
-      report("input");
-    };
-    for (const event of ["keydown", "pointerdown", "wheel"]) window.addEventListener(event, input, true);
+    for (const event of ["pointerdown", "wheel"]) window.addEventListener(event, pulseInput, true);
   }
-  // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
+  // A reconnected screen takes the keyboard back or updates the exit chord when the app asks.
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (
       event.source !== window.parent ||
       !data ||
       typeof data !== "object" ||
-      Object.keys(data).length !== 1 ||
-      data.rakazoScreenFocus !== true
+      Object.keys(data).length !== 1
     )
       return;
-    const canvas = canvasOf();
-    try {
-      canvas?.focus();
-    } catch {}
+    if (data.rakazoScreenFocus === true) {
+      const canvas = canvasOf();
+      try {
+        canvas?.focus();
+      } catch {}
+      return;
+    }
+    if ("rakazoScreenExitShortcut" in data) {
+      const next = data.rakazoScreenExitShortcut;
+      if (next === null || EXIT_SHORTCUTS.has(next)) {
+        exitShortcut = next;
+        resetExit();
+      }
+    }
   });
   // The mobile app types through window.rakazoComputerKeyboard and treats its presence as "ready".
   // Rakazo's own embed page installs that bridge itself, in the same run that builds the canvas; a

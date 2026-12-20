@@ -567,4 +567,53 @@ describe("noVNC frame state report", () => {
     p.mutate();
     expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);
   });
+
+  it("posts exit only to the parent when the parent-selected exit chord matches", () => {
+    const p = page({ nativeApp: true });
+    const message = p.windowListeners.message!;
+    // Reject untrusted sources, invalid values, and multi-key payloads.
+    message({ source: {}, data: { rakazoScreenExitShortcut: "shift_escape" } });
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "escape" } });
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "shift_escape", extra: 1 } });
+    const prevented: string[] = [];
+    const key = (init: Record<string, unknown>) => ({
+      preventDefault: () => prevented.push(String(init.key)),
+      stopImmediatePropagation: () => undefined,
+      ...init,
+    });
+    p.windowListeners.keydown?.(key({ key: "Escape", shiftKey: true }));
+    expect(p.posted.some((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit")).toBe(
+      false,
+    );
+
+    // Accept valid Shift+Escape shortcut from parent; never forward to native WebView.
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "shift_escape" } });
+    p.windowListeners.keydown?.(key({ key: "Escape" }));
+    expect(p.posted.some((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit")).toBe(
+      false,
+    );
+    p.windowListeners.keydown?.(key({ key: "Escape", shiftKey: true }));
+    expect(p.posted.at(-1)).toEqual({ rakazoScreen: "exit" });
+    expect(p.nativePosted.some((m) => String(m).includes("exit"))).toBe(false);
+    expect(prevented).toEqual(["Escape"]);
+
+    // Switching to double_ctrl rejects Shift+Escape and matches clean double-tap Control.
+    const exitsBefore = p.posted.filter(
+      (m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit",
+    ).length;
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "double_ctrl" } });
+    p.windowListeners.keydown?.(key({ key: "Escape", shiftKey: true }));
+    p.windowListeners.keydown?.(key({ key: "Control", ctrlKey: true }));
+    p.windowListeners.keyup?.(key({ key: "Control" }));
+    p.windowListeners.keydown?.(key({ key: "a" }));
+    p.windowListeners.keydown?.(key({ key: "Control", ctrlKey: true }));
+    p.windowListeners.keyup?.(key({ key: "Control" }));
+    expect(
+      p.posted.filter((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit").length,
+    ).toBe(exitsBefore);
+    p.windowListeners.keydown?.(key({ key: "Control", ctrlKey: true }));
+    expect(
+      p.posted.filter((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit").length,
+    ).toBe(exitsBefore + 1);
+  });
 });

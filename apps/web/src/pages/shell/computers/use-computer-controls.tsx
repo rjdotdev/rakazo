@@ -85,6 +85,7 @@ export function useComputerControls({
     setScreenUrl,
     screenUrlLoadedBotId,
     setScreenUrlLoadedBotId,
+    screenFrame,
     computerOpen,
     setComputerOpen,
     computerBotId,
@@ -332,7 +333,23 @@ export function useComputerControls({
   }
   useEffect(() => {
     if (!computerOpen) exitMatcherRef.current?.reset();
-  }, [computerOpen]);
+    screenFrame?.contentWindow?.postMessage(
+      { rakazoScreenExitShortcut: computerOpen ? exitShortcut : null },
+      "*",
+    );
+  }, [computerOpen, exitShortcut, screenFrame]);
+  useEventListener(computerOpen && screenFrame ? window : null, "message", (event) => {
+    if (event.source !== screenFrame?.contentWindow) return;
+    if (event.data?.rakazoScreen === "loading" || event.data?.rakazoScreen === "connected") {
+      screenFrame?.contentWindow?.postMessage({ rakazoScreenExitShortcut: exitShortcut }, "*");
+      return;
+    }
+    if (event.data?.rakazoScreen === "exit") {
+      if (hasOpenDismissOverlay(document)) return;
+      exitMatcherRef.current?.reset();
+      setComputerOpen(false);
+    }
+  });
   useEventListener(computerOpen ? window : null, "blur", () => {
     exitMatcherRef.current?.reset();
   });
