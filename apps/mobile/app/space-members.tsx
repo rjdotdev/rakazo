@@ -3,6 +3,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { inviteLinksDisabledMessage } from "@rakazo/i18n/organization-policy";
 import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -200,11 +201,7 @@ export default function SpaceMembersScreen() {
         {members ? (
           <SettingsGroup
             accessibilityLabel={t`Members`}
-            footer={
-              canManage && inviteLinksDisabled
-                ? t`Invite links are disabled by organization policy.`
-                : undefined
-            }
+            footer={canManage && inviteLinksDisabled ? inviteLinksDisabledMessage() : undefined}
           >
             {members.enrollOrganizationMembers !== undefined ? (
               <SettingsSwitch

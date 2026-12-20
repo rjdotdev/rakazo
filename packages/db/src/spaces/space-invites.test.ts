@@ -67,10 +67,16 @@ describe("allowInviteLinks organization policy", () => {
     });
   });
 
-  it("refuses creating a space invite link when disabled by organization policy", async () => {
+  it("refuses creating a space invite link when disabled under a FOR SHARE lock", async () => {
     const inviteCreate = vi.fn();
+    const sqlOf = (query: TemplateStringsArray | { strings: readonly string[] }) =>
+      Array.isArray(query) ? query.join("?") : query.strings.join("?");
+    const queryRaw = vi.fn(async (query: TemplateStringsArray | { strings: readonly string[] }) => {
+      if (sqlOf(query).includes('FROM "organization"')) return [{ allowInviteLinks: false }];
+      return [{ lock: "ok" }];
+    });
     const tx = {
-      $queryRaw: vi.fn(async () => [{ lock: "ok" }]),
+      $queryRaw: queryRaw,
       spaceMember: {
         findUnique: vi.fn(async () => ({ role: "owner", member: { role: "owner" } })),
       },
@@ -79,7 +85,6 @@ describe("allowInviteLinks organization policy", () => {
           deletingAt: null,
           name: "Work",
           organizationId: "org-1",
-          organization: { allowInviteLinks: false },
         })),
       },
       spaceInvite: { count: vi.fn(async () => 0), create: inviteCreate },
@@ -99,6 +104,12 @@ describe("allowInviteLinks organization policy", () => {
         email: { address: "bob@example.test", sendsEmail: true, recipientKey: (e) => e },
       }),
     ).rejects.toThrow(InviteLinksDisabledError);
+    expect(
+      queryRaw.mock.calls.some(([query]) => {
+        const sql = sqlOf(query);
+        return sql.includes('FROM "organization"') && sql.includes("FOR SHARE");
+      }),
+    ).toBe(true);
     expect(inviteCreate).not.toHaveBeenCalled();
   });
 

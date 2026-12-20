@@ -1,6 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { inviteLinksDisabledMessage } from "@rakazo/i18n/organization-policy";
 import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import {
   Badge,
@@ -19,7 +20,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Link, LogOut, Mail, MoreHorizontal, UserPlus } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { spaceQueries, useQueryUserId, useSave } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
 import { useCopyInviteLink } from "../../lib/spaces/use-copy-invite-link";
@@ -48,6 +49,14 @@ export function SpaceMembersSettings({
   /** A save re-reads the list of the Space it was made for, whichever is on screen by then. */
   const stale = (ask: { spaceId: string }) => [membersQuery(ask.spaceId).queryKey];
   const { manualLink: inviteUrl, copyLink, dismissManualLink } = useCopyInviteLink();
+  const inviteLinksDisabled = members?.allowInviteLinks === false;
+  const inviteLinksDisabledRef = useRef(inviteLinksDisabled);
+  inviteLinksDisabledRef.current = inviteLinksDisabled;
+  const dismissManualLinkRef = useRef(dismissManualLink);
+  dismissManualLinkRef.current = dismissManualLink;
+  useEffect(() => {
+    if (inviteLinksDisabled) dismissManualLinkRef.current();
+  }, [inviteLinksDisabled]);
   /** The address being invited; null while the form is closed. */
   const [email, setEmail] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<{
@@ -75,7 +84,10 @@ export function SpaceMembersSettings({
       requests.track("creating", () => client.spaces.invites.create(ask)),
     stale,
     onFailed: (_, ask) => forgetFailures(ask.spaceId, "linking"),
-    onSaved: (link) => copyLink(link.url),
+    onSaved: (link) => {
+      if (inviteLinksDisabledRef.current) return;
+      return copyLink(link.url);
+    },
   });
   const cancelling = useSave({
     save: (ask: { spaceId: string }, client) =>
@@ -122,7 +134,7 @@ export function SpaceMembersSettings({
       if (ask.spaceId !== shownSpace.current) return;
       setEmail(null);
       if (sent.emailed) toast(t`Invitation sent`);
-      else await copyLink(sent.url);
+      else if (!inviteLinksDisabledRef.current) await copyLink(sent.url);
     },
   });
   // Local saves stay pending through the refresh. The shared counts also cover requests
@@ -166,8 +178,6 @@ export function SpaceMembersSettings({
     : null;
   const invitee = members && email !== null ? spaceInvitee(members, email) : null;
   const organizationName = members?.organizationName ?? "";
-
-  const inviteLinksDisabled = members?.allowInviteLinks === false;
 
   function inviteByEmail() {
     if (!invitee || email === null) return;
@@ -309,9 +319,7 @@ export function SpaceMembersSettings({
         )}
       </SettingsGroup>
       {canManage && inviteLinksDisabled ? (
-        <p className="px-1 text-body-sm text-muted-foreground">
-          <Trans>Invite links are disabled by organization policy.</Trans>
-        </p>
+        <p className="px-1 text-body-sm text-muted-foreground">{inviteLinksDisabledMessage()}</p>
       ) : null}
       {canManage && email !== null ? (
         <form
@@ -358,7 +366,7 @@ export function SpaceMembersSettings({
         </form>
       ) : null}
       {members && error ? <p className="px-1 text-body-sm text-destructive">{error}</p> : null}
-      {canManage && inviteUrl ? (
+      {canManage && !inviteLinksDisabled && inviteUrl ? (
         <InputGroup>
           <InputGroupInput
             readOnly

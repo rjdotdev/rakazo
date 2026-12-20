@@ -93,15 +93,14 @@ export async function createSpaceInvite(
     // A Space being deleted would refuse the link the moment it is opened.
     const space = await tx.space.findUnique({
       where: { id: input.spaceId },
-      select: {
-        deletingAt: true,
-        name: true,
-        organizationId: true,
-        organization: { select: { allowInviteLinks: true } },
-      },
+      select: { deletingAt: true, name: true, organizationId: true },
     });
     if (!space || space.deletingAt) throw new SpaceNotFoundError();
-    if (!space.organization.allowInviteLinks) throw new InviteLinksDisabledError();
+    // Hold FOR SHARE until commit so a concurrent policy revocation cannot race creation.
+    const [organization] = await tx.$queryRaw<Array<{ allowInviteLinks: boolean }>>`
+      SELECT "allowInviteLinks" FROM "organization" WHERE id = ${space.organizationId} FOR SHARE
+    `;
+    if (!organization?.allowInviteLinks) throw new InviteLinksDisabledError();
     const open = await tx.spaceInvite.count({
       where: { spaceId: input.spaceId, acceptedAt: null, expiresAt: { gt: new Date() } },
     });

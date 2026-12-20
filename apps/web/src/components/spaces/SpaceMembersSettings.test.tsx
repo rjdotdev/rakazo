@@ -689,3 +689,44 @@ it("disables invite link controls and shows a policy note when allowInviteLinks 
   expect(buttonNamed("Cancel open invites")?.disabled).toBe(false);
   expect(host.textContent).toContain("Invite links are disabled by organization policy.");
 });
+
+it("dismisses the manual-copy fallback when invite links are disabled after a copy fails", async () => {
+  const writeText = vi.fn(async () => {
+    throw new Error("denied");
+  });
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  rpc.spaces.members.list.mockResolvedValue({
+    spaceName: "Home",
+    members: [owner],
+    canManage: true,
+    allowInviteLinks: true,
+  });
+  rpc.spaces.invites.create.mockResolvedValue({
+    url: "https://rakazo.example/invite/token-5",
+    expiresAt: new Date().toISOString(),
+  });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <SpaceMembersSettings space={space} onLeft={vi.fn()} />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(buttonNamed("Copy invite link")).toBeTruthy());
+  await act(async () => buttonNamed("Copy invite link")?.click());
+  const linkField = () => host.querySelector<HTMLInputElement>('input[aria-label="Invite link"]');
+  await vi.waitFor(() => expect(linkField()?.value).toBe("https://rakazo.example/invite/token-5"));
+
+  rpc.spaces.members.list.mockResolvedValue({
+    spaceName: "Home",
+    members: [owner],
+    canManage: true,
+    allowInviteLinks: false,
+  });
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  await vi.waitFor(() => expect(linkField()).toBeNull());
+  expect(host.textContent).toContain("Invite links are disabled by organization policy.");
+});

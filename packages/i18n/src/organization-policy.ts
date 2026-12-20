@@ -16,3 +16,7 @@ export function organizationPolicyRows(policy: OrganizationPolicy) {
     .filter((key) => typeof policy[key] === "boolean")
     .map((key) => ({ key, label: labels[key], allowed: policy[key] }));
 }
+
+export function inviteLinksDisabledMessage(): string {
+  return t`Invite links are disabled by organization policy.`;
+}
