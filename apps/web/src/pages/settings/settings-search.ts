@@ -39,6 +39,7 @@ export function useSettingsSearch(
         add(t`Stream replies`);
         add(t`Show tool activity and thinking`);
         add(t`Load web images automatically`);
+        add(t`Input`, t`Exit fullscreen computer`, t`Fullscreen exit shortcut`);
         if (desktop) add(t`Notifications`, t`Sound for alerts that need attention`);
         add(t`Security`, t`Password`, t`Passkeys`);
         add(t`Data`, t`Import`, t`Export`);

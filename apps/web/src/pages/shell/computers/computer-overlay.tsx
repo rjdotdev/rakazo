@@ -21,6 +21,15 @@ import {
   desktopBridge,
   windowChromeKind,
 } from "../../../lib/platform/desktop";
+import {
+  computerExitShortcutPreference,
+  resolveComputerExitShortcut,
+} from "../../../lib/preferences/computer-exit-shortcut-pref";
+import {
+  ComputerExitShortcutKeys,
+  computerExitShortcutLabel,
+} from "../../settings/ComputerExitShortcut";
+import { isApplePlatform } from "../shell-shortcuts";
 import { ComputerReleaseActions } from "./computer-release-actions";
 import { DesktopKindEmptyState } from "./computer-view";
 
@@ -81,6 +90,8 @@ export function ComputerOverlay({
   // The picture is taken on the server from the running computer, so it does not wait for the frame
   // to connect; a user's own machine has no screen here to take.
   const canSaveScreenshot = !runsOnUserMachine(computer) && computer?.state === "running";
+  const apple = isApplePlatform();
+  const exitShortcut = resolveComputerExitShortcut(computerExitShortcutPreference.use(), apple);
   return (
     <div className="fixed inset-0 z-30 bg-background">
       <div
@@ -186,12 +197,20 @@ export function ComputerOverlay({
                   variant="menu"
                 />
               ) : null}
+              <span
+                data-testid="computer-exit-shortcut-hint"
+                className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground max-sm:hidden"
+              >
+                <Trans>Exit</Trans>
+                <ComputerExitShortcutKeys shortcut={exitShortcut} apple={apple} />
+              </span>
               <Button
                 variant="ghost"
                 size="icon-sm"
                 className="text-muted-foreground"
                 data-computer-close=""
                 aria-label={t`Close computer`}
+                title={t`Close computer (${computerExitShortcutLabel(exitShortcut, apple)})`}
                 onClick={() => onClose()}
               >
                 <X size={16} strokeWidth={1.8} />

@@ -18,6 +18,11 @@ import { ComputerRestartButton } from "../../../components/computers/ComputerRes
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
+import type { ComputerExitShortcut } from "../../../lib/preferences/computer-exit-shortcut-pref";
+import {
+  computerExitShortcutPreference,
+  resolveComputerExitShortcut,
+} from "../../../lib/preferences/computer-exit-shortcut-pref";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import {
   computerBusyWithRun,
@@ -27,7 +32,8 @@ import {
 import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
-import { hasOpenDismissOverlay, isComposingKey } from "../shell-shortcuts";
+import { hasOpenDismissOverlay, isApplePlatform, isComposingKey } from "../shell-shortcuts";
+import { createComputerExitMatcher } from "./computer-exit-shortcut";
 import type { ComputerState } from "./use-computer";
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
@@ -316,18 +322,42 @@ export function useComputerControls({
     }).catch(() => undefined);
   }, [computerBlockedByRun]);
 
+  const savedExitShortcut = computerExitShortcutPreference.use();
+  const exitShortcut = resolveComputerExitShortcut(savedExitShortcut, isApplePlatform());
+  const exitMatcherRef = useRef<ReturnType<typeof createComputerExitMatcher> | null>(null);
+  const exitMatcherShortcutRef = useRef<ComputerExitShortcut | null>(null);
+  if (!exitMatcherRef.current || exitMatcherShortcutRef.current !== exitShortcut) {
+    exitMatcherRef.current = createComputerExitMatcher(exitShortcut);
+    exitMatcherShortcutRef.current = exitShortcut;
+  }
+  useEffect(() => {
+    if (!computerOpen) exitMatcherRef.current?.reset();
+  }, [computerOpen]);
+  useEventListener(computerOpen ? window : null, "blur", () => {
+    exitMatcherRef.current?.reset();
+  });
   useEventListener(computerOpen ? document : null, "keydown", (event) => {
-    if (
-      event.key !== "Escape" ||
-      event.repeat ||
-      event.defaultPrevented ||
-      isComposingKey(event) ||
-      hasOpenDismissOverlay(document)
-    ) {
+    if (event.defaultPrevented || isComposingKey(event) || hasOpenDismissOverlay(document)) {
+      exitMatcherRef.current?.reset();
       return;
     }
+    const matchedExit = exitMatcherRef.current?.handleKeyDown(event, Date.now()) ?? false;
+    // Keep unconsumed plain Escape closing the overlay (preserving TeachCaptureOverlay and existing
+    // dismiss behavior) without treating Shift+Escape as an exit unless Shift+Escape is selected.
+    const plainEscape =
+      event.key === "Escape" &&
+      !event.repeat &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.metaKey;
+    if (!matchedExit && !plainEscape) return;
+    exitMatcherRef.current?.reset();
     event.preventDefault();
     setComputerOpen(false);
+  });
+  useEventListener(computerOpen ? document : null, "keyup", (event) => {
+    exitMatcherRef.current?.handleKeyUp(event, Date.now());
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);
