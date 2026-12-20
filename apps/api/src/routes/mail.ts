@@ -1,6 +1,6 @@
 import type { ArtifactStore, MailProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { BotMailProvider } from "@rakazo/adapters";
+import { BotMailProvider, ObjectStorageUnavailableError } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { hasLab, hasNoNulByte } from "@rakazo/contracts";
 import type { Rfc5322Attachment } from "@rakazo/core";
@@ -168,7 +168,9 @@ export function mountMailEmlRoute(
               content,
             });
           } catch (error) {
-            if (failedOnDatabaseOutage(error)) throw error;
+            if (failedOnDatabaseOutage(error) || error instanceof ObjectStorageUnavailableError) {
+              throw error;
+            }
             warnExpectedFailure("mail eml attachment skipped", error);
           }
         }

@@ -1,5 +1,6 @@
 import { createRouterClient } from "@orpc/server";
 import type { ArtifactStore, TransactionalEmailProvider } from "@rakazo/adapter-kit";
+import { ObjectStorageUnavailableError } from "@rakazo/adapters";
 import type { Actor, LabFeature } from "@rakazo/contracts";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
@@ -291,5 +292,12 @@ describe("GET /api/mail/messages/:messageId/eml", () => {
     const body = await res.text();
     expect(body).toContain("Content-Type: text/plain; charset=UTF-8");
     expect(body).toContain("See attached.");
+  });
+
+  it("returns 503 when attachment storage is temporarily unavailable", async () => {
+    const { app } = setupEmlApp({ artifactBytes: new ObjectStorageUnavailableError() });
+    const res = await app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 });

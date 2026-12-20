@@ -211,7 +211,69 @@ describe("serializeRfc5322Message", () => {
 
     expect(body).toContain("Content-Transfer-Encoding: base64");
     expect(body).toContain(Buffer.from(bodyText, "utf8").toString("base64"));
-    expect(body).toContain("filename*=UTF-8''%E8%AB%8B%E6%B1%82%E6%9B%B8.pdf");
+    const reassembled = body
+      .split(CRLF)
+      .filter((line) => line.startsWith(" filename*") || line.includes("filename*="))
+      .map((line) => line.slice(line.indexOf("=") + 1).replace(/;$/, ""))
+      .join("");
+    expect(reassembled.startsWith("UTF-8''")).toBe(true);
+    expect(decodeURIComponent(reassembled.slice("UTF-8''".length))).toBe("請求書.pdf");
+  });
+
+  it("preserves valid quoted local parts while stripping header control characters", () => {
+    const eml = serializeRfc5322Message({
+      fromAddress: '"first last"@example.test',
+      fromName: "Sender",
+      to: ['"Doe, Jane" <"team alpha"@example.test>', '"a<b"@example.test'],
+      cc: ['"ops\r\ngroup"@example.test'],
+      subject: "Quoted locals",
+      date: "2026-12-20T12:34:56.000Z",
+      text: "Hello",
+    });
+
+    const { headers } = splitHeadersAndBody(eml);
+    const lines = unfoldHeaders(headers);
+    expect(headerValue(lines, "From")).toBe('"Sender" <"first last"@example.test>');
+    expect(headerValue(lines, "To")).toBe(
+      '"Doe, Jane" <"team alpha"@example.test>, "a<b"@example.test',
+    );
+    expect(headerValue(lines, "Cc")).toBe('"ops group"@example.test');
+  });
+
+  it("folds long Unicode attachment filenames into RFC 2231 continuations under 78 chars", () => {
+    const longFilename = `${"請".repeat(120)}.pdf`;
+    const eml = serializeRfc5322Message({
+      fromAddress: "bot@example.test",
+      to: ["alice@example.test"],
+      subject: "Long Unicode filename",
+      date: "2026-12-20T12:34:56.000Z",
+      text: "See attached.",
+      attachments: [
+        {
+          filename: longFilename,
+          mimeType: "application/pdf",
+          content: new Uint8Array([1, 2, 3]),
+        },
+      ],
+    });
+
+    const { body } = splitHeadersAndBody(eml);
+    const rawLines = body.split(CRLF);
+    const filenameLines = rawLines.filter(
+      (line) => line.startsWith(" filename*") || line.includes("filename*="),
+    );
+    expect(filenameLines.length).toBeGreaterThan(1);
+    for (const line of rawLines) {
+      if (line.startsWith(" name*") || line.startsWith(" filename*")) {
+        expect(line.length).toBeLessThanOrEqual(78);
+      }
+      expect(line.length).toBeLessThanOrEqual(998);
+    }
+    const reassembled = filenameLines
+      .map((line) => line.slice(line.indexOf("=") + 1).replace(/;$/, ""))
+      .join("");
+    expect(reassembled.startsWith("UTF-8''")).toBe(true);
+    expect(decodeURIComponent(reassembled.slice("UTF-8''".length))).toBe(longFilename);
   });
 
   it("folds long ASCII header lines to 78 characters and switches overlong body lines to base64", () => {

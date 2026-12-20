@@ -117,15 +117,46 @@ function escapeQuotedString(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function sanitizeAddressToken(raw: string): string {
-  const clean = sanitizeHeaderValue(raw);
+function stripAddressDelimiters(value: string): string {
   let out = "";
-  for (let i = 0; i < clean.length; i += 1) {
-    const ch = clean[i]!;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i]!;
     if (ch === "<" || ch === ">" || ch === '"' || ch === "," || ch === ";" || ch === " ") continue;
     out += ch;
   }
   return out;
+}
+
+function parseQuotedLocalPart(clean: string): { local: string; domain: string } | null {
+  if (!clean.startsWith('"')) return null;
+  let inner = "";
+  let closedAt = -1;
+  for (let i = 1; i < clean.length; i += 1) {
+    const ch = clean[i]!;
+    if (ch === "\\" && i + 1 < clean.length) {
+      inner += clean[i + 1]!;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      closedAt = i;
+      break;
+    }
+    inner += ch;
+  }
+  if (closedAt === -1 || clean[closedAt + 1] !== "@") return null;
+  return { local: inner, domain: clean.slice(closedAt + 2) };
+}
+
+function sanitizeAddressToken(raw: string): string {
+  const clean = sanitizeHeaderValue(raw);
+  if (!clean) return "";
+  const quoted = parseQuotedLocalPart(clean);
+  if (quoted) {
+    const domain = stripAddressDelimiters(quoted.domain);
+    return domain ? `"${escapeQuotedString(quoted.local)}"@${domain}` : "";
+  }
+  return stripAddressDelimiters(clean);
 }
 
 function formatMailbox(address: string, name?: string | null): string {
@@ -140,16 +171,35 @@ function formatMailbox(address: string, name?: string | null): string {
   return `${encodeMimeWords(cleanName)} <${cleanAddress}>`;
 }
 
+function findAngleAddress(clean: string): { open: number; close: number } | null {
+  let inQuotes = false;
+  let open = -1;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i]!;
+    if (inQuotes && ch === "\\" && i + 1 < clean.length) {
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (inQuotes) continue;
+    if (ch === "<") open = i;
+    else if (ch === ">" && open !== -1) return { open, close: i };
+  }
+  return null;
+}
+
 function formatAddressEntry(raw: string): string {
   const clean = sanitizeHeaderValue(raw);
   if (!clean) return "";
-  const open = clean.lastIndexOf("<");
-  const close = clean.lastIndexOf(">");
-  if (open !== -1 && close > open) {
-    const name = clean.slice(0, open).trim();
+  const angle = findAngleAddress(clean);
+  if (angle) {
+    const name = clean.slice(0, angle.open).trim();
     const unquoted =
       name.length >= 2 && name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
-    return formatMailbox(clean.slice(open + 1, close), unquoted);
+    return formatMailbox(clean.slice(angle.open + 1, angle.close), unquoted);
   }
   return formatMailbox(clean);
 }
@@ -348,6 +398,32 @@ function formatTextEntity(
   };
 }
 
+function formatExtendedParam(prefix: string, paramName: string, value: string): string {
+  const encoded = encodeRfc5987(value);
+  const single = `${prefix}; ${paramName}*=UTF-8''${encoded}`;
+  if (single.length <= HEADER_SOFT_LINE_LIMIT) return single;
+
+  const lines = [`${prefix};`];
+  let cursor = 0;
+  let partIndex = 0;
+  while (cursor < encoded.length) {
+    const label = ` ${paramName}*${partIndex}*=${partIndex === 0 ? "UTF-8''" : ""}`;
+    const budget = Math.max(3, HEADER_SOFT_LINE_LIMIT - label.length - 1);
+    let end = Math.min(encoded.length, cursor + budget);
+    if (end < encoded.length) {
+      // Never split a %XX percent-encoded octet across RFC 2231 continuation lines.
+      if (encoded[end - 1] === "%") end -= 1;
+      else if (end >= 2 && encoded[end - 2] === "%") end -= 2;
+      if (end <= cursor) end = Math.min(encoded.length, cursor + 3);
+    }
+    const trailing = end < encoded.length ? ";" : "";
+    lines.push(`${label}${encoded.slice(cursor, end)}${trailing}`);
+    cursor = end;
+    partIndex += 1;
+  }
+  return lines.join(CRLF);
+}
+
 function formatAttachmentPart(attachment: Rfc5322Attachment): string {
   const mimeType = sanitizeMimeType(attachment.mimeType);
   const safeName =
@@ -355,13 +431,14 @@ function formatAttachmentPart(attachment: Rfc5322Attachment): string {
     DEFAULT_ATTACHMENT_FILENAME;
   const asciiName = sanitizeAsciiStem(safeName, FILENAME_MAX_LENGTH) || DEFAULT_ATTACHMENT_FILENAME;
   const needsExtendedName = !isPrintableAscii(safeName);
-  const encodedName = needsExtendedName ? encodeRfc5987(safeName) : "";
+  const contentTypeBase = `Content-Type: ${mimeType}; name="${asciiName}"`;
+  const dispositionBase = `Content-Disposition: attachment; filename="${asciiName}"`;
   const contentType = needsExtendedName
-    ? `Content-Type: ${mimeType}; name="${asciiName}"; name*=UTF-8''${encodedName}`
-    : `Content-Type: ${mimeType}; name="${asciiName}"`;
+    ? formatExtendedParam(contentTypeBase, "name", safeName)
+    : contentTypeBase;
   const disposition = needsExtendedName
-    ? `Content-Disposition: attachment; filename="${asciiName}"; filename*=UTF-8''${encodedName}`
-    : `Content-Disposition: attachment; filename="${asciiName}"`;
+    ? formatExtendedParam(dispositionBase, "filename", safeName)
+    : dispositionBase;
   const body = wrapBase64(bytesToBase64(attachment.content));
   return [contentType, disposition, "Content-Transfer-Encoding: base64", "", body].join(CRLF);
 }
