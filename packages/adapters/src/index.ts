@@ -138,6 +138,7 @@ export * from "./mcp/mcp-transport.js";
 export * from "./mcp/oauth/mcp-oauth.js";
 export * from "./mcp/oauth/mcp-oauth-default-clients.js";
 export * from "./mcp/oauth/mcp-oauth-errors.js";
+export { extractMcpBearerToken } from "./mcp/oauth/mcp-oauth-material.js";
 export * from "./mcp/oauth/mcp-oauth-secrets.js";
 export * from "./mcp/remote-mcp.js";
 export * from "./media/image-markup.js";
@@ -273,6 +274,8 @@ export { SupermemoryMemoryProvider } from "./providers/memory/supermemory/superm
 export * from "./providers/messaging/sendblue/sendblue-emulator.js";
 export * from "./providers/messaging/slack/slack-install-provider.js";
 export * from "./providers/partner-program/dub/dub-partner-program.js";
+export * from "./providers/pull-request/github/github-pull-request.js";
+export * from "./providers/pull-request/pull-request-resolver.js";
 export * from "./providers/secret-store/infisical/infisical-secret-store.js";
 export * from "./providers/voice/cartesia/cartesia-voice.js";
 export * from "./providers/voice/elevenlabs/elevenlabs-voice.js";

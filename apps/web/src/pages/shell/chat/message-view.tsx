@@ -1,6 +1,12 @@
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
-import { ChatMarkdown, LinkifiedText, withBlockMentions } from "@rakazo/chat-ui/web";
+import {
+  ChatMarkdown,
+  extractUniquePullRequestUrls,
+  LinkifiedText,
+  plainTextLinkParts,
+  withBlockMentions,
+} from "@rakazo/chat-ui/web";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -9,7 +15,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { consecutiveImageRun } from "@rakazo/contracts";
+import { consecutiveImageRun, solePullRequestUrl } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   blocksWithoutQuoteComments,
@@ -72,6 +78,7 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
+import { PullRequestCardList, SolePullRequestMessage } from "./pull-request-message";
 import { RoutineEventRow } from "./routine-event-row";
 
 const ProductMessage = lazyComponent(() =>
@@ -358,60 +365,76 @@ export const MessageView = memo(function MessageView({
         </>
       );
     }
+    const soleNarrationPr =
+      !isLive && visibleNarrationBlocks.length === 1 && visibleNarrationBlocks[0]?.kind === "text"
+        ? solePullRequestUrl(visibleNarrationBlocks[0].text)
+        : null;
+    const narrationBubble = (
+      <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
+        <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
+          <ChatBubble speaker="bot" className="space-y-2.5">
+            {visibleNarrationBlocks.map((block, i) => {
+              if (block.kind === "thinking") {
+                return (
+                  <ThinkingDisclosure
+                    key={i}
+                    text={block.text}
+                    live={isLive && i === visibleNarrationBlocks.length - 1}
+                  />
+                );
+              }
+              if (block.kind === "steps") {
+                return (
+                  <ToolActivityDisclosure
+                    key={i}
+                    live={isLive}
+                    stepCount={toolStepCount(block.steps)}
+                    durationMs={block.durationMs}
+                  >
+                    <ToolSteps
+                      steps={block.steps}
+                      currentIndex={isLive ? block.steps.length - 1 : undefined}
+                      limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
+                    />
+                  </ToolActivityDisclosure>
+                );
+              }
+              if (block.kind === "text" || block.kind === "progress") {
+                return (
+                  <div
+                    key={i}
+                    data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
+                  >
+                    <ChatMarkdown
+                      streaming={block.kind === "progress"}
+                      renderMention={renderMention}
+                      onOpenPage={openPage}
+                    >
+                      {block.text}
+                    </ChatMarkdown>
+                  </div>
+                );
+              }
+              return null;
+            })}
+          </ChatBubble>
+        </div>
+        {hoverActions}
+      </div>
+    );
     return (
       <>
         {messageContext}
-        <div className="relative w-fit max-w-full [@media(hover:none)]:w-full">
-          <div className="flex w-fit max-w-full justify-start [@media(hover:none)]:w-full">
-            <ChatBubble speaker="bot" className="space-y-2.5">
-              {visibleNarrationBlocks.map((block, i) => {
-                if (block.kind === "thinking") {
-                  return (
-                    <ThinkingDisclosure
-                      key={i}
-                      text={block.text}
-                      live={isLive && i === visibleNarrationBlocks.length - 1}
-                    />
-                  );
-                }
-                if (block.kind === "steps") {
-                  return (
-                    <ToolActivityDisclosure
-                      key={i}
-                      live={isLive}
-                      stepCount={toolStepCount(block.steps)}
-                      durationMs={block.durationMs}
-                    >
-                      <ToolSteps
-                        steps={block.steps}
-                        currentIndex={isLive ? block.steps.length - 1 : undefined}
-                        limit={isLive ? LIVE_TOOL_STEP_WINDOW : undefined}
-                      />
-                    </ToolActivityDisclosure>
-                  );
-                }
-                if (block.kind === "text" || block.kind === "progress") {
-                  return (
-                    <div
-                      key={i}
-                      data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
-                    >
-                      <ChatMarkdown
-                        streaming={block.kind === "progress"}
-                        renderMention={renderMention}
-                        onOpenPage={openPage}
-                      >
-                        {block.text}
-                      </ChatMarkdown>
-                    </div>
-                  );
-                }
-                return null;
-              })}
-            </ChatBubble>
-          </div>
-          {hoverActions}
-        </div>
+        {soleNarrationPr ? (
+          <SolePullRequestMessage
+            url={soleNarrationPr.url}
+            side="start"
+            hoverActions={hoverActions}
+            fallback={narrationBubble}
+          />
+        ) : (
+          narrationBubble
+        )}
         {pageCards}
       </>
     );
@@ -754,7 +777,9 @@ export const MessageView = memo(function MessageView({
             // User bubbles stay literal text on web and mobile. Only explicit URLs,
             // email addresses and page links are links, so a sent address is tappable
             // without formatting bold or headings.
-            return (
+            const solePr =
+              i === firstTextIndex && !quoteWells ? solePullRequestUrl(block.text) : null;
+            const userBubble = (
               <div
                 key={i}
                 className="relative flex w-fit max-w-full items-end justify-end gap-1.5 [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
@@ -772,9 +797,33 @@ export const MessageView = memo(function MessageView({
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
+            if (solePr) {
+              return (
+                <SolePullRequestMessage
+                  key={i}
+                  url={solePr.url}
+                  side="end"
+                  hoverActions={i === hoverAnchorIndex ? hoverActions : null}
+                  fallback={userBubble}
+                />
+              );
+            }
+            const prUrls = extractUniquePullRequestUrls(
+              plainTextLinkParts(block.text).flatMap((part) =>
+                part.type === "link" ? [part.href] : [],
+              ),
+            );
+            if (prUrls.length === 0) return userBubble;
+            return (
+              <div key={i} className="flex max-w-full flex-col items-end gap-2">
+                {userBubble}
+                <PullRequestCardList urls={prUrls} align="end" />
+              </div>
+            );
           }
           if (block.kind === "text") {
-            return (
+            const solePr = !isLive ? solePullRequestUrl(block.text) : null;
+            const botBubble = (
               <div
                 key={i}
                 className="relative flex w-fit max-w-full justify-start [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap"
@@ -789,6 +838,18 @@ export const MessageView = memo(function MessageView({
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
             );
+            if (solePr) {
+              return (
+                <SolePullRequestMessage
+                  key={i}
+                  url={solePr.url}
+                  side="start"
+                  hoverActions={i === hoverAnchorIndex ? hoverActions : null}
+                  fallback={botBubble}
+                />
+              );
+            }
+            return botBubble;
           }
           if (block.kind === "card") {
             return (

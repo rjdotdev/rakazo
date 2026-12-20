@@ -75,6 +75,20 @@ export function accessTokenExpired(oauth: OAuthState | undefined): boolean {
   );
 }
 
+/** Returns an unexpired OAuth access token or stored bearer secret from decrypted MCP material. */
+export function extractMcpBearerToken(material: unknown, now = Date.now()): string | undefined {
+  if (!material || typeof material !== "object") return undefined;
+  const record = material as { oauth?: OAuthState; secret?: unknown };
+  const accessToken = record.oauth?.tokens?.access_token?.trim();
+  if (accessToken) {
+    const expiresAt = accessTokenExpiresAt(record.oauth);
+    if (expiresAt === undefined || now < expiresAt) return accessToken;
+  }
+  const secret = typeof record.secret === "string" ? record.secret.trim() : "";
+  if (!secret) return undefined;
+  return secret.startsWith("Bearer ") ? secret.slice("Bearer ".length).trim() || undefined : secret;
+}
+
 export function applyGrant(oauth: OAuthState, grant: TokenGrant): void {
   if (grant.tokens) oauth.tokens = grant.tokens;
   else delete oauth.tokens;

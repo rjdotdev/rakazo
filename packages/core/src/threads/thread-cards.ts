@@ -7,8 +7,10 @@
 export {
   artifactPreviewKind,
   canReactToThreadMessage,
+  DEFAULT_PULL_REQUEST_HOSTS,
   encodeCardSecret,
   encodeContactSecret,
+  GITHUB_PULL_REQUEST_HOST,
   LoginSecretValue,
   loginCardFields,
   MESSAGE_REACTIONS,
@@ -17,6 +19,9 @@ export {
   outgoingDraftAnswer,
   outgoingDraftPresentation,
   parseCardExpiry,
+  parsePullRequestUrl,
+  pullRequestCacheId,
+  solePullRequestUrl,
   toolQuestionInitialDraft,
   toolQuestionSentValues,
 } from "@rakazo/contracts";

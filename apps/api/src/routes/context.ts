@@ -17,9 +17,11 @@ import {
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
+  createPullRequestResolver,
   decisionModelCatalog,
   deploymentModelRole,
   deploymentPaysForReview,
+  extractMcpBearerToken,
   findConnectedModelCredential,
   hasHostedModelCredits,
   hasReadyModelCredential,
@@ -154,6 +156,63 @@ export function createRouterContext(deps: RouterDeps) {
     codexCatalog,
   );
   const favicons = deps.favicons ?? createFaviconResolver();
+  const pullRequests =
+    deps.pullRequests ??
+    createPullRequestResolver({
+      resolveCredential: async (scope, ref) => {
+        if (ref.provider !== "github") return { scope: "anon" };
+        const servers = await deps.prisma.mcpServer.findMany({
+          where: {
+            spaceId: scope.spaceId,
+            userId: scope.userId,
+            organizationId: null,
+            enabled: true,
+            secretId: { not: null },
+            endpoint: { not: null },
+          },
+          orderBy: { updatedAt: "desc" },
+          select: { id: true, endpoint: true, secretId: true, revision: true },
+        });
+        for (const server of servers) {
+          if (!server.endpoint) continue;
+          let parsed: URL;
+          try {
+            parsed = new URL(server.endpoint);
+          } catch {
+            continue;
+          }
+          if (
+            parsed.protocol !== "https:" ||
+            parsed.port ||
+            parsed.username ||
+            parsed.password ||
+            parsed.hostname.toLowerCase() !== "api.githubcopilot.com"
+          ) {
+            continue;
+          }
+          if (!server.secretId) continue;
+          const secretRow = await deps.prisma.secret.findFirst({
+            where: {
+              id: server.secretId,
+              spaceId: scope.spaceId,
+              userId: scope.userId,
+            },
+            select: { id: true, ciphertext: true },
+          });
+          if (!secretRow) continue;
+          let token: string | undefined;
+          try {
+            token = extractMcpBearerToken(
+              JSON.parse(await deps.secrets.load(secretRow.ciphertext, secretRow.id)),
+            );
+          } catch {
+            continue;
+          }
+          if (token) return { scope: `mcp:${server.id}:${server.revision}`, token };
+        }
+        return { scope: "anon" };
+      },
+    });
   const refreshExpiredCredential =
     deps.refreshExpiredModelCredential ??
     ((scope: { userId: string; spaceId: string }, secretId: string, provider: string) =>
@@ -789,6 +848,7 @@ export function createRouterContext(deps: RouterDeps) {
     codexCatalog,
     connectModelCredential,
     favicons,
+    pullRequests,
     refreshExpiredCredential,
     botModelValidation,
     removeBot,

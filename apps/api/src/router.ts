@@ -43,6 +43,7 @@ import type {
   PluginTextReader,
   ProtectedBrowserLauncher,
   ProviderCatalogCache,
+  PullRequestResolver,
   PushTokenStore,
   RemoteConnectorDependencies,
   TicketChangeNotifier,
@@ -156,6 +157,8 @@ export interface RouterDeps {
   modelConnectionCheck?: typeof verifyModelServesAgents;
   /** Site icons for links; defaults to the per-process cache that fetches them. */
   favicons?: FaviconResolver;
+  /** Pull request link card previews; defaults to the scoped per-process cache. */
+  pullRequests?: PullRequestResolver;
   /** Detached refresh for an expired bearer, so the live catalog never refreshes inline. */
   refreshExpiredModelCredential?: (
     scope: { userId: string; spaceId: string },
