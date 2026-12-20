@@ -473,6 +473,7 @@ export async function buildTurnPrompt(
             where: { id: run.routineId },
             select: {
               name: true,
+              definitionRevision: true,
               inChat: true,
               prompt: true,
               modelProvider: true,
@@ -519,7 +520,12 @@ export async function buildTurnPrompt(
     );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
-    if (routine && !routine.inChat && !ownerComputerRoutine) {
+    if (
+      routine &&
+      !routine.inChat &&
+      !ownerComputerRoutine &&
+      parts.records.routineInstructions !== undefined
+    ) {
       routineContinuityNote = await bestEffort(
         "load routine continuity",
         loadRoutineContinuityPrompt(deps.prisma, {
@@ -530,6 +536,15 @@ export async function buildTurnPrompt(
             userId: run.userId,
             threadId: thread.id,
             routineId: run.routineId,
+            routineDefinitionRevision: run.routineDefinitionRevision,
+            modelProvider: run.modelProvider,
+            modelId: run.modelId,
+            thinkingLevel: run.thinkingLevel,
+            modelPinned: run.modelPinned,
+          },
+          currentTask: {
+            routineInstructions: parts.records.routineInstructions,
+            routinePromptSnapshot: task.routinePromptSnapshot,
           },
           routine,
           now: deps.now?.() ?? new Date(),

@@ -12,7 +12,6 @@ export const ROUTINE_CONTINUITY_WINDOW_MS = 15 * 60_000;
 
 const MS_PER_MINUTE = 60_000;
 const TERMINAL_RUN_STATUSES = ["completed", "failed", "cancelled"];
-const ROUTINE_UPDATE_SCAN_LIMIT = 50;
 
 export function savedRoutineInstructions(
   routineId: string | null,
@@ -44,40 +43,28 @@ function modelPinTuple(pin: ReturnType<typeof routineRunModelPin>) {
 }
 
 function routineModelChanged(
-  previous: RoutineModelFields & { modelPinned: boolean },
+  run: RoutineModelFields & { modelPinned: boolean },
   routine: RoutineModelFields,
 ): boolean {
-  const prevPin = modelPinTuple(previous.modelPinned ? routineRunModelPin(previous) : {});
-  const currPin = modelPinTuple(routineRunModelPin(routine));
+  const runPin = modelPinTuple(run.modelPinned ? routineRunModelPin(run) : {});
+  const routinePin = modelPinTuple(routineRunModelPin(routine));
   return (
-    prevPin.modelProvider !== currPin.modelProvider ||
-    prevPin.modelId !== currPin.modelId ||
-    prevPin.thinkingLevel !== currPin.thinkingLevel
+    runPin.modelProvider !== routinePin.modelProvider ||
+    runPin.modelId !== routinePin.modelId ||
+    runPin.thinkingLevel !== routinePin.thinkingLevel
   );
 }
 
-async function routineUpdatedSince(
-  prisma: Pick<PrismaClient, "event">,
-  spaceId: string,
-  routineId: string,
-  since: Date,
-): Promise<boolean> {
-  const updates = await prisma.event.findMany({
-    where: {
-      spaceId,
-      type: "routine.updated",
-      createdAt: { gte: since },
-    },
-    select: { payload: true },
-    take: ROUTINE_UPDATE_SCAN_LIMIT,
-  });
-  if (updates.length >= ROUTINE_UPDATE_SCAN_LIMIT) return true;
-  return updates.some(
-    (event) =>
-      typeof event.payload === "object" &&
-      event.payload !== null &&
-      "routineId" in event.payload &&
-      event.payload.routineId === routineId,
+function promptMatchesRoutine(
+  instructions: string,
+  routinePromptSnapshot: boolean,
+  routinePrompt: string,
+  agentSkills: readonly SkillRecord[],
+): boolean {
+  return (
+    instructions === routinePrompt ||
+    (routinePromptSnapshot &&
+      instructions === expandSkillReferencesInPrompt(routinePrompt, agentSkills))
   );
 }
 
@@ -88,18 +75,24 @@ type RoutineContinuity = {
 };
 
 export type RoutineContinuityInput = {
-  run: {
+  run: RoutineModelFields & {
     id: string;
     spaceId: string;
     botId: string;
     userId: string;
     threadId: string;
     routineId: string;
+    routineDefinitionRevision: number | null;
+    modelPinned: boolean;
+  };
+  currentTask: {
+    routineInstructions: string;
+    routinePromptSnapshot: boolean;
   };
   routine: RoutineModelFields & {
+    definitionRevision: number;
     inChat: boolean;
     prompt: string;
-    watch: unknown;
   };
   now: Date;
   historyCompactedUpToSeq?: number | null;
@@ -108,11 +101,24 @@ export type RoutineContinuityInput = {
 };
 
 async function loadRoutineContinuity(
-  prisma: Pick<PrismaClient, "run" | "message" | "event">,
+  prisma: Pick<PrismaClient, "run" | "message">,
   input: RoutineContinuityInput,
 ): Promise<RoutineContinuity | undefined> {
-  const { run, routine, now, historyCompactedUpToSeq, agentSkills, runSecrets } = input;
-  if (routine.inChat) return undefined;
+  const { run, currentTask, routine, now, historyCompactedUpToSeq, agentSkills, runSecrets } =
+    input;
+  if (routine.inChat || run.routineDefinitionRevision == null) return undefined;
+  if (run.routineDefinitionRevision !== routine.definitionRevision) return undefined;
+  if (
+    !promptMatchesRoutine(
+      currentTask.routineInstructions,
+      currentTask.routinePromptSnapshot,
+      routine.prompt,
+      agentSkills,
+    )
+  ) {
+    return undefined;
+  }
+  if (routineModelChanged(run, routine)) return undefined;
 
   const previous = await prisma.run.findFirst({
     where: {
@@ -132,6 +138,7 @@ async function loadRoutineContinuity(
       status: true,
       completedAt: true,
       clientNonce: true,
+      routineDefinitionRevision: true,
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
@@ -146,6 +153,7 @@ async function loadRoutineContinuity(
     },
   });
   if (previous?.status !== "completed" || !previous.completedAt || !previous.task) return undefined;
+  if (previous.routineDefinitionRevision !== run.routineDefinitionRevision) return undefined;
 
   const elapsedMs = now.getTime() - previous.completedAt.getTime();
   if (elapsedMs < 0 || elapsedMs > ROUTINE_CONTINUITY_WINDOW_MS) return undefined;
@@ -155,22 +163,18 @@ async function loadRoutineContinuity(
     previous.clientNonce,
     previous.task,
   );
-  const promptMatches =
-    previousInstructions === routine.prompt ||
-    (previous.task.routinePromptSnapshot &&
-      previousInstructions === expandSkillReferencesInPrompt(routine.prompt, agentSkills));
-  if (!promptMatches) return undefined;
-
-  if (routineModelChanged(previous, routine)) return undefined;
-
-  const previousHadWatchNote =
-    previous.task.routinePromptLength != null
-      ? previous.task.prompt.length > previous.task.routinePromptLength
-      : previousInstructions.length < previous.task.prompt.length;
-  if (previousHadWatchNote && routine.watch == null) return undefined;
-
-  if (await routineUpdatedSince(prisma, run.spaceId, run.routineId, previous.completedAt))
+  if (
+    !promptMatchesRoutine(
+      previousInstructions,
+      previous.task.routinePromptSnapshot,
+      routine.prompt,
+      agentSkills,
+    ) ||
+    previousInstructions !== currentTask.routineInstructions
+  ) {
     return undefined;
+  }
+  if (routineModelChanged(previous, routine)) return undefined;
 
   const message = await prisma.message.findFirst({
     where: {
@@ -195,7 +199,7 @@ async function loadRoutineContinuity(
 }
 
 export async function loadRoutineContinuityPrompt(
-  prisma: Pick<PrismaClient, "run" | "message" | "event">,
+  prisma: Pick<PrismaClient, "run" | "message">,
   input: RoutineContinuityInput,
 ): Promise<string | undefined> {
   const continuity = await loadRoutineContinuity(prisma, input);

@@ -2,16 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 import type { RoutineContinuityInput } from "./routine-continuity.js";
 import { loadRoutineContinuityPrompt, ROUTINE_CONTINUITY_WINDOW_MS } from "./routine-continuity.js";
 import { ROUTINE_CONTINUITY_MAX_CHARS } from "./routine-continuity.prompt.js";
-import { ROUTINE_WATCH_NOTE_START } from "./routine-watch.prompt.js";
 
 const NOW = new Date("2026-12-20T12:10:00.000Z");
 const COMPLETED_AT = new Date("2026-12-20T12:04:00.000Z");
+const PROMPT = "Check CI status and summarize failures.";
 
 type PreviousRun = {
   id: string;
   status: string;
   completedAt: Date | null;
   clientNonce: string | null;
+  routineDefinitionRevision: number | null;
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
@@ -32,12 +33,22 @@ function makeInput(overrides?: Partial<RoutineContinuityInput>): RoutineContinui
       userId: "user-1",
       threadId: "thread-1",
       routineId: "routine-1",
+      routineDefinitionRevision: 3,
+      modelProvider: "anthropic",
+      modelId: "claude-sonnet-4-5",
+      thinkingLevel: null,
+      modelPinned: false,
       ...overrides?.run,
     },
+    currentTask: {
+      routineInstructions: PROMPT,
+      routinePromptSnapshot: false,
+      ...overrides?.currentTask,
+    },
     routine: {
+      definitionRevision: 3,
       inChat: false,
-      prompt: "Check CI status and summarize failures.",
-      watch: null,
+      prompt: PROMPT,
       modelProvider: null,
       modelId: null,
       thinkingLevel: null,
@@ -51,30 +62,26 @@ function makeInput(overrides?: Partial<RoutineContinuityInput>): RoutineContinui
 }
 
 function makePrevious(overrides?: Partial<PreviousRun>): PreviousRun {
-  const prompt = "Check CI status and summarize failures.";
   return {
     id: "run-1",
     status: "completed",
     completedAt: COMPLETED_AT,
     clientNonce: "routine-timer:routine-1:2026-12-20T12:03:00.000Z",
+    routineDefinitionRevision: 3,
     modelProvider: "anthropic",
     modelId: "claude-sonnet-4-5",
     thinkingLevel: null,
     modelPinned: false,
     task: {
-      prompt,
-      routinePromptLength: prompt.length,
+      prompt: PROMPT,
+      routinePromptLength: PROMPT.length,
       routinePromptSnapshot: false,
     },
     ...overrides,
   };
 }
 
-function makePrisma(options?: {
-  previous?: PreviousRun | null;
-  messageText?: string | null;
-  events?: Array<{ payload: unknown }>;
-}) {
+function makePrisma(options?: { previous?: PreviousRun | null; messageText?: string | null }) {
   const message =
     options?.messageText === null
       ? null
@@ -92,9 +99,6 @@ function makePrisma(options?: {
     },
     message: {
       findFirst: vi.fn(async () => message),
-    },
-    event: {
-      findMany: vi.fn(async () => options?.events ?? []),
     },
   };
 }
@@ -145,18 +149,130 @@ describe("loadRoutineContinuityPrompt", () => {
     async (status) => {
       const prisma = makePrisma({ previous: makePrevious({ status }) });
       expect(await loadRoutineContinuityPrompt(prisma as never, makeInput())).toBeUndefined();
-      expect(prisma.event.findMany).not.toHaveBeenCalled();
       expect(prisma.message.findFirst).not.toHaveBeenCalled();
     },
   );
 
+  it("resets when routineDefinitionRevision differs or is missing on either run", async () => {
+    const prisma = makePrisma();
+    expect(
+      await loadRoutineContinuityPrompt(
+        prisma as never,
+        makeInput({
+          routine: {
+            definitionRevision: 4,
+            inChat: false,
+            prompt: PROMPT,
+            modelProvider: null,
+            modelId: null,
+            thinkingLevel: null,
+          },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(prisma.run.findFirst).not.toHaveBeenCalled();
+
+    const legacyCurrent = makeInput({
+      run: {
+        id: "run-2",
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        routineId: "routine-1",
+        routineDefinitionRevision: null,
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+        modelPinned: false,
+      },
+    });
+    expect(await loadRoutineContinuityPrompt(prisma as never, legacyCurrent)).toBeUndefined();
+    expect(prisma.run.findFirst).not.toHaveBeenCalled();
+
+    const stalePredecessor = makePrisma({
+      previous: makePrevious({ routineDefinitionRevision: 2 }),
+    });
+    expect(
+      await loadRoutineContinuityPrompt(stalePredecessor as never, makeInput()),
+    ).toBeUndefined();
+    expect(stalePredecessor.message.findFirst).not.toHaveBeenCalled();
+
+    const legacyPredecessor = makePrisma({
+      previous: makePrevious({ routineDefinitionRevision: null }),
+    });
+    expect(
+      await loadRoutineContinuityPrompt(legacyPredecessor as never, makeInput()),
+    ).toBeUndefined();
+    expect(legacyPredecessor.message.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("resets when the current queued task carries an older definition than live and predecessor", async () => {
+    const updatedPrompt = "Updated prompt B";
+    const prisma = makePrisma({
+      previous: makePrevious({
+        task: {
+          prompt: updatedPrompt,
+          routinePromptLength: updatedPrompt.length,
+          routinePromptSnapshot: false,
+        },
+      }),
+    });
+    const staleQueuedTask = makeInput({
+      currentTask: {
+        routineInstructions: PROMPT,
+        routinePromptSnapshot: false,
+      },
+      routine: {
+        definitionRevision: 3,
+        inChat: false,
+        prompt: updatedPrompt,
+        modelProvider: null,
+        modelId: null,
+        thinkingLevel: null,
+      },
+    });
+    expect(await loadRoutineContinuityPrompt(prisma as never, staleQueuedTask)).toBeUndefined();
+    expect(prisma.run.findFirst).not.toHaveBeenCalled();
+
+    const staleQueuedModel = makeInput({
+      run: {
+        id: "run-2",
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        routineId: "routine-1",
+        routineDefinitionRevision: 3,
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "low",
+        modelPinned: true,
+      },
+      routine: {
+        definitionRevision: 3,
+        inChat: false,
+        prompt: PROMPT,
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "high",
+      },
+    });
+    expect(await loadRoutineContinuityPrompt(prisma as never, staleQueuedModel)).toBeUndefined();
+    expect(prisma.run.findFirst).not.toHaveBeenCalled();
+  });
+
   it("resets when the routine prompt was edited after the previous run", async () => {
     const prisma = makePrisma();
     const input = makeInput({
+      currentTask: {
+        routineInstructions: "Check CI status and file issues for failures.",
+        routinePromptSnapshot: false,
+      },
       routine: {
+        definitionRevision: 3,
         inChat: false,
         prompt: "Check CI status and file issues for failures.",
-        watch: null,
         modelProvider: null,
         modelId: null,
         thinkingLevel: null,
@@ -176,20 +292,46 @@ describe("loadRoutineContinuityPrompt", () => {
       }),
     });
     const sameModel = makeInput({
+      run: {
+        id: "run-2",
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        routineId: "routine-1",
+        routineDefinitionRevision: 3,
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "low",
+        modelPinned: true,
+      },
       routine: {
+        definitionRevision: 3,
         inChat: false,
-        prompt: "Check CI status and summarize failures.",
-        watch: null,
+        prompt: PROMPT,
         modelProvider: "openai",
         modelId: "gpt-5",
         thinkingLevel: "low",
       },
     });
     const differentThinking = makeInput({
+      run: {
+        id: "run-2",
+        spaceId: "space-1",
+        botId: "bot-1",
+        userId: "user-1",
+        threadId: "thread-1",
+        routineId: "routine-1",
+        routineDefinitionRevision: 3,
+        modelProvider: "openai",
+        modelId: "gpt-5",
+        thinkingLevel: "high",
+        modelPinned: true,
+      },
       routine: {
+        definitionRevision: 3,
         inChat: false,
-        prompt: "Check CI status and summarize failures.",
-        watch: null,
+        prompt: PROMPT,
         modelProvider: "openai",
         modelId: "gpt-5",
         thinkingLevel: "high",
@@ -202,61 +344,13 @@ describe("loadRoutineContinuityPrompt", () => {
     expect(await loadRoutineContinuityPrompt(prisma as never, unpinned)).toBeUndefined();
   });
 
-  it("resets when routine.updated fired for this routine since completion", async () => {
-    const otherRoutinePrisma = makePrisma({
-      events: [{ payload: { routineId: "routine-other", active: true } }],
-    });
-    expect(
-      await loadRoutineContinuityPrompt(otherRoutinePrisma as never, makeInput()),
-    ).toBeDefined();
-
-    const editedPrisma = makePrisma({
-      events: [{ payload: { routineId: "routine-1", active: true } }],
-    });
-    expect(await loadRoutineContinuityPrompt(editedPrisma as never, makeInput())).toBeUndefined();
-    expect(editedPrisma.message.findFirst).not.toHaveBeenCalled();
-  });
-
-  it("resets conservatively when the routine.updated scan hits its limit", async () => {
-    const prisma = makePrisma({
-      events: Array.from({ length: 50 }, () => ({ payload: { routineId: "routine-other" } })),
-    });
-    expect(await loadRoutineContinuityPrompt(prisma as never, makeInput())).toBeUndefined();
-  });
-
-  it("resets when a watch was removed after a run carrying a watch note", async () => {
-    const prompt = "Check CI status and summarize failures.";
-    const prisma = makePrisma({
-      previous: makePrevious({
-        task: {
-          prompt: `${prompt}${ROUTINE_WATCH_NOTE_START}HTTP).\nChanged`,
-          routinePromptLength: prompt.length,
-          routinePromptSnapshot: false,
-        },
-      }),
-    });
-    expect(await loadRoutineContinuityPrompt(prisma as never, makeInput())).toBeUndefined();
-
-    const withWatch = makeInput({
-      routine: {
-        inChat: false,
-        prompt,
-        watch: { kind: "http", url: "https://example.com" },
-        modelProvider: null,
-        modelId: null,
-        thinkingLevel: null,
-      },
-    });
-    expect(await loadRoutineContinuityPrompt(prisma as never, withWatch)).toBeDefined();
-  });
-
   it("leaves inChat routines unaffected without querying history", async () => {
     const prisma = makePrisma();
     const input = makeInput({
       routine: {
+        definitionRevision: 3,
         inChat: true,
-        prompt: "Check CI status and summarize failures.",
-        watch: null,
+        prompt: PROMPT,
         modelProvider: null,
         modelId: null,
         thinkingLevel: null,
@@ -264,7 +358,6 @@ describe("loadRoutineContinuityPrompt", () => {
     });
     expect(await loadRoutineContinuityPrompt(prisma as never, input)).toBeUndefined();
     expect(prisma.run.findFirst).not.toHaveBeenCalled();
-    expect(prisma.event.findMany).not.toHaveBeenCalled();
     expect(prisma.message.findFirst).not.toHaveBeenCalled();
   });
 
