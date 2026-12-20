@@ -160,7 +160,7 @@ describe("resolvePendingApprovalCall", () => {
         approvalEffectId: "eff-1",
         answer: decision,
         answerMessageId: "msg-user-reply",
-        chatApprovalGuard: { sourceMessageId: "msg-user-reply", nowMs: NOW },
+        chatApprovalGuard: { sourceMessageId: "msg-user-reply" },
       });
       expect(enqueue).toHaveBeenCalledOnce();
     }

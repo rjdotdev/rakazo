@@ -142,7 +142,7 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
     approvalEffectId: approval.approvalEffectId,
     answer,
     answerMessageId: sourceMessageId,
-    chatApprovalGuard: { sourceMessageId, nowMs },
+    chatApprovalGuard: { sourceMessageId },
   });
   if (!answered) {
     const concurrent = await checkAlreadyResolved(ctx, {

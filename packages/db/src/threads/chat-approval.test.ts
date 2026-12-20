@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { UNATTENDED_APPROVAL_EXPIRE_AFTER_MS } from "@rakazo/core";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatApprovalReader } from "./chat-approval.js";
 import { verifyChatApprovalInTx } from "./chat-approval.js";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 function makeReader(options?: {
   runs?: Array<Record<string, unknown>>;
@@ -114,5 +119,55 @@ describe("verifyChatApprovalInTx", () => {
         base,
       ),
     ).toBe(false);
+  });
+
+  it("evaluates unattended expiry against the live clock when no timestamp is supplied", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(NOW));
+    const reader = makeReader({
+      runs: [
+        {
+          id: "run-1",
+          status: "waiting_input",
+          userId: "user-1",
+          spaceId: "space-1",
+          trigger: "routine",
+        },
+      ],
+      cards: [
+        {
+          id: "msg-1",
+          seq: 1,
+          runId: "run-1",
+          threadId: "thread-1",
+          role: "bot",
+          createdAt: new Date(NOW - UNATTENDED_APPROVAL_EXPIRE_AFTER_MS + 1_000),
+          blocks: [
+            {
+              kind: "ask",
+              text: "Allow routine action?",
+              approvalEffectId: "eff-1",
+              status: "pending",
+              actions: [
+                { id: "allow", label: "Allow once" },
+                { id: "deny", label: "Deny" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const base = {
+      threadId: "thread-1",
+      spaceId: "space-1",
+      runId: "run-1",
+      messageId: "msg-1",
+      answeredByUserId: "user-1",
+      approvalEffectId: "eff-1",
+      sourceMessageId: "reply-1",
+    };
+    expect(await verifyChatApprovalInTx(reader, base)).toBe(true);
+    vi.setSystemTime(new Date(NOW + 2_000));
+    expect(await verifyChatApprovalInTx(reader, base)).toBe(false);
   });
 });
