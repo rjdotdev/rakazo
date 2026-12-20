@@ -23,6 +23,7 @@ export * from "./account/space-availability.js";
 export * from "./agent-import/index.js";
 export * from "./agent-import/setup.js";
 export * from "./asks/answerable-ask.js";
+export * from "./asks/approval-stack.js";
 export * from "./asks/ask-replies.js";
 export * from "./asks/chat-app-asks.js";
 export * from "./avatars/avatar-clips.js";

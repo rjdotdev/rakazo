@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ThreadItem } from "@rakazo/core";
+import type { TranscriptEntry } from "@rakazo/core";
 import {
   answerableAskMessageIds,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
+  groupTranscriptApprovalStacks,
   groupVoiceChats,
   memberName,
   messageAuthorName,
@@ -24,6 +25,7 @@ import { threadHeaderFloats } from "../../lib/thread/scroll/thread-edges";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import type { useThreadTranscript } from "../../lib/thread/thread-transcript";
 import { VoiceChatCard } from "../calls/VoiceChatCard";
+import { ApprovalStack } from "./approval-stack";
 import { hasSenderLabelContent } from "./message-bubble";
 import type { MessageRowActions } from "./message-row";
 import { MessageRow } from "./message-row";
@@ -42,21 +44,21 @@ function retainSet<T>(previous: ReadonlySet<T>, next: Set<T>): ReadonlySet<T> {
   return previous;
 }
 
-function threadItemKey(item: ThreadItem<MobileMessage>): string {
-  return item.kind === "voiceChat" ? item.key : item.message.id;
+function threadItemKey(item: TranscriptEntry<MobileMessage>): string {
+  return item.kind === "message" ? item.message.id : item.key;
 }
 
 function retainThreadItem(
-  previous: ThreadItem<MobileMessage> | undefined,
-  next: ThreadItem<MobileMessage>,
-): ThreadItem<MobileMessage> {
+  previous: TranscriptEntry<MobileMessage> | undefined,
+  next: TranscriptEntry<MobileMessage>,
+): TranscriptEntry<MobileMessage> {
   if (!previous || previous.kind !== next.kind) return next;
   if (previous.kind === "message" && next.kind === "message") {
     return previous.message === next.message ? previous : next;
   }
   if (
-    previous.kind === "voiceChat" &&
-    next.kind === "voiceChat" &&
+    previous.kind !== "message" &&
+    next.kind !== "message" &&
     previous.key === next.key &&
     previous.messages.length === next.messages.length &&
     previous.messages.every((message, index) => message === next.messages[index])
@@ -177,12 +179,12 @@ export function useThreadRows({
     () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
     [visibleMessages, readSeq, snap?.olderCursor, userId],
   );
-  const prevItemsRef = useRef<Map<string, ThreadItem<MobileMessage>>>(new Map());
+  const prevItemsRef = useRef<Map<string, TranscriptEntry<MobileMessage>>>(new Map());
   const prevContinuedSenderIds = useRef<ReadonlySet<string>>(new Set());
-  // Group calls in reading order, then reverse for the inverted list.
+  // Group calls and approval stacks in reading order, then reverse for the inverted list.
   const { liveItems, continuedSenderIds } = useMemo(() => {
-    const rawItems = groupVoiceChats(visibleMessages);
-    const nextMap = new Map<string, ThreadItem<MobileMessage>>();
+    const rawItems = groupTranscriptApprovalStacks(groupVoiceChats(visibleMessages));
+    const nextMap = new Map<string, TranscriptEntry<MobileMessage>>();
     const retainedItems = rawItems.map((item) => {
       const key = threadItemKey(item);
       const retained = retainThreadItem(prevItemsRef.current.get(key), item);
@@ -193,7 +195,11 @@ export function useThreadRows({
     const nextContinued = retainSet(
       prevContinuedSenderIds.current,
       continuedSenderMessageIds(
-        retainedItems,
+        retainedItems.map((item) =>
+          item.kind === "approvalStack"
+            ? { kind: "message" as const, message: item.messages[0]! }
+            : item,
+        ),
         separatorIds,
         unreadDividerId,
         hasSenderLabelContent,
@@ -347,7 +353,7 @@ export function useThreadRows({
   );
 
   const firstVisibleMessageId = visibleMessages[0]?.id;
-  const renderItemImplRef = useRef(({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
+  const renderEntry = ({ item }: ListRenderItemInfo<TranscriptEntry<MobileMessage>>) =>
     item.kind === "voiceChat" ? (
       <View
         style={[
@@ -373,12 +379,7 @@ export function useThreadRows({
           onStartSelection={rowActions.startSelection}
         />
       </View>
-    ) : (
-      renderMessageRow(item.message)
-    ),
-  );
-  renderItemImplRef.current = ({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
-    item.kind === "voiceChat" ? (
+    ) : item.kind === "approvalStack" ? (
       <View
         style={[
           rowStyles.row,
@@ -395,20 +396,16 @@ export function useThreadRows({
             afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
           />
         ) : null}
-        <VoiceChatCard
-          callClock={callClock}
-          group={item}
-          selectedIds={selectedIds}
-          onToggleSelection={rowActions.toggleSelection}
-          onStartSelection={rowActions.startSelection}
-        />
+        <ApprovalStack group={item} renderMessage={(message) => renderMessageRow(message)} />
       </View>
     ) : (
       renderMessageRow(item.message)
     );
+  const renderItemImplRef = useRef(renderEntry);
+  renderItemImplRef.current = renderEntry;
 
   const renderItem = useCallback(
-    (info: ListRenderItemInfo<ThreadItem<MobileMessage>>) => renderItemImplRef.current(info),
+    (info: ListRenderItemInfo<TranscriptEntry<MobileMessage>>) => renderItemImplRef.current(info),
     [],
   );
 
