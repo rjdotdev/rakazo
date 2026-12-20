@@ -242,6 +242,18 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
   );
 });
 
+it("adds a webhook preset, labels it, and saves it as a webhook trigger", async () => {
+  await press("Edit routine");
+  await press("Linear webhook");
+  expect(container.textContent).toContain("Remove Linear webhook");
+  await press("Save");
+  expect(state.saveBotRoutine).toHaveBeenCalledWith(
+    "bot-1",
+    { update: { routineId: "routine-1", webhookEnabled: true } },
+    { addsWebhook: true },
+  );
+});
+
 it("confirms before removing a chat app whose message filter would go with it", async () => {
   const chatted = {
     ...routine,

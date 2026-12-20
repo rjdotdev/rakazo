@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
+import type { WebhookPresetId } from "@rakazo/core/routine-presets";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
   Button,
@@ -99,6 +100,14 @@ export function RoutineEditor({
   const fieldId = useId();
   // Going back or closing with unsaved edits asks first; a clean editor leaves at once.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const [webhookPresetState, setWebhookPresetState] = useState<{
+    key: string | null;
+    preset: WebhookPresetId | null;
+  }>({ key: editing?.id ?? null, preset: null });
+  const webhookPreset =
+    draft.webhookEnabled && webhookPresetState.key === (editing?.id ?? null)
+      ? webhookPresetState.preset
+      : null;
   // The run time a one-time routine starts with is made from the clock, so remember it per routine.
   // Only an unarmed one-time routine starts with one; any other keeps an edit made while saving.
   const openedRunAt = () =>
@@ -302,7 +311,14 @@ export function RoutineEditor({
                 path={webhook.path}
                 secret={webhook.secret}
                 configured={webhook.configured}
-                onRemove={() => onChange({ ...draft, webhookEnabled: false })}
+                preset={webhookPreset}
+                onPresetChange={(preset) =>
+                  setWebhookPresetState({ key: editing?.id ?? null, preset })
+                }
+                onRemove={() => {
+                  setWebhookPresetState({ key: editing?.id ?? null, preset: null });
+                  onChange({ ...draft, webhookEnabled: false });
+                }}
                 onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
@@ -421,6 +437,9 @@ export function RoutineEditor({
               emailAvailable={Boolean(email)}
               webhookConfigured={webhook.configured}
               onEnsureWebhook={onEnsureWebhook}
+              onSelectWebhookPreset={(preset) =>
+                setWebhookPresetState({ key: editing?.id ?? null, preset })
+              }
             />
           )}
         </div>

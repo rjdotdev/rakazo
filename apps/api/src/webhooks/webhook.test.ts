@@ -338,6 +338,138 @@ describe("signed webhook deliveries", () => {
   });
 });
 
+describe("preset HMAC-verified webhook deliveries", () => {
+  const hmacHex = (raw: string, secret = SECRET) =>
+    createHmac("sha256", secret).update(raw).digest("hex");
+
+  it("verifies Linear, Sentry, and PagerDuty signatures, filters routines, and deduplicates on raw body", async () => {
+    const linearBody = JSON.stringify({
+      action: "create",
+      type: "Issue",
+      data: { team: { key: "ENG" }, priority: 1 },
+    });
+    const sentryBody = JSON.stringify({
+      action: "created",
+      data: { issue: { level: "error", project: { slug: "web-app" } } },
+    });
+    const pagerdutyBody = JSON.stringify({
+      event: {
+        event_type: "incident.triggered",
+        data: { urgency: "high", service: { summary: "api" } },
+      },
+    });
+    const deps = createDeps({
+      routines: [
+        {
+          ...WEBHOOK_ROUTINE,
+          id: "r-linear",
+          eventFilters: { webhook: { where: { type: ["Issue"], team: ["ENG"] } } },
+        },
+        {
+          ...WEBHOOK_ROUTINE,
+          id: "r-sentry",
+          eventFilters: { webhook: { where: { resource: ["issue"], project: ["web-app"] } } },
+        },
+        {
+          ...WEBHOOK_ROUTINE,
+          id: "r-pd",
+          eventFilters: {
+            webhook: { where: { event: ["incident.triggered"], urgency: ["high"] } },
+          },
+        },
+      ],
+    });
+    const app = mount(deps);
+
+    const linearRes = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "linear-signature": hmacHex(linearBody),
+        "idempotency-key": "spoofed-1",
+      },
+      body: linearBody,
+    });
+    expect(linearRes.status).toBe(200);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).toContain(
+      "[Inbound Event: linear.Issue.create]",
+    );
+
+    const linearReplay = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "linear-signature": hmacHex(linearBody),
+        "idempotency-key": "spoofed-2",
+      },
+      body: linearBody,
+    });
+    expect(linearReplay.status).toBe(200);
+    const linearDigest = createHash("sha256").update(linearBody).digest("base64url");
+    expect(deps.sendUserMessage.mock.calls[0]?.[0].clientNonce).toBe(
+      `webhook:bot-1:${linearDigest}`,
+    );
+    expect(deps.sendUserMessage.mock.calls[1]?.[0].clientNonce).toBe(
+      `webhook:bot-1:${linearDigest}`,
+    );
+
+    const sentryRes = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "sentry-hook-signature": hmacHex(sentryBody),
+        "sentry-hook-resource": "issue",
+      },
+      body: sentryBody,
+    });
+    expect(sentryRes.status).toBe(200);
+    expect(deps.sendUserMessage.mock.calls[2]?.[0].prompt).toContain(
+      "[Inbound Event: sentry.issue.created]",
+    );
+
+    const pdRes = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-pagerduty-signature": `v1=${hmacHex(pagerdutyBody, "old-key")}, v1=${hmacHex(pagerdutyBody)}`,
+      },
+      body: pagerdutyBody,
+    });
+    expect(pdRes.status).toBe(200);
+    expect(deps.sendUserMessage.mock.calls[3]?.[0].prompt).toContain(
+      "[Inbound Event: pagerduty.incident.triggered]",
+    );
+  });
+
+  it("rejects invalid preset signatures and ambiguous multi-preset headers with 401", async () => {
+    const body = JSON.stringify({ action: "create", type: "Issue" });
+    const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
+    const app = mount(deps);
+
+    const badSig = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "linear-signature": hmacHex(body, "wrong-secret"),
+      },
+      body,
+    });
+    expect(badSig.status).toBe(401);
+
+    const ambiguous = await app.request("/api/v1/bots/bot-1/webhook", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "linear-signature": hmacHex(body),
+        "sentry-hook-signature": hmacHex(body),
+      },
+      body,
+    });
+    expect(ambiguous.status).toBe(401);
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+  });
+});
+
 describe("inbound webhook HTTP route", () => {
   it("rejects missing authorization", async () => {
     const deps = createDeps();

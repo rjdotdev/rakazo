@@ -13,9 +13,9 @@ export function inboundEventName(value: unknown): string {
   return /^[a-z0-9._-]{1,100}$/i.test(trimmed) ? trimmed : "webhook";
 }
 
-export function formatWebhookPrompt(payload: Record<string, unknown>): string {
+export function formatWebhookPrompt(payload: Record<string, unknown>, event?: string): string {
   return formatUntrustedDeliveryPayload(
-    `[Inbound Event: ${inboundEventName(payload.event)}]`,
+    `[Inbound Event: ${inboundEventName(event ?? payload.event)}]`,
     payload,
   );
 }

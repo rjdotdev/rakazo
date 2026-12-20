@@ -21,6 +21,7 @@ import JSON5 from "json5";
 import { messagingProviderNamed } from "../messaging/messaging-providers.js";
 import { isRecord } from "../primitives/records.js";
 import { nextCronDateAcrossStrict } from "../routines/schedule.js";
+import { WEBHOOK_PRESETS } from "../routines/webhook-presets.js";
 import { buildSkillMd, parseSkillMd } from "../skills/agent-skill.js";
 import { GrokBotExportError } from "./bot-export-error.js";
 import { looksLikeCredential } from "./credentials.js";
@@ -649,7 +650,10 @@ export function mergeGrokBots(bots: readonly GrokBot[]): GrokBot[] {
 
 const CLOCK_TRIGGERS = new Set(["", "schedule", "scheduled", "time", "cron", "interval"]);
 /** Services that start a routine by calling a webhook. */
-const WEBHOOK_TRIGGERS = new Set(["webhook", "linear", "sentry", "pagerduty"]);
+const WEBHOOK_TRIGGERS = new Set<string>([
+  "webhook",
+  ...WEBHOOK_PRESETS.map((preset) => preset.id),
+]);
 const GIT_TRIGGERS = new Set(["github"]);
 const EMAIL_TRIGGERS = new Set(["email"]);
 

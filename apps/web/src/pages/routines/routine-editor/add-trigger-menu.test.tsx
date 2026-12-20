@@ -24,6 +24,7 @@ it.each([
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const draft = { ...emptyRoutineDraftState(), useComputer: true };
     const onChange = vi.fn();
+    const onSelectWebhookPreset = vi.fn();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () =>
       root.render(
@@ -35,6 +36,7 @@ it.each([
           emailAvailable
           webhookConfigured
           onEnsureWebhook={async () => undefined}
+          onSelectWebhookPreset={onSelectWebhookPreset}
         />,
       ),
     );
@@ -64,6 +66,7 @@ it("offers one disabled chat message trigger when no chat app is enabled", async
         emailAvailable
         webhookConfigured
         onEnsureWebhook={async () => undefined}
+        onSelectWebhookPreset={vi.fn()}
       />,
     ),
   );
@@ -76,5 +79,42 @@ it("offers one disabled chat message trigger when no chat app is enabled", async
   );
   expect(messageItems.map((node) => node.textContent)).toEqual(["Chat message"]);
   expect(messageItems[0]?.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => root.unmount());
+});
+
+it("opens webhook presets and selects one while turning Use my computer off", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const draft = { ...emptyRoutineDraftState(), useComputer: true };
+  const onChange = vi.fn();
+  const onSelectWebhookPreset = vi.fn();
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () =>
+    root.render(
+      <AddTriggerMenu
+        draft={draft}
+        onChange={onChange}
+        fieldId="routine"
+        messageProviders={[]}
+        emailAvailable
+        webhookConfigured
+        onEnsureWebhook={async () => undefined}
+        onSelectWebhookPreset={onSelectWebhookPreset}
+      />,
+    ),
+  );
+  const button = [...document.querySelectorAll("button")].find((node) =>
+    node.textContent?.includes("Add trigger"),
+  )!;
+  await act(async () => button.click());
+  const submenu = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
+    node.textContent?.includes("Webhook preset"),
+  )!;
+  await act(async () => submenu.click());
+  const pagerduty = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
+    node.textContent?.includes("PagerDuty"),
+  )!;
+  await act(async () => pagerduty.click());
+  expect(onSelectWebhookPreset).toHaveBeenCalledWith("pagerduty");
+  expect(onChange).toHaveBeenCalledWith({ ...draft, webhookEnabled: true, useComputer: false });
   await act(async () => root.unmount());
 });

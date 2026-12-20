@@ -7,7 +7,8 @@ import type {
   RoutineEventWhere,
 } from "@rakazo/contracts";
 import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
-import { mcpEventLabel } from "@rakazo/core/routine-presets";
+import type { WebhookPresetId } from "@rakazo/core/routine-presets";
+import { mcpEventLabel, WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -407,6 +408,8 @@ export function InboundTriggerCard({
   path,
   secret,
   configured,
+  preset,
+  onPresetChange,
   onRemove,
   onRotate,
   onReveal,
@@ -418,6 +421,8 @@ export function InboundTriggerCard({
   path: string;
   secret: string | null;
   configured: boolean;
+  preset?: WebhookPresetId | null;
+  onPresetChange?: (preset: WebhookPresetId | null) => void;
   onRemove: () => void;
   onRotate: () => void;
   onReveal: () => void;
@@ -426,6 +431,10 @@ export function InboundTriggerCard({
   children?: ReactNode;
 }) {
   const { t } = useLingui();
+  const id = useId();
+  const selectedPreset = kind === "webhook" ? webhookPresetById(preset) : undefined;
+  const presetHeader = selectedPreset?.signatureHeader;
+  const presetFields = selectedPreset?.fields.join(", ");
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -435,7 +444,13 @@ export function InboundTriggerCard({
           <Globe size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         )}
         <span className="flex-1 text-body-lg text-foreground">
-          {kind === "github" ? <Trans>Git event</Trans> : <Trans>When a webhook fires</Trans>}
+          {kind === "github" ? (
+            <Trans>Git event</Trans>
+          ) : selectedPreset ? (
+            t`${selectedPreset.name} webhook`
+          ) : (
+            <Trans>When a webhook fires</Trans>
+          )}
         </span>
         {saved && configured ? (
           <DropdownMenu>
@@ -469,9 +484,28 @@ export function InboundTriggerCard({
           <X />
         </Button>
       </div>
+      {kind === "webhook" && onPresetChange ? (
+        <Field orientation="horizontal" className="mt-2.5 w-fit">
+          <FieldLabel htmlFor={`${id}-format`} className="font-normal text-muted-foreground">
+            <Trans>Format</Trans>
+          </FieldLabel>
+          <OptionSelect<string>
+            id={`${id}-format`}
+            aria-label={t`Format`}
+            value={selectedPreset?.id ?? "custom"}
+            onValueChange={(value) =>
+              onPresetChange(value === "custom" ? null : (webhookPresetById(value)?.id ?? null))
+            }
+            options={[
+              { value: "custom", label: t`Custom` },
+              ...WEBHOOK_PRESETS.map((item) => ({ value: item.id, label: item.name })),
+            ]}
+          />
+        </Field>
+      ) : null}
       {saved && configured ? (
         <InboundKeyRows
-          kind={kind}
+          kind={selectedPreset ? "secret" : kind}
           path={path}
           secret={secret}
           onReveal={onReveal}
@@ -483,6 +517,20 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
+      {presetHeader && presetFields ? (
+        <div className="mt-2 space-y-0.5 px-0.5 text-body-sm text-muted-foreground">
+          <p>
+            <Trans>
+              Signed with <span className="font-mono text-label">{presetHeader}</span>
+            </Trans>
+          </p>
+          <p>
+            <Trans>
+              Filter fields: <span className="font-mono text-label">{presetFields}</span>
+            </Trans>
+          </p>
+        </div>
+      ) : null}
       {children}
     </div>
   );
