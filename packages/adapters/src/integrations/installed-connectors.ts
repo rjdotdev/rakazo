@@ -25,7 +25,7 @@ import {
   readRemoteMcpResource,
 } from "../mcp/remote-mcp.js";
 import { localSchemaReference } from "../models/endpoints/openai-tool-parameters.js";
-import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
+import { RESERVED_LOCAL_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import {
   CATALOG_EXECUTE,
   catalogEntries,
@@ -251,7 +251,7 @@ export class InstalledConnectorProvider implements ConnectorProvider {
       );
       tools.push(...groups.flat());
     }
-    return disambiguateInstalledToolNames(tools, BUILTIN_AGENT_TOOL_NAMES);
+    return disambiguateInstalledToolNames(tools, RESERVED_LOCAL_TOOL_NAMES);
   }
 
   private async discoverInstall(

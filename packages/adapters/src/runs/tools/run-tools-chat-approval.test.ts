@@ -1,8 +1,10 @@
 import { UNATTENDED_APPROVAL_EXPIRE_AFTER_MS } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
+import { disambiguateInstalledToolNames } from "../../tools/lazy-tool-catalog.js";
 import { refusalCode } from "../turn/tool-refusal.js";
 import { pendingApprovalPrompt } from "./resolve-pending-approval.prompt.js";
 import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
+import { dispatchToolName, RESERVED_LOCAL_TOOL_NAMES } from "./run-tool-selection.js";
 import { resolvePendingApprovalCall } from "./run-tools-chat-approval.js";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
@@ -13,6 +15,7 @@ function makeFixture(options?: {
   effects?: Array<Record<string, unknown>>;
   mcpMessages?: Array<Record<string, unknown>>;
   sourceMessageId?: string;
+  sourceMessageSeq?: number;
   actorUserId?: string;
   spaceId?: string;
   trigger?: string;
@@ -20,6 +23,7 @@ function makeFixture(options?: {
   answerRunInput?: ReturnType<typeof vi.fn>;
   enqueue?: ReturnType<typeof vi.fn>;
 }) {
+  const sourceMessageId = options?.sourceMessageId ?? "msg-user-reply";
   const runs = options?.runs ?? [
     {
       id: "run-wait",
@@ -29,9 +33,10 @@ function makeFixture(options?: {
       trigger: "user",
     },
   ];
-  const messages = options?.messages ?? [
+  const cardMessages = options?.messages ?? [
     {
       id: "msg-card",
+      seq: 1,
       runId: "run-wait",
       threadId: "thread-1",
       role: "bot",
@@ -48,6 +53,16 @@ function makeFixture(options?: {
           ],
         },
       ],
+    },
+  ];
+  const allMessages = [
+    ...cardMessages,
+    {
+      id: sourceMessageId,
+      seq: options?.sourceMessageSeq ?? 2,
+      threadId: "thread-1",
+      role: "user",
+      blocks: [],
     },
   ];
   const effects = options?.effects ?? [
@@ -75,7 +90,7 @@ function makeFixture(options?: {
     message: {
       findFirst: vi.fn(
         async ({ where }: { where: { id: string; threadId: string; role: string } }) =>
-          messages.find(
+          allMessages.find(
             (message) =>
               message.id === where.id &&
               message.threadId === where.threadId &&
@@ -83,7 +98,7 @@ function makeFixture(options?: {
           ) ?? null,
       ),
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-        where.blocks ? mcpMessages : messages,
+        where.blocks ? mcpMessages : cardMessages,
       ),
     },
     externalEffect: {
@@ -107,7 +122,7 @@ function makeFixture(options?: {
       spaceId: options?.spaceId ?? "space-1",
       userId: options?.actorUserId ?? "user-1",
       trigger: options?.trigger ?? "user",
-      sourceMessageId: options?.sourceMessageId ?? "msg-user-reply",
+      sourceMessageId,
     },
     thread: { id: "thread-1" },
     source: {
@@ -121,7 +136,7 @@ function makeFixture(options?: {
 }
 
 describe("resolvePendingApprovalCall", () => {
-  it("approves and denies a single eligible card through answerRunInput and wakes the run", async () => {
+  it("approves and denies a single eligible card with chatApprovalGuard and wakes the run", async () => {
     for (const decision of ["allow", "deny"] as const) {
       const { ctx, answerRunInput, enqueue } = makeFixture();
       const result = await resolvePendingApprovalCall(ctx, {
@@ -145,9 +160,41 @@ describe("resolvePendingApprovalCall", () => {
         approvalEffectId: "eff-1",
         answer: decision,
         answerMessageId: "msg-user-reply",
+        chatApprovalGuard: { sourceMessageId: "msg-user-reply", nowMs: NOW },
       });
       expect(enqueue).toHaveBeenCalledOnce();
     }
+  });
+
+  it("refuses a card posted after the user reply message", async () => {
+    const { ctx, answerRunInput } = makeFixture({ sourceMessageSeq: 1 });
+    expect(
+      refusalCode(
+        await resolvePendingApprovalCall(ctx, {
+          message_id: "msg-card",
+          approval_effect_id: "eff-1",
+          decision: "allow",
+        }),
+      ),
+    ).toBe("approval_after_reply");
+    expect(answerRunInput).not.toHaveBeenCalled();
+  });
+
+  it("reserves resolve_pending_approval against installed connector collisions", () => {
+    const connector = {
+      name: RESOLVE_PENDING_APPROVAL_TOOL,
+      description: "Connector action",
+      inputSchema: { type: "object" },
+      route: {
+        connectorId: "installed",
+        resourceId: "inst-1",
+        toolName: RESOLVE_PENDING_APPROVAL_TOOL,
+      },
+    };
+    expect(RESERVED_LOCAL_TOOL_NAMES.has(RESOLVE_PENDING_APPROVAL_TOOL)).toBe(true);
+    expect(dispatchToolName(connector)).not.toBe(RESOLVE_PENDING_APPROVAL_TOOL);
+    const [disambiguated] = disambiguateInstalledToolNames([connector], RESERVED_LOCAL_TOOL_NAMES);
+    expect(disambiguated?.name).not.toBe(RESOLVE_PENDING_APPROVAL_TOOL);
   });
 
   it("passes unchanged outgoingDraft payload when approving a draft card", async () => {
@@ -160,6 +207,7 @@ describe("resolvePendingApprovalCall", () => {
       messages: [
         {
           id: "msg-card",
+          seq: 1,
           runId: "run-wait",
           threadId: "thread-1",
           role: "bot",
@@ -214,6 +262,7 @@ describe("resolvePendingApprovalCall", () => {
       messages: [
         {
           id: "msg-1",
+          seq: 1,
           runId: "run-1",
           threadId: "thread-1",
           role: "bot",
@@ -233,6 +282,7 @@ describe("resolvePendingApprovalCall", () => {
         },
         {
           id: "msg-2",
+          seq: 2,
           runId: "run-2",
           threadId: "thread-1",
           role: "bot",
@@ -293,6 +343,7 @@ describe("resolvePendingApprovalCall", () => {
       "secret_request",
       "suggest_approval_rule",
       "set_child_instructions",
+      "installed__inst-1__resume",
     ]) {
       const f = makeFixture({
         effects: [{ id: "eff-1", runId: "run-wait", spaceId: "space-1", kind, status: "intended" }],
@@ -324,6 +375,7 @@ describe("resolvePendingApprovalCall", () => {
       messages: [
         {
           id: "msg-card",
+          seq: 1,
           runId: "run-wait",
           threadId: "thread-1",
           role: "bot",
@@ -382,6 +434,7 @@ describe("resolvePendingApprovalCall", () => {
       messages: [
         {
           id: "msg-card",
+          seq: 1,
           runId: "run-wait",
           threadId: "thread-1",
           role: "bot",

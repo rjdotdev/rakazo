@@ -38,6 +38,7 @@ function makeCandidate(
     runSpaceId: "space-1",
     trigger: "user",
     messageId: "msg-1",
+    messageSeq: 1,
     createdAt: new Date(NOW - 5_000),
     block: makeAsk(),
     effect: {
@@ -58,6 +59,7 @@ describe("selectSingleChatPendingApproval", () => {
       actorUserId: "user-1",
       spaceId: "space-1",
       candidates: [makeCandidate()],
+      maxMessageSeq: 2,
       nowMs: NOW,
     });
     expect(result).toEqual({
@@ -70,6 +72,28 @@ describe("selectSingleChatPendingApproval", () => {
         text: "Allow sending email?",
       },
     });
+  });
+
+  it("rejects cards posted at or after the reply sequence", () => {
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        spaceId: "space-1",
+        candidates: [makeCandidate({ messageSeq: 5 })],
+        maxMessageSeq: 5,
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "after_reply" });
+
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        spaceId: "space-1",
+        candidates: [makeCandidate({ messageSeq: 6 })],
+        maxMessageSeq: 5,
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "after_reply" });
   });
 
   it("ignores already-answered cards when one unanswered card remains", () => {
@@ -204,7 +228,7 @@ describe("selectSingleChatPendingApproval", () => {
     }
   });
 
-  it("classifies sensitive tools, requests, and catalog-wrapped actions as ineligible", () => {
+  it("classifies sensitive tools, watches, MCP continuations, and catalog-wrapped actions as ineligible", () => {
     const effects: Array<{ kind: string; request?: unknown }> = [
       { kind: "request_purchase" },
       { kind: "paid_request" },
@@ -219,6 +243,9 @@ describe("selectSingleChatPendingApproval", () => {
       { kind: "user_computer_shell" },
       { kind: "user_computer_act" },
       { kind: "create_space" },
+      { kind: "resume" },
+      { kind: "installed__install-1__resume" },
+      { kind: "mcp__server__resume" },
       { kind: "update_bot", request: { previousInstructions: "", instructions: "new" } },
       { kind: "browser_act", request: { purchase: { amount: "$10" } } },
       { kind: "browser_act", request: { cardUse: { card: "Visa" } } },
@@ -226,13 +253,37 @@ describe("selectSingleChatPendingApproval", () => {
       { kind: "browser_act", request: { actions: [{ kind: "fill_card", ref: "e1" }] } },
       { kind: "browser_act", request: { actions: [{ kind: "fill_secret", ref: "e1" }] } },
       { kind: "schedule_create", request: { watch: { kind: "command", command: "ls" } } },
-      { kind: "schedule_update", request: { watch: { kind: "url", url: "https://example.test" } } },
+      {
+        kind: "schedule_create",
+        request: { watch: { kind: "http", url: "https://example.test" } },
+      },
+      {
+        kind: "schedule_create",
+        request: { watch: { kind: "restock", url: "https://example.test/item" } },
+      },
+      {
+        kind: "schedule_create",
+        request: { watch: JSON.stringify({ kind: "command", command: "ls" }) },
+      },
+      {
+        kind: "schedule_create",
+        request: { watch: JSON.stringify({ kind: "http", url: "https://example.test" }) },
+      },
+      { kind: "schedule_create", request: { watch: "not-json" } },
       {
         kind: CATALOG_APPROVAL_TOOL,
         request: [
           CATALOG_APPROVAL_TOOL,
           "direct",
           { route: { toolName: "send_mac_message" }, args: {} },
+        ],
+      },
+      {
+        kind: CATALOG_APPROVAL_TOOL,
+        request: [
+          CATALOG_APPROVAL_TOOL,
+          "direct",
+          { route: { toolName: "resume" }, args: { execution_id: "exec-1" } },
         ],
       },
       {

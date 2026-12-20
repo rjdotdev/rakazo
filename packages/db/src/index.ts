@@ -100,6 +100,7 @@ export * from "./spaces/spaces.js";
 export * from "./speech/costs.js";
 export * from "./threads/approval-locks.js";
 export * from "./threads/chat-alerts.js";
+export * from "./threads/chat-approval.js";
 export {
   eventsAfter,
   followThreadEvents,

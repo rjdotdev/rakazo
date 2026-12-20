@@ -1,15 +1,15 @@
-import type { MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
+import type { MessageBlock, OutgoingDraft, RoutineWatch } from "@rakazo/contracts";
+import { CATALOG_APPROVAL_TOOL, RoutineWatchSchema } from "@rakazo/contracts";
 import { isRecord } from "../primitives/records.js";
 import {
   approvalCardExpires,
   isApprovalAskBlock,
-  toolRequiresExplicitApproval,
+  toolAllowsStandingApproval,
   unattendedApprovalExpireAfterMs,
 } from "../runs/action-approval.js";
 
 /**
- * Approval tools that must stay click-only even when not in EXPLICIT_APPROVAL_BUILTIN_TOOLS:
+ * Approval tools that must stay click-only even when standing rules exist:
  * payments, credentials, own-computer grants, own instruction/settings changes, and new spaces.
  */
 const CHAT_SENSITIVE_APPROVAL_TOOLS: ReadonlySet<string> = new Set([
@@ -30,6 +30,12 @@ const ROUTINE_TOOLS: ReadonlySet<string> = new Set([
   "schedule_create",
   "schedule_update",
   "create_child_routine",
+]);
+
+const MANDATORY_APPROVAL_WATCH_KINDS: ReadonlySet<RoutineWatch["kind"]> = new Set([
+  "command",
+  "http",
+  "restock",
 ]);
 
 const SENSITIVE_REQUEST_KEYS = [
@@ -69,6 +75,7 @@ export type ChatPendingApprovalCandidate = {
   runSpaceId: string;
   trigger: string;
   messageId: string;
+  messageSeq?: number;
   createdAt: Date | number;
   block: AskBlock;
   effect?: {
@@ -83,7 +90,28 @@ export type ChatPendingApprovalCandidate = {
 
 export type ChatPendingApprovalSelection =
   | { kind: "eligible"; approval: ChatPendingApproval }
-  | { kind: "none" | "multiple" | "sensitive" | "expired" | "unauthorized" | "missing_effect" };
+  | {
+      kind:
+        | "none"
+        | "multiple"
+        | "sensitive"
+        | "expired"
+        | "unauthorized"
+        | "missing_effect"
+        | "after_reply";
+    };
+
+function parseRoutineWatch(value: unknown): RoutineWatch | undefined {
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const parsed = RoutineWatchSchema.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
 
 function isUnattendedApprovalExpired(input: {
   trigger: string;
@@ -112,7 +140,7 @@ export function isSensitiveApprovalBlock(block: AskBlock): boolean {
 
 function isSensitiveToolName(toolName: string): boolean {
   const normalized = toolName.trim().toLowerCase();
-  return toolRequiresExplicitApproval(normalized) || CHAT_SENSITIVE_APPROVAL_TOOLS.has(normalized);
+  return !toolAllowsStandingApproval(normalized) || CHAT_SENSITIVE_APPROVAL_TOOLS.has(normalized);
 }
 
 function isSensitiveArgs(toolName: string, args: unknown): boolean {
@@ -122,9 +150,9 @@ function isSensitiveArgs(toolName: string, args: unknown): boolean {
     const value = args[key];
     if (value !== undefined && value !== null && value !== false) return true;
   }
-  if (ROUTINE_TOOLS.has(normalized) && isRecord(args.watch)) {
-    const watchKind = args.watch.kind;
-    if (watchKind === "command" || watchKind === "url") return true;
+  if (ROUTINE_TOOLS.has(normalized) && args.watch !== undefined && args.watch !== null) {
+    const watch = parseRoutineWatch(args.watch);
+    if (!watch || MANDATORY_APPROVAL_WATCH_KINDS.has(watch.kind)) return true;
   }
   if (normalized === "browser_act" && Array.isArray(args.actions)) {
     for (const action of args.actions) {
@@ -174,13 +202,14 @@ export function isSensitiveApprovalEffect(effect: { kind: string; request?: unkn
 /**
  * Selects the sole pending approval card eligible for chat-reply resolution.
  * Returns a typed refusal reason whenever zero, multiple, expired, unauthorized,
- * missing-effect, or sensitive cards are present.
+ * post-reply, missing-effect, or sensitive cards are present.
  */
 export function selectSingleChatPendingApproval(input: {
   actorUserId: string;
   spaceId: string;
   candidates: readonly ChatPendingApprovalCandidate[];
   hasOtherPendingCard?: boolean;
+  maxMessageSeq?: number;
   nowMs?: number;
 }): ChatPendingApprovalSelection {
   const active: ChatPendingApprovalCandidate[] = [];
@@ -210,6 +239,12 @@ export function selectSingleChatPendingApproval(input: {
   const target = active[0]!;
   if (target.runSpaceId !== input.spaceId || target.runUserId !== input.actorUserId) {
     return { kind: "unauthorized" };
+  }
+  if (
+    input.maxMessageSeq !== undefined &&
+    (target.messageSeq === undefined || target.messageSeq >= input.maxMessageSeq)
+  ) {
+    return { kind: "after_reply" };
   }
   if (isSensitiveApprovalBlock(target.block)) return { kind: "sensitive" };
 

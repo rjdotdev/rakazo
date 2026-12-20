@@ -1,16 +1,13 @@
-import type { ChatPendingApprovalCandidate, ChatPendingApprovalSelection } from "@rakazo/core";
-import {
-  BACKGROUND_HELPER_TRIGGER,
-  isApprovalAskBlock,
-  isSecretAskBlock,
-  selectSingleChatPendingApproval,
-} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { storedMessageBlocks } from "@rakazo/db";
+import { loadThreadPendingApproval, storedMessageBlocks } from "@rakazo/db";
 import { z } from "zod";
 import type { RunContext } from "../assembly/run-context.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { wakeRun } from "../wakeups/wake-run.js";
+import {
+  PENDING_APPROVAL_INLINE_REFUSALS,
+  PENDING_APPROVAL_REFUSALS,
+} from "./resolve-pending-approval.prompt.js";
 
 const ResolvePendingApprovalArgsSchema = z.strictObject({
   message_id: z.string().trim().min(1),
@@ -18,35 +15,11 @@ const ResolvePendingApprovalArgsSchema = z.strictObject({
   decision: z.enum(["allow", "deny"]),
 });
 
-const REFUSALS: Record<
-  Exclude<ChatPendingApprovalSelection["kind"], "eligible">,
-  [string, string]
-> = {
-  none: ["no_pending_approval", "No eligible pending approval card was found in this chat."],
-  multiple: [
-    "multiple_pending_approvals",
-    "More than one approval card is pending in this chat; ask the user to answer on the card.",
-  ],
-  sensitive: [
-    "sensitive_approval",
-    "This approval card requires answering directly on the card instead of in chat.",
-  ],
-  expired: ["approval_expired", "This approval card has expired and cannot be answered."],
-  unauthorized: [
-    "unauthorized_actor",
-    "Only the user who owns this approval request can answer it.",
-  ],
-  missing_effect: [
-    "approval_effect_missing",
-    "This approval card is no longer awaiting a decision.",
-  ],
-};
-
 /** Returns the sole eligible pending approval card on an owner's direct user chat turn. */
 export async function loadPendingApprovalForTurn(
   deps: { prisma: PrismaClient; now?: () => Date },
   input: {
-    run: { trigger: string; spaceId: string; userId: string };
+    run: { trigger: string; spaceId: string; userId: string; sourceMessageId?: string | null };
     threadId: string;
     ownerStartedRun: boolean;
     nonOwnerChatRun: boolean;
@@ -59,7 +32,8 @@ export async function loadPendingApprovalForTurn(
     !input.ownerStartedRun ||
     input.nonOwnerChatRun ||
     input.hasTurnCheckpoint ||
-    input.currentTurnRole !== "user"
+    input.currentTurnRole !== "user" ||
+    !input.run.sourceMessageId
   ) {
     return undefined;
   }
@@ -67,128 +41,10 @@ export async function loadPendingApprovalForTurn(
     threadId: input.threadId,
     spaceId: input.run.spaceId,
     actorUserId: input.run.userId,
+    sourceMessageId: input.run.sourceMessageId,
     nowMs: (deps.now?.() ?? new Date()).getTime(),
   });
   return selection.kind === "eligible" ? selection.approval : undefined;
-}
-
-async function loadThreadPendingApproval(
-  prisma: PrismaClient,
-  input: {
-    threadId: string;
-    spaceId: string;
-    actorUserId: string;
-    nowMs?: number;
-  },
-): Promise<ChatPendingApprovalSelection> {
-  const waitingRuns = await prisma.run.findMany({
-    where: {
-      spaceId: input.spaceId,
-      status: "waiting_input",
-      OR: [
-        { threadId: input.threadId },
-        { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId: input.threadId } },
-      ],
-    },
-    select: { id: true, status: true, userId: true, spaceId: true, trigger: true },
-  });
-  if (waitingRuns.length === 0) return { kind: "none" };
-
-  const runById = new Map(waitingRuns.map((run) => [run.id, run]));
-  const messages = await prisma.message.findMany({
-    where: {
-      threadId: input.threadId,
-      role: "bot",
-      runId: { in: waitingRuns.map((run) => run.id) },
-    },
-    select: { id: true, runId: true, createdAt: true, blocks: true },
-  });
-
-  const rawCards: Array<{
-    messageId: string;
-    runId: string;
-    createdAt: Date;
-    block: Extract<ReturnType<typeof storedMessageBlocks>[number], { kind: "ask" }>;
-  }> = [];
-  let hasSecretAsk = false;
-  for (const message of messages) {
-    if (!message.runId || !runById.has(message.runId)) continue;
-    for (const block of storedMessageBlocks(message)) {
-      if (block.kind !== "ask") continue;
-      if (isSecretAskBlock(block) && block.status !== "answered") {
-        hasSecretAsk = true;
-        continue;
-      }
-      if (isApprovalAskBlock(block) && block.status !== "answered") {
-        rawCards.push({
-          messageId: message.id,
-          runId: message.runId,
-          createdAt: message.createdAt,
-          block,
-        });
-      }
-    }
-  }
-  if (rawCards.length === 0) return { kind: "none" };
-
-  const effectIds = [
-    ...new Set(
-      rawCards.flatMap((card) =>
-        card.block.approvalEffectId ? [card.block.approvalEffectId] : [],
-      ),
-    ),
-  ];
-  const [effects, mcpMessages] = await Promise.all([
-    effectIds.length > 0
-      ? prisma.externalEffect.findMany({
-          where: { id: { in: effectIds }, spaceId: input.spaceId },
-          select: { id: true, runId: true, spaceId: true, kind: true, status: true, request: true },
-        })
-      : Promise.resolve([]),
-    hasSecretAsk
-      ? Promise.resolve([])
-      : prisma.message.findMany({
-          where: {
-            threadId: input.threadId,
-            role: "bot",
-            blocks: { array_contains: [{ kind: "mcp_approval" }] },
-          },
-          select: { id: true, blocks: true },
-        }),
-  ]);
-  const effectById = new Map(effects.map((effect) => [effect.id, effect]));
-  const hasPendingMcpCard = mcpMessages.some((message) =>
-    storedMessageBlocks(message).some(
-      (block) => block.kind === "mcp_approval" && (block.status ?? "pending") === "pending",
-    ),
-  );
-
-  const candidates: ChatPendingApprovalCandidate[] = rawCards.map((card) => {
-    const run = runById.get(card.runId)!;
-    const effect = card.block.approvalEffectId
-      ? effectById.get(card.block.approvalEffectId)
-      : undefined;
-    return {
-      threadId: input.threadId,
-      runId: run.id,
-      runStatus: run.status,
-      runUserId: run.userId,
-      runSpaceId: run.spaceId,
-      trigger: run.trigger,
-      messageId: card.messageId,
-      createdAt: card.createdAt,
-      block: card.block,
-      ...(effect ? { effect } : {}),
-    };
-  });
-
-  return selectSingleChatPendingApproval({
-    actorUserId: input.actorUserId,
-    spaceId: input.spaceId,
-    candidates,
-    hasOtherPendingCard: hasSecretAsk || hasPendingMcpCard,
-    nowMs: input.nowMs,
-  });
 }
 
 async function checkAlreadyResolved(
@@ -217,7 +73,7 @@ async function checkAlreadyResolved(
       })
     : null;
   if (!targetRun || targetRun.userId !== ctx.run.userId) {
-    return refusal(...REFUSALS.unauthorized);
+    return refusal(...PENDING_APPROVAL_REFUSALS.unauthorized);
   }
   if (
     !ask.expired &&
@@ -233,17 +89,12 @@ async function checkAlreadyResolved(
       run_id: targetRun.id,
     };
   }
-  return refusal("approval_already_answered", "This approval card was already answered.");
+  return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.alreadyAnswered);
 }
 
 export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<string, unknown>) {
   const parsed = ResolvePendingApprovalArgsSchema.safeParse(args);
-  if (!parsed.success) {
-    return refusal(
-      "invalid_approval_resolution",
-      "Provide exact message_id, approval_effect_id, and decision (allow or deny).",
-    );
-  }
+  if (!parsed.success) return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.invalidArgs);
   const { message_id: messageId, approval_effect_id: approvalEffectId, decision } = parsed.data;
   const sourceMessageId = ctx.run.sourceMessageId;
   if (
@@ -252,10 +103,7 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
     ctx.source.messagingChannelRun ||
     !sourceMessageId
   ) {
-    return refusal(
-      "pending_approval_unavailable",
-      "Approvals can only be answered from the owner's direct chat reply.",
-    );
+    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.unavailable);
   }
   const threadId = ctx.source.conversationThreadId ?? ctx.thread.id;
   const existing = await checkAlreadyResolved(ctx, {
@@ -267,21 +115,18 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
   });
   if (existing) return existing;
 
+  const nowMs = (ctx.deps.now?.() ?? new Date()).getTime();
   const selection = await loadThreadPendingApproval(ctx.deps.prisma, {
     threadId,
     spaceId: ctx.run.spaceId,
     actorUserId: ctx.run.userId,
-    nowMs: (ctx.deps.now?.() ?? new Date()).getTime(),
+    sourceMessageId,
+    nowMs,
   });
-  if (selection.kind !== "eligible") {
-    return refusal(...REFUSALS[selection.kind]);
-  }
+  if (selection.kind !== "eligible") return refusal(...PENDING_APPROVAL_REFUSALS[selection.kind]);
   const { approval } = selection;
   if (approval.messageId !== messageId || approval.approvalEffectId !== approvalEffectId) {
-    return refusal(
-      "approval_card_mismatch",
-      "The supplied card IDs do not match the single pending approval card.",
-    );
+    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.mismatch);
   }
 
   const answer =
@@ -297,6 +142,7 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
     approvalEffectId: approval.approvalEffectId,
     answer,
     answerMessageId: sourceMessageId,
+    chatApprovalGuard: { sourceMessageId, nowMs },
   });
   if (!answered) {
     const concurrent = await checkAlreadyResolved(ctx, {
@@ -307,10 +153,7 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
       sourceMessageId,
     });
     if (concurrent) return concurrent;
-    return refusal(
-      "approval_not_pending",
-      "This approval request is no longer awaiting an answer.",
-    );
+    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.notPending);
   }
   await wakeRun(ctx.deps.jobs, approval.runId);
   return {
