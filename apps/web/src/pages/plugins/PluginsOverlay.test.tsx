@@ -561,9 +561,17 @@ it("cancels an in-flight connection cleanly without showing an error", async () 
 });
 
 it("retires a late organization sign-in after cancel before starting a retry", async () => {
-  const firstBegin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  const firstBegin = deferred<{
+    connectionId: string;
+    authorizationUrl: string | null;
+    attempt?: string;
+  }>();
   const firstRevoke = deferred<{ ok: true }>();
-  const secondBegin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  const secondBegin = deferred<{
+    connectionId: string;
+    authorizationUrl: string | null;
+    attempt?: string;
+  }>();
   api.connections.beginForOrganization
     .mockReturnValueOnce(firstBegin.promise)
     .mockReturnValueOnce(secondBegin.promise);
@@ -605,11 +613,13 @@ it("retires a late organization sign-in after cancel before starting a retry", a
     firstBegin.resolve({
       connectionId: "pending-org-1",
       authorizationUrl: "https://example.test/auth",
+      attempt: "attempt-1",
     }),
   );
   await vi.waitFor(() =>
     expect(api.connections.revoke).toHaveBeenCalledExactlyOnceWith({
       connectionId: "pending-org-1",
+      attempt: "attempt-1",
     }),
   );
   expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
@@ -622,4 +632,69 @@ it("retires a late organization sign-in after cancel before starting a retry", a
   await vi.waitFor(() => expect(state.pending).toBeNull());
   expect(state.catalogError).toBeNull();
   expect(toastMock.error).not.toHaveBeenCalled();
+});
+
+it("clears pending immediately on cancel while revoke is slow, and retries failed cleanup on next connect", async () => {
+  const slowRevoke = deferred<{ ok: true }>();
+  api.connections.beginForOrganization
+    .mockResolvedValueOnce({
+      connectionId: "pending-org-2",
+      authorizationUrl: "https://example.test/auth",
+      attempt: "attempt-2",
+    })
+    .mockResolvedValueOnce({
+      connectionId: "pending-org-3",
+      authorizationUrl: "https://example.test/auth",
+      attempt: "attempt-3",
+    });
+  api.connections.complete.mockReturnValue(new Promise(() => {}));
+  api.connections.revoke
+    .mockReturnValueOnce(slowRevoke.promise)
+    .mockResolvedValueOnce({ ok: true });
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "linear",
+    name: "Linear",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item, "organization"));
+  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1));
+
+  // Cancel clears UI pending immediately even though revoke has not settled yet.
+  await act(async () => state.cancelConnect());
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.cancellableConnect).toBeNull();
+  expect(api.connections.revoke).toHaveBeenCalledExactlyOnceWith({
+    connectionId: "pending-org-2",
+    attempt: "attempt-2",
+  });
+
+  // Failed cleanup surfaces an actionable notice and is retried on the next Connect.
+  await act(async () => slowRevoke.reject(new Error("network down")));
+  await vi.waitFor(() =>
+    expect(state.catalogError).toContain("Could not finish cancelling Linear"),
+  );
+
+  await act(async () => state.connect(item, "organization"));
+  await vi.waitFor(() => expect(api.connections.revoke).toHaveBeenCalledTimes(2));
+  expect(api.connections.revoke).toHaveBeenLastCalledWith({
+    connectionId: "pending-org-2",
+    attempt: "attempt-2",
+  });
+  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
+  await act(async () => state.cancelConnect());
 });

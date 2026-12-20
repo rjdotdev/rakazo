@@ -108,6 +108,7 @@ const ConnectionBeginInput = z.object({
 const ConnectionBeginOutput = z.object({
   connectionId: Id,
   authorizationUrl: z.string().nullable(),
+  attempt: z.string().min(1).optional(),
 });
 
 export const integrationsRpc = {
@@ -367,7 +368,9 @@ export const integrationsRpc = {
         }),
       )
       .output(ConnectionSchema),
-    revoke: oc.input(z.object({ connectionId: Id })).output(z.object({ ok: z.literal(true) })),
+    revoke: oc
+      .input(z.object({ connectionId: Id, attempt: z.string().min(1).optional() }))
+      .output(z.object({ ok: z.literal(true) })),
     /** Tools the connected provider exposes. Read-only; no per-tool allowlist yet. */
     tools: oc
       .input(z.object({ connectorId: z.string(), provider: z.string() }))

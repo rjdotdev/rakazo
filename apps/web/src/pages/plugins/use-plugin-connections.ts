@@ -72,6 +72,7 @@ export function usePluginConnections({
   const connectionAttempt = useRef<AbortController | null>(null);
   const cancelledControllers = useRef(new WeakSet<AbortController>());
   const retirements = useRef(new Map<string, Promise<unknown>>());
+  const failedRetirements = useRef(new Map<string, { connectionId: string; attempt: string }>());
   const mounted = useRef(true);
   const queries = useSpaceQueries();
   const spaceRpc = useSpaceRpc();
@@ -201,8 +202,13 @@ export function usePluginConnections({
       connectionAttempt.current = controller;
       const attemptKey = catalogItemKey(item);
       if (mounted.current) setCancellableConnect(attemptKey);
-      let started: { connectionId: string; authorizationUrl: string | null } | null = null;
-      let retired = false;
+      let started: {
+        connectionId: string;
+        authorizationUrl: string | null;
+        attempt?: string;
+      } | null = null;
+      let retirementInFlight = false;
+      let retirementDone = false;
       const trackRetirement = (task: Promise<unknown>) => {
         const tracked = task.finally(() => {
           if (retirements.current.get(attemptKey) === tracked) {
@@ -212,34 +218,63 @@ export function usePluginConnections({
         retirements.current.set(attemptKey, tracked);
         return tracked;
       };
-      const retire = (attempt: { connectionId: string; authorizationUrl: string | null }) => {
-        if (retired || !cancelledControllers.current.has(controller)) return;
+      const retire = (pendingAttempt: {
+        connectionId: string;
+        authorizationUrl: string | null;
+        attempt?: string;
+      }) => {
+        if (retirementDone || retirementInFlight) return;
+        if (!cancelledControllers.current.has(controller)) return;
         if (target !== "me" && target !== "organization") return;
-        if (item.noAuth && !attempt.authorizationUrl) return;
-        retired = true;
-        const task = bestEffort(
-          "revoke cancelled sign-in",
-          client.connections.revoke({ connectionId: attempt.connectionId }).then(() => {
-            void Promise.allSettled(
-              stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-            );
-          }),
-        );
+        if (item.noAuth && !pendingAttempt.authorizationUrl) return;
+        if (!pendingAttempt.attempt) return;
+        const { connectionId, attempt } = pendingAttempt;
+        retirementInFlight = true;
+        const task = client.connections
+          .revoke({ connectionId, attempt })
+          .then(
+            () => {
+              retirementDone = true;
+              const failed = failedRetirements.current.get(attemptKey);
+              if (failed?.connectionId === connectionId && failed.attempt === attempt) {
+                failedRetirements.current.delete(attemptKey);
+              }
+              void Promise.allSettled(
+                stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+              );
+            },
+            () => {
+              failedRetirements.current.set(attemptKey, { connectionId, attempt });
+              if (mounted.current) {
+                setNotice(t`Could not finish cancelling ${item.name}. Try Connect again to retry.`);
+              }
+            },
+          )
+          .finally(() => {
+            retirementInFlight = false;
+          });
         return trackRetirement(task);
       };
       const beginBase = catalogConnectionBegin(item, target, client.connections);
       const begin = (input: Parameters<typeof beginBase>[0]) => {
         const request = beginBase(input).then(async (result) => {
           started = result;
-          if (cancelledControllers.current.has(controller)) await retire(result);
+          if (cancelledControllers.current.has(controller)) void retire(result);
           return result;
         });
         trackRetirement(Promise.allSettled([request]));
         return request;
       };
       try {
-        const previousRetirement = retirements.current.get(attemptKey);
-        if (previousRetirement) await withAbort(previousRetirement, controller.signal);
+        while (retirements.current.has(attemptKey)) {
+          await withAbort(retirements.current.get(attemptKey)!, controller.signal);
+        }
+        const failed = failedRetirements.current.get(attemptKey);
+        if (failed) {
+          if (controller.signal.aborted) throw new ConnectStopped();
+          await client.connections.revoke(failed);
+          failedRetirements.current.delete(attemptKey);
+        }
         if (controller.signal.aborted) throw new ConnectStopped();
         const result = await withAbort(
           connectCatalogItem(item, connections, {
@@ -251,7 +286,7 @@ export function usePluginConnections({
           controller.signal,
         );
         if (controller.signal.aborted) {
-          if (started) await retire(started);
+          if (started) void retire(started);
           throw new ConnectStopped();
         }
         if (result.status === "connected" && activeBotId)
@@ -269,7 +304,7 @@ export function usePluginConnections({
         return result;
       } catch (error) {
         if (controller.signal.aborted || isAbortError(error)) {
-          if (started) await retire(started);
+          if (started) void retire(started);
           throw new ConnectStopped();
         }
         throw error;

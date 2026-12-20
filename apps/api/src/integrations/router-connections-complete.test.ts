@@ -526,16 +526,23 @@ describe("connections.complete", () => {
     async function complete(connectionId = row.id, signal?: AbortSignal) {
       return call("complete", connectionId, signal);
     }
-    async function revoke(signal?: AbortSignal) {
-      return call("revoke", row.id, signal);
+    async function revoke(signal?: AbortSignal, attempt?: string) {
+      return call("revoke", row.id, signal, attempt);
     }
-    async function call(operation: string, connectionId: string, signal?: AbortSignal) {
+    async function call(
+      operation: string,
+      connectionId: string,
+      signal?: AbortSignal,
+      attempt?: string,
+    ) {
       const response = await handle(
         handler,
         new Request(`http://127.0.0.1/rpc/connections/${operation}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ json: { connectionId } }),
+          body: JSON.stringify({
+            json: attempt === undefined ? { connectionId } : { connectionId, attempt },
+          }),
         }),
         {
           prefix: "/rpc",
@@ -679,6 +686,25 @@ describe("connections.complete", () => {
     expect(row.status).toBe("revoked");
     expect(connector.revoke).not.toHaveBeenCalled();
     expect(jobs.enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("skips attempt-guarded revoke when the row was replaced or already connected", async () => {
+    const { revoke, connector, row } = pollFixture("pending");
+    Object.assign(row, { metadata: { attempt: "attempt-2" } });
+
+    await expect(revoke(undefined, "attempt-1")).resolves.toMatchObject({ status: 200 });
+    expect(row.status).toBe("pending");
+    expect(connector.revoke).not.toHaveBeenCalled();
+
+    row.status = "connected";
+    await expect(revoke(undefined, "attempt-2")).resolves.toMatchObject({ status: 200 });
+    expect(row.status).toBe("connected");
+    expect(connector.revoke).not.toHaveBeenCalled();
+
+    row.status = "pending";
+    await expect(revoke(undefined, "attempt-2")).resolves.toMatchObject({ status: 200 });
+    expect(row.status).toBe("revoked");
+    expect(connector.revoke).toHaveBeenCalledOnce();
   });
 
   it("records nothing but keeps the account id when the catalog connected the row first", async () => {

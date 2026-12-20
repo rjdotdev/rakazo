@@ -42,10 +42,12 @@ import {
   IsolationError,
   lockOrganizationSpaces,
   ProviderTransactionBusyError,
+  readJsonColumn,
   recordSecurityEvent,
   runAsSystem,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import * as z from "zod";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
 import {
@@ -550,8 +552,10 @@ export async function beginConnection(
     recordToolConnected(deps.analytics, context.actor.userId, row);
   }
   await publishConnectionChange(deps, context.actor, organizationId);
-  return { connectionId: row.id, authorizationUrl: auth.authorizationUrl };
+  return { connectionId: row.id, authorizationUrl: auth.authorizationUrl, attempt };
 }
+
+const ConnectionAttemptMetadata = z.object({ attempt: z.string().min(1).optional() });
 
 /** A removal's provider call ends this long into its transaction, leaving time to commit. */
 const REVOKE_CALL_ENDS_BY_MS = PROVIDER_LOCK_TRANSACTION_MS - 15_000;
@@ -561,14 +565,17 @@ const MIN_REVOKE_CALL_MS = 10_000;
 export async function revokeConnection(
   deps: RouterDeps,
   context: { actor: Actor; signal?: AbortSignal },
-  input: { connectionId: string },
+  input: { connectionId: string; attempt?: string },
 ) {
   const snapshot = await findManagedConnection(deps.prisma, context.actor, input.connectionId);
   const organizationId = snapshot?.organizationId ?? undefined;
   const owner = connectionFlowOwner(context.actor, organizationId);
   const owned = connectionOwnerWhere(owner);
   // Prepared before the transaction, so the provider call inside it reads nothing from the pool.
-  const active = snapshot && ["connected", "pending", "error"].includes(snapshot.status);
+  const active =
+    snapshot &&
+    ["connected", "pending", "error"].includes(snapshot.status) &&
+    (input.attempt === undefined || snapshot.status === "pending");
   const configured = active ? deps.connectors.managed(snapshot.connectorId) : undefined;
   const prepared = configured ? await prepareManagedConnectorForTransaction(configured) : undefined;
   // The row is marked revoked and its authorization removed in one transaction, under the
@@ -581,7 +588,9 @@ export async function revokeConnection(
     snapshot
       ? providerScopeKey(owner, snapshot.connectorId, snapshot.provider)
       : `connection:${input.connectionId}`,
-    async (tx): Promise<{ uncertain?: unknown; disconnectedProvider?: string }> => {
+    async (
+      tx,
+    ): Promise<{ uncertain?: unknown; disconnectedProvider?: string; skipped?: boolean }> => {
       const startedAt = Date.now();
       if (snapshot && organizationId)
         await lockProviderConnectionScope(tx, owner, snapshot.connectorId, snapshot.provider);
@@ -591,7 +600,7 @@ export async function revokeConnection(
           ...owned,
         },
       });
-      if (!row) return {};
+      if (!row) return { skipped: true };
       const disconnectedProvider = row.status === "connected" ? row.provider : undefined;
       if (organizationId) await requireConnectionOrganization(tx, context.actor, organizationId);
 
@@ -614,15 +623,26 @@ export async function revokeConnection(
         FOR UPDATE`;
       }
 
+      if (input.attempt !== undefined) {
+        const meta = readJsonColumn(
+          ConnectionAttemptMetadata,
+          row.metadata,
+          { table: "connections", column: "metadata", id: row.id },
+          { fallback: {} },
+        );
+        if (meta?.attempt !== input.attempt || row.status !== "pending") return { skipped: true };
+      }
+
       const updated = await tx.connection.updateMany({
         where: {
           id: row.id,
           ...owned,
-          status: { in: ["connected", "pending", "error"] },
+          status:
+            input.attempt !== undefined ? "pending" : { in: ["connected", "pending", "error"] },
         },
         data: { status: "revoked" },
       });
-      if (updated.count === 0) return {};
+      if (updated.count === 0) return { skipped: true };
 
       if (
         organizationId &&
@@ -724,7 +744,8 @@ export async function revokeConnection(
     },
   );
 
-  if (snapshot) await publishConnectionChange(deps, context.actor, organizationId);
+  if (snapshot && !outcome.skipped)
+    await publishConnectionChange(deps, context.actor, organizationId);
   if (outcome.disconnectedProvider) {
     recordToolDisconnected(deps.analytics, context.actor.userId, outcome.disconnectedProvider);
   }

@@ -389,6 +389,10 @@ export function PluginDetail({
             }),
             controller.signal,
           );
+          if (signInAttempt.current === controller) {
+            signInAttempt.current = null;
+            if (live.current) setSigningInServerId(null);
+          }
           if (!live.current) return;
           if (result === "authorization_not_requested")
             setNoAuth((current) => new Set([...current, server.id]));

@@ -693,6 +693,37 @@ describe("plugin detail", () => {
       [...container.querySelectorAll("button")].some((node) => node.textContent === "Cancel"),
     ).toBe(false);
     await act(async () => approveAttempt.resolve());
+
+    const refreshAttempt = deferred<void>();
+    api.connect.mockResolvedValueOnce("connected");
+    const slowRefresh = vi.fn(() => refreshAttempt.promise);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <PluginDetail
+            selection={{
+              source,
+              installedSource: source,
+              installId: install.id,
+              name: "Notes",
+              description: "Daily planning",
+            }}
+            installs={[install]}
+            servers={[server]}
+            assigned={new Set()}
+            onBack={() => undefined}
+            onChanged={slowRefresh}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await click("Sign in");
+    expect(slowRefresh).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain("Connecting…");
+    expect(
+      [...container.querySelectorAll("button")].some((node) => node.textContent === "Cancel"),
+    ).toBe(false);
+    await act(async () => refreshAttempt.resolve());
   });
 });
 
