@@ -17,8 +17,7 @@ import { useDesktopRecentBots } from "./use-desktop-recent-bots";
  * snoozed ones, and the unread count on the Dock badge.
  */
 export function useSidebarView({
-  filter,
-  setFilter,
+  navigation,
   userId,
   isMobile,
   bootstrapMe,
@@ -30,8 +29,12 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
-  filter: string | null;
-  setFilter: (value: string | null) => void;
+  navigation: {
+    filter: string | null;
+    setFilter: (value: string | null) => void;
+    unreadOnly: boolean;
+    setUnreadOnly: (next: boolean) => void;
+  };
   userId: string | undefined;
   isMobile: boolean;
   bootstrapMe: Me | null | undefined;
@@ -43,6 +46,7 @@ export function useSidebarView({
   now: number;
   openSpaceChat: RefObject<(spaceId: string, path: string) => void>;
 }) {
+  const { filter, setFilter, unreadOnly, setUnreadOnly } = navigation;
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
   const [collapsed, setCollapsed] = useState(() => readBotsSidebarCollapsed(userId));
@@ -99,17 +103,25 @@ export function useSidebarView({
       mini ? "" : searchQuery,
       { pinned: t`Pinned`, unassigned: t`Unassigned` },
       now,
+      { unreadOnly: mini ? false : unreadOnly },
     );
     if (!inbox.labels.size) return sections;
     return unifiedSidebarGroups<Space["bots"][number], Space["groups"][number]>(
       sections,
       inbox.spaces,
     );
-  }, [inbox, searchQuery, mini, t, now]);
-  // The Dock badge ignores the roster search box: a filter must not hide unread chats.
+  }, [inbox, searchQuery, mini, unreadOnly, t, now]);
+  // The Dock badge ignores the roster search box and unread filter: filters must not hide unread chats.
   const unreadChatCount = useMemo(
     () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
     [sidebarSpaces, now],
+  );
+  const inboxUnreadCount = useMemo(
+    () =>
+      inbox.selected
+        ? countUnreadChats(sidebarGroupsForSpaces(inbox.spaces, "", undefined, now))
+        : unreadChatCount,
+    [inbox.selected, inbox.spaces, now, unreadChatCount],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
   useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
@@ -130,5 +142,6 @@ export function useSidebarView({
     sidebarGroups,
     snoozed,
     inbox,
+    unread: { only: unreadOnly, set: setUnreadOnly, count: inboxUnreadCount },
   };
 }

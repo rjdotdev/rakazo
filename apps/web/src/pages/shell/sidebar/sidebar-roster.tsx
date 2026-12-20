@@ -14,8 +14,13 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuTrigger,
+  Empty,
+  EmptyContent,
+  EmptyHeader,
+  EmptyTitle,
   GroupAvatar,
   OptionSelect,
+  Toggle,
   Tooltip,
   TooltipContent,
   TooltipTrigger,
@@ -42,6 +47,7 @@ import type { useSidebarView } from "./use-sidebar-view";
 export function SidebarRoster({
   inbox,
   setFilter,
+  unread,
   sidebarGroups,
   collapsedSidebarSections,
   bootstrapMe,
@@ -72,6 +78,7 @@ export function SidebarRoster({
 }: {
   inbox: ReturnType<typeof useSidebarView>["inbox"];
   setFilter: (value: string | null) => void;
+  unread: ReturnType<typeof useSidebarView>["unread"];
   sidebarGroups: ReturnType<
     typeof sidebarGroupsForSpaces<Space["bots"][number], Space["groups"][number]>
   >;
@@ -142,12 +149,15 @@ export function SidebarRoster({
     rpc,
     targets: preloadTargets,
   });
+  const { only: unreadOnly, set: setUnreadOnly, count: unreadCount } = unread;
+  const expandAll = searching || unreadOnly;
+  const showUnreadToggle = unreadOnly || sidebarGroups.some((group) => group.bots.length > 0);
   const renderGroups = (groups: typeof sidebarGroups) => (
     <>
       {groups.map((group, groupIndex) => {
         const title = group.showLock ? group.subtitle : group.title;
-        const collapsed = !searching && Boolean(title) && collapsedSidebarSections.has(group.key);
-        const canReorderGroup = !inbox.labels.size || group.key !== "recent";
+        const collapsed = !expandAll && Boolean(title) && collapsedSidebarSections.has(group.key);
+        const canReorderGroup = !unreadOnly && (!inbox.labels.size || group.key !== "recent");
         const spaceGroupBotIds = (spaceId: string) =>
           canReorderGroup
             ? group.bots.flatMap((entry) =>
@@ -176,7 +186,7 @@ export function SidebarRoster({
             key={group.key}
             open={mini || !collapsed}
             onOpenChange={() => {
-              if (!mini && !searching) toggleSidebarSection(group.key);
+              if (!mini && !expandAll) toggleSidebarSection(group.key);
             }}
             data-sidebar-group={group.key}
             className={`flex flex-col gap-0.5 ${mini && groupIndex > 0 ? "mt-2 border-t border-sidebar-border pt-2" : ""}`}
@@ -374,7 +384,9 @@ export function SidebarRoster({
                         : undefined
                     }
                     aria-keyshortcuts={
-                      item.kind === "bot" ? "Alt+ArrowUp Alt+ArrowDown" : undefined
+                      item.kind === "bot" && canReorderGroup
+                        ? "Alt+ArrowUp Alt+ArrowDown"
+                        : undefined
                     }
                     onDragStart={(event) => {
                       if (item.kind !== "bot") return;
@@ -701,21 +713,59 @@ export function SidebarRoster({
   }
   return (
     <>
-      {!mini && inbox.options.length > 1 ? (
-        <OptionSelect
-          size="sm"
-          aria-label={t`Filter by organization`}
-          className="w-full"
-          options={picker.options}
-          value={picker.current.value}
-          onValueChange={(value) => setFilter(picker.organizationId(value))}
-        />
+      {!mini && (inbox.options.length > 1 || showUnreadToggle) ? (
+        <div className="flex items-center gap-1.5 pb-1">
+          {inbox.options.length > 1 ? (
+            <OptionSelect
+              size="sm"
+              aria-label={t`Filter by organization`}
+              className="min-w-0 flex-1"
+              options={picker.options}
+              value={picker.current.value}
+              onValueChange={(value) => setFilter(picker.organizationId(value))}
+            />
+          ) : null}
+          {showUnreadToggle ? (
+            <Toggle
+              variant="outline"
+              size="sm"
+              pressed={unreadOnly}
+              onPressedChange={setUnreadOnly}
+              data-testid="sidebar-unread-filter"
+              className="shrink-0 gap-1.5 text-muted-foreground hover:text-foreground aria-pressed:border-border aria-pressed:bg-sidebar-accent aria-pressed:text-foreground"
+            >
+              {unreadCount > 0 ? (
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-unread" />
+              ) : null}
+              <Trans>Unread</Trans>
+              {unreadCount > 0 ? (
+                <span aria-hidden="true" className="tabular-nums text-muted-foreground">
+                  {unreadCount}
+                </span>
+              ) : null}
+            </Toggle>
+          ) : null}
+        </div>
+      ) : null}
+      {!mini && unreadOnly && sidebarGroups.length === 0 ? (
+        <Empty className="gap-3 px-3 py-8" data-testid="sidebar-unread-empty" role="status">
+          <EmptyHeader className="gap-1">
+            <EmptyTitle className="text-body-sm font-medium text-muted-foreground">
+              <Trans>No unread chats</Trans>
+            </EmptyTitle>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button variant="secondary" size="sm" onClick={() => setUnreadOnly(false)}>
+              <Trans>Show all</Trans>
+            </Button>
+          </EmptyContent>
+        </Empty>
       ) : null}
       {renderGroups(grouped ? sidebarGroups.filter(combined) : sidebarGroups)}
       {[...spaceGroups].map(([spaceId, groups]) => {
         const first = groups[0]!;
         const key = `space:${spaceId}`;
-        const collapsed = !searching && collapsedSidebarSections.has(key);
+        const collapsed = !expandAll && collapsedSidebarSections.has(key);
         return (
           <SidebarSpace
             key={spaceId}
@@ -726,7 +776,7 @@ export function SidebarRoster({
             empty={Boolean(first.emptySpaceId)}
             collapsed={collapsed}
             onToggle={() => {
-              if (!searching) toggleSidebarSection(key);
+              if (!expandAll) toggleSidebarSection(key);
             }}
             onOpen={() => openSpaceChat(spaceId, "/onboarding")}
             onSettings={() => openSpaceSettings(spaceId)}
