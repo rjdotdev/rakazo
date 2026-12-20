@@ -16,11 +16,17 @@ const api = vi.hoisted(() => ({
     list: vi.fn(),
     tools: vi.fn(),
     rename: vi.fn(),
+    begin: vi.fn(),
+    complete: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
   me: vi.fn(),
+}));
+const toastMock = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -45,6 +51,14 @@ vi.mock("@rakazo/ui-web", async () => {
     createElement("div", null, children);
   return Object.fromEntries([
     ...[
+      "AlertDialog",
+      "AlertDialogAction",
+      "AlertDialogCancel",
+      "AlertDialogContent",
+      "AlertDialogDescription",
+      "AlertDialogFooter",
+      "AlertDialogHeader",
+      "AlertDialogTitle",
       "Badge",
       "Dialog",
       "DialogContent",
@@ -62,6 +76,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "SectionHeading",
       "Spinner",
     ].map((name) => [name, container]),
+    ["toast", toastMock],
     ["useCopyText", () => [false, () => {}]],
     [
       "DropdownMenuItem",
@@ -132,6 +147,10 @@ beforeEach(() => {
   api.connections.catalog.mockReset().mockResolvedValue([]);
   api.connections.list.mockReset().mockResolvedValue([]);
   api.connections.tools.mockReset().mockResolvedValue([]);
+  api.connections.begin.mockReset();
+  api.connections.complete.mockReset();
+  toastMock.error.mockReset();
+  toastMock.success.mockReset();
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
   api.capabilities.catalogSearch
@@ -497,4 +516,42 @@ it("keeps edits made while an earlier account rename is saving", async () => {
   await act(async () => saved.resolve({ id: row.id }));
   await vi.waitFor(() => expect(state.pending).toBeNull());
   expect(state.labelDrafts.row).toBe("Second");
+});
+
+it("cancels an in-flight connection cleanly without showing an error", async () => {
+  const begin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  api.connections.begin.mockReturnValueOnce(begin.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "slack",
+    name: "Slack",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item));
+  expect(state.pending).toBe("composio:slack");
+
+  await act(async () => state.cancelConnect());
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.catalogError).toBeNull();
+  expect(toastMock.error).not.toHaveBeenCalled();
+
+  await act(async () => begin.reject(new DOMException("Aborted", "AbortError")));
+  await act(flush);
+  expect(state.pending).toBeNull();
+  expect(state.catalogError).toBeNull();
+  expect(toastMock.error).not.toHaveBeenCalled();
 });

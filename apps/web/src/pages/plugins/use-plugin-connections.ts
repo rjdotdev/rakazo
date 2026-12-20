@@ -13,7 +13,9 @@ import {
   catalogWithOrganizationConnections,
   connectCatalogItem,
   connectedAppMarks,
+  isAbortError,
   isCatalogItemConnected,
+  withAbort,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -39,6 +41,9 @@ function markConnected(
     entry.connectorId === connectorId && entry.slug === slug ? { ...entry, connected } : entry,
   );
 }
+
+/** A connection stopped by the user; clears pending without reporting an error. */
+class ConnectStopped extends Error {}
 
 export type PluginConnections = ReturnType<typeof usePluginConnections>;
 
@@ -187,12 +192,16 @@ export function usePluginConnections({
       const controller = new AbortController();
       connectionAttempt.current = controller;
       try {
-        const result = await connectCatalogItem(item, connections, {
-          begin: catalogConnectionBegin(item, target, client.connections),
-          complete: (input) => client.connections.complete(input),
-          openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
-          signal: controller.signal,
-        });
+        const result = await withAbort(
+          connectCatalogItem(item, connections, {
+            begin: catalogConnectionBegin(item, target, client.connections),
+            complete: (input) => client.connections.complete(input),
+            openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
+            signal: controller.signal,
+          }),
+          controller.signal,
+        );
+        if (controller.signal.aborted) throw new ConnectStopped();
         if (result.status === "connected" && activeBotId)
           void bestEffort(
             "tell onboarding an app was connected",
@@ -206,6 +215,9 @@ export function usePluginConnections({
             }),
           );
         return result;
+      } catch (error) {
+        if (controller.signal.aborted || isAbortError(error)) throw new ConnectStopped();
+        throw error;
       } finally {
         if (connectionAttempt.current === controller) connectionAttempt.current = null;
       }
@@ -259,15 +271,19 @@ export function usePluginConnections({
           : uninstallSave.pending && uninstallSave.input
             ? `uninstall:${catalogItemKey(uninstallSave.input)}`
             : null);
+  const revokeError = revokeSave.error
+    ? errorText(revokeSave.error, t`Could not revoke connection`)
+    : null;
   const catalogError =
     notice ??
-    (connectSave.error
+    (connectSave.error && !(connectSave.error instanceof ConnectStopped)
       ? errorText(connectSave.error, t`Could not connect`)
       : renameSave.error
         ? errorText(renameSave.error, t`Could not rename connection`)
-        : revokeSave.error || uninstallSave.error
-          ? errorText(revokeSave.error ?? uninstallSave.error, t`Could not revoke connection`)
-          : null);
+        : (revokeError ??
+          (uninstallSave.error
+            ? errorText(uninstallSave.error, t`Could not revoke connection`)
+            : null)));
   function setCatalogError(message: string | null) {
     setNotice(message);
     connectSave.reset();
@@ -278,6 +294,12 @@ export function usePluginConnections({
   function connect(item: ConnectionCatalogItem, target: CatalogConnectionTarget = "me") {
     setCatalogError(null);
     connectSave.run({ item, target });
+  }
+  function cancelConnect() {
+    const controller = connectionAttempt.current;
+    if (!controller) return;
+    connectionAttempt.current = null;
+    controller.abort();
   }
   function revokeAccount(row: Connection) {
     setCatalogError(null);
@@ -333,7 +355,9 @@ export function usePluginConnections({
     setCatalogError,
     itemConnected,
     connect,
+    cancelConnect,
     revokeAccount,
+    revokeError,
     uninstall,
     renameAccount,
   };
