@@ -56,9 +56,8 @@ import {
   needsLivePluginSync,
   personalComposioConnections,
 } from "../../providers/integration/composio/composio-connector.js";
-import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
+import { savedRoutineInstructions } from "../../routines/routine-continuity.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
-import { routineTaskInstructions } from "../../routines/routine-watch.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -336,12 +335,7 @@ export async function loadRunRecords(
   const routineInstructions =
     run.trigger !== "routine"
       ? undefined
-      : task.routinePromptLength != null
-        ? task.prompt.slice(0, task.routinePromptLength)
-        : task.routinePromptSnapshot ||
-            (run.routineId && routineTimerScheduledFor(run.routineId, run.clientNonce))
-          ? task.prompt
-          : routineTaskInstructions(task.prompt);
+      : savedRoutineInstructions(run.routineId, run.clientNonce, task);
   // A manual snapshot can contain a personal plugin that has since been disabled.
   if (
     routineInstructions !== undefined &&

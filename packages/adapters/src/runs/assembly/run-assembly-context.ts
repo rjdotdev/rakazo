@@ -20,6 +20,7 @@ import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
 import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
 import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
+import { loadRoutineContinuityPrompt } from "../../routines/routine-continuity.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -472,6 +473,11 @@ export async function buildTurnPrompt(
             where: { id: run.routineId },
             select: {
               name: true,
+              inChat: true,
+              prompt: true,
+              modelProvider: true,
+              modelId: true,
+              thinkingLevel: true,
               timezone: true,
               crons: true,
               watch: true,
@@ -503,6 +509,7 @@ export async function buildTurnPrompt(
   const replyContext = replyContextRow?.note;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
+  let routineContinuityNote: string | undefined;
   if (run.trigger === "routine" && run.routineId) {
     // The name is not part of what the owner approved, and any of their runs can rename it.
     routineNote = routineRunInstruction(
@@ -512,6 +519,26 @@ export async function buildTurnPrompt(
     );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
+    if (routine && !routine.inChat && !ownerComputerRoutine) {
+      routineContinuityNote = await bestEffort(
+        "load routine continuity",
+        loadRoutineContinuityPrompt(deps.prisma, {
+          run: {
+            id: run.id,
+            spaceId: run.spaceId,
+            botId: run.botId,
+            userId: run.userId,
+            threadId: thread.id,
+            routineId: run.routineId,
+          },
+          routine,
+          now: deps.now?.() ?? new Date(),
+          historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
+          agentSkills,
+          runSecrets,
+        }),
+      );
+    }
   }
   const previous =
     (run.trigger === "user" || run.trigger === "messaging") && !speakers
@@ -559,6 +586,7 @@ export async function buildTurnPrompt(
       ? undefined
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
+    routineContinuityNote,
     sharedSpaceNote,
     (await routineOffer) ? FIRST_ROUTINE_OFFER_NOTE : undefined,
     parts.ctx.tools.routineItems
