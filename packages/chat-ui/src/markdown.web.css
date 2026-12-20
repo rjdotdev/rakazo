@@ -269,8 +269,7 @@
 
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
 .rk-chat-markdown-pre-wrap:focus-within .rk-chat-markdown-copy,
-.rk-chat-markdown-copy:focus-visible,
-.rk-chat-markdown-copy[aria-pressed="true"] {
+.rk-chat-markdown-copy:focus-visible {
   opacity: 1;
 }
 
