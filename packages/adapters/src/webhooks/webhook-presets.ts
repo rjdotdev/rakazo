@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { EventFieldValue, RoutineEvent } from "@rakazo/core";
 import { isRecord, jsonEventField } from "@rakazo/core";
 import type { WebhookPreset, WebhookPresetId } from "@rakazo/core/routine-presets";
-import { WEBHOOK_PRESETS } from "@rakazo/core/routine-presets";
+import { WEBHOOK_PRESET_FILTER_FIELD, WEBHOOK_PRESETS } from "@rakazo/core/routine-presets";
 
 const SHA256_BYTE_LENGTH = 32;
 const SHA256_HEX_LENGTH = SHA256_BYTE_LENGTH * 2;
@@ -172,7 +172,10 @@ export function webhookPresetRoutineEvent(
   eventText: string,
   getHeader?: HeaderReader,
 ): RoutineEvent {
-  const fields = PRESET_FIELD_EXTRACTORS[preset.id](payload, getHeader);
+  const fields: PresetFields = {
+    ...PRESET_FIELD_EXTRACTORS[preset.id](payload, getHeader),
+    [WEBHOOK_PRESET_FILTER_FIELD]: preset.id,
+  };
   return {
     text: eventText,
     field: (name) =>

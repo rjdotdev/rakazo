@@ -593,7 +593,7 @@ export async function storeBotWebhookKey(
   deps: { prisma: PrismaClient; secretStore: Pick<SecretStore, "put" | "delete" | "isRemote"> },
   bot: { id: string; spaceId: string; userId: string },
   context: AdapterContext,
-  options: { replace: boolean },
+  options: { replace: boolean; secret?: string },
 ): Promise<string | null> {
   if (!options.replace) {
     const current = await deps.prisma.bot.findUnique({
@@ -602,7 +602,7 @@ export async function storeBotWebhookKey(
     });
     if (current?.webhookSecretId) return null;
   }
-  const plaintext = randomBytes(32).toString("base64url");
+  const plaintext = options.secret ?? randomBytes(32).toString("base64url");
   const stored = await deps.secretStore.put(plaintext, context);
   // A key another request saved first, or a bot gone meanwhile, leaves this one unheld: drop it.
   const saved = await persistPreparedSecret(deps.prisma, deps.secretStore, stored, () =>

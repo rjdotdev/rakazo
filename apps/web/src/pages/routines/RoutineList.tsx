@@ -8,6 +8,11 @@ import {
   formatRoutineEnd,
   isOneShotRoutineCrons,
 } from "@rakazo/core";
+import {
+  webhookFiltersWithoutPreset,
+  webhookPresetById,
+  webhookPresetFromFilters,
+} from "@rakazo/core/routine-presets";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
@@ -34,8 +39,12 @@ export function routineTriggerSummary(
   // Schedules first: they say when it runs, so they matter most when the line is cut off.
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
   // Each event trigger says what narrows it, so two conditions never read as one.
+  const displayFilters = webhookFiltersWithoutPreset(routine.eventFilters);
+  const webhookPreset = routine.webhookEnabled
+    ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
+    : undefined;
   const event = (label: string, trigger: RoutineEventTrigger) => {
-    const words = routineEventFilterText(trigger, routine.eventFilters[trigger], locale);
+    const words = routineEventFilterText(trigger, displayFilters[trigger], locale);
     parts.push(words ? t`${label} with ${words}` : label);
   };
   if (routine.watch) event(t`When something changes`, "watch");
@@ -45,7 +54,9 @@ export function routineTriggerSummary(
   }
   if (routine.messageProvider) event(routineMessageTriggerLabel(routine.messageProvider), "chat");
   if (routine.emailSenders) event(t({ message: "Email", context: "routine trigger" }), "email");
-  if (routine.webhookEnabled) event(t`When a webhook fires`, "webhook");
+  if (routine.webhookEnabled) {
+    event(webhookPreset ? t`${webhookPreset.name} webhook` : t`When a webhook fires`, "webhook");
+  }
   if (routine.githubEnabled) event(t`Git event`, "git");
   return parts.length > 0 ? parts.join(", ") : t`No trigger`;
 }

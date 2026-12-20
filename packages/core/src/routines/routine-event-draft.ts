@@ -44,8 +44,7 @@ export function buildRoutineEventFilters({
       contains = phrases.length ? phrases : undefined;
     }
     const where = fields[trigger] ?? previous?.where;
-    if (Object.keys(where ?? {}).length !== Object.keys(previous?.where ?? {}).length)
-      edited = true;
+    if (JSON.stringify(where ?? {}) !== JSON.stringify(previous?.where ?? {})) edited = true;
     if (contains || (where && Object.keys(where).length)) {
       filters[trigger] = {
         ...(contains ? { contains } : {}),

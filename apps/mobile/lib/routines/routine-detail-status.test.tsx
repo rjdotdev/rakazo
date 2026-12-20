@@ -242,14 +242,20 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
   );
 });
 
-it("adds a webhook preset, labels it, and saves it as a webhook trigger", async () => {
+it("adds a webhook preset, labels it, and persists its discriminator in eventFilters", async () => {
   await press("Edit routine");
   await press("Linear webhook");
   expect(container.textContent).toContain("Remove Linear webhook");
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
-    { update: { routineId: "routine-1", webhookEnabled: true } },
+    {
+      update: {
+        routineId: "routine-1",
+        webhookEnabled: true,
+        eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
+      },
+    },
     { addsWebhook: true },
   );
 });

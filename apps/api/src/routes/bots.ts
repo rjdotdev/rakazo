@@ -668,7 +668,7 @@ export function botsRoutes(ctx: RouterContext) {
             userId: context.actor.userId,
             signal: context.signal ?? new AbortController().signal,
           },
-          { replace: true },
+          { replace: true, secret: input.secret },
         );
         if (!plaintext) throw new ClientError("NOT_FOUND", "Not Found");
         return {

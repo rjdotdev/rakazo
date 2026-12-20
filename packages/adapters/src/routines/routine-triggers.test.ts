@@ -365,6 +365,18 @@ describe("storeBotWebhookKey", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
+  it("stores a caller-supplied provider-issued secret when replacing", async () => {
+    const { prisma, put } = keyPrisma("secret-old");
+    const provided = "provider-issued-signing-secret";
+    expect(
+      await storeBotWebhookKey({ prisma, secretStore: store(put) }, target, context, {
+        replace: true,
+        secret: provided,
+      }),
+    ).toBe(provided);
+    expect(put).toHaveBeenCalledWith(provided, context);
+  });
+
   it("saves a new key, and saves none when another landed first", async () => {
     const fresh = keyPrisma(null);
     const key = await storeBotWebhookKey(

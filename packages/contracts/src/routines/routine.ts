@@ -259,6 +259,8 @@ export const RoutineSchema = z.object({
 export type Routine = z.infer<typeof RoutineSchema>;
 
 export const ROUTINE_NAME_MAX_LENGTH = 80;
+export const WEBHOOK_SECRET_MIN_LENGTH = 16;
+export const WEBHOOK_SECRET_MAX_LENGTH = 512;
 
 export const CreateRoutineInput = z
   .object({

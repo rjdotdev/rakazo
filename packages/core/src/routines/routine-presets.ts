@@ -52,4 +52,11 @@ export {
   routineScheduleUsesTime,
 } from "./schedule.js";
 export type { WebhookPreset, WebhookPresetId } from "./webhook-presets.js";
-export { WEBHOOK_PRESETS, webhookPresetById } from "./webhook-presets.js";
+export {
+  WEBHOOK_PRESET_FILTER_FIELD,
+  WEBHOOK_PRESETS,
+  webhookFiltersWithoutPreset,
+  webhookPresetById,
+  webhookPresetFromFilters,
+  withWebhookPresetFilter,
+} from "./webhook-presets.js";

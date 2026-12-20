@@ -1,4 +1,4 @@
-import type { Routine, RpcInput } from "@rakazo/contracts";
+import type { Routine, RoutineEventFilters, RpcInput } from "@rakazo/contracts";
 import { filtersForActiveTriggers, routineEventTriggers } from "@rakazo/contracts";
 import type { RoutineDraft } from "@rakazo/core";
 import {
@@ -12,6 +12,8 @@ import {
   routineEventTriggered,
   routinePreferenceUpdate,
 } from "@rakazo/core";
+import type { WebhookPresetId } from "@rakazo/core/routine-presets";
+import { webhookPresetFromFilters, withWebhookPresetFilter } from "@rakazo/core/routine-presets";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
 
@@ -31,7 +33,29 @@ export type MobileRoutineDraft = RoutineDraft &
   Partial<Pick<Routine, RoutineWebTrigger>> & {
     /** Set once the owner flips "Use my computer"; see Routine.useComputer. */
     useComputer?: boolean;
+    /** Preset discriminator persisted under eventFilters.webhook.where.webhook_preset. */
+    webhookPreset?: WebhookPresetId | null;
   };
+
+function filtersWithWebhookPreset(
+  filters: RoutineEventFilters,
+  preset: WebhookPresetId | null,
+): RoutineEventFilters {
+  const previous = filters.webhook;
+  const where = withWebhookPresetFilter(previous?.where, preset);
+  const hasWhere = Object.keys(where).length > 0;
+  if (!previous?.contains && !hasWhere) {
+    const { webhook: _dropped, ...rest } = filters;
+    return rest;
+  }
+  return {
+    ...filters,
+    webhook: {
+      ...(previous?.contains ? { contains: previous.contains } : {}),
+      ...(hasWhere ? { where } : {}),
+    },
+  };
+}
 
 /** The routine as this draft would leave it, for the triggers mobile can't edit. */
 export function routineWithDraftTriggers<R extends Pick<Routine, RoutineWebTrigger>>(
@@ -101,6 +125,11 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     ...routinePreferenceUpdate(draft, routine),
     ...(draft.webhookEnabled !== undefined && draft.webhookEnabled !== routine.webhookEnabled
       ? { webhookEnabled: draft.webhookEnabled }
+      : {}),
+    ...(draft.webhookPreset !== undefined &&
+    draft.webhookPreset !== webhookPresetFromFilters(routine.eventFilters) &&
+    draft.webhookEnabled !== false
+      ? { eventFilters: filtersWithWebhookPreset(routine.eventFilters, draft.webhookPreset) }
       : {}),
     ...(draft.githubEnabled === false && routine.githubEnabled ? { githubEnabled: false } : {}),
     ...(draft.messageProvider !== undefined && draft.messageProvider !== routine.messageProvider
@@ -202,7 +231,9 @@ export function routineSaveRequest(
               // A copy starts on the same events as its original, so it keeps what narrows them,
               // except a chat condition when it now starts from another app.
               eventFilters: filtersForActiveTriggers(
-                kept.eventFilters,
+                draft.webhookPreset !== undefined
+                  ? filtersWithWebhookPreset(kept.eventFilters, draft.webhookPreset)
+                  : kept.eventFilters,
                 routineEventTriggers({
                   ...kept,
                   messageProvider:
@@ -213,6 +244,9 @@ export function routineSaveRequest(
             }
           : {
               ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
+              ...(draft.webhookEnabled && draft.webhookPreset
+                ? { eventFilters: filtersWithWebhookPreset({}, draft.webhookPreset) }
+                : {}),
               ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
             }),
       },

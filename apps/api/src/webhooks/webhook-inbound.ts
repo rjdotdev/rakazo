@@ -371,7 +371,7 @@ export async function deliverWebhookEvent(
       thinkingLevel: string | null;
     }>;
     source: InboundSource;
-    idempotencyKey?: string;
+    idempotencyKey?: string | Uint8Array;
     /** Messaging wakes share the live chat thread; keep a separate webhook run. */
     allowParallelRun?: boolean;
     /** Claims what the wake answers in the transaction that starts its run. */

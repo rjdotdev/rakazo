@@ -6,9 +6,19 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import {
+  RESTOCK_VARIANT_MAX,
+  ROUTINE_WATCH_MIN_MINUTES,
+  WEBHOOK_SECRET_MAX_LENGTH,
+  WEBHOOK_SECRET_MIN_LENGTH,
+} from "@rakazo/contracts";
 import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { mcpEventLabel, WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
+import {
+  mcpEventLabel,
+  WEBHOOK_PRESET_FILTER_FIELD,
+  WEBHOOK_PRESETS,
+  webhookPresetById,
+} from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -39,6 +49,7 @@ import { useId, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
 import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
+import { useSave } from "../../../lib/query/query";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
 import { InboundKeyRows } from "./inbound-key-rows";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
@@ -410,6 +421,7 @@ export function InboundTriggerCard({
   configured,
   preset,
   onPresetChange,
+  onSetSecret,
   onRemove,
   onRotate,
   onReveal,
@@ -423,6 +435,7 @@ export function InboundTriggerCard({
   configured: boolean;
   preset?: WebhookPresetId | null;
   onPresetChange?: (preset: WebhookPresetId | null) => void;
+  onSetSecret?: (secret: string) => Promise<boolean>;
   onRemove: () => void;
   onRotate: () => void;
   onReveal: () => void;
@@ -432,9 +445,25 @@ export function InboundTriggerCard({
 }) {
   const { t } = useLingui();
   const id = useId();
+  const [editingSecret, setEditingSecret] = useState(false);
+  const [customSecret, setCustomSecret] = useState("");
+  const saveSecret = useSave({
+    save: async (value: string) => (onSetSecret ? onSetSecret(value) : false),
+    onSaved: (ok) => {
+      if (ok) {
+        setCustomSecret("");
+        setEditingSecret(false);
+      }
+    },
+  });
   const selectedPreset = kind === "webhook" ? webhookPresetById(preset) : undefined;
   const presetHeader = selectedPreset?.signatureHeader;
   const presetFields = selectedPreset?.fields.join(", ");
+  const trimmedSecret = customSecret.trim();
+  const canSaveSecret =
+    trimmedSecret.length >= WEBHOOK_SECRET_MIN_LENGTH &&
+    trimmedSecret.length <= WEBHOOK_SECRET_MAX_LENGTH &&
+    !saveSecret.pending;
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -471,6 +500,11 @@ export function InboundTriggerCard({
                 <RefreshCw />
                 <Trans>Rotate key</Trans>
               </DropdownMenuItem>
+              {kind === "webhook" && onSetSecret ? (
+                <DropdownMenuItem onClick={() => setEditingSecret(true)}>
+                  <Trans>Use existing secret</Trans>
+                </DropdownMenuItem>
+              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -517,6 +551,43 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
+      {editingSecret && onSetSecret ? (
+        <div className="mt-2.5 space-y-2 rounded-lg border border-border p-2.5">
+          <Field>
+            <FieldLabel htmlFor={`${id}-custom-secret`} className="font-normal">
+              <Trans>Signing secret</Trans>
+            </FieldLabel>
+            <Input
+              id={`${id}-custom-secret`}
+              type="password"
+              autoComplete="off"
+              value={customSecret}
+              maxLength={WEBHOOK_SECRET_MAX_LENGTH}
+              onChange={(event) => setCustomSecret(event.target.value)}
+            />
+          </Field>
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              disabled={!canSaveSecret}
+              onClick={() => saveSecret.run(trimmedSecret)}
+            >
+              {saveSecret.pending ? t`Saving…` : t`Save secret`}
+            </Button>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={saveSecret.pending}
+              onClick={() => {
+                setCustomSecret("");
+                setEditingSecret(false);
+              }}
+            >
+              <Trans>Cancel</Trans>
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {presetHeader && presetFields ? (
         <div className="mt-2 space-y-0.5 px-0.5 text-body-sm text-muted-foreground">
           <p>
@@ -573,7 +644,9 @@ export function EventWhereList({
   onRemove: (field: string) => void;
 }) {
   const { t, i18n } = useLingui();
-  const fields = Object.entries(where);
+  const fields = Object.entries(where).filter(
+    ([field]) => !(trigger === "webhook" && field === WEBHOOK_PRESET_FILTER_FIELD),
+  );
   if (fields.length === 0) return null;
   return (
     <ul className="mt-2 space-y-1">

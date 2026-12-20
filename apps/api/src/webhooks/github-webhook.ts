@@ -296,8 +296,8 @@ export function mountGithubWebhookRoute(
         prompt: eventPrompt,
         routines: githubRoutines,
         source: "github",
-        // The signature covers only the body, so key on it: a replay with a fresh delivery id still dedupes.
-        idempotencyKey: text,
+        // The signature covers only the body, so key on its raw bytes: a replay with a fresh delivery id still dedupes.
+        idempotencyKey: raw,
         ownerChat: true,
       }),
     );

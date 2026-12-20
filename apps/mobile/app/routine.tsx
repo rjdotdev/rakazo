@@ -17,8 +17,11 @@ import {
   routineMessagingApp,
   wallClock,
 } from "@rakazo/core";
-import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
+import {
+  WEBHOOK_PRESETS,
+  webhookPresetById,
+  webhookPresetFromFilters,
+} from "@rakazo/core/routine-presets";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -383,7 +386,6 @@ function RoutineEditor({
   const [draft, setDraft] = useState<MobileRoutineDraft>(() =>
     base ? draftFromRoutine(base) : template ? draftFromRoutine(template) : emptyRoutineDraft(),
   );
-  const [webhookPreset, setWebhookPreset] = useState<WebhookPresetId | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -402,7 +404,13 @@ function RoutineEditor({
   // Triggers set up on web stay listed here so the person sees them and can remove them.
   const source = base ?? template;
   const kept = draftWebTriggers(source, draft);
-  const selectedWebhookPreset = kept.webhookEnabled ? webhookPresetById(webhookPreset) : undefined;
+  const selectedWebhookPreset = kept.webhookEnabled
+    ? webhookPresetById(
+        draft.webhookPreset !== undefined
+          ? draft.webhookPreset
+          : webhookPresetFromFilters(source?.eventFilters),
+      )
+    : undefined;
   const webTriggers = routineWebTriggers(kept).map((trigger) =>
     trigger.key === "webhookEnabled" && selectedWebhookPreset
       ? { ...trigger, label: t`${selectedWebhookPreset.name} webhook` }
@@ -519,14 +527,14 @@ function RoutineEditor({
         ]),
   ];
   function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
-    const remove = () => {
-      if (trigger.key === "webhookEnabled") setWebhookPreset(null);
+    const remove = () =>
       update(
-        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
-          ? { [trigger.key]: false }
-          : { [trigger.key]: null },
+        trigger.key === "webhookEnabled"
+          ? { webhookEnabled: false, webhookPreset: null }
+          : trigger.key === "githubEnabled"
+            ? { githubEnabled: false }
+            : { [trigger.key]: null },
       );
-    };
     // The server drops a chat filter with its chat app, so say so before the trigger widens.
     if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
     Alert.alert(
@@ -547,8 +555,7 @@ function RoutineEditor({
       const preset = key.startsWith("webhook:")
         ? webhookPresetById(key.slice("webhook:".length))
         : undefined;
-      setWebhookPreset(preset?.id ?? null);
-      update({ webhookEnabled: true, useComputer: false });
+      update({ webhookEnabled: true, webhookPreset: preset?.id ?? null, useComputer: false });
     }
     if (key.startsWith("chat:")) {
       update({ messageProvider: key.slice("chat:".length), useComputer: false });

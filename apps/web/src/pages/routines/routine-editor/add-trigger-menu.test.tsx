@@ -24,7 +24,6 @@ it.each([
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const draft = { ...emptyRoutineDraftState(), useComputer: true };
     const onChange = vi.fn();
-    const onSelectWebhookPreset = vi.fn();
     const root = createRoot(document.body.appendChild(document.createElement("div")));
     await act(async () =>
       root.render(
@@ -36,7 +35,6 @@ it.each([
           emailAvailable
           webhookConfigured
           onEnsureWebhook={async () => undefined}
-          onSelectWebhookPreset={onSelectWebhookPreset}
         />,
       ),
     );
@@ -66,7 +64,6 @@ it("offers one disabled chat message trigger when no chat app is enabled", async
         emailAvailable
         webhookConfigured
         onEnsureWebhook={async () => undefined}
-        onSelectWebhookPreset={vi.fn()}
       />,
     ),
   );
@@ -82,11 +79,10 @@ it("offers one disabled chat message trigger when no chat app is enabled", async
   await act(async () => root.unmount());
 });
 
-it("opens webhook presets and selects one while turning Use my computer off", async () => {
+it("opens webhook presets and stores the selected preset in eventWhere", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const draft = { ...emptyRoutineDraftState(), useComputer: true };
   const onChange = vi.fn();
-  const onSelectWebhookPreset = vi.fn();
   const root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () =>
     root.render(
@@ -98,7 +94,6 @@ it("opens webhook presets and selects one while turning Use my computer off", as
         emailAvailable
         webhookConfigured
         onEnsureWebhook={async () => undefined}
-        onSelectWebhookPreset={onSelectWebhookPreset}
       />,
     ),
   );
@@ -114,7 +109,11 @@ it("opens webhook presets and selects one while turning Use my computer off", as
     node.textContent?.includes("PagerDuty"),
   )!;
   await act(async () => pagerduty.click());
-  expect(onSelectWebhookPreset).toHaveBeenCalledWith("pagerduty");
-  expect(onChange).toHaveBeenCalledWith({ ...draft, webhookEnabled: true, useComputer: false });
+  expect(onChange).toHaveBeenCalledWith({
+    ...draft,
+    webhookEnabled: true,
+    useComputer: false,
+    eventWhere: { webhook: { webhook_preset: ["pagerduty"] } },
+  });
   await act(async () => root.unmount());
 });

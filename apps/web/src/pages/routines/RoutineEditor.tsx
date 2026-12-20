@@ -3,7 +3,11 @@ import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { eventContainsText } from "@rakazo/core/routine-presets";
+import {
+  eventContainsText,
+  webhookPresetFromFilters,
+  withWebhookPresetFilter,
+} from "@rakazo/core/routine-presets";
 import {
   Button,
   Field,
@@ -92,7 +96,7 @@ export function RoutineEditor({
   onTestRun: () => void;
   onDelete: () => void;
   onEnsureWebhook: () => Promise<void>;
-  onRotateWebhook: () => Promise<void>;
+  onRotateWebhook: (secret?: string) => Promise<boolean>;
   onRevealWebhook: () => Promise<void>;
   onHideWebhook: () => void;
 }) {
@@ -100,14 +104,18 @@ export function RoutineEditor({
   const fieldId = useId();
   // Going back or closing with unsaved edits asks first; a clean editor leaves at once.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
-  const [webhookPresetState, setWebhookPresetState] = useState<{
-    key: string | null;
-    preset: WebhookPresetId | null;
-  }>({ key: editing?.id ?? null, preset: null });
-  const webhookPreset =
-    draft.webhookEnabled && webhookPresetState.key === (editing?.id ?? null)
-      ? webhookPresetState.preset
-      : null;
+  const webhookWhere = draft.eventWhere.webhook ?? draft.savedEventFilters.webhook?.where;
+  const webhookPreset = draft.webhookEnabled
+    ? webhookPresetFromFilters({ webhook: { where: webhookWhere } })
+    : null;
+  const setWebhookPreset = (preset: WebhookPresetId | null) =>
+    onChange({
+      ...draft,
+      eventWhere: {
+        ...draft.eventWhere,
+        webhook: withWebhookPresetFilter(webhookWhere, preset),
+      },
+    });
   // The run time a one-time routine starts with is made from the clock, so remember it per routine.
   // Only an unarmed one-time routine starts with one; any other keeps an edit made while saving.
   const openedRunAt = () =>
@@ -312,13 +320,18 @@ export function RoutineEditor({
                 secret={webhook.secret}
                 configured={webhook.configured}
                 preset={webhookPreset}
-                onPresetChange={(preset) =>
-                  setWebhookPresetState({ key: editing?.id ?? null, preset })
+                onPresetChange={setWebhookPreset}
+                onSetSecret={(secret) => onRotateWebhook(secret)}
+                onRemove={() =>
+                  onChange({
+                    ...draft,
+                    webhookEnabled: false,
+                    eventWhere: {
+                      ...draft.eventWhere,
+                      webhook: withWebhookPresetFilter(webhookWhere, null),
+                    },
+                  })
                 }
-                onRemove={() => {
-                  setWebhookPresetState({ key: editing?.id ?? null, preset: null });
-                  onChange({ ...draft, webhookEnabled: false });
-                }}
                 onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
@@ -437,9 +450,6 @@ export function RoutineEditor({
               emailAvailable={Boolean(email)}
               webhookConfigured={webhook.configured}
               onEnsureWebhook={onEnsureWebhook}
-              onSelectWebhookPreset={(preset) =>
-                setWebhookPresetState({ key: editing?.id ?? null, preset })
-              }
             />
           )}
         </div>

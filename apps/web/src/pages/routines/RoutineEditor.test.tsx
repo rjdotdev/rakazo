@@ -83,7 +83,7 @@ function Harness({ editing }: { editing: Routine | null }) {
       onTestRun={noop}
       onDelete={noop}
       onEnsureWebhook={async () => {}}
-      onRotateWebhook={async () => {}}
+      onRotateWebhook={async () => true}
       onRevealWebhook={async () => {}}
       onHideWebhook={noop}
     />
@@ -293,6 +293,18 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   expect(document.body.textContent).toContain('data.status has "past_due"');
   await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
+});
+
+it("hydrates a saved webhook preset and hides its discriminator from EventWhereList", async () => {
+  await render({
+    ...routine,
+    webhookEnabled: true,
+    eventFilters: { webhook: { where: { webhook_preset: ["linear"], team: ["ENG"] } } },
+  } as Routine);
+  expect(host.textContent).toContain("Linear webhook");
+  expect(host.textContent).toContain("Signed with Linear-Signature");
+  expect(host.textContent).toContain('team has "ENG"');
+  expect(host.textContent).not.toContain('webhook_preset has "linear"');
 });
 
 it("edits a restock watch's page and variant and shows what its last check saw", async () => {

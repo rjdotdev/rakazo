@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset } from "@rakazo/core";
 import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@rakazo/core";
 import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { WEBHOOK_PRESETS } from "@rakazo/core/routine-presets";
+import { WEBHOOK_PRESETS, withWebhookPresetFilter } from "@rakazo/core/routine-presets";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -28,7 +28,6 @@ export function AddTriggerMenu({
   emailAvailable,
   webhookConfigured,
   onEnsureWebhook,
-  onSelectWebhookPreset,
 }: {
   draft: RoutineDraftState;
   onChange: (next: RoutineDraftState) => void;
@@ -39,7 +38,6 @@ export function AddTriggerMenu({
   emailAvailable: boolean;
   webhookConfigured: boolean;
   onEnsureWebhook: () => Promise<void>;
-  onSelectWebhookPreset: (preset: WebhookPresetId | null) => void;
 }) {
   const { t } = useLingui();
   const noChatAppReasonId = `${fieldId}-no-chat-app-reason`;
@@ -53,8 +51,18 @@ export function AddTriggerMenu({
 
   // A bot that outside events start never gets the owner's computer, nor does a watch's run.
   async function addWebhook(preset: WebhookPresetId | null = null) {
-    onSelectWebhookPreset(preset);
-    onChange({ ...draft, webhookEnabled: true, useComputer: false });
+    const existingWhere = draft.eventWhere.webhook ?? draft.savedEventFilters.webhook?.where;
+    const nextWhere = withWebhookPresetFilter(existingWhere, preset);
+    const hasEventWhere =
+      Object.keys(nextWhere).length > 0 ||
+      Boolean(draft.eventWhere.webhook) ||
+      Boolean(draft.savedEventFilters.webhook?.where);
+    onChange({
+      ...draft,
+      webhookEnabled: true,
+      useComputer: false,
+      ...(hasEventWhere ? { eventWhere: { ...draft.eventWhere, webhook: nextWhere } } : {}),
+    });
     if (!webhookConfigured) {
       await onEnsureWebhook();
     }

@@ -1,6 +1,11 @@
 import { ph, t } from "@lingui/core/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
+import {
+  webhookFiltersWithoutPreset,
+  webhookPresetById,
+  webhookPresetFromFilters,
+} from "@rakazo/core/routine-presets";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
@@ -10,10 +15,20 @@ export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messagePro
 
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
-  routine: Pick<Routine, RoutineWebTrigger>,
+  routine: Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">>,
 ): Array<{ key: RoutineWebTrigger; label: string }> {
+  const webhookPreset = routine.webhookEnabled
+    ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
+    : undefined;
   return [
-    ...(routine.webhookEnabled ? [{ key: "webhookEnabled" as const, label: t`Webhook` }] : []),
+    ...(routine.webhookEnabled
+      ? [
+          {
+            key: "webhookEnabled" as const,
+            label: webhookPreset ? t`${webhookPreset.name} webhook` : t`Webhook`,
+          },
+        ]
+      : []),
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
     ...(routine.messageProvider
       ? [
@@ -37,10 +52,9 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
 /** The triggers that aren't schedules, by name, each with what narrows its events. */
 export function routineTriggerNames(routine: Routine): string[] {
   const locale = getActiveUiLocale();
+  const displayFilters = webhookFiltersWithoutPreset(routine.eventFilters);
   const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
-    const words = trigger
-      ? routineEventFilterText(trigger, routine.eventFilters[trigger], locale)
-      : "";
+    const words = trigger ? routineEventFilterText(trigger, displayFilters[trigger], locale) : "";
     return words ? t`${label} with ${words}` : label;
   };
   const web = routineWebTriggers(routine);

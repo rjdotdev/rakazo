@@ -1,6 +1,14 @@
 import { createHmac } from "node:crypto";
 import { routinesStartedBy } from "@rakazo/core";
-import { WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
+import {
+  buildRoutineEventFilters,
+  WEBHOOK_PRESET_FILTER_FIELD,
+  WEBHOOK_PRESETS,
+  webhookFiltersWithoutPreset,
+  webhookPresetById,
+  webhookPresetFromFilters,
+  withWebhookPresetFilter,
+} from "@rakazo/core/routine-presets";
 import { describe, expect, it } from "vitest";
 import {
   detectWebhookPreset,
@@ -227,6 +235,36 @@ describe("webhookPresetRoutineEvent and filtering", () => {
     expect(webhookPresetEventName(pagerduty, payload)).toBe("pagerduty.incident.triggered");
     expect(event.field?.("service")).toEqual(["payments-api", "Payments API"]);
     expect(routinesStartedBy([p1High, resolved], "webhook", event)).toEqual([p1High]);
+  });
+
+  it("isolates routines by webhook_preset discriminator and strips it for display", () => {
+    const linear = webhookPresetById("linear")!;
+    const linearEvent = webhookPresetRoutineEvent(linear, { action: "create" }, "{}");
+    const linearRoutine = {
+      eventFilters: { webhook: { where: withWebhookPresetFilter({}, "linear") } },
+    };
+    const pagerdutyRoutine = {
+      eventFilters: { webhook: { where: withWebhookPresetFilter({}, "pagerduty") } },
+    };
+    expect(linearEvent.field?.(WEBHOOK_PRESET_FILTER_FIELD)).toBe("linear");
+    expect(routinesStartedBy([linearRoutine, pagerdutyRoutine], "webhook", linearEvent)).toEqual([
+      linearRoutine,
+    ]);
+    expect(webhookPresetFromFilters(linearRoutine.eventFilters)).toBe("linear");
+    expect(webhookFiltersWithoutPreset(linearRoutine.eventFilters)).toEqual({});
+  });
+
+  it("marks filters edited when switching webhook presets with the same field count", () => {
+    const result = buildRoutineEventFilters({
+      active: { webhook: true, git: false, email: false, chat: false, watch: false },
+      saved: { webhook: { where: { [WEBHOOK_PRESET_FILTER_FIELD]: ["linear"] } } },
+      text: {},
+      fields: { webhook: { [WEBHOOK_PRESET_FILTER_FIELD]: ["sentry"] } },
+    });
+    expect(result).toEqual({
+      edited: true,
+      filters: { webhook: { where: { [WEBHOOK_PRESET_FILTER_FIELD]: ["sentry"] } } },
+    });
   });
 
   it("leaves missing preset fields undefined", () => {
