@@ -220,12 +220,12 @@ describe("serializeRfc5322Message", () => {
     expect(decodeURIComponent(reassembled.slice("UTF-8''".length))).toBe("請求書.pdf");
   });
 
-  it("preserves valid quoted local parts while stripping header control characters", () => {
+  it("preserves valid quoted local parts and repeated spaces while stripping header controls", () => {
     const eml = serializeRfc5322Message({
-      fromAddress: '"first last"@example.test',
+      fromAddress: '"first  last"@example.test',
       fromName: "Sender",
-      to: ['"Doe, Jane" <"team alpha"@example.test>', '"a<b"@example.test'],
-      cc: ['"ops\r\ngroup"@example.test'],
+      to: ['"Doe, Jane" <"team  alpha"@example.test>', '"a<b"@example.test'],
+      cc: ['"ops\r\ngroup"@example.test', '"two  spaces"@example.test'],
       subject: "Quoted locals",
       date: "2026-12-20T12:34:56.000Z",
       text: "Hello",
@@ -233,11 +233,11 @@ describe("serializeRfc5322Message", () => {
 
     const { headers } = splitHeadersAndBody(eml);
     const lines = unfoldHeaders(headers);
-    expect(headerValue(lines, "From")).toBe('"Sender" <"first last"@example.test>');
+    expect(headerValue(lines, "From")).toBe('"Sender" <"first  last"@example.test>');
     expect(headerValue(lines, "To")).toBe(
-      '"Doe, Jane" <"team alpha"@example.test>, "a<b"@example.test',
+      '"Doe, Jane" <"team  alpha"@example.test>, "a<b"@example.test',
     );
-    expect(headerValue(lines, "Cc")).toBe('"ops group"@example.test');
+    expect(headerValue(lines, "Cc")).toBe('"ops group"@example.test, "two  spaces"@example.test');
   });
 
   it("folds long Unicode attachment filenames into RFC 2231 continuations under 78 chars", () => {

@@ -148,8 +148,47 @@ function parseQuotedLocalPart(clean: string): { local: string; domain: string } 
   return { local: inner, domain: clean.slice(closedAt + 2) };
 }
 
+function sanitizeAddressInput(value: string): string {
+  let out = "";
+  let inQuotes = false;
+  let pendingSpace = false;
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (inQuotes && code === 0x5c && i + 1 < value.length) {
+      const nextCode = value.charCodeAt(i + 1);
+      if (nextCode === ASCII_CR || nextCode === ASCII_LF || nextCode === ASCII_TAB) {
+        out += " ";
+      } else if (nextCode >= ASCII_SPACE && nextCode !== ASCII_DEL) {
+        out += `\\${value[i + 1]!}`;
+      }
+      i += 1;
+      continue;
+    }
+    if (code === ASCII_CR || code === ASCII_LF) {
+      if (code === ASCII_CR && value.charCodeAt(i + 1) === ASCII_LF) i += 1;
+      if (inQuotes) out += " ";
+      else if (out.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (code === ASCII_TAB || code === ASCII_SPACE) {
+      if (inQuotes) out += " ";
+      else if (out.length > 0) pendingSpace = true;
+      continue;
+    }
+    if (code < ASCII_SPACE || code === ASCII_DEL) continue;
+    if (pendingSpace) {
+      out += " ";
+      pendingSpace = false;
+    }
+    const ch = value[i]!;
+    if (ch === '"') inQuotes = !inQuotes;
+    out += ch;
+  }
+  return out;
+}
+
 function sanitizeAddressToken(raw: string): string {
-  const clean = sanitizeHeaderValue(raw);
+  const clean = sanitizeAddressInput(raw);
   if (!clean) return "";
   const quoted = parseQuotedLocalPart(clean);
   if (quoted) {
@@ -192,7 +231,7 @@ function findAngleAddress(clean: string): { open: number; close: number } | null
 }
 
 function formatAddressEntry(raw: string): string {
-  const clean = sanitizeHeaderValue(raw);
+  const clean = sanitizeAddressInput(raw);
   if (!clean) return "";
   const angle = findAngleAddress(clean);
   if (angle) {
