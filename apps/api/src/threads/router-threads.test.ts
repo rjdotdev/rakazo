@@ -545,7 +545,13 @@ describe("threads.answerCall and threads.declineCall", () => {
     const appended: { type: string; payload: Record<string, unknown> }[] = [];
     const tx = {
       $queryRaw: vi.fn(async () => []),
-      space: { findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: true } }) },
+      space: {
+        findUniqueOrThrow: async () => ({
+          organizationId: "org-1",
+          organization: { allowPhoneCalls: true },
+        }),
+      },
+      organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: true }) },
       bot: {
         findFirst: vi
           .fn()

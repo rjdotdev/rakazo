@@ -1,5 +1,5 @@
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { RunHistoryWriteError } from "@rakazo/db";
+import { PhoneCallsDisabledError, RunHistoryWriteError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   callRequestRefusal,
@@ -19,6 +19,7 @@ function prismaWith(options: {
   answerConfirmed?: boolean;
   beside?: unknown[];
   before?: unknown[];
+  allowPhoneCalls?: boolean;
 }) {
   const blocks: unknown[] = [
     ...(options.before ?? []),
@@ -37,6 +38,10 @@ function prismaWith(options: {
   const tx = {
     $executeRaw: vi.fn(async () => 0),
     $queryRaw: vi.fn(async () => []),
+    space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+    organization: {
+      findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: options.allowPhoneCalls ?? true })),
+    },
     thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
     event: { create: vi.fn(async () => ({ seq: 0 })) },
     userVoiceCredential: {
@@ -148,6 +153,23 @@ describe("call_user", () => {
 });
 
 describe("settleCallRequest", () => {
+  it("refuses answering under the organization lock when phone calls are disabled", async () => {
+    const prisma = prismaWith({ allowPhoneCalls: false });
+    await expect(
+      settleCallRequest(
+        { prisma, events: { notify: vi.fn(), notifyIncomingCalls: vi.fn() } },
+        {
+          threadId: "thread-1",
+          callId: "call-1",
+          from: ["ringing"],
+          status: "answered",
+          requireAllowedPhoneCalls: true,
+        },
+      ),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    expect(prisma.message.updateMany).not.toHaveBeenCalled();
+  });
+
   it("moves a ringing call on and tells the thread", async () => {
     const prisma = prismaWith({});
     const events = { notify: vi.fn(async () => undefined) };
@@ -399,9 +421,8 @@ describe("requestUserCall security", () => {
     const tx = {
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(async () => []),
-      space: {
-        findUniqueOrThrow: vi.fn(async () => ({ organization: { allowPhoneCalls: true } })),
-      },
+      space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+      organization: { findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: true })) },
       thread: {
         findFirst: vi.fn(
           async (): Promise<{ bot: { name: string } } | null> => ({ bot: { name: "Caller" } }),
@@ -588,19 +609,18 @@ describe("requestUserCall security", () => {
     expect(tx.message.create).toHaveBeenCalledOnce();
     // The ring lock, once per attempt; the rest set and restore the unread mark's system context.
     expect(
-      tx.$queryRaw.mock.calls.filter((call) =>
-        ((call as unknown[])[0] as TemplateStringsArray).join("?").includes("pg_advisory"),
-      ),
+      tx.$queryRaw.mock.calls.filter((call) => {
+        const query = (call as unknown[])[0];
+        return Array.isArray(query) && query.join("?").includes("pg_advisory");
+      }),
     ).toHaveLength(2);
     expect(deps.jobs.enqueue).toHaveBeenCalledOnce();
   });
 
   it("refuses to ring the user when the organization disabled phone calls", async () => {
     const { deps, tx } = fixture();
-    tx.space.findUniqueOrThrow.mockResolvedValueOnce({ organization: { allowPhoneCalls: false } });
-    expect(await requestUserCall(deps, run, input)).toEqual({
-      error: "Phone calls are turned off by your organization admin.",
-    });
+    tx.organization.findUniqueOrThrow.mockResolvedValueOnce({ allowPhoneCalls: false });
+    await expect(requestUserCall(deps, run, input)).rejects.toBeInstanceOf(PhoneCallsDisabledError);
     expect(tx.message.create).not.toHaveBeenCalled();
     expect(deps.jobs.enqueue).not.toHaveBeenCalled();
   });

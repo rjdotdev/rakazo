@@ -730,6 +730,7 @@ export function threadsRoutes(ctx: RouterContext) {
           from: ["ringing"],
           status: "answered",
           answerKey: input.answerKey,
+          requireAllowedPhoneCalls: true,
         });
         if (answered?.status !== "answered")
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });

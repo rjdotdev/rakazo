@@ -34,6 +34,7 @@ import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertLeaseHeld,
+  assertOrganizationAllowsPhoneCallsLocked,
   createThreadMessageInTransaction,
   organizationPolicyForSpace,
   PhoneCallsDisabledError,
@@ -223,7 +224,7 @@ export class PhoneCallService {
     const policy = await runAsSystem("check organization phone call policy", () =>
       organizationPolicyForSpace(this.deps.prisma, run.spaceId),
     );
-    if (!policy.allowPhoneCalls) return { error: new PhoneCallsDisabledError().message };
+    if (!policy.allowPhoneCalls) throw new PhoneCallsDisabledError();
     const callId = callIdFor(effectKey);
     const existing = await runAsSystem("find a placed call", () =>
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
@@ -263,6 +264,7 @@ export class PhoneCallService {
           if (placed) return placed;
           const refused = await this.dailyLimitRefusal(tx, run.userId);
           if (refused) return refused;
+          await assertOrganizationAllowsPhoneCallsLocked(tx, run.spaceId);
           await tx.phoneCall.create({
             data: {
               id: callId,

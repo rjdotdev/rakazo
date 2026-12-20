@@ -43,3 +43,30 @@ export async function signalOrganizationCapabilities(
     ),
   );
 }
+
+export async function signalOrganizationPhoneCalls(
+  prisma: PrismaClient,
+  events: Pick<ThreadEvents, "notifyIncomingCalls"> | undefined,
+  organizationId: string | null | undefined,
+) {
+  if (!organizationId || !events?.notifyIncomingCalls) return;
+  const notify = events.notifyIncomingCalls.bind(events);
+  void bestEffort(
+    "publish organization phone call changes",
+    retryWhileDatabaseUnavailable(
+      async () => {
+        const members = await runAsSystem(
+          "notify users whose organization phone call policy changed",
+          () =>
+            prisma.spaceMember.findMany({
+              where: { space: { organizationId, deletingAt: null } },
+              select: { userId: true },
+              distinct: ["userId"],
+            }),
+        );
+        await Promise.all(members.map(({ userId }) => notify(userId)));
+      },
+      { source: "organization phone call signal", waitMs: 15_000 },
+    ),
+  );
+}

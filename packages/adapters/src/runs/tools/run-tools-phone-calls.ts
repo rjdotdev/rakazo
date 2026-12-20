@@ -14,7 +14,7 @@ export async function preparePlaceCall(
   const phoneCalls = ctx.deps.phoneCalls;
   if (!phoneCalls) return refusal("phone_calls_unavailable", "Phone calls are not available.");
   if (!(await organizationPolicyForSpace(ctx.deps.prisma, ctx.run.spaceId)).allowPhoneCalls) {
-    return refusal("phone_calls_disabled", new PhoneCallsDisabledError().message);
+    throw new PhoneCallsDisabledError();
   }
   const canonical = canonicalPlaceCall(args);
   if ("error" in canonical) return refusal("place_call_invalid", canonical.error);

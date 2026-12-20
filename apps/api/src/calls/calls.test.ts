@@ -5,6 +5,7 @@ import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { withModelRoles } from "../router-test-support.js";
 import { meDto } from "../routes/shared.js";
+import { signalOrganizationPhoneCalls } from "../spaces/organization-capabilities.js";
 import { openInAppRealtime } from "./app-live-voice.js";
 
 const unpausedSpace = { findUnique: async () => null };
@@ -73,8 +74,18 @@ describe("call route gates", () => {
         {
           prisma: {
             space: {
-              findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
+              findUniqueOrThrow: async () => ({
+                organizationId: "org-1",
+                organization: { allowPhoneCalls: false },
+              }),
             },
+            organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: false }) },
+            $transaction: async (fn: (tx: unknown) => unknown) =>
+              fn({
+                $queryRaw: async () => [],
+                space: { findUniqueOrThrow: async () => ({ organizationId: "org-1" }) },
+                organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: false }) },
+              }),
           },
         } as never,
         actor,
@@ -118,6 +129,24 @@ describe("call route gates", () => {
     const on = await meDto({ ...base, prisma: prismaFor(true) } as never, actor);
     expect(off.phoneCallsEnabled).toBe(false);
     expect(on.phoneCallsEnabled).toBe(true);
+  });
+
+  it("notifies organization members and guests when phone call policy changes", async () => {
+    const notifyIncomingCalls = vi.fn(async () => undefined);
+    const findMany = vi.fn(async () => [{ userId: "user-1" }, { userId: "guest-1" }]);
+    await signalOrganizationPhoneCalls(
+      { spaceMember: { findMany } } as never,
+      { notifyIncomingCalls },
+      "org-1",
+    );
+    await vi.waitFor(() => expect(notifyIncomingCalls).toHaveBeenCalledTimes(2));
+    expect(findMany).toHaveBeenCalledWith({
+      where: { space: { organizationId: "org-1", deletingAt: null } },
+      select: { userId: true },
+      distinct: ["userId"],
+    });
+    expect(notifyIncomingCalls).toHaveBeenCalledWith("user-1");
+    expect(notifyIncomingCalls).toHaveBeenCalledWith("guest-1");
   });
 
   it("requires authentication even when enabled", async () => {

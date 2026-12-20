@@ -1,5 +1,6 @@
 import type { JobPublisher } from "@rakazo/adapter-kit";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
+import { PhoneCallsDisabledError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
@@ -32,14 +33,14 @@ describe("organization allowPhoneCalls policy", () => {
       limits: { maxNumbers: 5, dailyCalls: 5, maxCallMinutes: 10 },
     });
 
-    const result = await service.place(
-      { id: "run-1", spaceId: "space-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
-      { to: "+15551234567", name: "Support", goal: "Ask hours", facts: [] },
-      "effect-1",
-      {},
-    );
-
-    expect(result).toEqual({ error: "Phone calls are turned off by your organization admin." });
+    await expect(
+      service.place(
+        { id: "run-1", spaceId: "space-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+        { to: "+15551234567", name: "Support", goal: "Ask hours", facts: [] },
+        "effect-1",
+        {},
+      ),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
     expect(buy).not.toHaveBeenCalled();
     expect(dial).not.toHaveBeenCalled();
     expect(findCall).not.toHaveBeenCalled();
@@ -62,15 +63,13 @@ describe("organization allowPhoneCalls policy", () => {
       run: { spaceId: "space-1", userId: "user-1" },
     } as unknown as RunContext;
 
-    const prepared = await preparePlaceCall(ctx, {
-      to: "+15551234567",
-      name: "Support",
-      goal: "Ask hours",
-    });
-
-    expect(prepared).toMatchObject({
-      error: "Phone calls are turned off by your organization admin.",
-    });
+    await expect(
+      preparePlaceCall(ctx, {
+        to: "+15551234567",
+        name: "Support",
+        goal: "Ask hours",
+      }),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
     expect(needsLine).not.toHaveBeenCalled();
   });
 
@@ -116,5 +115,56 @@ describe("organization allowPhoneCalls policy", () => {
       readPhoneCallsEnabled: true,
       placeCallsEnabled: false,
     });
+  });
+
+  it("re-checks allowPhoneCalls under the organization lock after line provisioning", async () => {
+    const telephony = new TelephonyEmulator();
+    const dial = vi.spyOn(telephony, "placeCall");
+    const createCall = vi.fn();
+    const tx = {
+      $executeRaw: vi.fn(async () => 0),
+      $queryRaw: vi.fn(async () => []),
+      space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+      organization: { findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: false })) },
+      phoneCall: {
+        findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
+        create: createCall,
+      },
+    };
+    const prisma = {
+      space: {
+        findUniqueOrThrow: vi.fn(async () => ({ organization: { allowPhoneCalls: true } })),
+      },
+      phoneCall: {
+        findUnique: vi.fn(async () => null),
+        count: vi.fn(async () => 0),
+      },
+      phoneLine: {
+        findUnique: vi.fn(async () => ({ id: "line-1", number: "+15550000001" })),
+      },
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaClient;
+    const service = new PhoneCallService({
+      prisma,
+      events: { notify: vi.fn() } as Pick<ThreadEvents, "notify">,
+      jobs: {} as JobPublisher,
+      telephony,
+      providerId: "emulator",
+      publicOrigin: "https://rakazo.test",
+      limits: { maxNumbers: 5, dailyCalls: 5, maxCallMinutes: 10 },
+    });
+
+    await expect(
+      service.place(
+        { id: "run-1", spaceId: "space-1", userId: "user-1", botId: "bot-1", threadId: "thread-1" },
+        { to: "+15551234567", name: "Support", goal: "Ask hours", facts: [] },
+        "effect-race",
+        {},
+      ),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(createCall).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
   });
 });

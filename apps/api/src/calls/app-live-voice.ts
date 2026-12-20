@@ -21,6 +21,7 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   admitSpeech,
+  assertOrganizationAllowsPhoneCallsLocked,
   organizationPolicyForSpace,
   PhoneCallsDisabledError,
   runAsTenant,
@@ -167,6 +168,9 @@ export async function openInAppRealtime(
             )
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
+      await deps.prisma.$transaction((tx) =>
+        assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
+      );
       const speechCostId = pricing
         ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
         : undefined;

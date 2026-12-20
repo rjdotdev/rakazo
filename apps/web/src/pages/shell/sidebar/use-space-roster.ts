@@ -181,6 +181,23 @@ export function useSpaceRoster({
   useEffect(() => {
     callsEnabledRef.current = bootstrapMe?.phoneCallsEnabled === true;
   }, [bootstrapMe?.phoneCallsEnabled]);
+  useEffect(() => {
+    const userId = bootstrapMe?.userId;
+    const spaceId = bootstrapMe?.spaceId;
+    if (!userId || !spaceId) return;
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      const key = event.query.queryKey[0];
+      if (!Array.isArray(key) || key.at(-1) !== "me") return;
+      const next = event.query.state.data as Me | undefined;
+      if (next?.userId !== userId || next.spaceId !== spaceId) return;
+      setBootstrapMe((previous) =>
+        previous && previous.phoneCallsEnabled !== next.phoneCallsEnabled
+          ? { ...previous, phoneCallsEnabled: next.phoneCallsEnabled }
+          : previous,
+      );
+    });
+  }, [bootstrapMe?.userId, bootstrapMe?.spaceId]);
   const botsRefreshEpoch = useRef(0);
   const botsRefreshApplied = useRef(0);
   const archivedBotsRefreshEpoch = useRef(0);
