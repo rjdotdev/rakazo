@@ -37,7 +37,6 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
     ? messages.findIndex((message) => message.id === selectedId)
     : -1;
   const activeIndex = selectedIndex === -1 ? 0 : selectedIndex;
-  const activeMessage = messages[activeIndex]!;
 
   const revealIndex =
     revealMessageId != null ? messages.findIndex((message) => message.id === revealMessageId) : -1;
@@ -132,22 +131,21 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
           </div>
         </div>
 
-        {expanded ? (
-          <div id={panelId} data-testid="approval-stack-list" className="flex flex-col gap-2">
-            {messages.map((message) => (
-              <div key={message.id} data-message-id={message.id} className="min-w-0">
-                {renderMessage(message)}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div id={panelId} className={cn("relative", count >= 3 ? "pb-3" : "pb-1.5")}>
-            {count >= 3 ? (
-              <div
-                aria-hidden
-                className="pointer-events-none absolute inset-x-4 bottom-0 h-5 rounded-2xl border border-border/50 bg-card/50"
-              />
-            ) : null}
+        <div
+          id={panelId}
+          data-testid={expanded ? "approval-stack-list" : undefined}
+          className={cn(
+            expanded ? "flex flex-col gap-2" : "relative",
+            !expanded && (count >= 3 ? "pb-3" : "pb-1.5"),
+          )}
+        >
+          {!expanded && count >= 3 ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-4 bottom-0 h-5 rounded-2xl border border-border/50 bg-card/50"
+            />
+          ) : null}
+          {!expanded ? (
             <div
               aria-hidden
               className={cn(
@@ -155,15 +153,21 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
                 count >= 3 ? "bottom-1.5" : "bottom-0",
               )}
             />
-            <div
-              key={activeMessage.id}
-              data-message-id={activeMessage.id}
-              className="relative z-[1] min-w-0"
-            >
-              {renderMessage(activeMessage)}
-            </div>
-          </div>
-        )}
+          ) : null}
+          {messages.map((message, index) => {
+            const isHidden = !expanded && index !== activeIndex;
+            return (
+              <div
+                key={message.id}
+                data-message-id={message.id}
+                hidden={isHidden}
+                className={isHidden ? "hidden" : expanded ? "min-w-0" : "relative z-[1] min-w-0"}
+              >
+                {renderMessage(message)}
+              </div>
+            );
+          })}
+        </div>
       </section>
     </>
   );

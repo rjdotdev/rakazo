@@ -25,7 +25,6 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
     ? messages.findIndex((message) => message.id === selectedId)
     : -1;
   const activeIndex = selectedIndex === -1 ? 0 : selectedIndex;
-  const activeMessage = messages[activeIndex]!;
 
   const statusText = expanded
     ? plural(count, { one: "# approval", other: "# approvals" })
@@ -117,26 +116,22 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
         </View>
       </View>
 
-      {expanded ? (
-        <View style={styles.expandedList}>
-          {messages.map((message) => (
-            <View key={message.id}>{renderMessage(message)}</View>
-          ))}
-        </View>
-      ) : (
-        <View style={count >= 3 ? styles.stackThree : styles.stackTwo}>
-          {count >= 3 ? (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.peekBack,
-                {
-                  borderColor: tokens.border,
-                  backgroundColor: tokens.card,
-                },
-              ]}
-            />
-          ) : null}
+      <View
+        style={expanded ? styles.expandedList : count >= 3 ? styles.stackThree : styles.stackTwo}
+      >
+        {!expanded && count >= 3 ? (
+          <View
+            pointerEvents="none"
+            style={[
+              styles.peekBack,
+              {
+                borderColor: tokens.border,
+                backgroundColor: tokens.card,
+              },
+            ]}
+          />
+        ) : null}
+        {!expanded ? (
           <View
             pointerEvents="none"
             style={[
@@ -148,9 +143,21 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
               },
             ]}
           />
-          <View key={activeMessage.id}>{renderMessage(activeMessage)}</View>
-        </View>
-      )}
+        ) : null}
+        {messages.map((message, index) => {
+          const isHidden = !expanded && index !== activeIndex;
+          return (
+            <View
+              key={message.id}
+              style={isHidden ? styles.hidden : undefined}
+              accessibilityElementsHidden={isHidden}
+              importantForAccessibility={isHidden ? "no-hide-descendants" : "auto"}
+            >
+              {renderMessage(message)}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -170,6 +177,7 @@ const styles = StyleSheet.create({
   toggleText: { ...typeScale.caption, fontWeight: fontWeight.medium },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.65 },
+  hidden: { display: "none" },
   expandedList: { gap: 8 },
   stackTwo: { position: "relative", paddingBottom: 6 },
   stackThree: { position: "relative", paddingBottom: 12 },

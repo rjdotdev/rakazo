@@ -214,7 +214,10 @@ export function useThreadRows({
   );
 
   const renderMessageRow = useCallback(
-    (message: MobileMessage, options?: { enableJump?: boolean; index?: number }) => {
+    (
+      message: MobileMessage,
+      options?: { enableJump?: boolean; index?: number; suppressMarkers?: boolean },
+    ) => {
       const parent = message.replyToMessageId
         ? messagesById.get(message.replyToMessageId)
         : undefined;
@@ -264,9 +267,13 @@ export function useThreadRows({
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
           highlighted={highlightedMessageId === message.id}
-          separator={separatorIds.has(message.id)}
-          headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
-          unreadDivider={message.id === unreadDividerId}
+          separator={!options?.suppressMarkers && separatorIds.has(message.id)}
+          headerAdjacent={
+            !options?.suppressMarkers &&
+            threadHeaderFloats() &&
+            message.id === visibleMessages[0]?.id
+          }
+          unreadDivider={!options?.suppressMarkers && message.id === unreadDividerId}
           markedUnread={message.id === markedUnreadMessageId}
           pinned={pinnedIds?.has(message.id)}
           authorName={
@@ -396,7 +403,10 @@ export function useThreadRows({
             afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
           />
         ) : null}
-        <ApprovalStack group={item} renderMessage={(message) => renderMessageRow(message)} />
+        <ApprovalStack
+          group={item}
+          renderMessage={(message) => renderMessageRow(message, { suppressMarkers: true })}
+        />
       </View>
     ) : (
       renderMessageRow(item.message)

@@ -3,7 +3,7 @@ import { i18n } from "@lingui/core";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { groupApprovalStacks } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { act } from "react";
+import { act, useEffect, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -133,16 +133,24 @@ it("steps through stacked approvals without any bulk-approve button", async () =
   ];
   await renderMessages(messages);
 
+  const visibleCards = () =>
+    [...container.querySelectorAll<HTMLElement>("[data-message-id]")].filter((el) => !el.hidden);
+  const visibleText = () =>
+    visibleCards()
+      .map((el) => el.textContent)
+      .join("\n");
+
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 3");
-  expect(container.textContent).toContain("Run first command?");
-  expect(container.textContent).not.toContain("Run second command?");
+  expect(visibleCards().map((el) => el.dataset.messageId)).toEqual(["m1"]);
+  expect(visibleText()).toContain("Run first command?");
+  expect(visibleText()).not.toContain("Run second command?");
   expect(buttonByLabel("Previous approval").disabled).toBe(true);
   expect(buttonByLabel("Next approval").disabled).toBe(false);
 
-  const buttonLabels = [...container.querySelectorAll("button")].map(
-    (b) => b.textContent?.trim() || b.getAttribute("aria-label"),
-  );
-  expect(buttonLabels).toEqual([
+  const visibleButtonLabels = [...container.querySelectorAll("button")]
+    .filter((b) => !b.closest("[hidden]"))
+    .map((b) => b.textContent?.trim() || b.getAttribute("aria-label"));
+  expect(visibleButtonLabels).toEqual([
     "Previous approval",
     "Next approval",
     "Show all",
@@ -152,7 +160,8 @@ it("steps through stacked approvals without any bulk-approve button", async () =
 
   await act(async () => buttonByLabel("Next approval").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 3");
-  expect(container.textContent).toContain("Run second command?");
+  expect(visibleCards().map((el) => el.dataset.messageId)).toEqual(["m2"]);
+  expect(visibleText()).toContain("Run second command?");
   expect(buttonByLabel("Previous approval").disabled).toBe(false);
 
   await act(async () => buttonByLabel("Next approval").click());
@@ -181,7 +190,11 @@ it("expands to inspect all cards explicitly and collapses back", async () => {
 
   await act(async () => buttonByLabel("Collapse").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 2");
-  expect(container.textContent).not.toContain("Run second command?");
+  expect(
+    [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
+      .filter((el) => !el.hidden)
+      .map((el) => el.dataset.messageId),
+  ).toEqual(["m1"]);
 });
 
 it("advances the stack when one card is resolved and leaves the final card unstacked", async () => {
@@ -201,7 +214,11 @@ it("advances the stack when one card is resolved and leaves the final card unsta
   };
 
   await renderMessages(messages, onAnswer);
-  await act(async () => buttonByLabel("Allow once").click());
+  const activeAllow = () =>
+    [...container.querySelectorAll("button")].find(
+      (el) => !el.closest("[hidden]") && el.textContent?.trim() === "Allow once",
+    )!;
+  await act(async () => activeAllow().click());
   expect(answered).toEqual([{ messageId: "m1", answer: "allow" }]);
 
   await renderMessages(messages, onAnswer);
@@ -211,7 +228,11 @@ it("advances the stack when one card is resolved and leaves the final card unsta
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 2");
   expect(container.textContent).toContain("Run second command?");
 
-  await act(async () => buttonByLabel("Deny").click());
+  const activeDeny = () =>
+    [...container.querySelectorAll("button")].find(
+      (el) => !el.closest("[hidden]") && el.textContent?.trim() === "Deny",
+    )!;
+  await act(async () => activeDeny().click());
   expect(answered).toEqual([
     { messageId: "m1", answer: "allow" },
     { messageId: "m2", answer: "deny" },
@@ -232,6 +253,61 @@ it("switches to a hidden card when requested to reveal it", async () => {
   await renderMessages(messages, undefined, { id: "m2", onReveal });
 
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 2");
-  expect(container.textContent).toContain("Run second command?");
+  expect(
+    [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
+      .filter((el) => !el.hidden)
+      .map((el) => el.dataset.messageId),
+  ).toEqual(["m2"]);
   expect(onReveal).toHaveBeenCalled();
+});
+
+it("keeps card instances mounted when stepping and toggling Show all", async () => {
+  const [entry] = groupApprovalStacks([
+    makeApproval("m1", "First?"),
+    makeApproval("m2", "Second?"),
+  ]);
+  if (entry?.kind !== "approvalStack") throw new Error("Expected stack");
+  const mounts: string[] = [];
+  const unmounts: string[] = [];
+
+  function Probe({ id }: { id: string }) {
+    const [draft, setDraft] = useState("");
+    useEffect(() => {
+      mounts.push(id);
+      return () => {
+        unmounts.push(id);
+      };
+    }, [id]);
+    return (
+      <input
+        data-testid={`probe-${id}`}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+    );
+  }
+
+  await act(async () => {
+    root.render(<ApprovalStack group={entry} renderMessage={(m) => <Probe id={m.id} />} />);
+  });
+
+  const input = container.querySelector<HTMLInputElement>("[data-testid=probe-m1]")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      input,
+      "client-id-123",
+    );
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => buttonByLabel("Next approval").click());
+  await act(async () => buttonByLabel("Previous approval").click());
+  await act(async () => buttonByLabel("Show all").click());
+  await act(async () => buttonByLabel("Collapse").click());
+
+  expect(mounts).toEqual(["m1", "m2"]);
+  expect(unmounts).toEqual([]);
+  expect(container.querySelector<HTMLInputElement>("[data-testid=probe-m1]")?.value).toBe(
+    "client-id-123",
+  );
 });
