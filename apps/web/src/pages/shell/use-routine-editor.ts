@@ -111,16 +111,11 @@ export function useRoutineEditor({
   };
   // `replace` is a Rotate or custom-secret save; otherwise the server keeps a key the bot already
   // has, and only a new key comes back to show.
-  const applyWebhookSecret = (
-    botId: string,
-    replace: boolean,
-    generation: number,
-    secret?: string,
-  ) => {
+  const applyWebhookSecret = (botId: string, generation: number, secret?: string) => {
     // A key made before a newer rotation or hide is stale, so it is never shown.
     const superseded = (webhookKeyGenerations.current.get(botId) ?? 0) !== generation;
     if (secret && !superseded) {
-      if (!replace) bumpWebhookKeyGeneration(botId);
+      bumpWebhookKeyGeneration(botId);
       showWebhookSecret(botId, secret);
     }
     setBots((current) =>
@@ -132,7 +127,7 @@ export function useRoutineEditor({
       return sharedInflight(webhookSecretProvisionRef.current, botId, async () => {
         const generation = webhookKeyGenerations.current.get(botId) ?? 0;
         const { secret } = await rpc.bots.ensureWebhookSecret({ botId });
-        applyWebhookSecret(botId, false, generation, secret);
+        applyWebhookSecret(botId, generation, secret);
       });
     }
     // Serialize all replacements per bot so overlapping rotate/save calls cannot show a revoked key.
@@ -142,7 +137,7 @@ export function useRoutineEditor({
       const { secret } = await rpc.bots.rotateWebhookSecret(
         customSecret !== undefined ? { botId, secret: customSecret } : { botId },
       );
-      applyWebhookSecret(botId, true, generation, secret);
+      applyWebhookSecret(botId, generation, secret);
     });
     const tail = next.then(
       () => undefined,

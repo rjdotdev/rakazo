@@ -44,6 +44,7 @@ const update = vi.fn();
 const create = vi.fn();
 const ensureWebhookSecret = vi.fn();
 const rotateWebhookSecret = vi.fn();
+const revealWebhookSecret = vi.fn();
 const testRun = vi.fn();
 const openGroup = vi.fn();
 const refreshThread = vi.fn(async () => ({}) as never);
@@ -54,7 +55,7 @@ function Harness() {
   editor = useRoutineEditor({
     rpc: {
       routines: { update, create, testRun },
-      bots: { ensureWebhookSecret, rotateWebhookSecret },
+      bots: { ensureWebhookSecret, rotateWebhookSecret, revealWebhookSecret },
     } as unknown as ReturnType<typeof createSpaceRpc>,
     active: activeBot,
     activeBotId,
@@ -287,6 +288,29 @@ it("serializes overlapping custom-secret saves and rotations so a stale key is n
     await rotating;
   });
   expect(editor.editorProps!.webhook.secret).toBe("rotated-secret-new");
+});
+
+it("drops a reveal started during rotation when the rotation lands first", async () => {
+  const rotateCall = deferred<{ secret: string }>();
+  const revealCall = deferred<{ secret: string }>();
+  rotateWebhookSecret.mockReturnValue(rotateCall.promise);
+  revealWebhookSecret.mockReturnValue(revealCall.promise);
+  let rotating!: Promise<boolean>;
+  let revealing!: Promise<void>;
+  act(() => {
+    rotating = editor.editorProps!.onRotateWebhook();
+    revealing = editor.editorProps!.onRevealWebhook() as Promise<void>;
+  });
+  await act(async () => {
+    rotateCall.resolve({ secret: "secret-rotated" });
+    await rotating;
+  });
+  expect(editor.editorProps!.webhook.secret).toBe("secret-rotated");
+  await act(async () => {
+    revealCall.resolve({ secret: "secret-revoked" });
+    await revealing;
+  });
+  expect(editor.editorProps!.webhook.secret).toBe("secret-rotated");
 });
 
 it("never shows a made key once a later rotation has landed", async () => {
