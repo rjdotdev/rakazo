@@ -129,6 +129,7 @@ export interface MailProvider {
     mailboxId: string,
     threadId: string,
   ): Promise<MailThreadDetail | null>;
+  getMessage?(actor: MailActor, mailboxId: string, messageId: string): Promise<MailMessage | null>;
   setThreadState(
     actor: MailActor,
     input: MailThreadStateInput,

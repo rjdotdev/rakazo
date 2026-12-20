@@ -855,7 +855,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   if (messagingInstallations) mountSlackInstallCallback(app, env.webOrigin);
   mountRpcRoute(app, router, requestSession, env);
   await mountBotAccess(app, { ...routerDeps, router, encryptionKey: env.encryptionKey }, mcpAuth);
-  mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, env });
+  mountExportRoutes(app, { prisma, auth, artifacts, home, sessionActor, requestSession, env });
   mountArtifactHttpRoutes(app, routerDeps, sessionActor, env);
   mountVoiceHttpRoutes(app, { prisma, secrets, env }, (c) => sessionActor(c.req.raw), env);
   const watch = watchCallAccess({ prisma, authSecret: env.authSecret, sessions });

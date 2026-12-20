@@ -32,6 +32,8 @@ vi.mock("../../lib/query/rpc", () => ({
   rpcForSpace: () => api,
   createSpaceRpc: () => api,
   selectedSpaceId: () => null,
+  withSpaceHeaders: (init?: HeadersInit) => new Headers(init),
+  recheckSessionOnUnauthorized: vi.fn(),
 }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 
@@ -531,4 +533,46 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("downloads an email message as .eml from the authorized API route", async () => {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response("Subject: Quarterly report\r\n\r\nNumbers attached.\r\n", {
+        status: 200,
+        headers: {
+          "content-type": "message/rfc822",
+          "content-disposition": 'attachment; filename="Quarterly-report.eml"',
+        },
+      }),
+  );
+  const createObjectURL = vi.fn(() => "blob:eml");
+  const revokeObjectURL = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+  try {
+    await renderMail();
+    await click(
+      () =>
+        Array.from(container.querySelectorAll("li button")).find((button) =>
+          button.textContent?.includes("Quarterly report"),
+        ) ?? null,
+    );
+    const downloadButton = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Download .eml"]');
+    await onScreen(downloadButton);
+    await click(downloadButton);
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/mail/messages/message-thread-1/eml?mailboxId=mailbox-1",
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(anchorClick).toHaveBeenCalledOnce();
+  } finally {
+    anchorClick.mockRestore();
+  }
 });

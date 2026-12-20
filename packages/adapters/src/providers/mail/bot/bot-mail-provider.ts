@@ -923,6 +923,42 @@ export class BotMailProvider implements MailProvider {
     }));
   }
 
+  async getMessage(
+    actor: MailActor,
+    mailboxId: string,
+    messageId: string,
+  ): Promise<MailMessage | null> {
+    const bot = await this.requireOwnedBot(actor, mailboxId);
+    const row = await this.deps.prisma.botEmailMessage.findFirst({
+      where: {
+        id: messageId,
+        spaceId: actor.spaceId,
+        botId: bot.id,
+      },
+      select: {
+        id: true,
+        botId: true,
+        threadId: true,
+        messageId: true,
+        references: true,
+        fromAddress: true,
+        fromName: true,
+        to: true,
+        cc: true,
+        subject: true,
+        text: true,
+        sent: true,
+        verified: true,
+        readAt: true,
+        archivedAt: true,
+        receivedAt: true,
+        attachments: true,
+        labels: { select: { labelId: true } },
+      },
+    });
+    return row ? toMailMessage(row) : null;
+  }
+
   async deleteMessages(
     actor: MailActor,
     input: { mailboxId: string; messageIds: string[] },
