@@ -277,6 +277,7 @@ export function PluginDetail({
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [signingInServerId, setSigningInServerId] = useState<string | null>(null);
   const live = useRef(true);
   const signInAttempt = useRef<AbortController | null>(null);
   const spaceCount = useOwnSpaces().length;
@@ -369,6 +370,7 @@ export function PluginDetail({
     const controller = signInAttempt.current;
     if (!controller) return;
     signInAttempt.current = null;
+    setSigningInServerId(null);
     controller.abort();
   };
 
@@ -379,6 +381,7 @@ export function PluginDetail({
         signInAttempt.current?.abort();
         const controller = new AbortController();
         signInAttempt.current = controller;
+        setSigningInServerId(server.id);
         try {
           const result = await withAbort(
             connectMcpOauth(server.id, boundSpaceId, undefined, {
@@ -401,7 +404,10 @@ export function PluginDetail({
           }
           throw err;
         } finally {
-          if (signInAttempt.current === controller) signInAttempt.current = null;
+          if (signInAttempt.current === controller) {
+            signInAttempt.current = null;
+            if (live.current) setSigningInServerId(null);
+          }
         }
       },
       t`Could not sign in`,
@@ -706,7 +712,7 @@ export function PluginDetail({
                               <Trans>Edit OAuth client</Trans>
                             </Button>
                           ) : null}
-                          {pending === server.id ? (
+                          {signingInServerId === server.id ? (
                             <Button type="button" size="sm" variant="ghost" onClick={cancelSignIn}>
                               <Trans>Cancel</Trans>
                             </Button>
@@ -717,7 +723,7 @@ export function PluginDetail({
                             disabled={busy}
                             onClick={() => void signIn(server)}
                           >
-                            {pending === server.id ? (
+                            {signingInServerId === server.id ? (
                               <Trans>Connecting…</Trans>
                             ) : server.oauthStatus === "reconnect" ? (
                               <Trans>Reconnect</Trans>

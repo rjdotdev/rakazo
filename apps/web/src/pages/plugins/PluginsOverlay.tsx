@@ -241,7 +241,8 @@ export function PluginsOverlay({
           openDetail(item);
         } else connect(item);
       },
-      onCancelConnect: state.cancelConnect,
+      onCancelConnect:
+        state.cancellableConnect === catalogItemKey(item) ? state.cancelConnect : undefined,
       onManage: () => {
         setPlugin(null);
         openDetail(item);

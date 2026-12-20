@@ -67,8 +67,12 @@ export function usePluginConnections({
   // Only accounts whose label is being edited; the rest follow the saved name.
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [sourcePending, setPending] = useState<string | null>(null);
+  const [cancellableConnect, setCancellableConnect] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const connectionAttempt = useRef<AbortController | null>(null);
+  const cancelledControllers = useRef(new WeakSet<AbortController>());
+  const retirements = useRef(new Map<string, Promise<unknown>>());
+  const mounted = useRef(true);
   const queries = useSpaceQueries();
   const spaceRpc = useSpaceRpc();
   const queryClient = useQueryClient();
@@ -171,7 +175,11 @@ export function usePluginConnections({
   }
 
   useEffect(() => {
-    return () => connectionAttempt.current?.abort();
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      connectionAttempt.current?.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -191,17 +199,61 @@ export function usePluginConnections({
       connectionAttempt.current?.abort();
       const controller = new AbortController();
       connectionAttempt.current = controller;
+      const attemptKey = catalogItemKey(item);
+      if (mounted.current) setCancellableConnect(attemptKey);
+      let started: { connectionId: string; authorizationUrl: string | null } | null = null;
+      let retired = false;
+      const trackRetirement = (task: Promise<unknown>) => {
+        const tracked = task.finally(() => {
+          if (retirements.current.get(attemptKey) === tracked) {
+            retirements.current.delete(attemptKey);
+          }
+        });
+        retirements.current.set(attemptKey, tracked);
+        return tracked;
+      };
+      const retire = (attempt: { connectionId: string; authorizationUrl: string | null }) => {
+        if (retired || !cancelledControllers.current.has(controller)) return;
+        if (target !== "me" && target !== "organization") return;
+        if (item.noAuth && !attempt.authorizationUrl) return;
+        retired = true;
+        const task = bestEffort(
+          "revoke cancelled sign-in",
+          client.connections.revoke({ connectionId: attempt.connectionId }).then(() => {
+            void Promise.allSettled(
+              stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+            );
+          }),
+        );
+        return trackRetirement(task);
+      };
+      const beginBase = catalogConnectionBegin(item, target, client.connections);
+      const begin = (input: Parameters<typeof beginBase>[0]) => {
+        const request = beginBase(input).then(async (result) => {
+          started = result;
+          if (cancelledControllers.current.has(controller)) await retire(result);
+          return result;
+        });
+        trackRetirement(Promise.allSettled([request]));
+        return request;
+      };
       try {
+        const previousRetirement = retirements.current.get(attemptKey);
+        if (previousRetirement) await withAbort(previousRetirement, controller.signal);
+        if (controller.signal.aborted) throw new ConnectStopped();
         const result = await withAbort(
           connectCatalogItem(item, connections, {
-            begin: catalogConnectionBegin(item, target, client.connections),
+            begin,
             complete: (input) => client.connections.complete(input),
             openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
             signal: controller.signal,
           }),
           controller.signal,
         );
-        if (controller.signal.aborted) throw new ConnectStopped();
+        if (controller.signal.aborted) {
+          if (started) await retire(started);
+          throw new ConnectStopped();
+        }
         if (result.status === "connected" && activeBotId)
           void bestEffort(
             "tell onboarding an app was connected",
@@ -216,10 +268,16 @@ export function usePluginConnections({
           );
         return result;
       } catch (error) {
-        if (controller.signal.aborted || isAbortError(error)) throw new ConnectStopped();
+        if (controller.signal.aborted || isAbortError(error)) {
+          if (started) await retire(started);
+          throw new ConnectStopped();
+        }
         throw error;
       } finally {
-        if (connectionAttempt.current === controller) connectionAttempt.current = null;
+        if (connectionAttempt.current === controller) {
+          connectionAttempt.current = null;
+          if (mounted.current) setCancellableConnect(null);
+        }
       }
     },
     stale,
@@ -299,6 +357,8 @@ export function usePluginConnections({
     const controller = connectionAttempt.current;
     if (!controller) return;
     connectionAttempt.current = null;
+    cancelledControllers.current.add(controller);
+    setCancellableConnect(null);
     controller.abort();
   }
   function revokeAccount(row: Connection) {
@@ -350,6 +410,7 @@ export function usePluginConnections({
     labelDrafts,
     setLabelDrafts,
     pending,
+    cancellableConnect,
     setPending,
     catalogError,
     setCatalogError,

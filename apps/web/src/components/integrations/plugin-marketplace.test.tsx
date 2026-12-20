@@ -663,6 +663,36 @@ describe("plugin detail", () => {
     await vi.waitFor(() => expect(container.textContent).not.toContain("Connecting…"));
     expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(localOnChanged).not.toHaveBeenCalled();
+
+    const approveAttempt = deferred<void>();
+    api.approve.mockReturnValueOnce(approveAttempt.promise);
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <PluginDetail
+            selection={{
+              source,
+              installedSource: source,
+              installId: install.id,
+              name: "Notes",
+              description: "Daily planning",
+            }}
+            installs={[install]}
+            servers={[server]}
+            assigned={new Set()}
+            activeBotId="bot-1"
+            onBack={() => undefined}
+            onChanged={localOnChanged}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await click("Use in this bot");
+    expect(container.textContent).not.toContain("Connecting…");
+    expect(
+      [...container.querySelectorAll("button")].some((node) => node.textContent === "Cancel"),
+    ).toBe(false);
+    await act(async () => approveAttempt.resolve());
   });
 });
 
@@ -888,22 +918,30 @@ describe("integration fallback icons", () => {
       connected: false,
       noAuth: false,
     };
-    const state = {
-      connections: [],
-      pending: "composio:slack",
-      tools: [],
-      labelDrafts: {},
-      connect: vi.fn(),
-      cancelConnect,
-      revokeAccount: vi.fn(),
-      revokeError: null,
-      setCatalogError: vi.fn(),
-      uninstall: vi.fn(),
-      renameAccount: vi.fn(),
-    } as unknown as PluginConnections;
-    await act(async () =>
-      root.render(<ConnectorDetail item={item} state={state} onBack={() => undefined} />),
-    );
+    const renderWith = (cancellableConnect: string | null) =>
+      root.render(
+        <ConnectorDetail
+          item={item}
+          state={
+            {
+              connections: [],
+              pending: "composio:slack",
+              cancellableConnect,
+              tools: [],
+              labelDrafts: {},
+              connect: vi.fn(),
+              cancelConnect,
+              revokeAccount: vi.fn(),
+              revokeError: null,
+              setCatalogError: vi.fn(),
+              uninstall: vi.fn(),
+              renameAccount: vi.fn(),
+            } as unknown as PluginConnections
+          }
+          onBack={() => undefined}
+        />,
+      );
+    await act(async () => renderWith("composio:slack"));
     const detail = container.querySelector('[data-testid="connection-detail"]')!;
     expect(detail.textContent).toContain("Connecting…");
     const cancel = [...detail.querySelectorAll("button")].find(
@@ -915,6 +953,12 @@ describe("integration fallback icons", () => {
     ).toBe(false);
     await act(async () => cancel?.click());
     expect(cancelConnect).toHaveBeenCalledOnce();
+
+    await act(async () => renderWith(null));
+    expect(detail.textContent).toContain("Connecting…");
+    expect(
+      [...detail.querySelectorAll("button")].some((button) => button.textContent === "Cancel"),
+    ).toBe(false);
   });
 
   it("requires Disconnect then Confirm disconnect for connected OAuth accounts, leaving noAuth accounts direct", async () => {
@@ -939,7 +983,7 @@ describe("integration fallback icons", () => {
     };
     const renderDetail = (
       item: typeof oauthItem,
-      connection: typeof oauthAccount,
+      connection: typeof oauthAccount | null,
       pending: string | null = null,
     ) =>
       root.render(
@@ -947,8 +991,9 @@ describe("integration fallback icons", () => {
           item={item}
           state={
             {
-              connections: [connection],
+              connections: connection ? [connection] : [],
               pending,
+              cancellableConnect: null,
               tools: [],
               labelDrafts: {},
               connect: vi.fn(),
@@ -997,6 +1042,12 @@ describe("integration fallback icons", () => {
     expect(busyConfirm?.disabled).toBe(true);
     await act(async () => busyConfirm?.click());
     expect(revokeAccount).toHaveBeenCalledTimes(1);
+
+    // Once revoked and removed from the list, reconnecting with the same row ID must not reopen the dialog.
+    await act(async () => renderDetail(oauthItem, null));
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+    await act(async () => renderDetail(oauthItem, oauthAccount));
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
 
     const noAuthItem = { ...oauthItem, slug: "local", name: "Local", noAuth: true };
     const noAuthAccount = { ...oauthAccount, id: "conn-2", provider: "local" };

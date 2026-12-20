@@ -5,7 +5,7 @@ import type { ConnectionOwnerChoice } from "@rakazo/core";
 import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
 import { Button, FormActions, Input, Spinner } from "@rakazo/ui-web";
 import { ArrowLeft, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ConnectionOwnerPicker } from "../../components/integrations/connection-owner-picker";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
@@ -31,6 +31,7 @@ export function ConnectorDetail({
   const {
     connections,
     pending,
+    cancellableConnect,
     labelDrafts,
     setLabelDrafts,
     tools,
@@ -51,10 +52,17 @@ export function ConnectorDetail({
   const adding = !accounts.length && !item.connected;
   const key = catalogItemKey(item);
   const connecting = pending === key;
+  const canCancelConnect = cancellableConnect === key;
   const uninstalling = pending === `uninstall:${key}`;
   const disconnecting = disconnectingId
     ? (accounts.find((row) => row.id === disconnectingId) ?? null)
     : null;
+
+  useEffect(() => {
+    if (disconnectingId && !accounts.some((row) => row.id === disconnectingId)) {
+      setDisconnectingId(null);
+    }
+  }, [accounts, disconnectingId]);
 
   const connectButton = (
     <Button
@@ -104,9 +112,11 @@ export function ConnectorDetail({
             <span className="text-body-sm text-muted-foreground">
               <Trans>Connecting…</Trans>
             </span>
-            <Button type="button" variant="ghost" size="sm" onClick={cancelConnect}>
-              <Trans>Cancel</Trans>
-            </Button>
+            {canCancelConnect ? (
+              <Button type="button" variant="ghost" size="sm" onClick={cancelConnect}>
+                <Trans>Cancel</Trans>
+              </Button>
+            ) : null}
           </div>
         ) : !shared && !adding ? (
           <Button

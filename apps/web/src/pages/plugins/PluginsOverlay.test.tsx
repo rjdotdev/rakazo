@@ -17,7 +17,9 @@ const api = vi.hoisted(() => ({
     tools: vi.fn(),
     rename: vi.fn(),
     begin: vi.fn(),
+    beginForOrganization: vi.fn(),
     complete: vi.fn(),
+    revoke: vi.fn(),
   },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
@@ -148,7 +150,9 @@ beforeEach(() => {
   api.connections.list.mockReset().mockResolvedValue([]);
   api.connections.tools.mockReset().mockResolvedValue([]);
   api.connections.begin.mockReset();
+  api.connections.beginForOrganization.mockReset();
   api.connections.complete.mockReset();
+  api.connections.revoke.mockReset().mockResolvedValue({ ok: true });
   toastMock.error.mockReset();
   toastMock.success.mockReset();
   api.capabilities.list.mockReset().mockResolvedValue([]);
@@ -552,6 +556,70 @@ it("cancels an in-flight connection cleanly without showing an error", async () 
   await act(async () => begin.reject(new DOMException("Aborted", "AbortError")));
   await act(flush);
   expect(state.pending).toBeNull();
+  expect(state.catalogError).toBeNull();
+  expect(toastMock.error).not.toHaveBeenCalled();
+});
+
+it("retires a late organization sign-in after cancel before starting a retry", async () => {
+  const firstBegin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  const firstRevoke = deferred<{ ok: true }>();
+  const secondBegin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
+  api.connections.beginForOrganization
+    .mockReturnValueOnce(firstBegin.promise)
+    .mockReturnValueOnce(secondBegin.promise);
+  api.connections.revoke.mockReturnValueOnce(firstRevoke.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "github",
+    name: "GitHub",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item, "organization"));
+  expect(state.pending).toBe("composio:github");
+  expect(state.cancellableConnect).toBe("composio:github");
+
+  await act(async () => state.cancelConnect());
+  expect(state.cancellableConnect).toBeNull();
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.catalogError).toBeNull();
+
+  // Retry while the cancelled begin is still in flight: waits for it to be retired first.
+  await act(async () => state.connect(item, "organization"));
+  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
+
+  await act(async () =>
+    firstBegin.resolve({
+      connectionId: "pending-org-1",
+      authorizationUrl: "https://example.test/auth",
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(api.connections.revoke).toHaveBeenCalledExactlyOnceWith({
+      connectionId: "pending-org-1",
+    }),
+  );
+  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
+
+  await act(async () => firstRevoke.resolve({ ok: true }));
+  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
+
+  await act(async () => state.cancelConnect());
+  await act(async () => secondBegin.reject(new DOMException("Aborted", "AbortError")));
+  await vi.waitFor(() => expect(state.pending).toBeNull());
   expect(state.catalogError).toBeNull();
   expect(toastMock.error).not.toHaveBeenCalled();
 });
