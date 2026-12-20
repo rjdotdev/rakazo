@@ -2,7 +2,7 @@ import type { MenuAction } from "@expo/ui/community/menu";
 import { MenuView } from "@expo/ui/community/menu";
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useSecurityKeyGuard, useTimeout } from "@rakazo/chat-ui/hooks";
 import type { AgentSkillCatalogEntry } from "@rakazo/contracts";
 import type {
   buildComposerMentionOptions,
@@ -47,7 +47,7 @@ import { ComposerMentionPicker } from "./composer-mention-picker";
 import { ModelChip, TrailingControls } from "./composer-model-chip";
 import { ComposerSlashPicker } from "./composer-slash-picker";
 import { DictationBar } from "./dictation-bar";
-import { SecurityKeyWarning, useSecurityKeyGuard } from "./security-key-guard";
+import { SecurityKeyWarning } from "./security-key-guard";
 
 type NativeEdit = {
   beforeText: string;
@@ -593,7 +593,7 @@ export function ThreadComposer({
       ) : null}
       <SecurityKeyWarning
         open={securityKey.open}
-        sendDisabled={sendBlocked}
+        sendDisabled={sendBlocked || recording}
         onClear={() => {
           resetComposer();
           inputRef.current?.focus();

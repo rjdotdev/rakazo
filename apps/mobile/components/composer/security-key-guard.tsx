@@ -1,23 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
-import { isYubicoOtp } from "@rakazo/core";
-import { useState } from "react";
+import { securityKeyGuardLabels } from "@rakazo/i18n/security-key-guard";
 import { Pressable, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
-
-/** Pauses send when the draft is only a hardware security key OTP code. */
-export function useSecurityKeyGuard(draft: string, eligible: boolean) {
-  const [warnedText, setWarnedText] = useState<string | null>(null);
-  return {
-    open: eligible && warnedText !== null && warnedText === draft,
-    clear: () => setWarnedText(null),
-    check(text: string, canGuard: boolean): boolean {
-      if (!canGuard || !isYubicoOtp(text)) return false;
-      setWarnedText(text);
-      return true;
-    },
-  };
-}
 
 export function SecurityKeyWarning({
   open,
@@ -31,8 +16,9 @@ export function SecurityKeyWarning({
   onSendAnyway: () => void;
 }) {
   const tokens = useMobileTokens();
-  const { t } = useLingui();
+  useLingui();
   if (!open) return null;
+  const labels = securityKeyGuardLabels();
   return (
     <View
       testID="security-key-warning"
@@ -55,14 +41,12 @@ export function SecurityKeyWarning({
           size={16}
           color={tokens.warning}
         />
-        <Text style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>
-          {t`Looks like a security key press.`}
-        </Text>
+        <Text style={{ flex: 1, color: tokens.foreground, fontSize: 13 }}>{labels.warning}</Text>
       </View>
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t`Clear`}
+          accessibilityLabel={labels.clear}
           hitSlop={4}
           onPress={onClear}
           style={{
@@ -77,12 +61,12 @@ export function SecurityKeyWarning({
           }}
         >
           <Text style={{ color: tokens.foreground, fontSize: 13, fontWeight: "500" }}>
-            {t`Clear`}
+            {labels.clear}
           </Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t`Send anyway`}
+          accessibilityLabel={labels.sendAnyway}
           disabled={sendDisabled}
           hitSlop={4}
           onPress={onSendAnyway}
@@ -98,7 +82,7 @@ export function SecurityKeyWarning({
           }}
         >
           <Text style={{ color: tokens.primaryForeground, fontSize: 13, fontWeight: "600" }}>
-            {t`Send anyway`}
+            {labels.sendAnyway}
           </Text>
         </Pressable>
       </View>

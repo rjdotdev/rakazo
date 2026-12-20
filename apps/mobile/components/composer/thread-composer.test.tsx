@@ -1691,6 +1691,13 @@ describe("thread composer isolation", () => {
 
     type(otp);
     press("Send");
+    dictation.status = "listening";
+    render({ send });
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send anyway"]')?.disabled,
+    ).toBe(true);
+    dictation.status = "idle";
+    render({ send });
     press("Send anyway");
     expect(send).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-testid="security-key-warning"]')).toBeNull();

@@ -7,7 +7,7 @@ export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
 import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, voiceChatDuration } from "@rakazo/core";
+import { isYubicoOtp, listSearch, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 
@@ -80,4 +80,18 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+/** Pauses send when the draft is only a hardware security key OTP code. */
+export function useSecurityKeyGuard(draft: string, eligible: boolean) {
+  const [warnedText, setWarnedText] = useState<string | null>(null);
+  return {
+    open: eligible && warnedText !== null && warnedText === draft,
+    clear: () => setWarnedText(null),
+    check(text: string, canGuard: boolean): boolean {
+      if (!canGuard || !isYubicoOtp(text)) return false;
+      setWarnedText(text);
+      return true;
+    },
+  };
 }
