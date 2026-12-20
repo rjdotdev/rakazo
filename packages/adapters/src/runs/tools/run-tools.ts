@@ -42,6 +42,7 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
+import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -55,6 +56,7 @@ import {
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { approvalRuleTools } from "./run-tools-approval-rules.js";
+import { resolvePendingApprovalCall } from "./run-tools-chat-approval.js";
 import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { devSandboxTools } from "./run-tools-dev-sandbox.js";
@@ -357,6 +359,17 @@ async function dispatchTool(
     return refuse(
       refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
     );
+  }
+  if (name === RESOLVE_PENDING_APPROVAL_TOOL) {
+    if (!ctx.tools.offered.some((tool) => tool.name === RESOLVE_PENDING_APPROVAL_TOOL)) {
+      return refuse(
+        refusal(
+          "pending_approval_unavailable",
+          "No eligible approval card is waiting for a chat reply.",
+        ),
+      );
+    }
+    return logRefusal(await resolvePendingApprovalCall(ctx, args));
   }
   if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
     return refuse(
