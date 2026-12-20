@@ -735,7 +735,7 @@ describe("web markdown code copy", () => {
     await act(async () => {
       root.render(<ChatMarkdown>{"```ts\nconst a = 1;\n\n  return a;\n```"}</ChatMarkdown>);
     });
-    const button = container.querySelector("button");
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Copy code"]');
     expect(button?.getAttribute("aria-label")).toBe("Copy code");
     await act(async () => {
       button?.click();

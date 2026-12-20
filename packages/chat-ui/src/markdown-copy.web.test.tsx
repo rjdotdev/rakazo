@@ -4,7 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChatMarkdown } from "./markdown.web";
+import { ChatMarkdown, defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown.web";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -111,4 +111,51 @@ it("Copy rows drops an earlier Copied confirmation when the next copy fails", as
 
   expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Copied"]')).toBeNull();
+});
+
+it("toggles wrapping on code blocks with custom labels, and omits it on prose and empty fences", async () => {
+  const markdown = [
+    "```ts",
+    "const long = 'a very long line that should wrap when toggled';",
+    "```",
+    "",
+    "```text",
+    "Plain prose already wraps inside the card.",
+    "```",
+    "",
+    "```ts",
+    "```",
+  ].join("\n");
+  await act(async () =>
+    root.render(
+      <MarkdownCopyProvider
+        copy={{
+          ...defaultMarkdownCopy,
+          wrapLines: "Ajustar líneas",
+          unwrapLines: "Desajustar líneas",
+        }}
+      >
+        <ChatMarkdown>{markdown}</ChatMarkdown>
+      </MarkdownCopyProvider>,
+    ),
+  );
+
+  const toggles = container.querySelectorAll<HTMLButtonElement>(
+    'button[aria-label="Ajustar líneas"]',
+  );
+  expect(toggles).toHaveLength(1);
+  const toggle = toggles[0]!;
+  const codePre = container.querySelectorAll("pre")[0]!;
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(codePre.className).toBe("");
+
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(toggle.getAttribute("aria-label")).toBe("Desajustar líneas");
+  expect(codePre.className).toBe("rk-chat-markdown-pre-wrapped");
+
+  await act(async () => toggle.click());
+  expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(toggle.getAttribute("aria-label")).toBe("Ajustar líneas");
+  expect(codePre.className).toBe("");
 });

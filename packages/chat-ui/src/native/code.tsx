@@ -2,9 +2,10 @@ import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { darkTokens } from "@rakazo/ui-tokens";
 import { Highlight, themes } from "prism-react-renderer";
 import type { ComponentType, ReactNode } from "react";
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import type { TextStyle } from "react-native";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
+import { useMarkdownCopy } from "../markdown-copy";
 import { contraryDirection } from "./direction";
 import { SidewaysScrollView } from "./sideways-scroll";
 import type { FenceStyles } from "./styles";
@@ -59,6 +60,19 @@ export function MermaidFence({ source, fallback }: { source: string; fallback: R
   );
 }
 
+function WrapLinesGlyph({ styles, active }: { styles: FenceStyles; active: boolean }) {
+  const lineStyle = active
+    ? [styles.fence_wrap_line, styles.fence_wrap_line_active]
+    : styles.fence_wrap_line;
+  return (
+    <View style={styles.fence_wrap_icon}>
+      <View style={[lineStyle, styles.fence_wrap_line_full]} />
+      <View style={[lineStyle, styles.fence_wrap_line_full]} />
+      <View style={[lineStyle, styles.fence_wrap_line_short]} />
+    </View>
+  );
+}
+
 /**
  * The library's fenced code block, drawn here so its lines keep their shape and scroll sideways
  * in the same scroll view as tables.
@@ -74,57 +88,82 @@ export function CodeFence({
   colorScheme: ResolvedAppearance;
   styles: FenceStyles;
 }) {
+  const copy = useMarkdownCopy();
+  const CopyButton = useContext(CodeCopyButtonContext);
+  const [wrapped, setWrapped] = useState(false);
   const theme = colorScheme === "dark" ? themes.oneDark : themes.oneLight;
+  const hasCode = code.trim().length > 0;
+  const highlighted = (
+    <Highlight theme={theme} code={code} language={language || "text"}>
+      {({ tokens, getTokenProps }) => (
+        <View style={[styles.fence_code, wrapped && layout.proseCode]}>
+          {tokens.map((line, lineIndex) => {
+            const visible = line.filter((token) => !token.empty);
+            // One Text per line, its tokens as spans: a Text per token made a long block
+            // thousands of separately measured paragraphs.
+            return (
+              <View key={lineIndex} style={wrapped ? undefined : layout.codeLine}>
+                <Text style={[{ color: theme.plain.color }, styles.fence_token]}>
+                  {visible.length === 0
+                    ? " "
+                    : visible.map((token, tokenIndex) => {
+                        const tokenStyle = getTokenProps({ token }).style;
+                        return (
+                          <Text
+                            key={tokenIndex}
+                            style={[
+                              // Prism leaves plain text to inherit the line's colour, which
+                              // React Native text doesn't. A colour set on fence_token wins.
+                              { color: theme.plain.color },
+                              styles.fence_token,
+                              tokenStyle?.color != null ? { color: tokenStyle.color } : null,
+                              tokenStyle?.fontStyle != null
+                                ? { fontStyle: tokenStyle.fontStyle as TextStyle["fontStyle"] }
+                                : null,
+                              tokenStyle?.fontWeight != null
+                                ? {
+                                    fontWeight: tokenStyle.fontWeight as TextStyle["fontWeight"],
+                                  }
+                                : null,
+                            ]}
+                          >
+                            {token.content}
+                          </Text>
+                        );
+                      })}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
+    </Highlight>
+  );
+  const body = wrapped ? highlighted : <SidewaysScrollView>{highlighted}</SidewaysScrollView>;
   return (
     <View style={styles.fence}>
       <FenceHeader language={language} styles={styles} />
-      <CodeScrollView code={code}>
-        <Highlight theme={theme} code={code} language={language || "text"}>
-          {({ tokens, getTokenProps }) => (
-            <View style={styles.fence_code}>
-              {tokens.map((line, lineIndex) => {
-                const visible = line.filter((token) => !token.empty);
-                // One Text per line, its tokens as spans: a Text per token made a long block
-                // thousands of separately measured paragraphs.
-                return (
-                  <View key={lineIndex} style={layout.codeLine}>
-                    <Text style={[{ color: theme.plain.color }, styles.fence_token]}>
-                      {visible.length === 0
-                        ? " "
-                        : visible.map((token, tokenIndex) => {
-                            const tokenStyle = getTokenProps({ token }).style;
-                            return (
-                              <Text
-                                key={tokenIndex}
-                                style={[
-                                  // Prism leaves plain text to inherit the line's colour, which
-                                  // React Native text doesn't. A colour set on fence_token wins.
-                                  { color: theme.plain.color },
-                                  styles.fence_token,
-                                  tokenStyle?.color != null ? { color: tokenStyle.color } : null,
-                                  tokenStyle?.fontStyle != null
-                                    ? { fontStyle: tokenStyle.fontStyle as TextStyle["fontStyle"] }
-                                    : null,
-                                  tokenStyle?.fontWeight != null
-                                    ? {
-                                        fontWeight:
-                                          tokenStyle.fontWeight as TextStyle["fontWeight"],
-                                      }
-                                    : null,
-                                ]}
-                              >
-                                {token.content}
-                              </Text>
-                            );
-                          })}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-        </Highlight>
-      </CodeScrollView>
+      {hasCode ? (
+        <View style={layout.codeRow}>
+          {body}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={wrapped ? copy.unwrapLines : copy.wrapLines}
+            accessibilityState={{ selected: wrapped }}
+            onPress={() => setWrapped((current) => !current)}
+            style={({ pressed }) => [
+              styles.fence_wrap_button,
+              !CopyButton && styles.fence_wrap_button_end,
+              { opacity: pressed ? 0.6 : 1 },
+            ]}
+          >
+            <WrapLinesGlyph styles={styles} active={wrapped} />
+          </Pressable>
+          {CopyButton ? <CopyButton code={code} /> : null}
+        </View>
+      ) : (
+        body
+      )}
     </View>
   );
 }
