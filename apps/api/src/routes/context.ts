@@ -73,6 +73,7 @@ import {
   runAsTenant,
   SpacePausedError,
   spacePaused,
+  usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
@@ -166,9 +167,9 @@ export function createRouterContext(deps: RouterDeps) {
             spaceId: scope.spaceId,
             userId: scope.userId,
             organizationId: null,
-            enabled: true,
             secretId: { not: null },
             endpoint: { not: null },
+            AND: [await usableMcpServerIn(deps.prisma, scope)],
           },
           orderBy: { updatedAt: "desc" },
           select: { id: true, endpoint: true, secretId: true, revision: true },

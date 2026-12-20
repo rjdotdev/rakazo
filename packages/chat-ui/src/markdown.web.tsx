@@ -991,6 +991,7 @@ export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
 export type { PullRequestPreviews } from "./pull-request";
 export {
   extractUniquePullRequestUrls,
+  invalidatePullRequestPreviews,
   PullRequestPreviewsContext,
   usePullRequestPreview,
   usePullRequestPreviews,

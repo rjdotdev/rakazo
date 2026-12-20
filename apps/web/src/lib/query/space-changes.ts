@@ -113,6 +113,7 @@ export const isReadChangeKind = (kind: string): kind is ReadChangeKind =>
   Object.hasOwn(READS, kind);
 
 export const preferencesChanges = new EventTarget();
+export const integrationChanges = new EventTarget();
 
 export function isOnboardingChecklistIncomplete(data: unknown): boolean {
   if (!data || typeof data !== "object" || !("eligible" in data) || !("steps" in data)) {
@@ -202,4 +203,7 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
   else await refreshQueriesAfterSignal(client, filters);
   await checklistRefresh;
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
+  if (kind === "capabilities" || kind === "integrations" || kind === "integrationInventory") {
+    integrationChanges.dispatchEvent(new Event("change"));
+  }
 }

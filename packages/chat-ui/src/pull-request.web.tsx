@@ -1,4 +1,4 @@
-import { parsePullRequestUrl } from "@rakazo/contracts";
+import { parsePullRequestUrl, pullRequestCacheId } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { Fragment, useContext } from "react";
 import {
@@ -21,6 +21,12 @@ function hastHref(node: ParagraphHast | undefined): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
+function hastPlainText(node: ParagraphHast | undefined): string | undefined {
+  const children = node?.children ?? [];
+  if (!children.every((child) => child.type === "text")) return undefined;
+  return children.map((child) => child.value ?? "").join("");
+}
+
 function solePullRequestHref(node: ParagraphHast | undefined): string | undefined {
   const parts = (node?.children ?? []).filter((child) => {
     if (child.type === "text") return Boolean(child.value?.trim());
@@ -29,7 +35,12 @@ function solePullRequestHref(node: ParagraphHast | undefined): string | undefine
   const only = parts.length === 1 ? parts[0] : undefined;
   if (only?.tagName !== "a") return undefined;
   const href = hastHref(only);
-  return href && parsePullRequestUrl(href) ? href : undefined;
+  const hrefRef = href ? parsePullRequestUrl(href) : null;
+  if (!hrefRef) return undefined;
+  const text = hastPlainText(only);
+  const textRef = text ? parsePullRequestUrl(text) : null;
+  if (!textRef || pullRequestCacheId(textRef) !== pullRequestCacheId(hrefRef)) return undefined;
+  return hrefRef.url;
 }
 
 function paragraphPullRequestHrefs(node: ParagraphHast | undefined): string[] {

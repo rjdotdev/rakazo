@@ -1,4 +1,5 @@
 import type { PullRequestRef } from "@rakazo/contracts";
+import { deferred } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import type { PullRequestProvider } from "./github/github-pull-request.js";
 import { githubPullRequestProvider } from "./github/github-pull-request.js";
@@ -237,5 +238,36 @@ describe("createPullRequestResolver", () => {
     expect(
       (await resolver.pullRequest(scope, "https://github.com/acme/app/pull/4")).preview?.title,
     ).toBe("OK 4");
+  });
+
+  it("keeps an active rate-limit cooldown when a slower earlier success resolves afterward", async () => {
+    const slowOk = deferred<Response>();
+    const fetchMock = vi.fn<typeof fetch>(async (url) => {
+      const target = String(url);
+      if (target.endsWith("/10")) return slowOk.promise;
+      if (target.endsWith("/11")) return new Response("limited", { status: 429 });
+      return Response.json(ghPayload({ title: "Unexpected 12" }));
+    });
+    const resolver = createPullRequestResolver({
+      fetch: fetchMock,
+      resolveHostname: PUBLIC_DNS,
+      now: () => 50_000,
+      limits: { rateLimitTtlMs: 30_000 },
+    });
+    const scope = { spaceId: "s1", userId: "u1" };
+
+    const first = resolver.pullRequest(scope, "https://github.com/acme/app/pull/10");
+    const limited = await resolver.pullRequest(scope, "https://github.com/acme/app/pull/11");
+    expect(limited).toEqual({ preview: null, retry: true });
+
+    slowOk.resolve(Response.json(ghPayload({ title: "Slow OK" })));
+    expect((await first).preview?.title).toBe("Slow OK");
+
+    const callsBefore = fetchMock.mock.calls.length;
+    expect(await resolver.pullRequest(scope, "https://github.com/acme/app/pull/12")).toEqual({
+      preview: null,
+      retry: true,
+    });
+    expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });
 });

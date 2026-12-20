@@ -1,5 +1,6 @@
 import type { PullRequestPreviews } from "@rakazo/chat-ui/web";
 import {
+  invalidatePullRequestPreviews,
   PullRequestPreviewsContext,
   usePullRequestPreview,
   usePullRequestPreviews,
@@ -9,6 +10,8 @@ import type { ReactNode } from "react";
 import { use, useMemo } from "react";
 import { PullRequestCard } from "../../../components/messages/PullRequestCard";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
+import { integrationChanges } from "../../../lib/query/space-changes";
+import { useEventListener } from "../../../lib/use-event-listener";
 
 const rpcScopes = new WeakMap<object, string>();
 let nextRpcScope = 0;
@@ -41,6 +44,13 @@ export function TranscriptPullRequestProvider({
       renderCard: (preview) => <PullRequestCard preview={preview} />,
     };
   }, [rpc, meId]);
+  const active = Boolean(value);
+  useEventListener(active ? integrationChanges : null, "change", invalidatePullRequestPreviews);
+  useEventListener(
+    active && typeof window !== "undefined" ? window : null,
+    "focus",
+    invalidatePullRequestPreviews,
+  );
   return (
     <PullRequestPreviewsContext.Provider value={value}>
       {children}

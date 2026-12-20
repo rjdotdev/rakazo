@@ -7,6 +7,8 @@ import { LinkFaviconsPausedContext } from "./markdown";
 const MAX_PULL_REQUEST_CARDS_PER_BLOCK = 3;
 
 const MAX_CACHED_PREVIEWS = 200;
+const FOUND_TTL_MS = 5 * 60 * 1000;
+const MISSING_TTL_MS = 60 * 1000;
 const FAILED_RETRY_MS = 5 * 60 * 1000;
 const BUSY_RETRY_MS = 10_000;
 const BUSY_RETRY_ATTEMPTS = 2;
@@ -20,11 +22,23 @@ export type PullRequestPreviews = {
 
 export const PullRequestPreviewsContext = createContext<PullRequestPreviews | null>(null);
 
-const previewCache = new Map<string, PullRequestPreview | null>();
+type CachedPreview = {
+  preview: PullRequestPreview | null;
+  expiresAt: number;
+};
+
+type MountedEntry = {
+  count: number;
+  source: PullRequestPreviews;
+  url: string;
+  paused: boolean;
+};
+
+const previewCache = new Map<string, CachedPreview>();
 const pendingPreviews = new Set<string>();
 const failedPreviews = new Map<string, number>();
 const busyRetries = new Map<string, ReturnType<typeof setTimeout>>();
-const mountedLinks = new Map<string, number>();
+const mountedLinks = new Map<string, MountedEntry>();
 const listeners = new Set<() => void>();
 
 function notify() {
@@ -40,7 +54,10 @@ function subscribe(listener: () => void) {
 
 function setCachedPreview(key: string, preview: PullRequestPreview | null) {
   previewCache.delete(key);
-  previewCache.set(key, preview);
+  previewCache.set(key, {
+    preview,
+    expiresAt: Date.now() + (preview ? FOUND_TTL_MS : MISSING_TTL_MS),
+  });
   while (previewCache.size > MAX_CACHED_PREVIEWS) {
     const oldest = previewCache.keys().next().value;
     if (oldest === undefined) break;
@@ -53,14 +70,27 @@ function cacheKey(source: PullRequestPreviews | null, normalizedId: string): str
   return JSON.stringify([source?.endpoint ?? "", normalizedId]);
 }
 
-function trackLink(key: string) {
-  mountedLinks.set(key, (mountedLinks.get(key) ?? 0) + 1);
+function readFreshPreview(key: string): PullRequestPreview | null {
+  const entry = previewCache.get(key);
+  if (!entry || entry.expiresAt <= Date.now()) return null;
+  return entry.preview;
+}
+
+function trackLink(key: string, source: PullRequestPreviews, url: string, paused: boolean) {
+  const existing = mountedLinks.get(key);
+  if (existing) {
+    existing.count += 1;
+    existing.source = source;
+    existing.url = url;
+    existing.paused = existing.paused && paused;
+  } else {
+    mountedLinks.set(key, { count: 1, source, url, paused });
+  }
   return () => {
-    const remaining = (mountedLinks.get(key) ?? 1) - 1;
-    if (remaining > 0) {
-      mountedLinks.set(key, remaining);
-      return;
-    }
+    const current = mountedLinks.get(key);
+    if (!current) return;
+    current.count -= 1;
+    if (current.count > 0) return;
     mountedLinks.delete(key);
     const timer = busyRetries.get(key);
     if (timer !== undefined) {
@@ -71,17 +101,31 @@ function trackLink(key: string) {
   };
 }
 
-function requestPreview(source: PullRequestPreviews, url: string, key: string, attempt: number) {
+function requestPreview(
+  source: PullRequestPreviews,
+  url: string,
+  key: string,
+  attempt: number,
+  generation?: number,
+) {
   pendingPreviews.add(key);
+  const startGeneration = generation ?? cacheGeneration;
   source.load(url).then(
     (answer) => {
+      // A newer invalidation happened while this request was in flight; re-read instead.
+      if (startGeneration !== cacheGeneration) {
+        pendingPreviews.delete(key);
+        const mounted = mountedLinks.get(key);
+        if (mounted && !mounted.paused) askForPreview(mounted.source, mounted.url, key);
+        return;
+      }
       const mounted = mountedLinks.has(key);
       if (answer.retry && mounted && attempt < BUSY_RETRY_ATTEMPTS) {
         busyRetries.set(
           key,
           setTimeout(() => {
             busyRetries.delete(key);
-            requestPreview(source, url, key, attempt + 1);
+            requestPreview(source, url, key, attempt + 1, startGeneration);
           }, BUSY_RETRY_MS),
         );
         return;
@@ -96,15 +140,44 @@ function requestPreview(source: PullRequestPreviews, url: string, key: string, a
     },
     () => {
       pendingPreviews.delete(key);
+      if (startGeneration !== cacheGeneration) {
+        const mounted = mountedLinks.get(key);
+        if (mounted && !mounted.paused) askForPreview(mounted.source, mounted.url, key);
+        return;
+      }
       failedPreviews.set(key, Date.now());
     },
   );
 }
 
+let cacheGeneration = 0;
+
 function askForPreview(source: PullRequestPreviews, url: string, key: string) {
-  if (previewCache.has(key) || pendingPreviews.has(key)) return;
+  const cached = previewCache.get(key);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) return;
+    previewCache.delete(key);
+  }
+  if (pendingPreviews.has(key)) return;
   if (Date.now() - (failedPreviews.get(key) ?? -Infinity) < FAILED_RETRY_MS) return;
   requestPreview(source, url, key, 1);
+}
+
+/**
+ * Drops cached pull request previews (for example after focus catch-up or an integration/policy
+ * change) and re-requests any previews currently on screen.
+ */
+export function invalidatePullRequestPreviews(): void {
+  cacheGeneration += 1;
+  previewCache.clear();
+  failedPreviews.clear();
+  for (const timer of busyRetries.values()) clearTimeout(timer);
+  busyRetries.clear();
+  pendingPreviews.clear();
+  notify();
+  for (const [key, entry] of mountedLinks.entries()) {
+    if (!entry.paused) askForPreview(entry.source, entry.url, key);
+  }
 }
 
 /** Deduplicated canonical pull request URLs from a list of hrefs, capped for compact display. */
@@ -132,9 +205,12 @@ export function usePullRequestPreview(href: string | undefined): PullRequestPrev
   const ref = href ? parsePullRequestUrl(href) : null;
   const key = ref ? cacheKey(source, pullRequestCacheId(ref)) : "";
   const url = ref?.url;
-  const snapshot = () => (source && key ? (previewCache.get(key) ?? null) : null);
+  const snapshot = () => (source && key ? readFreshPreview(key) : null);
   const preview = useSyncExternalStore(subscribe, snapshot, snapshot);
-  useEffect(() => (source && key ? trackLink(key) : undefined), [source, key]);
+  useEffect(
+    () => (source && key && url ? trackLink(key, source, url, paused) : undefined),
+    [source, key, url, paused],
+  );
   useEffect(() => {
     if (source && !paused && url && key) askForPreview(source, url, key);
   }, [source, paused, url, key]);
@@ -154,19 +230,19 @@ export function usePullRequestPreviews(hrefs: readonly string[]): PullRequestPre
   const serialized = JSON.stringify(entryList);
   const snapshot = () => {
     if (!source || entryList.length === 0) return "";
-    return JSON.stringify(
-      entryList.map((entry) => previewCache.get(cacheKey(source, entry.id)) ?? null),
-    );
+    return JSON.stringify(entryList.map((entry) => readFreshPreview(cacheKey(source, entry.id))));
   };
   const raw = useSyncExternalStore(subscribe, snapshot, snapshot);
   useEffect(() => {
     if (!source) return;
     const entries = JSON.parse(serialized) as Array<{ url: string; id: string }>;
-    const releases = entries.map((entry) => trackLink(cacheKey(source, entry.id)));
+    const releases = entries.map((entry) =>
+      trackLink(cacheKey(source, entry.id), source, entry.url, paused),
+    );
     return () => {
       for (const release of releases) release();
     };
-  }, [source, serialized]);
+  }, [source, serialized, paused]);
   useEffect(() => {
     if (!source || paused) return;
     const entries = JSON.parse(serialized) as Array<{ url: string; id: string }>;

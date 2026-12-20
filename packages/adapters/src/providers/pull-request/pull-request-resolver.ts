@@ -147,7 +147,6 @@ export function createPullRequestResolver(
             }
             return { preview: null, retry: true };
           }
-          providerRateLimitedUntil.delete(cooldownKey);
           const answer: PullRequestPreviewAnswer = { preview: result.preview };
           remember(cacheKey, answer, result.preview ? foundTtlMs : missingTtlMs);
           return answer;
