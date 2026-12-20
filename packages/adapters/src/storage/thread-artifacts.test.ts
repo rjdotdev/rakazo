@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   attachWorkspaceFileToThread,
   createEarlierFileQueue,
+  listCurrentTurnZipArchives,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
@@ -20,6 +21,7 @@ import {
 import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
+  zipArchiveListingsInstruction,
 } from "./thread-artifacts.prompt.js";
 
 describe("current-turn thread files", () => {
@@ -933,5 +935,197 @@ describe("earlier file queue", () => {
     queue.computerStarted();
     queue.add([file("a")]);
     expect(queue.take().map((f) => f.artifactId)).toEqual(["a"]);
+  });
+});
+
+function buildStoredZip(
+  files: Array<{ name: string; content: string; encrypted?: boolean }>,
+): Uint8Array {
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  for (const file of files) {
+    const name = encoder.encode(file.name);
+    const data = encoder.encode(file.content);
+    const flags = file.encrypted ? 1 : 0;
+    const local = new Uint8Array(30 + name.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(6, flags, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, name.length, true);
+    local.set(name, 30);
+    local.set(data, 30 + name.length);
+    parts.push(local);
+
+    const cd = new Uint8Array(46 + name.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(8, flags, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, name.length, true);
+    cv.setUint32(42, offset, true);
+    cd.set(name, 46);
+    central.push(cd);
+    offset += local.length;
+  }
+  const cdSize = central.reduce((sum, entry) => sum + entry.byteLength, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true);
+  ev.setUint32(16, offset, true);
+  return new Uint8Array(Buffer.concat([...parts, ...central, eocd]));
+}
+
+describe("no-computer zip attachment inspection", () => {
+  const context = {
+    spaceId: "space",
+    userId: "user",
+    operationId: "op",
+    traceId: "trace",
+    signal: new AbortController().signal,
+  };
+
+  it("lists names, uncompressed sizes, and encrypted flag from streamed zip artifacts", async () => {
+    const zipBytes = buildStoredZip([
+      { name: "README.md", content: "hello" },
+      { name: "secret/key.txt", content: "12345678", encrypted: true },
+    ]);
+    const block: MessageBlock = {
+      kind: "file",
+      artifactId: "zip-1",
+      name: "bundle.zip",
+      mimeType: "application/zip",
+      size: zipBytes.byteLength,
+    };
+    const other: MessageBlock = {
+      kind: "file",
+      artifactId: "txt-1",
+      name: "notes.txt",
+      mimeType: "text/plain",
+      size: 5,
+    };
+    const findMany = vi.fn().mockResolvedValue([
+      {
+        id: "zip-1",
+        name: "bundle.zip",
+        mimeType: "application/zip",
+        size: zipBytes.byteLength,
+        storageKey: "stored-zip",
+      },
+    ]);
+    const getStream = vi.fn(async function* () {
+      yield zipBytes.subarray(0, 20);
+      yield zipBytes.subarray(20);
+    });
+    const listings = await listCurrentTurnZipArchives(
+      {
+        prisma: { artifact: { findMany } } as unknown as PrismaClient,
+        artifacts: { getStream } as unknown as ArtifactStore,
+      },
+      [other, block],
+      context,
+    );
+    expect(findMany).toHaveBeenCalledWith({
+      where: { id: { in: ["zip-1"] }, spaceId: "space" },
+    });
+    const prompt = zipArchiveListingsInstruction(listings);
+    expect(prompt).toContain('"bundle.zip" (2 entries');
+    expect(prompt).toContain('- "README.md" (5 bytes)');
+    expect(prompt).toContain('- "secret/key.txt" (8 bytes, encrypted)');
+  });
+
+  it("truncates at maxEntries with the total count notice", async () => {
+    const zipBytes = buildStoredZip([
+      { name: "1.txt", content: "a" },
+      { name: "2.txt", content: "bb" },
+      { name: "3.txt", content: "ccc" },
+      { name: "4.txt", content: "dddd" },
+    ]);
+    const block: MessageBlock = {
+      kind: "file",
+      artifactId: "zip-cap",
+      name: "many.zip",
+      mimeType: "application/zip",
+      size: zipBytes.byteLength,
+    };
+    const listings = await listCurrentTurnZipArchives(
+      {
+        prisma: {
+          artifact: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "zip-cap",
+                name: "many.zip",
+                mimeType: "application/zip",
+                size: zipBytes.byteLength,
+                storageKey: "k",
+              },
+            ]),
+          },
+        } as unknown as PrismaClient,
+        artifacts: { get: vi.fn().mockResolvedValue(zipBytes) } as unknown as ArtifactStore,
+      },
+      [block],
+      context,
+      2,
+    );
+    const prompt = zipArchiveListingsInstruction(listings);
+    expect(prompt).toContain('- "1.txt" (1 bytes)');
+    expect(prompt).toContain('- "2.txt" (2 bytes)');
+    expect(prompt).not.toContain('"3.txt"');
+    expect(prompt).toContain("…truncated: showing 2 of 4 entries.");
+  });
+
+  it("handles corrupt, non-ZIP, and missing artifacts gracefully without throwing", async () => {
+    const corrupt = new TextEncoder().encode("not a zip archive");
+    const blocks: MessageBlock[] = [
+      {
+        kind: "file",
+        artifactId: "bad-1",
+        name: "bad.zip",
+        mimeType: "application/zip",
+        size: corrupt.byteLength,
+      },
+      {
+        kind: "file",
+        artifactId: "missing-1",
+        name: "gone.zip",
+        mimeType: "application/zip",
+        size: 100,
+      },
+    ];
+    const listings = await listCurrentTurnZipArchives(
+      {
+        prisma: {
+          artifact: {
+            findMany: vi.fn().mockResolvedValue([
+              {
+                id: "bad-1",
+                name: "bad.zip",
+                mimeType: "application/zip",
+                size: corrupt.byteLength,
+                storageKey: "bad",
+              },
+            ]),
+          },
+        } as unknown as PrismaClient,
+        artifacts: { get: vi.fn().mockResolvedValue(corrupt) } as unknown as ArtifactStore,
+      },
+      blocks,
+      context,
+    );
+    const prompt = zipArchiveListingsInstruction(listings);
+    expect(prompt).toContain('"bad.zip" could not be listed (not a readable ZIP archive).');
+    expect(prompt).toContain('"gone.zip" could not be loaded.');
   });
 });

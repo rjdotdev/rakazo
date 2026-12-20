@@ -435,6 +435,11 @@
       "development": "./src/node/desktop-stack-identity.ts",
       "default": "./src/node/desktop-stack-identity.ts"
     },
+    "./node/zip-central-directory": {
+      "types": "./src/node/zip-central-directory.ts",
+      "development": "./src/node/zip-central-directory.ts",
+      "default": "./src/node/zip-central-directory.ts"
+    },
     "./vault": {
       "types": "./src/integrations/vault.ts",
       "development": "./src/integrations/vault.ts",

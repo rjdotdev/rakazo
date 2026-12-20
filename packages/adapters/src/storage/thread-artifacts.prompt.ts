@@ -1,4 +1,7 @@
-import type { MaterializedThreadFile } from "./thread-artifacts.js";
+import { sliceWellFormed } from "@rakazo/core";
+import type { MaterializedThreadFile, ZipArchiveListingResult } from "./thread-artifacts.js";
+
+const ZIP_LISTING_MAX_NAME_CHARS = 256;
 
 function fileLine(file: MaterializedThreadFile): string {
   return `- ${JSON.stringify(file.name)} (${file.mimeType}, ${file.size} bytes): ${JSON.stringify(file.path)}`;
@@ -18,4 +21,38 @@ export function recentThreadFilesInstruction(files: readonly MaterializedThreadF
     "Files attached earlier in this conversation are also on your computer:",
     ...files.map(fileLine),
   ].join("\n");
+}
+
+function zipListingSection(listing: ZipArchiveListingResult): string {
+  const archiveName = JSON.stringify(listing.name);
+  if (listing.status === "unreadable") {
+    return `Contents of ${archiveName} could not be listed (not a readable ZIP archive).`;
+  }
+  if (listing.status === "unavailable") {
+    return `Contents of ${archiveName} could not be loaded.`;
+  }
+  if (listing.totalEntries === 0) {
+    return `Contents of ${archiveName} (0 entries): empty archive.`;
+  }
+  const noun = listing.totalEntries === 1 ? "entry" : "entries";
+  const header = `Contents of ${archiveName} (${listing.totalEntries} ${noun}; names and uncompressed sizes only, contents cannot be extracted without a computer):`;
+  const lines = listing.entries.map((entry) => {
+    const displayName =
+      entry.name.length > ZIP_LISTING_MAX_NAME_CHARS
+        ? `${sliceWellFormed(entry.name, ZIP_LISTING_MAX_NAME_CHARS)}…`
+        : entry.name;
+    const suffix = entry.encrypted ? ", encrypted" : "";
+    return `- ${JSON.stringify(displayName)} (${entry.uncompressedSize} bytes${suffix})`;
+  });
+  const footer = listing.truncated
+    ? [`…truncated: showing ${listing.entries.length} of ${listing.totalEntries} entries.`]
+    : [];
+  return [header, ...lines, ...footer].join("\n");
+}
+
+export function zipArchiveListingsInstruction(
+  listings: readonly ZipArchiveListingResult[],
+): string {
+  if (!listings.length) return "";
+  return listings.map(zipListingSection).join("\n\n");
 }

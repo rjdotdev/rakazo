@@ -60,6 +60,9 @@ async function runRoutine(
     noSandbox?: boolean;
     toolFailure?: "abort" | "recover";
     attachments?: "file" | "image";
+    attachmentMimeType?: string;
+    attachmentName?: string;
+    attachmentBytes?: Uint8Array;
     steering?: boolean;
     steeringAfterFirst?: boolean;
     copyFailureOnce?: boolean;
@@ -75,12 +78,14 @@ async function runRoutine(
     onLeaseWrite?: (expiresAt: Date) => Promise<void> | void;
   } = {},
 ) {
+  const attachmentBytes = options.attachmentBytes ?? new Uint8Array([1, 2, 3, 4]);
   const attachment: Extract<MessageBlock, { kind: "file" | "image" }> = {
     kind: options.attachments ?? "file",
     artifactId: "artifact-1",
-    name: "private-upload.png",
-    mimeType: options.attachments === "image" ? "image/png" : "text/plain",
-    size: 4,
+    name: options.attachmentName ?? "private-upload.png",
+    mimeType:
+      options.attachmentMimeType ?? (options.attachments === "image" ? "image/png" : "text/plain"),
+    size: attachmentBytes.byteLength,
   };
   const run = {
     id: "run-1",
@@ -288,7 +293,7 @@ async function runRoutine(
                 storageKey: "private-storage-key",
                 name: attachment.name,
                 mimeType: attachment.mimeType,
-                size: 4,
+                size: attachmentBytes.byteLength,
               },
             ]
           : [],
@@ -338,7 +343,7 @@ async function runRoutine(
         return null;
       },
     },
-    artifacts: { get: vi.fn(async () => new Uint8Array([1, 2, 3, 4])) },
+    artifacts: { get: vi.fn(async () => attachmentBytes) },
     events,
     jobs: { enqueue },
     notifications: { send: vi.fn(async () => undefined) },
@@ -1151,6 +1156,51 @@ describe("run computer provisioning", () => {
     expect(request.instructions).not.toContain("render_plot");
     expect(request.instructions).not.toContain("When your shell commands need a secret value");
     expect(request.prompt).not.toContain("Attachments will be copied");
+  });
+
+  it("lists uploaded .zip entry names and sizes on turns with no computer", async () => {
+    const name = new TextEncoder().encode("docs/hello.txt");
+    const data = new TextEncoder().encode("hello zip");
+    const local = new Uint8Array(30 + name.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true);
+    lv.setUint16(26, name.length, true);
+    local.set(name, 30);
+    local.set(data, 30 + name.length);
+    const cd = new Uint8Array(46 + name.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint32(20, data.length, true);
+    cv.setUint32(24, data.length, true);
+    cv.setUint16(28, name.length, true);
+    cd.set(name, 46);
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, 1, true);
+    ev.setUint16(10, 1, true);
+    ev.setUint32(12, cd.byteLength, true);
+    ev.setUint32(16, local.byteLength, true);
+    const zipBytes = new Uint8Array(Buffer.concat([local, cd, eocd]));
+
+    const { runtimeRun } = await runRoutine([], {
+      noSandbox: true,
+      attachments: "file",
+      attachmentName: "notes.zip",
+      attachmentMimeType: "application/zip",
+      attachmentBytes: zipBytes,
+    });
+
+    expect(provisionComputer).not.toHaveBeenCalled();
+    const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
+    expect(request.prompt).not.toContain("Attachments will be copied");
+    expect(request.prompt).toContain('"notes.zip" (1 entry');
+    expect(request.prompt).toContain('- "docs/hello.txt" (9 bytes)');
   });
 });
 

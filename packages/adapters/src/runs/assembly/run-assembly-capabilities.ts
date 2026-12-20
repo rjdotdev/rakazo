@@ -68,6 +68,7 @@ import { filterStrategicInitiativeTools } from "../../routines/strategic-initiat
 import {
   createEarlierFileQueue,
   listCurrentTurnFiles,
+  listCurrentTurnZipArchives,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
@@ -76,6 +77,7 @@ import {
 import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
+  zipArchiveListingsInstruction,
 } from "../../storage/thread-artifacts.prompt.js";
 import { helperToolAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
@@ -413,6 +415,7 @@ export async function prepareRunComputer(
   };
   let currentTurnFiles: Awaited<ReturnType<typeof listCurrentTurnFiles>> = [];
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
+  let zipListings: Awaited<ReturnType<typeof listCurrentTurnZipArchives>> = [];
   try {
     if (artifacts && computerAvailable) {
       currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
@@ -422,6 +425,8 @@ export async function prepareRunComputer(
         historyMessages,
         recentFilesInput,
       );
+    } else if (artifacts) {
+      zipListings = await listCurrentTurnZipArchives({ ...deps, artifacts }, turnBlocks, context);
     }
   } catch (error) {
     await workspaceCheckpoint.flush().catch(() => undefined);
@@ -430,6 +435,7 @@ export async function prepareRunComputer(
   const attachedFilesPrompt = [
     currentTurnFilesInstruction(currentTurnFiles),
     recentThreadFilesInstruction(recentThreadFiles),
+    zipArchiveListingsInstruction(zipListings),
   ]
     .filter(Boolean)
     .join("\n\n");
