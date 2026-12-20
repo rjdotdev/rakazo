@@ -43,7 +43,11 @@ export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: str
     run.clientNonce?.startsWith(APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX) === true
   );
 }
-const TERMINAL: RunStatus[] = ["completed", "failed", "cancelled"];
+export const TERMINAL_RUN_STATUSES = [
+  "completed",
+  "failed",
+  "cancelled",
+] as const satisfies readonly RunStatus[];
 /**
  * These turns carry their own prompt and must not take a user message as steering.
  * Routine and webhook runs are not the conversation, and neither is a wake from another bot:
@@ -147,7 +151,7 @@ export function isRunWaitingOnUser(status: string | null | undefined): boolean {
 }
 
 export function isTerminal(status: string): boolean {
-  return TERMINAL.includes(status as RunStatus);
+  return (TERMINAL_RUN_STATUSES as readonly string[]).includes(status);
 }
 
 /** A failed reply to a typed message, which its sender can run again. */

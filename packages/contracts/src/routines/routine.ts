@@ -234,6 +234,8 @@ export const RoutineSchema = z.object({
   endsAt: z.string().nullable().default(null),
   /** Computed by the server; absent on older servers. Not a worker-health diagnosis. */
   scheduleDelayed: z.boolean().optional(),
+  /** True when the routine's most recent terminal run failed; absent on older servers. */
+  lastRunFailed: z.boolean().optional(),
   createdAt: z.string(),
   /**
    * False for another member's routine: only its owner changes it, while others may still turn it

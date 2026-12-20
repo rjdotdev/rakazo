@@ -159,6 +159,21 @@ it("names a routine's owner only when it is another member's", async () => {
   ).toEqual(["Dana"]);
 });
 
+it("shows an accessible indicator dot only when a routine's last run failed", async () => {
+  await render({
+    routines: [
+      { ...routine(1), lastRunFailed: true },
+      { ...routine(2), lastRunFailed: false },
+      routine(3),
+    ],
+  });
+  const dots = container.querySelectorAll('[data-testid="routine-last-run-failed"]');
+  expect(dots).toHaveLength(1);
+  expect(dots[0]?.getAttribute("role")).toBe("img");
+  expect(dots[0]?.getAttribute("aria-label")).toBe("Last run failed");
+  expect(dots[0]?.closest("button")?.textContent).toContain("Routine 1");
+});
+
 it("says until when a routine ends", () => {
   const year = new Date().getUTCFullYear();
   expect(routineTriggerSummary({ ...routine(1), endsAt: `${year}-11-30T23:59:59.999Z` })).toBe(

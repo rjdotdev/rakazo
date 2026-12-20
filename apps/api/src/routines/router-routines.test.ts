@@ -160,7 +160,11 @@ describe("routines.list", () => {
     nextRunAt: null,
     createdAt: new Date("2026-09-01T00:00:00.000Z"),
   });
-  const list = async (rows: ReturnType<typeof row>[], names: Record<string, string>) => {
+  const list = async (
+    rows: ReturnType<typeof row>[],
+    names: Record<string, string>,
+    latestRuns: Array<{ routineId: string; status: string }> = [],
+  ) => {
     const findOwners = vi.fn(async ({ where }: { where: { userId: { in: string[] } } }) =>
       where.userId.in
         .filter((userId) => userId in names)
@@ -169,18 +173,20 @@ describe("routines.list", () => {
           member: { user: { name: names[userId], email: `${userId}@example.test` } },
         })),
     );
+    const queryRaw = vi.fn(async () => latestRuns);
     const client = createRouterClient(
       createRouter({
         prisma: {
           bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
           routine: { findMany: vi.fn(async () => rows) },
           spaceMember: { findMany: findOwners },
+          $queryRaw: queryRaw,
         },
         env: { sandboxProvider: "fake" },
       } as unknown as RouterDeps),
       { context: { actor } as never },
     );
-    return { routines: await client.routines.list({ botId: "bot-1" }), findOwners };
+    return { routines: await client.routines.list({ botId: "bot-1" }), findOwners, queryRaw };
   };
 
   it("lets only a routine's owner change it", async () => {
@@ -225,6 +231,30 @@ describe("routines.list", () => {
       { id: "gone", runsAs: null },
       { id: "opaque", runsAs: { name: "Member", isViewer: false } },
       { id: "blank", runsAs: { name: "Member", isViewer: false } },
+    ]);
+  });
+
+  it("derives lastRunFailed from one batched latest-terminal-run query", async () => {
+    const { routines, queryRaw } = await list(
+      [
+        row("failed", "user-1"),
+        row("ok", "user-1"),
+        row("cancelled", "user-1"),
+        row("never", "user-1"),
+      ],
+      { "user-1": "Riley" },
+      [
+        { routineId: "failed", status: "failed" },
+        { routineId: "ok", status: "completed" },
+        { routineId: "cancelled", status: "cancelled" },
+      ],
+    );
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(routines.map(({ id, lastRunFailed }) => ({ id, lastRunFailed }))).toEqual([
+      { id: "failed", lastRunFailed: true },
+      { id: "ok", lastRunFailed: false },
+      { id: "cancelled", lastRunFailed: false },
+      { id: "never", lastRunFailed: false },
     ]);
   });
 

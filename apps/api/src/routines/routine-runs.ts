@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { Actor, RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
 import { ROUTINE_HISTORY_PAGE_SIZE } from "@rakazo/contracts";
-import { runFailureError } from "@rakazo/core";
+import { runFailureError, TERMINAL_RUN_STATUSES } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
   memberVisibleWhere,
@@ -95,4 +95,28 @@ export async function listRoutineRuns(
       messageId: replyByRun.get(run.id) ?? null,
     })),
   };
+}
+
+/**
+ * Routine ids whose latest visible terminal run failed, fetched in one query.
+ * Active runs are ignored so a running retry keeps showing the previous failure until it finishes.
+ */
+export async function failedLatestRoutineRuns(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  routineIds: readonly string[],
+): Promise<Set<string>> {
+  if (routineIds.length === 0 || typeof prisma.$queryRaw !== "function") return new Set();
+  const rows = await prisma.$queryRaw<Array<{ routineId: string; status: string }>>(Prisma.sql`
+    SELECT DISTINCT ON (r."routineId") r."routineId", r.status
+    FROM runs r
+    INNER JOIN threads t ON t.id = r."threadId"
+    WHERE r."spaceId" = ${actor.spaceId}
+      AND r."routineId" IN (${Prisma.join(routineIds)})
+      AND r.status IN (${Prisma.join(TERMINAL_RUN_STATUSES)})
+      AND t."spaceId" = ${actor.spaceId}
+      AND (t."memberUserId" IS NULL OR t."memberUserId" = ${actor.userId})
+    ORDER BY r."routineId", r."createdAt" DESC, r.id DESC
+  `);
+  return new Set(rows.filter((row) => row.status === "failed").map((row) => row.routineId));
 }
