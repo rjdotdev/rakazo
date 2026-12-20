@@ -440,6 +440,7 @@ function modelTurnRequest(
           hasImages: Boolean(currentTurnImages?.length),
           computerAvailable: turn.computer.computerAvailable,
           resumeAnswerReplyContexts,
+          onOutsideContent: (content) => markReadOutsideContent(ctx, content),
         },
       );
       for (const message of messages) {

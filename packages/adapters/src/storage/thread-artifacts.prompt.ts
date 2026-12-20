@@ -56,3 +56,16 @@ export function zipArchiveListingsInstruction(
   if (!listings.length) return "";
   return listings.map(zipListingSection).join("\n\n");
 }
+
+/** Prompt text plus the subset containing archive entry names that taint the run. */
+export function zipArchivePromptContext(listings: readonly ZipArchiveListingResult[]): {
+  prompt: string;
+  outsideText: string;
+} {
+  return {
+    prompt: zipArchiveListingsInstruction(listings),
+    outsideText: zipArchiveListingsInstruction(
+      listings.filter((listing) => listing.status === "ok" && listing.entries.length > 0),
+    ),
+  };
+}

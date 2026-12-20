@@ -14,7 +14,7 @@ import {
 } from "../../storage/thread-artifacts.js";
 import {
   currentTurnFilesInstruction,
-  zipArchiveListingsInstruction,
+  zipArchivePromptContext,
 } from "../../storage/thread-artifacts.prompt.js";
 import { loadReplyContext } from "../assembly/reply-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -380,6 +380,7 @@ export async function claimRunSteering(
     hasImages: boolean;
     computerAvailable?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
+    onOutsideContent?: (content: string) => Promise<void>;
   },
 ): Promise<AgentSteeringMessage[]> {
   const steering = await deps.events.claimSteering({ ...lease, seenIds });
@@ -403,10 +404,9 @@ export async function claimRunSteering(
               context,
             )
           : [];
-      const filesInstruction = [
-        currentTurnFilesInstruction(files),
-        zipArchiveListingsInstruction(zipListings),
-      ]
+      const zipContext = zipArchivePromptContext(zipListings);
+      if (zipContext.outsideText) await currentTurn.onOutsideContent?.(zipContext.outsideText);
+      const filesInstruction = [currentTurnFilesInstruction(files), zipContext.prompt]
         .filter(Boolean)
         .join("\n\n");
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);

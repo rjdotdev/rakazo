@@ -77,7 +77,7 @@ import {
 import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
-  zipArchiveListingsInstruction,
+  zipArchivePromptContext,
 } from "../../storage/thread-artifacts.prompt.js";
 import { helperToolAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
@@ -432,10 +432,11 @@ export async function prepareRunComputer(
     await workspaceCheckpoint.flush().catch(() => undefined);
     throw error;
   }
+  const zipContext = zipArchivePromptContext(zipListings);
   const attachedFilesPrompt = [
     currentTurnFilesInstruction(currentTurnFiles),
     recentThreadFilesInstruction(recentThreadFiles),
-    zipArchiveListingsInstruction(zipListings),
+    zipContext.prompt,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -462,6 +463,7 @@ export async function prepareRunComputer(
     getRunComputer,
     currentTurnFiles,
     attachedFilesPrompt,
+    zipOutsideText: zipContext.outsideText,
     graphical,
     modelSeesImages,
   };
@@ -701,6 +703,7 @@ export async function resolveRunCapabilities(
     voiceCall,
     acceptsImages,
     computerKind: parts.computer.computerKind,
+    zipOutsideText: parts.computer.zipOutsideText,
     computerAvailable,
     graphicalToolsAllowed,
     computerScreenshotAllowed: graphical && !heldForTakeover,
@@ -930,6 +933,7 @@ export async function selectRunTools(
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
   );
   const initiallyTainted =
+    Boolean(parts.capabilities.zipOutsideText) ||
     recordedHistory.length > 0 ||
     containsMeetingTranscript(task.prompt) ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
@@ -942,6 +946,7 @@ export async function selectRunTools(
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
+    ...(parts.capabilities.zipOutsideText ? [parts.capabilities.zipOutsideText] : []),
     ...recordedHistory,
     ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
       ? [parts.turnContext.routinePrompt ?? task.prompt]
