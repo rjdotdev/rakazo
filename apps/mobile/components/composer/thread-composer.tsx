@@ -27,21 +27,12 @@ import {
   resolveComposerMentionEdit,
   resolveMentionPickerKey,
   serializeComposerPrompt,
-  truncateSlashDescription,
 } from "@rakazo/core";
 import { MAX_FONT_SCALE } from "@rakazo/ui-tokens";
 import type { Ref } from "react";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import type { ScrollViewInstance, TextInputInstance, ViewStyle } from "react-native";
-import {
-  AppState,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { AppState, Pressable, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useComposerDictation } from "../../lib/composer/composer-dictation";
 import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
@@ -54,7 +45,9 @@ import { NativeSymbol } from "../native/native-symbol";
 import { ComposerKeyboard } from "./composer-keyboard";
 import { ComposerMentionPicker } from "./composer-mention-picker";
 import { ModelChip, TrailingControls } from "./composer-model-chip";
+import { ComposerSlashPicker } from "./composer-slash-picker";
 import { DictationBar } from "./dictation-bar";
+import { SecurityKeyWarning, useSecurityKeyGuard } from "./security-key-guard";
 
 type NativeEdit = {
   beforeText: string;
@@ -172,6 +165,9 @@ export function ThreadComposer({
     setMentionBindings(next);
   }
   const [selectedSkills, setSelectedSkills] = useState<AgentSkillCatalogEntry[]>([]);
+  const canGuardSecurityKey =
+    !attachmentIds.length && !selectedSkills.length && !replyQuotes.length;
+  const securityKey = useSecurityKeyGuard(draft, canGuardSecurityKey);
   // Dictated words follow the text that was there when the mic opened. Once someone edits the
   // box meanwhile, later words are dropped instead of overwriting the edit.
   const dictatedBase = useRef<string | null>(null);
@@ -215,9 +211,14 @@ export function ThreadComposer({
     dictatedBase.current = null;
   }
   const [sendAfterDictation, setSendAfterDictation] = useState(false);
+  function requestSend(confirmed = false) {
+    if (!confirmed && securityKey.check(draftRef.current, canGuardSecurityKey)) return;
+    securityKey.clear();
+    void send();
+  }
   function sendOrFinish() {
     if (recording) dictation.finish(() => setSendAfterDictation(true));
-    else void send();
+    else requestSend();
   }
   // Saving waits for a pause in typing; closing the conversation or leaving the app saves at once.
   const pendingSave = useRef<(() => boolean) | null>(null);
@@ -245,6 +246,25 @@ export function ThreadComposer({
       flushDraftSave();
     };
   }, []);
+  function resetComposer() {
+    securityKey.clear();
+    dictation.cancel();
+    // Empty the native field as well so it collapses to single-line height after clearing.
+    inputRef.current?.clear();
+    draftRef.current = "";
+    setDraft("");
+    setWrapped(false);
+    nativeSelection.current = { start: 0, end: 0 };
+    completedSelection.current = null;
+    setSelection({ start: 0, end: 0 });
+    setMentionQuery(null);
+    setSlashQuery(null);
+    setSelectedSkills([]);
+    updateBindings([]);
+    selectMention(null);
+    selectionHistory.current = [];
+    pendingNativeEdit.current = null;
+  }
   function withReply(text: string) {
     const current = draftRef.current.trimEnd();
     return current ? `${current} ${text}` : text;
@@ -263,25 +283,7 @@ export function ThreadComposer({
         attachmentIds,
       };
     },
-    reset: () => {
-      dictation.cancel();
-      // Empty the native field as well. It measures its height from the text it last reported,
-      // so clearing only the draft would leave it as tall as the message just sent.
-      inputRef.current?.clear();
-      draftRef.current = "";
-      setDraft("");
-      setWrapped(false);
-      nativeSelection.current = { start: 0, end: 0 };
-      completedSelection.current = null;
-      setSelection({ start: 0, end: 0 });
-      setMentionQuery(null);
-      setSlashQuery(null);
-      setSelectedSkills([]);
-      updateBindings([]);
-      selectMention(null);
-      selectionHistory.current = [];
-      pendingNativeEdit.current = null;
-    },
+    reset: resetComposer,
     insert: (text) => {
       setSlashQuery(null);
       setMentionQuery(null);
@@ -410,6 +412,7 @@ export function ThreadComposer({
       ...resolveComposerMentionEdit(edit.beforeText, edit.afterText, edit.bindings, hints),
       selected: null,
     };
+    securityKey.clear();
     selectMention(resolved.selected);
     updateBindings(resolved.bindings);
     draftRef.current = resolved.text;
@@ -495,7 +498,7 @@ export function ThreadComposer({
   useEffect(() => {
     if (!sendAfterDictation || recording) return;
     setSendAfterDictation(false);
-    if (canSend) void send();
+    if (canSend) requestSend();
   }, [sendAfterDictation, recording]);
   // Sending resets the box, so words still being transcribed wait; send while the mic is open
   // stops it and sends once its words are in.
@@ -577,93 +580,26 @@ export function ThreadComposer({
         />
       ) : null}
       {slashSkillOptions.length || slashActionOptions.length ? (
-        <ScrollView
-          ref={pickerScroll}
-          testID="slash-picker"
-          keyboardShouldPersistTaps="handled"
-          style={{
-            flexGrow: 0,
-            flexShrink: 1,
-            marginTop: 12,
-            borderRadius: 14,
-            borderWidth: 1,
-            borderColor: tokens.border,
-            backgroundColor: tokens.card,
-            overflow: "hidden",
-          }}
-        >
-          {slashSkillOptions.map((skill, index) => (
-            <Pressable
-              accessibilityRole="button"
-              key={skill.id}
-              accessibilityLabel={t`Skill ${ph({ name: skill.name })}`}
-              onPress={() => insertSkill(skill)}
-              accessibilityState={{ selected: index === activePickerIndex }}
-              onLayout={(event) => {
-                pickerRowOffsets.current[index] = event.nativeEvent.layout.y;
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "flex-start",
-                gap: 10,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                backgroundColor: index === activePickerIndex ? tokens.muted : undefined,
-              }}
-            >
-              <NativeSymbol
-                ios="cube"
-                android="cube-outline"
-                size={16}
-                color={tokens.mutedForeground}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ color: tokens.foreground, fontSize: 14 }}>{skill.name}</Text>
-                <Text
-                  numberOfLines={1}
-                  style={{ color: tokens.mutedForeground, fontSize: 12.5, marginTop: 2 }}
-                >
-                  {truncateSlashDescription(skill.description)}
-                </Text>
-              </View>
-            </Pressable>
-          ))}
-          {slashActionOptions.map((action, index) => (
-            <Pressable
-              accessibilityRole="button"
-              key={action.id}
-              accessibilityLabel={slashActionLabel(action.id)}
-              onPress={() => runSlashAction(action.id)}
-              accessibilityState={{
-                selected: slashSkillOptions.length + index === activePickerIndex,
-              }}
-              onLayout={(event) => {
-                pickerRowOffsets.current[slashSkillOptions.length + index] =
-                  event.nativeEvent.layout.y;
-              }}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                paddingHorizontal: 14,
-                paddingVertical: 10,
-                backgroundColor:
-                  slashSkillOptions.length + index === activePickerIndex ? tokens.muted : undefined,
-              }}
-            >
-              <NativeSymbol
-                ios="gearshape"
-                android="settings-outline"
-                size={16}
-                color={tokens.mutedForeground}
-              />
-              <Text style={{ color: tokens.foreground, fontSize: 14 }}>
-                {slashActionLabel(action.id)}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <ComposerSlashPicker
+          scrollRef={pickerScroll}
+          rowOffsets={pickerRowOffsets}
+          skills={slashSkillOptions}
+          actions={slashActionOptions}
+          activeIndex={activePickerIndex}
+          actionLabel={slashActionLabel}
+          onSkill={insertSkill}
+          onAction={runSlashAction}
+        />
       ) : null}
+      <SecurityKeyWarning
+        open={securityKey.open}
+        sendDisabled={sendBlocked}
+        onClear={() => {
+          resetComposer();
+          inputRef.current?.focus();
+        }}
+        onSendAnyway={() => requestSend(true)}
+      />
       <GlassSurface
         shape="roundedRectangle"
         style={{

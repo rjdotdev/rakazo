@@ -14,7 +14,6 @@ import {
   serializeComposerPrompt,
   updateComposerMentionBindings,
 } from "@rakazo/core";
-import { Button } from "@rakazo/ui-web";
 import { Box } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, ReactNode, RefObject } from "react";
 import {
@@ -59,16 +58,17 @@ import { ComposerChip, ComposerMentionHighlights } from "./composer-mentions";
 import {
   ComposerActions,
   ComposerAttach,
+  ComposerDraftNotices,
   composerGrid,
   isBareEscape,
   MentionPicker,
-  PendingAttachmentChips,
   SlashPicker,
 } from "./composer-parts";
 import type { QuoteActions } from "./composer-quotes";
 import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
+import { SecurityKeyWarning, useSecurityKeyGuard } from "./security-key-guard";
 import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
@@ -444,9 +444,12 @@ const ComposerBody = memo(function Composer({
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
   const canSend = hasDraft || quoted;
+  const securityKeyEligible = !hasExtras && !quoted;
+  const securityKey = useSecurityKeyGuard(draft, securityKeyEligible);
 
   function markEdited() {
     setLargePaste(null);
+    securityKey.clear();
     onDraftEdited?.();
     editRevision.current += 1;
     retryNonce.current = null;
@@ -500,8 +503,11 @@ const ComposerBody = memo(function Composer({
     updatePickers(value, caret, end, edit.bindings);
   }
 
-  async function send(imageHandling?: "file") {
+  async function send(imageHandling?: "file", bypassSecurityKey = false) {
     if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
+    if (!bypassSecurityKey && securityKey.check(compositionRef.current.text, securityKeyEligible))
+      return;
+    securityKey.clear();
     setLargePaste(null);
     const revision = editRevision.current;
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
@@ -720,37 +726,33 @@ const ComposerBody = memo(function Composer({
           onDismiss={cancelReply}
         />
       ) : null}
-      {attachmentNotice ? (
-        <div className="mb-3 rounded-[14px] border border-warning/40 bg-warning/10 px-4 py-2 text-body-sm text-warning">
-          {attachmentNotice}
-        </div>
-      ) : null}
-      <span className="sr-only" role="status">
-        {largePaste ? t`Large text pasted inline` : ""}
-      </span>
-      {largePaste ? (
-        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
-          <Button variant="ghost" size="sm" disabled={disabled} onClick={attachLargePaste}>
-            {t`Attach as file`}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setLargePaste(null);
-              textareaRef.current?.focus();
-            }}
-          >
-            {t`Keep inline`}
-          </Button>
-        </fieldset>
-      ) : null}
-      <PendingAttachmentChips
+      <ComposerDraftNotices
+        attachmentNotice={attachmentNotice}
+        showLargePaste={largePaste !== null}
+        disabled={disabled}
         attachments={pendingAttachments}
-        onRemove={(attachment) => {
+        onAttachLargePaste={attachLargePaste}
+        onKeepLargePaste={() => {
+          setLargePaste(null);
+          textareaRef.current?.focus();
+        }}
+        onRemoveAttachment={(attachment) => {
           markEdited();
           onRemoveAttachment(attachment);
         }}
+      />
+      <SecurityKeyWarning
+        open={securityKey.open}
+        disabled={disabled}
+        sendDisabled={sending || !canSend || disabled}
+        onClear={() => {
+          markEdited();
+          commitComposition({ text: "", bindings: [] });
+          setMentionQuery(null);
+          setSlashQuery(null);
+          textareaRef.current?.focus();
+        }}
+        onSendAnyway={() => void send(undefined, true)}
       />
       {mentionPickerOpen ? (
         <MentionPicker

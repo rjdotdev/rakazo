@@ -84,6 +84,7 @@ export * from "./composer/composer-mention-picker.js";
 export * from "./composer/composer-mentions.js";
 export * from "./composer/composer-slash.js";
 export * from "./composer/group-mentions.js";
+export * from "./composer/security-key-otp.js";
 export * from "./computers/artifact-sandbox.js";
 export * from "./computers/computer-browsers.js";
 export * from "./computers/computer-state.js";

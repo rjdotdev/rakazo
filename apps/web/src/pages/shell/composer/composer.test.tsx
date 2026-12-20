@@ -3194,3 +3194,62 @@ it("keeps page citations as separate editable chips until one chat send succeeds
   expect(onSend.mock.calls[1]?.[0]).toBe(onSend.mock.calls[0]?.[0]);
   expect(container!.querySelectorAll('[data-testid="reply-chip"]')).toHaveLength(0);
 });
+const SAMPLE_YUBICO_OTP = "ccccccbcgujhvkrhfnvfdjktuibkhlfnhgcrdtuvceij";
+
+it("pauses a bare Yubico OTP until Send anyway is clicked, and keeps Enter from bypassing it", async () => {
+  const onSend = vi.fn<ComponentProps<typeof Composer>["onSend"]>(async () => true);
+  const textarea = renderComposer(onSend);
+  type(textarea, SAMPLE_YUBICO_OTP);
+  await act(async () => pressEnter(textarea));
+  expect(onSend).not.toHaveBeenCalled();
+  expect(textarea.value).toBe(SAMPLE_YUBICO_OTP);
+  const warning = container!.querySelector('[data-testid="security-key-warning"]');
+  expect(warning?.textContent).toContain("Looks like a security key press.");
+
+  await act(async () => pressEnter(textarea));
+  expect(onSend).not.toHaveBeenCalled();
+
+  const sendAnyway = Array.from(warning!.querySelectorAll("button")).find(
+    (button) => button.textContent === "Send anyway",
+  )!;
+  await act(async () => sendAnyway.click());
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(onSend.mock.calls[0]?.[0]).toBe(SAMPLE_YUBICO_OTP);
+  expect(container!.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+  expect(textarea.value).toBe("");
+});
+
+it("clears the security key warning on edit or Clear, and skips the guard with attachments", async () => {
+  const onSend = vi.fn<ComponentProps<typeof Composer>["onSend"]>(async () => true);
+  const textarea = renderComposer(onSend);
+  type(textarea, SAMPLE_YUBICO_OTP.toUpperCase());
+  await act(async () => pressEnter(textarea));
+  expect(container!.querySelector('[data-testid="security-key-warning"]')).not.toBeNull();
+
+  type(textarea, `${SAMPLE_YUBICO_OTP.toUpperCase()} note`);
+  expect(container!.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+
+  type(textarea, SAMPLE_YUBICO_OTP);
+  await act(async () => pressEnter(textarea));
+  const clearButton = Array.from(
+    container!.querySelector('[data-testid="security-key-warning"]')!.querySelectorAll("button"),
+  ).find((button) => button.textContent === "Clear")!;
+  act(() => clearButton.click());
+  expect(container!.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+  expect(textarea.value).toBe("");
+  expect(document.activeElement).toBe(textarea);
+
+  const attachedTextarea = renderComposer(onSend, {
+    pendingAttachments: [
+      {
+        id: "att-1",
+        file: new File(["x"], "note.txt", { type: "text/plain" }),
+        threadKey: "bot:bot-1",
+      },
+    ],
+  });
+  type(attachedTextarea, SAMPLE_YUBICO_OTP);
+  await act(async () => pressEnter(attachedTextarea));
+  expect(onSend).toHaveBeenCalledTimes(1);
+  expect(container!.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+});
