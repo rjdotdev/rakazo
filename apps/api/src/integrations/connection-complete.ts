@@ -372,20 +372,22 @@ export async function completeConnection(
           }
         }
         // Re-check under the organization lock right before committing so a concurrent domain
-        // removal or policy enable cannot slip an unverified account through.
-        if (resolvedAccountId) {
+        // removal, policy enable, or unresolved account cannot slip an unverified account through.
+        const needsIdentityCheck = connectorSupportsIdentityLookup(
+          transactionConnector,
+          current.provider,
+        );
+        if (resolvedAccountId || (current.status !== "connected" && needsIdentityCheck)) {
           const lockedPolicy = await lockAndReadConnectorDomainPolicy(tx, {
             spaceId: context.actor.spaceId,
             organizationId,
           });
           if (isConnectorDomainRestricted(lockedPolicy)) {
-            if (
-              !resolvedIdentity &&
-              connectorSupportsIdentityLookup(transactionConnector, current.provider)
-            ) {
+            if ((!resolvedAccountId || !resolvedIdentity) && needsIdentityCheck) {
               return current;
             }
             if (
+              resolvedAccountId &&
               resolvedIdentity?.identity?.includes("@") &&
               !emailMatchesAllowedDomains(resolvedIdentity.identity, lockedPolicy.allowedDomains)
             ) {

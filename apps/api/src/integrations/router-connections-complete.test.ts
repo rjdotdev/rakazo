@@ -1085,12 +1085,18 @@ describe("connections.complete", () => {
   function domainFixture(
     policy: { restrictConnectorDomains: boolean; allowedDomains: string[] },
     identity: string | undefined,
+    overrides?: {
+      provider?: string;
+      providerRef?: string;
+      resolvedAccountId?: string | undefined;
+      supportsAccountIdentityLookup?: (slug: string) => boolean;
+    },
   ) {
     const row = {
       id: "conn-1",
       connectorId: "composio",
-      provider: "gmail",
-      providerRef: "request-1",
+      provider: overrides?.provider ?? "gmail",
+      providerRef: overrides?.providerRef ?? "request-1",
       displayName: "Gmail",
       status: "pending",
       createdAt: new Date(0),
@@ -1141,7 +1147,12 @@ describe("connections.complete", () => {
       complete: vi.fn(),
       revoke: vi.fn(),
       connectionReady: vi.fn(async () => true),
-      resolveConnectedAccountId: vi.fn(async () => "account-1"),
+      resolveConnectedAccountId: vi.fn(async () =>
+        overrides && "resolvedAccountId" in overrides ? overrides.resolvedAccountId : "account-1",
+      ),
+      ...(overrides?.supportsAccountIdentityLookup
+        ? { supportsAccountIdentityLookup: overrides.supportsAccountIdentityLookup }
+        : {}),
       connectedAccountIdentity: vi.fn(async () => identity),
     };
     const jobs = {
@@ -1258,6 +1269,45 @@ describe("connections.complete", () => {
       expect(jobs.enqueueIn).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    {
+      label: "keeps a first ambiguous slug-only Gmail connection pending when restricted",
+      provider: "gmail",
+      restrictConnectorDomains: true,
+      expectedStatus: "pending",
+    },
+    {
+      label: "connects a first ambiguous slug-only Gmail connection when restriction is off",
+      provider: "gmail",
+      restrictConnectorDomains: false,
+      expectedStatus: "connected",
+    },
+    {
+      label: "connects a first ambiguous slug-only non-email connection when restricted",
+      provider: "slack",
+      restrictConnectorDomains: true,
+      expectedStatus: "connected",
+    },
+  ])("$label", async ({ provider, restrictConnectorDomains, expectedStatus }) => {
+    const { complete, row, jobs, connector } = domainFixture(
+      { restrictConnectorDomains, allowedDomains: ["acme.test"] },
+      undefined,
+      {
+        provider,
+        providerRef: provider,
+        resolvedAccountId: undefined,
+        supportsAccountIdentityLookup: (slug) => slug.trim().toLowerCase() === "gmail",
+      },
+    );
+    await expect(complete()).resolves.toMatchObject({
+      status: 200,
+      body: { json: { status: expectedStatus } },
+    });
+    expect(row.status).toBe(expectedStatus);
+    expect(connector.connectedAccountIdentity).not.toHaveBeenCalled();
+    expect(jobs.enqueueIn).not.toHaveBeenCalled();
+  });
 
   it("refuses activation when a manager removes the domain before the locked commit check", async () => {
     const policy = { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
