@@ -32,6 +32,8 @@ vi.mock("../../lib/query/rpc", () => ({
   rpcForSpace: () => api,
   createSpaceRpc: () => api,
   selectedSpaceId: () => null,
+  withSpaceHeaders: (init?: HeadersInit) => new Headers(init),
+  recheckSessionOnUnauthorized: vi.fn(),
 }));
 vi.mock("../../components/WindowChrome", () => ({ WindowChrome: () => null }));
 
@@ -531,4 +533,107 @@ it("sends to the address inside a pasted name and address", async () => {
     subject: "Plan",
     text: "Draft attached.",
   });
+});
+
+it("downloads an email message as .eml from the authorized API route", async () => {
+  const fetchMock = vi.fn(
+    async () =>
+      new Response("Subject: Quarterly report\r\n\r\nNumbers attached.\r\n", {
+        status: 200,
+        headers: {
+          "content-type": "message/rfc822",
+          "content-disposition": 'attachment; filename="Quarterly-report.eml"',
+        },
+      }),
+  );
+  const createObjectURL = vi.fn(() => "blob:eml");
+  const revokeObjectURL = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+  try {
+    await renderMail();
+    await click(
+      () =>
+        Array.from(container.querySelectorAll("li button")).find((button) =>
+          button.textContent?.includes("Quarterly report"),
+        ) ?? null,
+    );
+    const downloadButton = () =>
+      container.querySelector<HTMLButtonElement>('button[aria-label="Download .eml"]');
+    await onScreen(downloadButton);
+    await click(downloadButton);
+    await settle();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/mail/messages/message-thread-1/eml?mailboxId=mailbox-1",
+      expect.objectContaining({ headers: expect.any(Headers) }),
+    );
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(anchorClick).toHaveBeenCalledOnce();
+  } finally {
+    anchorClick.mockRestore();
+  }
+});
+
+it("keeps each message download button disabled independently during overlapping .eml downloads", async () => {
+  const firstResponse = deferred<Response>();
+  const secondResponse = deferred<Response>();
+  const fetchMock = vi.fn((url: string) =>
+    url.includes("message-a") ? firstResponse.promise : secondResponse.promise,
+  );
+  const createObjectURL = vi.fn(() => "blob:eml");
+  const revokeObjectURL = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+  const base = opened(first, []);
+  const twoMessageDetail: MailThreadDetailDto = {
+    ...base,
+    messages: [
+      { ...base.messages[0]!, id: "message-a", subject: "Alpha report" },
+      { ...base.messages[0]!, id: "message-b", subject: "Beta report" },
+    ],
+  };
+
+  try {
+    await renderMail();
+    api.mail.thread.mockResolvedValue(twoMessageDetail);
+    await click(
+      () =>
+        Array.from(container.querySelectorAll("li button")).find((button) =>
+          button.textContent?.includes("Quarterly report"),
+        ) ?? null,
+    );
+    const buttons = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[aria-label="Download .eml"]'),
+      );
+    await onScreen(() => buttons()[1] ?? null);
+
+    await click(() => buttons()[0] ?? null);
+    await click(() => buttons()[1] ?? null);
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(buttons()[1]!.disabled).toBe(true);
+
+    await act(async () => {
+      secondResponse.resolve(new Response("beta", { status: 200 }));
+      await flush();
+    });
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(buttons()[1]!.disabled).toBe(false);
+
+    await act(async () => {
+      firstResponse.resolve(new Response("alpha", { status: 200 }));
+      await flush();
+    });
+    expect(buttons()[0]!.disabled).toBe(false);
+    expect(buttons()[1]!.disabled).toBe(false);
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(anchorClick).toHaveBeenCalledTimes(2);
+  } finally {
+    anchorClick.mockRestore();
+  }
 });

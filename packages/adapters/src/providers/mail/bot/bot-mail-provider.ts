@@ -39,6 +39,26 @@ const SNIPPET_CHARS = 160;
 const SEARCHED_FIELDS = ["fromAddress", "fromName", "subject", "text"] as const;
 const DEFAULT_THREAD_LIMIT = 50;
 const MAX_THREAD_SCAN_MESSAGES = 500;
+const BOT_EMAIL_MESSAGE_SELECT = {
+  id: true,
+  botId: true,
+  threadId: true,
+  messageId: true,
+  references: true,
+  fromAddress: true,
+  fromName: true,
+  to: true,
+  cc: true,
+  subject: true,
+  text: true,
+  sent: true,
+  verified: true,
+  readAt: true,
+  archivedAt: true,
+  receivedAt: true,
+  attachments: true,
+  labels: { select: { labelId: true } },
+} as const;
 
 type BotMailProviderDeps = {
   prisma: PrismaClient;
@@ -604,26 +624,7 @@ export class BotMailProvider implements MailProvider {
         })),
       },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
-      select: {
-        id: true,
-        botId: true,
-        threadId: true,
-        messageId: true,
-        references: true,
-        fromAddress: true,
-        fromName: true,
-        to: true,
-        cc: true,
-        subject: true,
-        text: true,
-        sent: true,
-        verified: true,
-        readAt: true,
-        archivedAt: true,
-        receivedAt: true,
-        attachments: true,
-        labels: { select: { labelId: true } },
-      },
+      select: BOT_EMAIL_MESSAGE_SELECT,
     });
 
     return groupRowsIntoThreadSummaries(rows, {
@@ -647,23 +648,7 @@ export class BotMailProvider implements MailProvider {
       },
       orderBy: [{ receivedAt: "asc" }, { id: "asc" }],
       select: {
-        id: true,
-        botId: true,
-        threadId: true,
-        messageId: true,
-        references: true,
-        fromAddress: true,
-        fromName: true,
-        to: true,
-        cc: true,
-        subject: true,
-        text: true,
-        sent: true,
-        verified: true,
-        readAt: true,
-        archivedAt: true,
-        receivedAt: true,
-        attachments: true,
+        ...BOT_EMAIL_MESSAGE_SELECT,
         labels: {
           select: {
             labelId: true,
@@ -921,6 +906,23 @@ export class BotMailProvider implements MailProvider {
       color: row.color,
       createdAt: row.createdAt.toISOString(),
     }));
+  }
+
+  async getMessage(
+    actor: MailActor,
+    mailboxId: string,
+    messageId: string,
+  ): Promise<MailMessage | null> {
+    const bot = await this.requireOwnedBot(actor, mailboxId);
+    const row = await this.deps.prisma.botEmailMessage.findFirst({
+      where: {
+        id: messageId,
+        spaceId: actor.spaceId,
+        botId: bot.id,
+      },
+      select: BOT_EMAIL_MESSAGE_SELECT,
+    });
+    return row ? toMailMessage(row) : null;
   }
 
   async deleteMessages(

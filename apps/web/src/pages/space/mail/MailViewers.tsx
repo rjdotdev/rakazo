@@ -1,5 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MailLabelDto, MailMailboxDto, MailThreadDetailDto } from "@rakazo/contracts";
+import { sanitizeEmlFilename } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Badge,
   Button,
@@ -25,6 +27,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  Download,
   Mail as MailIcon,
   MailOpen,
   Paperclip,
@@ -35,8 +38,10 @@ import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
+import { downloadBlob } from "../../../lib/pages/artifact-open";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
+import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../../../lib/query/rpc";
 import { EmailBodyFrame } from "./EmailBodyFrame";
 import { parseRecipientInput } from "./recipient-input";
 
@@ -88,6 +93,9 @@ export function ThreadViewer({
 }) {
   const { t } = useLingui();
   const [replyText, setReplyText] = useState("");
+  const [downloadingMessageIds, setDownloadingMessageIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const defaultReplyTarget = {
@@ -120,6 +128,41 @@ export function ThreadViewer({
       onSent();
     },
   });
+
+  async function downloadMessageEml(messageId: string, subject: string) {
+    if (downloadingMessageIds.has(messageId)) return;
+    setDownloadingMessageIds((current) => {
+      const next = new Set(current);
+      next.add(messageId);
+      return next;
+    });
+    try {
+      const params = new URLSearchParams({ mailboxId: detail.mailboxId });
+      const response = await fetch(
+        `/api/mail/messages/${encodeURIComponent(messageId)}/eml?${params}`,
+        {
+          headers: withSpaceHeaders(),
+        },
+      );
+      if (!response.ok) {
+        recheckSessionOnUnauthorized(response.status);
+        const body = await bestEffort("read mail export error", response.json());
+        const message = typeof body?.error === "string" ? body.error : undefined;
+        toast.error(message ?? t`Couldn't download email`);
+        return;
+      }
+      const filename = sanitizeEmlFilename(subject, `message-${messageId}`);
+      downloadBlob(filename, await response.blob());
+    } catch {
+      toast.error(t`Couldn't download email`);
+    } finally {
+      setDownloadingMessageIds((current) => {
+        const next = new Set(current);
+        next.delete(messageId);
+        return next;
+      });
+    }
+  }
 
   return (
     <div className="flex h-full flex-col">
@@ -262,9 +305,22 @@ export function ThreadViewer({
                   </p>
                 ) : null}
               </div>
-              <span className="shrink-0 text-caption tabular-nums text-muted-foreground">
-                {formatMailTimestamp(message.receivedAt)}
-              </span>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <span className="text-caption tabular-nums text-muted-foreground">
+                  {formatMailTimestamp(message.receivedAt)}
+                </span>
+                <IconTooltip label={t`Download .eml`}>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={downloadingMessageIds.has(message.id)}
+                    aria-label={t`Download .eml`}
+                    onClick={() => void downloadMessageEml(message.id, message.subject)}
+                  >
+                    <Download className="size-3.5" />
+                  </Button>
+                </IconTooltip>
+              </div>
             </div>
             <EmailBodyFrame text={message.text} title={message.subject || t`Email message`} />
             {message.attachments.length > 0 ? (
