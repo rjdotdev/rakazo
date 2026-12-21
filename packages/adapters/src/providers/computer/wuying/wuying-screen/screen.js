@@ -43,22 +43,9 @@
     if (data?.status === "error") report("failed");
   });
   session.addHandle("onError", () => report("failed"));
-  let exitShortcut = null;
-  let pendingDownAt = null;
-  let lastTapDownAt = null;
-  const EXIT_WINDOW_MS = 400;
-  const EXIT_SHORTCUTS = new Set(["double_alt", "double_ctrl", "shift_escape"]);
-  const resetExit = () => {
-    pendingDownAt = null;
-    lastTapDownAt = null;
-  };
-  const exitTarget = () =>
-    exitShortcut === "double_alt" ? "Alt" : exitShortcut === "double_ctrl" ? "Control" : null;
-  const hasOtherExitMod = (event, target) =>
-    target === "Alt"
-      ? Boolean(event.ctrlKey || event.shiftKey || event.metaKey)
-      : Boolean(event.altKey || event.shiftKey || event.metaKey);
-  const withinExitWindow = (start, now) => now >= start && now - start <= EXIT_WINDOW_MS;
+  /* rakazo:exit-matcher */
+  let exitMatcher = null;
+  const EXIT_SHORTCUTS = new Set(COMPUTER_EXIT_SHORTCUTS);
   const postExit = (event) => {
     event.preventDefault?.();
     event.stopImmediatePropagation?.();
@@ -67,60 +54,20 @@
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!exitShortcut) return;
-      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
-        resetExit();
-        return;
-      }
-      const now = Date.now();
-      const target = exitTarget();
-      if (!target) {
-        if (
-          !event.repeat &&
-          event.key === "Escape" &&
-          event.shiftKey &&
-          !event.ctrlKey &&
-          !event.altKey &&
-          !event.metaKey
-        ) {
-          postExit(event);
-        }
-        return;
-      }
-      if (event.key !== target || hasOtherExitMod(event, target)) {
-        resetExit();
-        return;
-      }
-      if (event.repeat) return;
-      if (lastTapDownAt !== null && withinExitWindow(lastTapDownAt, now)) {
-        resetExit();
-        postExit(event);
-        return;
-      }
-      lastTapDownAt = null;
-      pendingDownAt = now;
+      if (exitMatcher?.handleKeyDown(event, Date.now())) postExit(event);
     },
     true,
   );
   window.addEventListener(
     "keyup",
     (event) => {
-      const target = exitTarget();
-      if (!target || event.key !== target) return;
-      if (event.isComposing || event.keyCode === 229 || hasOtherExitMod(event, target)) {
-        resetExit();
-        return;
-      }
-      if (pendingDownAt !== null && withinExitWindow(pendingDownAt, Date.now())) {
-        lastTapDownAt = pendingDownAt;
-        pendingDownAt = null;
-      } else {
-        resetExit();
-      }
+      exitMatcher?.handleKeyUp(event, Date.now());
     },
     true,
   );
-  window.addEventListener("blur", resetExit);
+  window.addEventListener("blur", () => {
+    exitMatcher?.reset();
+  });
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (
@@ -138,8 +85,7 @@
     if ("rakazoScreenExitShortcut" in data) {
       const next = data.rakazoScreenExitShortcut;
       if (next === null || EXIT_SHORTCUTS.has(next)) {
-        exitShortcut = next;
-        resetExit();
+        exitMatcher = next ? createComputerExitMatcher(next) : null;
       }
     }
   });

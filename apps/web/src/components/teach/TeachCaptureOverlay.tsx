@@ -1,12 +1,12 @@
 import type { TaughtSkill } from "@rakazo/contracts";
 import { DEFAULT_COMPUTER_SCREEN, mapTeachPointer, teachCaptureKey } from "@rakazo/core";
+import { isShiftEscapeExitChord } from "@rakazo/core/computer-exit-matcher";
 import { useEffect, useRef } from "react";
 import {
   computerExitShortcutPreference,
   resolveComputerExitShortcut,
 } from "../../lib/preferences/computer-exit-shortcut-pref";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
-import { isShiftEscapeExitChord } from "../../pages/shell/computers/computer-exit-shortcut";
 import { isApplePlatform } from "../../pages/shell/shell-shortcuts";
 import { enqueueTeachComputerInput } from "./teach-computer-input-chain";
 

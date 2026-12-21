@@ -9,16 +9,16 @@ import {
   isRetryableError,
   newClientId,
 } from "@rakazo/core";
+import { createComputerExitMatcher } from "@rakazo/core/computer-exit-matcher";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, Spinner } from "@rakazo/ui-web";
 import type { RefObject } from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ComputerMaintenanceActions } from "../../../components/computers/ComputerMaintenanceActions";
 import { ComputerRestartButton } from "../../../components/computers/ComputerRestartButton";
 import { computersAreUnavailable } from "../../../components/computers/ComputersUnavailableHint";
 import { runsOnUserMachine } from "../../../lib/computers/computer-sandbox";
 import { bootComputerOnce, embeddableScreenUrl } from "../../../lib/computers/computer-screen";
-import type { ComputerExitShortcut } from "../../../lib/preferences/computer-exit-shortcut-pref";
 import {
   computerExitShortcutPreference,
   resolveComputerExitShortcut,
@@ -33,7 +33,6 @@ import { errorText } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import type { Panel } from "../right-panel-state";
 import { hasOpenDismissOverlay, isApplePlatform, isComposingKey } from "../shell-shortcuts";
-import { createComputerExitMatcher } from "./computer-exit-shortcut";
 import type { ComputerState } from "./use-computer";
 
 /** Booting, opening, taking over and releasing the computer, and what its views show. */
@@ -325,19 +324,14 @@ export function useComputerControls({
 
   const savedExitShortcut = computerExitShortcutPreference.use();
   const exitShortcut = resolveComputerExitShortcut(savedExitShortcut, isApplePlatform());
-  const exitMatcherRef = useRef<ReturnType<typeof createComputerExitMatcher> | null>(null);
-  const exitMatcherShortcutRef = useRef<ComputerExitShortcut | null>(null);
-  if (!exitMatcherRef.current || exitMatcherShortcutRef.current !== exitShortcut) {
-    exitMatcherRef.current = createComputerExitMatcher(exitShortcut);
-    exitMatcherShortcutRef.current = exitShortcut;
-  }
+  const exitMatcher = useMemo(() => createComputerExitMatcher(exitShortcut), [exitShortcut]);
   useEffect(() => {
-    if (!computerOpen) exitMatcherRef.current?.reset();
+    if (!computerOpen) exitMatcher.reset();
     screenFrame?.contentWindow?.postMessage(
       { rakazoScreenExitShortcut: computerOpen ? exitShortcut : null },
       "*",
     );
-  }, [computerOpen, exitShortcut, screenFrame]);
+  }, [computerOpen, exitMatcher, exitShortcut, screenFrame]);
   useEventListener(computerOpen && screenFrame ? window : null, "message", (event) => {
     if (event.source !== screenFrame?.contentWindow) return;
     if (event.data?.rakazoScreen === "loading" || event.data?.rakazoScreen === "connected") {
@@ -346,19 +340,19 @@ export function useComputerControls({
     }
     if (event.data?.rakazoScreen === "exit") {
       if (hasOpenDismissOverlay(document)) return;
-      exitMatcherRef.current?.reset();
+      exitMatcher.reset();
       setComputerOpen(false);
     }
   });
   useEventListener(computerOpen ? window : null, "blur", () => {
-    exitMatcherRef.current?.reset();
+    exitMatcher.reset();
   });
   useEventListener(computerOpen ? document : null, "keydown", (event) => {
     if (event.defaultPrevented || isComposingKey(event) || hasOpenDismissOverlay(document)) {
-      exitMatcherRef.current?.reset();
+      exitMatcher.reset();
       return;
     }
-    const matchedExit = exitMatcherRef.current?.handleKeyDown(event, Date.now()) ?? false;
+    const matchedExit = exitMatcher.handleKeyDown(event, Date.now());
     // Keep unconsumed plain Escape closing the overlay (preserving TeachCaptureOverlay and existing
     // dismiss behavior) without treating Shift+Escape as an exit unless Shift+Escape is selected.
     const plainEscape =
@@ -369,12 +363,12 @@ export function useComputerControls({
       !event.altKey &&
       !event.metaKey;
     if (!matchedExit && !plainEscape) return;
-    exitMatcherRef.current?.reset();
+    exitMatcher.reset();
     event.preventDefault();
     setComputerOpen(false);
   });
   useEventListener(computerOpen ? document : null, "keyup", (event) => {
-    exitMatcherRef.current?.handleKeyUp(event, Date.now());
+    exitMatcher.handleKeyUp(event, Date.now());
   });
 
   const hasControl = userHoldsComputerControl(computer, computerBot?.id);

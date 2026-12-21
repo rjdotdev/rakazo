@@ -69,6 +69,15 @@ export function rewrittenNovncHeaders(headers: IncomingHttpHeaders): IncomingHtt
 }
 
 let stockClipboardModule: string | undefined;
+let exitMatcherScript: string | undefined;
+
+function computerExitMatcherScript() {
+  exitMatcherScript ??= readFileSync(
+    new URL("../../../packages/core/src/computers/computer-exit-matcher.js", import.meta.url),
+    "utf8",
+  ).replace(/^export /gm, "");
+  return exitMatcherScript;
+}
 
 function stockClipboard() {
   const bridge = readFileSync(
@@ -174,79 +183,27 @@ export function injectNovncStorageShim(
     nextPulse = Date.now() + 5000;
     report("input");
   };
-  let exitShortcut = null;
-  let pendingDownAt = null;
-  let lastTapDownAt = null;
-  const EXIT_WINDOW_MS = 400;
-  const EXIT_SHORTCUTS = new Set(["double_alt", "double_ctrl", "shift_escape"]);
-  const resetExit = () => { pendingDownAt = null; lastTapDownAt = null; };
-  const exitTarget = () =>
-    exitShortcut === "double_alt" ? "Alt" : exitShortcut === "double_ctrl" ? "Control" : null;
-  const hasOtherExitMod = (event, target) =>
-    target === "Alt"
-      ? Boolean(event.ctrlKey || event.shiftKey || event.metaKey)
-      : Boolean(event.altKey || event.shiftKey || event.metaKey);
-  const withinExitWindow = (start, now) => now >= start && now - start <= EXIT_WINDOW_MS;
+  ${computerExitMatcherScript()}
+  let exitMatcher = null;
+  const EXIT_SHORTCUTS = new Set(COMPUTER_EXIT_SHORTCUTS);
   const postExit = (event) => {
     event.preventDefault?.();
     event.stopImmediatePropagation?.();
     try { window.parent.postMessage({ rakazoScreen: "exit" }, "*"); } catch {}
   };
-  const onExitKeyDown = (event) => {
-    if (!exitShortcut) return false;
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229) {
-      resetExit();
-      return false;
-    }
-    const now = Date.now();
-    const target = exitTarget();
-    if (!target) {
-      if (
-        !event.repeat &&
-        event.key === "Escape" &&
-        event.shiftKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.metaKey
-      ) {
-        postExit(event);
-        return true;
-      }
-      return false;
-    }
-    if (event.key !== target || hasOtherExitMod(event, target)) {
-      resetExit();
-      return false;
-    }
-    if (event.repeat) return false;
-    if (lastTapDownAt !== null && withinExitWindow(lastTapDownAt, now)) {
-      resetExit();
-      postExit(event);
-      return true;
-    }
-    lastTapDownAt = null;
-    pendingDownAt = now;
-    return false;
-  };
   window.addEventListener("keydown", (event) => {
-    if (onExitKeyDown(event)) return;
+    if (exitMatcher?.handleKeyDown(event, Date.now())) {
+      postExit(event);
+      return;
+    }
     pulseInput();
   }, true);
   window.addEventListener("keyup", (event) => {
-    const target = exitTarget();
-    if (!target || event.key !== target) return;
-    if (event.isComposing || event.keyCode === 229 || hasOtherExitMod(event, target)) {
-      resetExit();
-      return;
-    }
-    if (pendingDownAt !== null && withinExitWindow(pendingDownAt, Date.now())) {
-      lastTapDownAt = pendingDownAt;
-      pendingDownAt = null;
-    } else {
-      resetExit();
-    }
+    exitMatcher?.handleKeyUp(event, Date.now());
   }, true);
-  window.addEventListener("blur", resetExit);
+  window.addEventListener("blur", () => {
+    exitMatcher?.reset();
+  });
   if (!${viewOnly}) {
     for (const event of ["pointerdown", "wheel"]) window.addEventListener(event, pulseInput, true);
   }
@@ -270,8 +227,7 @@ export function injectNovncStorageShim(
     if ("rakazoScreenExitShortcut" in data) {
       const next = data.rakazoScreenExitShortcut;
       if (next === null || EXIT_SHORTCUTS.has(next)) {
-        exitShortcut = next;
-        resetExit();
+        exitMatcher = next ? createComputerExitMatcher(next) : null;
       }
     }
   });

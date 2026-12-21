@@ -1,8 +1,10 @@
 import {
   COMPUTER_SCREEN_PATH,
+  COMPUTER_SCREEN_PREFIX,
   contentSecurityPolicyFor as selectPolicy,
 } from "@rakazo/contracts/content-security-policy";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { wuyingScreenAssets } from "./wuying-screen-assets.js";
 import { wuyingScreenPolicy } from "./wuying-screen-policy.js";
 
 const contentSecurityPolicyFor = (pathname: string) =>
@@ -55,5 +57,69 @@ describe("Wuying screen policy", () => {
       expect(restricted.get("connect-src")).toEqual(screen.get("connect-src"));
     }
     expect(contentSecurityPolicyFor("/chat")).toBe(selectPolicy("/chat"));
+  });
+
+  it("wires the shared exit matcher into the served screen.js asset", () => {
+    const posted: unknown[] = [];
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const parent = { postMessage: (data: unknown) => posted.push(data) };
+    const win = {
+      location: { hash: "#desktop_id=d1&auth_code=a1&view_only=false" },
+      parent,
+      Wuying: {
+        WebSDK: {
+          createSession: () => ({ addHandle() {}, start() {}, stop() {}, enableInput() {} }),
+        },
+      },
+      addEventListener: (type: string, listener: (event: unknown) => void) => {
+        listeners[type] = listener;
+      },
+    };
+    const doc = { getElementById: () => null };
+    const source = wuyingScreenAssets[`${COMPUTER_SCREEN_PREFIX}screen.js`]!.source;
+    new Function("window", "document", "setTimeout", source)(win, doc, () => 0);
+
+    const message = listeners.message!;
+    const exits = () =>
+      posted.filter((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit").length;
+    const key = (type: "keydown" | "keyup", at: number, init: Record<string, unknown>) => {
+      nowSpy.mockReturnValue(at);
+      listeners[type]?.({ preventDefault() {}, stopImmediatePropagation() {}, ...init });
+    };
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      // Untrusted source, invalid value, and multi-key payload are rejected.
+      message({ source: {}, data: { rakazoScreenExitShortcut: "shift_escape" } });
+      message({ source: parent, data: { rakazoScreenExitShortcut: "escape" } });
+      message({ source: parent, data: { rakazoScreenExitShortcut: "shift_escape", extra: 1 } });
+      key("keydown", 0, { key: "Escape", shiftKey: true });
+      expect(exits()).toBe(0);
+
+      // Repeat, extra key, IME, and blur all cancel double-tap; clean double-tap exits once.
+      message({ source: parent, data: { rakazoScreenExitShortcut: "double_ctrl" } });
+      key("keydown", 0, { key: "Control", ctrlKey: true });
+      key("keydown", 100, { key: "Control", ctrlKey: true, repeat: true });
+      key("keyup", 120, { key: "Control" });
+      key("keydown", 180, { key: "Control", ctrlKey: true });
+      key("keyup", 220, { key: "Control" });
+      key("keydown", 250, { key: "a" });
+      key("keydown", 280, { key: "Control", ctrlKey: true });
+      key("keyup", 320, { key: "Control" });
+      key("keydown", 350, { key: "Control", ctrlKey: true, keyCode: 229 });
+      key("keydown", 380, { key: "Control", ctrlKey: true });
+      key("keyup", 410, { key: "Control" });
+      listeners.blur?.({});
+      key("keydown", 440, { key: "Control", ctrlKey: true });
+      expect(exits()).toBe(0);
+      key("keyup", 480, { key: "Control" });
+      key("keydown", 540, { key: "Control", ctrlKey: true });
+      expect(exits()).toBe(1);
+
+      message({ source: parent, data: { rakazoScreenExitShortcut: "shift_escape" } });
+      key("keydown", 600, { key: "Escape", shiftKey: true });
+      expect(exits()).toBe(2);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
