@@ -8,8 +8,14 @@ import {
 } from "@rakazo/contracts";
 import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
-import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
-import { currentTurnFilesInstruction } from "../../storage/thread-artifacts.prompt.js";
+import {
+  listCurrentTurnFiles,
+  listCurrentTurnZipArchives,
+} from "../../storage/thread-artifacts.js";
+import {
+  currentTurnFilesInstruction,
+  zipArchivePromptContext,
+} from "../../storage/thread-artifacts.prompt.js";
 import { loadReplyContext } from "../assembly/reply-context.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
@@ -374,21 +380,35 @@ export async function claimRunSteering(
     hasImages: boolean;
     computerAvailable?: boolean;
     resumeAnswerReplyContexts?: ReadonlyMap<string, string>;
+    onOutsideContent?: (content: string) => Promise<void>;
   },
 ): Promise<AgentSteeringMessage[]> {
   const steering = await deps.events.claimSteering({ ...lease, seenIds });
   return Promise.all(
     steering.map(async (item) => {
+      const computerAvailable = currentTurn.computerAvailable !== false;
       const { images, files, unavailableInstruction } = await settleSteeringAttachmentLoads(
         loadCurrentTurnImages(deps, item.blocks, context),
-        deps.artifacts && currentTurn.computerAvailable !== false
+        deps.artifacts && computerAvailable
           ? listCurrentTurnFiles(deps, item.blocks, context)
           : Promise.resolve([]),
         item.blocks,
         context.signal,
       );
       if (files.length) pendingTurnFiles.push(item.blocks);
-      const filesInstruction = currentTurnFilesInstruction(files);
+      const zipListings =
+        deps.artifacts && !computerAvailable
+          ? await listCurrentTurnZipArchives(
+              { ...deps, artifacts: deps.artifacts },
+              item.blocks,
+              context,
+            )
+          : [];
+      const zipContext = zipArchivePromptContext(zipListings);
+      if (zipContext.outsideText) await currentTurn.onOutsideContent?.(zipContext.outsideText);
+      const filesInstruction = [currentTurnFilesInstruction(files), zipContext.prompt]
+        .filter(Boolean)
+        .join("\n\n");
       const answerReplyContext = currentTurn.resumeAnswerReplyContexts?.get(item.messageId);
       const reply =
         answerReplyContext === undefined

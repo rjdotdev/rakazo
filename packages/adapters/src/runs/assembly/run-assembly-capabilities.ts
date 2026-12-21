@@ -68,6 +68,7 @@ import { filterStrategicInitiativeTools } from "../../routines/strategic-initiat
 import {
   createEarlierFileQueue,
   listCurrentTurnFiles,
+  listCurrentTurnZipArchives,
   listRecentThreadFiles,
   materializeCurrentTurnFiles,
   materializeEarlierFiles,
@@ -76,6 +77,7 @@ import {
 import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
+  zipArchivePromptContext,
 } from "../../storage/thread-artifacts.prompt.js";
 import { helperToolAllowed } from "../../tasks/background-helpers.js";
 import { TASK_CATALOG_GUIDANCE } from "../../tasks/task-catalog.prompt.js";
@@ -413,6 +415,7 @@ export async function prepareRunComputer(
   };
   let currentTurnFiles: Awaited<ReturnType<typeof listCurrentTurnFiles>> = [];
   let recentThreadFiles: Awaited<ReturnType<typeof listRecentThreadFiles>> = [];
+  let zipListings: Awaited<ReturnType<typeof listCurrentTurnZipArchives>> = [];
   try {
     if (artifacts && computerAvailable) {
       currentTurnFiles = await listCurrentTurnFiles(deps, turnBlocks, context);
@@ -422,14 +425,18 @@ export async function prepareRunComputer(
         historyMessages,
         recentFilesInput,
       );
+    } else if (artifacts) {
+      zipListings = await listCurrentTurnZipArchives({ ...deps, artifacts }, turnBlocks, context);
     }
   } catch (error) {
     await workspaceCheckpoint.flush().catch(() => undefined);
     throw error;
   }
+  const zipContext = zipArchivePromptContext(zipListings);
   const attachedFilesPrompt = [
     currentTurnFilesInstruction(currentTurnFiles),
     recentThreadFilesInstruction(recentThreadFiles),
+    zipContext.prompt,
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -456,6 +463,7 @@ export async function prepareRunComputer(
     getRunComputer,
     currentTurnFiles,
     attachedFilesPrompt,
+    zipOutsideText: zipContext.outsideText,
     graphical,
     modelSeesImages,
   };
@@ -695,6 +703,7 @@ export async function resolveRunCapabilities(
     voiceCall,
     acceptsImages,
     computerKind: parts.computer.computerKind,
+    zipOutsideText: parts.computer.zipOutsideText,
     computerAvailable,
     graphicalToolsAllowed,
     computerScreenshotAllowed: graphical && !heldForTakeover,
@@ -924,6 +933,7 @@ export async function selectRunTools(
     entry.role === "user" && containsMeetingTranscript(entry.content) ? [entry.content] : [],
   );
   const initiallyTainted =
+    Boolean(parts.capabilities.zipOutsideText) ||
     recordedHistory.length > 0 ||
     containsMeetingTranscript(task.prompt) ||
     run.trigger === BACKGROUND_HELPER_TRIGGER ||
@@ -941,6 +951,7 @@ export async function selectRunTools(
       ? [parts.turnContext.routinePrompt ?? task.prompt]
       : []),
     ...historyToolResults(history),
+    ...(parts.capabilities.zipOutsideText ? [parts.capabilities.zipOutsideText] : []),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.

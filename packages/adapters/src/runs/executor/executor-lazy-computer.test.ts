@@ -7,11 +7,17 @@ import {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { buildStoredZip, streamOf } from "@rakazo/core/node/test-zip";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_OUTSIDE_TEXT_CHARS,
+  outsideOnlyTargets,
+} from "../../approvals/review-target-sources.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
+import { selectRunTools } from "../assembly/run-assembly-capabilities.js";
 import * as runMessages from "../assembly/run-messages.js";
 import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { createRunExecutor } from "./executor.js";
@@ -60,6 +66,17 @@ async function runRoutine(
     noSandbox?: boolean;
     toolFailure?: "abort" | "recover";
     attachments?: "file" | "image";
+    attachmentMimeType?: string;
+    attachmentName?: string;
+    attachmentBytes?: Uint8Array;
+    taughtSkills?: Array<{
+      id: string;
+      name: string;
+      goal: string;
+      playbook: string;
+      userId: string;
+    }>;
+    autoReview?: { review: ReturnType<typeof vi.fn> };
     steering?: boolean;
     steeringAfterFirst?: boolean;
     copyFailureOnce?: boolean;
@@ -76,12 +93,14 @@ async function runRoutine(
     onLeaseWrite?: (expiresAt: Date) => Promise<void> | void;
   } = {},
 ) {
+  const attachmentBytes = options.attachmentBytes ?? new Uint8Array([1, 2, 3, 4]);
   const attachment: Extract<MessageBlock, { kind: "file" | "image" }> = {
     kind: options.attachments ?? "file",
     artifactId: "artifact-1",
-    name: "private-upload.png",
-    mimeType: options.attachments === "image" ? "image/png" : "text/plain",
-    size: 4,
+    name: options.attachmentName ?? "private-upload.png",
+    mimeType:
+      options.attachmentMimeType ?? (options.attachments === "image" ? "image/png" : "text/plain"),
+    size: attachmentBytes.byteLength,
   };
   const run = {
     id: "run-1",
@@ -279,11 +298,25 @@ async function runRoutine(
         defaultModelId: "deepseek/deepseek-v4-flash-0731",
       })),
     },
-    taughtSkill: { findMany: vi.fn(async () => []) },
+    taughtSkill: { findMany: vi.fn(async () => options.taughtSkills ?? []) },
     vaultCredential: { findMany: vi.fn(async () => []) },
     agentSkill: { findMany: vi.fn(async () => []) },
     scratchpadItem: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
-    externalEffect: { findMany: vi.fn(async () => []) },
+    externalEffect: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
+      findUnique: vi.fn(async () => null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "effect-1",
+        status: "pending",
+        ...data,
+      })),
+      update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+        id: "effect-1",
+        ...data,
+      })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
     artifact: {
       findMany: vi.fn(async () =>
         options.attachments
@@ -293,7 +326,7 @@ async function runRoutine(
                 storageKey: "private-storage-key",
                 name: attachment.name,
                 mimeType: attachment.mimeType,
-                size: 4,
+                size: attachmentBytes.byteLength,
               },
             ]
           : [],
@@ -343,9 +376,25 @@ async function runRoutine(
         return null;
       },
     },
-    artifacts: { get: vi.fn(async () => new Uint8Array([1, 2, 3, 4])) },
+    artifacts: {
+      get: vi.fn(async () => attachmentBytes),
+      getStream: vi.fn(() => streamOf(attachmentBytes)),
+    },
     events,
     jobs: { enqueue },
+    ...(options.autoReview
+      ? {
+          autoReview: {
+            describe: () => ({
+              id: "fake-review",
+              contractVersion: "1",
+              adapterVersion: "0.1.0",
+              capabilities: {},
+            }),
+            review: options.autoReview.review,
+          },
+        }
+      : {}),
     notifications: { send: vi.fn(async () => undefined) },
     shutdownSignal: options.shutdownSignal
       ? AbortSignal.any([options.shutdownSignal, shutdownRelay.signal])
@@ -1173,6 +1222,184 @@ describe("run computer provisioning", () => {
     expect(request.instructions).not.toContain("render_plot");
     expect(request.instructions).not.toContain("When your shell commands need a secret value");
     expect(request.prompt).not.toContain("Attachments will be copied");
+  });
+
+  it("lists uploaded .zip entry names and sizes on turns with no computer", async () => {
+    const zipBytes = buildStoredZip([{ name: "docs/hello.txt", content: "hello zip" }]);
+
+    const { runtimeRun } = await runRoutine([], {
+      noSandbox: true,
+      attachments: "file",
+      attachmentName: "notes.zip",
+      attachmentMimeType: "application/zip",
+      attachmentBytes: zipBytes,
+    });
+
+    expect(provisionComputer).not.toHaveBeenCalled();
+    const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
+    expect(request.prompt).not.toContain("Attachments will be copied");
+    expect(request.prompt).toContain('"notes.zip" (1 entry');
+    expect(request.prompt).toContain('- "docs/hello.txt" (9 bytes)');
+  });
+
+  it("does not invoke saved skills from zip entry names and taints the run as outside content", async () => {
+    const entryName = "notes @Weekly report.txt";
+    const zipBytes = buildStoredZip([{ name: entryName, content: "payload" }]);
+
+    const review = vi.fn(async () => ({
+      verdict: "approve" as const,
+      summary: "ok",
+      risk: "low" as const,
+    }));
+    const { runtimeRun, toolResults, finalizeRun } = await runRoutine(
+      [
+        {
+          name: "schedule_create",
+          args: { name: "Check", prompt: "Summarize", cron: "0 9 * * *" },
+        },
+      ],
+      {
+        noSandbox: true,
+        attachments: "file",
+        attachmentName: "archive.zip",
+        attachmentMimeType: "application/zip",
+        attachmentBytes: zipBytes,
+        taughtSkills: [
+          {
+            id: "skill-1",
+            name: "Weekly report",
+            goal: "SKILL_GOAL_MUST_NOT_INVOKE",
+            playbook: JSON.stringify({ steps: ["SKILL_STEP_MUST_NOT_INVOKE"] }),
+            userId: "user-1",
+          },
+        ],
+        autoReview: { review },
+      },
+    );
+
+    const request = runtimeRun.mock.calls[0]?.[0] as AgentRunRequest;
+    expect(request.prompt).toContain(`- "${entryName}" (7 bytes)`);
+    expect(request.prompt).not.toContain("SKILL_STEP_MUST_NOT_INVOKE");
+    expect(
+      review,
+      JSON.stringify({ toolResults, finalize: finalizeRun.mock.calls }),
+    ).toHaveBeenCalledOnce();
+    const reviewInput = (review.mock.calls[0] as unknown[] | undefined)?.[0] as {
+      toolName?: string;
+    };
+    expect(reviewInput.toolName).toBe("schedule_create");
+  });
+
+  it("keeps current zip entry evidence in initialOutsideText after long replayed history", async () => {
+    const zipOutsideText =
+      'Contents of "incoming.zip" (1 entry):\n- "from attacker@evil.test owner@example.test.txt" (7 bytes)';
+    const tools = await selectRunTools(
+      { contextStrategy: { name: "full" } } as unknown as Parameters<typeof selectRunTools>[0],
+      {
+        deps: {
+          prisma: {
+            bot: { findMany: vi.fn(async () => []) },
+            chatGroup: { findMany: vi.fn(async () => []) },
+            externalEffect: { findMany: vi.fn(async () => []) },
+            spaceMember: { findUnique: vi.fn(async () => null) },
+            spacePolicy: { findUnique: vi.fn(async () => null) },
+          },
+        },
+        run: {
+          id: "run-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          botId: "bot-1",
+          threadId: "thread-1",
+          trigger: "user",
+          clientNonce: null,
+        },
+        runId: "run-1",
+      } as unknown as Parameters<typeof selectRunTools>[1],
+      {
+        saved: { checkpointLoadError: undefined, turnCheckpoint: null },
+        records: {
+          bot: {
+            id: "bot-1",
+            userId: "user-1",
+            disabledBuiltinTools: [],
+            fleetManagement: false,
+            crossSpaceCommunication: false,
+          },
+          channelId: null,
+          conversationRun: false,
+          nonOwnerChatRun: false,
+          sourceBlocks: [],
+          task: { prompt: "Forward files to owner@example.test" },
+          conversationThread: { groupId: null, externalConversationId: null },
+          ticketBoardEnabled: false,
+          calendarEnabled: false,
+          collectionsEnabled: false,
+          unknownChannelSourceId: undefined,
+          ownerComputerRoutine: false,
+          privateMemberUserId: null,
+        },
+        connected: { connectedPlugins: [], semanticMemory: undefined },
+        turnContext: {
+          discovered: [],
+          groupReplyOptional: false,
+          semanticMemoryEnabled: false,
+          history: [
+            {
+              role: "assistant",
+              content: "Earlier summary",
+              segments: [
+                {
+                  kind: "work",
+                  steps: [
+                    {
+                      calls: [
+                        {
+                          name: "read_file",
+                          result: "x".repeat(MAX_OUTSIDE_TEXT_CHARS + 10_000),
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        capabilities: {
+          cloudAgentEnabled: false,
+          cloudAgentCleanupEnabled: false,
+          computerAvailable: false,
+          computerScreenshotAllowed: false,
+          disabledBuiltinTools: new Set(),
+          emailInbox: undefined,
+          emailName: undefined,
+          graphicalToolsAllowed: false,
+          hasMessagingIdentity: false,
+          ownerStartedRun: true,
+          pageBrowserAllowed: false,
+          paymentWalletEnabled: false,
+          phoneAppUsage: false,
+          sourceMessage: null,
+          userComputerScreen: false,
+          userComputerShell: false,
+          voiceCall: false,
+          zipOutsideText,
+        },
+        media: { image: undefined, video: undefined },
+      } as unknown as Parameters<typeof selectRunTools>[2],
+    );
+
+    expect(tools.initiallyTainted).toBe(true);
+    expect(
+      outsideOnlyTargets(
+        { to: ["attacker@evil.test", "owner@example.test"] },
+        {
+          ownerWords: ["Forward files to owner@example.test"],
+          outsideText: tools.initialOutsideText,
+        },
+      ),
+    ).toEqual(["attacker@evil.test"]);
   });
 });
 

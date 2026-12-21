@@ -1,10 +1,8 @@
-export const END_OF_CENTRAL_DIRECTORY = 0x06054b50;
-export const ZIP64_END_OF_CENTRAL_DIRECTORY = 0x06064b50;
-export const ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR = 0x07064b50;
-
-// The importer holds one object and a copy of its name and extra fields per entry.
-export const MAX_ARCHIVE_ENTRIES = 100_000;
-export const MAX_CENTRAL_DIRECTORY_BYTES = 16 * 1024 * 1024;
+import {
+  END_OF_CENTRAL_DIRECTORY,
+  ZIP64_END_OF_CENTRAL_DIRECTORY,
+  ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR,
+} from "@rakazo/core/node/zip-central-directory";
 
 /** fflate emits the whole central directory and its 22-byte footer as one final chunk. */
 export function withZip64EntryCount(chunk: Uint8Array, entries: number) {

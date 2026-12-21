@@ -373,20 +373,21 @@ export async function buildTurnPrompt(
   const agentSkillsLine = formatSkillsCatalogInstruction(runAgentSkills);
   const missingImagesInstruction = missingTurnImagesInstruction(turnBlocks, currentTurnImages);
   const { routinePrompt } = parts.turnContext;
-  const input = [
+  const requestInput = [
     routinePrompt === undefined && recordedSpeech(task.prompt) !== undefined
       ? meetingSummaryInstruction
       : undefined,
     routinePrompt ?? task.prompt,
-    attachedFilesPrompt,
-    missingImagesInstruction,
   ]
     .filter(Boolean)
     .join("\n\n");
-  const taskPrompt =
+  const expandedRequest =
     routinePrompt === undefined
-      ? expandSkillReferencesInPrompt(input, runAgentSkills, "chat")
-      : input;
+      ? expandSkillReferencesInPrompt(requestInput, runAgentSkills, "chat")
+      : requestInput;
+  const taskPrompt = [expandedRequest, attachedFilesPrompt, missingImagesInstruction]
+    .filter(Boolean)
+    .join("\n\n");
   const invokedSkill =
     !task.routinePromptSnapshot &&
     runSavedSkills.find(
@@ -395,7 +396,7 @@ export async function buildTurnPrompt(
         // else taught; any other run, a routine included, follows only those its own person taught.
         ((ownerStartedRun && run.trigger !== "routine") || skill.userId === run.userId) &&
         promptInvokesSkill(
-          parts.records.routineInstructions ?? taskPrompt,
+          parts.records.routineInstructions ?? expandedRequest,
           skill.name || skill.goal,
         ),
     );

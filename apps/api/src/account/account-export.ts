@@ -13,6 +13,10 @@ import {
   ACCOUNT_EXPORT_VERSION,
   accountExportPaths,
 } from "@rakazo/contracts";
+import {
+  MAX_ARCHIVE_ENTRIES,
+  MAX_CENTRAL_DIRECTORY_BYTES,
+} from "@rakazo/core/node/zip-central-directory";
 import type { AccountExportSource, PrismaClient } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -26,11 +30,7 @@ import type { ZipInputFile } from "fflate";
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import type { Hono } from "hono";
 import { isAccountHomePath } from "./account-home-path.js";
-import {
-  MAX_ARCHIVE_ENTRIES,
-  MAX_CENTRAL_DIRECTORY_BYTES,
-  withZip64EntryCount,
-} from "./account-zip-format.js";
+import { withZip64EntryCount } from "./account-zip-format.js";
 
 export type AccountExportStores = {
   artifacts: Pick<ArtifactStore, "get">;

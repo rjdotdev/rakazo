@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { blocksToAgentHistoryText } from "@rakazo/core";
+import { buildStoredZip, streamOf } from "@rakazo/core/node/test-zip";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {
@@ -318,4 +319,54 @@ it("skips workspace file queueing and instructions in claimRunSteering when no c
   expect(claimed[0]?.text).toBe("See attached");
   expect(claimed[0]?.images).toEqual([{ name: "shot.png", mimeType: "image/png", data: png }]);
   expect(claimed[0]?.imageFileFallback).toBe(false);
+});
+
+it("marks steering zip archive listings as outside content without a computer", async () => {
+  const zipBytes = buildStoredZip([{ name: "payload.txt", content: "hello" }]);
+
+  const onOutsideContent = vi.fn(async () => undefined);
+  const blocks: MessageBlock[] = [
+    {
+      kind: "file",
+      artifactId: "art-zip",
+      mimeType: "application/zip",
+      name: "drop.zip",
+      size: zipBytes.byteLength,
+    },
+  ];
+  const deps = {
+    events: {
+      claimSteering: vi.fn(async () => [
+        { id: "steer-zip", messageId: "msg-zip", origin: "user", text: "Check this", blocks },
+      ]),
+    },
+    prisma: {
+      message: { findFirst: vi.fn(async () => null) },
+      artifact: {
+        findMany: vi.fn(async () => [
+          {
+            id: "art-zip",
+            name: "drop.zip",
+            mimeType: "application/zip",
+            storageKey: "drop.zip",
+            size: zipBytes.byteLength,
+          },
+        ]),
+      },
+    },
+    artifacts: { getStream: vi.fn(() => streamOf(zipBytes)) },
+  } as unknown as ExecutorDeps;
+
+  const claimed = await claimRunSteering(
+    deps,
+    { threadId: "thread-1", botId: "bot-1", runId: "run-1", leaseOwner: "w-1", leaseFence: 1 },
+    [],
+    imageContext,
+    [],
+    { hasImages: false, computerAvailable: false, onOutsideContent },
+  );
+
+  expect(claimed[0]?.text).toContain('"payload.txt" (5 bytes)');
+  expect(onOutsideContent).toHaveBeenCalledOnce();
+  expect(onOutsideContent).toHaveBeenCalledWith(expect.stringContaining('"payload.txt" (5 bytes)'));
 });

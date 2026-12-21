@@ -1,4 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
   AdapterContext,
@@ -24,6 +26,11 @@ import {
   messageBlockForArtifact,
   validateAttachmentMimeType,
 } from "@rakazo/core";
+import {
+  parseZipCentralDirectory,
+  readExact,
+  ZipFormatError,
+} from "@rakazo/core/node/zip-central-directory";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   privateMemberOfRun,
@@ -40,6 +47,33 @@ export type MaterializedThreadFile = {
   size: number;
   path: string;
 };
+
+/** Maximum ZIP entries surfaced in a no-computer turn prompt. */
+const ZIP_LISTING_MAX_ENTRIES = 100;
+const ZIP_INSPECT_SPOOL_PREFIX = "rakazo-zip-inspect-";
+
+type ZipArchiveListingEntry = {
+  name: string;
+  uncompressedSize: number;
+  encrypted: boolean;
+};
+
+export type ZipArchiveListingResult =
+  | {
+      name: string;
+      status: "ok";
+      entries: ZipArchiveListingEntry[];
+      totalEntries: number;
+      truncated: boolean;
+    }
+  | {
+      name: string;
+      status: "unreadable";
+    }
+  | {
+      name: string;
+      status: "unavailable";
+    };
 
 export async function attachWorkspaceFileToThread(
   deps: {
@@ -233,6 +267,121 @@ export function turnMediaLoader(
     }
     return media;
   };
+}
+
+async function writeAll(handle: Awaited<ReturnType<typeof open>>, chunk: Uint8Array) {
+  for (let offset = 0; offset < chunk.byteLength; ) {
+    const { bytesWritten } = await handle.write(chunk, offset, chunk.byteLength - offset);
+    if (bytesWritten <= 0) throw new Error("ZIP inspection spool write made no progress");
+    offset += bytesWritten;
+  }
+}
+
+async function readZipListingFromStore(
+  store: ArtifactStore,
+  storageKey: string,
+  context: AdapterContext,
+  maxBytes: number,
+  maxEntries: number,
+  spoolDir = tmpdir(),
+): Promise<Omit<Extract<ZipArchiveListingResult, { status: "ok" }>, "name"> | "unavailable"> {
+  const spoolPath = path.join(spoolDir, `${ZIP_INSPECT_SPOOL_PREFIX}${randomUUID()}`);
+  const handle = await open(spoolPath, "wx+", 0o600);
+  let size = 0;
+  try {
+    for await (const chunk of store.getStream(storageKey, context)) {
+      context.signal.throwIfAborted();
+      size += chunk.byteLength;
+      if (size > maxBytes) return "unavailable";
+      await writeAll(handle, chunk);
+    }
+    const listing = await parseZipCentralDirectory(
+      (position, buffer) => readExact(handle, position, buffer),
+      size,
+      {
+        collectLimit: maxEntries,
+        allowEncrypted: true,
+        allowUnsupportedMethod: true,
+        preferUnicodeNames: true,
+        signal: context.signal,
+      },
+    );
+    return {
+      status: "ok",
+      entries: listing.entries.map((entry) => ({
+        name: entry.name,
+        uncompressedSize: entry.uncompressedSize,
+        encrypted: entry.encrypted,
+      })),
+      totalEntries: listing.totalEntries,
+      truncated: listing.truncated,
+    };
+  } finally {
+    await bestEffort("close zip inspection spool file", handle.close());
+    await bestEffort("delete zip inspection spool file", rm(spoolPath, { force: true }));
+  }
+}
+
+/**
+ * Lists entry names and uncompressed sizes for `.zip` attachments on turns with
+ * no computer, reading only central-directory metadata (never inflating bodies).
+ */
+export async function listCurrentTurnZipArchives(
+  deps: {
+    prisma: PrismaClient;
+    artifacts: ArtifactStore;
+    maxUploadSizeBytes?: number;
+    spoolDir?: string;
+  },
+  blocks: MessageBlock[] | undefined,
+  context: AdapterContext,
+  maxEntries = ZIP_LISTING_MAX_ENTRIES,
+): Promise<ZipArchiveListingResult[]> {
+  const zipBlocks = attachmentBlocks(blocks).filter(
+    (block) => block.kind === "file" && block.mimeType === "application/zip",
+  );
+  if (!zipBlocks.length) return [];
+  const byId = await attachedArtifacts(deps.prisma, zipBlocks, context);
+  const maxBytes = deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+  const results: ZipArchiveListingResult[] = [];
+  for (const block of zipBlocks) {
+    context.signal.throwIfAborted();
+    const row = byId.get(block.artifactId);
+    if (row?.mimeType !== "application/zip" || row.size > maxBytes || row.size < 0) {
+      results.push({ name: block.name, status: "unavailable" });
+      continue;
+    }
+    if (row.size === 0) {
+      results.push({ name: row.name, status: "unreadable" });
+      continue;
+    }
+    try {
+      const listing = await readZipListingFromStore(
+        deps.artifacts,
+        row.storageKey,
+        context,
+        maxBytes,
+        maxEntries,
+        deps.spoolDir,
+      );
+      if (listing === "unavailable") {
+        results.push({ name: row.name, status: "unavailable" });
+      } else {
+        results.push({ name: row.name, ...listing });
+      }
+    } catch (error) {
+      if (context.signal.aborted) throw error;
+      if (error instanceof ZipFormatError) {
+        results.push({ name: row.name, status: "unreadable" });
+      } else {
+        getLogger().warn("zip attachment could not be inspected", {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        results.push({ name: row.name, status: "unavailable" });
+      }
+    }
+  }
+  return results;
 }
 
 /** Resolve current attachments without reading their bytes or waking a computer. */
