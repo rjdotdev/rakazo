@@ -88,8 +88,8 @@ export function useSecurityKeyGuard(draft: string, eligible: boolean) {
   return {
     open: eligible && warnedText !== null && warnedText === draft,
     clear: () => setWarnedText(null),
-    check(text: string, canGuard: boolean): boolean {
-      if (!canGuard || !isYubicoOtp(text)) return false;
+    check(text: string): boolean {
+      if (!eligible || !isYubicoOtp(text)) return false;
       setWarnedText(text);
       return true;
     },

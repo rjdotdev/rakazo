@@ -444,8 +444,7 @@ const ComposerBody = memo(function Composer({
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
   const canSend = hasDraft || quoted;
-  const securityKeyEligible = !hasExtras && !quoted;
-  const securityKey = useSecurityKeyGuard(draft, securityKeyEligible);
+  const securityKey = useSecurityKeyGuard(draft, !hasExtras && !quoted);
 
   function markEdited() {
     setLargePaste(null);
@@ -505,8 +504,7 @@ const ComposerBody = memo(function Composer({
 
   async function send(imageHandling?: "file", bypassSecurityKey = false) {
     if (!canSend || sending || disabled || chatWasDeleted(draftKey)) return;
-    if (!bypassSecurityKey && securityKey.check(compositionRef.current.text, securityKeyEligible))
-      return;
+    if (!bypassSecurityKey && securityKey.check(compositionRef.current.text)) return;
     securityKey.clear();
     setLargePaste(null);
     const revision = editRevision.current;

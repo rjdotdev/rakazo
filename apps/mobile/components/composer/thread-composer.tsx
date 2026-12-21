@@ -212,7 +212,7 @@ export function ThreadComposer({
   }
   const [sendAfterDictation, setSendAfterDictation] = useState(false);
   function requestSend(confirmed = false) {
-    if (!confirmed && securityKey.check(draftRef.current, canGuardSecurityKey)) return;
+    if (!confirmed && securityKey.check(draftRef.current)) return;
     securityKey.clear();
     void send();
   }
