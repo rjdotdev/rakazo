@@ -32,10 +32,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  CopyTextFallback,
-  useCopyText,
 } from "@rakazo/ui-web";
-import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
+import { GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
@@ -59,6 +57,7 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { CopyButton } from "./markdown-copy-button.web";
 import { MermaidDiagram } from "./markdown-diagram.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
@@ -126,31 +125,6 @@ function setMarkdownDirection() {
   };
 }
 
-function CopyButton({ read, label }: { read: () => string; label: string }) {
-  const copy = useMarkdownCopy();
-  const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
-
-  return (
-    <>
-      <button
-        type="button"
-        className="rk-chat-markdown-copy"
-        onClick={() => copyText(read())}
-        aria-label={copied ? copy.copied : label}
-        title={copied ? copy.copied : label}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-      <CopyTextFallback
-        open={copyFailed}
-        onOpenChange={resetCopy}
-        text={failedText}
-        label={label}
-      />
-    </>
-  );
-}
-
 function CodeBlock({
   copyable,
   prose,
@@ -164,7 +138,11 @@ function CodeBlock({
   return (
     <div className="rk-chat-markdown-pre-wrap">
       <pre {...props} className={prose ? "rk-chat-markdown-pre-prose" : undefined} ref={preRef} />
-      {copyable ? <CopyButton read={readCode} label={copy.copyCode} /> : null}
+      {copyable ? (
+        <div className="rk-chat-markdown-actions">
+          <CopyButton read={readCode} label={copy.copyCode} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -199,12 +177,6 @@ function mermaidFenceSource(node: MarkdownHast | undefined): string | undefined 
   return source.trim() ? source.trimEnd() : undefined;
 }
 
-function DiagramSourceCopy({ source }: { source: string }) {
-  const copy = useMarkdownCopy();
-  const readSource = useCallback(() => source, [source]);
-  return <CopyButton read={readSource} label={copy.copyDiagramSource} />;
-}
-
 function MarkdownPre({
   node,
   ...props
@@ -234,13 +206,7 @@ function MarkdownPre({
       return codeBlock;
     }
   }
-  return (
-    <MermaidDiagram
-      source={diagram}
-      fallback={codeBlock}
-      sourceAction={<DiagramSourceCopy source={diagram} />}
-    />
-  );
+  return <MermaidDiagram source={diagram} fallback={codeBlock} />;
 }
 
 type EnclosingLink = false | "open" | "rejected";

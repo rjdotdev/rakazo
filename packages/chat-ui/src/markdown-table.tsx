@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { downloadBlob } from "./download.web";
 import { CheckIcon, CopyIcon, DownloadIcon } from "./icons";
 import { useMarkdownCopy } from "./markdown-copy";
 import type { ExtractedTable, HastNode, TableAlign, TableSortDirection } from "./table-utils";
@@ -145,12 +146,7 @@ export const TableCard = memo(function TableCard({
     const blob = new Blob([`\uFEFF${tableToCsv(columns, sortedRows)}`], {
       type: "text/csv;charset=utf-8",
     });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "table.csv";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    downloadBlob("table.csv", blob);
   };
 
   const tableView = (

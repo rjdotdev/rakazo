@@ -1,74 +1,83 @@
 import type { CSSProperties, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTimeout } from "./hooks";
 import { CheckIcon, DownloadIcon, ImageIcon } from "./icons";
 import { useMarkdownCopy } from "./markdown-copy";
+import { CopyButton } from "./markdown-copy-button.web";
 import { mermaidSvgImage } from "./mermaid";
 import { canCopyPngImage, copyMermaidPng, downloadMermaidPng, useMermaidSvg } from "./mermaid.web";
 
 const DIAGRAM_COPIED_FEEDBACK_MS = 2_000;
 
-export function MermaidDiagram({
-  source,
-  fallback,
-  sourceAction,
-}: {
-  source: string;
-  fallback: ReactNode;
-  sourceAction: ReactNode;
-}) {
+export function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
   const copy = useMarkdownCopy();
   const svg = useMermaidSvg(source);
-  const [copiedImage, setCopiedImage] = useState(false);
+  const [copiedAttempt, setCopiedAttempt] = useState<number | null>(null);
   const [copyingImage, setCopyingImage] = useState(false);
   const [downloadingPng, setDownloadingPng] = useState(false);
+  const [actionError, setActionError] = useState<"clipboard" | "export" | null>(null);
   const mountedRef = useRef(true);
-  const copiedTimerRef = useRef<number | null>(null);
   const copyAttemptRef = useRef(0);
+  const readSource = useCallback(() => source, [source]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       copyAttemptRef.current += 1;
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-        copiedTimerRef.current = null;
-      }
     };
   }, []);
+
+  useTimeout(
+    () => setCopiedAttempt(null),
+    copiedAttempt === null ? null : DIAGRAM_COPIED_FEEDBACK_MS,
+    copiedAttempt,
+  );
 
   const handleCopyImage = useCallback(async () => {
     if (!svg) return;
     const attempt = ++copyAttemptRef.current;
-    if (copiedTimerRef.current !== null) {
-      window.clearTimeout(copiedTimerRef.current);
-      copiedTimerRef.current = null;
-    }
-    setCopiedImage(false);
+    setCopiedAttempt(null);
+    setActionError(null);
     setCopyingImage(true);
-    const ok = await copyMermaidPng(svg);
-    if (!mountedRef.current || attempt !== copyAttemptRef.current) return;
-    setCopyingImage(false);
-    if (ok) {
-      setCopiedImage(true);
-      copiedTimerRef.current = window.setTimeout(() => {
-        copiedTimerRef.current = null;
-        if (attempt === copyAttemptRef.current) setCopiedImage(false);
-      }, DIAGRAM_COPIED_FEEDBACK_MS);
+    try {
+      const result = await copyMermaidPng(svg);
+      if (!mountedRef.current || attempt !== copyAttemptRef.current) return;
+      if (result === "copied") setCopiedAttempt(attempt);
+      else setActionError(result === "render-failed" ? "export" : "clipboard");
+    } catch {
+      if (!mountedRef.current || attempt !== copyAttemptRef.current) return;
+      setActionError("export");
+    } finally {
+      if (mountedRef.current && attempt === copyAttemptRef.current) setCopyingImage(false);
     }
   }, [svg]);
 
   const handleDownloadPng = useCallback(async () => {
     if (!svg) return;
+    setActionError(null);
     setDownloadingPng(true);
-    await downloadMermaidPng(svg);
-    if (mountedRef.current) setDownloadingPng(false);
+    try {
+      const ok = await downloadMermaidPng(svg);
+      if (mountedRef.current && !ok) setActionError("export");
+    } catch {
+      if (mountedRef.current) setActionError("export");
+    } finally {
+      if (mountedRef.current) setDownloadingPng(false);
+    }
   }, [svg]);
 
   const image = svg ? mermaidSvgImage(svg) : undefined;
   // Rendering, or source Mermaid cannot draw: the code block keeps the content readable.
   if (!svg || !image) return fallback;
+  const copiedImage = copiedAttempt !== null;
   const copyImageLabel = copiedImage ? copy.copied : copy.copyDiagramImage;
+  const errorMessage =
+    actionError === "clipboard"
+      ? copy.copyDiagramImageFailed
+      : actionError === "export"
+        ? copy.diagramPngFailed
+        : null;
   return (
     <div className="rk-chat-markdown-pre-wrap">
       <figure className="rk-chat-markdown-diagram" data-testid="chat-diagram">
@@ -104,8 +113,13 @@ export function MermaidDiagram({
         >
           <DownloadIcon />
         </button>
-        {sourceAction}
+        <CopyButton read={readSource} label={copy.copyDiagramSource} />
       </div>
+      {errorMessage ? (
+        <p role="alert" className="rk-chat-markdown-diagram-error">
+          {errorMessage}
+        </p>
+      ) : null}
     </div>
   );
 }

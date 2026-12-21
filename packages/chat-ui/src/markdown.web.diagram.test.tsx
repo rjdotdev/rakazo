@@ -6,6 +6,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatMarkdown, defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown.web";
+import * as mermaidWeb from "./mermaid.web";
 
 // jsdom cannot lay out SVG, so Mermaid itself is replaced. The browser spec draws real diagrams.
 const mermaid = vi.hoisted(() => ({
@@ -48,6 +49,7 @@ afterEach(async () => {
   await act(async () => {
     root.unmount();
   });
+  vi.useRealTimers();
   container.remove();
   delete document.documentElement.dataset.theme;
   Reflect.deleteProperty(navigator, "clipboard");
@@ -171,43 +173,10 @@ describe("web markdown diagrams", () => {
     expect(container.querySelector('button[aria-label="Copy diagram source"]')).not.toBeNull();
   });
 
-  it("copies PNG image, downloads diagram.png, and uses MarkdownCopyProvider labels", async () => {
-    const context = { fillStyle: "", scale: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn() };
-    const canvas = {
-      width: 0,
-      height: 0,
-      getContext: vi.fn(() => context),
-      toBlob: vi.fn((callback: (blob: Blob | null) => void) =>
-        callback(new Blob(["png"], { type: "image/png" })),
-      ),
-    };
-    const createElement = document.createElement.bind(document);
-    vi.spyOn(document, "createElement").mockImplementation((tagName: string) =>
-      tagName === "canvas" ? (canvas as unknown as HTMLCanvasElement) : createElement(tagName),
-    );
-    const createObjectURL = vi.fn(() => "blob:diagram");
-    const revokeObjectURL = vi.fn();
-    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
-    class FakeImage {
-      onload: (() => void) | null = null;
-      onerror: (() => void) | null = null;
-      set src(_value: string) {
-        queueMicrotask(() => this.onload?.());
-      }
-    }
-    vi.stubGlobal("Image", FakeImage);
-    const write = vi.fn(async (items: Array<{ data: Record<string, Promise<Blob>> }>) => {
-      await items[0]!.data["image/png"];
-    });
-    class FakeClipboardItem {
-      data: Record<string, Promise<Blob>>;
-      constructor(data: Record<string, Promise<Blob>>) {
-        this.data = data;
-      }
-    }
-    vi.stubGlobal("ClipboardItem", FakeClipboardItem);
-    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  it("copies PNG, downloads PNG, honors custom labels, and recovers from failures", async () => {
+    vi.spyOn(mermaidWeb, "canCopyPngImage").mockReturnValue(true);
+    const copySpy = vi.spyOn(mermaidWeb, "copyMermaidPng");
+    const downloadSpy = vi.spyOn(mermaidWeb, "downloadMermaidPng");
 
     await act(async () => {
       root.render(
@@ -215,38 +184,74 @@ describe("web markdown diagrams", () => {
           copy={{
             ...defaultMarkdownCopy,
             copyDiagramImage: "Copiar imagen",
+            copyDiagramImageFailed: "No se pudo copiar",
             downloadDiagramPng: "Descargar PNG",
+            diagramPngFailed: "No se pudo exportar",
           }}
         >
           <ChatMarkdown>{`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``}</ChatMarkdown>
         </MarkdownCopyProvider>,
       );
     });
-    await act(async () => {
-      await flush();
-    });
+    await act(async () => await flush());
 
     const copyBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Copiar imagen"]',
-    );
+    )!;
     const downloadBtn = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Descargar PNG"]',
-    );
+    )!;
     expect(copyBtn).not.toBeNull();
     expect(downloadBtn).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Copy diagram source"]')).not.toBeNull();
 
+    copySpy.mockResolvedValueOnce("clipboard-failed");
     await act(async () => {
-      copyBtn?.click();
+      copyBtn.click();
       await flush();
     });
-    expect(write).toHaveBeenCalledTimes(1);
-    expect(copyBtn?.getAttribute("aria-label")).toBe("Copied");
+    expect(copyBtn.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo copiar");
 
+    copySpy.mockResolvedValueOnce("render-failed");
     await act(async () => {
-      downloadBtn?.click();
+      copyBtn.click();
       await flush();
     });
-    expect(click).toHaveBeenCalledTimes(1);
-    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe("diagram.png");
+    expect(copyBtn.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
+
+    downloadSpy.mockRejectedValueOnce(new Error("boom"));
+    await act(async () => {
+      downloadBtn.click();
+      await flush();
+    });
+    expect(downloadBtn.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
+
+    downloadSpy.mockResolvedValueOnce(false);
+    await act(async () => {
+      downloadBtn.click();
+      await flush();
+    });
+    expect(downloadBtn.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
+
+    downloadSpy.mockResolvedValueOnce(true);
+    await act(async () => {
+      downloadBtn.click();
+      await flush();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    copySpy.mockResolvedValueOnce("copied");
+    await act(async () => {
+      copyBtn.click();
+      await Promise.resolve();
+    });
+    expect(copyBtn.getAttribute("aria-label")).toBe("Copied");
+    await act(async () => vi.advanceTimersByTime(2_000));
+    expect(copyBtn.getAttribute("aria-label")).toBe("Copiar imagen");
   });
 });

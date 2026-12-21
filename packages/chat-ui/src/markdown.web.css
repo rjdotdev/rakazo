@@ -238,24 +238,6 @@
   unicode-bidi: isolate;
 }
 
-.rk-chat-markdown-copy {
-  position: absolute;
-  top: 0.5em;
-  right: 0.5em;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75em;
-  height: 1.75em;
-  border: 1px solid var(--border);
-  border-radius: 0.4em;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  opacity: 0;
-  transition: opacity 0.12s;
-  cursor: pointer;
-}
-
 .rk-chat-markdown-actions {
   position: absolute;
   top: 0.5em;
@@ -267,15 +249,21 @@
   transition: opacity 0.12s;
 }
 
-.rk-chat-markdown-actions .rk-chat-markdown-copy {
-  position: static;
-  opacity: 1;
+.rk-chat-markdown-copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75em;
+  height: 1.75em;
+  border: 1px solid var(--border);
+  border-radius: 0.4em;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  cursor: pointer;
 }
 
-.rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-actions,
-.rk-chat-markdown-pre-wrap:focus-within .rk-chat-markdown-actions,
-.rk-chat-markdown-copy:focus-visible {
+.rk-chat-markdown-pre-wrap:focus-within .rk-chat-markdown-actions {
   opacity: 1;
 }
 
@@ -287,6 +275,12 @@
 .rk-chat-markdown-copy:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+.rk-chat-markdown .rk-chat-markdown-diagram-error {
+  margin: 0.35em 0 0;
+  font-size: 0.8em;
+  color: var(--destructive);
 }
 
 .rk-chat-markdown blockquote {

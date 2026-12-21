@@ -3,6 +3,7 @@ import type { ResolvedAppearance } from "@rakazo/ui-tokens";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import type mermaid from "mermaid";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { downloadBlob } from "./download.web";
 import { chatMermaidConfig, sizedMermaidSvg } from "./mermaid";
 
 type Mermaid = typeof mermaid;
@@ -115,17 +116,14 @@ const SVG_MIME_TYPE = "image/svg+xml;charset=utf-8";
 const DIAGRAM_PNG_FILENAME = "diagram.png";
 const PNG_MIN_SCALE = 2;
 const PNG_PADDING_PX = 24;
-const DOWNLOAD_REVOKE_DELAY_MS = 1_000;
+const PNG_MAX_SIDE_PX = 8_192;
+const PNG_MAX_PIXELS = 16_777_216;
 
 function readMermaidAppearance(): ResolvedAppearance {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
-type MermaidPngOptions = {
-  background?: string;
-  scale?: number;
-  padding?: number;
-};
+type CopyMermaidPngResult = "copied" | "clipboard-failed" | "render-failed";
 
 /** True when this browser supports writing PNG images to the clipboard. */
 export function canCopyPngImage(): boolean {
@@ -141,53 +139,64 @@ export function canCopyPngImage(): boolean {
 
 /**
  * Rasterizes a rendered Mermaid SVG to a high-DPI PNG blob on a theme-matched background.
- * Returns null when the SVG lacks usable dimensions or the browser cannot draw it.
+ * Downscales large diagrams to fit browser canvas limits; returns null when the SVG lacks usable
+ * dimensions or the browser cannot draw it.
  */
 export async function mermaidSvgToPngBlob(
   svg: string,
-  options: MermaidPngOptions = {},
+  background = webTokensForAppearance(readMermaidAppearance()).card,
 ): Promise<Blob | null> {
   const sized = sizedMermaidSvg(svg);
   if (!sized) return null;
-  const padding = options.padding ?? PNG_PADDING_PX;
-  const scale =
-    options.scale ??
-    Math.max(PNG_MIN_SCALE, (typeof window === "undefined" ? 1 : window.devicePixelRatio) || 1);
-  if (!(scale > 0) || !Number.isFinite(scale)) return null;
-  const totalWidth = sized.width + padding * 2;
-  const totalHeight = sized.height + padding * 2;
-  const background = options.background ?? webTokensForAppearance(readMermaidAppearance()).card;
+  const requestedScale = Math.max(
+    PNG_MIN_SCALE,
+    (typeof window === "undefined" ? 1 : window.devicePixelRatio) || 1,
+  );
+  const totalWidth = sized.width + PNG_PADDING_PX * 2;
+  const totalHeight = sized.height + PNG_PADDING_PX * 2;
+  if (!(totalWidth > 0 && totalHeight > 0) || !Number.isFinite(totalWidth * totalHeight)) {
+    return null;
+  }
+  const scale = Math.min(
+    requestedScale,
+    PNG_MAX_SIDE_PX / totalWidth,
+    PNG_MAX_SIDE_PX / totalHeight,
+    Math.sqrt(PNG_MAX_PIXELS / (totalWidth * totalHeight)),
+  );
+  const canvasWidth = Math.floor(totalWidth * scale);
+  const canvasHeight = Math.floor(totalHeight * scale);
+  if (!(canvasWidth > 0 && canvasHeight > 0)) return null;
 
-  const objectUrl = URL.createObjectURL(new Blob([sized.markup], { type: SVG_MIME_TYPE }));
+  let objectUrl: string | undefined;
   try {
+    objectUrl = URL.createObjectURL(new Blob([sized.markup], { type: SVG_MIME_TYPE }));
+    const src = objectUrl;
     const image = await new Promise<HTMLImageElement | null>((resolve) => {
       const el = new Image();
       el.onload = () => resolve(el);
       el.onerror = () => resolve(null);
-      el.src = objectUrl;
+      el.src = src;
     });
     if (!image) return null;
 
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(totalWidth * scale);
-    canvas.height = Math.round(totalHeight * scale);
+    canvas.width = canvasWidth;
+    canvas.height = canvasHeight;
     const context = canvas.getContext("2d");
     if (!context) return null;
 
     context.scale(scale, scale);
     context.fillStyle = background;
     context.fillRect(0, 0, totalWidth, totalHeight);
-    context.drawImage(image, padding, padding, sized.width, sized.height);
+    context.drawImage(image, PNG_PADDING_PX, PNG_PADDING_PX, sized.width, sized.height);
 
     return await new Promise<Blob | null>((resolve) => {
-      try {
-        canvas.toBlob(resolve, PNG_MIME_TYPE);
-      } catch {
-        resolve(null);
-      }
+      canvas.toBlob(resolve, PNG_MIME_TYPE);
     });
+  } catch {
+    return null;
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
   }
 }
 
@@ -195,21 +204,25 @@ export async function mermaidSvgToPngBlob(
 export async function copyMermaidPng(
   svg: string,
   appearance: ResolvedAppearance = readMermaidAppearance(),
-): Promise<boolean> {
-  if (!canCopyPngImage()) return false;
-  const pngPromise = mermaidSvgToPngBlob(svg, {
-    background: webTokensForAppearance(appearance).card,
-  }).then((blob) => {
-    if (!blob) throw new Error("Failed to render diagram PNG");
-    return blob;
-  });
+): Promise<CopyMermaidPngResult> {
+  if (!canCopyPngImage()) return "clipboard-failed";
+  let renderFailed = false;
+  const pngPromise = mermaidSvgToPngBlob(svg, webTokensForAppearance(appearance).card).then(
+    (blob) => {
+      if (!blob) {
+        renderFailed = true;
+        throw new Error("Failed to render diagram PNG");
+      }
+      return blob;
+    },
+  );
   try {
     // Pass a Promise<Blob> so ClipboardItem is created synchronously inside the click gesture.
     await navigator.clipboard.write([new ClipboardItem({ [PNG_MIME_TYPE]: pngPromise })]);
-    return true;
+    return "copied";
   } catch {
     void bestEffort("render diagram PNG for clipboard", pngPromise);
-    return false;
+    return renderFailed ? "render-failed" : "clipboard-failed";
   }
 }
 
@@ -218,17 +231,14 @@ export async function downloadMermaidPng(
   svg: string,
   appearance: ResolvedAppearance = readMermaidAppearance(),
 ): Promise<boolean> {
-  const blob = await mermaidSvgToPngBlob(svg, {
-    background: webTokensForAppearance(appearance).card,
-  });
+  const blob = await mermaidSvgToPngBlob(svg, webTokensForAppearance(appearance).card);
   if (!blob) return false;
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = DIAGRAM_PNG_FILENAME;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_REVOKE_DELAY_MS);
-  return true;
+  try {
+    downloadBlob(DIAGRAM_PNG_FILENAME, blob);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function subscribeAppearance(onChange: () => void) {
