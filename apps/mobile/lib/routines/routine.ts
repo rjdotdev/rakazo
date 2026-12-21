@@ -17,7 +17,7 @@ export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messagePro
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
   routine: Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">>,
-): Array<{ key: RoutineWebTrigger; label: string }> {
+): Array<{ key: RoutineWebTrigger; label: string; webhookPreset?: WebhookPresetId | null }> {
   const webhookPreset = routine.webhookEnabled
     ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
     : undefined;
@@ -27,6 +27,7 @@ export function routineWebTriggers(
           {
             key: "webhookEnabled" as const,
             label: webhookPreset ? t`${webhookPreset.name} webhook` : t`Webhook`,
+            webhookPreset: webhookPreset?.id ?? null,
           },
         ]
       : []),
@@ -60,9 +61,6 @@ interface RoutineTriggerEntry {
 function routineEventTriggerEntries(routine: Routine): RoutineTriggerEntry[] {
   const locale = getActiveUiLocale();
   const displayFilters = webhookFiltersWithoutPreset(routine.eventFilters);
-  const webhookPreset = routine.webhookEnabled
-    ? webhookPresetFromFilters(routine.eventFilters)
-    : null;
   const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
     const words = trigger ? routineEventFilterText(trigger, displayFilters[trigger], locale) : "";
     return words ? t`${label} with ${words}` : label;
@@ -74,7 +72,9 @@ function routineEventTriggerEntries(routine: Routine): RoutineTriggerEntry[] {
       .map((trigger) => ({
         key: trigger.key,
         label: narrowed(trigger.label, EVENT_TRIGGER[trigger.key]),
-        ...(trigger.key === "webhookEnabled" ? { isWebhook: true, webhookPreset } : {}),
+        ...(trigger.key === "webhookEnabled"
+          ? { isWebhook: true, webhookPreset: trigger.webhookPreset }
+          : {}),
       }));
   return [
     ...pick(["webhookEnabled", "githubEnabled", "messageProvider"]),

@@ -53,10 +53,7 @@ export function AddTriggerMenu({
   async function addWebhook(preset: WebhookPresetId | null = null) {
     const existingWhere = draft.eventWhere.webhook ?? draft.savedEventFilters.webhook?.where;
     const nextWhere = withWebhookPresetFilter(existingWhere, preset);
-    const hasEventWhere =
-      Object.keys(nextWhere).length > 0 ||
-      Boolean(draft.eventWhere.webhook) ||
-      Boolean(draft.savedEventFilters.webhook?.where);
+    const hasEventWhere = Object.keys(nextWhere).length > 0 || Boolean(existingWhere);
     onChange({
       ...draft,
       webhookEnabled: true,

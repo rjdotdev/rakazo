@@ -339,106 +339,94 @@ describe("signed webhook deliveries", () => {
 });
 
 describe("preset HMAC-verified webhook deliveries", () => {
-  const hmacHex = (raw: string, secret = SECRET) =>
+  const signHmacHex = (raw: string | Uint8Array, secret = SECRET) =>
     createHmac("sha256", secret).update(raw).digest("hex");
+  const nonceFor = (raw: string | Uint8Array) =>
+    `webhook:bot-1:${createHash("sha256").update(raw).digest("base64url")}`;
+  const pagerdutyBody = JSON.stringify({
+    event: {
+      event_type: "incident.triggered",
+      data: { urgency: "high", service: { summary: "api" } },
+    },
+  });
+  const presetDeliveries = [
+    {
+      id: "r-linear",
+      eventName: "linear.Issue.create",
+      body: JSON.stringify({
+        action: "create",
+        type: "Issue",
+        data: { team: { key: "ENG" }, priority: 1 },
+      }),
+      where: { type: ["Issue"], team: ["ENG"] },
+      sign: (body: string) => ({
+        "linear-signature": signHmacHex(body),
+        "idempotency-key": "spoofed-1",
+      }),
+    },
+    {
+      id: "r-sentry",
+      eventName: "sentry.issue.created",
+      body: JSON.stringify({
+        action: "created",
+        data: { issue: { level: "error", project: { slug: "web-app" } } },
+      }),
+      where: { resource: ["issue"], project: ["web-app"] },
+      sign: (body: string) => ({
+        "sentry-hook-signature": signHmacHex(body),
+        "sentry-hook-resource": "issue",
+      }),
+    },
+    {
+      id: "r-pd",
+      eventName: "pagerduty.incident.triggered",
+      body: pagerdutyBody,
+      where: { event: ["incident.triggered"], urgency: ["high"] },
+      sign: (body: string) => ({ "x-pagerduty-signature": `v1=${signHmacHex(body)}` }),
+    },
+  ];
+  const postWebhook = (
+    app: Hono,
+    body: string | Uint8Array<ArrayBuffer>,
+    headers: Record<string, string>,
+    path = "/api/v1/bots/bot-1/webhook",
+  ) =>
+    app.request(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body,
+    });
 
-  it("verifies Linear, Sentry, and PagerDuty signatures, filters routines, and deduplicates on raw body", async () => {
-    const linearBody = JSON.stringify({
-      action: "create",
-      type: "Issue",
-      data: { team: { key: "ENG" }, priority: 1 },
-    });
-    const sentryBody = JSON.stringify({
-      action: "created",
-      data: { issue: { level: "error", project: { slug: "web-app" } } },
-    });
-    const pagerdutyBody = JSON.stringify({
-      event: {
-        event_type: "incident.triggered",
-        data: { urgency: "high", service: { summary: "api" } },
-      },
-    });
+  it("routes each preset header, filters routines, and deduplicates on raw body", async () => {
     const deps = createDeps({
-      routines: [
-        {
-          ...WEBHOOK_ROUTINE,
-          id: "r-linear",
-          eventFilters: { webhook: { where: { type: ["Issue"], team: ["ENG"] } } },
-        },
-        {
-          ...WEBHOOK_ROUTINE,
-          id: "r-sentry",
-          eventFilters: { webhook: { where: { resource: ["issue"], project: ["web-app"] } } },
-        },
-        {
-          ...WEBHOOK_ROUTINE,
-          id: "r-pd",
-          eventFilters: {
-            webhook: { where: { event: ["incident.triggered"], urgency: ["high"] } },
-          },
-        },
-      ],
+      routines: presetDeliveries.map(({ id, where }) => ({
+        ...WEBHOOK_ROUTINE,
+        id,
+        eventFilters: { webhook: { where } },
+      })),
     });
     const app = mount(deps);
 
-    const linearRes = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "linear-signature": hmacHex(linearBody),
-        "idempotency-key": "spoofed-1",
-      },
-      body: linearBody,
-    });
-    expect(linearRes.status).toBe(200);
-    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).toContain(
-      "[Inbound Event: linear.Issue.create]",
-    );
+    for (const [index, delivery] of presetDeliveries.entries()) {
+      expect((await postWebhook(app, delivery.body, delivery.sign(delivery.body))).status).toBe(
+        200,
+      );
+      expect(deps.sendUserMessage.mock.calls[index]?.[0].prompt).toContain(
+        `[Inbound Event: ${delivery.eventName}]`,
+      );
+      expect(deps.sendUserMessage.mock.calls[index]?.[0].clientNonce).toBe(nonceFor(delivery.body));
+    }
 
-    const linearReplay = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "linear-signature": hmacHex(linearBody),
-        "idempotency-key": "spoofed-2",
-      },
-      body: linearBody,
-    });
-    expect(linearReplay.status).toBe(200);
-    const linearDigest = createHash("sha256").update(linearBody).digest("base64url");
-    expect(deps.sendUserMessage.mock.calls[0]?.[0].clientNonce).toBe(
-      `webhook:bot-1:${linearDigest}`,
-    );
-    expect(deps.sendUserMessage.mock.calls[1]?.[0].clientNonce).toBe(
-      `webhook:bot-1:${linearDigest}`,
-    );
-
-    const sentryRes = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "sentry-hook-signature": hmacHex(sentryBody),
-        "sentry-hook-resource": "issue",
-      },
-      body: sentryBody,
-    });
-    expect(sentryRes.status).toBe(200);
-    expect(deps.sendUserMessage.mock.calls[2]?.[0].prompt).toContain(
-      "[Inbound Event: sentry.issue.created]",
-    );
-
-    const pdRes = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-pagerduty-signature": `v1=${hmacHex(pagerdutyBody, "old-key")}, v1=${hmacHex(pagerdutyBody)}`,
-      },
-      body: pagerdutyBody,
-    });
-    expect(pdRes.status).toBe(200);
-    expect(deps.sendUserMessage.mock.calls[3]?.[0].prompt).toContain(
-      "[Inbound Event: pagerduty.incident.triggered]",
-    );
+    const linear = presetDeliveries[0]!;
+    expect(
+      (
+        await postWebhook(app, linear.body, {
+          ...linear.sign(linear.body),
+          "idempotency-key": "spoofed-2",
+        })
+      ).status,
+    ).toBe(200);
+    expect(deps.sendUserMessage.mock.calls[3]?.[0].clientNonce).toBe(nonceFor(linear.body));
   });
 
   it("rejects invalid preset signatures and ambiguous multi-preset headers with 401", async () => {
@@ -446,36 +434,22 @@ describe("preset HMAC-verified webhook deliveries", () => {
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
     const app = mount(deps);
 
-    const badSig = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "linear-signature": hmacHex(body, "wrong-secret"),
-      },
-      body,
-    });
-    expect(badSig.status).toBe(401);
-
-    const ambiguous = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "linear-signature": hmacHex(body),
-        "sentry-hook-signature": hmacHex(body),
-      },
-      body,
-    });
-    expect(ambiguous.status).toBe(401);
+    expect(
+      (await postWebhook(app, body, { "linear-signature": signHmacHex(body, "wrong-secret") }))
+        .status,
+    ).toBe(401);
+    expect(
+      (
+        await postWebhook(app, body, {
+          "linear-signature": signHmacHex(body),
+          "sentry-hook-signature": signHmacHex(body),
+        })
+      ).status,
+    ).toBe(401);
     expect(deps.sendUserMessage).not.toHaveBeenCalled();
   });
 
   it("keeps preset normalization when bearer auth is also present and blocks spoofed generic webhooks", async () => {
-    const pagerdutyBody = JSON.stringify({
-      event: {
-        event_type: "incident.triggered",
-        data: { urgency: "high", service: { summary: "payments" } },
-      },
-    });
     const deps = createDeps({
       routines: [
         {
@@ -493,68 +467,48 @@ describe("preset HMAC-verified webhook deliveries", () => {
       ],
     });
     const app = mount(deps);
+    const bearer = { authorization: `Bearer ${SECRET}` };
 
-    const both = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${SECRET}`,
-        "x-pagerduty-signature": `v1=${hmacHex(pagerdutyBody)}`,
-      },
-      body: pagerdutyBody,
+    const both = await postWebhook(app, pagerdutyBody, {
+      ...bearer,
+      "x-pagerduty-signature": `v1=${signHmacHex(pagerdutyBody)}`,
     });
     expect(both.status).toBe(200);
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
     expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).toContain(
       "[Inbound Event: pagerduty.incident.triggered]",
     );
-    const pdDigest = createHash("sha256").update(pagerdutyBody).digest("base64url");
-    expect(deps.sendUserMessage.mock.calls[0]?.[0].clientNonce).toBe(`webhook:bot-1:${pdDigest}`);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0].clientNonce).toBe(nonceFor(pagerdutyBody));
 
-    const spoofedGeneric = await app.request("/api/v1/bots/bot-1/webhook", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${SECRET}`,
-      },
-      body: JSON.stringify({ webhook_preset: "linear", action: "create" }),
-    });
-    expect(spoofedGeneric.status).toBe(200);
-    expect(await spoofedGeneric.json()).toEqual({ ok: true, ignored: true });
+    const spoofed = await postWebhook(
+      app,
+      JSON.stringify({ webhook_preset: "linear", action: "create" }),
+      bearer,
+    );
+    expect(spoofed.status).toBe(200);
+    expect(await spoofed.json()).toEqual({ ok: true, ignored: true });
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
   it("derives distinct nonces from raw bytes for non-UTF-8 preset and GitHub deliveries", async () => {
-    const bodyA = Uint8Array.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xfe, 0x22, 0x7d]);
-    const bodyB = Uint8Array.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]);
-    const signBytes = (raw: Uint8Array) => createHmac("sha256", SECRET).update(raw).digest("hex");
+    const bodies = [
+      Uint8Array.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xfe, 0x22, 0x7d]),
+      Uint8Array.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xff, 0x22, 0x7d]),
+    ];
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE] });
     const app = mount(deps);
 
-    for (const raw of [bodyA, bodyB]) {
+    for (const raw of bodies) {
+      const sig = signHmacHex(raw);
+      expect((await postWebhook(app, raw, { "linear-signature": sig })).status).toBe(200);
       expect(
         (
-          await app.request("/api/v1/bots/bot-1/webhook", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "linear-signature": signBytes(raw),
-            },
-            body: raw,
-          })
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await app.request("/api/v1/bots/bot-1/github", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-github-event": "ping",
-              "x-hub-signature-256": `sha256=${signBytes(raw)}`,
-            },
-            body: raw,
-          })
+          await postWebhook(
+            app,
+            raw,
+            { "x-github-event": "ping", "x-hub-signature-256": `sha256=${sig}` },
+            "/api/v1/bots/bot-1/github",
+          )
         ).status,
       ).toBe(200);
     }

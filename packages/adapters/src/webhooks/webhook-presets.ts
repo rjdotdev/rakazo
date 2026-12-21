@@ -4,24 +4,14 @@ import { isRecord, jsonEventField } from "@rakazo/core";
 import type { WebhookPreset, WebhookPresetId } from "@rakazo/core/routine-presets";
 import { WEBHOOK_PRESET_FILTER_FIELD, WEBHOOK_PRESETS } from "@rakazo/core/routine-presets";
 
-const SHA256_BYTE_LENGTH = 32;
-const SHA256_HEX_LENGTH = SHA256_BYTE_LENGTH * 2;
+const HEX_SHA256 = /^[0-9a-f]{64}$/i;
 const PAGERDUTY_SIGNATURE_PREFIX = "v1=";
 
 type HeaderReader = (name: string) => string | undefined;
 type PresetFields = Record<string, EventFieldValue | EventFieldValue[] | undefined>;
 
-function decodeHexSha256(value: string): Buffer | null {
-  if (value.length !== SHA256_HEX_LENGTH) return null;
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    const digit = code >= 0x30 && code <= 0x39;
-    const lower = code >= 0x61 && code <= 0x66;
-    const upper = code >= 0x41 && code <= 0x46;
-    if (!digit && !lower && !upper) return null;
-  }
-  const bytes = Buffer.from(value, "hex");
-  return bytes.byteLength === SHA256_BYTE_LENGTH ? bytes : null;
+function matchesHexSha256(value: string, expected: Buffer): boolean {
+  return HEX_SHA256.test(value) && timingSafeEqual(Buffer.from(value, "hex"), expected);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -132,19 +122,18 @@ export function hasValidPresetWebhookSignature(
 ): boolean {
   if (!signature || !secret) return false;
   const expected = createHmac("sha256", secret).update(raw).digest();
-  if (preset.signatureScheme === "hex-sha256") {
-    const candidate = decodeHexSha256(signature);
-    return candidate !== null && timingSafeEqual(candidate, expected);
-  }
+  const candidates =
+    preset.signatureScheme === "hex-sha256"
+      ? [signature]
+      : signature
+          .split(",")
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.startsWith(PAGERDUTY_SIGNATURE_PREFIX))
+          .map((entry) => entry.slice(PAGERDUTY_SIGNATURE_PREFIX.length));
   let valid = false;
-  for (const rawEntry of signature.split(",")) {
-    const entry = rawEntry.trim();
-    if (!entry.startsWith(PAGERDUTY_SIGNATURE_PREFIX)) continue;
-    const candidate = decodeHexSha256(entry.slice(PAGERDUTY_SIGNATURE_PREFIX.length));
-    // Every listed signature is checked so timing does not reveal which entry matched.
-    if (candidate !== null && timingSafeEqual(candidate, expected)) {
-      valid = true;
-    }
+  // Every listed signature is checked so timing does not reveal which entry matched.
+  for (const candidate of candidates) {
+    if (matchesHexSha256(candidate, expected)) valid = true;
   }
   return valid;
 }

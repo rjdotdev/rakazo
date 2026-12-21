@@ -43,52 +43,10 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", async () => {
-  const { webhookPresetById, webhookPresetFromFilters } = await import(
-    "@rakazo/core/routine-presets"
-  );
-  return {
-    deviceTimeZone: () => "UTC",
-    routineTriggerEntries: (routine: {
-      webhookEnabled?: boolean;
-      eventFilters?: import("@rakazo/contracts").RoutineEventFilters;
-    }) => {
-      const preset = routine.webhookEnabled
-        ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
-        : undefined;
-      const contains = routine.eventFilters?.webhook?.contains;
-      const base = preset ? `${preset.name} webhook` : "Webhook";
-      return [
-        { key: "cron:0", label: "Every day at 9:00 AM" },
-        ...(routine.webhookEnabled
-          ? [
-              {
-                key: "webhookEnabled",
-                label: contains?.length ? `${base} with ${contains.join(", ")}` : base,
-                isWebhook: true,
-                webhookPreset: preset?.id ?? null,
-              },
-            ]
-          : []),
-      ];
-    },
-    routineWebTriggers: (routine: {
-      webhookEnabled?: boolean;
-      messageProvider?: string | null;
-      eventFilters?: import("@rakazo/contracts").RoutineEventFilters;
-    }) => {
-      const preset = routine.webhookEnabled
-        ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
-        : undefined;
-      return [
-        ...(routine.webhookEnabled
-          ? [{ key: "webhookEnabled", label: preset ? `${preset.name} webhook` : "Webhook" }]
-          : []),
-        ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
-      ];
-    },
-  };
-});
+vi.mock("./routine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./routine")>()),
+  deviceTimeZone: () => "UTC",
+}));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
     createElement("div", null, children, footer),
@@ -198,6 +156,7 @@ const routine = {
   name: "Report",
   prompt: "Prepare the report.",
   crons: ["0 9 * * *"],
+  timezone: "UTC",
   active: true,
   nextRunAt: "2026-11-05T09:00:00.000Z",
   scheduleDelayed: true,
@@ -307,7 +266,7 @@ it("drops a removed chat filter when adding a webhook preset in the same edit", 
   state.useBotRoutines.mockReturnValue({ routines: [chatted] });
   state.saveBotRoutine.mockImplementation(async () => chatted);
   await press("Edit routine");
-  await press("Remove Chat");
+  await press("Remove Slack message");
   const [, , buttons] = state.alert.mock.calls.at(-1) as [
     string,
     string,
@@ -354,16 +313,16 @@ it("confirms before removing a chat app whose message filter would go with it", 
   state.useBotRoutines.mockReturnValue({ routines: [chatted] });
   state.saveBotRoutine.mockImplementation(async () => chatted);
   await press("Edit routine");
-  await press("Remove Chat");
-  expect(container.textContent).toContain("Remove Chat");
+  await press("Remove Slack message");
+  expect(container.textContent).toContain("Remove Slack message");
   const [title, , buttons] = state.alert.mock.calls.at(-1) as [
     string,
     string,
     Array<{ text: string; onPress?: () => void }>,
   ];
-  expect(title).toBe("Remove Chat?");
+  expect(title).toBe("Remove Slack message?");
   await act(async () => buttons.find((button) => button.text === "Remove")?.onPress?.());
-  expect(container.textContent).not.toContain("Remove Chat");
+  expect(container.textContent).not.toContain("Remove Slack message");
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
@@ -429,7 +388,7 @@ it("keeps the webhook key and provider secret action visible for filtered preset
     ],
   });
   await act(async () => root.render(createElement(RoutineDetail)));
-  expect(container.textContent).toContain("Linear webhook with urgent");
+  expect(container.textContent).toContain('Linear webhook with "urgent"');
   expect(container.textContent).toContain("Show webhook key");
   expect(container.textContent).toContain("Use existing secret");
 });

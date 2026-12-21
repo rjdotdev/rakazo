@@ -15,10 +15,9 @@ import {
 import type { WebhookPresetId } from "@rakazo/core/routine-presets";
 import {
   mcpEventLabel,
-  WEBHOOK_PRESET_FILTER_FIELD,
   WEBHOOK_PRESETS,
+  webhookFiltersWithoutPreset,
   webhookPresetById,
-  webhookPresetFromFilters,
 } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
@@ -666,13 +665,10 @@ export function EventWhereList({
   onRemove: (field: string) => void;
 }) {
   const { t, i18n } = useLingui();
-  const fields = Object.entries(where).filter(
-    ([field]) =>
-      !(
-        trigger === "webhook" &&
-        field === WEBHOOK_PRESET_FILTER_FIELD &&
-        webhookPresetFromFilters({ webhook: { where } }) !== null
-      ),
+  const fields = Object.entries(
+    trigger === "webhook"
+      ? (webhookFiltersWithoutPreset({ webhook: { where } }).webhook?.where ?? {})
+      : where,
   );
   if (fields.length === 0) return null;
   return (
