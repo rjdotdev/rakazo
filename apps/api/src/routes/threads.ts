@@ -418,7 +418,7 @@ export function threadsRoutes(ctx: RouterContext) {
       send: authed.threads.send.handler(({ context, input }) =>
         send(
           context.actor,
-          input,
+          { ...input, allowApprovalCommands: true },
           undefined,
           originatingSession(context, input.nativeCalendarDeviceKey),
         ),
