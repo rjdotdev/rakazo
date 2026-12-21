@@ -163,8 +163,8 @@ export interface AnswerRunInput {
   dismiss?: boolean;
   /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
   expired?: boolean;
-  /** Re-verifies single-card, sequence, expiry, and sensitivity rules under the thread lock. */
-  chatApprovalGuard?: { sourceMessageId: string };
+  /** Re-verifies single-card, bot, quote, sequence, superseding, expiry, and sensitivity rules under the lock. */
+  chatApprovalGuard?: { sourceMessageId: string; actorBotId: string; callerRunId: string };
 }
 
 /** What a call whose approval card expired unanswered returns to the bot. */

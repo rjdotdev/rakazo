@@ -5,14 +5,14 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { routineWakeupJob } from "@rakazo/adapter-kit";
-import type { RoutineWatch } from "@rakazo/contracts";
-import { RoutineWatchSchema, TimeZoneSchema } from "@rakazo/contracts";
+import { TimeZoneSchema } from "@rakazo/contracts";
 import {
   ClientError,
   isOneShotRoutineCron,
   isOneShotRoutineCrons,
   ONCE_ROUTINE_CRON,
   offsetDateTime,
+  watchFromTool,
 } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { assertCanChangeBot, IsolationError, runAsSystem } from "@rakazo/db";
@@ -625,18 +625,7 @@ export async function listSchedulesFromTool(
 const GROUP_LIST_NOTE =
   "inThisChat marks the routines this group chat can change; change the others from the bot's own chat.";
 
-/** The watch a `schedule_create` call asks for, including JSON tool input. */
-export function watchFromTool(value: unknown): RoutineWatch | undefined {
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return undefined;
-    }
-  }
-  const parsed = RoutineWatchSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-}
+export { watchFromTool };
 
 /** Creating unattended shell work requires explicit approval, including JSON tool input. */
 export function commandWatchFromTool(value: unknown): string | undefined {

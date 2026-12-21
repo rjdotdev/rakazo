@@ -395,6 +395,10 @@ async function dispatchTool(
   // Even read-only discovery and search can send their arguments to another service.
   const blocked = locationInputRefusal(ctx, args);
   if (blocked) return refuse(blocked);
+  const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
+  if ((toolResultTaintsRun(name) && !ownProfile) || name === "save_page") {
+    ctx.state.outsideToolStarted = true;
+  }
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local

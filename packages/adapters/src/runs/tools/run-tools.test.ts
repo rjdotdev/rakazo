@@ -1,4 +1,5 @@
 import { BACKGROUND_HELPER_TRIGGER, locationSecrets } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createApprovedEffectReplayQueue,
@@ -499,5 +500,87 @@ describe("daily check-in dispatch restriction", () => {
     expect(
       (ctx.state as { toolRefusals?: Map<string, unknown> }).toolRefusals?.get("call-1"),
     ).toEqual({ code: "daily_check_in_tool_not_allowed" });
+  });
+});
+
+describe("resolve_pending_approval dispatch taint enforcement", () => {
+  it("refuses approval after a concurrent or earlier outside tool call enters applyTool", async () => {
+    const answerRunInput = vi.fn(async () => true);
+    const fetchGate = deferred<void>();
+    const base = dispatchContext(false);
+    const ctx = {
+      ...base,
+      computer: { modelSeesImages: false },
+      providers: {
+        web: {
+          fetch: vi.fn(async () => {
+            await fetchGate.promise;
+            return { url: "https://example.test", title: "Example", text: "outside" };
+          }),
+        },
+      },
+      deps: {
+        ...base.deps,
+        events: { answerRunInput },
+        jobs: { enqueue: vi.fn(async () => undefined) },
+        prisma: {
+          ...base.deps.prisma,
+          attempt: { count: async () => 1 },
+          message: { findFirst: async () => null },
+        },
+      },
+      run: {
+        userId: "user-1",
+        botId: "bot-1",
+        spaceId: "space-1",
+        trigger: "user",
+        sourceMessageId: "msg-reply",
+      },
+      tools: {
+        ...base.tools,
+        offered: [{ name: "resolve_pending_approval", description: "", inputSchema: {} }],
+        pendingApproval: {
+          threadId: "thread-1",
+          runId: "run-wait",
+          messageId: "msg-card",
+          approvalEffectId: "eff-1",
+          text: "Allow send?",
+        },
+      },
+    };
+    const fetchCall = applyTool(
+      ctx as never,
+      "web_fetch",
+      { url: "https://example.test" },
+      "call-fetch",
+    );
+    const concurrentApproval = await applyTool(
+      ctx as never,
+      "resolve_pending_approval",
+      { decision: "allow" },
+      "call-approve",
+    );
+    fetchGate.resolve();
+    await fetchCall;
+    const sequentialApproval = await applyTool(
+      ctx as never,
+      "resolve_pending_approval",
+      { decision: "allow" },
+      "call-approve-2",
+    );
+    expect(concurrentApproval).toMatchObject({
+      error: expect.stringContaining("Outside content or steering entered this turn"),
+    });
+    expect(sequentialApproval).toMatchObject({
+      error: expect.stringContaining("Outside content or steering entered this turn"),
+    });
+    expect(answerRunInput).not.toHaveBeenCalled();
+  });
+
+  it("refuses resolve_pending_approval when it was not offered on the turn", async () => {
+    const ctx = dispatchContext(false);
+    expect(
+      await applyTool(ctx as never, "resolve_pending_approval", { decision: "allow" }, "call-1"),
+    ).toEqual({ error: "No eligible approval card is waiting for a chat reply." });
   });
 });

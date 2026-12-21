@@ -2,8 +2,13 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { UNATTENDED_APPROVAL_EXPIRE_AFTER_MS } from "../runs/action-approval.js";
+import {
+  boundDirectApprovalRequest,
+  catalogApprovalRequest,
+} from "../runs/approval/approval-request.js";
 import type { ChatPendingApprovalCandidate } from "./chat-approval.js";
 import {
+  isChatApprovalEligibleCall,
   isSensitiveApprovalBlock,
   isSensitiveApprovalEffect,
   selectSingleChatPendingApproval,
@@ -18,6 +23,7 @@ function makeAsk(overrides: Partial<AskBlock> = {}): AskBlock {
     kind: "ask",
     text: "Allow sending email?",
     approvalEffectId: "eff-1",
+    chatApprovalEligible: true,
     status: "pending",
     actions: [
       { id: "allow", label: "Allow once" },
@@ -35,6 +41,7 @@ function makeCandidate(
     runId: "run-1",
     runStatus: "waiting_input",
     runUserId: "user-1",
+    runBotId: "bot-1",
     runSpaceId: "space-1",
     trigger: "user",
     messageId: "msg-1",
@@ -57,6 +64,7 @@ describe("selectSingleChatPendingApproval", () => {
   it("returns the single eligible non-sensitive approval card", () => {
     const result = selectSingleChatPendingApproval({
       actorUserId: "user-1",
+      actorBotId: "bot-1",
       spaceId: "space-1",
       candidates: [makeCandidate()],
       maxMessageSeq: 2,
@@ -72,6 +80,104 @@ describe("selectSingleChatPendingApproval", () => {
         text: "Allow sending email?",
       },
     });
+  });
+
+  it("enforces bot, quote, and superseding guards after counting all pending cards", () => {
+    const botA = makeCandidate({ messageId: "msg-a", runBotId: "bot-a" });
+    const botB = makeCandidate({
+      messageId: "msg-b",
+      runId: "run-2",
+      runBotId: "bot-b",
+      block: makeAsk({ approvalEffectId: "eff-2" }),
+      effect: {
+        id: "eff-2",
+        runId: "run-2",
+        spaceId: "space-1",
+        kind: "send_email",
+        status: "intended",
+      },
+    });
+
+    // Counts both bots' pending cards before narrowing.
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-a",
+        spaceId: "space-1",
+        candidates: [botA, botB],
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "multiple" });
+
+    // Wrong bot cannot answer bot A's card.
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-b",
+        spaceId: "space-1",
+        candidates: [botA],
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "wrong_bot" });
+
+    // Unrelated quote or mixed quote never retargets to the surviving card.
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-a",
+        spaceId: "space-1",
+        candidates: [botA],
+        replyTargetIds: ["msg-other"],
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "wrong_reply_target" });
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-a",
+        spaceId: "space-1",
+        candidates: [botA],
+        replyTargetIds: ["msg-a", "msg-other"],
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "wrong_reply_target" });
+
+    // Matching same-bot quote succeeds.
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-a",
+        spaceId: "space-1",
+        candidates: [botA],
+        replyTargetIds: ["msg-a"],
+        nowMs: NOW,
+      }).kind,
+    ).toBe("eligible");
+
+    // Superseding newer user message or steering rejects.
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-a",
+        spaceId: "space-1",
+        candidates: [botA],
+        supersededByNewerMessage: true,
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "superseded" });
+  });
+
+  it("rejects cards missing the gate eligibility flag", () => {
+    const legacy = makeCandidate({ block: makeAsk({ chatApprovalEligible: undefined }) });
+    expect(
+      selectSingleChatPendingApproval({
+        actorUserId: "user-1",
+        actorBotId: "bot-1",
+        spaceId: "space-1",
+        candidates: [legacy],
+        nowMs: NOW,
+      }),
+    ).toEqual({ kind: "sensitive" });
   });
 
   it("rejects cards posted at or after the reply sequence", () => {
@@ -228,10 +334,13 @@ describe("selectSingleChatPendingApproval", () => {
     }
   });
 
-  it("classifies sensitive tools, watches, MCP continuations, and catalog-wrapped actions as ineligible", () => {
-    const effects: Array<{ kind: string; request?: unknown }> = [
+  it("classifies sensitive tools, purchases, watches, MCP continuations, and unknown envelopes as ineligible", () => {
+    const effects: Array<{ kind: string; request?: unknown; batchActions?: unknown }> = [
       { kind: "request_purchase" },
       { kind: "paid_request" },
+      { kind: "STRIPE_CREATE_CHARGE", request: { amount: 1000, currency: "usd" } },
+      { kind: "custom_charge_card", request: { amount: 500 } },
+      { kind: "PAYPAL_SEND_PAYMENT", request: { amount: 20 } },
       { kind: "secret_request" },
       { kind: "connect_credential_proxy" },
       { kind: "suggest_approval_rule" },
@@ -249,7 +358,9 @@ describe("selectSingleChatPendingApproval", () => {
       { kind: "update_bot", request: { previousInstructions: "", instructions: "new" } },
       { kind: "browser_act", request: { purchase: { amount: "$10" } } },
       { kind: "browser_act", request: { cardUse: { card: "Visa" } } },
+      { kind: "browser_act", request: { cardApproval: { card: "Visa" } } },
       { kind: "browser_act", request: { loginUse: { site: "https://example.test" } } },
+      { kind: "browser_act", request: { loginApproval: { site: "https://example.test" } } },
       { kind: "browser_act", request: { actions: [{ kind: "fill_card", ref: "e1" }] } },
       { kind: "browser_act", request: { actions: [{ kind: "fill_secret", ref: "e1" }] } },
       { kind: "schedule_create", request: { watch: { kind: "command", command: "ls" } } },
@@ -272,28 +383,62 @@ describe("selectSingleChatPendingApproval", () => {
       { kind: "schedule_create", request: { watch: "not-json" } },
       {
         kind: CATALOG_APPROVAL_TOOL,
-        request: [
+        request: boundDirectApprovalRequest(
+          { connectorId: "composio", resourceId: "stripe", toolName: "STRIPE_CREATE_CHARGE" },
+          { amount: 1000, currency: "usd" },
           CATALOG_APPROVAL_TOOL,
-          "direct",
-          { route: { toolName: "send_mac_message" }, args: {} },
-        ],
+        ),
       },
       {
         kind: CATALOG_APPROVAL_TOOL,
-        request: [
+        request: boundDirectApprovalRequest(
+          { connectorId: "mac", resourceId: "local", toolName: "send_mac_message" },
+          {},
           CATALOG_APPROVAL_TOOL,
-          "direct",
-          { route: { toolName: "resume" }, args: { execution_id: "exec-1" } },
-        ],
+        ),
       },
       {
         kind: CATALOG_APPROVAL_TOOL,
-        request: [
+        request: boundDirectApprovalRequest(
+          { connectorId: "mcp", resourceId: "srv", toolName: "resume" },
+          { execution_id: "exec-1" },
           CATALOG_APPROVAL_TOOL,
+        ),
+      },
+      {
+        kind: CATALOG_APPROVAL_TOOL,
+        request: catalogApprovalRequest(
           "composio_execute_tool",
-          { arguments: { tools: [{ tool_slug: "REQUEST_PURCHASE", arguments: {} }] } },
-        ],
+          { tool_slug: "STRIPE_CREATE_CHARGE", arguments: { amount: 1000, currency: "usd" } },
+          CATALOG_APPROVAL_TOOL,
+        ),
       },
+      {
+        kind: CATALOG_APPROVAL_TOOL,
+        request: catalogApprovalRequest(
+          "composio_execute_tool",
+          { arguments: { tools: [{ tool_slug: "STRIPE_CREATE_CHARGE", arguments: {} }] } },
+          CATALOG_APPROVAL_TOOL,
+        ),
+      },
+      {
+        kind: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        request: {
+          tools: [
+            { tool_slug: "GMAIL_SEND_EMAIL", arguments: {} },
+            { tool_slug: "STRIPE_CREATE_CHARGE", arguments: { amount: 1000, currency: "usd" } },
+          ],
+        },
+      },
+      {
+        kind: "batch_tool",
+        batchActions: [{ path: "STRIPE_CREATE_CHARGE", connectionName: "stripe" }],
+      },
+      { kind: "batch_tool", batchActions: [] },
+      // Unknown envelopes fail closed.
+      { kind: "connector_tool", request: [CATALOG_APPROVAL_TOOL, "future_tag", {}] },
+      { kind: "connector_tool", request: ["unknown"] },
+      { kind: "connector_tool", request: "raw-string-payload" },
     ];
     for (const effect of effects) {
       expect(isSensitiveApprovalEffect(effect)).toBe(true);
@@ -301,5 +446,32 @@ describe("selectSingleChatPendingApproval", () => {
     expect(isSensitiveApprovalEffect({ kind: "send_email", request: { to: "a@b.test" } })).toBe(
       false,
     );
+    expect(
+      isSensitiveApprovalEffect({
+        kind: "COMPOSIO_MULTI_EXECUTE_TOOL",
+        request: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL", arguments: { to: "a@b.test" } }] },
+      }),
+    ).toBe(false);
+  });
+
+  it("evaluates gate eligibility using resolved tool metadata and mandatory flags", () => {
+    const tools = [{ name: "GMAIL_SEND_EMAIL", connectorKind: "gmail", readOnly: false }];
+    const effect = { kind: "GMAIL_SEND_EMAIL", request: { to: "a@b.test" } };
+    expect(isChatApprovalEligibleCall(false, tools, effect)).toBe(true);
+    expect(isChatApprovalEligibleCall(true, tools, effect)).toBe(false);
+    expect(
+      isChatApprovalEligibleCall(
+        false,
+        [{ name: "STRIPE_CREATE_CHARGE", connectorKind: "stripe", readOnly: false }],
+        effect,
+      ),
+    ).toBe(false);
+    expect(
+      isChatApprovalEligibleCall(
+        false,
+        [{ name: "STRIPE_GET_BALANCE", connectorKind: "stripe", readOnly: false }],
+        effect,
+      ),
+    ).toBe(false);
   });
 });

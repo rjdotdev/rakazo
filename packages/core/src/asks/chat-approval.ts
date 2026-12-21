@@ -1,12 +1,20 @@
 import type { MessageBlock, OutgoingDraft, RoutineWatch } from "@rakazo/contracts";
-import { CATALOG_APPROVAL_TOOL, RoutineWatchSchema } from "@rakazo/contracts";
+import { CATALOG_APPROVAL_TOOL } from "@rakazo/contracts";
 import { isRecord } from "../primitives/records.js";
 import {
   approvalCardExpires,
+  connectorKindFromToolName,
   isApprovalAskBlock,
+  isPurchaseConnectorKind,
+  isPurchaseTool,
   toolAllowsStandingApproval,
   unattendedApprovalExpireAfterMs,
 } from "../runs/action-approval.js";
+import {
+  boundDirectApprovalDetails,
+  catalogApprovalDetails,
+  watchFromTool,
+} from "../runs/approval/approval-request.js";
 
 /**
  * Approval tools that must stay click-only even when standing rules exist:
@@ -42,7 +50,9 @@ const SENSITIVE_REQUEST_KEYS = [
   "purchase",
   "purchaseApproval",
   "cardUse",
+  "cardApproval",
   "loginUse",
+  "loginApproval",
   "previousInstructions",
   "credential",
   "oneTimeCode",
@@ -72,6 +82,7 @@ export type ChatPendingApprovalCandidate = {
   runId: string;
   runStatus: string;
   runUserId: string;
+  runBotId: string;
   runSpaceId: string;
   trigger: string;
   messageId: string;
@@ -85,6 +96,7 @@ export type ChatPendingApprovalCandidate = {
     kind: string;
     status: string;
     request?: unknown;
+    batchActions?: unknown;
   };
 };
 
@@ -97,21 +109,12 @@ export type ChatPendingApprovalSelection =
         | "sensitive"
         | "expired"
         | "unauthorized"
+        | "wrong_bot"
+        | "wrong_reply_target"
+        | "superseded"
         | "missing_effect"
         | "after_reply";
     };
-
-function parseRoutineWatch(value: unknown): RoutineWatch | undefined {
-  if (typeof value === "string") {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      return undefined;
-    }
-  }
-  const parsed = RoutineWatchSchema.safeParse(value);
-  return parsed.success ? parsed.data : undefined;
-}
 
 function isUnattendedApprovalExpired(input: {
   trigger: string;
@@ -138,78 +141,144 @@ export function isSensitiveApprovalBlock(block: AskBlock): boolean {
   );
 }
 
-function isSensitiveToolName(toolName: string): boolean {
+function isSensitiveApprovalToolName(
+  toolName: string,
+  connectorKind?: string,
+  readOnly?: boolean,
+  vettedRead?: boolean,
+): boolean {
   const normalized = toolName.trim().toLowerCase();
-  return !toolAllowsStandingApproval(normalized) || CHAT_SENSITIVE_APPROVAL_TOOLS.has(normalized);
+  if (!toolAllowsStandingApproval(normalized) || CHAT_SENSITIVE_APPROVAL_TOOLS.has(normalized)) {
+    return true;
+  }
+  const kind = connectorKind ?? connectorKindFromToolName(toolName);
+  return isPurchaseConnectorKind(kind) || isPurchaseTool(toolName, kind, readOnly, vettedRead);
 }
 
 function isSensitiveArgs(toolName: string, args: unknown): boolean {
-  if (!isRecord(args)) return false;
+  if (args === undefined || args === null) return false;
+  if (!isRecord(args)) return true;
   const normalized = toolName.trim().toLowerCase();
   for (const key of SENSITIVE_REQUEST_KEYS) {
     const value = args[key];
     if (value !== undefined && value !== null && value !== false) return true;
   }
   if (ROUTINE_TOOLS.has(normalized) && args.watch !== undefined && args.watch !== null) {
-    const watch = parseRoutineWatch(args.watch);
+    const watch = watchFromTool(args.watch);
     if (!watch || MANDATORY_APPROVAL_WATCH_KINDS.has(watch.kind)) return true;
   }
-  if (normalized === "browser_act" && Array.isArray(args.actions)) {
+  if (normalized === "browser_act" && args.actions !== undefined && args.actions !== null) {
+    if (!Array.isArray(args.actions)) return true;
     for (const action of args.actions) {
-      if (
-        isRecord(action) &&
-        typeof action.kind === "string" &&
-        SENSITIVE_BROWSER_ACTION_KINDS.has(action.kind)
-      ) {
+      if (!isRecord(action)) return true;
+      if (typeof action.kind === "string" && SENSITIVE_BROWSER_ACTION_KINDS.has(action.kind)) {
         return true;
       }
     }
   }
-  if (Array.isArray(args.tools)) {
+  if (args.tools !== undefined && args.tools !== null) {
+    if (!Array.isArray(args.tools)) return true;
     for (const item of args.tools) {
-      if (!isRecord(item)) continue;
+      if (!isRecord(item)) return true;
       const slug = typeof item.tool_slug === "string" ? item.tool_slug : "";
-      if (slug && isSensitiveToolName(slug)) return true;
+      if (!slug || isSensitiveApprovalToolName(slug)) return true;
       if (isSensitiveArgs(slug, item.arguments)) return true;
     }
   }
   return false;
 }
 
-export function isSensitiveApprovalEffect(effect: { kind: string; request?: unknown }): boolean {
-  if (isSensitiveToolName(effect.kind)) return true;
-  const request = effect.request;
-  if (Array.isArray(request) && request[0] === CATALOG_APPROVAL_TOOL) {
-    const tag = request[1];
-    const payload = request[2];
-    if (tag === "direct" && isRecord(payload)) {
-      const routeTool =
-        isRecord(payload.route) && typeof payload.route.toolName === "string"
-          ? payload.route.toolName
-          : "";
-      if (routeTool && isSensitiveToolName(routeTool)) return true;
-      return isSensitiveArgs(routeTool, payload.args);
-    }
-    if (typeof tag === "string" && tag.endsWith("_execute_tool") && isRecord(payload)) {
-      const slug = typeof payload.tool_slug === "string" ? payload.tool_slug : "";
-      if (slug && isSensitiveToolName(slug)) return true;
-      return isSensitiveArgs(slug, payload.arguments);
+function isSensitiveBatchActions(batchActions: unknown): boolean {
+  if (batchActions === undefined || batchActions === null) return false;
+  if (!Array.isArray(batchActions) || batchActions.length === 0) return true;
+  for (const entry of batchActions) {
+    if (typeof entry === "string") {
+      if (!entry.trim() || isSensitiveApprovalToolName(entry)) return true;
+    } else if (isRecord(entry) && typeof entry.path === "string" && entry.path.trim()) {
+      const kind = typeof entry.connectionName === "string" ? entry.connectionName : undefined;
+      if (isSensitiveApprovalToolName(entry.path, kind)) return true;
+    } else {
+      return true;
     }
   }
+  return false;
+}
+
+export function isSensitiveApprovalEffect(effect: {
+  kind: string;
+  request?: unknown;
+  batchActions?: unknown;
+}): boolean {
+  if (isSensitiveApprovalToolName(effect.kind)) return true;
+  if (isSensitiveBatchActions(effect.batchActions)) return true;
+  const request = effect.request;
+  if (request === undefined || request === null) return false;
+  if (Array.isArray(request)) {
+    const bound = boundDirectApprovalDetails(request, CATALOG_APPROVAL_TOOL);
+    if (bound) {
+      return (
+        isSensitiveApprovalToolName(bound.route.toolName) ||
+        isSensitiveArgs(bound.route.toolName, bound.args)
+      );
+    }
+    const catalog = catalogApprovalDetails(request, CATALOG_APPROVAL_TOOL);
+    if (catalog) {
+      if (isSensitiveApprovalToolName(catalog.toolName)) return true;
+      if (catalog.route && isSensitiveApprovalToolName(catalog.route.toolName)) return true;
+      const slug = typeof catalog.args.tool_slug === "string" ? catalog.args.tool_slug : undefined;
+      if (slug && isSensitiveApprovalToolName(slug)) return true;
+      const innerTool = catalog.route?.toolName ?? slug ?? catalog.toolName;
+      if (isSensitiveArgs(innerTool, catalog.args)) return true;
+      if (
+        catalog.args.arguments !== undefined &&
+        isSensitiveArgs(innerTool, catalog.args.arguments)
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return true;
+  }
+  if (!isRecord(request)) return true;
   return isSensitiveArgs(effect.kind, request);
+}
+
+/** Evaluated in the approval gate where resolved tool names, routes, and mandatory flags are known. */
+export function isChatApprovalEligibleCall(
+  blocked: boolean,
+  tools: readonly {
+    name: string;
+    connectorKind?: string;
+    readOnly?: boolean;
+    vettedRead?: boolean;
+  }[],
+  effect: { kind: string; request?: unknown; batchActions?: unknown },
+): boolean {
+  if (blocked) return false;
+  if (
+    tools.some((tool) =>
+      isSensitiveApprovalToolName(tool.name, tool.connectorKind, tool.readOnly, tool.vettedRead),
+    )
+  ) {
+    return false;
+  }
+  return !isSensitiveApprovalEffect(effect);
 }
 
 /**
  * Selects the sole pending approval card eligible for chat-reply resolution.
- * Returns a typed refusal reason whenever zero, multiple, expired, unauthorized,
- * post-reply, missing-effect, or sensitive cards are present.
+ * Counts all pending cards across the thread before narrowing by bot or quote.
  */
 export function selectSingleChatPendingApproval(input: {
   actorUserId: string;
+  actorBotId?: string;
   spaceId: string;
   candidates: readonly ChatPendingApprovalCandidate[];
   hasOtherPendingCard?: boolean;
   maxMessageSeq?: number;
+  replyTargetIds?: readonly string[];
+  supersededByNewerMessage?: boolean;
+  requireGateFlag?: boolean;
   nowMs?: number;
 }): ChatPendingApprovalSelection {
   const active: ChatPendingApprovalCandidate[] = [];
@@ -240,11 +309,25 @@ export function selectSingleChatPendingApproval(input: {
   if (target.runSpaceId !== input.spaceId || target.runUserId !== input.actorUserId) {
     return { kind: "unauthorized" };
   }
+  if (input.supersededByNewerMessage) return { kind: "superseded" };
+  if (input.actorBotId !== undefined && target.runBotId !== input.actorBotId) {
+    return { kind: "wrong_bot" };
+  }
+  if (
+    input.replyTargetIds &&
+    input.replyTargetIds.length > 0 &&
+    input.replyTargetIds.some((id) => id !== target.messageId)
+  ) {
+    return { kind: "wrong_reply_target" };
+  }
   if (
     input.maxMessageSeq !== undefined &&
     (target.messageSeq === undefined || target.messageSeq >= input.maxMessageSeq)
   ) {
     return { kind: "after_reply" };
+  }
+  if ((input.requireGateFlag ?? true) && target.block.chatApprovalEligible !== true) {
+    return { kind: "sensitive" };
   }
   if (isSensitiveApprovalBlock(target.block)) return { kind: "sensitive" };
 

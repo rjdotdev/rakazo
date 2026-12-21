@@ -1,34 +1,56 @@
+import { outgoingDraftAnswer } from "@rakazo/contracts";
+import type { ChatPendingApproval } from "@rakazo/core";
 import { UNATTENDED_APPROVAL_EXPIRE_AFTER_MS } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { disambiguateInstalledToolNames } from "../../tools/lazy-tool-catalog.js";
 import { refusalCode } from "../turn/tool-refusal.js";
 import { pendingApprovalPrompt } from "./resolve-pending-approval.prompt.js";
-import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
+import {
+  RESOLVE_PENDING_APPROVAL_TOOL,
+  resolvePendingApprovalTool,
+} from "./resolve-pending-approval.tool-definition.js";
 import { dispatchToolName, RESERVED_LOCAL_TOOL_NAMES } from "./run-tool-selection.js";
-import { resolvePendingApprovalCall } from "./run-tools-chat-approval.js";
+import {
+  loadPendingApprovalForTurn,
+  resolvePendingApprovalCall,
+} from "./run-tools-chat-approval.js";
 
 const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
 
+function makeBoundApproval(overrides?: Partial<ChatPendingApproval>): ChatPendingApproval {
+  return {
+    threadId: "thread-1",
+    runId: "run-wait",
+    messageId: "msg-card",
+    approvalEffectId: "eff-1",
+    text: "Allow sending email to Alex?",
+    ...overrides,
+  };
+}
+
 function makeFixture(options?: {
-  runs?: Array<Record<string, unknown>>;
+  pendingApproval?: ChatPendingApproval | undefined;
   messages?: Array<Record<string, unknown>>;
-  effects?: Array<Record<string, unknown>>;
-  mcpMessages?: Array<Record<string, unknown>>;
-  sourceMessageId?: string;
-  sourceMessageSeq?: number;
+  runs?: Array<Record<string, unknown>>;
   actorUserId?: string;
+  actorBotId?: string;
   spaceId?: string;
   trigger?: string;
   ownerStartedRun?: boolean;
+  tainted?: boolean;
+  outsideToolStarted?: boolean;
+  steeringClaimed?: boolean;
+  receivedOutsideMessage?: boolean;
   answerRunInput?: ReturnType<typeof vi.fn>;
   enqueue?: ReturnType<typeof vi.fn>;
 }) {
-  const sourceMessageId = options?.sourceMessageId ?? "msg-user-reply";
+  const sourceMessageId = "msg-user-reply";
   const runs = options?.runs ?? [
     {
       id: "run-wait",
       status: "waiting_input",
       userId: "user-1",
+      botId: "bot-1",
       spaceId: "space-1",
       trigger: "user",
     },
@@ -46,6 +68,7 @@ function makeFixture(options?: {
           kind: "ask",
           text: "Allow sending email to Alex?",
           approvalEffectId: "eff-1",
+          chatApprovalEligible: true,
           status: "pending",
           actions: [
             { id: "allow", label: "Allow once" },
@@ -55,33 +78,10 @@ function makeFixture(options?: {
       ],
     },
   ];
-  const allMessages = [
-    ...cardMessages,
-    {
-      id: sourceMessageId,
-      seq: options?.sourceMessageSeq ?? 2,
-      threadId: "thread-1",
-      role: "user",
-      blocks: [],
-    },
-  ];
-  const effects = options?.effects ?? [
-    {
-      id: "eff-1",
-      runId: "run-wait",
-      spaceId: "space-1",
-      kind: "send_email",
-      status: "intended",
-      request: { to: "alex@example.test" },
-    },
-  ];
-  const mcpMessages = options?.mcpMessages ?? [];
   const answerRunInput = options?.answerRunInput ?? vi.fn(async () => true);
   const enqueue = options?.enqueue ?? vi.fn(async () => undefined);
-
   const prisma = {
     run: {
-      findMany: vi.fn(async () => runs),
       findFirst: vi.fn(
         async ({ where }: { where: { id: string; spaceId: string } }) =>
           runs.find((run) => run.id === where.id && run.spaceId === where.spaceId) ?? null,
@@ -90,25 +90,20 @@ function makeFixture(options?: {
     message: {
       findFirst: vi.fn(
         async ({ where }: { where: { id: string; threadId: string; role: string } }) =>
-          allMessages.find(
+          cardMessages.find(
             (message) =>
               message.id === where.id &&
               message.threadId === where.threadId &&
               message.role === where.role,
           ) ?? null,
       ),
-      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
-        where.blocks ? mcpMessages : cardMessages,
-      ),
     },
-    externalEffect: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] }; spaceId: string } }) =>
-        effects.filter(
-          (effect) => where.id.in.includes(String(effect.id)) && effect.spaceId === where.spaceId,
-        ),
-      ),
+    attempt: {
+      count: vi.fn(async () => 1),
     },
   };
+  const pendingApproval =
+    options && "pendingApproval" in options ? options.pendingApproval : makeBoundApproval();
 
   const ctx = {
     deps: {
@@ -117,10 +112,12 @@ function makeFixture(options?: {
       jobs: { enqueue },
       now: () => new Date(NOW),
     },
+    runId: "run-chat",
     run: {
       id: "run-chat",
       spaceId: options?.spaceId ?? "space-1",
       userId: options?.actorUserId ?? "user-1",
+      botId: options?.actorBotId ?? "bot-1",
       trigger: options?.trigger ?? "user",
       sourceMessageId,
     },
@@ -130,20 +127,47 @@ function makeFixture(options?: {
       messagingChannelRun: false,
       conversationThreadId: "thread-1",
     },
+    tools: {
+      pendingApproval,
+      offered: pendingApproval ? [resolvePendingApprovalTool] : [],
+    },
+    state: {
+      tainted: options?.tainted ?? false,
+      taintedBeyondOwnComputer: false,
+      outsideToolStarted: options?.outsideToolStarted,
+      steeringClaimed: options?.steeringClaimed,
+      earlierAttempt: undefined,
+    },
+    trust: {
+      receivedOutsideMessage: async () => options?.receivedOutsideMessage ?? false,
+    },
   };
 
   return { ctx: ctx as never, answerRunInput, enqueue };
 }
 
-describe("resolvePendingApprovalCall", () => {
-  it("approves and denies a single eligible card with chatApprovalGuard and wakes the run", async () => {
+describe("resolvePendingApprovalTool and resolvePendingApprovalCall", () => {
+  it("exposes only decision in tool schema and rejects extra ID fields", async () => {
+    expect(Object.keys(resolvePendingApprovalTool.inputSchema.properties ?? {})).toEqual([
+      "decision",
+    ]);
+    const { ctx, answerRunInput } = makeFixture();
+    expect(
+      refusalCode(
+        await resolvePendingApprovalCall(ctx, {
+          decision: "allow",
+          message_id: "msg-card",
+          approval_effect_id: "eff-1",
+        }),
+      ),
+    ).toBe("invalid_approval_resolution");
+    expect(answerRunInput).not.toHaveBeenCalled();
+  });
+
+  it("approves and denies the server-bound card with chatApprovalGuard and wakes the run", async () => {
     for (const decision of ["allow", "deny"] as const) {
       const { ctx, answerRunInput, enqueue } = makeFixture();
-      const result = await resolvePendingApprovalCall(ctx, {
-        message_id: "msg-card",
-        approval_effect_id: "eff-1",
-        decision,
-      });
+      const result = await resolvePendingApprovalCall(ctx, { decision });
       expect(result).toEqual({
         ok: true,
         decision,
@@ -160,24 +184,14 @@ describe("resolvePendingApprovalCall", () => {
         approvalEffectId: "eff-1",
         answer: decision,
         answerMessageId: "msg-user-reply",
-        chatApprovalGuard: { sourceMessageId: "msg-user-reply" },
+        chatApprovalGuard: {
+          sourceMessageId: "msg-user-reply",
+          actorBotId: "bot-1",
+          callerRunId: "run-chat",
+        },
       });
       expect(enqueue).toHaveBeenCalledOnce();
     }
-  });
-
-  it("refuses a card posted after the user reply message", async () => {
-    const { ctx, answerRunInput } = makeFixture({ sourceMessageSeq: 1 });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(ctx, {
-          message_id: "msg-card",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("approval_after_reply");
-    expect(answerRunInput).not.toHaveBeenCalled();
   });
 
   it("reserves resolve_pending_approval against installed connector collisions", () => {
@@ -197,236 +211,57 @@ describe("resolvePendingApprovalCall", () => {
     expect(disambiguated?.name).not.toBe(RESOLVE_PENDING_APPROVAL_TOOL);
   });
 
-  it("passes unchanged outgoingDraft payload when approving a draft card", async () => {
+  it("uses outgoingDraftAnswer when approving a draft card", async () => {
     const outgoingDraft = {
       source: "Gmail",
       keys: { to: "to", subject: "subject", body: "body" },
-      values: { kind: "email", to: "alex@example.test", subject: "Hello", body: "Hi Alex" },
+      values: {
+        kind: "email" as const,
+        to: "alex@example.test",
+        subject: "Hello",
+        body: "Hi Alex",
+      },
     };
     const { ctx, answerRunInput } = makeFixture({
-      messages: [
-        {
-          id: "msg-card",
-          seq: 1,
-          runId: "run-wait",
-          threadId: "thread-1",
-          role: "bot",
-          createdAt: new Date(NOW - 5_000),
-          blocks: [
-            {
-              kind: "ask",
-              text: "Gmail",
-              approvalEffectId: "eff-1",
-              outgoingDraft,
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Send" },
-                { id: "deny", label: "Discard" },
-              ],
-            },
-          ],
-        },
-      ],
+      pendingApproval: makeBoundApproval({ outgoingDraft }),
     });
-    await resolvePendingApprovalCall(ctx, {
-      message_id: "msg-card",
-      approval_effect_id: "eff-1",
-      decision: "allow",
-    });
+    await resolvePendingApprovalCall(ctx, { decision: "allow" });
     expect(answerRunInput).toHaveBeenCalledWith(
       expect.objectContaining({
-        answer: JSON.stringify({ outgoingDraft: outgoingDraft.values }),
+        answer: outgoingDraftAnswer(outgoingDraft.values),
         answerMessageId: "msg-user-reply",
       }),
     );
   });
 
-  it("refuses when more than one approval card or another pending card exists", async () => {
-    const multi = makeFixture({
-      runs: [
-        {
-          id: "run-1",
-          status: "waiting_input",
-          userId: "user-1",
-          spaceId: "space-1",
-          trigger: "user",
-        },
-        {
-          id: "run-2",
-          status: "waiting_input",
-          userId: "user-1",
-          spaceId: "space-1",
-          trigger: "user",
-        },
-      ],
-      messages: [
-        {
-          id: "msg-1",
-          seq: 1,
-          runId: "run-1",
-          threadId: "thread-1",
-          role: "bot",
-          createdAt: new Date(NOW - 5_000),
-          blocks: [
-            {
-              kind: "ask",
-              text: "Allow first?",
-              approvalEffectId: "eff-1",
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        },
-        {
-          id: "msg-2",
-          seq: 2,
-          runId: "run-2",
-          threadId: "thread-1",
-          role: "bot",
-          createdAt: new Date(NOW - 4_000),
-          blocks: [
-            {
-              kind: "ask",
-              text: "Allow second?",
-              approvalEffectId: "eff-2",
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        },
-      ],
-      effects: [
-        { id: "eff-1", runId: "run-1", spaceId: "space-1", kind: "send_email", status: "intended" },
-        { id: "eff-2", runId: "run-2", spaceId: "space-1", kind: "send_email", status: "intended" },
-      ],
-    });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(multi.ctx, {
-          message_id: "msg-1",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("multiple_pending_approvals");
-    expect(multi.answerRunInput).not.toHaveBeenCalled();
-
-    const withMcp = makeFixture({
-      mcpMessages: [
-        {
-          id: "mcp-1",
-          blocks: [{ kind: "mcp_approval", name: "App", serverId: "s1", status: "pending" }],
-        },
-      ],
-    });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(withMcp.ctx, {
-          message_id: "msg-card",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("multiple_pending_approvals");
-    expect(withMcp.answerRunInput).not.toHaveBeenCalled();
-  });
-
-  it("refuses sensitive payment, secret, and owner-override cards", async () => {
-    for (const kind of [
-      "request_purchase",
-      "secret_request",
-      "suggest_approval_rule",
-      "set_child_instructions",
-      "installed__inst-1__resume",
+  it("refuses tainted turns, concurrent outside tool calls, steering, and unrelated turns", async () => {
+    for (const opts of [
+      { tainted: true },
+      { outsideToolStarted: true },
+      { steeringClaimed: true },
+      { receivedOutsideMessage: true },
     ]) {
-      const f = makeFixture({
-        effects: [{ id: "eff-1", runId: "run-wait", spaceId: "space-1", kind, status: "intended" }],
-      });
-      expect(
-        refusalCode(
-          await resolvePendingApprovalCall(f.ctx, {
-            message_id: "msg-card",
-            approval_effect_id: "eff-1",
-            decision: "allow",
-          }),
-        ),
-      ).toBe("sensitive_approval");
+      const f = makeFixture(opts);
+      expect(refusalCode(await resolvePendingApprovalCall(f.ctx, { decision: "allow" }))).toBe(
+        "approval_turn_tainted",
+      );
       expect(f.answerRunInput).not.toHaveBeenCalled();
+      expect(f.enqueue).not.toHaveBeenCalled();
     }
+
+    const unrelated = makeFixture({ pendingApproval: undefined });
+    expect(
+      refusalCode(await resolvePendingApprovalCall(unrelated.ctx, { decision: "allow" })),
+    ).toBe("pending_approval_unavailable");
+    expect(unrelated.answerRunInput).not.toHaveBeenCalled();
   });
 
-  it("refuses expired cards, unauthorized actors, and mismatched IDs", async () => {
-    const expired = makeFixture({
-      runs: [
-        {
-          id: "run-wait",
-          status: "waiting_input",
-          userId: "user-1",
-          spaceId: "space-1",
-          trigger: "routine",
-        },
-      ],
-      messages: [
-        {
-          id: "msg-card",
-          seq: 1,
-          runId: "run-wait",
-          threadId: "thread-1",
-          role: "bot",
-          createdAt: new Date(NOW - UNATTENDED_APPROVAL_EXPIRE_AFTER_MS - 1_000),
-          blocks: [
-            {
-              kind: "ask",
-              text: "Allow action?",
-              approvalEffectId: "eff-1",
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        },
-      ],
-    });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(expired.ctx, {
-          message_id: "msg-card",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("approval_expired");
-
-    const unauthorized = makeFixture({ actorUserId: "user-other" });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(unauthorized.ctx, {
-          message_id: "msg-card",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("unauthorized_actor");
-
-    const mismatch = makeFixture();
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(mismatch.ctx, {
-          message_id: "msg-wrong",
-          approval_effect_id: "eff-1",
-          decision: "allow",
-        }),
-      ),
-    ).toBe("approval_card_mismatch");
-    expect(mismatch.answerRunInput).not.toHaveBeenCalled();
+  it("returns stale refusal without waking when locked transactional check rejects", async () => {
+    const f = makeFixture({ answerRunInput: vi.fn(async () => false) });
+    expect(refusalCode(await resolvePendingApprovalCall(f.ctx, { decision: "allow" }))).toBe(
+      "approval_stale",
+    );
+    expect(f.enqueue).not.toHaveBeenCalled();
   });
 
   it("handles idempotent re-calls with the same decision and rejects conflicting decisions", async () => {
@@ -444,6 +279,7 @@ describe("resolvePendingApprovalCall", () => {
               kind: "ask",
               text: "Allow sending email to Alex?",
               approvalEffectId: "eff-1",
+              chatApprovalEligible: true,
               status: "answered",
               answer: "allow",
               answerMessageId: "msg-user-reply",
@@ -456,13 +292,7 @@ describe("resolvePendingApprovalCall", () => {
         },
       ],
     });
-    expect(
-      await resolvePendingApprovalCall(f.ctx, {
-        message_id: "msg-card",
-        approval_effect_id: "eff-1",
-        decision: "allow",
-      }),
-    ).toEqual({
+    expect(await resolvePendingApprovalCall(f.ctx, { decision: "allow" })).toEqual({
       ok: true,
       alreadyResolved: true,
       decision: "allow",
@@ -470,20 +300,132 @@ describe("resolvePendingApprovalCall", () => {
       approval_effect_id: "eff-1",
       run_id: "run-wait",
     });
-    expect(
-      refusalCode(
-        await resolvePendingApprovalCall(f.ctx, {
-          message_id: "msg-card",
-          approval_effect_id: "eff-1",
-          decision: "deny",
-        }),
-      ),
-    ).toBe("approval_already_answered");
+    expect(refusalCode(await resolvePendingApprovalCall(f.ctx, { decision: "deny" }))).toBe(
+      "approval_already_answered",
+    );
     expect(f.answerRunInput).not.toHaveBeenCalled();
     expect(f.enqueue).not.toHaveBeenCalled();
   });
 
-  it("redacts secrets and escapes closing tags in the per-turn prompt note", () => {
+  it("does not offer Stripe charge or wrong-bot cards on turn assembly", async () => {
+    const makePrisma = (overrides?: {
+      botId?: string;
+      effectKind?: string;
+      expired?: boolean;
+    }) => ({
+      run: {
+        findMany: vi.fn(async () => [
+          {
+            id: "run-wait",
+            status: "waiting_input",
+            userId: "user-1",
+            botId: overrides?.botId ?? "bot-1",
+            spaceId: "space-1",
+            trigger: overrides?.expired ? "routine" : "user",
+          },
+        ]),
+      },
+      message: {
+        findFirst: vi.fn(async () => null),
+        findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
+          where.blocks
+            ? []
+            : [
+                {
+                  id: "msg-card",
+                  seq: 1,
+                  runId: "run-wait",
+                  createdAt: new Date(
+                    overrides?.expired
+                      ? NOW - UNATTENDED_APPROVAL_EXPIRE_AFTER_MS - 1
+                      : NOW - 5_000,
+                  ),
+                  blocks: [
+                    {
+                      kind: "ask",
+                      text: "Allow action?",
+                      approvalEffectId: "eff-1",
+                      chatApprovalEligible: true,
+                      status: "pending",
+                      actions: [
+                        { id: "allow", label: "Allow once" },
+                        { id: "deny", label: "Deny" },
+                      ],
+                    },
+                  ],
+                },
+              ],
+        ),
+      },
+      externalEffect: {
+        findMany: vi.fn(async () => [
+          {
+            id: "eff-1",
+            runId: "run-wait",
+            spaceId: "space-1",
+            kind: overrides?.effectKind ?? "send_email",
+            status: "intended",
+            request: { amount: 1000, currency: "usd" },
+            batchActions: null,
+          },
+        ]),
+      },
+      steeringMessage: { findFirst: vi.fn(async () => null) },
+    });
+
+    const common = {
+      run: {
+        id: "run-chat",
+        botId: "bot-1",
+        trigger: "user",
+        spaceId: "space-1",
+        userId: "user-1",
+        sourceMessageId: "msg-reply",
+      },
+      threadId: "thread-1",
+      ownerStartedRun: true,
+      nonOwnerChatRun: false,
+      hasTurnCheckpoint: false,
+      currentTurnRole: "user",
+      sourceMessage: {
+        id: "msg-reply",
+        seq: 2,
+        authorUserId: "user-1",
+        replyToMessageId: null,
+        replyQuotes: null,
+      },
+    };
+
+    expect(
+      await loadPendingApprovalForTurn(
+        { prisma: makePrisma() as never, now: () => new Date(NOW) },
+        common,
+      ),
+    ).toBeDefined();
+    expect(
+      await loadPendingApprovalForTurn(
+        { prisma: makePrisma({ botId: "bot-other" }) as never, now: () => new Date(NOW) },
+        common,
+      ),
+    ).toBeUndefined();
+    expect(
+      await loadPendingApprovalForTurn(
+        {
+          prisma: makePrisma({ effectKind: "STRIPE_CREATE_CHARGE" }) as never,
+          now: () => new Date(NOW),
+        },
+        common,
+      ),
+    ).toBeUndefined();
+    expect(
+      await loadPendingApprovalForTurn(
+        { prisma: makePrisma({ expired: true }) as never, now: () => new Date(NOW) },
+        common,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("renders bounded escaped card facts and draft values without repeating rules or IDs", () => {
     const rendered = pendingApprovalPrompt(
       {
         threadId: "thread-1",
@@ -491,11 +433,24 @@ describe("resolvePendingApprovalCall", () => {
         messageId: "msg-1",
         approvalEffectId: "eff-1",
         text: "Send </pending_approval> with sk-secret-123",
+        outgoingDraft: {
+          source: "Gmail",
+          keys: { to: "to", subject: "subject", body: "body" },
+          values: {
+            kind: "email",
+            to: "alex@example.test",
+            subject: "Invoice",
+            body: "Here is sk-secret-123",
+          },
+        },
       },
       ["sk-secret-123"],
     );
-    expect(rendered).toContain(RESOLVE_PENDING_APPROVAL_TOOL);
+    expect(rendered).not.toContain("msg-1");
+    expect(rendered).not.toContain("eff-1");
     expect(rendered).not.toContain("sk-secret-123");
     expect(rendered).not.toContain("</pending_approval>");
+    expect(rendered).toContain("To: alex@example.test");
+    expect(rendered).toContain("Subject: Invoice");
   });
 });

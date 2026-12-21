@@ -278,6 +278,7 @@ export async function createRunContext(
       routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
         ? parts.records.routineItems
         : undefined,
+      pendingApproval: parts.tools.pendingApproval,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {

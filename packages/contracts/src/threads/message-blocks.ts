@@ -162,6 +162,8 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     kind: z.literal("ask"),
     text: z.string(),
     approvalEffectId: Id.optional(),
+    /** Set by the approval gate when this card may be approved or denied by replying in chat. */
+    chatApprovalEligible: z.literal(true).optional(),
     outgoingDraft: OutgoingDraft.optional(),
     instructionUpdate: z
       .object({

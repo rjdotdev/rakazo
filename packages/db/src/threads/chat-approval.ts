@@ -7,8 +7,20 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "../database/client.js";
 import { storedMessageBlocks } from "./message-blocks.js";
+import { storedReplyQuotes } from "./messages.js";
 
-export type ChatApprovalReader = Pick<PrismaClient, "run" | "message" | "externalEffect">;
+export type ChatApprovalReader = Pick<
+  PrismaClient,
+  "run" | "message" | "externalEffect" | "steeringMessage"
+>;
+
+export type ChatApprovalSourceMessage = {
+  id: string;
+  seq: number;
+  authorUserId?: string | null;
+  replyToMessageId?: string | null;
+  replyQuotes?: unknown;
+};
 
 export async function loadThreadPendingApproval(
   db: ChatApprovalReader,
@@ -16,20 +28,14 @@ export async function loadThreadPendingApproval(
     threadId: string;
     spaceId: string;
     actorUserId: string;
+    actorBotId?: string;
     sourceMessageId?: string;
+    sourceMessage?: ChatApprovalSourceMessage;
+    callerRunId?: string;
     nowMs?: number;
   },
 ): Promise<ChatPendingApprovalSelection> {
-  let maxMessageSeq: number | undefined;
-  if (input.sourceMessageId) {
-    const source = await db.message.findFirst({
-      where: { id: input.sourceMessageId, threadId: input.threadId, role: "user" },
-      select: { id: true, seq: true },
-    });
-    if (!source) return { kind: "unauthorized" };
-    maxMessageSeq = source.seq;
-  }
-
+  // Check waiting runs first so idle user turns only pay one query.
   const waitingRuns = await db.run.findMany({
     where: {
       spaceId: input.spaceId,
@@ -39,19 +45,41 @@ export async function loadThreadPendingApproval(
         { trigger: BACKGROUND_HELPER_TRIGGER, sourceMessage: { threadId: input.threadId } },
       ],
     },
-    select: { id: true, status: true, userId: true, spaceId: true, trigger: true },
+    select: { id: true, status: true, userId: true, botId: true, spaceId: true, trigger: true },
   });
   if (waitingRuns.length === 0) return { kind: "none" };
 
   const runById = new Map(waitingRuns.map((run) => [run.id, run]));
-  const messages = await db.message.findMany({
-    where: {
-      threadId: input.threadId,
-      role: "bot",
-      runId: { in: waitingRuns.map((run) => run.id) },
-    },
-    select: { id: true, seq: true, runId: true, createdAt: true, blocks: true },
-  });
+  const [source, messages] = await Promise.all([
+    input.sourceMessageId
+      ? input.sourceMessage && input.sourceMessage.id === input.sourceMessageId
+        ? Promise.resolve(input.sourceMessage)
+        : db.message.findFirst({
+            where: { id: input.sourceMessageId, threadId: input.threadId, role: "user" },
+            select: {
+              id: true,
+              seq: true,
+              authorUserId: true,
+              replyToMessageId: true,
+              replyQuotes: true,
+            },
+          })
+      : Promise.resolve(null),
+    db.message.findMany({
+      where: {
+        threadId: input.threadId,
+        role: "bot",
+        runId: { in: waitingRuns.map((run) => run.id) },
+      },
+      select: { id: true, seq: true, runId: true, createdAt: true, blocks: true },
+    }),
+  ]);
+  if (
+    input.sourceMessageId &&
+    (!source || (source.authorUserId != null && source.authorUserId !== input.actorUserId))
+  ) {
+    return { kind: "unauthorized" };
+  }
 
   const rawCards: Array<{
     messageId: string;
@@ -89,7 +117,7 @@ export async function loadThreadPendingApproval(
       ),
     ),
   ];
-  const [effects, mcpMessages] = await Promise.all([
+  const [effects, mcpMessages, newerUserMessage, claimedSteering] = await Promise.all([
     effectIds.length > 0
       ? db.externalEffect.findMany({
           where: { id: { in: effectIds }, spaceId: input.spaceId },
@@ -100,6 +128,7 @@ export async function loadThreadPendingApproval(
             kind: true,
             status: true,
             request: true,
+            batchActions: true,
           },
         })
       : Promise.resolve([]),
@@ -113,6 +142,27 @@ export async function loadThreadPendingApproval(
           },
           select: { id: true, blocks: true },
         }),
+    source
+      ? db.message.findFirst({
+          where: {
+            threadId: input.threadId,
+            role: "user",
+            seq: { gt: source.seq },
+            OR: [{ authorUserId: input.actorUserId }, { authorUserId: null }],
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+    input.callerRunId
+      ? db.steeringMessage.findFirst({
+          where: {
+            runId: input.callerRunId,
+            claimedAt: { not: null },
+            ...(input.sourceMessageId ? { messageId: { not: input.sourceMessageId } } : {}),
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
   ]);
   const effectById = new Map(effects.map((effect) => [effect.id, effect]));
   const hasPendingMcpCard = mcpMessages.some((message) =>
@@ -120,6 +170,12 @@ export async function loadThreadPendingApproval(
       (block) => block.kind === "mcp_approval" && (block.status ?? "pending") === "pending",
     ),
   );
+
+  const replyTargetIds = new Set<string>();
+  if (source?.replyToMessageId) replyTargetIds.add(source.replyToMessageId);
+  if (source) {
+    for (const quote of storedReplyQuotes(source)) replyTargetIds.add(quote.messageId);
+  }
 
   const candidates: ChatPendingApprovalCandidate[] = rawCards.map((card) => {
     const run = runById.get(card.runId)!;
@@ -131,6 +187,7 @@ export async function loadThreadPendingApproval(
       runId: run.id,
       runStatus: run.status,
       runUserId: run.userId,
+      runBotId: run.botId,
       runSpaceId: run.spaceId,
       trigger: run.trigger,
       messageId: card.messageId,
@@ -143,15 +200,18 @@ export async function loadThreadPendingApproval(
 
   return selectSingleChatPendingApproval({
     actorUserId: input.actorUserId,
+    actorBotId: input.actorBotId,
     spaceId: input.spaceId,
     candidates,
     hasOtherPendingCard: hasSecretAsk || hasPendingMcpCard,
-    maxMessageSeq,
+    maxMessageSeq: source?.seq,
+    replyTargetIds: replyTargetIds.size > 0 ? [...replyTargetIds] : undefined,
+    supersededByNewerMessage: Boolean(newerUserMessage || claimedSteering),
     nowMs: input.nowMs,
   });
 }
 
-/** Verifies single-card, sequence, expiry, and sensitivity rules inside the locked answer tx. */
+/** Verifies single-card, bot, quote, sequence, superseding, expiry, and sensitivity rules under the thread lock. */
 export async function verifyChatApprovalInTx(
   db: ChatApprovalReader,
   input: {
@@ -162,6 +222,8 @@ export async function verifyChatApprovalInTx(
     answeredByUserId: string;
     approvalEffectId?: string;
     sourceMessageId: string;
+    actorBotId: string;
+    callerRunId: string;
     nowMs?: number;
   },
 ): Promise<boolean> {
@@ -169,7 +231,9 @@ export async function verifyChatApprovalInTx(
     threadId: input.threadId,
     spaceId: input.spaceId,
     actorUserId: input.answeredByUserId,
+    actorBotId: input.actorBotId,
     sourceMessageId: input.sourceMessageId,
+    callerRunId: input.callerRunId,
     nowMs: input.nowMs,
   });
   return (
