@@ -83,7 +83,7 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
-import { replaceWebhookSecret } from "../bots/bot-webhook-secret.js";
+import { replaceWebhookKey } from "../bots/bot-webhook-key.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -655,18 +655,11 @@ export function botsRoutes(ctx: RouterContext) {
         if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
         return claimBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.name);
       }),
-      rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(async ({ context, input }) =>
-        replaceWebhookSecret(deps, repos, context, input.botId, "bots.rotateWebhookSecret"),
+      rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(({ context, input }) =>
+        replaceWebhookKey(ctx, context, input.botId, "bots.rotateWebhookSecret"),
       ),
-      setWebhookSecret: authed.bots.setWebhookSecret.handler(async ({ context, input }) =>
-        replaceWebhookSecret(
-          deps,
-          repos,
-          context,
-          input.botId,
-          "bots.setWebhookSecret",
-          input.secret,
-        ),
+      setWebhookSecret: authed.bots.setWebhookSecret.handler(({ context, input }) =>
+        replaceWebhookKey(ctx, context, input.botId, "bots.setWebhookSecret", input.secret),
       ),
       ensureWebhookSecret: authed.bots.ensureWebhookSecret.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);

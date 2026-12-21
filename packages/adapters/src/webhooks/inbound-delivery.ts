@@ -10,7 +10,7 @@ export function messagingWakeIdempotencyKey(provider: string, handle: string): s
 export function inboundDeliveryClientNonce(
   source: InboundSource,
   botId: string,
-  idempotencyKey: string | Uint8Array,
+  idempotencyKey: string,
 ): string {
   return `${source}:${botId}:${createHash("sha256").update(idempotencyKey).digest("base64url")}`;
 }

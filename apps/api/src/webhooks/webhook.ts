@@ -1,11 +1,5 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
-import {
-  detectWebhookPreset,
-  hasValidPresetWebhookSignature,
-  storedRoutinesStartedBy,
-  webhookPresetEventName,
-  webhookPresetRoutineEvent,
-} from "@rakazo/adapters";
+import { storedRoutinesStartedBy } from "@rakazo/adapters";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
 import { spacePaused } from "@rakazo/db";
@@ -21,10 +15,9 @@ import {
   parseWebhookPayload,
   WEBHOOK_MAX_BODY_BYTES,
   webhookDeliveryResponse,
-  webhookMatchText,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
-import { hasValidWebhookSignature } from "./webhook-signature.js";
+import { hasValidLinearSignature, hasValidWebhookSignature } from "./webhook-signature.js";
 
 export {
   formatUntrustedDeliveryPayload,
@@ -82,26 +75,11 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
             timestamp: c.req.header("svix-timestamp"),
             signature: c.req.header("svix-signature"),
           };
-    const readHeader = (name: string) => c.req.header(name);
-    const matchedPreset = detectWebhookPreset(readHeader);
     const hasKey = hasValidBearerToken(c.req.header("authorization"), target.expected);
-    const verifiedPreset =
-      matchedPreset &&
-      matchedPreset !== "ambiguous" &&
-      hasValidPresetWebhookSignature(
-        matchedPreset.preset,
-        matchedPreset.signature,
-        target.expected,
-        bytes,
-      )
-        ? matchedPreset.preset
-        : null;
-    if (!hasKey) {
-      if (matchedPreset === "ambiguous") return unauthorized();
-      const validSignature = matchedPreset
-        ? verifiedPreset !== null
-        : hasValidWebhookSignature(signed, target.expected, bytes);
-      if (!validSignature) return unauthorized();
+    const fromLinear =
+      !hasKey && hasValidLinearSignature(c.req.header("linear-signature"), target.expected, bytes);
+    if (!hasKey && !fromLinear && !hasValidWebhookSignature(signed, target.expected, bytes)) {
+      return unauthorized();
     }
     // A paused Space drops deliveries: accepted, so the sender does not retry them later.
     if (await spacePaused(deps.prisma, target.bot.spaceId)) {
@@ -116,32 +94,23 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
 
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
-    const routineEvent = verifiedPreset
-      ? webhookPresetRoutineEvent(
-          verifiedPreset,
-          payload,
-          webhookMatchText(raw, payload),
-          readHeader,
-        )
-      : webhookRoutineEvent(raw, contentType, payload);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
     const webhookRoutines = storedRoutinesStartedBy(
       candidates,
       "webhook",
-      routineEvent,
+      webhookRoutineEvent(raw, contentType, payload, fromLinear ? "linear" : undefined),
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {
       return c.json({ ok: true, ignored: true });
     }
-    const eventPrompt = verifiedPreset
-      ? formatWebhookPrompt(payload, webhookPresetEventName(verifiedPreset, payload, readHeader))
-      : formatWebhookPrompt(payload);
+    const eventPrompt = formatWebhookPrompt(payload);
 
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
-    // A signed delivery is deduplicated on the raw bytes its signature covers, never on a lossy decode or header.
-    const idempotencyKey = verifiedPreset
-      ? bytes
+    // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
+    // Linear signs only the body, so no header of its can tell a replay from a new delivery.
+    const idempotencyKey = fromLinear
+      ? raw
       : (hasKey ? undefined : signed.id) ||
         c.req.header("idempotency-key")?.trim() ||
         c.req.header("x-idempotency-key")?.trim() ||

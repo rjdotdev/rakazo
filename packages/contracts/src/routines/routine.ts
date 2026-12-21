@@ -259,8 +259,11 @@ export const RoutineSchema = z.object({
 export type Routine = z.infer<typeof RoutineSchema>;
 
 export const ROUTINE_NAME_MAX_LENGTH = 80;
-export const WEBHOOK_SECRET_MIN_LENGTH = 16;
-export const WEBHOOK_SECRET_MAX_LENGTH = 512;
+/**
+ * A webhook condition on how the delivery was signed, such as `["linear"]`. The server answers it
+ * from the signature it verified, never from the payload.
+ */
+export const WEBHOOK_PRESET_FIELD = "webhook_preset";
 
 export const CreateRoutineInput = z
   .object({

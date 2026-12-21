@@ -1,12 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
 import { formatCron, formatRoutineEnd } from "@rakazo/core";
-import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import {
-  webhookFiltersWithoutPreset,
-  webhookPresetById,
-  webhookPresetFromFilters,
-} from "@rakazo/core/routine-presets";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { dateLocaleForUi, getActiveUiLocale } from "../i18n/i18n";
@@ -16,21 +10,10 @@ export type RoutineWebTrigger = "webhookEnabled" | "githubEnabled" | "messagePro
 
 /** The routine's web-only triggers with their names, in the order the routine lists them. */
 export function routineWebTriggers(
-  routine: Pick<Routine, RoutineWebTrigger> & Partial<Pick<Routine, "eventFilters">>,
-): Array<{ key: RoutineWebTrigger; label: string; webhookPreset?: WebhookPresetId | null }> {
-  const webhookPreset = routine.webhookEnabled
-    ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
-    : undefined;
+  routine: Pick<Routine, RoutineWebTrigger>,
+): Array<{ key: RoutineWebTrigger; label: string }> {
   return [
-    ...(routine.webhookEnabled
-      ? [
-          {
-            key: "webhookEnabled" as const,
-            label: webhookPreset ? t`${webhookPreset.name} webhook` : t`Webhook`,
-            webhookPreset: webhookPreset?.id ?? null,
-          },
-        ]
-      : []),
+    ...(routine.webhookEnabled ? [{ key: "webhookEnabled" as const, label: t`Webhook` }] : []),
     ...(routine.githubEnabled ? [{ key: "githubEnabled" as const, label: t`Git event` }] : []),
     ...(routine.messageProvider
       ? [
@@ -51,43 +34,25 @@ const EVENT_TRIGGER: Partial<Record<RoutineWebTrigger, RoutineEventTrigger>> = {
   watch: "watch",
 };
 
-interface RoutineTriggerEntry {
-  key: string;
-  label: string;
-  isWebhook?: boolean;
-  webhookPreset?: WebhookPresetId | null;
-}
-
-function routineEventTriggerEntries(routine: Routine): RoutineTriggerEntry[] {
+/** The triggers that aren't schedules, by name, each with what narrows its events. */
+export function routineTriggerNames(routine: Routine): string[] {
   const locale = getActiveUiLocale();
-  const displayFilters = webhookFiltersWithoutPreset(routine.eventFilters);
   const narrowed = (label: string, trigger: RoutineEventTrigger | undefined) => {
-    const words = trigger ? routineEventFilterText(trigger, displayFilters[trigger], locale) : "";
+    const words = trigger
+      ? routineEventFilterText(trigger, routine.eventFilters[trigger], locale)
+      : "";
     return words ? t`${label} with ${words}` : label;
   };
   const web = routineWebTriggers(routine);
-  const pick = (keys: RoutineWebTrigger[]): RoutineTriggerEntry[] =>
+  const named = (keys: RoutineWebTrigger[]) =>
     web
       .filter((trigger) => keys.includes(trigger.key))
-      .map((trigger) => ({
-        key: trigger.key,
-        label: narrowed(trigger.label, EVENT_TRIGGER[trigger.key]),
-        ...(trigger.key === "webhookEnabled"
-          ? { isWebhook: true, webhookPreset: trigger.webhookPreset }
-          : {}),
-      }));
+      .map((trigger) => narrowed(trigger.label, EVENT_TRIGGER[trigger.key]));
   return [
-    ...pick(["webhookEnabled", "githubEnabled", "messageProvider"]),
-    ...(routine.emailSenders
-      ? [{ key: "email", label: narrowed(t`When an email arrives`, "email") }]
-      : []),
-    ...pick(["watch"]),
+    ...named(["webhookEnabled", "githubEnabled", "messageProvider"]),
+    ...(routine.emailSenders ? [narrowed(t`When an email arrives`, "email")] : []),
+    ...named(["watch"]),
   ];
-}
-
-/** The triggers that aren't schedules, by name, each with what narrows its events. */
-export function routineTriggerNames(routine: Routine): string[] {
-  return routineEventTriggerEntries(routine).map((entry) => entry.label);
 }
 
 function routineTriggers(routine: Routine): string {
@@ -108,25 +73,14 @@ function routineSchedule(routine: Routine, zone: string | undefined): string {
   return triggers && zone ? `${triggers} (${zone})` : triggers || zone || "";
 }
 
-/** Structured trigger rows for a routine's detail, keeping trigger identity separate from labels. */
-export function routineTriggerEntries(
-  routine: Routine,
-  deviceTimeZone: string | undefined,
-): RoutineTriggerEntry[] {
+/** One line per trigger for a routine's detail; schedules name their zone when it isn't the device's. */
+export function routineTriggerRows(routine: Routine, deviceTimeZone: string | undefined): string[] {
   const labels = cronLabels(getActiveUiLocale());
   const zone = routine.timezone === deviceTimeZone ? "" : ` (${routine.timezone})`;
   return [
-    ...routine.crons.map((cron, index) => ({
-      key: `cron:${index}:${cron}`,
-      label: `${formatCron(cron, labels)}${zone}`,
-    })),
-    ...routineEventTriggerEntries(routine),
+    ...routine.crons.map((cron) => `${formatCron(cron, labels)}${zone}`),
+    ...routineTriggerNames(routine),
   ];
-}
-
-/** One line per trigger for a routine's detail; schedules name their zone when it isn't the device's. */
-export function routineTriggerRows(routine: Routine, deviceTimeZone: string | undefined): string[] {
-  return routineTriggerEntries(routine, deviceTimeZone).map((entry) => entry.label);
 }
 
 /**

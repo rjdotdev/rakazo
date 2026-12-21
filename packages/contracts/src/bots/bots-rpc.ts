@@ -16,7 +16,6 @@ import {
 } from "../integrations/agent-import-setup.js";
 import { VaultImportInput, VaultImportResult } from "../integrations/vault-import.js";
 import { MemoryProviderDescriptorSchema } from "../models/provider-settings.js";
-import { WEBHOOK_SECRET_MAX_LENGTH, WEBHOOK_SECRET_MIN_LENGTH } from "../routines/routine.js";
 import { botId } from "../rpc/inputs.js";
 import { settingsScopeInput } from "../settings-scope.js";
 import { GroupSchema } from "../spaces/groups.js";
@@ -166,19 +165,10 @@ export const botsRpc = {
         webhookConfigured: z.literal(true),
       }),
     ),
+    /** Replaces the bot's webhook key with one a sender issued. */
     setWebhookSecret: oc
-      .input(
-        botId.extend({
-          secret: z.string().trim().min(WEBHOOK_SECRET_MIN_LENGTH).max(WEBHOOK_SECRET_MAX_LENGTH),
-        }),
-      )
-      .output(
-        z.object({
-          secret: z.string(),
-          path: z.string(),
-          webhookConfigured: z.literal(true),
-        }),
-      ),
+      .input(botId.extend({ secret: z.string().trim().min(16).max(512) }))
+      .output(z.object({ webhookConfigured: z.literal(true) })),
     /** Makes the bot's webhook key if it has none; `secret` is set only when this call made it. */
     ensureWebhookSecret: oc.input(botId).output(
       z.object({

@@ -6403,6 +6403,10 @@ msgstr "無法儲存上一個伺服器的工作階段"
 msgid "Could not save the server URL"
 msgstr "無法儲存伺服器網址"
 
+#: apps/web/src/pages/shell/use-routine-editor.ts
+msgid "Could not save the signing secret"
+msgstr ""
+
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not save this choice"
 msgstr "無法儲存此選擇"
@@ -8970,6 +8974,10 @@ msgstr "清除此核准後，下次即可選擇免持或手動控制。"
 msgid "Forgot password?"
 msgstr "忘記密碼？"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Format"
+msgstr ""
+
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Free"
@@ -9077,6 +9085,10 @@ msgstr "產生肖像"
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Generate a set"
 msgstr "產生一組"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Generic"
+msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -10317,6 +10329,14 @@ msgstr "限制工具"
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
 msgstr "忙線中"
+
+#: packages/i18n/src/routine-event-messages.ts
+msgid "Linear signature"
+msgstr ""
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Linear signing secret"
+msgstr ""
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -14508,12 +14528,20 @@ msgstr "取代"
 msgid "Replace API key"
 msgstr "替換 API 金鑰"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Replace bot signing secret?"
+msgstr ""
+
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Replace key"
 msgstr "替換金鑰"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Replace secret"
+msgstr ""
 
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Replace the computer provider and default model?"
@@ -15201,6 +15229,10 @@ msgstr "儲存組織存取權"
 #: apps/web/src/components/computers/SaveScreenshotButton.tsx
 msgid "Save screenshot"
 msgstr "儲存螢幕截圖"
+
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "Save secret"
+msgstr ""
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 msgid "Save section name"
@@ -17730,6 +17762,10 @@ msgstr "此檔案太大，無法匯入。"
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "此檔案過大,無法預覽。請分享檔案,以便在其他應用程式中開啟。"
 
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
+msgid "This immediately replaces the secret shared by every webhook and Git event routine on this bot."
+msgstr ""
+
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -18684,6 +18720,7 @@ msgid "Urgent"
 msgstr "緊急"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
+#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "URL"
 msgstr "網址"
 

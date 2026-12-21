@@ -13,7 +13,7 @@ export function InboundKeyRows({
   onHide,
   className,
 }: {
-  kind: "webhook" | "github" | "secret";
+  kind: "webhook" | "github";
   path: string;
   secret: string | null;
   onReveal: () => void;
@@ -23,9 +23,9 @@ export function InboundKeyRows({
   const { t } = useLingui();
   const hidden = "••••••••";
   const credential =
-    kind === "webhook"
-      ? { label: t`Header`, value: `Authorization: Bearer ${secret ?? hidden}` }
-      : { label: t`Secret`, value: secret ?? hidden };
+    kind === "github"
+      ? { label: t`Secret`, value: secret ?? hidden }
+      : { label: t`Header`, value: `Authorization: Bearer ${secret ?? hidden}` };
   return (
     <div className={cn("space-y-2", className)}>
       <CopyRow label={t`URL`} value={path} />
@@ -45,7 +45,7 @@ export function InboundKeyRows({
 }
 
 /** One labelled value a sender pastes into another service, with a copy button. */
-function CopyRow({
+export function CopyRow({
   label,
   value,
   copyable = true,

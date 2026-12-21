@@ -1,8 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CronFreq, CronPreset } from "@rakazo/core";
 import { CRON_FREQS, cronFromPreset, defaultCronPreset } from "@rakazo/core";
-import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { WEBHOOK_PRESETS, withWebhookPresetFilter } from "@rakazo/core/routine-presets";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -14,7 +12,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@rakazo/ui-web";
-import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus, Webhook } from "lucide-react";
+import { Clock, Eye, GitBranch, Globe, Mail, MessageSquare, Plus } from "lucide-react";
 import { cronFreqLabel } from "../../../lib/routines/cron";
 import type { RoutineDraftState } from "../../../lib/routines/routine-draft";
 import { emptyWatchDraft } from "../../../lib/routines/routine-draft";
@@ -50,16 +48,8 @@ export function AddTriggerMenu({
   }
 
   // A bot that outside events start never gets the owner's computer, nor does a watch's run.
-  async function addWebhook(preset: WebhookPresetId | null = null) {
-    const existingWhere = draft.eventWhere.webhook ?? draft.savedEventFilters.webhook?.where;
-    const nextWhere = withWebhookPresetFilter(existingWhere, preset);
-    const hasEventWhere = Object.keys(nextWhere).length > 0 || Boolean(existingWhere);
-    onChange({
-      ...draft,
-      webhookEnabled: true,
-      useComputer: false,
-      ...(hasEventWhere ? { eventWhere: { ...draft.eventWhere, webhook: nextWhere } } : {}),
-    });
+  async function addWebhook() {
+    onChange({ ...draft, webhookEnabled: true, useComputer: false });
     if (!webhookConfigured) {
       await onEnsureWebhook();
     }
@@ -147,20 +137,6 @@ export function AddTriggerMenu({
           <Globe />
           <Trans>Webhook</Trans>
         </DropdownMenuItem>
-
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger disabled={draft.webhookEnabled}>
-            <Webhook />
-            <Trans>Webhook preset</Trans>
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="min-w-[170px]">
-            {WEBHOOK_PRESETS.map((preset) => (
-              <DropdownMenuItem key={preset.id} onClick={() => void addWebhook(preset.id)}>
-                {preset.name}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>
   );

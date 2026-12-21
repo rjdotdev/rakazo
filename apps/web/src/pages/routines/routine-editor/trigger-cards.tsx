@@ -6,19 +6,8 @@ import type {
   RoutineEventTrigger,
   RoutineEventWhere,
 } from "@rakazo/contracts";
-import {
-  RESTOCK_VARIANT_MAX,
-  ROUTINE_WATCH_MIN_MINUTES,
-  WEBHOOK_SECRET_MAX_LENGTH,
-  WEBHOOK_SECRET_MIN_LENGTH,
-} from "@rakazo/contracts";
-import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import {
-  mcpEventLabel,
-  WEBHOOK_PRESETS,
-  webhookFiltersWithoutPreset,
-  webhookPresetById,
-} from "@rakazo/core/routine-presets";
+import { RESTOCK_VARIANT_MAX, ROUTINE_WATCH_MIN_MINUTES } from "@rakazo/contracts";
+import { mcpEventLabel } from "@rakazo/core/routine-presets";
 import { routineEventFieldText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import {
   Button,
@@ -52,7 +41,7 @@ import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useSave } from "../../../lib/query/query";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
-import { InboundKeyRows } from "./inbound-key-rows";
+import { CopyRow, InboundKeyRows } from "./inbound-key-rows";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
@@ -420,13 +409,11 @@ export function InboundTriggerCard({
   path,
   secret,
   configured,
-  preset,
-  onPresetChange,
-  onSetSecret,
   onRemove,
   onRotate,
   onReveal,
   onHide,
+  format,
   children,
 }: {
   kind: "webhook" | "github";
@@ -434,39 +421,21 @@ export function InboundTriggerCard({
   path: string;
   secret: string | null;
   configured: boolean;
-  preset?: WebhookPresetId | null;
-  onPresetChange?: (preset: WebhookPresetId | null) => void;
-  onSetSecret?: (secret: string) => Promise<boolean>;
   onRemove: () => void;
   onRotate: () => void;
   onReveal: () => void;
   onHide: () => void;
+  /** How a webhook sender signs; `linear` takes Linear's own secret instead of the key. */
+  format?: {
+    linear: boolean;
+    onChange: (linear: boolean) => void;
+    onSaveSecret: (secret: string) => Promise<boolean>;
+  };
   /** What narrows its events. */
   children?: ReactNode;
 }) {
   const { t } = useLingui();
-  const id = useId();
-  const [editingSecret, setEditingSecret] = useState(false);
-  const [confirmingSecret, setConfirmingSecret] = useState(false);
-  const [customSecret, setCustomSecret] = useState("");
-  const saveSecret = useSave({
-    save: async (value: string) => (onSetSecret ? onSetSecret(value) : false),
-    onSaved: (ok) => {
-      setConfirmingSecret(false);
-      if (ok) {
-        setCustomSecret("");
-        setEditingSecret(false);
-      }
-    },
-  });
-  const selectedPreset = kind === "webhook" ? webhookPresetById(preset) : undefined;
-  const presetHeader = selectedPreset?.signatureHeader;
-  const presetFields = selectedPreset?.fields.join(", ");
-  const trimmedSecret = customSecret.trim();
-  const canSaveSecret =
-    trimmedSecret.length >= WEBHOOK_SECRET_MIN_LENGTH &&
-    trimmedSecret.length <= WEBHOOK_SECRET_MAX_LENGTH &&
-    !saveSecret.pending;
+  const linear = format?.linear;
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -476,15 +445,9 @@ export function InboundTriggerCard({
           <Globe size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         )}
         <span className="flex-1 text-body-lg text-foreground">
-          {kind === "github" ? (
-            <Trans>Git event</Trans>
-          ) : selectedPreset ? (
-            t`${selectedPreset.name} webhook`
-          ) : (
-            <Trans>When a webhook fires</Trans>
-          )}
+          {kind === "github" ? <Trans>Git event</Trans> : <Trans>When a webhook fires</Trans>}
         </span>
-        {saved && configured ? (
+        {saved && configured && !linear ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -503,11 +466,6 @@ export function InboundTriggerCard({
                 <RefreshCw />
                 <Trans>Rotate key</Trans>
               </DropdownMenuItem>
-              {kind === "webhook" && onSetSecret ? (
-                <DropdownMenuItem onClick={() => setEditingSecret(true)}>
-                  <Trans>Use existing secret</Trans>
-                </DropdownMenuItem>
-              ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
         ) : null}
@@ -521,28 +479,30 @@ export function InboundTriggerCard({
           <X />
         </Button>
       </div>
-      {kind === "webhook" && onPresetChange ? (
-        <Field orientation="horizontal" className="mt-2.5 w-fit">
-          <FieldLabel htmlFor={`${id}-format`} className="font-normal text-muted-foreground">
+      {format ? (
+        <Field className="mt-2.5">
+          <FieldLabel className="font-normal">
             <Trans>Format</Trans>
           </FieldLabel>
-          <OptionSelect<string>
-            id={`${id}-format`}
+          <OptionSelect<"generic" | "linear">
             aria-label={t`Format`}
-            value={selectedPreset?.id ?? "custom"}
-            onValueChange={(value) =>
-              onPresetChange(value === "custom" ? null : (webhookPresetById(value)?.id ?? null))
-            }
+            value={linear ? "linear" : "generic"}
+            onValueChange={(value) => format.onChange(value === "linear")}
             options={[
-              { value: "custom", label: t`Custom` },
-              ...WEBHOOK_PRESETS.map((item) => ({ value: item.id, label: item.name })),
+              { value: "generic", label: t`Generic` },
+              { value: "linear", label: "Linear" },
             ]}
           />
         </Field>
       ) : null}
-      {saved && configured ? (
+      {saved && configured && format?.linear ? (
+        <div className="mt-2.5 space-y-2">
+          <CopyRow label={t`URL`} value={path} />
+          <SigningSecretField onSave={format.onSaveSecret} />
+        </div>
+      ) : saved && configured ? (
         <InboundKeyRows
-          kind={selectedPreset ? "secret" : kind}
+          kind={kind}
           path={path}
           secret={secret}
           onReveal={onReveal}
@@ -554,77 +514,57 @@ export function InboundTriggerCard({
           <Trans>Available after saving</Trans>
         </p>
       )}
-      {editingSecret && onSetSecret ? (
-        <div className="mt-2.5 space-y-2 rounded-lg border border-border p-2.5">
-          <Field>
-            <FieldLabel htmlFor={`${id}-custom-secret`} className="font-normal">
-              <Trans>Signing secret</Trans>
-            </FieldLabel>
-            <Input
-              id={`${id}-custom-secret`}
-              type="password"
-              autoComplete="off"
-              value={customSecret}
-              maxLength={WEBHOOK_SECRET_MAX_LENGTH}
-              onChange={(event) => setCustomSecret(event.target.value)}
-            />
-          </Field>
-          <div className="flex items-center gap-2">
-            <Button
-              size="xs"
-              disabled={!canSaveSecret}
-              onClick={() =>
-                configured ? setConfirmingSecret(true) : saveSecret.run(trimmedSecret)
-              }
-            >
-              {saveSecret.pending ? t`Saving…` : t`Save secret`}
-            </Button>
-            <Button
-              variant="ghost"
-              size="xs"
-              disabled={saveSecret.pending}
-              onClick={() => {
-                setConfirmingSecret(false);
-                setCustomSecret("");
-                setEditingSecret(false);
-              }}
-            >
-              <Trans>Cancel</Trans>
-            </Button>
-          </div>
-        </div>
-      ) : null}
-      {confirmingSecret && onSetSecret ? (
+      {children}
+    </div>
+  );
+}
+
+/** Takes a sender's signing secret, saved apart from the routine once confirmed. */
+function SigningSecretField({ onSave }: { onSave: (secret: string) => Promise<boolean> }) {
+  const id = useId();
+  const [secret, setSecret] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const save = useSave({
+    sensitive: true,
+    save: onSave,
+    onSaved: (saved) => {
+      setConfirming(false);
+      if (saved) setSecret("");
+    },
+  });
+  return (
+    <Field>
+      <FieldLabel htmlFor={id} className="font-normal">
+        <Trans>Linear signing secret</Trans>
+      </FieldLabel>
+      <div className="flex gap-2">
+        <Input
+          id={id}
+          type="password"
+          autoComplete="off"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+        />
+        <Button variant="outline" disabled={!secret.trim()} onClick={() => setConfirming(true)}>
+          <Trans>Save secret</Trans>
+        </Button>
+      </div>
+      {confirming ? (
         <ConfirmDialog
-          onCancel={() => setConfirmingSecret(false)}
           title={<Trans>Replace bot signing secret?</Trans>}
           description={
             <Trans>
-              This immediately replaces the secret shared by all webhook and Git event routines on
-              this bot, even if you discard this draft.
+              This immediately replaces the secret shared by every webhook and Git event routine on
+              this bot.
             </Trans>
           }
-          confirmLabel={saveSecret.pending ? t`Saving…` : t`Replace secret`}
-          busy={saveSecret.pending}
-          onConfirm={() => saveSecret.run(trimmedSecret)}
+          confirmLabel={<Trans>Replace secret</Trans>}
+          busy={save.pending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => save.run(secret.trim())}
         />
       ) : null}
-      {presetHeader && presetFields ? (
-        <div className="mt-2 space-y-0.5 px-0.5 text-body-sm text-muted-foreground">
-          <p>
-            <Trans>
-              Signed with <span className="font-mono text-label">{presetHeader}</span>
-            </Trans>
-          </p>
-          <p>
-            <Trans>
-              Filter fields: <span className="font-mono text-label">{presetFields}</span>
-            </Trans>
-          </p>
-        </div>
-      ) : null}
-      {children}
-    </div>
+    </Field>
   );
 }
 
@@ -665,11 +605,7 @@ export function EventWhereList({
   onRemove: (field: string) => void;
 }) {
   const { t, i18n } = useLingui();
-  const fields = Object.entries(
-    trigger === "webhook"
-      ? (webhookFiltersWithoutPreset({ webhook: { where } }).webhook?.where ?? {})
-      : where,
-  );
+  const fields = Object.entries(where);
   if (fields.length === 0) return null;
   return (
     <ul className="mt-2 space-y-1">

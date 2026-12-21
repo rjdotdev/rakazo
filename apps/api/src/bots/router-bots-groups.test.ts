@@ -964,11 +964,6 @@ describe("shared space bot permissions", () => {
     await expect(client.bots.rotateWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
-    await expect(
-      client.bots.setWebhookSecret({ botId: "bot-1", secret: "provider-secret-12345" }),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
     await expect(client.bots.ensureWebhookSecret({ botId: "bot-1" })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
@@ -985,84 +980,5 @@ describe("shared space bot permissions", () => {
       webhookConfigured: true,
     });
     expect(secrets.put).not.toHaveBeenCalled();
-  });
-
-  it("refuses setWebhookSecret on a prior router without rotating the existing key, and accepts both RPCs on the current router", async () => {
-    const actor: Actor = {
-      spaceId: "space-1",
-      userId: "creator-1",
-      email: "creator@example.test",
-      isDeploymentOwner: false,
-    };
-    const stored: string[] = [];
-    let currentSecretId: string | null = "secret-old";
-    const bot = {
-      id: "bot-1",
-      spaceId: "space-1",
-      userId: "creator-1",
-      archivedAt: null,
-      webhookSecretId: currentSecretId,
-      thread: null,
-      computer: null,
-    };
-    const prisma = {
-      bot: {
-        findFirst: vi.fn(async () => bot),
-        findUnique: vi.fn(async () => ({ webhookSecretId: currentSecretId })),
-        update: vi.fn(async ({ data }: { data: { webhookSecretId: string } }) => {
-          currentSecretId = data.webhookSecretId;
-          bot.webhookSecretId = currentSecretId;
-          return bot;
-        }),
-      },
-      secret: {
-        create: vi.fn(async () => ({})),
-        deleteMany: vi.fn(async () => ({ count: 1 })),
-      },
-      $queryRaw: vi.fn(async () => [{ webhookSecretId: currentSecretId }]),
-      $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
-    };
-    const secrets = {
-      put: vi.fn(async (plaintext: string) => {
-        stored.push(plaintext);
-        return { id: `secret-${stored.length}`, ref: "ref", ciphertext: "sealed" };
-      }),
-      delete: vi.fn(async () => undefined),
-      isRemote: () => false,
-    };
-    const deps = {
-      prisma,
-      secrets,
-      env: { webOrigin: "https://example.test", inboundEmailDomain: "bots.example.test" },
-    } as unknown as RouterDeps;
-    const router = createRouter(deps);
-    const { setWebhookSecret: _removed, ...priorBots } = router.bots;
-    const priorHandler = new RPCHandler({ ...router, bots: priorBots });
-    const refused = await priorHandler.handle(
-      new Request("http://127.0.0.1/rpc/bots/setWebhookSecret", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          json: { botId: "bot-1", secret: "provider-secret-12345" },
-        }),
-      }),
-      { prefix: "/rpc", context: { actor } as never },
-    );
-    expect(refused.matched).toBe(false);
-    expect(secrets.put).not.toHaveBeenCalled();
-    expect(currentSecretId).toBe("secret-old");
-
-    const client = createRouterClient(router, { context: { actor } as never });
-    const set = await client.bots.setWebhookSecret({
-      botId: "bot-1",
-      secret: "  provider-secret-12345  ",
-    });
-    expect(set.secret).toBe("provider-secret-12345");
-    expect(set.webhookConfigured).toBe(true);
-    const rotated = await client.bots.rotateWebhookSecret({ botId: "bot-1" });
-    expect(rotated.secret).not.toBe("provider-secret-12345");
-    expect(rotated.secret.length).toBeGreaterThanOrEqual(16);
-    expect(rotated.webhookConfigured).toBe(true);
-    expect(stored).toEqual(["provider-secret-12345", rotated.secret]);
   });
 });

@@ -1,6 +1,6 @@
 import type { Routine } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { routineRowDetail, routineTriggerEntries, routineTriggerRows } from "./routine.js";
+import { routineRowDetail, routineTriggerRows } from "./routine.js";
 
 function routine(partial: Partial<Routine>): Routine {
   return {
@@ -69,43 +69,6 @@ describe("routineTriggerRows", () => {
     expect(
       routineTriggerRows(routine({ crons: ["0 9 * * 1"], timezone: "Europe/Berlin" }), "UTC"),
     ).toEqual(["Every Monday at 9:00 AM (Europe/Berlin)"]);
-  });
-
-  it("keeps webhook trigger identity and preset across filters", () => {
-    expect(
-      routineTriggerEntries(
-        routine({
-          webhookEnabled: true,
-          eventFilters: {
-            webhook: { contains: ["urgent"], where: { webhook_preset: ["linear"] } },
-          },
-        }),
-        "UTC",
-      ),
-    ).toEqual([
-      {
-        key: "webhookEnabled",
-        label: 'Linear webhook with "urgent"',
-        isWebhook: true,
-        webhookPreset: "linear",
-      },
-    ]);
-    expect(
-      routineTriggerEntries(
-        routine({
-          webhookEnabled: true,
-          eventFilters: { webhook: { contains: ["invoice"] } },
-        }),
-        "UTC",
-      ),
-    ).toEqual([
-      {
-        key: "webhookEnabled",
-        label: 'Webhook with "invoice"',
-        isWebhook: true,
-        webhookPreset: null,
-      },
-    ]);
   });
 
   it("uses the server's delay status, without diagnosing worker health", () => {

@@ -7,7 +7,6 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetI18nForTests } from "../../lib/i18n/i18n";
-import { beginWebhookKeyReplace } from "../../lib/routines/webhook-key-state";
 import { WebhookKeyButton } from "./routine-event-row";
 
 const state = vi.hoisted(() => ({
@@ -111,25 +110,6 @@ it("reads the bot's key back and shows it with its URL, each ready to copy", asy
   expect(state.copy).toHaveBeenCalledWith("key-123");
 });
 
-it("shows the signature header instead of bearer auth for webhook presets", async () => {
-  state.rpc.mockResolvedValue({ secret: "whsec-123" });
-  act(() =>
-    root.render(
-      <WebhookKeyButton botId="bot-1" title="Linear issues" preset="linear" color="gray" />,
-    ),
-  );
-  await press();
-  await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
-  const [title, body, buttons] = state.alert.mock.calls[0]!;
-  expect(title).toBe("Linear issues");
-  expect(body).toBe(
-    "https://app.example.test/api/v1/bots/bot-1/webhook\n\nSigned with Linear-Signature\nwhsec-123",
-  );
-  expect(body).not.toContain("Bearer");
-  buttons[1].onPress();
-  expect(state.copy).toHaveBeenCalledWith("whsec-123");
-});
-
 it("asks the person to confirm it's them, and shows nothing when they decline", async () => {
   state.rpc.mockRejectedValue(identityRequired());
   state.confirmIdentity.mockResolvedValue(false);
@@ -154,24 +134,4 @@ it("never shows a key that arrives after the person left the chat", async () => 
   act(() => root.render(<WebhookKeyButton botId="bot-1" title="Deploy check" color="gray" />));
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(state.alert).not.toHaveBeenCalled();
-});
-
-it("drops a pending reveal when the bot's secret is replaced and skips reveals while replacing", async () => {
-  const pending = deferred<{ secret: string }>();
-  state.rpc.mockReturnValueOnce(pending.promise);
-  await press();
-  await vi.waitFor(() => expect(state.rpc).toHaveBeenCalledTimes(1));
-
-  const finish = beginWebhookKeyReplace("bot-1");
-  await press();
-  expect(state.rpc).toHaveBeenCalledTimes(1);
-
-  finish();
-  await act(async () => pending.resolve({ secret: "key-revoked" }));
-  expect(state.alert).not.toHaveBeenCalled();
-
-  state.rpc.mockResolvedValueOnce({ secret: "key-new" });
-  await press();
-  await vi.waitFor(() => expect(state.alert).toHaveBeenCalledTimes(1));
-  expect(state.alert.mock.calls[0]![1]).toContain("key-new");
 });

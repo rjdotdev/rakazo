@@ -43,9 +43,16 @@ vi.mock("../api/user-error", () => ({
   errorText: (cause: unknown, fallback: string) =>
     cause instanceof Error && cause.message ? cause.message : fallback,
 }));
-vi.mock("./routine", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./routine")>()),
+vi.mock("./routine", () => ({
   deviceTimeZone: () => "UTC",
+  routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
+    "Every day at 9:00 AM",
+    ...(routine.webhookEnabled ? ["Webhook"] : []),
+  ],
+  routineWebTriggers: (routine: { webhookEnabled?: boolean; messageProvider?: string | null }) => [
+    ...(routine.webhookEnabled ? [{ key: "webhookEnabled", label: "Webhook" }] : []),
+    ...(routine.messageProvider ? [{ key: "messageProvider", label: "Chat" }] : []),
+  ],
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children, footer }: { children?: ReactNode; footer?: string }) =>
@@ -95,9 +102,6 @@ vi.mock("../../components/ui/growing-text-input", () => ({ GrowingTextInput: () 
 vi.mock("../../components/routines/routine-end-date", () => ({ RoutineEndDate: () => null }));
 vi.mock("../../components/routines/routine-email-trigger", () => ({
   RoutineEmailTrigger: () => null,
-}));
-vi.mock("../../components/routines/webhook-secret-row", () => ({
-  WebhookSecretRow: () => createElement("span", null, "Use existing secret"),
 }));
 vi.mock("../../components/bots/bot-email", () => ({
   useBotEmail: () => ({ address: null, ownerDomain: "", setAddress: () => undefined }),
@@ -156,7 +160,6 @@ const routine = {
   name: "Report",
   prompt: "Prepare the report.",
   crons: ["0 9 * * *"],
-  timezone: "UTC",
   active: true,
   nextRunAt: "2026-11-05T09:00:00.000Z",
   scheduleDelayed: true,
@@ -239,71 +242,6 @@ it("adds a webhook, makes the bot's key on save, then saves the trigger", async 
   );
 });
 
-it("adds a webhook preset, labels it, and persists its discriminator in eventFilters", async () => {
-  await press("Edit routine");
-  await press("Linear webhook");
-  expect(container.textContent).toContain("Remove Linear webhook");
-  await press("Save");
-  expect(state.saveBotRoutine).toHaveBeenCalledWith(
-    "bot-1",
-    {
-      update: {
-        routineId: "routine-1",
-        webhookEnabled: true,
-        eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
-      },
-    },
-    { addsWebhook: true },
-  );
-});
-
-it("drops a removed chat filter when adding a webhook preset in the same edit", async () => {
-  const chatted = {
-    ...routine,
-    messageProvider: "slack",
-    eventFilters: { chat: { contains: ["invoice"] } },
-  };
-  state.useBotRoutines.mockReturnValue({ routines: [chatted] });
-  state.saveBotRoutine.mockImplementation(async () => chatted);
-  await press("Edit routine");
-  await press("Remove Slack message");
-  const [, , buttons] = state.alert.mock.calls.at(-1) as [
-    string,
-    string,
-    Array<{ text: string; onPress?: () => void }>,
-  ];
-  act(() => buttons.find((button) => button.text === "Remove")?.onPress?.());
-  await press("Linear webhook");
-  await press("Save");
-  expect(state.saveBotRoutine).toHaveBeenCalledWith(
-    "bot-1",
-    {
-      update: {
-        routineId: "routine-1",
-        messageProvider: null,
-        webhookEnabled: true,
-        eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
-      },
-    },
-    { addsWebhook: true },
-  );
-});
-
-it("drops the old preset label when switching a saved preset webhook to Custom", async () => {
-  const linear = {
-    ...routine,
-    webhookEnabled: true,
-    eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
-  };
-  state.useBotRoutines.mockReturnValue({ routines: [linear] });
-  await press("Edit routine");
-  expect(container.textContent).toContain("Remove Linear webhook");
-  await press("Remove Linear webhook");
-  await press("Webhook");
-  expect(container.textContent).toContain("Remove Webhook");
-  expect(container.textContent).not.toContain("Remove Linear webhook");
-});
-
 it("confirms before removing a chat app whose message filter would go with it", async () => {
   const chatted = {
     ...routine,
@@ -313,16 +251,16 @@ it("confirms before removing a chat app whose message filter would go with it", 
   state.useBotRoutines.mockReturnValue({ routines: [chatted] });
   state.saveBotRoutine.mockImplementation(async () => chatted);
   await press("Edit routine");
-  await press("Remove Slack message");
-  expect(container.textContent).toContain("Remove Slack message");
+  await press("Remove Chat");
+  expect(container.textContent).toContain("Remove Chat");
   const [title, , buttons] = state.alert.mock.calls.at(-1) as [
     string,
     string,
     Array<{ text: string; onPress?: () => void }>,
   ];
-  expect(title).toBe("Remove Slack message?");
+  expect(title).toBe("Remove Chat?");
   await act(async () => buttons.find((button) => button.text === "Remove")?.onPress?.());
-  expect(container.textContent).not.toContain("Remove Slack message");
+  expect(container.textContent).not.toContain("Remove Chat");
   await press("Save");
   expect(state.saveBotRoutine).toHaveBeenCalledWith(
     "bot-1",
@@ -372,25 +310,6 @@ it("offers the webhook key on another member's routine, for the bot's creator", 
   });
   await act(async () => root.render(createElement(RoutineDetail)));
   expect(container.textContent).toContain("Show webhook key");
-  expect(container.textContent).not.toContain("Use existing secret");
-});
-
-it("keeps the webhook key and provider secret action visible for filtered preset routines", async () => {
-  state.useBotRoutines.mockReturnValue({
-    routines: [
-      {
-        ...routine,
-        webhookEnabled: true,
-        eventFilters: {
-          webhook: { contains: ["urgent"], where: { webhook_preset: ["linear"] } },
-        },
-      },
-    ],
-  });
-  await act(async () => root.render(createElement(RoutineDetail)));
-  expect(container.textContent).toContain('Linear webhook with "urgent"');
-  expect(container.textContent).toContain("Show webhook key");
-  expect(container.textContent).toContain("Use existing secret");
 });
 
 async function startDelete() {

@@ -208,7 +208,8 @@ function RoutineShot() {
         onTestRun={() => undefined}
         onDelete={() => undefined}
         onEnsureWebhook={async () => undefined}
-        onRotateWebhook={async () => true}
+        onRotateWebhook={async () => undefined}
+        onSetWebhookSecret={async () => false}
         onRevealWebhook={async () => undefined}
         onHideWebhook={() => undefined}
       />

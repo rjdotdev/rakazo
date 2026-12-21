@@ -56,15 +56,9 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let latestDraft: RoutineDraftState;
 
-const onRotateWebhook = vi.fn(async (_secret?: string) => true);
+const onSetWebhookSecret = vi.fn(async () => true);
 
-function Harness({
-  editing,
-  webhookConfigured = false,
-}: {
-  editing: Routine | null;
-  webhookConfigured?: boolean;
-}) {
+function Harness({ editing }: { editing: Routine | null }) {
   const [draft, setDraft] = useState(
     editing ? draftStateFromRoutine(editing) : emptyRoutineDraftState(),
   );
@@ -77,7 +71,7 @@ function Harness({
       onChange={setDraft}
       editing={editing}
       timezone="UTC"
-      webhook={{ path: "/hook", secret: null, configured: webhookConfigured }}
+      webhook={{ path: "/hook", secret: null, configured: Boolean(editing?.webhookEnabled) }}
       githubPath="/github"
       messageProviders={[]}
       saving={false}
@@ -91,7 +85,8 @@ function Harness({
       onTestRun={noop}
       onDelete={noop}
       onEnsureWebhook={async () => {}}
-      onRotateWebhook={onRotateWebhook}
+      onRotateWebhook={async () => {}}
+      onSetWebhookSecret={onSetWebhookSecret}
       onRevealWebhook={async () => {}}
       onHideWebhook={noop}
     />
@@ -115,11 +110,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(editing: Routine | null, webhookConfigured = false) {
+async function render(editing: Routine | null) {
   await act(async () =>
     root.render(
       <I18nProvider i18n={i18n}>
-        <Harness editing={editing} webhookConfigured={webhookConfigured} />
+        <Harness editing={editing} />
       </I18nProvider>,
     ),
   );
@@ -303,58 +298,23 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
 });
 
-it("hydrates a saved webhook preset and hides its discriminator from EventWhereList", async () => {
+it("takes a Linear signing secret only after confirming it replaces the bot's", async () => {
   await render({
     ...routine,
     webhookEnabled: true,
-    eventFilters: { webhook: { where: { webhook_preset: ["linear"], team: ["ENG"] } } },
+    eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
   } as Routine);
-  expect(host.textContent).toContain("Linear webhook");
-  expect(host.textContent).toContain("Signed with Linear-Signature");
-  expect(host.textContent).toContain('team has "ENG"');
-  expect(host.textContent).not.toContain('webhook_preset has "linear"');
-});
-
-it("confirms before replacing the bot-wide signing secret when configured", async () => {
-  await render(
-    {
-      ...routine,
-      webhookEnabled: true,
-      eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
-    } as Routine,
-    true,
-  );
-  await act(async () => button("Key options").click());
-  const useExisting = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((el) =>
-    el.textContent?.includes("Use existing secret"),
-  );
-  expect(useExisting).toBeDefined();
-  await act(async () => useExisting!.click());
-
-  const input = host.querySelector<HTMLInputElement>('input[type="password"]');
-  expect(input).not.toBeNull();
+  expect(document.body.textContent).not.toContain("webhook_preset");
+  const input = host.querySelector('input[type="password"]') as HTMLInputElement;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-      input!,
-      "provider-signing-secret-123",
-    );
-    input!.dispatchEvent(new Event("input", { bubbles: true }));
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "lin_wh_example_secret");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => button("Save secret").click());
-  const dialog = document.querySelector('[role="alertdialog"]');
-  expect(dialog?.textContent).toContain("Replace bot signing secret?");
-  expect(onRotateWebhook).not.toHaveBeenCalled();
-
-  const dialogCancel = [...dialog!.querySelectorAll<HTMLButtonElement>("button")].find((el) =>
-    el.textContent?.includes("Cancel"),
-  );
-  await act(async () => dialogCancel!.click());
-  expect(onRotateWebhook).not.toHaveBeenCalled();
-
-  await act(async () => button("Save secret").click());
+  expect(onSetWebhookSecret).not.toHaveBeenCalled();
   await act(async () => button("Replace secret").click());
-  expect(onRotateWebhook).toHaveBeenCalledTimes(1);
-  expect(onRotateWebhook).toHaveBeenCalledWith("provider-signing-secret-123");
+  expect(onSetWebhookSecret).toHaveBeenCalledWith("lin_wh_example_secret", expect.anything());
 });
 
 it("edits a restock watch's page and variant and shows what its last check saw", async () => {

@@ -17,7 +17,6 @@ import {
   routineMessagingApp,
   wallClock,
 } from "@rakazo/core";
-import { WEBHOOK_PRESETS, webhookPresetById } from "@rakazo/core/routine-presets";
 import { routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -28,7 +27,6 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
-import { WebhookSecretRow } from "../components/routines/webhook-secret-row";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -48,7 +46,7 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import type { RoutineWebTrigger } from "../lib/routines/routine";
-import { deviceTimeZone, routineTriggerEntries, routineWebTriggers } from "../lib/routines/routine";
+import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
@@ -193,8 +191,10 @@ function RoutineView({
     save: (_, send) => send("routines/testRun", { routineId: routine.id }),
     onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
   });
-  const triggers = routineTriggerEntries(routine, deviceTimeZone());
-  const webhookTrigger = triggers.find((trigger) => trigger.isWebhook);
+  const triggers = routineTriggerRows(routine, deviceTimeZone());
+  const webhookLabel = routineWebTriggers(routine).find(
+    (trigger) => trigger.key === "webhookEnabled",
+  )?.label;
   const nextRun =
     !routine.active || !routine.nextRunAt
       ? null
@@ -281,22 +281,20 @@ function RoutineView({
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
           <SettingsRow
-            key={trigger.key}
-            title={trigger.label}
+            key={trigger}
+            title={trigger}
             trailing={
               // The key is the bot creator's, whoever owns the routine, as in the chat row.
-              trigger.isWebhook ? (
+              trigger === webhookLabel ? (
                 <WebhookKeyButton
                   botId={botId}
                   title={routine.name}
-                  preset={trigger.webhookPreset}
                   color={tokens.mutedForeground}
                 />
               ) : undefined
             }
           />
         ))}
-        {webhookTrigger?.webhookPreset ? <WebhookSecretRow botId={botId} /> : null}
         {nextRun ? <SettingsRow key="next" title={t`Next run`} value={nextRun} /> : null}
         {routine.endsAt ? (
           <SettingsRow
@@ -502,24 +500,14 @@ function RoutineEditor({
           label: routineMessageTriggerLabel(provider),
         }))
       : []),
-    ...(kept.webhookEnabled
-      ? []
-      : [
-          { key: "webhook", label: t`Webhook` },
-          ...WEBHOOK_PRESETS.map((preset) => ({
-            key: `webhook:${preset.id}`,
-            label: t`${preset.name} webhook`,
-          })),
-        ]),
+    ...(kept.webhookEnabled ? [] : [{ key: "webhook", label: t`Webhook` }]),
   ];
   function removeWebTrigger(trigger: { key: RoutineWebTrigger; label: string }) {
     const remove = () =>
       update(
-        trigger.key === "webhookEnabled"
-          ? { webhookEnabled: false, webhookPreset: null }
-          : trigger.key === "githubEnabled"
-            ? { githubEnabled: false }
-            : { [trigger.key]: null },
+        trigger.key === "webhookEnabled" || trigger.key === "githubEnabled"
+          ? { [trigger.key]: false }
+          : { [trigger.key]: null },
       );
     // The server drops a chat filter with its chat app, so say so before the trigger widens.
     if (trigger.key !== "messageProvider" || !source?.eventFilters.chat) return remove();
@@ -537,12 +525,7 @@ function RoutineEditor({
     // A bot that outside events start never gets the owner's computer.
     // Turned off, not left unset, so the save revokes the approval as web does.
     if (key === "email") update({ emailSenders: "owner", useComputer: false });
-    if (key === "webhook" || key.startsWith("webhook:")) {
-      const preset = key.startsWith("webhook:")
-        ? webhookPresetById(key.slice("webhook:".length))
-        : undefined;
-      update({ webhookEnabled: true, webhookPreset: preset?.id ?? null, useComputer: false });
-    }
+    if (key === "webhook") update({ webhookEnabled: true, useComputer: false });
     if (key.startsWith("chat:")) {
       update({ messageProvider: key.slice("chat:".length), useComputer: false });
     }
