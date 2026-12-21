@@ -440,6 +440,11 @@
       "development": "./src/node/zip-central-directory.ts",
       "default": "./src/node/zip-central-directory.ts"
     },
+    "./node/test-zip": {
+      "types": "./src/node/zip-central-directory.test-support.ts",
+      "development": "./src/node/zip-central-directory.test-support.ts",
+      "default": "./src/node/zip-central-directory.test-support.ts"
+    },
     "./vault": {
       "types": "./src/integrations/vault.ts",
       "development": "./src/integrations/vault.ts",

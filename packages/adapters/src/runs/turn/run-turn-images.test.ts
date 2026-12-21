@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { blocksToAgentHistoryText } from "@rakazo/core";
+import { buildStoredZip, streamOf } from "@rakazo/core/node/test-zip";
 import sharp from "sharp";
 import { expect, it, vi } from "vitest";
 import {
@@ -7,7 +8,6 @@ import {
   MODEL_IMAGE_MAX_RAW_BYTES,
   TOOL_IMAGE_MAX_EDGE,
 } from "../../media/tool-result-image.js";
-import { buildStoredZip, streamOf } from "../../storage/thread-artifacts.test-support.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   claimRunSteering,

@@ -7,6 +7,7 @@ import {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/contracts";
+import { buildStoredZip, streamOf } from "@rakazo/core/node/test-zip";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +17,6 @@ import {
 } from "../../approvals/review-target-sources.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
-import { buildStoredZip, streamOf } from "../../storage/thread-artifacts.test-support.js";
 import { selectRunTools } from "../assembly/run-assembly-capabilities.js";
 import * as runMessages from "../assembly/run-messages.js";
 import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";

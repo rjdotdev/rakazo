@@ -283,8 +283,9 @@ async function readZipListingFromStore(
   context: AdapterContext,
   maxBytes: number,
   maxEntries: number,
+  spoolDir = tmpdir(),
 ): Promise<Omit<Extract<ZipArchiveListingResult, { status: "ok" }>, "name"> | "unavailable"> {
-  const spoolPath = path.join(tmpdir(), `${ZIP_INSPECT_SPOOL_PREFIX}${randomUUID()}`);
+  const spoolPath = path.join(spoolDir, `${ZIP_INSPECT_SPOOL_PREFIX}${randomUUID()}`);
   const handle = await open(spoolPath, "wx+", 0o600);
   let size = 0;
   try {
@@ -330,6 +331,7 @@ export async function listCurrentTurnZipArchives(
     prisma: PrismaClient;
     artifacts: ArtifactStore;
     maxUploadSizeBytes?: number;
+    spoolDir?: string;
   },
   blocks: MessageBlock[] | undefined,
   context: AdapterContext,
@@ -360,6 +362,7 @@ export async function listCurrentTurnZipArchives(
         context,
         maxBytes,
         maxEntries,
+        deps.spoolDir,
       );
       if (listing === "unavailable") {
         results.push({ name: row.name, status: "unavailable" });

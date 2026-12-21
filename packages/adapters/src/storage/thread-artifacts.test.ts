@@ -1,5 +1,6 @@
-import { readdir } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import path from "node:path";
 import type {
   AdapterContext,
   ArtifactStore,
@@ -8,6 +9,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT } from "@rakazo/contracts";
+import { buildStoredZip, streamOf } from "@rakazo/core/node/test-zip";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -27,7 +29,6 @@ import {
   zipArchiveListingsInstruction,
   zipArchivePromptContext,
 } from "./thread-artifacts.prompt.js";
-import { buildStoredZip, streamOf } from "./thread-artifacts.test-support.js";
 
 describe("current-turn thread files", () => {
   it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
@@ -1092,47 +1093,54 @@ describe("no-computer zip attachment inspection", () => {
 
   it("rethrows abort during spooling and removes the temp spool file", async () => {
     const zipBytes = buildStoredZip([{ name: "a.txt", content: "hello" }]);
-    const before = new Set(
-      (await readdir(tmpdir())).filter((f) => f.startsWith("rakazo-zip-inspect-")),
-    );
-    const controller = new AbortController();
-    const getStream = vi.fn(async function* () {
-      yield zipBytes.subarray(0, 16);
-      controller.abort(new Error("cancelled"));
-      yield zipBytes.subarray(16);
-    });
-    await expect(
-      listCurrentTurnZipArchives(
-        {
-          prisma: {
-            artifact: {
-              findMany: vi.fn().mockResolvedValue([
-                {
-                  id: "zip-abort",
-                  name: "abort.zip",
-                  mimeType: "application/zip",
-                  size: zipBytes.byteLength,
-                  storageKey: "abort",
-                },
-              ]),
-            },
-          } as unknown as PrismaClient,
-          artifacts: { getStream } as unknown as ArtifactStore,
-        },
-        [
+    const spoolDir = await mkdtemp(path.join(tmpdir(), "rakazo-zip-inspect-test-"));
+    try {
+      const controller = new AbortController();
+      let seenDuringSpool: string[] = [];
+      const getStream = vi.fn(async function* () {
+        yield zipBytes.subarray(0, 16);
+        // Second pull runs after the first chunk is written to the spool file.
+        seenDuringSpool = await readdir(spoolDir);
+        controller.abort(new Error("cancelled"));
+        yield zipBytes.subarray(16);
+      });
+      await expect(
+        listCurrentTurnZipArchives(
           {
-            kind: "file",
-            artifactId: "zip-abort",
-            name: "abort.zip",
-            mimeType: "application/zip",
-            size: zipBytes.byteLength,
+            prisma: {
+              artifact: {
+                findMany: vi.fn().mockResolvedValue([
+                  {
+                    id: "zip-abort",
+                    name: "abort.zip",
+                    mimeType: "application/zip",
+                    size: zipBytes.byteLength,
+                    storageKey: "abort",
+                  },
+                ]),
+              },
+            } as unknown as PrismaClient,
+            artifacts: { getStream } as unknown as ArtifactStore,
+            spoolDir,
           },
-        ],
-        { ...context, signal: controller.signal },
-      ),
-    ).rejects.toThrow("cancelled");
-    const after = (await readdir(tmpdir())).filter((f) => f.startsWith("rakazo-zip-inspect-"));
-    expect(after.filter((f) => !before.has(f))).toEqual([]);
+          [
+            {
+              kind: "file",
+              artifactId: "zip-abort",
+              name: "abort.zip",
+              mimeType: "application/zip",
+              size: zipBytes.byteLength,
+            },
+          ],
+          { ...context, signal: controller.signal },
+        ),
+      ).rejects.toThrow("cancelled");
+      expect(seenDuringSpool).toHaveLength(1);
+      expect(seenDuringSpool[0]).toMatch(/^rakazo-zip-inspect-/);
+      expect(await readdir(spoolDir)).toEqual([]);
+    } finally {
+      await rm(spoolDir, { recursive: true, force: true });
+    }
   });
 
   it("enforces a shared prompt budget across archives, bounds JSON escaping, and aligns outsideText", () => {
