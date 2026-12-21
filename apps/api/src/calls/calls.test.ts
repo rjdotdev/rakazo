@@ -47,102 +47,79 @@ describe("call route gates", () => {
     },
   );
 
-  it("refuses threads.answerCall when the organization disabled phone calls", async () => {
+  it("refuses threads.answerCall and openInAppRealtime when the organization disabled phone calls", async () => {
+    const space = {
+      ...unpausedSpace,
+      findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
+    };
+    const disabled = {
+      code: "FORBIDDEN",
+      message: "Phone calls are turned off by your organization admin.",
+    };
     const client = createRouterClient(
       createRouter({
         env: { phoneCallsEnabled: true },
-        prisma: {
-          space: {
-            ...unpausedSpace,
-            findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
-          },
-        },
+        prisma: { space },
       } as unknown as RouterDeps),
       { context: { actor } },
     );
     await expect(
       client.threads.answerCall({ botId: "bot-1", callId: "call-1" }),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      message: "Phone calls are turned off by your organization admin.",
-    });
-  });
-
-  it("refuses openInAppRealtime when the organization disabled phone calls", async () => {
+    ).rejects.toMatchObject(disabled);
     await expect(
-      openInAppRealtime(
-        {
-          prisma: {
-            space: {
-              findUniqueOrThrow: async () => ({
-                organizationId: "org-1",
-                organization: { allowPhoneCalls: false },
-              }),
-            },
-            organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: false }) },
-            $transaction: async (fn: (tx: unknown) => unknown) =>
-              fn({
-                $queryRaw: async () => [],
-                space: { findUniqueOrThrow: async () => ({ organizationId: "org-1" }) },
-                organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: false }) },
-              }),
-          },
-        } as never,
-        actor,
-        { instructions: "hi", tools: [] } as never,
-      ),
-    ).rejects.toMatchObject({
-      code: "FORBIDDEN",
-      message: "Phone calls are turned off by your organization admin.",
-    });
+      openInAppRealtime({ prisma: { space } } as never, actor, {
+        instructions: "hi",
+        tools: [],
+      } as never),
+    ).rejects.toMatchObject(disabled);
   });
 
   it("separates dictationEnabled from org phone call policy in meDto", async () => {
-    const prismaFor = (allowPhoneCalls: boolean, findSpace = vi.fn()) => {
-      findSpace.mockResolvedValue({ organization: { allowPhoneCalls } });
-      const prisma = {
-        user: {
-          findFirst: async () => null,
-          findUniqueOrThrow: async () => ({
-            email: actor.email,
-            emailVerified: true,
-            name: "User",
-            timezone: null,
-            locale: null,
-            botAvatarSet: "rakazo",
-            notificationSounds: true,
-            openLinksWithoutPrompt: false,
-            unifiedInbox: false,
-            labs: [],
-            createdAt: new Date("2026-01-01T00:00:00Z"),
-            dismissedChangelogIds: [],
-            signupSurvey: null,
-            trialModelPicker: null,
-          }),
-        },
-        deploymentSettings: { findUnique: async () => null },
-        space: { findUniqueOrThrow: findSpace },
-      };
-      return withModelRoles(prisma as never);
+    const user = {
+      email: actor.email,
+      emailVerified: true,
+      name: "User",
+      timezone: null,
+      locale: null,
+      botAvatarSet: "rakazo",
+      notificationSounds: true,
+      openLinksWithoutPrompt: false,
+      unifiedInbox: false,
+      labs: [],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      dismissedChangelogIds: [],
+      signupSurvey: null,
+      trialModelPicker: null,
     };
-    const base = { env: { phoneCallsEnabled: true, sandboxProvider: "docker" } };
-    const off = await meDto({ ...base, prisma: prismaFor(false) } as never, actor);
-    const on = await meDto({ ...base, prisma: prismaFor(true) } as never, actor);
-    const findSpaceWhenDisabled = vi.fn();
-    const deploymentOff = await meDto(
-      {
-        env: { phoneCallsEnabled: false, sandboxProvider: "docker" },
-        prisma: prismaFor(true, findSpaceWhenDisabled),
-      } as never,
-      actor,
-    );
-    expect(off.phoneCallsEnabled).toBe(false);
-    expect(off.dictationEnabled).toBe(true);
-    expect(on.phoneCallsEnabled).toBe(true);
-    expect(on.dictationEnabled).toBe(true);
-    expect(deploymentOff.phoneCallsEnabled).toBe(false);
-    expect(deploymentOff.dictationEnabled).toBe(false);
-    expect(findSpaceWhenDisabled).not.toHaveBeenCalled();
+    const findSpace = vi.fn();
+    const readMe = (phoneCallsEnabled: boolean, allowPhoneCalls: boolean) => {
+      findSpace.mockResolvedValueOnce({ organization: { allowPhoneCalls } });
+      return meDto(
+        {
+          env: { phoneCallsEnabled, sandboxProvider: "docker" },
+          prisma: withModelRoles({
+            user: { findFirst: async () => null, findUniqueOrThrow: async () => user },
+            deploymentSettings: { findUnique: async () => null },
+            space: { findUniqueOrThrow: findSpace },
+          } as never),
+        } as never,
+        actor,
+      );
+    };
+    expect(await readMe(true, false)).toMatchObject({
+      phoneCallsEnabled: false,
+      dictationEnabled: true,
+    });
+    expect(await readMe(true, true)).toMatchObject({
+      phoneCallsEnabled: true,
+      dictationEnabled: true,
+    });
+    expect(findSpace).toHaveBeenCalledTimes(2);
+    expect(await readMe(false, true)).toMatchObject({
+      phoneCallsEnabled: false,
+      dictationEnabled: false,
+    });
+    expect(findSpace).toHaveBeenCalledTimes(2);
   });
 
   it("notifies organization members and guests when phone call policy changes", async () => {
