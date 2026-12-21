@@ -1,8 +1,9 @@
 import type { Bot, Routine, ThreadSnapshot } from "@rakazo/contracts";
 import { isActive } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { SpaceQueries } from "../../lib/query/query";
 import { queryClient } from "../../lib/query/query";
 import type { createSpaceRpc } from "../../lib/query/rpc";
@@ -37,14 +38,40 @@ export function useRoutineList({
   stopRun: () => Promise<unknown>;
   setSendError: (error: string | null) => void;
 }): Omit<ComponentProps<typeof RoutineList>, "preview"> {
-  // Until this visit's read lands, a bot shows the routines and skills it had last time.
-  const cachedRoutines =
-    inGroup || !active || thread.routinesBotId === active.id
-      ? undefined
-      : queryClient.getQueryData(queries.routines.list.queryKey({ input: { botId: active.id } }));
+  const botId = inGroup ? undefined : active?.id;
+  // Keep an active observer so global run signals (including group-backed routine runs) refresh
+  // the displayed list; staleTime: Infinity avoids adding a duplicate fetch on bot switch.
+  const routinesQuery = useQuery(
+    {
+      ...queries.routines.list.queryOptions({ input: { botId: botId ?? "" } }),
+      enabled: Boolean(botId),
+      staleTime: Number.POSITIVE_INFINITY,
+      refetchOnMount: false,
+    },
+    queryClient,
+  );
   // The on/off choice still to send for each routine whose switch was just pressed.
   const routineToggles = useRef(new Map<string, boolean>());
-  const { snapshot } = thread;
+  const syncedRef = useRef<{ botId: string; at: number } | null>(null);
+  const { setRoutines, setRoutinesBotId, snapshot } = thread;
+  useEffect(() => {
+    if (!botId) {
+      syncedRef.current = null;
+      return;
+    }
+    const previous = syncedRef.current;
+    if (!previous || previous.botId !== botId) {
+      syncedRef.current = { botId, at: routinesQuery.dataUpdatedAt };
+      return;
+    }
+    if (!routinesQuery.data || routinesQuery.dataUpdatedAt <= previous.at) return;
+    syncedRef.current = { botId, at: routinesQuery.dataUpdatedAt };
+    if (routineToggles.current.size > 0) return;
+    setRoutines(routinesQuery.data);
+    setRoutinesBotId(botId);
+  }, [botId, routinesQuery.data, routinesQuery.dataUpdatedAt, setRoutines, setRoutinesBotId]);
+  // Until this visit's read lands, a bot shows the routines and skills it had last time.
+  const cachedRoutines = !botId || thread.routinesBotId === botId ? undefined : routinesQuery.data;
   return {
     routines:
       inGroup || !active

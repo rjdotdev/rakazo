@@ -46,12 +46,14 @@ function harness() {
   const findOwners = vi.fn(async () => [
     { userId: actor.userId, member: { user: { name: "Riley", email: "riley@example.test" } } },
   ]);
+  const queryRaw = vi.fn(async () => []);
   const deps = {
     prisma: {
       space: { findUnique: async () => null },
       bot: { findMany: findBots },
       routine: { findMany: findRoutines },
       spaceMember: { findMany: findOwners },
+      $queryRaw: queryRaw,
     } as unknown as PrismaClient,
     env: {
       defaultProvider: "fake",
@@ -74,11 +76,11 @@ function harness() {
     );
     return response!;
   }
-  return { findBots, findRoutines, findOwners, request };
+  return { findBots, findRoutines, findOwners, queryRaw, request };
 }
 
 describe("routine mention batch endpoint", () => {
-  it("reads the space's bots, their routines and who they run as in three queries", async () => {
+  it("reads the space's bots, their routines, who they run as and latest failed runs in four queries", async () => {
     const h = harness();
     const ids = Array.from({ length: 100 }, (_, index) => `bot-${index}`);
     const response = await h.request(ids);
@@ -104,6 +106,7 @@ describe("routine mention batch endpoint", () => {
       },
     });
     expect(h.findOwners).toHaveBeenCalledOnce();
+    expect(h.queryRaw).toHaveBeenCalledOnce();
     expect(body[0].routines[0].runsAs).toEqual({ name: "Riley", isViewer: true });
   });
 
