@@ -127,7 +127,7 @@ function PendingAttachmentChip({
 }
 
 /** The files waiting to go with the next message, each with its remove button until it is sending. */
-export function PendingAttachmentChips({
+function PendingAttachmentChips({
   attachments,
   onRemove,
 }: {
@@ -332,6 +332,50 @@ export function SlashPicker({
         );
       })}
     </div>
+  );
+}
+
+/** Inline attachment warning and large-paste choice shown above the composer bar. */
+export function ComposerDraftNotices({
+  attachmentNotice,
+  showLargePaste,
+  disabled,
+  attachments,
+  onAttachLargePaste,
+  onKeepLargePaste,
+  onRemoveAttachment,
+}: {
+  attachmentNotice: string | null;
+  showLargePaste: boolean;
+  disabled?: boolean;
+  attachments: PendingAttachment[];
+  onAttachLargePaste: () => void;
+  onKeepLargePaste: () => void;
+  onRemoveAttachment: (attachment: PendingAttachment) => void;
+}) {
+  const { t } = useLingui();
+  return (
+    <>
+      {attachmentNotice ? (
+        <div className="mb-3 rounded-[14px] border border-warning/40 bg-warning/10 px-4 py-2 text-body-sm text-warning">
+          {attachmentNotice}
+        </div>
+      ) : null}
+      <span className="sr-only" role="status">
+        {showLargePaste ? t`Large text pasted inline` : ""}
+      </span>
+      {showLargePaste ? (
+        <fieldset className="mb-2 flex items-center gap-1" aria-label={t`Large paste`}>
+          <Button variant="ghost" size="sm" disabled={disabled} onClick={onAttachLargePaste}>
+            {t`Attach as file`}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onKeepLargePaste}>
+            {t`Keep inline`}
+          </Button>
+        </fieldset>
+      ) : null}
+      <PendingAttachmentChips attachments={attachments} onRemove={onRemoveAttachment} />
+    </>
   );
 }
 

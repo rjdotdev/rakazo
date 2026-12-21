@@ -1667,4 +1667,45 @@ describe("thread composer isolation", () => {
     const callButton = container.querySelector('button[aria-label="Call"]')!;
     expect(style(callButton).marginBottom).toBe(6);
   });
+
+  it("guards a bare Yubico OTP until Send anyway, clears on edit or Clear, and skips with attachments", async () => {
+    const otp = "ccccccbcgujhvkrhfnvfdjktuibkhlfnhgcrdtuvceij";
+    const send = vi.fn(async () => {});
+    render({ send });
+    type(otp);
+    press("Send");
+    expect(send).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="security-key-warning"]')).not.toBeNull();
+
+    press("Send");
+    expect(send).not.toHaveBeenCalled();
+
+    type(`${otp} extra`);
+    expect(container.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+
+    type(otp);
+    press("Send");
+    press("Clear");
+    expect(container.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+    expect(field().value).toBe("");
+
+    type(otp);
+    press("Send");
+    dictation.status = "listening";
+    render({ send });
+    expect(
+      container.querySelector<HTMLButtonElement>('button[aria-label="Send anyway"]')?.disabled,
+    ).toBe(true);
+    dictation.status = "idle";
+    render({ send });
+    press("Send anyway");
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+
+    render({ send, attachmentIds: ["att-1"] });
+    type(otp);
+    press("Send");
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-testid="security-key-warning"]')).toBeNull();
+  });
 });
