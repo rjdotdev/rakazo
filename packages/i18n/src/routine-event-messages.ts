@@ -1,5 +1,9 @@
 import type { RoutineEventFilter, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_EVENT_FIELDS, ROUTINE_EVENT_WHOLE_FIELDS } from "@rakazo/contracts";
+import {
+  ROUTINE_EVENT_FIELDS,
+  ROUTINE_EVENT_WHOLE_FIELDS,
+  WEBHOOK_PRESET_FIELD,
+} from "@rakazo/contracts";
 import { quotedEventPhrases } from "@rakazo/core/routine-presets";
 
 type RoutineEventMessage = {
@@ -15,6 +19,7 @@ const user = /* i18n */ { id: "2ixIlq", message: "user" };
 const hiddenSender = /* i18n */ { id: "pnJ0Bm", message: "Specific sender" };
 const is = /* i18n */ { id: "XlyqQj", message: "{label} is {accepted}" };
 const has = /* i18n */ { id: "8ECygd", message: "{label} has {accepted}" };
+const linearSigned = /* i18n */ { id: "ceaB7P", message: "Linear signature" };
 const fields: Record<string, RoutineEventMessage> = {
   subject: /* i18n */ { id: "w0e72v", message: "subject" },
   reply: /* i18n */ { id: "7mbOLE", message: "reply" },
@@ -41,6 +46,9 @@ export function describeRoutineEventField(
   format: FormatMessage,
 ): string {
   if (trigger === "chat" && field === "from") return format(hiddenSender);
+  if (trigger === "webhook" && field === WEBHOOK_PRESET_FIELD && values.join() === "linear") {
+    return format(linearSigned);
+  }
   const named = ROUTINE_EVENT_FIELDS[trigger]?.includes(field);
   const labelMessage = field === "from" ? (trigger === "git" ? user : sender) : fields[field];
   const label = named && labelMessage ? format(labelMessage) : field;

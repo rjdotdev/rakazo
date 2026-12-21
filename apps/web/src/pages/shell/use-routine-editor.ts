@@ -153,6 +153,25 @@ export function useRoutineEditor({
       setRoutineError(webhookErrorText(error, t`Could not create the webhook key`));
     }
   }
+  async function setWebhookSecret(targetBotId: string, secret: string) {
+    const request = routineSaveRequest.current;
+    setRoutineError(null);
+    try {
+      await rpc.bots.setWebhookSecret({ botId: targetBotId, secret });
+      // The key on screen, or one still being read, is now revoked.
+      bumpWebhookKeyGeneration(targetBotId);
+      hideWebhookSecret(targetBotId);
+      setBots((current) =>
+        current.map((bot) => (bot.id === targetBotId ? { ...bot, webhookConfigured: true } : bot)),
+      );
+      return true;
+    } catch (error) {
+      if (routineSaveRequest.current === request && activeBotId.current === targetBotId) {
+        setRoutineError(webhookErrorText(error, t`Could not save the signing secret`));
+      }
+      return false;
+    }
+  }
   const routineRunPending = useRef(false);
   const addSkillRoutine = useCallback((name: string, prompt: string) => {
     setRoutineDraft({ ...emptyRoutineDraftState(), name, prompt });
@@ -227,6 +246,7 @@ export function useRoutineEditor({
         onClose: () => setPanel(null),
         onEnsureWebhook: () => changeWebhookSecret(active.id, false),
         onRotateWebhook: () => changeWebhookSecret(active.id, true),
+        onSetWebhookSecret: (secret: string) => setWebhookSecret(active.id, secret),
         onRevealWebhook: async () => {
           const targetBotId = active.id;
           const request = routineSaveRequest.current;

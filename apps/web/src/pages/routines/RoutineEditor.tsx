@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine, RoutineEventTrigger } from "@rakazo/contracts";
-import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
+import { ROUTINE_NAME_MAX_LENGTH, WEBHOOK_PRESET_FIELD } from "@rakazo/contracts";
 import { cronFromPreset, isOneShotRoutineCrons, routineCanEnd, wallClock } from "@rakazo/core";
 import { eventContainsText } from "@rakazo/core/routine-presets";
 import {
@@ -66,6 +66,7 @@ export function RoutineEditor({
   onDelete,
   onEnsureWebhook,
   onRotateWebhook,
+  onSetWebhookSecret,
   onRevealWebhook,
   onHideWebhook,
 }: {
@@ -92,6 +93,8 @@ export function RoutineEditor({
   onDelete: () => void;
   onEnsureWebhook: () => Promise<void>;
   onRotateWebhook: () => Promise<void>;
+  /** Saves a sender's signing secret over the bot's webhook key; false when it was not saved. */
+  onSetWebhookSecret: (secret: string) => Promise<boolean>;
   onRevealWebhook: () => Promise<void>;
   onHideWebhook: () => void;
 }) {
@@ -131,8 +134,18 @@ export function RoutineEditor({
     Boolean(draft.messageProvider) ||
     Boolean(draft.emailSenders) ||
     Boolean(draft.watch);
+  const whereFor = (trigger: RoutineEventTrigger) =>
+    draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
+  const linearSigned = whereFor("webhook")[WEBHOOK_PRESET_FIELD]?.join() === "linear";
+  const setLinearSigned = (linear: boolean) => {
+    const { [WEBHOOK_PRESET_FIELD]: _format, ...rest } = whereFor("webhook");
+    const webhook = linear ? { ...rest, [WEBHOOK_PRESET_FIELD]: ["linear"] } : rest;
+    onChange({ ...draft, eventWhere: { ...draft.eventWhere, webhook } });
+  };
   const condition = (trigger: RoutineEventTrigger) => {
-    const where = draft.eventWhere[trigger] ?? draft.savedEventFilters[trigger]?.where ?? {};
+    const where = whereFor(trigger);
+    // The webhook card's format picker shows this one.
+    const listed = Object.entries(where).filter(([name]) => name !== WEBHOOK_PRESET_FIELD);
     return (
       <>
         <EventContainsField
@@ -146,7 +159,7 @@ export function RoutineEditor({
         />
         <EventWhereList
           trigger={trigger}
-          where={where}
+          where={Object.fromEntries(listed)}
           onRemove={(field) =>
             onChange({
               ...draft,
@@ -306,6 +319,11 @@ export function RoutineEditor({
                 onRotate={() => void onRotateWebhook()}
                 onReveal={revealWebhook}
                 onHide={onHideWebhook}
+                format={{
+                  linear: linearSigned,
+                  onChange: setLinearSigned,
+                  onSaveSecret: onSetWebhookSecret,
+                }}
               >
                 {condition("webhook")}
               </InboundTriggerCard>

@@ -39,3 +39,27 @@ export function hasValidWebhookSignature(
   }
   return valid;
 }
+
+/**
+ * Checks a Linear signature: the hex HMAC-SHA256 of the body. The body's signed
+ * `webhookTimestamp`, in milliseconds, bounds replays to the minute Linear recommends.
+ */
+export function hasValidLinearSignature(
+  signature: string | undefined,
+  secret: string,
+  raw: Uint8Array,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!signature) return false;
+  const expected = createHmac("sha256", secret).update(raw).digest();
+  const candidate = Buffer.from(signature, "hex");
+  if (candidate.byteLength !== expected.byteLength || !timingSafeEqual(candidate, expected)) {
+    return false;
+  }
+  try {
+    const { webhookTimestamp } = JSON.parse(new TextDecoder().decode(raw));
+    return typeof webhookTimestamp === "number" && Math.abs(nowMs - webhookTimestamp) <= 60_000;
+  } catch {
+    return false;
+  }
+}

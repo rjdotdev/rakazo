@@ -165,6 +165,10 @@ export const botsRpc = {
         webhookConfigured: z.literal(true),
       }),
     ),
+    /** Replaces the bot's webhook key with one a sender issued. */
+    setWebhookSecret: oc
+      .input(botId.extend({ secret: z.string().trim().min(16).max(512) }))
+      .output(z.object({ webhookConfigured: z.literal(true) })),
     /** Makes the bot's webhook key if it has none; `secret` is set only when this call made it. */
     ensureWebhookSecret: oc.input(botId).output(
       z.object({

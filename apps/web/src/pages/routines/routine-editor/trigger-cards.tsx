@@ -36,10 +36,12 @@ import {
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
+import { useSave } from "../../../lib/query/query";
 import type { RoutineWatchDraft } from "../../../lib/routines/routine-draft";
-import { InboundKeyRows } from "./inbound-key-rows";
+import { CopyRow, InboundKeyRows } from "./inbound-key-rows";
 import { McpEventFields, mcpFilterSummary, useMcpEventCatalog } from "./mcp-event-fields";
 
 export function WatchTriggerCard({
@@ -411,6 +413,7 @@ export function InboundTriggerCard({
   onRotate,
   onReveal,
   onHide,
+  format,
   children,
 }: {
   kind: "webhook" | "github";
@@ -422,10 +425,17 @@ export function InboundTriggerCard({
   onRotate: () => void;
   onReveal: () => void;
   onHide: () => void;
+  /** How a webhook sender signs; `linear` takes Linear's own secret instead of the key. */
+  format?: {
+    linear: boolean;
+    onChange: (linear: boolean) => void;
+    onSaveSecret: (secret: string) => Promise<boolean>;
+  };
   /** What narrows its events. */
   children?: ReactNode;
 }) {
   const { t } = useLingui();
+  const linear = format?.linear;
   return (
     <div className="rounded-xl border border-border p-3">
       <div className="flex items-center gap-2.5 px-0.5">
@@ -437,7 +447,7 @@ export function InboundTriggerCard({
         <span className="flex-1 text-body-lg text-foreground">
           {kind === "github" ? <Trans>Git event</Trans> : <Trans>When a webhook fires</Trans>}
         </span>
-        {saved && configured ? (
+        {saved && configured && !linear ? (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={
@@ -469,7 +479,28 @@ export function InboundTriggerCard({
           <X />
         </Button>
       </div>
-      {saved && configured ? (
+      {format ? (
+        <Field className="mt-2.5">
+          <FieldLabel className="font-normal">
+            <Trans>Format</Trans>
+          </FieldLabel>
+          <OptionSelect<"generic" | "linear">
+            aria-label={t`Format`}
+            value={linear ? "linear" : "generic"}
+            onValueChange={(value) => format.onChange(value === "linear")}
+            options={[
+              { value: "generic", label: t`Generic` },
+              { value: "linear", label: "Linear" },
+            ]}
+          />
+        </Field>
+      ) : null}
+      {saved && configured && format?.linear ? (
+        <div className="mt-2.5 space-y-2">
+          <CopyRow label={t`URL`} value={path} />
+          <SigningSecretField onSave={format.onSaveSecret} />
+        </div>
+      ) : saved && configured ? (
         <InboundKeyRows
           kind={kind}
           path={path}
@@ -485,6 +516,55 @@ export function InboundTriggerCard({
       )}
       {children}
     </div>
+  );
+}
+
+/** Takes a sender's signing secret, saved apart from the routine once confirmed. */
+function SigningSecretField({ onSave }: { onSave: (secret: string) => Promise<boolean> }) {
+  const id = useId();
+  const [secret, setSecret] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const save = useSave({
+    sensitive: true,
+    save: onSave,
+    onSaved: (saved) => {
+      setConfirming(false);
+      if (saved) setSecret("");
+    },
+  });
+  return (
+    <Field>
+      <FieldLabel htmlFor={id} className="font-normal">
+        <Trans>Linear signing secret</Trans>
+      </FieldLabel>
+      <div className="flex gap-2">
+        <Input
+          id={id}
+          type="password"
+          autoComplete="off"
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+        />
+        <Button variant="outline" disabled={!secret.trim()} onClick={() => setConfirming(true)}>
+          <Trans>Save secret</Trans>
+        </Button>
+      </div>
+      {confirming ? (
+        <ConfirmDialog
+          title={<Trans>Replace bot signing secret?</Trans>}
+          description={
+            <Trans>
+              This immediately replaces the secret shared by every webhook and Git event routine on
+              this bot.
+            </Trans>
+          }
+          confirmLabel={<Trans>Replace secret</Trans>}
+          busy={save.pending}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => save.run(secret.trim())}
+        />
+      ) : null}
+    </Field>
   );
 }
 

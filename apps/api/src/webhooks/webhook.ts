@@ -17,7 +17,7 @@ import {
   webhookDeliveryResponse,
   webhookRoutineEvent,
 } from "./webhook-inbound.js";
-import { hasValidWebhookSignature } from "./webhook-signature.js";
+import { hasValidLinearSignature, hasValidWebhookSignature } from "./webhook-signature.js";
 
 export {
   formatUntrustedDeliveryPayload,
@@ -76,7 +76,9 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
             signature: c.req.header("svix-signature"),
           };
     const hasKey = hasValidBearerToken(c.req.header("authorization"), target.expected);
-    if (!hasKey && !hasValidWebhookSignature(signed, target.expected, bytes)) {
+    const fromLinear =
+      !hasKey && hasValidLinearSignature(c.req.header("linear-signature"), target.expected, bytes);
+    if (!hasKey && !fromLinear && !hasValidWebhookSignature(signed, target.expected, bytes)) {
       return unauthorized();
     }
     // A paused Space drops deliveries: accepted, so the sender does not retry them later.
@@ -96,7 +98,7 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
     const webhookRoutines = storedRoutinesStartedBy(
       candidates,
       "webhook",
-      webhookRoutineEvent(raw, contentType, payload),
+      webhookRoutineEvent(raw, contentType, payload, fromLinear ? "linear" : undefined),
       INBOUND_ROUTINE_MAX,
     );
     if (webhookRoutines.length === 0) {
@@ -106,14 +108,16 @@ export function mountWebhookHttpRoutes(app: Hono, deps: WebhookDeps) {
 
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
     // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
-    const idempotencyKey =
-      (hasKey ? undefined : signed.id) ||
-      c.req.header("idempotency-key")?.trim() ||
-      c.req.header("x-idempotency-key")?.trim() ||
-      c.req.header("webhook-id")?.trim() ||
-      c.req.header("svix-id")?.trim() ||
-      (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
-      undefined;
+    // Linear signs only the body, so no header of its can tell a replay from a new delivery.
+    const idempotencyKey = fromLinear
+      ? raw
+      : (hasKey ? undefined : signed.id) ||
+        c.req.header("idempotency-key")?.trim() ||
+        c.req.header("x-idempotency-key")?.trim() ||
+        c.req.header("webhook-id")?.trim() ||
+        c.req.header("svix-id")?.trim() ||
+        (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
+        undefined;
 
     return webhookDeliveryResponse(
       c,

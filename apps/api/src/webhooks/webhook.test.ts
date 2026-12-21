@@ -641,6 +641,36 @@ describe("inbound webhook HTTP route", () => {
     expect(deps.sendUserMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("starts a Linear preset routine only for a fresh Linear signature, once per body", async () => {
+    const deps = createDeps({
+      routines: [
+        {
+          ...WEBHOOK_ROUTINE,
+          eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
+        },
+      ],
+    });
+    const post = (body: string, headers: Record<string, string>) =>
+      mount(deps).request("/api/v1/bots/bot-1/webhook", { method: "POST", headers, body });
+    const signed = (body: string) => ({
+      "linear-signature": createHmac("sha256", SECRET).update(body).digest("hex"),
+    });
+    const fresh = JSON.stringify({ webhookTimestamp: Date.now() });
+    const stale = JSON.stringify({ webhookTimestamp: Date.now() - 61_000 });
+    const spoofed = JSON.stringify({ webhook_preset: "linear" });
+
+    expect((await post(fresh, signed(`${fresh} `))).status).toBe(401);
+    expect((await post(stale, signed(stale))).status).toBe(401);
+    await post(spoofed, { authorization: `Bearer ${SECRET}` });
+    expect(deps.sendUserMessage).not.toHaveBeenCalled();
+
+    await post(fresh, { ...signed(fresh), "idempotency-key": "first" });
+    await post(fresh, { ...signed(fresh), "idempotency-key": "replayed" });
+    const nonces = deps.sendUserMessage.mock.calls.map((call) => call[0].clientNonce);
+    expect(nonces).toHaveLength(2);
+    expect(nonces[1]).toBe(nonces[0]);
+  });
+
   it("reads the fields of a JSON body sent with a form content type", async () => {
     const deps = createDeps({
       routines: [

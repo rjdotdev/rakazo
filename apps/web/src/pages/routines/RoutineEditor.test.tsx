@@ -56,6 +56,8 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let latestDraft: RoutineDraftState;
 
+const onSetWebhookSecret = vi.fn(async () => true);
+
 function Harness({ editing }: { editing: Routine | null }) {
   const [draft, setDraft] = useState(
     editing ? draftStateFromRoutine(editing) : emptyRoutineDraftState(),
@@ -69,7 +71,7 @@ function Harness({ editing }: { editing: Routine | null }) {
       onChange={setDraft}
       editing={editing}
       timezone="UTC"
-      webhook={{ path: "/hook", secret: null, configured: false }}
+      webhook={{ path: "/hook", secret: null, configured: Boolean(editing?.webhookEnabled) }}
       githubPath="/github"
       messageProviders={[]}
       saving={false}
@@ -84,6 +86,7 @@ function Harness({ editing }: { editing: Routine | null }) {
       onDelete={noop}
       onEnsureWebhook={async () => {}}
       onRotateWebhook={async () => {}}
+      onSetWebhookSecret={onSetWebhookSecret}
       onRevealWebhook={async () => {}}
       onHideWebhook={noop}
     />
@@ -293,6 +296,25 @@ it("lists a trigger's field conditions in its card and removes one", async () =>
   expect(document.body.textContent).toContain('data.status has "past_due"');
   await act(async () => button(`Remove the condition data.status has "past_due"`).click());
   expect(latestDraft.eventWhere).toEqual({ webhook: {} });
+});
+
+it("takes a Linear signing secret only after confirming it replaces the bot's", async () => {
+  await render({
+    ...routine,
+    webhookEnabled: true,
+    eventFilters: { webhook: { where: { webhook_preset: ["linear"] } } },
+  } as Routine);
+  expect(document.body.textContent).not.toContain("webhook_preset");
+  const input = host.querySelector('input[type="password"]') as HTMLInputElement;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    setter?.call(input, "lin_wh_example_secret");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Save secret").click());
+  expect(onSetWebhookSecret).not.toHaveBeenCalled();
+  await act(async () => button("Replace secret").click());
+  expect(onSetWebhookSecret).toHaveBeenCalledWith("lin_wh_example_secret", expect.anything());
 });
 
 it("edits a restock watch's page and variant and shows what its last check saw", async () => {

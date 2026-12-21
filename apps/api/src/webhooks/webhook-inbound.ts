@@ -13,6 +13,7 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
+import { WEBHOOK_PRESET_FIELD } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
@@ -126,6 +127,8 @@ export function webhookRoutineEvent(
   raw: string,
   contentType: string | undefined,
   payload: Record<string, unknown>,
+  /** The preset whose signature this delivery passed. */
+  signedBy?: "linear",
 ): RoutineEvent {
   const form = formBody(raw, contentType);
   return {
@@ -133,6 +136,7 @@ export function webhookRoutineEvent(
       return webhookMatchText(raw, payload, form);
     },
     field: (name) => {
+      if (name === WEBHOOK_PRESET_FIELD) return signedBy;
       if (form) return form.has(name) ? form.getAll(name) : undefined;
       return jsonEventField(payload, name);
     },
