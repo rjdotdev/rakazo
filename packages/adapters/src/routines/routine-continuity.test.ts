@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { userProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import type { RoutineContinuityInput } from "./routine-continuity.js";
 import { loadRoutineContinuityPrompt, ROUTINE_CONTINUITY_WINDOW_MS } from "./routine-continuity.js";
 import { ROUTINE_CONTINUITY_MAX_CHARS } from "./routine-continuity.prompt.js";
@@ -77,6 +78,7 @@ function makePrevious(overrides?: Record<string, unknown>) {
 function makePrisma(options?: {
   previous?: ReturnType<typeof makePrevious> | null;
   messageText?: string | null;
+  messageClientNonce?: string | null;
 }) {
   const message =
     options?.messageText === null
@@ -85,6 +87,7 @@ function makePrisma(options?: {
           id: "msg-1",
           threadId: "thread-1",
           role: "bot",
+          clientNonce: options?.messageClientNonce ?? null,
           blocks: [{ kind: "text", text: options?.messageText ?? "CI green on main." }],
         };
   return {
@@ -278,8 +281,21 @@ describe("loadRoutineContinuityPrompt", () => {
     expect(prisma.message.findFirst).toHaveBeenCalledWith({
       where: { runId: "run-1", threadId: "thread-1", role: "bot" },
       orderBy: { seq: "desc" },
-      select: { id: true, threadId: true, role: true, blocks: true },
+      select: { id: true, threadId: true, role: true, clientNonce: true, blocks: true },
     });
+  });
+
+  it("omits continuity when the latest message is a mid-turn progress update and keeps genuine finals", async () => {
+    const progress = makePrisma({
+      messageText: "Still checking CI jobs...",
+      messageClientNonce: userProgressClientNonce("run-1"),
+    });
+    expect(await loadRoutineContinuityPrompt(progress as never, makeInput())).toBeUndefined();
+
+    const final = makePrisma({ messageText: "All CI jobs passed.", messageClientNonce: null });
+    expect(await loadRoutineContinuityPrompt(final as never, makeInput())).toContain(
+      "All CI jobs passed.",
+    );
   });
 
   it("returns undefined when the last completed run posted no message", async () => {

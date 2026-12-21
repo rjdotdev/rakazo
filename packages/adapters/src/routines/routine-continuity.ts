@@ -3,6 +3,7 @@ import { expandSkillReferencesInPrompt, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { routineRunModelPin } from "../models/model-selection.js";
 import { messageToAgentHistoryText } from "../runs/assembly/reply-context.js";
+import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { routineTimerScheduledFor } from "./routine-coalescing.js";
 import { routineContinuityInstruction } from "./routine-continuity.prompt.js";
 import { routineTaskInstructions } from "./routine-watch.js";
@@ -170,9 +171,10 @@ export async function loadRoutineContinuityPrompt(
       ...(historyCompactedUpToSeq == null ? {} : { seq: { gt: historyCompactedUpToSeq } }),
     },
     orderBy: { seq: "desc" },
-    select: { id: true, threadId: true, role: true, blocks: true },
+    select: { id: true, threadId: true, role: true, clientNonce: true, blocks: true },
   });
-  const rawSummary = message ? messageToAgentHistoryText(message).trim() : "";
+  if (!message || isUserProgressClientNonce(message.clientNonce)) return undefined;
+  const rawSummary = messageToAgentHistoryText(message).trim();
   if (!rawSummary) return undefined;
 
   return routineContinuityInstruction({
