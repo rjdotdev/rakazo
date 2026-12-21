@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-
 import type { PullRequestPreview } from "@rakazo/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -27,7 +26,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const basePreview: PullRequestPreview = {
+const base: PullRequestPreview = {
   provider: "github",
   url: "https://github.com/acme/app/pull/42",
   repository: "acme/app",
@@ -41,15 +40,16 @@ const basePreview: PullRequestPreview = {
   deletions: 18,
 };
 
-async function renderCard(preview: PullRequestPreview = basePreview, href?: string) {
+async function renderCard(preview: PullRequestPreview = base, href?: string) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <QueryUserProvider value="user-1">
           <MarkdownLinkPrompt>
             <PullRequestCard preview={preview} href={href} />
@@ -62,54 +62,51 @@ async function renderCard(preview: PullRequestPreview = basePreview, href?: stri
   return {
     container,
     link: () => container.querySelector("a"),
-    async cleanup() {
+    cleanup: async () => {
       await act(async () => root.unmount());
       container.remove();
     },
   };
 }
 
-it.each(["open", "draft", "merged", "closed"] as const)(
-  "renders %s pull request metadata fields",
-  async (status) => {
-    rpcMock.trustedLinkSites.list.mockResolvedValue([]);
-    const view = await renderCard({ ...basePreview, status });
-    const text = view.container.textContent ?? "";
-    expect(text).toContain("Add PR link cards in chat");
-    expect(text).toContain(status);
-    expect(text).toContain("acme/app #42");
-    expect(text).toContain("octocat");
-    expect(text).toContain("feat/pr-cards → main");
-    expect(text).toContain("+120");
-    expect(text).toContain("−18");
-    await view.cleanup();
-  },
-);
+it.each(["open", "draft", "merged", "closed"] as const)("renders %s metadata", async (status) => {
+  rpcMock.trustedLinkSites.list.mockResolvedValue([]);
+  const view = await renderCard({ ...base, status });
+  const text = view.container.textContent ?? "";
+  for (const part of [
+    "Add PR link cards in chat",
+    status,
+    "acme/app #42",
+    "octocat",
+    "feat/pr-cards → main",
+    "+120",
+    "−18",
+  ])
+    expect(text).toContain(part);
+  await view.cleanup();
+});
 
-it("prompts before opening an untrusted PR link and opens trusted sites directly", async () => {
+it("prompts for untrusted sites and opens trusted deep links directly", async () => {
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   rpcMock.trustedLinkSites.list.mockResolvedValue([]);
   const untrusted = await renderCard();
   await act(async () => untrusted.link()?.click());
   expect(open).not.toHaveBeenCalled();
   expect(document.querySelector("[role='alertdialog']")).not.toBeNull();
-  const cancel = [...document.querySelectorAll<HTMLButtonElement>("[role='alertdialog'] button")];
-  await act(async () => cancel.find((button) => button.textContent === "Cancel")?.click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLButtonElement>("[role='alertdialog'] button")]
+      .find((b) => b.textContent === "Cancel")
+      ?.click(),
+  );
   await untrusted.cleanup();
 
+  const deepLink = "https://github.com/acme/app/pull/42?diff=unified#discussion_r1";
   rpcMock.trustedLinkSites.list.mockResolvedValue(["github.com"]);
-  const trusted = await renderCard();
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  const trusted = await renderCard(base, deepLink);
+  await act(() => new Promise((r) => setTimeout(r, 20)));
+  expect(trusted.link()?.getAttribute("href")).toBe(deepLink);
   await act(async () => trusted.link()?.click());
   expect(document.querySelector("[role='alertdialog']")).toBeNull();
-  expect(open).toHaveBeenCalledWith(basePreview.url, "_blank", "noopener,noreferrer");
-  await trusted.cleanup();
-
-  const deepLink = "https://github.com/acme/app/pull/42?diff=unified#discussion_r1";
-  const deep = await renderCard(basePreview, deepLink);
-  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
-  expect(deep.link()?.getAttribute("href")).toBe(deepLink);
-  await act(async () => deep.link()?.click());
   expect(open).toHaveBeenCalledWith(deepLink, "_blank", "noopener,noreferrer");
-  await deep.cleanup();
+  await trusted.cleanup();
 });

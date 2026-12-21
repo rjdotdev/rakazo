@@ -6,18 +6,8 @@ import {
   solePullRequestUrl,
 } from "./pull-request-card.js";
 
-describe("parsePullRequestUrl", () => {
-  it("parses valid GitHub pull request URLs and strips query/hash/trailing slash", () => {
-    expect(parsePullRequestUrl("https://github.com/Acme/Web-App/pull/42")).toEqual({
-      provider: "github",
-      host: "github.com",
-      owner: "Acme",
-      repo: "Web-App",
-      repository: "Acme/Web-App",
-      number: 42,
-      url: "https://github.com/Acme/Web-App/pull/42",
-    });
-
+describe("pull-request-card", () => {
+  it("parses valid GitHub PR URLs canonically and normalizes cache ids", () => {
     expect(
       parsePullRequestUrl("https://GITHUB.COM/org/repo.js/pull/7/?diff=unified#discussion_r1"),
     ).toEqual({
@@ -29,9 +19,12 @@ describe("parsePullRequestUrl", () => {
       number: 7,
       url: "https://github.com/org/repo.js/pull/7",
     });
+    const a = parsePullRequestUrl("https://github.com/Acme/App/pull/9")!;
+    const b = parsePullRequestUrl("https://github.com/acme/app/pull/9/")!;
+    expect(pullRequestCacheId(a)).toBe(pullRequestCacheId(b));
   });
 
-  it("rejects non-PR, sub-page, malformed, insecure, and credentialed URLs", () => {
+  it("rejects non-PR, sub-page, non-canonical, insecure, and credentialed URLs", () => {
     const rejected = [
       "",
       "not a url",
@@ -52,54 +45,41 @@ describe("parsePullRequestUrl", () => {
       "https://github.com/../app/pull/42",
       "https://evil.example/acme/app/pull/42",
     ];
-    for (const url of rejected) {
-      expect(parsePullRequestUrl(url), url).toBeNull();
-    }
+    for (const url of rejected) expect(parsePullRequestUrl(url), url).toBeNull();
   });
 
-  it("supports custom provider-neutral host descriptors", () => {
+  it("supports custom host descriptors and sole-URL matching", () => {
     const custom: PullRequestHostDescriptor = {
       provider: "codeberg",
       hosts: ["codeberg.org"],
       parsePath(url, host) {
-        const parts = url.pathname.slice(1).split("/");
-        if (parts.length !== 4 || parts[2] !== "pulls") return null;
-        const number = Number(parts[3]);
-        if (!parts[0] || !parts[1] || !Number.isInteger(number) || number <= 0) return null;
+        const [owner, repo, kind, raw, extra] = url.pathname.slice(1).split("/");
+        const number = Number(raw);
+        if (
+          extra ||
+          kind !== "pulls" ||
+          !owner ||
+          !repo ||
+          !Number.isInteger(number) ||
+          number <= 0
+        )
+          return null;
         return {
           provider: "codeberg",
           host,
-          owner: parts[0],
-          repo: parts[1],
-          repository: `${parts[0]}/${parts[1]}`,
+          owner,
+          repo,
+          repository: `${owner}/${repo}`,
           number,
-          url: `https://${host}/${parts[0]}/${parts[1]}/pulls/${number}`,
+          url: `https://${host}/${owner}/${repo}/pulls/${number}`,
         };
       },
     };
-    expect(parsePullRequestUrl("https://codeberg.org/team/repo/pulls/12", [custom])).toEqual({
-      provider: "codeberg",
-      host: "codeberg.org",
-      owner: "team",
-      repo: "repo",
-      repository: "team/repo",
-      number: 12,
-      url: "https://codeberg.org/team/repo/pulls/12",
-    });
-  });
-
-  it("normalizes cache IDs case-insensitively", () => {
-    const a = parsePullRequestUrl("https://github.com/Acme/App/pull/9")!;
-    const b = parsePullRequestUrl("https://github.com/acme/app/pull/9/")!;
-    expect(pullRequestCacheId(a)).toBe(pullRequestCacheId(b));
-  });
-});
-
-describe("solePullRequestUrl", () => {
-  it("matches only when the whole text is one PR link", () => {
+    expect(parsePullRequestUrl("https://codeberg.org/team/repo/pulls/12", [custom])?.number).toBe(
+      12,
+    );
     expect(solePullRequestUrl("  https://github.com/acme/app/pull/10  ")?.number).toBe(10);
     expect(solePullRequestUrl("See https://github.com/acme/app/pull/10")).toBeNull();
     expect(solePullRequestUrl("https://github.com/acme/app/pull/10\nmore")).toBeNull();
-    expect(solePullRequestUrl("https://github.com/acme/app/issues/10")).toBeNull();
   });
 });

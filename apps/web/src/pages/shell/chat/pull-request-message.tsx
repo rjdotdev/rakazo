@@ -263,7 +263,7 @@ export function TranscriptPullRequestProvider({
 }: {
   rpc: ReturnType<typeof createSpaceRpc>;
   meId: string | undefined;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const queryClient = useContext(QueryClientContext);
   const loadPullRequest = rpc.links?.pullRequest;
