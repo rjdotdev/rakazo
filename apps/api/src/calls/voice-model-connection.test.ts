@@ -187,9 +187,21 @@ describe("live calls on a ChatGPT sign-in", () => {
         expires: Date.now() + 60 * 60_000,
       },
     });
+    const callsAllowed = {
+      space: {
+        findUniqueOrThrow: async () => ({
+          organizationId: "org",
+          organization: { allowPersonalModels: true, allowPhoneCalls: true },
+        }),
+      },
+      organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: true }) },
+      $queryRaw: async () => [],
+    };
     const deps = modelConnectionDeps(
       { "voice-secret": "sk-paid-openai-key", "model-secret": signIn },
       {
+        ...callsAllowed,
+        $transaction: async (run: (tx: unknown) => unknown) => run(callsAllowed),
         aiDataConsent: { findFirst: vi.fn().mockResolvedValue({ recipientKey: "allowed" }) },
         spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
         userVoicePreference: {

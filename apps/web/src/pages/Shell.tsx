@@ -654,7 +654,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     modelPicker: chatPreferences.composerModelPicker ? modelShortcuts.pickerProps : null,
     onBotSaved: (updated) =>
       setBots((current) => current.map((bot) => (bot.id === updated.id ? updated : bot))),
-    phoneCallsEnabled: bootstrapMe?.phoneCallsEnabled === true,
+    phoneCallsEnabled: (bootstrapMe?.dictationEnabled ?? bootstrapMe?.phoneCallsEnabled) === true,
     voiceCall,
     dictationTranscribe: voiceStatus ? Boolean(voiceStatus.transcribe) : undefined,
     artifactTarget: view.artifactTarget,
@@ -963,7 +963,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         open={shortcutsOpen}
         onOpenChange={setShortcutsOpen}
         host={{ desktop: Boolean(desktopBridge()), apple: isApplePlatform() }}
-        dictation={Boolean(bootstrapMe?.phoneCallsEnabled)}
+        dictation={Boolean(bootstrapMe?.dictationEnabled ?? bootstrapMe?.phoneCallsEnabled)}
         modelPicker={chatPreferences.composerModelPicker}
       />
       {computerOpen && computerBot ? (

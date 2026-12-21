@@ -415,6 +415,7 @@ export function createRepos(
         ? prisma.message.findMany({
             where: {
               threadId: { in: threadIds },
+              thread: { space: { organization: { allowPhoneCalls: true } } },
               createdAt: {
                 gt: new Date(
                   Date.now() -
@@ -433,10 +434,7 @@ export function createRepos(
         : Promise.resolve([]),
       botThreadPreviews(prisma, threadIds),
       profile
-        ? prisma.user.findUnique({
-            where: { id: profile.userId },
-            select: { botAvatarSet: true },
-          })
+        ? prisma.user.findUnique({ where: { id: profile.userId }, select: { botAvatarSet: true } })
         : Promise.resolve(undefined),
     ]);
     const callsByThread = new Map(callMessages.map((message) => [message.threadId, message]));

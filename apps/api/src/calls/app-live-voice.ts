@@ -19,7 +19,14 @@ import {
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
-import { admitSpeech, runAsTenant, settleSpeech } from "@rakazo/db";
+import {
+  admitSpeech,
+  assertOrganizationAllowsPhoneCallsLocked,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
+  runAsTenant,
+  settleSpeech,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { assertTeachingSendAllowed } from "../bots/taught-skills.js";
 import { resolveThreadTarget } from "../threads/thread-target.js";
@@ -48,6 +55,9 @@ export async function openInAppRealtime(
   expectedAccount?: string,
 ): Promise<OpenedLiveVoice> {
   return runAsTenant(actor, async () => {
+    if (!(await organizationPolicyForSpace(deps.prisma, actor.spaceId)).allowPhoneCalls) {
+      throw new PhoneCallsDisabledError();
+    }
     const loaded = await loadDefaultVoiceCredential(deps, actor, undefined, request.signal);
     if (!loaded) {
       throw new ClientError(
@@ -158,9 +168,16 @@ export async function openInAppRealtime(
             )
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
-      const speechCostId = pricing
-        ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
-        : undefined;
+      let speechCostId: string | undefined;
+      if (pricing) {
+        speechCostId = await admitSpeech(deps.prisma, actor, id, "live", pricing, {
+          beforeLock: (tx) => assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
+        });
+      } else {
+        await deps.prisma.$transaction((tx) =>
+          assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
+        );
+      }
       const cancelledBeforeDispatch = request.signal?.aborted;
       let session: RealtimeVoiceSession;
       try {

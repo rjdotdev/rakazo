@@ -770,6 +770,7 @@ model Organization {
   allowPersonalModels Boolean @default(true)
   allowNeverAsk Boolean @default(true)
   allowPermanentApprovals Boolean @default(true)
+  allowPhoneCalls Boolean @default(true)
   /// Email domains new members must be on; empty lets anyone in.
   allowedDomains String[]          @default([])
   members      Member[]

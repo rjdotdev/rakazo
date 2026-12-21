@@ -32,6 +32,8 @@ import {
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
   runAsTenant,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -717,6 +719,8 @@ export function threadsRoutes(ctx: RouterContext) {
         return { ok: true as const };
       }),
       answerCall: callsEnabled.threads.answerCall.handler(async ({ context, input }) => {
+        if (!(await organizationPolicyForSpace(deps.prisma, context.actor.spaceId)).allowPhoneCalls)
+          throw new PhoneCallsDisabledError();
         const target = await resolveThreadTarget(deps.prisma, context.actor, input);
         if (target.kind !== "bot") throw new IsolationError();
         const answered = await settleCallRequest(deps, {
@@ -726,6 +730,7 @@ export function threadsRoutes(ctx: RouterContext) {
           from: ["ringing"],
           status: "answered",
           answerKey: input.answerKey,
+          requireAllowedPhoneCalls: true,
         });
         if (answered?.status !== "answered")
           throw new ORPCError("CONFLICT", { message: "This call is no longer ringing." });

@@ -545,6 +545,13 @@ describe("threads.answerCall and threads.declineCall", () => {
     const appended: { type: string; payload: Record<string, unknown> }[] = [];
     const tx = {
       $queryRaw: vi.fn(async () => []),
+      space: {
+        findUniqueOrThrow: async () => ({
+          organizationId: "org-1",
+          organization: { allowPhoneCalls: true },
+        }),
+      },
+      organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: true }) },
       bot: {
         findFirst: vi
           .fn()
@@ -568,7 +575,10 @@ describe("threads.answerCall and threads.declineCall", () => {
         }),
         updateMany: vi.fn().mockResolvedValue({ count: updated }),
       },
-      thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
+      thread: {
+        findUnique: vi.fn(async () => ({ spaceId: "space-1" })),
+        update: vi.fn(async () => ({ nextEventSeq: 2 })),
+      },
       event: {
         create: vi.fn(
           async ({ data }: { data: { type: string; payload: Record<string, unknown> } }) => {

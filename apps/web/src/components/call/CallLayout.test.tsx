@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CallLayout } from "./CallLayout";
 
 const navigate = vi.fn();
+const spaceChanged = vi.fn(async () => undefined);
+let emitNotification: ((frame: { type: string }) => void) | undefined;
 const useSpaceQueries = vi.fn((_spaceId?: string | null) => ({
   me: { queryOptions: () => ({ queryKey: ["me"] }) },
   voice: { status: { queryOptions: () => ({ queryKey: ["voice"] }) } },
@@ -21,6 +23,32 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 vi.mock("../../lib/query/query", () => ({
   useSpaceQueries: (spaceId?: string | null) => useSpaceQueries(spaceId),
+}));
+vi.mock("../../lib/query/rpc", async (original) => {
+  const client = {
+    notifications: {
+      subscribe: async (_input: unknown, options: { signal: AbortSignal }) => {
+        async function* stream() {
+          while (!options.signal.aborted) {
+            const next = await new Promise<{ type: string } | null>((resolve) => {
+              emitNotification = (frame) => resolve(frame);
+              options.signal.addEventListener("abort", () => resolve(null), { once: true });
+            });
+            if (next) yield next;
+          }
+        }
+        return stream();
+      },
+    },
+  };
+  return {
+    ...((await original()) as object),
+    rpc: client,
+    rpcForSpace: () => client,
+  };
+});
+vi.mock("../../lib/query/space-changes", () => ({
+  spaceChanged: (...args: unknown[]) => spaceChanged(...(args as [])),
 }));
 vi.mock("./CallCard", () => ({ CallCard: () => null, CallReturnBar: () => null }));
 vi.mock("./IncomingCall", () => ({
@@ -196,4 +224,16 @@ it("keeps its queries pinned to the Space captured on mount", async () => {
     root.render(<CallLayout />);
   });
   expect(useSpaceQueries).toHaveBeenLastCalledWith("space-a");
+});
+
+it("refreshes capabilities when signalled while calls are disabled", async () => {
+  await mountLayout({
+    initialStorage: "space-a",
+    me: { phoneCallsEnabled: false, spaceId: "space-a" },
+  });
+  await vi.waitFor(() => expect(emitNotification).toBeDefined());
+  await act(async () => {
+    emitNotification!({ type: "capabilities" });
+  });
+  await vi.waitFor(() => expect(spaceChanged).toHaveBeenCalledWith("capabilities"));
 });

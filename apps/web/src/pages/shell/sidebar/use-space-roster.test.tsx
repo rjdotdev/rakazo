@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import type { NavigateFunction } from "react-router-dom";
 import { BrowserRouter, Route, Routes, useMatch } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { queryClient, spaceQueries } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import type { ThreadState } from "../chat/use-thread-state";
 import { useSpaceEpoch } from "../space-switch";
@@ -38,12 +39,21 @@ vi.mock("../../../lib/calls/call-session", () => ({
   isLeavingSession: () => false,
 }));
 vi.mock("../../../lib/spaces/organizations", () => ({ leaveOrganization: async () => {} }));
-vi.mock("../../../lib/query/query", () => ({
-  queryClient: { getQueryData: () => undefined, setQueryData: () => {} },
-  spaceSeedKey: () => [],
-  lastChatKey: () => [],
-  seedOnLeave: () => undefined,
-}));
+vi.mock("../../../lib/query/query", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const client = new QueryClient();
+  const getData = client.getQueryData.bind(client);
+  client.getQueryData = (key) => (key.length ? getData(key) : undefined);
+  return {
+    queryClient: client,
+    spaceQueries: (userId: string | null, spaceId: string | null) => ({
+      me: { queryKey: () => [[`user:${userId ?? ""}`, `space:${spaceId ?? ""}`, "me"]] },
+    }),
+    spaceSeedKey: () => [],
+    lastChatKey: () => [],
+    seedOnLeave: () => undefined,
+  };
+});
 vi.mock("../../../lib/query/rpc", () => ({
   selectedSpaceId: () => state.space,
   selectSpace: (id: string) => {
@@ -866,5 +876,57 @@ describe("a first load that fails", () => {
     const me = bootstrapOf("personal").me;
     await vi.waitFor(() => expect(shell.me).toEqual(me));
     expect(state.applyAccount).toHaveBeenCalledWith(me);
+  });
+});
+
+describe("scoped me query observation", () => {
+  it("updates phoneCallsEnabled and dictationEnabled only for the open space", async () => {
+    const personalKey = spaceQueries("user", "personal").me.queryKey();
+    const workKey = spaceQueries("user", "work").me.queryKey();
+    try {
+      const initial: Me = {
+        ...bootstrapOf("personal").me,
+        userId: "user",
+        phoneCallsEnabled: true,
+        dictationEnabled: true,
+      };
+      state.take.mockResolvedValueOnce({ ...bootstrapOf("personal"), me: initial });
+      await open("/app/home");
+      await vi.waitFor(() => expect(shell.me?.phoneCallsEnabled).toBe(true));
+
+      await act(async () => {
+        queryClient.setQueryData(workKey, {
+          ...initial,
+          spaceId: "work",
+          phoneCallsEnabled: false,
+          dictationEnabled: false,
+        });
+      });
+      expect(shell.me?.phoneCallsEnabled).toBe(true);
+      expect(shell.me?.dictationEnabled).toBe(true);
+
+      await act(async () => {
+        queryClient.setQueryData(personalKey, {
+          ...initial,
+          phoneCallsEnabled: false,
+          dictationEnabled: true,
+        });
+      });
+      expect(shell.me?.phoneCallsEnabled).toBe(false);
+      expect(shell.me?.dictationEnabled).toBe(true);
+
+      await act(async () => {
+        queryClient.setQueryData(personalKey, {
+          ...initial,
+          phoneCallsEnabled: true,
+          dictationEnabled: true,
+        });
+      });
+      expect(shell.me?.phoneCallsEnabled).toBe(true);
+      expect(shell.me?.dictationEnabled).toBe(true);
+    } finally {
+      queryClient.removeQueries({ queryKey: personalKey });
+      queryClient.removeQueries({ queryKey: workKey });
+    }
   });
 });

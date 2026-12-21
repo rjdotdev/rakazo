@@ -17,9 +17,12 @@ import {
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertOrganizationAllowsPhoneCallsLocked,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  PhoneCallsDisabledError,
+  readOrganizationAllowsPhoneCallsLocked,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -121,10 +124,20 @@ export async function settleCallRequest(
     answerKey?: string;
     confirmAnswerKey?: string;
     releaseAnswerKey?: string;
+    requireAllowedPhoneCalls?: boolean;
   },
 ): Promise<CallRequestBlock | null> {
   const result = await deps.prisma.$transaction(async (tx) => {
-    // Match clearThread: thread first, then messages.
+    let allowPhoneCalls = true;
+    if (input.requireAllowedPhoneCalls && input.status === "answered") {
+      const thread = await tx.thread.findUnique({
+        where: { id: input.threadId },
+        select: { spaceId: true },
+      });
+      if (thread)
+        allowPhoneCalls = await readOrganizationAllowsPhoneCallsLocked(tx, thread.spaceId);
+    }
+    // Match clearThread: thread first, then messages (always after the organization lock).
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const message = await tx.message.findUnique({
       where: {
@@ -163,6 +176,14 @@ export async function settleCallRequest(
       if (block.answerConfirmed) return { confirmed: block };
     }
     const expired = block.status === "ringing" && !callIsRinging(block);
+    if (
+      input.requireAllowedPhoneCalls &&
+      !expired &&
+      input.status === "answered" &&
+      !allowPhoneCalls
+    ) {
+      throw new PhoneCallsDisabledError();
+    }
     const next: CallRequestBlock = {
       ...block,
       ...(input.status ? { status: expired ? "missed" : input.status } : {}),
@@ -286,6 +307,7 @@ export async function requestUserCall(
       });
       const targetBot = target?.bot ?? target?.memberBot;
       if (!targetBot) return { error: "Calls require the bot's own one-to-one chat." };
+      await assertOrganizationAllowsPhoneCallsLocked(tx, run.spaceId);
       const refusal = await callRequestRefusal(tx, {
         ...run,
         groupChat: false,
@@ -356,13 +378,21 @@ export async function requestUserCall(
 
 const botFields = { id: true, spaceId: true, name: true, color: true, avatarSet: true } as const;
 
-export function incomingCallThreadWhere(userId: string): Prisma.ThreadWhereInput {
+export function incomingCallThreadWhere(
+  userId: string,
+  options?: { requireAllowed?: boolean },
+): Prisma.ThreadWhereInput {
   return {
     userId,
     groupId: null,
     externalConversationId: null,
     // Account-wide calls depend on the ringing Space, not the current landing Space.
-    space: { pausedAt: null, deletingAt: null, memberships: { some: { userId } } },
+    space: {
+      pausedAt: null,
+      deletingAt: null,
+      memberships: { some: { userId } },
+      ...(options?.requireAllowed ? { organization: { allowPhoneCalls: true } } : {}),
+    },
     OR: [
       { bot: { userId, archivedAt: null, conversationMode: "shared" } },
       {
@@ -384,7 +414,7 @@ export async function loadUserIncomingCalls(
         role: "bot",
         clientNonce: { startsWith: CALL_CLIENT_NONCE_PREFIX, endsWith: ":request" },
         blocks: { path: ["0", "status"], equals: "ringing" },
-        thread: incomingCallThreadWhere(userId),
+        thread: incomingCallThreadWhere(userId, { requireAllowed: true }),
       },
       select: {
         role: true,

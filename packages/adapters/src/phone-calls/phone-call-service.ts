@@ -34,7 +34,10 @@ import type { HeldLease, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertLeaseHeld,
+  assertOrganizationAllowsPhoneCallsLocked,
   createThreadMessageInTransaction,
+  organizationPolicyForSpace,
+  PhoneCallsDisabledError,
   runAsSystem,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -52,6 +55,7 @@ import {
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
+import { acquirePhoneLine } from "./phone-call-line.js";
 import { readPhoneCallLines } from "./phone-call-readers.js";
 import {
   ENDED_BY,
@@ -223,12 +227,25 @@ export class PhoneCallService {
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
     );
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
+    const policy = await runAsSystem("check organization phone call policy", () =>
+      organizationPolicyForSpace(this.deps.prisma, run.spaceId),
+    );
+    if (!policy.allowPhoneCalls) throw new PhoneCallsDisabledError();
     // Checked again under the lock below; this keeps a refused call from buying a number.
     const refused = await runAsSystem("count a user's calls today", () =>
       this.dailyLimitRefusal(this.deps.prisma, run.userId),
     );
     if (refused) return refused;
-    const line = await this.lineFor(run);
+    const line = await acquirePhoneLine(
+      {
+        prisma: this.deps.prisma,
+        telephony: this.deps.telephony,
+        providerId: this.deps.providerId,
+        limits: this.deps.limits,
+        inboundUrl: this.inboundUrl(),
+      },
+      run,
+    );
     if ("error" in line) return line;
     const token = randomBytes(32).toString("base64url");
     const maxSeconds = this.deps.limits.maxCallMinutes * 60;
@@ -257,6 +274,7 @@ export class PhoneCallService {
           if (placed) return placed;
           const refused = await this.dailyLimitRefusal(tx, run.userId);
           if (refused) return refused;
+          await assertOrganizationAllowsPhoneCallsLocked(tx, run.spaceId);
           await tx.phoneCall.create({
             data: {
               id: callId,
@@ -356,56 +374,6 @@ export class PhoneCallService {
     const today = await client.phoneCall.count({ where: { userId, createdAt: { gt: since } } });
     if (today < this.deps.limits.dailyCalls) return undefined;
     return { error: `You can place at most ${this.deps.limits.dailyCalls} calls a day.` };
-  }
-
-  /** The user's line, bought on their first call. */
-  private async lineFor(
-    run: PlaceCallRun,
-  ): Promise<{ id: string; number: string } | { error: string }> {
-    const where = { userId_provider: { userId: run.userId, provider: this.deps.providerId } };
-    const existing = await runAsSystem("find a user's phone line", () =>
-      this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
-    );
-    if (existing) return existing;
-    const lines = await runAsSystem("count the deployment's phone lines", () =>
-      this.deps.prisma.phoneLine.count({ where: { provider: this.deps.providerId } }),
-    );
-    if (lines >= this.deps.limits.maxNumbers) {
-      return { error: "This deployment has no phone numbers left to give out." };
-    }
-    const bought = await this.deps.telephony
-      .buyNumber({ voiceUrl: this.inboundUrl() }, AbortSignal.timeout(30_000))
-      .catch((error: unknown) => {
-        getLogger().warn("phone_call.buy_number_failed", { error });
-        return undefined;
-      });
-    if (!bought) return { error: "A phone number could not be set up. Try again later." };
-    try {
-      return await runAsSystem("record a user's phone line", () =>
-        this.deps.prisma.phoneLine.create({
-          data: {
-            spaceId: run.spaceId,
-            userId: run.userId,
-            provider: this.deps.providerId,
-            externalId: bought.externalId,
-            number: bought.number,
-          },
-          select: { id: true, number: true },
-        }),
-      );
-    } catch (error) {
-      // Another call bought one first: keep theirs and give this number back.
-      const raced = await runAsSystem("find a user's phone line", () =>
-        this.deps.prisma.phoneLine.findUnique({ where, select: { id: true, number: true } }),
-      );
-      await this.deps.telephony
-        .releaseNumber(bought.externalId, AbortSignal.timeout(30_000))
-        .catch((releaseError: unknown) =>
-          getLogger().error("phone_call.release_failed", { error: releaseError }),
-        );
-      if (raced) return raced;
-      throw error;
-    }
   }
 
   /**

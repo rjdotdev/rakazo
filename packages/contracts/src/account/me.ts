@@ -25,6 +25,8 @@ export const MeSchema = z.object({
   /** Deprecated: whether `labs` includes "board", kept for apps that predate Labs. */
   ticketBoardEnabled: z.boolean(),
   phoneCallsEnabled: z.boolean().default(false),
+  /** Whether typed-message dictation is enabled by the deployment. Absent from older servers. */
+  dictationEnabled: z.boolean().optional(),
   /** Operator-configured menu links. Absent from older servers. */
   navLinks: z.array(NavLinkSchema).default([]),
   userId: Id,

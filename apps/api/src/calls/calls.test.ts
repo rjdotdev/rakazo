@@ -3,6 +3,10 @@ import type { Actor } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { withModelRoles } from "../router-test-support.js";
+import { meDto } from "../routes/shared.js";
+import { signalOrganizationPhoneCalls } from "../spaces/organization-capabilities.js";
+import { openInAppRealtime } from "./app-live-voice.js";
 
 const unpausedSpace = { findUnique: async () => null };
 
@@ -42,6 +46,99 @@ describe("call route gates", () => {
       expect(query).not.toHaveBeenCalled();
     },
   );
+
+  it("refuses threads.answerCall and openInAppRealtime when the organization disabled phone calls", async () => {
+    const space = {
+      ...unpausedSpace,
+      findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls: false } }),
+    };
+    const disabled = {
+      code: "FORBIDDEN",
+      message: "Phone calls are turned off by your organization admin.",
+    };
+    const client = createRouterClient(
+      createRouter({
+        env: { phoneCallsEnabled: true },
+        prisma: { space },
+      } as unknown as RouterDeps),
+      { context: { actor } },
+    );
+    await expect(
+      client.threads.answerCall({ botId: "bot-1", callId: "call-1" }),
+    ).rejects.toMatchObject(disabled);
+    await expect(
+      openInAppRealtime({ prisma: { space } } as never, actor, {
+        instructions: "hi",
+        tools: [],
+      } as never),
+    ).rejects.toMatchObject(disabled);
+  });
+
+  it("separates dictationEnabled from org phone call policy in meDto", async () => {
+    const user = {
+      email: actor.email,
+      emailVerified: true,
+      name: "User",
+      timezone: null,
+      locale: null,
+      botAvatarSet: "rakazo",
+      notificationSounds: true,
+      openLinksWithoutPrompt: false,
+      unifiedInbox: false,
+      labs: [],
+      createdAt: new Date("2026-01-01T00:00:00Z"),
+      dismissedChangelogIds: [],
+      signupSurvey: null,
+      trialModelPicker: null,
+    };
+    const findSpace = vi.fn();
+    const readMe = (phoneCallsEnabled: boolean, allowPhoneCalls: boolean) => {
+      findSpace.mockResolvedValueOnce({ organization: { allowPhoneCalls } });
+      return meDto(
+        {
+          env: { phoneCallsEnabled, sandboxProvider: "docker" },
+          prisma: withModelRoles({
+            user: { findFirst: async () => null, findUniqueOrThrow: async () => user },
+            deploymentSettings: { findUnique: async () => null },
+            space: { findUniqueOrThrow: findSpace },
+          } as never),
+        } as never,
+        actor,
+      );
+    };
+    expect(await readMe(true, false)).toMatchObject({
+      phoneCallsEnabled: false,
+      dictationEnabled: true,
+    });
+    expect(await readMe(true, true)).toMatchObject({
+      phoneCallsEnabled: true,
+      dictationEnabled: true,
+    });
+    expect(findSpace).toHaveBeenCalledTimes(2);
+    expect(await readMe(false, true)).toMatchObject({
+      phoneCallsEnabled: false,
+      dictationEnabled: false,
+    });
+    expect(findSpace).toHaveBeenCalledTimes(2);
+  });
+
+  it("notifies organization members and guests when phone call policy changes", async () => {
+    const notifyIncomingCalls = vi.fn(async () => undefined);
+    const findMany = vi.fn(async () => [{ userId: "user-1" }, { userId: "guest-1" }]);
+    await signalOrganizationPhoneCalls(
+      { spaceMember: { findMany } } as never,
+      { notifyIncomingCalls },
+      "org-1",
+    );
+    await vi.waitFor(() => expect(notifyIncomingCalls).toHaveBeenCalledTimes(2));
+    expect(findMany).toHaveBeenCalledWith({
+      where: { space: { organizationId: "org-1", deletingAt: null } },
+      select: { userId: true },
+      distinct: ["userId"],
+    });
+    expect(notifyIncomingCalls).toHaveBeenCalledWith("user-1");
+    expect(notifyIncomingCalls).toHaveBeenCalledWith("guest-1");
+  });
 
   it("requires authentication even when enabled", async () => {
     const client = createRouterClient(

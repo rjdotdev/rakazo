@@ -1,6 +1,6 @@
 import { isBackgroundRunTrigger } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { findDefaultVoiceCredential } from "@rakazo/db";
+import { findDefaultVoiceCredential, organizationPolicyForSpace } from "@rakazo/db";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import { createVoiceProvider, isVoiceProviderId } from "../voice/voice-factory.js";
 
@@ -36,8 +36,13 @@ export async function phoneCallToolAccess(
     !thread.externalConversationId &&
     !nonOwnerChatRun &&
     !isBackgroundRunTrigger(run.trigger);
+  const canCall = Boolean(deps.phoneCallsEnabled) || readPhoneCallsEnabled;
+  const allowPhoneCalls = canCall
+    ? (await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPhoneCalls
+    : false;
   return {
     phoneCallsEnabled:
+      allowPhoneCalls &&
       Boolean(deps.phoneCallsEnabled) &&
       (run.userId === bot.userId || privateMemberUserId === run.userId) &&
       !thread.externalConversationId &&
@@ -49,6 +54,7 @@ export async function phoneCallToolAccess(
       ),
     readPhoneCallsEnabled,
     placeCallsEnabled:
+      allowPhoneCalls &&
       readPhoneCallsEnabled &&
       parts.capabilities.ownerStartedRun &&
       !parts.capabilities.voiceCall &&

@@ -1,7 +1,14 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { lockOrganizationMembers, requireOrganizationManager } from "./organization-members.js";
+
+export class PhoneCallsDisabledError extends ClientError {
+  constructor() {
+    super("FORBIDDEN", "Phone calls are turned off by your organization admin.");
+  }
+}
 
 export const organizationPolicySelect = {
   allowGuests: true,
@@ -11,6 +18,7 @@ export const organizationPolicySelect = {
   allowPersonalModels: true,
   allowNeverAsk: true,
   allowPermanentApprovals: true,
+  allowPhoneCalls: true,
 } as const satisfies Record<keyof OrganizationPolicy, true>;
 
 export async function organizationPolicyForSpace(
@@ -22,6 +30,31 @@ export async function organizationPolicyForSpace(
     select: { organization: { select: organizationPolicySelect } },
   });
   return organization;
+}
+
+export async function readOrganizationAllowsPhoneCallsLocked(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+): Promise<boolean> {
+  const space = await tx.space.findUniqueOrThrow({
+    where: { id: spaceId },
+    select: { organizationId: true },
+  });
+  await lockOrganizationMembers(tx, space.organizationId);
+  const { allowPhoneCalls } = await tx.organization.findUniqueOrThrow({
+    where: { id: space.organizationId },
+    select: { allowPhoneCalls: true },
+  });
+  return allowPhoneCalls;
+}
+
+export async function assertOrganizationAllowsPhoneCallsLocked(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+): Promise<void> {
+  if (!(await readOrganizationAllowsPhoneCallsLocked(tx, spaceId))) {
+    throw new PhoneCallsDisabledError();
+  }
 }
 
 export async function setOrganizationPolicy(

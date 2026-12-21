@@ -20,6 +20,13 @@ export function signalCapabilitiesChange(
   else signalSpaceCapabilities(events, spaceId);
 }
 
+function signalOrganization(label: string, source: string, send: () => Promise<void>) {
+  void bestEffort(
+    label,
+    retryWhileDatabaseUnavailable(() => runAsSystem(label, send), { source, waitMs: 15_000 }),
+  );
+}
+
 export async function signalOrganizationCapabilities(
   prisma: PrismaClient,
   events: Pick<ThreadEvents, "publishSpaceChange"> | undefined,
@@ -27,19 +34,36 @@ export async function signalOrganizationCapabilities(
 ) {
   if (!organizationId || !events?.publishSpaceChange) return;
   const publish = events.publishSpaceChange.bind(events);
-  void bestEffort(
+  signalOrganization(
     "publish organization capability changes",
-    retryWhileDatabaseUnavailable(
-      async () => {
-        const spaces = await runAsSystem("notify Spaces whose shared capabilities changed", () =>
-          prisma.space.findMany({
-            where: { organizationId, deletingAt: null },
-            select: { id: true },
-          }),
-        );
-        await Promise.all(spaces.map(({ id }) => publish(id, "capabilities")));
-      },
-      { source: "organization capability signal", waitMs: 15_000 },
-    ),
+    "organization capability signal",
+    async () => {
+      const spaces = await prisma.space.findMany({
+        where: { organizationId, deletingAt: null },
+        select: { id: true },
+      });
+      await Promise.all(spaces.map(({ id }) => publish(id, "capabilities")));
+    },
+  );
+}
+
+export async function signalOrganizationPhoneCalls(
+  prisma: PrismaClient,
+  events: Pick<ThreadEvents, "notifyIncomingCalls"> | undefined,
+  organizationId: string | null | undefined,
+) {
+  if (!organizationId || !events?.notifyIncomingCalls) return;
+  const notify = events.notifyIncomingCalls.bind(events);
+  signalOrganization(
+    "publish organization phone call changes",
+    "organization phone call signal",
+    async () => {
+      const members = await prisma.spaceMember.findMany({
+        where: { space: { organizationId, deletingAt: null } },
+        select: { userId: true },
+        distinct: ["userId"],
+      });
+      await Promise.all(members.map(({ userId }) => notify(userId)));
+    },
   );
 }

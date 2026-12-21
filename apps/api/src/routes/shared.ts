@@ -24,7 +24,7 @@ import {
 } from "@rakazo/contracts";
 import { abortableDelay, HIDDEN_PRODUCT_CHANGELOG_IDS } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
-import { chatPreferencesSelect } from "@rakazo/db";
+import { chatPreferencesSelect, organizationPolicyForSpace } from "@rakazo/db";
 import { adminSelect, hasServerAdmin, isVerifiedAdmin, serverAdminSetup } from "../auth/admins.js";
 import { effectiveSandboxProvider } from "../computers/computer-provider-config.js";
 import type { RouterDeps } from "../router.js";
@@ -39,7 +39,8 @@ function hostCredentials(active: boolean, provider: string) {
 
 export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   const admins = deps.env.adminEmails ?? [];
-  const [user, setup, configured, meetingsEnabled] = await Promise.all([
+  const dictationEnabled = deps.env.phoneCallsEnabled === true;
+  const [user, setup, configured, meetingsEnabled, allowPhoneCalls] = await Promise.all([
     deps.prisma.user.findUniqueOrThrow({
       where: { id: actor.userId },
       select: {
@@ -62,6 +63,9 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     modelSetup(deps, actor),
     hasServerAdmin(deps.prisma, admins),
     deps.meetings?.visible(actor),
+    dictationEnabled
+      ? organizationPolicyForSpace(deps.prisma, actor.spaceId).then((p) => p.allowPhoneCalls)
+      : Promise.resolve(false),
   ]);
   const admin = isVerifiedAdmin(admins, user);
   // Where the deployment runs computers once an admin's choice in Settings applies.
@@ -74,7 +78,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     ticketBoardEnabled: labs.includes("board"),
     meetingsEnabled,
     inboundOrigin: deps.env.publishedInboundOrigin,
-    phoneCallsEnabled: deps.env.phoneCallsEnabled === true,
+    phoneCallsEnabled: allowPhoneCalls,
+    dictationEnabled,
     navLinks: deps.env.navLinks ?? [],
     maxUploadSizeBytes: attachmentMaxBytes(deps.env),
     maxAttachmentsPerMessage: attachmentMaxCount(deps.env),

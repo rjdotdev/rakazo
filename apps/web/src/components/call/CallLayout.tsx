@@ -1,10 +1,12 @@
+import { followStream } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { useCallVoice } from "../../lib/calls/device-voice";
 import { desktopBridge } from "../../lib/platform/desktop";
 import { useSpaceQueries } from "../../lib/query/query";
-import { selectedSpaceId } from "../../lib/query/rpc";
+import { rpc as landingRpc, rpcForSpace, selectedSpaceId } from "../../lib/query/rpc";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { CallCard, CallReturnBar } from "./CallCard";
 import { LazyIncomingCall } from "./LazyIncomingCall";
 import { useIncomingCalls } from "./use-incoming-calls";
@@ -17,6 +19,7 @@ export function CallLayout() {
   const navigate = useNavigate();
   useDesktopMenu();
   const [spaceId] = useState(selectedSpaceId);
+  useCapabilityRefresh(spaceId);
   const queries = useSpaceQueries(spaceId);
   const me = useQuery(queries.me.queryOptions()).data;
   const callsEnabled = me?.phoneCallsEnabled === true;
@@ -54,6 +57,18 @@ export function CallLayout() {
  * The desktop app's Back, Forward and Settings… menu items, which the shell answers on its own
  * pages. Its other commands act on the chat, so they stay with the shell.
  */
+function useCapabilityRefresh(spaceId: string | null) {
+  useEffect(() => {
+    const rpc = spaceId ? rpcForSpace(spaceId) : landingRpc;
+    return followStream(
+      (signal) => rpc.notifications.subscribe(undefined, { signal }),
+      (frame) => {
+        if (frame.type === "capabilities") void spaceChanged("capabilities");
+      },
+    );
+  }, [spaceId]);
+}
+
 function useDesktopMenu() {
   const navigate = useNavigate();
   const step = useEffectEvent((delta: number) => void navigate(delta));
