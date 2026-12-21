@@ -6402,10 +6402,6 @@ msgstr "No se pudo guardar la sesión del servidor anterior"
 msgid "Could not save the server URL"
 msgstr "No se pudo guardar la URL del servidor"
 
-#: apps/web/src/pages/shell/use-routine-editor.ts
-msgid "Could not save the signing secret"
-msgstr ""
-
 #: apps/web/src/pages/shell/chat/message-cards.tsx
 msgid "Could not save this choice"
 msgstr "No se pudo guardar esta opción"
@@ -8973,10 +8969,6 @@ msgstr "Olvida esta aprobación para elegir el control manos libres o manual la 
 msgid "Forgot password?"
 msgstr "¿Olvidaste la contraseña?"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Format"
-msgstr ""
-
 #: apps/mobile/app/paywall.tsx
 #: apps/web/src/components/billing/CreditChoice.tsx
 msgid "Free"
@@ -9084,10 +9076,6 @@ msgstr "Generar un retrato"
 #: apps/web/src/pages/shell/bots/custom-avatars-option.tsx
 msgid "Generate a set"
 msgstr "Generar un conjunto"
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Generic"
-msgstr ""
 
 #: apps/mobile/app/(settings)/billing.tsx
 msgid "Get a free month for each friend who starts a trial."
@@ -10328,14 +10316,6 @@ msgstr "Limitar herramientas"
 #: packages/i18n/src/phone-call.ts
 msgid "Line busy"
 msgstr "Línea ocupada"
-
-#: packages/i18n/src/routine-event-messages.ts
-msgid "Linear signature"
-msgstr ""
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Linear signing secret"
-msgstr ""
 
 #: packages/i18n/src/search.ts
 msgid "Link"
@@ -14527,20 +14507,12 @@ msgstr "Reemplazar"
 msgid "Replace API key"
 msgstr "Reemplazar clave de API"
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Replace bot signing secret?"
-msgstr ""
-
 #: apps/mobile/app/(settings)/voice.tsx
 #: apps/mobile/lib/cards/run-error-presentation.ts
 #: apps/web/src/pages/settings/VoiceSettingsOverlay.tsx
 #: apps/web/src/pages/shell/composer/composer-error.tsx
 msgid "Replace key"
 msgstr "Reemplazar clave"
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Replace secret"
-msgstr ""
 
 #: apps/web/src/components/cloud-accounts/CloudAccountSettings.tsx
 msgid "Replace the computer provider and default model?"
@@ -15228,10 +15200,6 @@ msgstr "Guardar acceso de la organización"
 #: apps/web/src/components/computers/SaveScreenshotButton.tsx
 msgid "Save screenshot"
 msgstr "Guardar captura de pantalla"
-
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "Save secret"
-msgstr ""
 
 #: apps/mobile/components/inbox/bot-organize-modal.tsx
 msgid "Save section name"
@@ -17761,10 +17729,6 @@ msgstr "Este archivo es demasiado grande para importarlo."
 msgid "This file is too large to preview. Share it to open it in another app."
 msgstr "Este archivo es demasiado grande para previsualizarlo. Compártelo para abrirlo en otra aplicación."
 
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
-msgid "This immediately replaces the secret shared by every webhook and Git event routine on this bot."
-msgstr ""
-
 #: apps/mobile/lib/bots/grok-bot-import.ts
 #: apps/web/src/lib/bots/agent-import-errors.ts
 msgid "This import was already used. Choose the files again."
@@ -18719,7 +18683,6 @@ msgid "Urgent"
 msgstr "Urgente"
 
 #: apps/web/src/pages/routines/routine-editor/inbound-key-rows.tsx
-#: apps/web/src/pages/routines/routine-editor/trigger-cards.tsx
 msgid "URL"
 msgstr "URL"
 
