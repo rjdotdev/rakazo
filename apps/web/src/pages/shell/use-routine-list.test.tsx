@@ -78,6 +78,7 @@ async function mount(
   initial: Record<string, Routine[]>,
   reads: Record<string, () => Promise<Routine[]>>,
   update: () => Promise<unknown> = async () => undefined,
+  refreshThread: (botId: string) => Promise<unknown> = vi.fn(async () => undefined),
 ) {
   const baseQueries = spaceQueries("user-1", "space-1");
   const botIds = Object.keys(initial);
@@ -100,7 +101,7 @@ async function mount(
     },
   } as unknown as SpaceQueries;
   const activeBotId = { current: firstBot };
-  let toggle!: () => void;
+  let toggle!: (on: boolean) => void;
   let open!: (botId: string) => void;
 
   function Harness() {
@@ -120,13 +121,13 @@ async function mount(
       active: { id: active } as Bot,
       inGroup: false,
       activeBotId,
-      refreshThread: vi.fn(),
+      refreshThread: refreshThread as never,
       startRoutine: vi.fn(),
       runFromList: vi.fn(),
       stopRun: vi.fn(),
       setSendError: vi.fn(),
     });
-    toggle = () => list.onToggle(list.routines[0]!, false);
+    toggle = (on) => list.onToggle(list.routines[0]!, on);
     open = (botId) => {
       activeBotId.current = botId;
       setActive(botId);
@@ -144,9 +145,9 @@ async function mount(
     await flush();
   });
   return {
-    toggle: () =>
+    toggle: (on = false) =>
       act(async () => {
-        toggle();
+        toggle(on);
         await flush();
       }),
     open: (botId: string) =>
@@ -209,4 +210,32 @@ it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A'
     await flush();
   });
   expect(container.textContent).toBe("rb:on:failed");
+});
+
+it("cancels a pre-toggle in-flight read before writing committed toggle state and keeps newer flips", async () => {
+  const toggleOff = deferred<void>();
+  const staleRead = deferred<Routine[]>();
+  const refreshThread = vi.fn(async () => undefined);
+  const view = await mount(
+    { "bot-1": [routine(false)] },
+    { "bot-1": () => staleRead.promise },
+    () => toggleOff.promise,
+    refreshThread,
+  );
+  await view.toggle(false);
+  await act(async () => {
+    void spaceChanged("runs", queryClient);
+    await flush();
+    toggleOff.resolve();
+    await flush();
+  });
+  expect(refreshThread).toHaveBeenCalledWith("bot-1");
+  await act(async () => {
+    staleRead.resolve([routine(true, { active: true })]);
+    await flush();
+  });
+  expect(container.textContent).toBe("r1:off:ok");
+
+  await view.toggle(true);
+  expect(container.textContent).toBe("r1:on:ok");
 });
