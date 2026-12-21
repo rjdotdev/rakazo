@@ -174,9 +174,7 @@ function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactN
           style={{ "--rk-diagram-width": `${image.width}px` } as CSSProperties}
         />
       </figure>
-      <div className="rk-chat-markdown-actions">
-        <CopyButton read={readSource} label={copy.copyDiagramSource} />
-      </div>
+      <CopyButton read={readSource} label={copy.copyDiagramSource} />
     </div>
   );
 }

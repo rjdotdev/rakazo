@@ -243,16 +243,10 @@
   unicode-bidi: isolate;
 }
 
-.rk-chat-markdown-actions {
+.rk-chat-markdown-copy {
   position: absolute;
   top: 0.5em;
   right: 0.5em;
-  display: flex;
-  align-items: center;
-  gap: 0.25em;
-}
-
-.rk-chat-markdown-copy {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -267,8 +261,19 @@
   cursor: pointer;
 }
 
+.rk-chat-markdown-actions {
+  position: absolute;
+  top: 0.5em;
+  right: 0.5em;
+  display: flex;
+  gap: 0.25em;
+}
+
+.rk-chat-markdown-actions .rk-chat-markdown-copy {
+  position: static;
+}
+
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
-.rk-chat-markdown-pre-wrap:focus-within .rk-chat-markdown-copy,
 .rk-chat-markdown-copy:focus-visible {
   opacity: 1;
 }

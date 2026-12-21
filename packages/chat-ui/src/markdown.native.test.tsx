@@ -90,13 +90,6 @@ vi.mock("react-native", async () => {
       ]) {
         delete rest[key];
       }
-      if (rest.accessibilityState && typeof rest.accessibilityState === "object") {
-        const state = rest.accessibilityState as { selected?: boolean };
-        if (typeof state.selected === "boolean") {
-          data["data-accessibility-selected"] = String(state.selected);
-        }
-        delete rest.accessibilityState;
-      }
       if (tag === "rn-image") {
         delete rest.onLoad;
         delete rest.onError;
@@ -146,9 +139,6 @@ vi.mock("react-native", async () => {
       "borderWidth",
       "borderRadius",
       "flexDirection",
-      "flexGrow",
-      "flexShrink",
-      "minWidth",
       "accessibilityElementsHidden",
       "importantForAccessibility",
       "accessibilityRole",
@@ -276,10 +266,8 @@ import type { LinkFavicons, MentionLink, MermaidDiagramProps } from "./markdown.
 import {
   ChatMarkdown,
   CodeCopyButtonContext,
-  defaultMarkdownCopy,
   LinkFaviconsContext,
   LinkifiedText,
-  MarkdownCopyProvider,
   MarkdownLinkPromptProvider,
   MermaidDiagramContext,
   markdownCodeBlocks,
@@ -735,58 +723,6 @@ describe("native markdown diagrams", () => {
     expect(scrollView?.getAttribute("data-scroll-enabled")).toBe("true");
     expect(scrollEvents.onStartShouldSetResponder?.()).toBe(true);
     await view.cleanup();
-  });
-
-  it("toggles wrapping on the fallback code block and respects provider labels", async () => {
-    const view = await mount(
-      <MarkdownCopyProvider
-        copy={{
-          ...defaultMarkdownCopy,
-          wrapLines: "Ajustar líneas",
-          unwrapLines: "Desajustar líneas",
-        }}
-      >
-        <MermaidDiagramContext.Provider value={ProbeDiagram}>
-          <CodeCopyButtonContext.Provider value={CopyProbe}>
-            <ChatMarkdown>{`\`\`\`mermaid\n${SOURCE}\n\`\`\``}</ChatMarkdown>
-          </CodeCopyButtonContext.Provider>
-        </MermaidDiagramContext.Provider>
-      </MarkdownCopyProvider>,
-    );
-    const toggle = () => view.container.querySelector<HTMLElement>("diagram-probe rn-pressable");
-    expect(toggle()?.getAttribute("accessibilityLabel")).toBe("Ajustar líneas");
-    expect(toggle()?.getAttribute("data-accessibility-selected")).toBe("false");
-    expect(view.container.querySelector("diagram-probe rn-scroll-view")).not.toBeNull();
-
-    await act(async () => {
-      toggle()?.click();
-    });
-    expect(toggle()?.getAttribute("accessibilityLabel")).toBe("Desajustar líneas");
-    expect(toggle()?.getAttribute("data-accessibility-selected")).toBe("true");
-    expect(view.container.querySelector("diagram-probe rn-scroll-view")).toBeNull();
-    const wrappedCode = view.container.querySelector(
-      "diagram-probe rn-view[data-flex-grow='1'][data-flex-shrink='1'][data-min-width='0']",
-    );
-    expect(wrappedCode).not.toBeNull();
-    expect(wrappedCode?.querySelector("rn-view[data-flex-direction='row']")).toBeNull();
-
-    await act(async () => {
-      toggle()?.click();
-    });
-    expect(toggle()?.getAttribute("accessibilityLabel")).toBe("Ajustar líneas");
-    expect(toggle()?.getAttribute("data-accessibility-selected")).toBe("false");
-    expect(view.container.querySelector("diagram-probe rn-scroll-view")).not.toBeNull();
-    await view.cleanup();
-  });
-
-  it("omits the wrap toggle on prose fences", () => {
-    const html = renderToStaticMarkup(
-      <CodeCopyButtonContext.Provider value={CopyProbe}>
-        <ChatMarkdown>{"```text\nPlain prose already wraps.\n```"}</ChatMarkdown>
-      </CodeCopyButtonContext.Provider>,
-    );
-    expect(html).not.toContain('accessibilityLabel="Wrap lines"');
-    expect(html).toContain("<copy-probe");
   });
 
   it.each([

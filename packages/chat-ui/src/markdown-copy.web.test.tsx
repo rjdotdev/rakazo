@@ -4,7 +4,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ChatMarkdown, defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown.web";
+import { ChatMarkdown } from "./markdown.web";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -113,49 +113,23 @@ it("Copy rows drops an earlier Copied confirmation when the next copy fails", as
   expect(container.querySelector('button[aria-label="Copied"]')).toBeNull();
 });
 
-it("toggles wrapping on code blocks with custom labels, and omits it on prose and empty fences", async () => {
-  const markdown = [
-    "```ts",
-    "const long = 'a very long line that should wrap when toggled';",
-    "```",
-    "",
-    "```text",
-    "Plain prose already wraps inside the card.",
-    "```",
-    "",
-    "```ts",
-    "```",
-  ].join("\n");
-  await act(async () =>
-    root.render(
-      <MarkdownCopyProvider
-        copy={{
-          ...defaultMarkdownCopy,
-          wrapLines: "Ajustar líneas",
-          unwrapLines: "Desajustar líneas",
-        }}
-      >
-        <ChatMarkdown>{markdown}</ChatMarkdown>
-      </MarkdownCopyProvider>,
-    ),
-  );
-
-  const toggles = container.querySelectorAll<HTMLButtonElement>(
-    'button[aria-label="Ajustar líneas"]',
-  );
+it("toggles wrapping per code block without changing the copied text, and not on prose", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const markdown = "```ts\nconst a = 1;\n```\n\n```text\nPlain prose.\n```";
+  await act(async () => root.render(<ChatMarkdown>{markdown}</ChatMarkdown>));
+  const toggles = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Wrap lines"]');
   expect(toggles).toHaveLength(1);
-  const toggle = toggles[0]!;
-  const codePre = container.querySelectorAll("pre")[0]!;
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  expect(codePre.className).toBe("");
+  const pre = container.querySelector("pre");
 
-  await act(async () => toggle.click());
-  expect(toggle.getAttribute("aria-pressed")).toBe("true");
-  expect(toggle.getAttribute("aria-label")).toBe("Desajustar líneas");
-  expect(codePre.className).toBe("rk-chat-markdown-pre-wrapped");
+  await act(async () => toggles[0]?.click());
+  expect(toggles[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(pre?.className).toBe("rk-chat-markdown-pre-wrapped");
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Copy code"]')?.click(),
+  );
+  expect(writeText).toHaveBeenCalledWith("const a = 1;");
 
-  await act(async () => toggle.click());
-  expect(toggle.getAttribute("aria-pressed")).toBe("false");
-  expect(toggle.getAttribute("aria-label")).toBe("Ajustar líneas");
-  expect(codePre.className).toBe("");
+  await act(async () => toggles[0]?.click());
+  expect(pre?.className).toBe("");
 });

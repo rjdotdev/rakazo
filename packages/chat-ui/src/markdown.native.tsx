@@ -61,8 +61,6 @@ export {
   useLinkFavicon,
   withBlockMentions,
 } from "./markdown";
-export type { MarkdownCopy } from "./markdown-copy";
-export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
 export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
 export { PageIcon } from "./native/chips";
 export type { MermaidDiagramProps } from "./native/code";

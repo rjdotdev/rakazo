@@ -1,11 +1,9 @@
 import { I18nProvider } from "@lingui/react";
 import { useLingui } from "@lingui/react/macro";
-import type { LinkFavicons, MarkdownCopy } from "@rakazo/chat-ui/native";
+import type { LinkFavicons } from "@rakazo/chat-ui/native";
 import {
   CodeCopyButtonContext,
-  defaultMarkdownCopy,
   LinkFaviconsContext,
-  MarkdownCopyProvider,
   MarkdownLinkPromptProvider,
   MermaidDiagramContext,
   RemoteImagesContext,
@@ -328,14 +326,6 @@ function ChatContentProviders({
   children: ReactNode;
 }) {
   const { t } = useLingui();
-  const markdownCopy = useMemo<MarkdownCopy>(
-    () => ({
-      ...defaultMarkdownCopy,
-      wrapLines: t`Wrap lines`,
-      unwrapLines: t`Unwrap lines`,
-    }),
-    [t],
-  );
   const endpoint = useSyncExternalStore(subscribeApiBase, currentApiBase, currentApiBase);
   const linkFavicons = useMemo<LinkFavicons>(
     () => ({ endpoint, load: (origin) => loadLinkFavicon(origin, endpoint), globe: <LinkGlobe /> }),
@@ -367,13 +357,11 @@ function ChatContentProviders({
       <RemoteImagesContext.Provider value={loadRemoteImages}>
         <LinkFaviconsContext.Provider value={linkFavicons}>
           <MermaidDiagramContext.Provider value={MermaidDiagram}>
-            <MarkdownCopyProvider copy={markdownCopy}>
-              <CodeCopyButtonContext.Provider value={CodeCopyButton}>
-                <ThreadDockHeightContext.Provider value={threadDockHeight}>
-                  <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
-                </ThreadDockHeightContext.Provider>
-              </CodeCopyButtonContext.Provider>
-            </MarkdownCopyProvider>
+            <CodeCopyButtonContext.Provider value={CodeCopyButton}>
+              <ThreadDockHeightContext.Provider value={threadDockHeight}>
+                <OpenPageContext.Provider value={openPage}>{children}</OpenPageContext.Provider>
+              </ThreadDockHeightContext.Provider>
+            </CodeCopyButtonContext.Provider>
           </MermaidDiagramContext.Provider>
         </LinkFaviconsContext.Provider>
       </RemoteImagesContext.Provider>

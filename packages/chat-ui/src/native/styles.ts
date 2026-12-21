@@ -126,36 +126,6 @@ export function markdownStyles(palette: ColorTokens) {
       color: palette.foreground,
       fontFamily: MONO_FONT,
     },
-    fence_wrap_button: {
-      width: 32,
-      height: 40,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    fence_wrap_button_end: {
-      width: 40,
-      alignItems: "flex-end",
-      paddingRight: 10,
-    },
-    fence_wrap_icon: {
-      width: 14,
-      gap: 3,
-      alignItems: "flex-start",
-    },
-    fence_wrap_line: {
-      height: 1.5,
-      borderRadius: 1,
-      backgroundColor: palette.mutedForeground,
-    },
-    fence_wrap_line_active: {
-      backgroundColor: palette.foreground,
-    },
-    fence_wrap_line_full: {
-      width: "100%",
-    },
-    fence_wrap_line_short: {
-      width: 8,
-    },
     blockquote: {
       backgroundColor: "transparent",
       color: palette.mutedForeground,

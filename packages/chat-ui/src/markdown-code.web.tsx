@@ -38,28 +38,34 @@ export function CodeBlock({
   const preRef = useRef<HTMLPreElement>(null);
   // The parser ends a fence's code with a newline the author didn't write.
   const readCode = useCallback(() => (preRef.current?.textContent ?? "").replace(/\n$/, ""), []);
-  const preClassName = prose
-    ? "rk-chat-markdown-pre-prose"
-    : wrapped
-      ? "rk-chat-markdown-pre-wrapped"
-      : undefined;
 
   return (
     <div className="rk-chat-markdown-pre-wrap">
-      <pre {...props} className={preClassName} ref={preRef} />
+      <pre
+        {...props}
+        className={
+          prose
+            ? "rk-chat-markdown-pre-prose"
+            : wrapped
+              ? "rk-chat-markdown-pre-wrapped"
+              : undefined
+        }
+        ref={preRef}
+      />
       {copyable ? (
         <div className="rk-chat-markdown-actions">
-          {!prose ? (
+          {prose ? null : (
             <button
               type="button"
               className="rk-chat-markdown-copy"
-              onClick={() => setWrapped((current) => !current)}
-              aria-label={wrapped ? copy.unwrapLines : copy.wrapLines}
+              onClick={() => setWrapped(!wrapped)}
+              aria-label={copy.wrapLines}
               aria-pressed={wrapped}
+              title={copy.wrapLines}
             >
               <WrapLinesIcon />
             </button>
-          ) : null}
+          )}
           <CopyButton read={readCode} label={copy.copyCode} />
         </div>
       ) : null}
