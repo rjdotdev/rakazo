@@ -15,9 +15,19 @@ export type PullRequestLinkEntry = {
 
 export type PullRequestPreviews = {
   /** Renders a sole PR link card (or `fallback` while loading, paused, or unavailable). */
-  renderSole(props: { href: string; paused: boolean; fallback: ReactNode }): ReactNode;
+  renderSole(props: {
+    href: string;
+    paused: boolean;
+    fallback: ReactNode;
+    side?: "start" | "end";
+    hoverActions?: ReactNode;
+  }): ReactNode;
   /** Renders preview cards for inline PR links, preserving each entry's original validated href. */
-  renderList(props: { entries: readonly PullRequestLinkEntry[]; paused: boolean }): ReactNode;
+  renderList(props: {
+    entries: readonly PullRequestLinkEntry[];
+    paused: boolean;
+    className?: string;
+  }): ReactNode;
 };
 
 export const PullRequestPreviewsContext = createContext<PullRequestPreviews | null>(null);

@@ -4,12 +4,13 @@ import type { PullRequestPreviewAnswer } from "@rakazo/contracts";
 import { parsePullRequestUrl, pullRequestCacheId } from "@rakazo/contracts";
 import { isRetryableError, refreshQueriesAfterSignal, retryDelayMs } from "@rakazo/core";
 import { cn } from "@rakazo/ui-web";
-import type { QueryClient, QueryFilters, QueryKey } from "@tanstack/react-query";
-import { QueryClientContext, useQueries, useQuery } from "@tanstack/react-query";
+import type { QueryClient, QueryFilters } from "@tanstack/react-query";
+import { QueryClientContext, useQueries } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { useCallback, useContext, useMemo } from "react";
 import { PullRequestCard } from "../../../components/messages/PullRequestCard";
-import { useQueryUserId } from "../../../lib/query/query";
+import type { SpaceQueries } from "../../../lib/query/query";
+import { spaceQueries, useQueryUserId } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
 import { selectedSpaceId } from "../../../lib/query/rpc";
 import { useBoundSpaceId } from "../../../lib/query/space-rpc";
@@ -20,19 +21,6 @@ const MISSING_TTL_MS = 60 * 1000;
 const BUSY_RETRY_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 
-const rpcScopes = new WeakMap<object, string>();
-let nextRpcScope = 0;
-
-function rpcScope(client: object): string {
-  let scope = rpcScopes.get(client);
-  if (!scope) {
-    nextRpcScope += 1;
-    scope = String(nextRpcScope);
-    rpcScopes.set(client, scope);
-  }
-  return scope;
-}
-
 class PullRequestRetryError extends Error {
   readonly cooldownUntil: number | undefined;
   constructor(readonly retryAfterMs: number | undefined) {
@@ -41,30 +29,14 @@ class PullRequestRetryError extends Error {
   }
 }
 
-type PullRequestQueryScope = {
-  userId: string;
-  spaceId: string;
-  rpcScopeId: string;
-  load(url: string, signal?: AbortSignal): Promise<PullRequestPreviewAnswer>;
-};
+type PullRequestLoader = (url: string, signal?: AbortSignal) => Promise<PullRequestPreviewAnswer>;
 
-const PullRequestQueryScopeContext = createContext<PullRequestQueryScope | null>(null);
-
-function queryKeyFor(scope: PullRequestQueryScope, cacheId: string) {
-  return [
-    [`user:${scope.userId}`, `space:${scope.spaceId}`, "links", "pullRequest"],
-    { input: { id: cacheId }, scope: scope.rpcScopeId },
-  ] as const;
-}
-
-function isScopedPullRequestKey(queryKey: QueryKey, userId: string, spaceId: string): boolean {
-  const path = queryKey[0];
+function isCoolingDown(query: { state: { error: unknown; fetchFailureReason: unknown } }): boolean {
+  const reason = query.state.error ?? query.state.fetchFailureReason;
   return (
-    Array.isArray(path) &&
-    path[0] === `user:${userId}` &&
-    path[1] === `space:${spaceId}` &&
-    path[2] === "links" &&
-    path[3] === "pullRequest"
+    reason instanceof PullRequestRetryError &&
+    reason.cooldownUntil !== undefined &&
+    reason.cooldownUntil > Date.now()
   );
 }
 
@@ -81,28 +53,6 @@ function retryDelay(_failures: number, error: unknown): number {
   return retryDelayMs(error, BUSY_RETRY_MS);
 }
 
-function previewQueryOptions(
-  scope: PullRequestQueryScope,
-  entry: PullRequestLinkEntry | null,
-  paused: boolean,
-) {
-  return {
-    queryKey: queryKeyFor(scope, entry?.id ?? ""),
-    enabled: !paused && entry !== null,
-    staleTime: (query: { state: { data?: PullRequestPreviewAnswer } }) =>
-      query.state.data?.preview ? FOUND_TTL_MS : MISSING_TTL_MS,
-    refetchOnMount: true,
-    retryOnMount: false,
-    retry: shouldRetry,
-    retryDelay,
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
-      const answer = await scope.load(entry!.canonicalUrl, signal);
-      if (answer.retry) throw new PullRequestRetryError(answer.retryAfterMs);
-      return answer;
-    },
-  };
-}
-
 function toEntry(href: string): PullRequestLinkEntry | null {
   const trimmed = href.trim();
   const ref = parsePullRequestUrl(trimmed);
@@ -110,70 +60,78 @@ function toEntry(href: string): PullRequestLinkEntry | null {
   return { href: trimmed, canonicalUrl: ref.url, id: pullRequestCacheId(ref) };
 }
 
-function SolePullRequestView({
-  href,
-  paused,
-  fallback,
-  scope,
-  side,
-  hoverActions,
-}: {
-  href: string;
-  paused: boolean;
-  fallback: ReactNode;
-  scope: PullRequestQueryScope;
-  side?: "start" | "end";
-  hoverActions?: ReactNode;
-}) {
-  const entry = useMemo(() => toEntry(href), [href]);
-  const query = useQuery(previewQueryOptions(scope, entry, paused));
-  const preview =
-    paused || !entry || query.isError || query.failureCount > 0
-      ? null
-      : (query.data?.preview ?? null);
-  if (!preview || !entry) return fallback;
-  if (side) {
-    return (
-      <div
-        className={cn(
-          "relative flex w-fit max-w-full items-end gap-1.5 [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap",
-          side === "end" ? "justify-end" : "justify-start",
-        )}
-      >
-        <PullRequestCard preview={preview} href={entry.href} />
-        {hoverActions}
-      </div>
-    );
-  }
-  return (
-    <div className="my-1">
-      <PullRequestCard preview={preview} href={entry.href} />
-    </div>
-  );
-}
-
-function PullRequestCardsView({
+function PullRequestCards({
   entries,
   paused,
-  scope,
+  queries,
+  load,
+  fallback,
+  side,
+  hoverActions,
   className,
 }: {
   entries: readonly PullRequestLinkEntry[];
   paused: boolean;
-  scope: PullRequestQueryScope;
-  className: string;
+  queries: SpaceQueries;
+  load: PullRequestLoader;
+  fallback?: ReactNode;
+  side?: "start" | "end";
+  hoverActions?: ReactNode;
+  className?: string;
 }) {
   const results = useQueries({
-    queries: entries.map((entry) => previewQueryOptions(scope, entry, paused)),
+    queries: entries.map((entry) => ({
+      queryKey: queries.links.pullRequest.queryKey({
+        input: { url: entry.canonicalUrl.toLowerCase() },
+      }),
+      enabled: !paused,
+      staleTime: (query: { state: { data?: PullRequestPreviewAnswer } }) =>
+        query.state.data?.preview ? FOUND_TTL_MS : MISSING_TTL_MS,
+      refetchOnMount: true,
+      // Window focus is handled explicitly below so Electron refocus cancels stale reads.
+      refetchOnWindowFocus: false,
+      retryOnMount: false,
+      retry: shouldRetry,
+      retryDelay,
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const answer = await load(entry.canonicalUrl, signal);
+        if (answer.retry) throw new PullRequestRetryError(answer.retryAfterMs);
+        return answer;
+      },
+    })),
   });
-  if (paused) return null;
+
+  if (paused) return fallback ?? null;
   const resolved = entries.flatMap((entry, index) => {
     const result = results[index];
     const preview =
       result && !result.isError && result.failureCount === 0 ? result.data?.preview : undefined;
     return preview ? [{ entry, preview }] : [];
   });
-  if (resolved.length === 0) return null;
+  const first = resolved[0];
+  if (!first) return fallback ?? null;
+
+  if (fallback !== undefined) {
+    if (side) {
+      return (
+        <div
+          className={cn(
+            "relative flex w-fit max-w-full items-end gap-1.5 [@media(hover:none)]:w-full [@media(hover:none)]:flex-wrap",
+            side === "end" ? "justify-end" : "justify-start",
+          )}
+        >
+          <PullRequestCard preview={first.preview} href={first.entry.href} />
+          {hoverActions}
+        </div>
+      );
+    }
+    return (
+      <div className="my-1">
+        <PullRequestCard preview={first.preview} href={first.entry.href} />
+      </div>
+    );
+  }
+
   return (
     <div className={className}>
       {resolved.map(({ entry, preview }) => (
@@ -185,74 +143,113 @@ function PullRequestCardsView({
   );
 }
 
+function SolePullRequestCard({
+  href,
+  paused,
+  fallback,
+  side,
+  hoverActions,
+  queries,
+  load,
+}: {
+  href: string;
+  paused: boolean;
+  fallback: ReactNode;
+  side?: "start" | "end";
+  hoverActions?: ReactNode;
+  queries: SpaceQueries;
+  load: PullRequestLoader;
+}) {
+  const entries = useMemo(() => {
+    const entry = toEntry(href);
+    return entry ? [entry] : [];
+  }, [href]);
+  return (
+    <PullRequestCards
+      entries={entries}
+      paused={paused}
+      queries={queries}
+      load={load}
+      fallback={fallback}
+      side={side}
+      hoverActions={hoverActions}
+    />
+  );
+}
+
+function ScopedPullRequestProvider({
+  queryClient,
+  queries,
+  loadPullRequest,
+  children,
+}: {
+  queryClient: QueryClient;
+  queries: SpaceQueries;
+  loadPullRequest: NonNullable<ReturnType<typeof createSpaceRpc>["links"]>["pullRequest"];
+  children: ReactNode;
+}) {
+  const value = useMemo<PullRequestPreviews>(() => {
+    const load: PullRequestLoader = (url, signal) => loadPullRequest({ url }, { signal });
+    return {
+      renderSole: (props) => <SolePullRequestCard {...props} queries={queries} load={load} />,
+      renderList: ({ entries, paused, className = "my-2 flex flex-col gap-2" }) => (
+        <PullRequestCards
+          entries={entries}
+          paused={paused}
+          queries={queries}
+          load={load}
+          className={className}
+        />
+      ),
+    };
+  }, [loadPullRequest, queries]);
+
+  const refreshOnFocus = useCallback(() => {
+    const filters: QueryFilters = {
+      queryKey: queries.links.pullRequest.key({ type: "query" }),
+      predicate: (query) => !isCoolingDown(query),
+    };
+    void refreshQueriesAfterSignal(queryClient, filters);
+  }, [queryClient, queries]);
+
+  useEventListener(typeof window !== "undefined" ? window : null, "focus", refreshOnFocus);
+
+  return (
+    <PullRequestPreviewsContext.Provider value={value}>
+      {children}
+    </PullRequestPreviewsContext.Provider>
+  );
+}
+
 function ActiveTranscriptPullRequestProvider({
   queryClient,
   loadPullRequest,
-  rpc,
   meId,
   children,
 }: {
   queryClient: QueryClient;
   loadPullRequest: NonNullable<ReturnType<typeof createSpaceRpc>["links"]>["pullRequest"];
-  rpc: ReturnType<typeof createSpaceRpc>;
   meId: string | undefined;
   children: ReactNode;
 }) {
   const queryUserId = useQueryUserId();
   const boundSpaceId = useBoundSpaceId();
-  const userId = meId ?? queryUserId ?? "";
-  const spaceId = (boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId) ?? "";
-
-  const scope = useMemo<PullRequestQueryScope>(
-    () => ({
-      userId,
-      spaceId,
-      rpcScopeId: rpcScope(rpc),
-      load: (url, signal) => loadPullRequest({ url }, { signal }),
-    }),
-    [loadPullRequest, rpc, userId, spaceId],
+  const userId = meId ?? queryUserId ?? null;
+  const spaceId = boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId;
+  // Never fetch or read through a shared blank user/space cache bucket.
+  const queries = useMemo(
+    () => (userId && spaceId ? spaceQueries(userId, spaceId) : null),
+    [userId, spaceId],
   );
-
-  const value = useMemo<PullRequestPreviews>(
-    () => ({
-      renderSole: ({ href, paused, fallback }) => (
-        <SolePullRequestView href={href} paused={paused} fallback={fallback} scope={scope} />
-      ),
-      renderList: ({ entries, paused }) => (
-        <PullRequestCardsView
-          entries={entries}
-          paused={paused}
-          scope={scope}
-          className="my-2 flex flex-col gap-2"
-        />
-      ),
-    }),
-    [scope],
-  );
-
-  const refreshOnFocus = useCallback(() => {
-    const filters: QueryFilters = {
-      predicate: (query) => {
-        if (!isScopedPullRequestKey(query.queryKey, scope.userId, scope.spaceId)) return false;
-        const reason = query.state.error ?? query.state.fetchFailureReason;
-        return !(
-          reason instanceof PullRequestRetryError &&
-          reason.cooldownUntil !== undefined &&
-          reason.cooldownUntil > Date.now()
-        );
-      },
-    };
-    void refreshQueriesAfterSignal(queryClient, filters);
-  }, [queryClient, scope]);
-
-  useEventListener(typeof window !== "undefined" ? window : null, "focus", refreshOnFocus);
-
+  if (!queries) return children;
   return (
-    <PullRequestQueryScopeContext.Provider value={scope}>
-      <PullRequestPreviewsContext.Provider value={value}>
-        {children}
-      </PullRequestPreviewsContext.Provider>
-    </PullRequestQueryScopeContext.Provider>
+    <ScopedPullRequestProvider
+      queryClient={queryClient}
+      queries={queries}
+      loadPullRequest={loadPullRequest}
+    >
+      {children}
+    </ScopedPullRequestProvider>
   );
 }
 
@@ -272,7 +269,6 @@ export function TranscriptPullRequestProvider({
     <ActiveTranscriptPullRequestProvider
       queryClient={queryClient}
       loadPullRequest={loadPullRequest}
-      rpc={rpc}
       meId={meId}
     >
       {children}
@@ -291,29 +287,17 @@ export function SolePullRequestMessage({
   hoverActions: ReactNode;
   fallback: ReactNode;
 }) {
-  const scope = useContext(PullRequestQueryScopeContext);
-  if (!scope) return fallback;
-  return (
-    <SolePullRequestView
-      href={href}
-      paused={false}
-      fallback={fallback}
-      scope={scope}
-      side={side}
-      hoverActions={hoverActions}
-    />
-  );
+  const previews = useContext(PullRequestPreviewsContext);
+  if (!previews) return fallback;
+  return previews.renderSole({ href, paused: false, fallback, side, hoverActions });
 }
 
 export function PullRequestCardList({ entries }: { entries: readonly PullRequestLinkEntry[] }) {
-  const scope = useContext(PullRequestQueryScopeContext);
-  if (!scope || entries.length === 0) return null;
-  return (
-    <PullRequestCardsView
-      entries={entries}
-      paused={false}
-      scope={scope}
-      className="flex max-w-full flex-col items-end gap-2"
-    />
-  );
+  const previews = useContext(PullRequestPreviewsContext);
+  if (!previews || entries.length === 0) return null;
+  return previews.renderList({
+    entries,
+    paused: false,
+    className: "flex max-w-full flex-col items-end gap-2",
+  });
 }

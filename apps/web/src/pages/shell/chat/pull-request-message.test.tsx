@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const rpcMock = vi.hoisted(() => ({
   me: vi.fn(async () => null),
   trustedLinkSites: { list: vi.fn(async () => ["github.com"]), trust: vi.fn(), remove: vi.fn() },
+  links: { pullRequest: vi.fn() },
 }));
 vi.mock("../../../lib/query/rpc", () => ({
   rpc: rpcMock,
@@ -19,7 +20,7 @@ vi.mock("../../../lib/query/rpc", () => ({
 }));
 
 import { MarkdownLinkPrompt } from "../../../components/messages/markdown-link-prompt";
-import { QueryUserProvider } from "../../../lib/query/query";
+import { QueryUserProvider, spaceQueries } from "../../../lib/query/query";
 import { spaceChanged } from "../../../lib/query/space-changes";
 import { SpaceRpcProvider } from "../../../lib/query/space-rpc";
 import {
@@ -68,7 +69,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(node: React.ReactNode, client = new QueryClient()) {
+async function mount(
+  node: React.ReactNode,
+  options: { client?: QueryClient; userId?: string | null; spaceId?: string | null } = {},
+) {
+  const client = options.client ?? new QueryClient();
+  const userId = options.userId === undefined ? "u1" : options.userId;
+  const spaceId = options.spaceId === undefined ? "s1" : options.spaceId;
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -76,8 +83,8 @@ async function mount(node: React.ReactNode, client = new QueryClient()) {
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <QueryUserProvider value="u1">
-            <SpaceRpcProvider spaceId="s1">
+          <QueryUserProvider value={userId}>
+            <SpaceRpcProvider spaceId={spaceId}>
               <MarkdownLinkPrompt>{next}</MarkdownLinkPrompt>
             </SpaceRpcProvider>
           </QueryUserProvider>
@@ -98,17 +105,21 @@ async function mount(node: React.ReactNode, client = new QueryClient()) {
   };
 }
 
-const withProvider = (rpc: ReturnType<typeof makeRpc>, node: React.ReactNode, meId = "u1") => (
-  <TranscriptPullRequestProvider rpc={rpc} meId={meId}>
+const withProvider = (
+  rpc: ReturnType<typeof makeRpc>,
+  node: React.ReactNode,
+  meId: string | null = "u1",
+) => (
+  <TranscriptPullRequestProvider rpc={rpc} meId={meId ?? undefined}>
     {node}
   </TranscriptPullRequestProvider>
 );
 
-it("shares one canonical lookup across distinct deep-link fragments and preserves each href and opener", async () => {
+it("shares one spaceQueries entry across case variants and deep-link fragments while preserving each href", async () => {
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   const load = vi.fn<LoadFn>(async () => ({ preview: makePreview(7) }));
   const [h1, h2] = [
-    "https://github.com/acme/app/pull/7?diff=unified#discussion_r1",
+    "https://github.com/Acme/App/pull/7?diff=unified#discussion_r1",
     "https://github.com/acme/app/pull/7#discussion_r2",
   ];
   const view = await mount(
@@ -132,7 +143,14 @@ it("shares one canonical lookup across distinct deep-link fragments and preserve
   );
   await vi.waitFor(() => expect(view.cards()).toHaveLength(2));
   expect(load).toHaveBeenCalledTimes(1);
-  expect(load.mock.calls[0]?.[0]).toEqual({ url: "https://github.com/acme/app/pull/7" });
+  expect(load.mock.calls[0]?.[0]).toEqual({ url: "https://github.com/Acme/App/pull/7" });
+  expect(
+    view.client.getQueryData(
+      spaceQueries("u1", "s1").links.pullRequest.queryKey({
+        input: { url: "https://github.com/acme/app/pull/7" },
+      }),
+    ),
+  ).toEqual({ preview: makePreview(7) });
   const anchors = [...view.container.querySelectorAll("a")];
   expect(anchors.map((a) => a.getAttribute("href"))).toEqual([h1, h2]);
   await act(async () => anchors[0]?.click());
@@ -143,7 +161,7 @@ it("shares one canonical lookup across distinct deep-link fragments and preserve
 });
 
 it.each(["resolve", "reject"] as const)(
-  "ignores stale %s after focus invalidation without extra loads",
+  "ignores stale %s after window focus invalidation without extra loads",
   async (mode) => {
     const [first, second] = [
       deferred<PullRequestPreviewAnswer>(),
@@ -265,6 +283,48 @@ it.each([
   await view.cleanup();
 });
 
+it("skips focus refetch after terminal 429 until cooldown expires", async () => {
+  vi.useFakeTimers();
+  const load = vi
+    .fn<LoadFn>()
+    .mockResolvedValueOnce({ preview: null, retry: true, retryAfterMs: 30_000 })
+    .mockResolvedValueOnce({ preview: null, retry: true, retryAfterMs: 30_000 })
+    .mockResolvedValueOnce({ preview: makePreview(55) });
+  const view = await mount(
+    withProvider(
+      makeRpc(load),
+      <SolePullRequestMessage
+        href="https://github.com/acme/app/pull/55"
+        side="start"
+        hoverActions={null}
+        fallback={<span data-testid="fb">fb</span>}
+      />,
+    ),
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(30_001);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30_001);
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.resolve();
+  });
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(view.cards()[0]?.textContent).toContain("PR 55");
+  await view.cleanup();
+});
+
 it("gates warm-cache previews while streaming and isolates user scopes", async () => {
   const load = vi
     .fn<LoadFn>()
@@ -315,5 +375,38 @@ it("hides stale preview data for both single and list views when refetch fails a
   await vi.waitFor(() => expect(view.cards()).toHaveLength(0));
   expect(view.container.querySelector("[data-testid='fb']")).not.toBeNull();
   expect(load).toHaveBeenCalledTimes(2);
+  await view.cleanup();
+});
+
+it.each([
+  ["missing userId", null, "s1"],
+  ["missing spaceId", "u1", null],
+] as const)("does not load or read shared cache with %s", async (_label, userId, spaceId) => {
+  const href = "https://github.com/acme/app/pull/90";
+  const client = new QueryClient();
+  client.setQueryData(
+    spaceQueries(userId, spaceId).links.pullRequest.queryKey({ input: { url: href } }),
+    { preview: makePreview(90) },
+  );
+  const load = vi.fn<LoadFn>(async () => ({ preview: makePreview(90) }));
+  const view = await mount(
+    withProvider(
+      makeRpc(load),
+      <>
+        <SolePullRequestMessage
+          href={href}
+          side="start"
+          hoverActions={null}
+          fallback={<span data-testid="fb">fb</span>}
+        />
+        <PullRequestCardList entries={[entryFor(href)]} />
+      </>,
+      userId,
+    ),
+    { client, userId, spaceId },
+  );
+  expect(load).not.toHaveBeenCalled();
+  expect(view.cards()).toHaveLength(0);
+  expect(view.container.querySelector("[data-testid='fb']")).not.toBeNull();
   await view.cleanup();
 });
