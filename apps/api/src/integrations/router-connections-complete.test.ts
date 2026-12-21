@@ -480,14 +480,7 @@ describe("connections.complete", () => {
       spacePolicy: { findUnique: async () => null },
       space: {
         findUniqueOrThrow: async () => ({
-          organizationId: "org-1",
           organization: { restrictConnectorDomains: false, allowedDomains: [] },
-        }),
-      },
-      organization: {
-        findUniqueOrThrow: async () => ({
-          restrictConnectorDomains: false,
-          allowedDomains: [],
         }),
       },
     };
@@ -1082,6 +1075,32 @@ describe("connections.complete", () => {
     expect(analytics.capture).not.toHaveBeenCalled();
   });
 
+  const domainEnv = {
+    defaultProvider: "fake",
+    defaultModel: "fake-model",
+    webOrigin: "http://127.0.0.1:5173",
+    screenProxySecret: "fake-test-secret",
+    sandboxProvider: "fake",
+  };
+  const domainActor = {
+    spaceId: "workspace-1",
+    userId: "user-1",
+    email: "user@acme.test",
+    isDeploymentOwner: true,
+  };
+  const expectCleanup = (jobs: { enqueueIn: ReturnType<typeof vi.fn> }) =>
+    expect(jobs.enqueueIn).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "connection.cleanup",
+        payload: expect.objectContaining({
+          connectorId: "composio",
+          provider: "gmail",
+          ref: "account-1",
+        }),
+      }),
+    );
+
   function domainFixture(
     policy: { restrictConnectorDomains: boolean; allowedDomains: string[] },
     identity: string | undefined,
@@ -1102,41 +1121,28 @@ describe("connections.complete", () => {
       createdAt: new Date(0),
       organizationId: null as string | null,
     };
-    const connection = {
-      findFirst: vi.fn(async ({ where }: { where?: { id?: string | { not?: string } } }) =>
-        where?.id && typeof where.id === "object" ? null : row,
-      ),
-      findMany: vi.fn(async () => []),
-      update: vi.fn(async ({ data }: { data: Partial<typeof row> }) => Object.assign(row, data)),
-      updateMany: vi.fn(async ({ data }: { data: Partial<typeof row> }) => {
-        Object.assign(row, data);
-        return { count: 1 };
-      }),
-    };
     const client = {
-      connection,
+      connection: {
+        findFirst: vi.fn(async ({ where }: { where?: { id?: string | { not?: string } } }) =>
+          where?.id && typeof where.id === "object" ? null : row,
+        ),
+        findMany: vi.fn(async () => []),
+        update: vi.fn(async ({ data }: { data: Partial<typeof row> }) => Object.assign(row, data)),
+        updateMany: vi.fn(async ({ data }: { data: Partial<typeof row> }) => {
+          Object.assign(row, data);
+          return { count: 1 };
+        }),
+      },
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
-        strings.join(" ").includes("FOR SHARE") ? [policy] : [{ locked: true }],
+        strings.join(" ").includes("FOR SHARE") ? [{ ...policy }] : [{ locked: true }],
       ),
       spacePolicy: { findUnique: async () => null },
       space: {
         findUnique: async () => null,
         findUniqueOrThrow: async () => ({
           organizationId: "org-1",
-          organization: {
-            allowPersonalModels: true,
-            allowNeverAsk: true,
-            allowPermanentApprovals: true,
-            allowPersonalMcp: true,
-            allowCustomApis: true,
-            allowPersonalPlugins: true,
-            allowGuests: true,
-            ...policy,
-          },
+          organization: { ...policy },
         }),
-      },
-      organization: {
-        findUniqueOrThrow: async () => policy,
       },
     };
     const prisma = {
@@ -1155,23 +1161,13 @@ describe("connections.complete", () => {
         : {}),
       connectedAccountIdentity: vi.fn(async () => identity),
     };
-    const jobs = {
-      enqueue: vi.fn(async () => undefined),
-      enqueueIn: vi.fn(async () => undefined),
-    };
-    const analytics = { capture: vi.fn(), flush: vi.fn() };
+    const jobs = { enqueue: vi.fn(async () => undefined), enqueueIn: vi.fn(async () => undefined) };
     const handler = appHandler({
       prisma,
       jobs,
-      analytics,
+      analytics: { capture: vi.fn(), flush: vi.fn() },
       connectors: { managed: () => connector },
-      env: {
-        defaultProvider: "fake",
-        defaultModel: "fake-model",
-        webOrigin: "http://127.0.0.1:5173",
-        screenProxySecret: "fake-test-secret",
-        sandboxProvider: "fake",
-      },
+      env: domainEnv,
     } as unknown as RouterDeps);
     const complete = async () => {
       const response = await handle(
@@ -1181,212 +1177,36 @@ describe("connections.complete", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ json: { connectionId: row.id } }),
         }),
-        {
-          prefix: "/rpc",
-          context: {
-            actor: {
-              spaceId: "workspace-1",
-              userId: "user-1",
-              email: "user@acme.test",
-              isDeploymentOwner: true,
-            },
-          },
-        },
+        { prefix: "/rpc", context: { actor: domainActor } },
       );
       return { status: response.status, body: await response.json() };
     };
     return { complete, row, jobs, connector, client };
   }
 
-  it("connects an account on an allowed organization domain", async () => {
-    const { complete, row, jobs, connector } = domainFixture(
-      { restrictConnectorDomains: true, allowedDomains: ["acme.test"] },
-      "Ada@ACME.TEST",
-    );
-    await expect(complete()).resolves.toMatchObject({
-      status: 200,
-      body: { json: { status: "connected" } },
-    });
-    expect(row.providerRef).toBe("account-1");
-    expect(jobs.enqueueIn).not.toHaveBeenCalled();
-    expect(connector.connectedAccountIdentity).toHaveBeenCalledTimes(1);
-  });
-
-  it("revokes, cleans up and refuses an account outside allowed organization domains", async () => {
-    const { complete, row, jobs } = domainFixture(
-      { restrictConnectorDomains: true, allowedDomains: ["acme.test"] },
-      "ada@personal.test",
-    );
-    const result = await complete();
-    expect(result.status).toBe(403);
-    expect(result.body).toMatchObject({
-      json: {
-        code: "CONNECTOR_DOMAIN_NOT_ALLOWED",
-      },
-    });
-    expect(row).toMatchObject({ status: "revoked", providerRef: "account-1" });
-    expect(jobs.enqueueIn).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        name: "connection.cleanup",
-        payload: expect.objectContaining({
-          connectorId: "composio",
-          provider: "gmail",
-          ref: "account-1",
-        }),
-      }),
-    );
-  });
-
-  it("allows any domain when allowedDomains is empty even if restriction is enabled", async () => {
-    const { complete, row, jobs } = domainFixture(
-      { restrictConnectorDomains: true, allowedDomains: [] },
-      "ada@personal.test",
-    );
-    await expect(complete()).resolves.toMatchObject({
-      status: 200,
-      body: { json: { status: "connected" } },
-    });
-    expect(row.status).toBe("connected");
-    expect(jobs.enqueueIn).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["no email identity", undefined],
-    ["opaque non-email identifier", "acct_12345"],
-  ] as const)(
-    "allows connectors that report %s when connector domains are restricted",
-    async (_label, identity) => {
-      const { complete, row, jobs } = domainFixture(
-        { restrictConnectorDomains: true, allowedDomains: ["acme.test"] },
-        identity,
-      );
-      await expect(complete()).resolves.toMatchObject({
-        status: 200,
-        body: { json: { status: "connected" } },
-      });
-      expect(row.status).toBe("connected");
-      expect(jobs.enqueueIn).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    {
-      label: "keeps a first ambiguous slug-only Gmail connection pending when restricted",
-      provider: "gmail",
-      restrictConnectorDomains: true,
-      expectedStatus: "pending",
-    },
-    {
-      label: "connects a first ambiguous slug-only Gmail connection when restriction is off",
-      provider: "gmail",
-      restrictConnectorDomains: false,
-      expectedStatus: "connected",
-    },
-    {
-      label: "connects a first ambiguous slug-only non-email connection when restricted",
-      provider: "slack",
-      restrictConnectorDomains: true,
-      expectedStatus: "connected",
-    },
-  ])("$label", async ({ provider, restrictConnectorDomains, expectedStatus }) => {
-    const { complete, row, jobs, connector } = domainFixture(
-      { restrictConnectorDomains, allowedDomains: ["acme.test"] },
-      undefined,
-      {
-        provider,
-        providerRef: provider,
-        resolvedAccountId: undefined,
-        supportsAccountIdentityLookup: (slug) => slug.trim().toLowerCase() === "gmail",
-      },
-    );
-    await expect(complete()).resolves.toMatchObject({
-      status: 200,
-      body: { json: { status: expectedStatus } },
-    });
-    expect(row.status).toBe(expectedStatus);
-    expect(connector.connectedAccountIdentity).not.toHaveBeenCalled();
-    expect(jobs.enqueueIn).not.toHaveBeenCalled();
-  });
-
-  it("refuses activation when a manager removes the domain before the locked commit check", async () => {
-    const policy = { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
-    const { complete, row, jobs, connector } = domainFixture(policy, "ada@acme.test");
-    connector.connectedAccountIdentity.mockImplementationOnce(async () => {
-      policy.allowedDomains = ["other.test"];
-      return "ada@acme.test";
-    });
-    const result = await complete();
-    expect(result.status).toBe(403);
-    expect(result.body).toMatchObject({ json: { code: "CONNECTOR_DOMAIN_NOT_ALLOWED" } });
-    expect(row).toMatchObject({ status: "revoked", providerRef: "account-1" });
-    expect(jobs.enqueueIn).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        name: "connection.cleanup",
-        payload: expect.objectContaining({ ref: "account-1" }),
-      }),
-    );
-  });
-
-  it("leaves the connection pending when a manager enables domain restriction mid-completion", async () => {
-    const policy = { restrictConnectorDomains: false, allowedDomains: ["acme.test"] };
-    const { complete, row, jobs, client } = domainFixture(policy, "ada@personal.test");
-    let reads = 0;
-    client.space.findUniqueOrThrow = async () => {
-      reads += 1;
-      const snapshot = { ...policy };
-      if (reads === 1) policy.restrictConnectorDomains = true;
-      return {
-        organizationId: "org-1",
-        organization: {
-          allowPersonalModels: true,
-          allowNeverAsk: true,
-          allowPermanentApprovals: true,
-          allowPersonalMcp: true,
-          allowCustomApis: true,
-          allowPersonalPlugins: true,
-          allowGuests: true,
-          ...snapshot,
-        },
-      };
-    };
-    await expect(complete()).resolves.toMatchObject({
-      status: 200,
-      body: { json: { status: "pending" } },
-    });
-    expect(row.status).toBe("pending");
-    expect(jobs.enqueueIn).not.toHaveBeenCalled();
-  });
-
-  it("locks org FOR SHARE before rows, skips Space tool grants for deferred Gmail, and recovers non-email apps", async () => {
+  async function catalogDomainFixture(options: {
+    apps: string[];
+    supportsAccountIdentityLookup?: (slug: string) => boolean;
+  }) {
     const secrets = new EncryptedSecretStore("test-encryption-key");
     const stored = await secrets.put(
       JSON.stringify({ provider: "composio", apiKey: "fake-key" }),
       {
         operationId: "test",
         traceId: "test",
-        spaceId: "workspace-1",
-        userId: "user-1",
+        spaceId: domainActor.spaceId,
+        userId: domainActor.userId,
         signal: new AbortController().signal,
       },
       { recordId: "integration-provider:composio" },
     );
-    const gmailRow = {
-      id: "conn-gmail",
-      provider: "gmail",
-      displayName: "Gmail",
+    const rows = options.apps.map((provider) => ({
+      id: `conn-${provider}`,
+      provider,
+      displayName: provider,
       status: "pending",
       createdAt: new Date(0),
-    };
-    const slackRow = {
-      id: "conn-slack",
-      provider: "slack",
-      displayName: "Slack",
-      status: "pending",
-      createdAt: new Date(0),
-    };
-    const rows = [gmailRow, slackRow];
+    }));
     const queryOrder: string[] = [];
     const executeRaw = vi.fn(async () => 1);
     const auditCreateMany = vi.fn(async () => ({ count: 1 }));
@@ -1403,12 +1223,10 @@ describe("connections.complete", () => {
       integrationProviderConfig: {
         findUnique: vi.fn(async () => ({ id: "composio", ciphertext: stored.ref })),
       },
-      spacePolicy: {
-        findUnique: async () => ({ restrictTools: true, allowedTools: [] }),
-      },
+      spacePolicy: { findUnique: async () => ({ restrictTools: true, allowedTools: [] }) },
       spaceMember: { findUnique: async () => ({ role: "owner" }) },
       space: { findUnique: async () => ({ organizationId: "org-1", name: "Acme" }) },
-      user: { findUnique: async () => ({ email: "user@acme.test" }) },
+      user: { findUnique: async () => ({ email: domainActor.email }) },
       member: { findMany: async () => [] },
       auditEvent: { createMany: auditCreateMany },
       $executeRaw: executeRaw,
@@ -1420,7 +1238,6 @@ describe("connections.complete", () => {
         }
         if (sql.includes("FROM connections") && sql.includes("FOR UPDATE")) {
           queryOrder.push("connections-for-update");
-          return [];
         }
         return [];
       }),
@@ -1437,165 +1254,170 @@ describe("connections.complete", () => {
       () =>
         ({
           describe: () => ({ id: "composio" }),
-          catalog: vi.fn(async () => [
-            {
+          catalog: vi.fn(async () =>
+            options.apps.map((slug) => ({
               connectorId: "composio",
-              slug: "gmail",
-              name: "Gmail",
+              slug,
+              name: slug,
               logo: null,
               connected: true,
               noAuth: false,
-            },
-            {
-              connectorId: "composio",
-              slug: "slack",
-              name: "Slack",
-              logo: null,
-              connected: true,
-              noAuth: false,
-            },
-          ]),
-          supportsAccountIdentityLookup: (slug: string) => slug.trim().toLowerCase() === "gmail",
+            })),
+          ),
+          ...(options.supportsAccountIdentityLookup
+            ? { supportsAccountIdentityLookup: options.supportsAccountIdentityLookup }
+            : {}),
           connectedAccountIdentity: vi.fn(async () => undefined),
         }) as unknown as ManagedConnectorProvider,
     );
     const wrapper = settings.providers().find((p) => p.describe().id === "composio")!;
-    expect(wrapper.connectedAccountIdentity).toBeUndefined();
     const client = createRouterClient(
       createRouter({
         prisma,
         analytics: { capture: vi.fn(), flush: vi.fn() },
         connectors: { managed: () => wrapper },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-        },
+        env: domainEnv,
       } as unknown as RouterDeps),
-      {
-        context: {
-          actor: {
-            spaceId: "workspace-1",
-            userId: "user-1",
-            email: "user@acme.test",
-            isDeploymentOwner: true,
-          },
-        } as never,
-      },
+      { context: { actor: domainActor } as never },
     );
-    await client.connections.catalog({ connectorId: "composio" });
-    expect(queryOrder).toEqual(["org-for-share", "connections-for-update"]);
-    expect(gmailRow.status).toBe("pending");
-    expect(slackRow.status).toBe("connected");
-    expect(executeRaw).toHaveBeenCalledTimes(1);
-    expect(auditCreateMany).toHaveBeenCalledTimes(1);
-    expect(auditCreateMany).toHaveBeenCalledWith({
+    return {
+      rows,
+      wrapper,
+      queryOrder,
+      connection,
+      executeRaw,
+      auditCreateMany,
+      catalog: () => client.connections.catalog({ connectorId: "composio" }),
+    };
+  }
+
+  it.each([
+    { label: "allowed org domain", allowedDomains: ["acme.test"], identity: "Ada@ACME.TEST" },
+    {
+      label: "empty allowedDomains with restriction enabled",
+      allowedDomains: [],
+      identity: "ada@personal.test",
+    },
+    { label: "missing email identity", allowedDomains: ["acme.test"], identity: undefined },
+    {
+      label: "opaque non-email identifier",
+      allowedDomains: ["acme.test"],
+      identity: "acct_12345",
+    },
+  ])("connects $label", async ({ allowedDomains, identity }) => {
+    const { complete, row, jobs, connector } = domainFixture(
+      { restrictConnectorDomains: true, allowedDomains },
+      identity,
+    );
+    await expect(complete()).resolves.toMatchObject({
+      status: 200,
+      body: { json: { status: "connected" } },
+    });
+    expect(row).toMatchObject({ status: "connected", providerRef: "account-1" });
+    expect(connector.connectedAccountIdentity).toHaveBeenCalledTimes(1);
+    expect(jobs.enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("revokes, cleans up and refuses an account outside allowed organization domains", async () => {
+    const { complete, row, jobs } = domainFixture(
+      { restrictConnectorDomains: true, allowedDomains: ["acme.test"] },
+      "ada@personal.test",
+    );
+    await expect(complete()).resolves.toMatchObject({
+      status: 403,
+      body: { json: { code: "CONNECTOR_DOMAIN_NOT_ALLOWED" } },
+    });
+    expect(row).toMatchObject({ status: "revoked", providerRef: "account-1" });
+    expectCleanup(jobs);
+  });
+
+  it.each([
+    { provider: "gmail", restrictConnectorDomains: true, expectedStatus: "pending" },
+    { provider: "gmail", restrictConnectorDomains: false, expectedStatus: "connected" },
+    { provider: "slack", restrictConnectorDomains: true, expectedStatus: "connected" },
+  ])(
+    "sets first ambiguous slug-only $provider (restricted: $restrictConnectorDomains) to $expectedStatus",
+    async ({ provider, restrictConnectorDomains, expectedStatus }) => {
+      const { complete, row, jobs, connector } = domainFixture(
+        { restrictConnectorDomains, allowedDomains: ["acme.test"] },
+        undefined,
+        {
+          provider,
+          providerRef: provider,
+          resolvedAccountId: undefined,
+          supportsAccountIdentityLookup: (slug) => slug.trim().toLowerCase() === "gmail",
+        },
+      );
+      await expect(complete()).resolves.toMatchObject({
+        status: 200,
+        body: { json: { status: expectedStatus } },
+      });
+      expect(row).toMatchObject({ status: expectedStatus, providerRef: provider });
+      expect(connector.connectedAccountIdentity).not.toHaveBeenCalled();
+      expect(jobs.enqueueIn).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses activation when a manager removes the domain before the locked commit check", async () => {
+    const policy = { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
+    const { complete, row, jobs, connector } = domainFixture(policy, "ada@acme.test");
+    connector.connectedAccountIdentity.mockImplementationOnce(async () => {
+      policy.allowedDomains = ["other.test"];
+      return "ada@acme.test";
+    });
+    await expect(complete()).resolves.toMatchObject({
+      status: 403,
+      body: { json: { code: "CONNECTOR_DOMAIN_NOT_ALLOWED" } },
+    });
+    expect(row).toMatchObject({ status: "revoked", providerRef: "account-1" });
+    expectCleanup(jobs);
+  });
+
+  it("leaves the connection pending when a manager enables domain restriction mid-completion", async () => {
+    const policy = { restrictConnectorDomains: false, allowedDomains: ["acme.test"] };
+    const { complete, row, jobs, client } = domainFixture(policy, "ada@personal.test");
+    let reads = 0;
+    client.space.findUniqueOrThrow = async () => {
+      reads += 1;
+      const snapshot = { ...policy };
+      if (reads === 1) policy.restrictConnectorDomains = true;
+      return { organizationId: "org-1", organization: snapshot };
+    };
+    await expect(complete()).resolves.toMatchObject({
+      status: 200,
+      body: { json: { status: "pending" } },
+    });
+    expect(row.status).toBe("pending");
+    expect(jobs.enqueueIn).not.toHaveBeenCalled();
+  });
+
+  it("locks org FOR SHARE before rows, skips Space tool grants for deferred Gmail, and recovers non-email apps", async () => {
+    const fx = await catalogDomainFixture({
+      apps: ["gmail", "slack"],
+      supportsAccountIdentityLookup: (slug) => slug.trim().toLowerCase() === "gmail",
+    });
+    expect(fx.wrapper.connectedAccountIdentity).toBeUndefined();
+    await fx.catalog();
+    expect(fx.queryOrder).toEqual(["org-for-share", "connections-for-update"]);
+    expect(fx.rows.map((row) => [row.provider, row.status])).toEqual([
+      ["gmail", "pending"],
+      ["slack", "connected"],
+    ]);
+    expect(fx.executeRaw).toHaveBeenCalledTimes(1);
+    expect(fx.auditCreateMany).toHaveBeenCalledTimes(1);
+    expect(fx.auditCreateMany).toHaveBeenCalledWith({
       data: [expect.objectContaining({ metadata: { allowedToolAdded: "app:slack" } })],
     });
   });
 
-  it("does not grant Space tool access or audit when catalog skips a restricted Gmail sign-in", async () => {
-    const secrets = new EncryptedSecretStore("test-encryption-key");
-    const stored = await secrets.put(
-      JSON.stringify({ provider: "composio", apiKey: "fake-key" }),
-      {
-        operationId: "test",
-        traceId: "test",
-        spaceId: "workspace-1",
-        userId: "user-1",
-        signal: new AbortController().signal,
-      },
-      { recordId: "integration-provider:composio" },
-    );
-    const gmailRow = {
-      id: "conn-gmail",
-      provider: "gmail",
-      displayName: "Gmail",
-      status: "pending",
-      createdAt: new Date(0),
-    };
-    const executeRaw = vi.fn(async () => 1);
-    const auditCreateMany = vi.fn(async () => ({ count: 1 }));
-    const connection = {
-      findMany: vi.fn(async () => [{ ...gmailRow }]),
-      updateMany: vi.fn(async () => ({ count: 1 })),
-    };
-    const tx = {
-      connection,
-      integrationProviderConfig: {
-        findUnique: vi.fn(async () => ({ id: "composio", ciphertext: stored.ref })),
-      },
-      spacePolicy: {
-        findUnique: async () => ({ restrictTools: true, allowedTools: [] }),
-      },
-      spaceMember: { findUnique: async () => ({ role: "owner" }) },
-      space: { findUnique: async () => ({ organizationId: "org-1", name: "Acme" }) },
-      user: { findUnique: async () => ({ email: "user@acme.test" }) },
-      member: { findMany: async () => [] },
-      auditEvent: { createMany: auditCreateMany },
-      $executeRaw: executeRaw,
-      $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
-        strings.join(" ").includes("FOR SHARE")
-          ? [{ restrictConnectorDomains: true, allowedDomains: ["acme.test"] }]
-          : [],
-      ),
-    };
-    const prisma = {
-      ...tx,
-      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
-    } as unknown as PrismaClient;
-    const settings = new IntegrationProviderSettings(
-      prisma,
-      secrets,
-      "test-identity-secret",
-      {},
-      () =>
-        ({
-          describe: () => ({ id: "composio" }),
-          catalog: vi.fn(async () => [
-            {
-              connectorId: "composio",
-              slug: "gmail",
-              name: "Gmail",
-              logo: null,
-              connected: true,
-              noAuth: false,
-            },
-          ]),
-          connectedAccountIdentity: vi.fn(async () => undefined),
-        }) as unknown as ManagedConnectorProvider,
-    );
-    const wrapper = settings.providers().find((p) => p.describe().id === "composio")!;
-    const client = createRouterClient(
-      createRouter({
-        prisma,
-        analytics: { capture: vi.fn(), flush: vi.fn() },
-        connectors: { managed: () => wrapper },
-        env: {
-          defaultProvider: "fake",
-          defaultModel: "fake-model",
-          webOrigin: "http://127.0.0.1:5173",
-          screenProxySecret: "fake-test-secret",
-          sandboxProvider: "fake",
-        },
-      } as unknown as RouterDeps),
-      {
-        context: {
-          actor: {
-            spaceId: "workspace-1",
-            userId: "user-1",
-            email: "user@acme.test",
-            isDeploymentOwner: true,
-          },
-        } as never,
-      },
-    );
-    await client.connections.catalog({ connectorId: "composio" });
-    expect(gmailRow.status).toBe("pending");
-    expect(connection.updateMany).not.toHaveBeenCalled();
-    expect(executeRaw).not.toHaveBeenCalled();
-    expect(auditCreateMany).not.toHaveBeenCalled();
+  it("fails closed without granting Space tool access or audit when capability metadata is omitted", async () => {
+    const fx = await catalogDomainFixture({ apps: ["gmail"] });
+    expect(fx.wrapper.connectedAccountIdentity).toBeUndefined();
+    await fx.catalog();
+    expect(fx.queryOrder).toEqual(["org-for-share"]);
+    expect(fx.rows.map((row) => [row.provider, row.status])).toEqual([["gmail", "pending"]]);
+    expect(fx.connection.updateMany).not.toHaveBeenCalled();
+    expect(fx.executeRaw).not.toHaveBeenCalled();
+    expect(fx.auditCreateMany).not.toHaveBeenCalled();
   });
 });
