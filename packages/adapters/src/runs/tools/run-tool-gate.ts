@@ -737,7 +737,12 @@ export async function gateToolCall(
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
     chatApprovalEligible: isChatApprovalEligibleCall(
-      mandatoryInAnyRun || attachesScreenshot || unidentifiedAction,
+      mandatoryInAnyRun ||
+        ignoresAllowRules ||
+        scheduleNamesNewSite ||
+        routineAddsEvents ||
+        attachesScreenshot ||
+        unidentifiedAction,
       gateTools,
       { kind: replayEffectToolName, request: effectRequest, batchActions: batch?.actions ?? null },
     ),

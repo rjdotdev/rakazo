@@ -1,56 +1,17 @@
 import { escapePromptData } from "@rakazo/contracts";
-import type { ChatPendingApproval, ChatPendingApprovalSelection } from "@rakazo/core";
+import type { ChatPendingApproval } from "@rakazo/core";
 import { redactSecrets, sliceWellFormed } from "@rakazo/core";
 import { MAX_APPROVAL_SUMMARY_LENGTH } from "../../approvals/approval-ask.js";
 
-export const PENDING_APPROVAL_UNAVAILABLE_MESSAGE =
-  "No eligible approval card is waiting for a chat reply.";
-
-export const PENDING_APPROVAL_REFUSALS: Record<
-  Exclude<ChatPendingApprovalSelection["kind"], "eligible">,
-  [string, string]
-> = {
-  none: ["no_pending_approval", "No eligible pending approval card was found in this chat."],
-  multiple: [
-    "multiple_pending_approvals",
-    "More than one approval card is pending in this chat; leave them for the user on the card.",
-  ],
-  sensitive: [
-    "sensitive_approval",
-    "This approval card requires answering directly on the card instead of in chat.",
-  ],
-  expired: ["approval_expired", "This approval card has expired and cannot be answered."],
-  unauthorized: [
-    "unauthorized_actor",
-    "Only the user who owns this approval request can answer it.",
-  ],
-  wrong_bot: [
-    "wrong_approval_bot",
-    "This approval card belongs to another bot; leave it for that bot or the card.",
-  ],
-  wrong_reply_target: [
-    "wrong_reply_target",
-    "The user replied to a different message; leave this approval card pending.",
-  ],
-  superseded: [
-    "approval_reply_superseded",
-    "A newer user message arrived; leave this approval card pending.",
-  ],
-  missing_effect: [
-    "approval_effect_missing",
-    "This approval card is no longer awaiting a decision.",
-  ],
-  after_reply: [
-    "approval_after_reply",
-    "This approval card appeared after the user sent their message; leave it for the user on the card.",
-  ],
-};
-
-export const PENDING_APPROVAL_INLINE_REFUSALS = {
+export const PENDING_APPROVAL_REFUSALS = {
   invalidArgs: ["invalid_approval_resolution", "Provide decision (allow or deny)."] as const,
   unavailable: [
     "pending_approval_unavailable",
     "Approvals can only be answered from the owner's direct chat reply.",
+  ] as const,
+  unauthorized: [
+    "unauthorized_actor",
+    "Only the user who owns this approval request can answer it.",
   ] as const,
   tainted: [
     "approval_turn_tainted",

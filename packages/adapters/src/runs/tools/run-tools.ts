@@ -42,7 +42,7 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
-import { PENDING_APPROVAL_UNAVAILABLE_MESSAGE } from "./resolve-pending-approval.prompt.js";
+import { PENDING_APPROVAL_REFUSALS } from "./resolve-pending-approval.prompt.js";
 import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
@@ -365,7 +365,7 @@ async function dispatchTool(
     if (
       !ctx.tools.offered.some((tool) => tool.name === RESOLVE_PENDING_APPROVAL_TOOL && !tool.route)
     ) {
-      return refuse(refusal("pending_approval_unavailable", PENDING_APPROVAL_UNAVAILABLE_MESSAGE));
+      return refuse(refusal(...PENDING_APPROVAL_REFUSALS.unavailable));
     }
     return logRefusal(await resolvePendingApprovalCall(ctx, args));
   }

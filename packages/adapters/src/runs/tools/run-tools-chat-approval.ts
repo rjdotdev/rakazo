@@ -6,10 +6,7 @@ import type { RunContext } from "../assembly/run-context.js";
 import { isRunTainted } from "../assembly/run-context.js";
 import { refusal } from "../turn/tool-refusal.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import {
-  PENDING_APPROVAL_INLINE_REFUSALS,
-  PENDING_APPROVAL_REFUSALS,
-} from "./resolve-pending-approval.prompt.js";
+import { PENDING_APPROVAL_REFUSALS } from "./resolve-pending-approval.prompt.js";
 
 const ResolvePendingApprovalArgsSchema = z.strictObject({
   decision: z.enum(["allow", "deny"]),
@@ -45,7 +42,7 @@ export async function loadPendingApprovalForTurn(
   ) {
     return undefined;
   }
-  const selection = await loadThreadPendingApproval(deps.prisma, {
+  return loadThreadPendingApproval(deps.prisma, {
     threadId: input.threadId,
     spaceId: input.run.spaceId,
     actorUserId: input.run.userId,
@@ -55,7 +52,6 @@ export async function loadPendingApprovalForTurn(
     callerRunId: input.run.id,
     nowMs: (deps.now?.() ?? new Date()).getTime(),
   });
-  return selection.kind === "eligible" ? selection.approval : undefined;
 }
 
 async function checkAlreadyResolved(
@@ -100,7 +96,7 @@ async function checkAlreadyResolved(
       run_id: targetRun.id,
     };
   }
-  return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.alreadyAnswered);
+  return refusal(...PENDING_APPROVAL_REFUSALS.alreadyAnswered);
 }
 
 function turnIsTaintedForApproval(ctx: RunContext): boolean {
@@ -109,7 +105,7 @@ function turnIsTaintedForApproval(ctx: RunContext): boolean {
 
 export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<string, unknown>) {
   const parsed = ResolvePendingApprovalArgsSchema.safeParse(args);
-  if (!parsed.success) return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.invalidArgs);
+  if (!parsed.success) return refusal(...PENDING_APPROVAL_REFUSALS.invalidArgs);
   const { decision } = parsed.data;
   const sourceMessageId = ctx.run.sourceMessageId;
   const approval = ctx.tools.pendingApproval;
@@ -120,10 +116,10 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
     ctx.source.messagingChannelRun ||
     !sourceMessageId
   ) {
-    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.unavailable);
+    return refusal(...PENDING_APPROVAL_REFUSALS.unavailable);
   }
   if (turnIsTaintedForApproval(ctx) || (await isRunTainted(ctx)) || turnIsTaintedForApproval(ctx)) {
-    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.tainted);
+    return refusal(...PENDING_APPROVAL_REFUSALS.tainted);
   }
 
   const threadId = approval.threadId;
@@ -164,7 +160,7 @@ export async function resolvePendingApprovalCall(ctx: RunContext, args: Record<s
       sourceMessageId,
     });
     if (concurrent) return concurrent;
-    return refusal(...PENDING_APPROVAL_INLINE_REFUSALS.stale);
+    return refusal(...PENDING_APPROVAL_REFUSALS.stale);
   }
   await wakeRun(ctx.deps.jobs, approval.runId);
   return {

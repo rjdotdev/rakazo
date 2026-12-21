@@ -10,6 +10,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const askCard = (overrides: Record<string, unknown> = {}) => ({
+  id: "msg-1",
+  seq: 1,
+  runId: "run-1",
+  threadId: "thread-1",
+  role: "bot",
+  createdAt: new Date(NOW - 5_000),
+  blocks: [
+    {
+      kind: "ask",
+      text: "Allow sending email?",
+      approvalEffectId: "eff-1",
+      chatApprovalEligible: true,
+      status: "pending",
+      actions: [
+        { id: "allow", label: "Allow once" },
+        { id: "deny", label: "Deny" },
+      ],
+    },
+  ],
+  ...overrides,
+});
+
 function makeReader(options?: {
   runs?: Array<Record<string, unknown>>;
   cards?: Array<Record<string, unknown>>;
@@ -29,29 +52,7 @@ function makeReader(options?: {
       trigger: "user",
     },
   ];
-  const cards = options?.cards ?? [
-    {
-      id: "msg-1",
-      seq: 1,
-      runId: "run-1",
-      threadId: "thread-1",
-      role: "bot",
-      createdAt: new Date(NOW - 5_000),
-      blocks: [
-        {
-          kind: "ask",
-          text: "Allow sending email?",
-          approvalEffectId: "eff-1",
-          chatApprovalEligible: true,
-          status: "pending",
-          actions: [
-            { id: "allow", label: "Allow once" },
-            { id: "deny", label: "Deny" },
-          ],
-        },
-      ],
-    },
-  ];
+  const cards = options?.cards ?? [askCard()];
   const effects = options?.effects ?? [
     {
       id: "eff-1",
@@ -74,7 +75,7 @@ function makeReader(options?: {
       replyQuotes: null,
     };
   });
-  const steeringFindFirst = vi.fn(async () => options?.claimedSteering ?? null);
+  const effectFindMany = vi.fn(async () => effects);
   const reader = {
     run: { findMany: vi.fn(async () => runs) },
     message: {
@@ -83,10 +84,10 @@ function makeReader(options?: {
         where.blocks ? [] : cards,
       ),
     },
-    externalEffect: { findMany: vi.fn(async () => effects) },
-    steeringMessage: { findFirst: steeringFindFirst },
+    externalEffect: { findMany: effectFindMany },
+    steeringMessage: { findFirst: vi.fn(async () => options?.claimedSteering ?? null) },
   } as unknown as ChatApprovalReader;
-  return { reader, messageFindFirst, steeringFindFirst };
+  return { reader, messageFindFirst, effectFindMany };
 }
 
 describe("loadThreadPendingApproval and verifyChatApprovalInTx", () => {
@@ -112,109 +113,46 @@ describe("loadThreadPendingApproval and verifyChatApprovalInTx", () => {
         actorBotId: "bot-1",
         sourceMessageId: "reply-1",
       }),
-    ).toEqual({ kind: "none" });
+    ).toBeUndefined();
     expect(messageFindFirst).not.toHaveBeenCalled();
   });
 
-  it("accepts the sole eligible pre-reply card and rejects races, post-reply, and superseding messages", async () => {
-    expect(await verifyChatApprovalInTx(makeReader().reader, { ...base, nowMs: NOW })).toBe(true);
-    expect(
-      await verifyChatApprovalInTx(makeReader({ sourceSeq: 1 }).reader, { ...base, nowMs: NOW }),
-    ).toBe(false);
-    expect(
-      await verifyChatApprovalInTx(
-        makeReader({ newerUserMessage: { id: "msg-correction" } }).reader,
-        { ...base, nowMs: NOW },
-      ),
-    ).toBe(false);
-    expect(
-      await verifyChatApprovalInTx(makeReader({ claimedSteering: { id: "steer-1" } }).reader, {
-        ...base,
-        nowMs: NOW,
-      }),
-    ).toBe(false);
-    expect(
-      await verifyChatApprovalInTx(
-        makeReader({
-          runs: [
-            {
-              id: "run-1",
-              status: "waiting_input",
-              userId: "user-1",
-              botId: "bot-1",
-              spaceId: "space-1",
-              trigger: "user",
-            },
-            {
-              id: "run-2",
-              status: "waiting_input",
-              userId: "user-1",
-              botId: "bot-2",
-              spaceId: "space-1",
-              trigger: "user",
-            },
-          ],
-          cards: [
-            {
-              id: "msg-1",
-              seq: 1,
-              runId: "run-1",
-              createdAt: new Date(NOW - 5_000),
-              blocks: [
-                {
-                  kind: "ask",
-                  text: "First",
-                  approvalEffectId: "eff-1",
-                  chatApprovalEligible: true,
-                  status: "pending",
-                  actions: [
-                    { id: "allow", label: "Allow" },
-                    { id: "deny", label: "Deny" },
-                  ],
-                },
-              ],
-            },
-            {
-              id: "msg-2",
-              seq: 3,
-              runId: "run-2",
-              createdAt: new Date(NOW - 1_000),
-              blocks: [{ kind: "ask", text: "Secret", input: "secret", status: "pending" }],
-            },
-          ],
-        }).reader,
-        { ...base, nowMs: NOW },
-      ),
-    ).toBe(false);
+  it("short-circuits follow-up queries when an unanswered secret ask is pending", async () => {
+    const { reader, effectFindMany } = makeReader({
+      runs: [
+        {
+          id: "run-1",
+          status: "waiting_input",
+          userId: "user-1",
+          botId: "bot-1",
+          spaceId: "space-1",
+          trigger: "user",
+        },
+        {
+          id: "run-2",
+          status: "waiting_input",
+          userId: "user-1",
+          botId: "bot-2",
+          spaceId: "space-1",
+          trigger: "user",
+        },
+      ],
+      cards: [
+        askCard(),
+        askCard({
+          id: "msg-2",
+          seq: 3,
+          runId: "run-2",
+          blocks: [{ kind: "ask", text: "Secret", input: "secret", status: "pending" }],
+        }),
+      ],
+    });
+    expect(await verifyChatApprovalInTx(reader, { ...base, nowMs: NOW })).toBe(false);
+    expect(effectFindMany).not.toHaveBeenCalled();
   });
 
-  it("enforces bot ownership and explicit reply/quote targeting in groups", async () => {
-    // Bot B cannot answer Bot A's card.
-    expect(
-      await verifyChatApprovalInTx(makeReader().reader, {
-        ...base,
-        actorBotId: "bot-2",
-        nowMs: NOW,
-      }),
-    ).toBe(false);
-
-    // Unrelated quote cannot answer Bot A's card, even if it is the sole surviving card.
-    expect(
-      await verifyChatApprovalInTx(
-        makeReader({
-          source: {
-            id: "reply-1",
-            seq: 2,
-            authorUserId: "user-1",
-            replyToMessageId: "unrelated-msg",
-            replyQuotes: null,
-          },
-        }).reader,
-        { ...base, nowMs: NOW },
-      ),
-    ).toBe(false);
-
-    // Matching quote on Bot A's card succeeds.
+  it("accepts the sole eligible pre-reply card and matching same-bot quote", async () => {
+    expect(await verifyChatApprovalInTx(makeReader().reader, { ...base, nowMs: NOW })).toBe(true);
     expect(
       await verifyChatApprovalInTx(
         makeReader({
@@ -231,32 +169,52 @@ describe("loadThreadPendingApproval and verifyChatApprovalInTx", () => {
     ).toBe(true);
   });
 
-  it("rejects purchase effects including bound-direct Stripe charges", async () => {
+  it.each([
+    ["post-reply card", { sourceSeq: 1 }, {}],
+    ["newer user correction", { newerUserMessage: { id: "msg-correction" } }, {}],
+    ["claimed steering", { claimedSteering: { id: "steer-1" } }, {}],
+    ["wrong bot", {}, { actorBotId: "bot-2" }],
+    [
+      "unrelated quote",
+      {
+        source: {
+          id: "reply-1",
+          seq: 2,
+          authorUserId: "user-1",
+          replyToMessageId: "unrelated-msg",
+          replyQuotes: null,
+        },
+      },
+      {},
+    ],
+    [
+      "bound-direct Stripe charge",
+      {
+        effects: [
+          {
+            id: "eff-1",
+            runId: "run-1",
+            spaceId: "space-1",
+            kind: CATALOG_APPROVAL_TOOL,
+            status: "intended",
+            request: boundDirectApprovalRequest(
+              { connectorId: "composio", resourceId: "stripe", toolName: "STRIPE_CREATE_CHARGE" },
+              { amount: 1000, currency: "usd" },
+              CATALOG_APPROVAL_TOOL,
+            ),
+            batchActions: null,
+          },
+        ],
+      },
+      {},
+    ],
+  ])("rejects %s", async (_label, readerOpts, inputOpts) => {
     expect(
-      await verifyChatApprovalInTx(
-        makeReader({
-          effects: [
-            {
-              id: "eff-1",
-              runId: "run-1",
-              spaceId: "space-1",
-              kind: CATALOG_APPROVAL_TOOL,
-              status: "intended",
-              request: boundDirectApprovalRequest(
-                {
-                  connectorId: "composio",
-                  resourceId: "stripe",
-                  toolName: "STRIPE_CREATE_CHARGE",
-                },
-                { amount: 1000, currency: "usd" },
-                CATALOG_APPROVAL_TOOL,
-              ),
-              batchActions: null,
-            },
-          ],
-        }).reader,
-        { ...base, nowMs: NOW },
-      ),
+      await verifyChatApprovalInTx(makeReader(readerOpts).reader, {
+        ...base,
+        ...inputOpts,
+        nowMs: NOW,
+      }),
     ).toBe(false);
   });
 
@@ -274,29 +232,7 @@ describe("loadThreadPendingApproval and verifyChatApprovalInTx", () => {
           trigger: "routine",
         },
       ],
-      cards: [
-        {
-          id: "msg-1",
-          seq: 1,
-          runId: "run-1",
-          threadId: "thread-1",
-          role: "bot",
-          createdAt: new Date(NOW - UNATTENDED_APPROVAL_EXPIRE_AFTER_MS + 1_000),
-          blocks: [
-            {
-              kind: "ask",
-              text: "Allow routine action?",
-              approvalEffectId: "eff-1",
-              chatApprovalEligible: true,
-              status: "pending",
-              actions: [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ],
-            },
-          ],
-        },
-      ],
+      cards: [askCard({ createdAt: new Date(NOW - UNATTENDED_APPROVAL_EXPIRE_AFTER_MS + 1_000) })],
     });
     expect(await verifyChatApprovalInTx(reader, base)).toBe(true);
     vi.setSystemTime(new Date(NOW + 2_000));

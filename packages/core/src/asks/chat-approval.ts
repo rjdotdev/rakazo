@@ -100,22 +100,6 @@ export type ChatPendingApprovalCandidate = {
   };
 };
 
-export type ChatPendingApprovalSelection =
-  | { kind: "eligible"; approval: ChatPendingApproval }
-  | {
-      kind:
-        | "none"
-        | "multiple"
-        | "sensitive"
-        | "expired"
-        | "unauthorized"
-        | "wrong_bot"
-        | "wrong_reply_target"
-        | "superseded"
-        | "missing_effect"
-        | "after_reply";
-    };
-
 function isUnattendedApprovalExpired(input: {
   trigger: string;
   createdAt: Date | number;
@@ -225,9 +209,10 @@ export function isSensitiveApprovalEffect(effect: {
     if (catalog) {
       if (isSensitiveApprovalToolName(catalog.toolName)) return true;
       if (catalog.route && isSensitiveApprovalToolName(catalog.route.toolName)) return true;
-      const slug = typeof catalog.args.tool_slug === "string" ? catalog.args.tool_slug : undefined;
+      const slug = typeof catalog.args.tool_slug === "string" ? catalog.args.tool_slug.trim() : "";
+      if (catalog.args.tool_slug !== undefined && !slug) return true;
       if (slug && isSensitiveApprovalToolName(slug)) return true;
-      const innerTool = catalog.route?.toolName ?? slug ?? catalog.toolName;
+      const innerTool = catalog.route?.toolName ?? (slug || catalog.toolName);
       if (isSensitiveArgs(innerTool, catalog.args)) return true;
       if (
         catalog.args.arguments !== undefined &&
@@ -280,9 +265,8 @@ export function selectSingleChatPendingApproval(input: {
   supersededByNewerMessage?: boolean;
   requireGateFlag?: boolean;
   nowMs?: number;
-}): ChatPendingApprovalSelection {
+}): ChatPendingApproval | undefined {
   const active: ChatPendingApprovalCandidate[] = [];
-  let sawExpired = false;
 
   for (const candidate of input.candidates) {
     const { block } = candidate;
@@ -295,41 +279,28 @@ export function selectSingleChatPendingApproval(input: {
         nowMs: input.nowMs,
       })
     ) {
-      sawExpired = true;
       continue;
     }
     if (candidate.runStatus !== "waiting_input") continue;
     active.push(candidate);
   }
 
-  if (active.length === 0) return { kind: sawExpired ? "expired" : "none" };
-  if (active.length > 1 || input.hasOtherPendingCard) return { kind: "multiple" };
+  if (active.length !== 1 || input.hasOtherPendingCard) return undefined;
 
   const target = active[0]!;
-  if (target.runSpaceId !== input.spaceId || target.runUserId !== input.actorUserId) {
-    return { kind: "unauthorized" };
-  }
-  if (input.supersededByNewerMessage) return { kind: "superseded" };
-  if (input.actorBotId !== undefined && target.runBotId !== input.actorBotId) {
-    return { kind: "wrong_bot" };
-  }
   if (
-    input.replyTargetIds &&
-    input.replyTargetIds.length > 0 &&
-    input.replyTargetIds.some((id) => id !== target.messageId)
+    target.runSpaceId !== input.spaceId ||
+    target.runUserId !== input.actorUserId ||
+    input.supersededByNewerMessage ||
+    (input.actorBotId !== undefined && target.runBotId !== input.actorBotId) ||
+    input.replyTargetIds?.some((id) => id !== target.messageId) ||
+    (input.maxMessageSeq !== undefined &&
+      (target.messageSeq === undefined || target.messageSeq >= input.maxMessageSeq)) ||
+    ((input.requireGateFlag ?? true) && target.block.chatApprovalEligible !== true) ||
+    isSensitiveApprovalBlock(target.block)
   ) {
-    return { kind: "wrong_reply_target" };
+    return undefined;
   }
-  if (
-    input.maxMessageSeq !== undefined &&
-    (target.messageSeq === undefined || target.messageSeq >= input.maxMessageSeq)
-  ) {
-    return { kind: "after_reply" };
-  }
-  if ((input.requireGateFlag ?? true) && target.block.chatApprovalEligible !== true) {
-    return { kind: "sensitive" };
-  }
-  if (isSensitiveApprovalBlock(target.block)) return { kind: "sensitive" };
 
   const effectId = target.block.approvalEffectId;
   const effect = target.effect;
@@ -339,22 +310,19 @@ export function selectSingleChatPendingApproval(input: {
     effect.id !== effectId ||
     effect.runId !== target.runId ||
     effect.spaceId !== input.spaceId ||
-    effect.status !== "intended"
+    effect.status !== "intended" ||
+    isSensitiveApprovalEffect(effect)
   ) {
-    return { kind: "missing_effect" };
+    return undefined;
   }
-  if (isSensitiveApprovalEffect(effect)) return { kind: "sensitive" };
 
   return {
-    kind: "eligible",
-    approval: {
-      threadId: target.threadId,
-      runId: target.runId,
-      messageId: target.messageId,
-      approvalEffectId: effectId,
-      text: target.block.text,
-      ...(target.block.detail ? { detail: target.block.detail } : {}),
-      ...(target.block.outgoingDraft ? { outgoingDraft: target.block.outgoingDraft } : {}),
-    },
+    threadId: target.threadId,
+    runId: target.runId,
+    messageId: target.messageId,
+    approvalEffectId: effectId,
+    text: target.block.text,
+    ...(target.block.detail ? { detail: target.block.detail } : {}),
+    ...(target.block.outgoingDraft ? { outgoingDraft: target.block.outgoingDraft } : {}),
   };
 }

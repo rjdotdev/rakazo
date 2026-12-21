@@ -1,4 +1,4 @@
-import type { ChatPendingApprovalCandidate, ChatPendingApprovalSelection } from "@rakazo/core";
+import type { ChatPendingApproval, ChatPendingApprovalCandidate } from "@rakazo/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isApprovalAskBlock,
@@ -34,7 +34,7 @@ export async function loadThreadPendingApproval(
     callerRunId?: string;
     nowMs?: number;
   },
-): Promise<ChatPendingApprovalSelection> {
+): Promise<ChatPendingApproval | undefined> {
   // Check waiting runs first so idle user turns only pay one query.
   const waitingRuns = await db.run.findMany({
     where: {
@@ -47,7 +47,7 @@ export async function loadThreadPendingApproval(
     },
     select: { id: true, status: true, userId: true, botId: true, spaceId: true, trigger: true },
   });
-  if (waitingRuns.length === 0) return { kind: "none" };
+  if (waitingRuns.length === 0) return undefined;
 
   const runById = new Map(waitingRuns.map((run) => [run.id, run]));
   const [source, messages] = await Promise.all([
@@ -78,7 +78,7 @@ export async function loadThreadPendingApproval(
     input.sourceMessageId &&
     (!source || (source.authorUserId != null && source.authorUserId !== input.actorUserId))
   ) {
-    return { kind: "unauthorized" };
+    return undefined;
   }
 
   const rawCards: Array<{
@@ -88,16 +88,12 @@ export async function loadThreadPendingApproval(
     createdAt: Date;
     block: Extract<ReturnType<typeof storedMessageBlocks>[number], { kind: "ask" }>;
   }> = [];
-  let hasSecretAsk = false;
   for (const message of messages) {
     if (!message.runId || !runById.has(message.runId)) continue;
     for (const block of storedMessageBlocks(message)) {
-      if (block.kind !== "ask") continue;
-      if (isSecretAskBlock(block) && block.status !== "answered") {
-        hasSecretAsk = true;
-        continue;
-      }
-      if (isApprovalAskBlock(block) && block.status !== "answered") {
+      if (block.kind !== "ask" || block.status === "answered") continue;
+      if (isSecretAskBlock(block)) return undefined;
+      if (isApprovalAskBlock(block)) {
         rawCards.push({
           messageId: message.id,
           messageSeq: message.seq,
@@ -108,7 +104,7 @@ export async function loadThreadPendingApproval(
       }
     }
   }
-  if (rawCards.length === 0) return { kind: "none" };
+  if (rawCards.length === 0) return undefined;
 
   const effectIds = [
     ...new Set(
@@ -132,16 +128,14 @@ export async function loadThreadPendingApproval(
           },
         })
       : Promise.resolve([]),
-    hasSecretAsk
-      ? Promise.resolve([])
-      : db.message.findMany({
-          where: {
-            threadId: input.threadId,
-            role: "bot",
-            blocks: { array_contains: [{ kind: "mcp_approval" }] },
-          },
-          select: { id: true, blocks: true },
-        }),
+    db.message.findMany({
+      where: {
+        threadId: input.threadId,
+        role: "bot",
+        blocks: { array_contains: [{ kind: "mcp_approval" }] },
+      },
+      select: { id: true, blocks: true },
+    }),
     source
       ? db.message.findFirst({
           where: {
@@ -203,7 +197,7 @@ export async function loadThreadPendingApproval(
     actorBotId: input.actorBotId,
     spaceId: input.spaceId,
     candidates,
-    hasOtherPendingCard: hasSecretAsk || hasPendingMcpCard,
+    hasOtherPendingCard: hasPendingMcpCard,
     maxMessageSeq: source?.seq,
     replyTargetIds: replyTargetIds.size > 0 ? [...replyTargetIds] : undefined,
     supersededByNewerMessage: Boolean(newerUserMessage || claimedSteering),
@@ -227,7 +221,7 @@ export async function verifyChatApprovalInTx(
     nowMs?: number;
   },
 ): Promise<boolean> {
-  const selection = await loadThreadPendingApproval(db, {
+  const approval = await loadThreadPendingApproval(db, {
     threadId: input.threadId,
     spaceId: input.spaceId,
     actorUserId: input.answeredByUserId,
@@ -236,10 +230,10 @@ export async function verifyChatApprovalInTx(
     callerRunId: input.callerRunId,
     nowMs: input.nowMs,
   });
-  return (
-    selection.kind === "eligible" &&
-    selection.approval.runId === input.runId &&
-    selection.approval.messageId === input.messageId &&
-    selection.approval.approvalEffectId === input.approvalEffectId
+  return Boolean(
+    approval &&
+      approval.runId === input.runId &&
+      approval.messageId === input.messageId &&
+      approval.approvalEffectId === input.approvalEffectId,
   );
 }

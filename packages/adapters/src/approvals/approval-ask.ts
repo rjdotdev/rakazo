@@ -97,14 +97,6 @@ export type ApprovalCardOptions = {
   chatApprovalEligible?: boolean;
 };
 
-function withChatApprovalFlag(
-  block: Extract<MessageBlock, { kind: "ask" }>,
-  eligible?: boolean,
-): MessageBlock {
-  if (!eligible || isSensitiveApprovalBlock(block)) return block;
-  return { ...block, chatApprovalEligible: true as const };
-}
-
 export function buildApprovalAskBlock(
   effectId: string,
   toolName: string,
@@ -112,30 +104,40 @@ export function buildApprovalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): MessageBlock {
+  const block = buildRawApprovalAskBlock(effectId, toolName, args, secrets, options);
+  return options?.chatApprovalEligible && !isSensitiveApprovalBlock(block)
+    ? { ...block, chatApprovalEligible: true as const }
+    : block;
+}
+
+function buildRawApprovalAskBlock(
+  effectId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  options?: ApprovalCardOptions,
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)
     : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
-    return withChatApprovalFlag(
-      {
-        kind: "ask",
-        approvalEffectId: effectId,
-        text: draft.source,
-        outgoingDraft: draft,
-        detail: reviewReason
-          ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
-          : undefined,
-        status: "pending",
-        actions: [
-          // The label is what a chat's history and export record as the answer.
-          { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
-          { id: "deny", label: "Discard" },
-        ],
-      },
-      options?.chatApprovalEligible,
-    );
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      text: draft.source,
+      outgoingDraft: draft,
+      detail: reviewReason
+        ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+        : undefined,
+      status: "pending",
+      actions: [
+        // The label is what a chat's history and export record as the answer.
+        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
+        { id: "deny", label: "Discard" },
+      ],
+    };
   }
   if (options?.summary) {
     // Built from what was resolved before the effect was recorded, not from what the model typed.
@@ -154,42 +156,39 @@ export function buildApprovalAskBlock(
         ? Math.max(0, approvalDetailLength(toolName) - reason.length - 2)
         : approvalDetailLength(toolName),
     );
-    return withChatApprovalFlag(
-      {
-        kind: "ask",
-        approvalEffectId: effectId,
-        text: truncate(redactSecrets(options.summary.title, secrets), MAX_APPROVAL_SUMMARY_LENGTH),
-        detail: reason ? `${reason}\n${lines}` : lines,
-        detailFormat: toolName === "set_child_instructions" ? "code" : "text",
-        ...(routineUpdate
-          ? { routineUpdate: { changes: routineUpdate.changes, ...(reason ? { reason } : {}) } }
-          : {}),
-        ...(options.summary.receipt
-          ? { receipt: redactReceipt(options.summary.receipt, secrets) }
-          : {}),
-        status: "pending",
-        actions:
-          onceOnly || options.summary.onceOnly
-            ? [
-                // Approving a child bot's instruction replacement applies it at once, so the
-                // button names the action instead of a generic allow.
-                {
-                  id: "allow",
-                  label:
-                    toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
-                      ? "Apply now"
-                      : "Allow once",
-                },
-                { id: "deny", label: "Deny" },
-              ]
-            : [
-                { id: "allow", label: "Allow once" },
-                { id: "always", label: "Always allow this tool" },
-                { id: "deny", label: "Deny" },
-              ],
-      },
-      options?.chatApprovalEligible,
-    );
+    return {
+      kind: "ask",
+      approvalEffectId: effectId,
+      text: truncate(redactSecrets(options.summary.title, secrets), MAX_APPROVAL_SUMMARY_LENGTH),
+      detail: reason ? `${reason}\n${lines}` : lines,
+      detailFormat: toolName === "set_child_instructions" ? "code" : "text",
+      ...(routineUpdate
+        ? { routineUpdate: { changes: routineUpdate.changes, ...(reason ? { reason } : {}) } }
+        : {}),
+      ...(options.summary.receipt
+        ? { receipt: redactReceipt(options.summary.receipt, secrets) }
+        : {}),
+      status: "pending",
+      actions:
+        onceOnly || options.summary.onceOnly
+          ? [
+              // Approving a child bot's instruction replacement applies it at once, so the
+              // button names the action instead of a generic allow.
+              {
+                id: "allow",
+                label:
+                  toolName === "set_child_instructions" || toolName === "suggest_approval_rule"
+                    ? "Apply now"
+                    : "Allow once",
+              },
+              { id: "deny", label: "Deny" },
+            ]
+          : [
+              { id: "allow", label: "Allow once" },
+              { id: "always", label: "Always allow this tool" },
+              { id: "deny", label: "Deny" },
+            ],
+    };
   }
   if (toolName === "respond_agent_connection") {
     const name = sanitizeMessagingLabel(String(args.requester_name ?? "agent")).replace(
@@ -298,53 +297,50 @@ export function buildApprovalAskBlock(
     ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
     : undefined;
   const fullScopeShown = !scopePreview || safeDetail?.startsWith(scopePreview);
-  return withChatApprovalFlag(
-    {
-      kind: "ask",
-      approvalEffectId: effectId,
-      text: truncate(
-        redactSecrets(
-          toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
-            ? `${summary}?`
-            : `Allow ${summary}?`,
-          secrets,
-        ),
-        MAX_APPROVAL_SUMMARY_LENGTH,
+  return {
+    kind: "ask",
+    approvalEffectId: effectId,
+    text: truncate(
+      redactSecrets(
+        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+          ? `${summary}?`
+          : `Allow ${summary}?`,
+        secrets,
       ),
-      detail: safeDetail,
-      ...(fetchSite ? { site: fetchSite } : {}),
-      // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
-      // flag rather than an action, so apps that predate it keep showing the usual card.
-      ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
-        ? { anySite: true as const }
-        : {}),
-      status: "pending",
-      actions:
-        toolName === "create_space"
+      MAX_APPROVAL_SUMMARY_LENGTH,
+    ),
+    detail: safeDetail,
+    ...(fetchSite ? { site: fetchSite } : {}),
+    // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
+    // flag rather than an action, so apps that predate it keep showing the usual card.
+    ...(toolName === "web_fetch" && fetchSite && !onceOnly && fullScopeShown
+      ? { anySite: true as const }
+      : {}),
+    status: "pending",
+    actions:
+      toolName === "create_space"
+        ? [
+            { id: "allow", label: "Create space", outcome: "created" },
+            { id: "deny", label: "Cancel", outcome: "cancelled" },
+          ]
+        : onceOnly || !fullScopeShown
           ? [
-              { id: "allow", label: "Create space", outcome: "created" },
-              { id: "deny", label: "Cancel", outcome: "cancelled" },
+              { id: "allow", label: "Allow once" },
+              { id: "deny", label: "Deny" },
             ]
-          : onceOnly || !fullScopeShown
-            ? [
-                { id: "allow", label: "Allow once" },
-                { id: "deny", label: "Deny" },
-              ]
-            : [
-                { id: "allow", label: "Allow once" },
-                {
-                  id: "always",
-                  label: fetchSite
-                    ? `Always allow ${fetchSite}`
-                    : scopedActions.length > 1
-                      ? ALWAYS_ALLOW_BATCH_LABEL
-                      : "Always allow this tool",
-                },
-                { id: "deny", label: "Deny" },
-              ],
-    },
-    options?.chatApprovalEligible,
-  );
+          : [
+              { id: "allow", label: "Allow once" },
+              {
+                id: "always",
+                label: fetchSite
+                  ? `Always allow ${fetchSite}`
+                  : scopedActions.length > 1
+                    ? ALWAYS_ALLOW_BATCH_LABEL
+                    : "Always allow this tool",
+              },
+              { id: "deny", label: "Deny" },
+            ],
+  };
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {

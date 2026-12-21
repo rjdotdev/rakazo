@@ -581,6 +581,6 @@ describe("resolve_pending_approval dispatch taint enforcement", () => {
     const ctx = dispatchContext(false);
     expect(
       await applyTool(ctx as never, "resolve_pending_approval", { decision: "allow" }, "call-1"),
-    ).toEqual({ error: "No eligible approval card is waiting for a chat reply." });
+    ).toEqual({ error: "Approvals can only be answered from the owner's direct chat reply." });
   });
 });
