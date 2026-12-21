@@ -25,17 +25,6 @@ export {
   dismissableAskMessageIds,
   resolveAskChoice,
 } from "../asks/answerable-ask.js";
-export type {
-  ApprovalStackCardKind,
-  ApprovalStackEntry,
-  ApprovalStackGroup,
-  ApprovalStackMessage,
-  TranscriptEntry,
-} from "../asks/approval-stack.js";
-export {
-  groupApprovalStacks,
-  groupTranscriptApprovalStacks,
-} from "../asks/approval-stack.js";
 export { askOptionLetter, isQuestionAskBlock, isSecretAskBlock } from "../asks/ask-kind.js";
 export { separateAskAnswers } from "../asks/ask-replies.js";
 export {

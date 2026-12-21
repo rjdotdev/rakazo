@@ -1,47 +1,13 @@
-import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
+import type { VoiceChatMessage } from "../calls/voice-chat-groups.js";
 import { groupVoiceChats } from "../calls/voice-chat-groups.js";
-import type { ApprovalStackMessage } from "./approval-stack.js";
-import { groupApprovalStacks, groupTranscriptApprovalStacks } from "./approval-stack.js";
-
-function approval(
-  id: string,
-  runId: string | undefined,
-  overrides: {
-    status?: "pending" | "answered";
-    expired?: true;
-    answer?: string;
-    effectId?: string;
-    extra?: Partial<Extract<MessageBlock, { kind: "ask" }>>;
-  } = {},
-): ApprovalStackMessage {
-  return {
-    id,
-    role: "bot",
-    runId,
-    blocks: [
-      {
-        kind: "ask",
-        text: `Allow action ${id}?`,
-        approvalEffectId: overrides.effectId ?? `effect-${id}`,
-        status: overrides.status ?? "pending",
-        ...(overrides.expired ? { expired: true as const } : {}),
-        ...(overrides.answer ? { answer: overrides.answer } : {}),
-        actions: [
-          { id: "allow", label: "Allow once" },
-          { id: "deny", label: "Deny" },
-        ],
-        ...overrides.extra,
-      },
-    ],
-  };
-}
+import { groupTranscriptApprovalStacks, resolveApprovalStackView } from "./approval-stack.js";
 
 function mcpApproval(
   id: string,
   runId: string | undefined,
-  status: "pending" | "connected" | "dismissed" = "pending",
-): ApprovalStackMessage {
+  status?: "pending" | "connected" | "dismissed",
+): VoiceChatMessage {
   return {
     id,
     role: "bot",
@@ -54,196 +20,210 @@ function mcpApproval(
         transport: "streamable_http",
         endpoint: "https://example.test/mcp",
         needsOAuth: true,
-        status,
+        ...(status ? { status } : {}),
+      } as VoiceChatMessage["blocks"][number],
+    ],
+  };
+}
+
+function actionApproval(id: string, runId: string | undefined): VoiceChatMessage {
+  return {
+    id,
+    role: "bot",
+    runId,
+    blocks: [
+      {
+        kind: "ask",
+        text: `Allow action ${id}?`,
+        approvalEffectId: `effect-${id}`,
+        status: "pending",
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ],
       },
     ],
   };
 }
 
-function text(
-  id: string,
-  role: "bot" | "user",
-  body: string,
-  runId?: string,
-): ApprovalStackMessage {
+function text(id: string, role: "bot" | "user", body: string, runId?: string): VoiceChatMessage {
   return { id, role, runId, blocks: [{ kind: "text", text: body }] };
 }
 
-describe("groupApprovalStacks", () => {
-  it("groups 2+ consecutive pending approval cards sharing runId and card kind", () => {
-    const a1 = approval("m1", "run-1");
-    const a2 = approval("m2", "run-1");
-    const a3 = approval("m3", "run-1");
+function group(messages: VoiceChatMessage[], breakBeforeIds?: ReadonlySet<string>) {
+  return groupTranscriptApprovalStacks(groupVoiceChats(messages), breakBeforeIds);
+}
 
-    expect(groupApprovalStacks([a1, a2, a3])).toEqual([
+describe("groupTranscriptApprovalStacks", () => {
+  it("groups 2+ consecutive same-run pending mcp_approval cards including legacy omitted status", () => {
+    const m1 = mcpApproval("m1", "run-1", "pending");
+    const m2 = mcpApproval("m2", "run-1");
+    const m3 = mcpApproval("m3", "run-1", "pending");
+
+    expect(group([m1, m2, m3])).toEqual([
       {
         kind: "approvalStack",
-        key: "approval-stack:run-1:action_approval:m1",
+        key: "approval-stack:run-1:m1",
         runId: "run-1",
-        cardKind: "action_approval",
-        messages: [a1, a2, a3],
+        messages: [m1, m2, m3],
       },
     ]);
   });
 
-  it("leaves a single pending approval card untouched", () => {
-    const a1 = approval("m1", "run-1");
-    expect(groupApprovalStacks([a1])).toEqual([{ kind: "message", message: a1 }]);
+  it("leaves a single pending mcp_approval card untouched", () => {
+    const m1 = mcpApproval("m1", "run-1", "pending");
+    expect(group([m1])).toEqual([{ kind: "message", message: m1 }]);
   });
 
-  it("breaks groups on answered or expired approval cards", () => {
-    const a1 = approval("m1", "run-1");
-    const a2 = approval("m2", "run-1", { status: "answered", answer: "allow" });
-    const a3 = approval("m3", "run-1");
-    const a4 = approval("m4", "run-1");
-    const a5 = approval("m5", "run-1", { expired: true });
-    const a6 = approval("m6", "run-1");
+  it("breaks groups on connected, dismissed, or non-approval messages", () => {
+    const m1 = mcpApproval("m1", "run-1", "pending");
+    const connected = mcpApproval("m2", "run-1", "connected");
+    const m3 = mcpApproval("m3", "run-1", "pending");
+    const m4 = mcpApproval("m4", "run-1", "pending");
+    const dismissed = mcpApproval("m5", "run-1", "dismissed");
+    const note = text("m6", "bot", "Hold on", "run-1");
+    const m7 = mcpApproval("m7", "run-1", "pending");
+    const withText: VoiceChatMessage = {
+      id: "m8",
+      role: "bot",
+      runId: "run-1",
+      blocks: [{ kind: "text", text: "Context" }, ...mcpApproval("m8", "run-1", "pending").blocks],
+    };
 
-    expect(groupApprovalStacks([a1, a2, a3, a4, a5, a6])).toEqual([
-      { kind: "message", message: a1 },
-      { kind: "message", message: a2 },
+    expect(group([m1, connected, m3, m4, dismissed, note, m7, withText])).toEqual([
+      { kind: "message", message: m1 },
+      { kind: "message", message: connected },
       {
         kind: "approvalStack",
-        key: "approval-stack:run-1:action_approval:m3",
+        key: "approval-stack:run-1:m3",
         runId: "run-1",
-        cardKind: "action_approval",
-        messages: [a3, a4],
+        messages: [m3, m4],
       },
-      { kind: "message", message: a5 },
-      { kind: "message", message: a6 },
+      { kind: "message", message: dismissed },
+      { kind: "message", message: note },
+      { kind: "message", message: m7 },
+      { kind: "message", message: withText },
     ]);
   });
 
-  it("keeps different runIds separate", () => {
-    const r1a = approval("m1", "run-1");
-    const r1b = approval("m2", "run-1");
-    const r2a = approval("m3", "run-2");
-    const r2b = approval("m4", "run-2");
+  it("keeps different runs separate and leaves runless imports and action approvals standalone", () => {
+    const r1a = mcpApproval("m1", "run-1", "pending");
+    const r1b = mcpApproval("m2", "run-1", "pending");
+    const r2a = mcpApproval("m3", "run-2", "pending");
+    const r2b = mcpApproval("m4", "run-2", "pending");
+    const importA = mcpApproval("m5", undefined, "pending");
+    const importB = mcpApproval("m6", undefined, "pending");
+    const actionA = actionApproval("m7", "run-3");
+    const actionB = actionApproval("m8", "run-3");
 
-    expect(groupApprovalStacks([r1a, r1b, r2a, r2b])).toEqual([
+    expect(group([r1a, r1b, r2a, r2b, importA, importB, actionA, actionB])).toEqual([
       {
         kind: "approvalStack",
-        key: "approval-stack:run-1:action_approval:m1",
+        key: "approval-stack:run-1:m1",
         runId: "run-1",
-        cardKind: "action_approval",
         messages: [r1a, r1b],
       },
       {
         kind: "approvalStack",
-        key: "approval-stack:run-2:action_approval:m3",
+        key: "approval-stack:run-2:m3",
         runId: "run-2",
-        cardKind: "action_approval",
         messages: [r2a, r2b],
       },
+      { kind: "message", message: importA },
+      { kind: "message", message: importB },
+      { kind: "message", message: actionA },
+      { kind: "message", message: actionB },
     ]);
   });
 
-  it("separates different card kinds and ignores non-approval or runless cards", () => {
-    const a1 = approval("m1", "run-1");
-    const mcp1 = mcpApproval("m2", "run-1");
-    const mcp2 = mcpApproval("m3", "run-1");
-    const mcpDone = mcpApproval("m4", "run-1", "connected");
-    const noRun1 = approval("m5", undefined);
-    const noRun2 = approval("m6", undefined);
-    const question: ApprovalStackMessage = {
-      id: "m7",
-      role: "bot",
-      runId: "run-1",
-      blocks: [{ kind: "ask", text: "Which city?", status: "pending" }],
-    };
-
-    expect(groupApprovalStacks([a1, mcp1, mcp2, mcpDone, noRun1, noRun2, question])).toEqual([
-      { kind: "message", message: a1 },
-      {
-        kind: "approvalStack",
-        key: "approval-stack:run-1:mcp_approval:m2",
-        runId: "run-1",
-        cardKind: "mcp_approval",
-        messages: [mcp1, mcp2],
-      },
-      { kind: "message", message: mcpDone },
-      { kind: "message", message: noRun1 },
-      { kind: "message", message: noRun2 },
-      { kind: "message", message: question },
-    ]);
-  });
-
-  it("breaks groups on interleaved non-approval messages and excludes specialized asks", () => {
-    const a1 = approval("m1", "run-1");
-    const note = text("m2", "bot", "Hold on", "run-1");
-    const a2 = approval("m3", "run-1");
-    const withText: ApprovalStackMessage = {
-      id: "m4",
-      role: "bot",
-      runId: "run-1",
-      blocks: [{ kind: "text", text: "Context" }, ...approval("m4", "run-1").blocks],
-    };
-    const payment = approval("m5", "run-1", {
-      extra: { receipt: { items: [], amount: "$5", amountSource: "page" } },
-    });
-    const payment2 = approval("m6", "run-1", {
-      extra: { receipt: { items: [], amount: "$10", amountSource: "page" } },
-    });
-
-    expect(groupApprovalStacks([a1, note, a2, withText, payment, payment2])).toEqual([
-      { kind: "message", message: a1 },
-      { kind: "message", message: note },
-      { kind: "message", message: a2 },
-      { kind: "message", message: withText },
-      { kind: "message", message: payment },
-      { kind: "message", message: payment2 },
-    ]);
-  });
-
-  it("allows tool activity blocks alongside a single pending approval card", () => {
-    const withThinking: ApprovalStackMessage = {
+  it("allows tool activity blocks alongside a pending mcp_approval card", () => {
+    const withThinking: VoiceChatMessage = {
       id: "m1",
       role: "bot",
       runId: "run-1",
       blocks: [
-        { kind: "thinking", text: "Checking permissions" },
-        ...approval("m1", "run-1").blocks,
+        { kind: "thinking", text: "Checking server" },
+        ...mcpApproval("m1", "run-1", "pending").blocks,
       ],
     };
-    const a2 = approval("m2", "run-1");
+    const m2 = mcpApproval("m2", "run-1", "pending");
 
-    expect(groupApprovalStacks([withThinking, a2])).toEqual([
+    expect(group([withThinking, m2])).toEqual([
       {
         kind: "approvalStack",
-        key: "approval-stack:run-1:action_approval:m1",
+        key: "approval-stack:run-1:m1",
         runId: "run-1",
-        cardKind: "action_approval",
-        messages: [withThinking, a2],
+        messages: [withThinking, m2],
       },
     ]);
   });
-});
 
-describe("groupTranscriptApprovalStacks", () => {
-  it("preserves voice chat boundaries while stacking lifted pending approvals", () => {
-    const call1 = {
+  it("breaks groups at unread and time boundaries so dividers stay on their owning message", () => {
+    const read = mcpApproval("m1", "run-1", "pending");
+    const firstUnread = mcpApproval("m2", "run-1", "pending");
+    const secondUnread = mcpApproval("m3", "run-1", "pending");
+    const nextDay = mcpApproval("m4", "run-1", "pending");
+
+    expect(group([read, firstUnread, secondUnread, nextDay], new Set(["m2", "m4"]))).toEqual([
+      { kind: "message", message: read },
+      {
+        kind: "approvalStack",
+        key: "approval-stack:run-1:m2",
+        runId: "run-1",
+        messages: [firstUnread, secondUnread],
+      },
+      { kind: "message", message: nextDay },
+    ]);
+  });
+
+  it("preserves voice chat boundaries while stacking consecutive lifted mcp_approval cards", () => {
+    const call1: VoiceChatMessage = {
       id: "c1",
       role: "user",
       callId: "call-1",
       runId: "run-1",
-      blocks: [{ kind: "text" as const, text: "Run checks" }],
+      blocks: [{ kind: "text", text: "Connect servers" }],
     };
-    const a1 = { ...approval("m1", "run-1"), blocks: [...approval("m1", "run-1").blocks] };
-    const a2 = { ...approval("m2", "run-1"), blocks: [...approval("m2", "run-1").blocks] };
-    const call2 = {
+    const m1 = mcpApproval("m1", "run-1", "pending");
+    const m2 = mcpApproval("m2", "run-1", "pending");
+    const call2: VoiceChatMessage = {
       id: "c2",
       role: "bot",
       callId: "call-1",
       runId: "run-1",
-      blocks: [{ kind: "text" as const, text: "Waiting for approvals" }],
+      blocks: [{ kind: "text", text: "Authorize both" }],
     };
 
-    const items = groupTranscriptApprovalStacks(groupVoiceChats([call1, a1, a2, call2]));
+    const items = group([call1, m1, m2, call2]);
     expect(items.map((item) => item.kind)).toEqual(["voiceChat", "approvalStack", "voiceChat"]);
     expect(items[1]).toMatchObject({
       kind: "approvalStack",
       runId: "run-1",
-      messages: [a1, a2],
+      messages: [m1, m2],
+    });
+  });
+
+  it("resolves view state by member id across head resolution and arrivals", () => {
+    const m2 = mcpApproval("m2", "run-1", "pending");
+    const m3 = mcpApproval("m3", "run-1", "pending");
+    const m4 = mcpApproval("m4", "run-1", "pending");
+
+    expect(
+      resolveApprovalStackView([m2, m3], new Set(["m1", "m2", "m3"]), new Set(["m3"])),
+    ).toEqual({
+      expanded: true,
+      activeIndex: 1,
+      activeMessageId: "m3",
+    });
+    expect(resolveApprovalStackView([m2, m3, m4], new Set(), new Set(["m3"]))).toEqual({
+      expanded: false,
+      activeIndex: 1,
+      activeMessageId: "m3",
+    });
+    expect(resolveApprovalStackView([m2, m3], new Set(), new Set(["m1"]))).toEqual({
+      expanded: false,
+      activeIndex: 0,
+      activeMessageId: "m2",
     });
   });
 });

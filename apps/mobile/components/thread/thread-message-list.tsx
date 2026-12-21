@@ -1,4 +1,4 @@
-import type { TranscriptEntry } from "@rakazo/core";
+import type { ApprovalStackGroup, ThreadItem } from "@rakazo/core";
 import { threadWindowMessages } from "@rakazo/core";
 import type { ReactElement, ReactNode } from "react";
 import { useMemo } from "react";
@@ -15,6 +15,7 @@ import {
 } from "../../lib/thread/scroll/thread-media-viewport";
 import type { useThreadPaging } from "../../lib/thread/thread-paging";
 import { JumpToLatestButton } from "./thread-list-controls";
+
 import { ThreadScrollSurface } from "./thread-scroll-surface";
 
 const styles = StyleSheet.create({
@@ -24,10 +25,14 @@ const styles = StyleSheet.create({
 });
 const messageListPosition = { minIndexForVisible: 0 };
 const liveMessageListPosition = { ...messageListPosition, autoscrollToTopThreshold: 80 };
-function threadItemKey(item: TranscriptEntry<MobileMessage>) {
+
+export type MobileTranscriptItem<T extends MobileMessage = MobileMessage> =
+  | ThreadItem<T>
+  | { kind: "approvalStackHeader"; key: string; group: ApprovalStackGroup<T> };
+
+export function threadItemKey(item: MobileTranscriptItem<MobileMessage>): string {
   return item.kind === "message" ? item.message.id : item.key;
 }
-
 /**
  * The chat's messages: the inverted live list, or the pinned page a search jump opened, with the
  * jump to latest button over either.
@@ -60,8 +65,8 @@ export function ThreadMessageList({
   /** Message inset. Applied to the content, never the scroll view frame. */
   columnPadding: ThreadColumnPadding;
   visibleMessages: MobileMessage[];
-  liveItems: TranscriptEntry<MobileMessage>[];
-  renderItem: ListRenderItem<TranscriptEntry<MobileMessage>>;
+  liveItems: MobileTranscriptItem<MobileMessage>[];
+  renderItem: ListRenderItem<MobileTranscriptItem<MobileMessage>>;
   renderMessageRow: (
     message: MobileMessage,
     options?: { enableJump?: boolean; index?: number },

@@ -53,6 +53,7 @@ import { BotAvatar } from "../bots/bot-avatar";
 import { presentMessageMenu } from "../messages/message-action-menu";
 import { MessageContextMenu } from "../messages/message-context-menu";
 import { NativeSymbol } from "../native/native-symbol";
+import { ApprovalStackPeek } from "./approval-stack";
 import type { MessageActionProps } from "./message-bubble";
 import { MessageBubble } from "./message-bubble";
 import { QuoteLines, ReplyLine } from "./reply-line";
@@ -143,6 +144,9 @@ type MessageRowProps = {
   /** Messages are being chosen to copy together. */
   selecting: boolean;
   selected: boolean;
+  stackHidden?: boolean;
+  stackPeek?: 0 | 1 | 2;
+  stackTopGap?: number;
 };
 
 export const MessageRow = memo(function MessageRow({
@@ -186,6 +190,9 @@ export const MessageRow = memo(function MessageRow({
   index,
   selecting,
   selected,
+  stackHidden,
+  stackPeek,
+  stackTopGap,
 }: MessageRowProps) {
   const tokens = useMobileTokens();
   const colorScheme = useResolvedAppearance();
@@ -526,10 +533,13 @@ export const MessageRow = memo(function MessageRow({
     <View
       key={message.id}
       onLayout={onLayout}
+      accessibilityElementsHidden={stackHidden || undefined}
+      importantForAccessibility={stackHidden ? "no-hide-descendants" : undefined}
       style={{
         backgroundColor: highlighted || selected ? tokens.muted : undefined,
-        marginTop: headerAdjacent ? 0 : 12,
+        marginTop: headerAdjacent ? 0 : (stackTopGap ?? 12),
         width: "100%",
+        display: stackHidden ? "none" : undefined,
       }}
     >
       {separator ? <TimeSeparator createdAt={message.createdAt} /> : null}
@@ -572,6 +582,8 @@ export const MessageRow = memo(function MessageRow({
               maxWidth: layout.maxWidth,
               flex: activityBotId ? 1 : undefined,
               flexShrink: 1,
+              position: "relative",
+              paddingBottom: stackPeek === 2 ? 12 : stackPeek === 1 ? 6 : 0,
             },
           ]}
         >
@@ -600,6 +612,7 @@ export const MessageRow = memo(function MessageRow({
               onJump={actions.jump}
             />
           )}
+          {stackPeek ? <ApprovalStackPeek layers={stackPeek} /> : null}
           <MessageContextMenu
             actions={menu}
             fullWidth={layout.menuFullWidth}

@@ -1,34 +1,43 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { ApprovalStackGroup, ApprovalStackMessage } from "@rakazo/core";
+import type { ApprovalStackGroup, ApprovalStackMessage, ApprovalStackView } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
-import type { ReactNode } from "react";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 
-export function ApprovalStack<T extends ApprovalStackMessage>({
+export function ApprovalStackHeader<T extends ApprovalStackMessage>({
   group,
-  renderMessage,
+  view,
+  onSelect,
+  onToggleExpanded,
 }: {
   group: ApprovalStackGroup<T>;
-  renderMessage: (message: T) => ReactNode;
+  view: ApprovalStackView;
+  onSelect: (messageId: string) => void;
+  onToggleExpanded: () => void;
 }) {
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const [expanded, setExpanded] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const { messages } = group;
-  const count = messages.length;
-  const selectedIndex = selectedId
-    ? messages.findIndex((message) => message.id === selectedId)
-    : -1;
-  const activeIndex = selectedIndex === -1 ? 0 : selectedIndex;
-
+  const count = group.messages.length;
+  const { expanded, activeIndex } = view;
   const statusText = expanded
     ? plural(count, { one: "# approval", other: "# approvals" })
     : t`${activeIndex + 1} of ${count}`;
+  const steps = [
+    {
+      label: t`Previous approval`,
+      target: group.messages[activeIndex - 1],
+      ios: "chevron.left" as const,
+      android: "chevron-back" as const,
+    },
+    {
+      label: t`Next approval`,
+      target: group.messages[activeIndex + 1],
+      ios: "chevron.right" as const,
+      android: "chevron-forward" as const,
+    },
+  ];
 
   return (
     <View
@@ -38,133 +47,80 @@ export function ApprovalStack<T extends ApprovalStackMessage>({
         other: "# pending approvals",
       })}
     >
-      <View style={styles.header}>
-        <NativeSymbol
-          ios="square.stack"
-          android="layers-outline"
-          size={14}
-          color={tokens.mutedForeground}
-        />
-        <Text
-          accessibilityLiveRegion="polite"
-          style={[styles.count, { color: tokens.mutedForeground }]}
-        >
-          {statusText}
-        </Text>
-        <View style={styles.controls}>
-          {!expanded ? (
-            <>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t`Previous approval`}
-                accessibilityState={{ disabled: activeIndex === 0 }}
-                disabled={activeIndex === 0}
-                hitSlop={10}
-                onPress={() => {
-                  const prev = messages[activeIndex - 1];
-                  if (prev) setSelectedId(prev.id);
-                }}
-                style={({ pressed }) => [
-                  styles.stepButton,
-                  activeIndex === 0 && styles.disabled,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <NativeSymbol
-                  ios="chevron.left"
-                  android="chevron-back"
-                  size={14}
-                  color={tokens.mutedForeground}
-                />
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t`Next approval`}
-                accessibilityState={{ disabled: activeIndex >= count - 1 }}
-                disabled={activeIndex >= count - 1}
-                hitSlop={10}
-                onPress={() => {
-                  const next = messages[activeIndex + 1];
-                  if (next) setSelectedId(next.id);
-                }}
-                style={({ pressed }) => [
-                  styles.stepButton,
-                  activeIndex >= count - 1 && styles.disabled,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <NativeSymbol
-                  ios="chevron.right"
-                  android="chevron-forward"
-                  size={14}
-                  color={tokens.mutedForeground}
-                />
-              </Pressable>
-            </>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ expanded }}
-            hitSlop={10}
-            onPress={() => setExpanded((current) => !current)}
-            style={({ pressed }) => [styles.toggleButton, pressed && styles.pressed]}
-          >
-            <Text style={[styles.toggleText, { color: tokens.mutedForeground }]}>
-              {expanded ? t`Collapse` : t`Show all`}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-
-      <View
-        style={expanded ? styles.expandedList : count >= 3 ? styles.stackThree : styles.stackTwo}
+      <NativeSymbol
+        ios="square.stack"
+        android="layers-outline"
+        size={14}
+        color={tokens.mutedForeground}
+      />
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.count, { color: tokens.mutedForeground }]}
       >
-        {!expanded && count >= 3 ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.peekBack,
-              {
-                borderColor: tokens.border,
-                backgroundColor: tokens.card,
-              },
-            ]}
-          />
-        ) : null}
-        {!expanded ? (
-          <View
-            pointerEvents="none"
-            style={[
-              styles.peekFront,
-              count >= 3 ? styles.peekFrontRaised : styles.peekFrontBase,
-              {
-                borderColor: tokens.border,
-                backgroundColor: tokens.card,
-              },
-            ]}
-          />
-        ) : null}
-        {messages.map((message, index) => {
-          const isHidden = !expanded && index !== activeIndex;
-          return (
-            <View
-              key={message.id}
-              style={isHidden ? styles.hidden : undefined}
-              accessibilityElementsHidden={isHidden}
-              importantForAccessibility={isHidden ? "no-hide-descendants" : "auto"}
-            >
-              {renderMessage(message)}
-            </View>
-          );
-        })}
+        {statusText}
+      </Text>
+      <View style={styles.controls}>
+        {!expanded
+          ? steps.map((step) => (
+              <Pressable
+                key={step.ios}
+                accessibilityRole="button"
+                accessibilityLabel={step.label}
+                accessibilityState={{ disabled: !step.target }}
+                disabled={!step.target}
+                hitSlop={10}
+                onPress={() => step.target && onSelect(step.target.id)}
+                style={({ pressed }) => [
+                  styles.stepButton,
+                  !step.target && styles.disabled,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <NativeSymbol
+                  ios={step.ios}
+                  android={step.android}
+                  size={14}
+                  color={tokens.mutedForeground}
+                />
+              </Pressable>
+            ))
+          : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          hitSlop={10}
+          onPress={onToggleExpanded}
+          style={({ pressed }) => [styles.toggleButton, pressed && styles.pressed]}
+        >
+          <Text style={[styles.toggleText, { color: tokens.mutedForeground }]}>
+            {expanded ? t`Collapse` : t`Show all`}
+          </Text>
+        </Pressable>
       </View>
     </View>
   );
 }
 
+export function ApprovalStackPeek({ layers }: { layers: 1 | 2 }) {
+  const tokens = useMobileTokens();
+  const card = { borderColor: tokens.border, backgroundColor: tokens.card };
+  return (
+    <>
+      {layers === 2 ? <View pointerEvents="none" style={[styles.peekBack, card]} /> : null}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.peekFront,
+          layers === 2 ? styles.peekFrontRaised : styles.peekFrontBase,
+          card,
+        ]}
+      />
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  root: { width: "100%", maxWidth: 576, gap: 6 },
-  header: { flexDirection: "row", alignItems: "center", gap: 6 },
+  root: { width: "100%", maxWidth: 576, flexDirection: "row", alignItems: "center", gap: 6 },
   count: {
     ...typeScale.caption,
     fontWeight: fontWeight.medium,
@@ -177,10 +133,6 @@ const styles = StyleSheet.create({
   toggleText: { ...typeScale.caption, fontWeight: fontWeight.medium },
   disabled: { opacity: 0.4 },
   pressed: { opacity: 0.65 },
-  hidden: { display: "none" },
-  expandedList: { gap: 8 },
-  stackTwo: { position: "relative", paddingBottom: 6 },
-  stackThree: { position: "relative", paddingBottom: 12 },
   peekFront: {
     position: "absolute",
     start: 8,

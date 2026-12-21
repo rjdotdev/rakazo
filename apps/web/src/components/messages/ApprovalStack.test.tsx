@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
+import { useApprovalStackState } from "@rakazo/chat-ui/hooks";
 import type { ThreadMessage } from "@rakazo/contracts";
-import { groupApprovalStacks } from "@rakazo/core";
+import { groupTranscriptApprovalStacks, groupVoiceChats } from "@rakazo/core";
 import type { ReactNode } from "react";
-import { act, useEffect, useState } from "react";
+import { act, useEffect, useRef, useState } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,8 +19,7 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
-import { ApprovalStack } from "./ApprovalStack";
-import { AskCard } from "./AskCard";
+import { ApprovalStackHeader, ApprovalStackPeek } from "./ApprovalStack";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -39,11 +39,9 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function makeApproval(
+function makeMcpApproval(
   id: string,
-  text: string,
-  status: "pending" | "answered" = "pending",
-  answer?: string,
+  status: "pending" | "connected" | "dismissed" = "pending",
 ): ThreadMessage {
   return {
     id,
@@ -54,15 +52,13 @@ function makeApproval(
     createdAt: "2026-12-20T12:00:00.000Z",
     blocks: [
       {
-        kind: "ask",
-        text,
-        approvalEffectId: `effect-${id}`,
+        kind: "mcp_approval",
+        name: `Server ${id}`,
+        serverId: `server-${id}`,
+        transport: "streamable_http",
+        endpoint: "https://example.test/mcp",
+        needsOAuth: true,
         status,
-        ...(answer ? { answer } : {}),
-        actions: [
-          { id: "allow", label: "Allow once" },
-          { id: "deny", label: "Deny" },
-        ],
       },
     ],
   };
@@ -76,74 +72,89 @@ function buttonByLabel(label: string): HTMLButtonElement {
   return btn;
 }
 
-async function renderMessages(
-  messages: ThreadMessage[],
-  onAnswer: (messageId: string, answer: string) => Promise<void> = async () => undefined,
-  reveal?: { id?: string; onReveal?: () => void },
-) {
-  const entries = groupApprovalStacks(messages);
-  await act(async () => {
-    root.render(
-      <div>
-        {entries.map((entry) =>
-          entry.kind === "approvalStack" ? (
-            <ApprovalStack
-              key={entry.key}
-              group={entry}
-              revealMessageId={reveal?.id}
-              onReveal={reveal?.onReveal}
-              renderMessage={(message) => {
-                const block = message.blocks[0];
-                if (block?.kind !== "ask") return null;
-                return (
-                  <AskCard
-                    block={block}
-                    canAnswer
-                    canDismiss={false}
-                    onAnswer={(value) => onAnswer(message.id, value)}
-                    onDismiss={async () => undefined}
-                  />
-                );
-              }}
-            />
-          ) : (
-            <div key={entry.message.id} data-message-id={entry.message.id}>
-              {entry.message.blocks[0]?.kind === "ask" ? (
-                <AskCard
-                  block={entry.message.blocks[0]}
-                  canAnswer
-                  canDismiss={false}
-                  onAnswer={(value) => onAnswer(entry.message.id, value)}
-                  onDismiss={async () => undefined}
-                />
-              ) : null}
-            </div>
-          ),
-        )}
-      </div>,
-    );
-  });
+function FlatHarness({
+  messages,
+  revealMessageId,
+  onReveal,
+  renderCard,
+}: {
+  messages: ThreadMessage[];
+  revealMessageId?: string;
+  onReveal?: () => void;
+  renderCard: (message: ThreadMessage) => ReactNode;
+}) {
+  const stackState = useApprovalStackState();
+  const entries = groupTranscriptApprovalStacks(groupVoiceChats(messages));
+  return (
+    <div>
+      {entries.flatMap((entry) => {
+        if (entry.kind !== "approvalStack") {
+          return [
+            <div
+              key={entry.kind === "message" ? entry.message.id : entry.key}
+              data-message-id={entry.kind === "message" ? entry.message.id : undefined}
+            >
+              <div className="contents">
+                {entry.kind === "message" ? renderCard(entry.message) : null}
+              </div>
+              {null}
+            </div>,
+          ];
+        }
+        const view = stackState.viewFor(entry.messages);
+        return [
+          <ApprovalStackHeader
+            key={entry.key}
+            group={entry}
+            view={view}
+            revealMessageId={revealMessageId}
+            onReveal={onReveal}
+            onSelect={(messageId) => stackState.select(entry.messages, messageId)}
+            onToggleExpanded={() => stackState.toggleExpanded(entry.messages)}
+          />,
+          ...entry.messages.map((message, index) => {
+            const isActive = index === view.activeIndex;
+            const isHidden = !view.expanded && !isActive;
+            const peekCount = !view.expanded && isActive ? (entry.messages.length >= 3 ? 2 : 1) : 0;
+            return (
+              <div key={message.id} data-message-id={message.id} hidden={isHidden}>
+                <div className={peekCount > 0 ? "relative z-[1]" : "contents"}>
+                  {renderCard(message)}
+                </div>
+                {peekCount > 0 ? <ApprovalStackPeek layers={peekCount === 2 ? 2 : 1} /> : null}
+              </div>
+            );
+          }),
+        ];
+      })}
+    </div>
+  );
 }
 
-it("steps through stacked approvals without any bulk-approve button", async () => {
-  const messages = [
-    makeApproval("m1", "Run first command?"),
-    makeApproval("m2", "Run second command?"),
-    makeApproval("m3", "Run third command?"),
-  ];
-  await renderMessages(messages);
+it("steps through stacked MCP approvals without any bulk-approve button", async () => {
+  const messages = [makeMcpApproval("m1"), makeMcpApproval("m2"), makeMcpApproval("m3")];
+  await act(async () => {
+    root.render(
+      <FlatHarness
+        messages={messages}
+        renderCard={(m) => (
+          <div>
+            <span>{m.id}</span>
+            <button type="button">Connect</button>
+            <button type="button">Not now</button>
+          </div>
+        )}
+      />,
+    );
+  });
 
-  const visibleCards = () =>
-    [...container.querySelectorAll<HTMLElement>("[data-message-id]")].filter((el) => !el.hidden);
-  const visibleText = () =>
-    visibleCards()
-      .map((el) => el.textContent)
-      .join("\n");
+  const visibleIds = () =>
+    [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
+      .filter((el) => !el.hidden)
+      .map((el) => el.dataset.messageId);
 
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 3");
-  expect(visibleCards().map((el) => el.dataset.messageId)).toEqual(["m1"]);
-  expect(visibleText()).toContain("Run first command?");
-  expect(visibleText()).not.toContain("Run second command?");
+  expect(visibleIds()).toEqual(["m1"]);
   expect(buttonByLabel("Previous approval").disabled).toBe(true);
   expect(buttonByLabel("Next approval").disabled).toBe(false);
 
@@ -154,15 +165,13 @@ it("steps through stacked approvals without any bulk-approve button", async () =
     "Previous approval",
     "Next approval",
     "Show all",
-    "Allow once",
-    "Deny",
+    "Connect",
+    "Not now",
   ]);
 
   await act(async () => buttonByLabel("Next approval").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 3");
-  expect(visibleCards().map((el) => el.dataset.messageId)).toEqual(["m2"]);
-  expect(visibleText()).toContain("Run second command?");
-  expect(buttonByLabel("Previous approval").disabled).toBe(false);
+  expect(visibleIds()).toEqual(["m2"]);
 
   await act(async () => buttonByLabel("Next approval").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("3 of 3");
@@ -170,87 +179,31 @@ it("steps through stacked approvals without any bulk-approve button", async () =
 
   await act(async () => buttonByLabel("Previous approval").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 3");
-});
-
-it("expands to inspect all cards explicitly and collapses back", async () => {
-  const messages = [
-    makeApproval("m1", "Run first command?"),
-    makeApproval("m2", "Run second command?"),
-  ];
-  await renderMessages(messages);
 
   await act(async () => buttonByLabel("Show all").click());
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe(
-    "2 approvals",
+    "3 approvals",
   );
-  expect(container.textContent).toContain("Run first command?");
-  expect(container.textContent).toContain("Run second command?");
-  expect(container.querySelectorAll("button")).toHaveLength(5);
+  expect(visibleIds()).toEqual(["m1", "m2", "m3"]);
   expect(buttonByLabel("Collapse").getAttribute("aria-expanded")).toBe("true");
 
   await act(async () => buttonByLabel("Collapse").click());
-  expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 2");
-  expect(
-    [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
-      .filter((el) => !el.hidden)
-      .map((el) => el.dataset.messageId),
-  ).toEqual(["m1"]);
-});
-
-it("advances the stack when one card is resolved and leaves the final card unstacked", async () => {
-  let messages = [
-    makeApproval("m1", "Run first command?"),
-    makeApproval("m2", "Run second command?"),
-    makeApproval("m3", "Run third command?"),
-  ];
-  const answered: Array<{ messageId: string; answer: string }> = [];
-  const onAnswer = async (messageId: string, answer: string) => {
-    answered.push({ messageId, answer });
-    messages = messages.map((m) =>
-      m.id === messageId
-        ? makeApproval(m.id, (m.blocks[0] as { text: string }).text, "answered", answer)
-        : m,
-    );
-  };
-
-  await renderMessages(messages, onAnswer);
-  const activeAllow = () =>
-    [...container.querySelectorAll("button")].find(
-      (el) => !el.closest("[hidden]") && el.textContent?.trim() === "Allow once",
-    )!;
-  await act(async () => activeAllow().click());
-  expect(answered).toEqual([{ messageId: "m1", answer: "allow" }]);
-
-  await renderMessages(messages, onAnswer);
-  expect(container.querySelector("[data-testid=settled-approval]")?.textContent).toContain(
-    "Run first command",
-  );
-  expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("1 of 2");
-  expect(container.textContent).toContain("Run second command?");
-
-  const activeDeny = () =>
-    [...container.querySelectorAll("button")].find(
-      (el) => !el.closest("[hidden]") && el.textContent?.trim() === "Deny",
-    )!;
-  await act(async () => activeDeny().click());
-  expect(answered).toEqual([
-    { messageId: "m1", answer: "allow" },
-    { messageId: "m2", answer: "deny" },
-  ]);
-
-  await renderMessages(messages, onAnswer);
-  expect(container.querySelector("[data-testid=approval-stack]")).toBeNull();
-  expect(container.querySelectorAll("[data-testid=settled-approval]")).toHaveLength(2);
-  expect(container.textContent).toContain("Run third command?");
+  expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 3");
+  expect(visibleIds()).toEqual(["m2"]);
 });
 
 it("switches to a hidden card when requested to reveal it", async () => {
-  const messages = [
-    makeApproval("m1", "Run first command?"),
-    makeApproval("m2", "Run second command?"),
-  ];
   const onReveal = vi.fn();
-  await renderMessages(messages, undefined, { id: "m2", onReveal });
+  await act(async () => {
+    root.render(
+      <FlatHarness
+        messages={[makeMcpApproval("m1"), makeMcpApproval("m2")]}
+        revealMessageId="m2"
+        onReveal={onReveal}
+        renderCard={(m) => <span>{m.id}</span>}
+      />,
+    );
+  });
 
   expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 2");
   expect(
@@ -261,53 +214,113 @@ it("switches to a hidden card when requested to reveal it", async () => {
   expect(onReveal).toHaveBeenCalled();
 });
 
-it("keeps card instances mounted when stepping and toggling Show all", async () => {
-  const [entry] = groupApprovalStacks([
-    makeApproval("m1", "First?"),
-    makeApproval("m2", "Second?"),
-  ]);
-  if (entry?.kind !== "approvalStack") throw new Error("Expected stack");
+it("preserves setup drafts, mounts, and in-flight sign-in across singleton->stack, head resolve, and stack->singleton", async () => {
   const mounts: string[] = [];
   const unmounts: string[] = [];
+  const resolvers = new Map<string, () => void>();
+  const aborted: string[] = [];
 
-  function Probe({ id }: { id: string }) {
+  function SetupProbe({ id }: { id: string }) {
     const [draft, setDraft] = useState("");
+    const [signInState, setSignInState] = useState<"idle" | "waiting" | "done">("idle");
+    const controllerRef = useRef<AbortController | null>(null);
     useEffect(() => {
       mounts.push(id);
       return () => {
         unmounts.push(id);
+        controllerRef.current?.abort();
       };
     }, [id]);
     return (
-      <input
-        data-testid={`probe-${id}`}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-      />
+      <div>
+        <input
+          data-testid={`probe-${id}`}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <span data-testid={`state-${id}`}>{signInState}</span>
+        <button
+          type="button"
+          data-testid={`signin-${id}`}
+          onClick={() => {
+            const controller = new AbortController();
+            controllerRef.current = controller;
+            controller.signal.addEventListener("abort", () => aborted.push(id));
+            setSignInState("waiting");
+            new Promise<void>((resolve) => {
+              resolvers.set(id, resolve);
+            }).then(() => {
+              if (!controller.signal.aborted) setSignInState("done");
+            });
+          }}
+        >
+          Sign in {id}
+        </button>
+      </div>
     );
   }
 
-  await act(async () => {
-    root.render(<ApprovalStack group={entry} renderMessage={(m) => <Probe id={m.id} />} />);
-  });
+  const renderState = async (messages: ThreadMessage[]) => {
+    await act(async () => {
+      root.render(<FlatHarness messages={messages} renderCard={(m) => <SetupProbe id={m.id} />} />);
+    });
+  };
 
-  const input = container.querySelector<HTMLInputElement>("[data-testid=probe-m1]")!;
+  // Start as singleton m2, type draft and begin async sign-in.
+  await renderState([makeMcpApproval("m2")]);
+  const input = container.querySelector<HTMLInputElement>("[data-testid=probe-m2]")!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
       input,
-      "client-id-123",
+      "client-id-m2",
     );
     input.dispatchEvent(new Event("input", { bubbles: true }));
+    container.querySelector<HTMLButtonElement>("[data-testid=signin-m2]")!.click();
   });
+  expect(container.querySelector("[data-testid=state-m2]")?.textContent).toBe("waiting");
 
-  await act(async () => buttonByLabel("Next approval").click());
-  await act(async () => buttonByLabel("Previous approval").click());
-  await act(async () => buttonByLabel("Show all").click());
-  await act(async () => buttonByLabel("Collapse").click());
-
-  expect(mounts).toEqual(["m1", "m2"]);
+  // Singleton -> stack on arrival (m1, m2, m3).
+  await renderState([makeMcpApproval("m1"), makeMcpApproval("m2"), makeMcpApproval("m3")]);
+  expect(mounts).toEqual(["m2", "m1", "m3"]);
   expect(unmounts).toEqual([]);
-  expect(container.querySelector<HTMLInputElement>("[data-testid=probe-m1]")?.value).toBe(
-    "client-id-123",
+
+  // Step to m3 so selection must survive head resolution.
+  await act(async () => buttonByLabel("Next approval").click());
+  await act(async () => buttonByLabel("Next approval").click());
+  expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("3 of 3");
+
+  // Resolve head card m1 -> m1 standalone + stack [m2, m3]; m3 stays active and m2 stays mounted.
+  await renderState([
+    makeMcpApproval("m1", "dismissed"),
+    makeMcpApproval("m2"),
+    makeMcpApproval("m3"),
+  ]);
+  expect(unmounts).toEqual([]);
+  expect(aborted).toEqual([]);
+  expect(container.querySelector("[data-testid=approval-stack-count]")?.textContent).toBe("2 of 2");
+  expect(
+    [...container.querySelectorAll<HTMLElement>("[data-message-id]")]
+      .filter((el) => !el.hidden)
+      .map((el) => el.dataset.messageId),
+  ).toEqual(["m1", "m3"]);
+
+  // Resolve m3 -> stack dissolves to singleton m2.
+  await renderState([
+    makeMcpApproval("m1", "dismissed"),
+    makeMcpApproval("m2"),
+    makeMcpApproval("m3", "connected"),
+  ]);
+  expect(container.querySelector("[data-testid=approval-stack]")).toBeNull();
+  expect(unmounts).toEqual([]);
+  expect(aborted).toEqual([]);
+  expect(container.querySelector<HTMLInputElement>("[data-testid=probe-m2]")?.value).toBe(
+    "client-id-m2",
   );
+
+  // Delayed sign-in started before every transition completes cleanly.
+  await act(async () => {
+    resolvers.get("m2")!();
+    await Promise.resolve();
+  });
+  expect(container.querySelector("[data-testid=state-m2]")?.textContent).toBe("done");
 });
