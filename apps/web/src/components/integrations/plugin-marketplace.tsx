@@ -16,13 +16,11 @@ import {
   activeOrganizationForSpace,
   canShareWithOrganization,
   installedPluginParts,
-  isAbortError,
   organizationOfSpace,
   pluginInstallIsReadOnly,
   pluginInstallScope,
   pluginSite,
   selectPluginInstall,
-  withAbort,
 } from "@rakazo/core";
 import { Button, Checkbox, Field, FieldLabel, SectionHeading, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -277,15 +275,12 @@ export function PluginDetail({
   const [noAuth, setNoAuth] = useState(new Set<string>());
   const [editingOAuthId, setEditingOAuthId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [signingInServerId, setSigningInServerId] = useState<string | null>(null);
   const live = useRef(true);
-  const signInAttempt = useRef<AbortController | null>(null);
   const spaceCount = useOwnSpaces().length;
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      signInAttempt.current?.abort();
     };
   }, []);
 
@@ -366,52 +361,24 @@ export function PluginDetail({
       ? [...parts.filter((value) => value !== part), part]
       : parts.filter((value) => value !== part);
 
-  const cancelSignIn = () => {
-    const controller = signInAttempt.current;
-    if (!controller) return;
-    signInAttempt.current = null;
-    setSigningInServerId(null);
-    controller.abort();
-  };
-
   const signIn = (server: McpServer) =>
     run(
       server.id,
       async () => {
-        signInAttempt.current?.abort();
-        const controller = new AbortController();
-        signInAttempt.current = controller;
-        setSigningInServerId(server.id);
         try {
-          const result = await withAbort(
-            connectMcpOauth(server.id, boundSpaceId, undefined, {
-              signal: controller.signal,
-            }),
-            controller.signal,
-          );
-          if (signInAttempt.current === controller) {
-            signInAttempt.current = null;
-            if (live.current) setSigningInServerId(null);
-          }
+          const result = await connectMcpOauth(server.id, boundSpaceId);
           if (!live.current) return;
           if (result === "authorization_not_requested")
             setNoAuth((current) => new Set([...current, server.id]));
-          if (result === "cancelled" && !controller.signal.aborted)
-            setError(errorDetails(t`Sign-in cancelled. Try again.`));
-          if (!controller.signal.aborted) await onChanged();
+          if (result === "cancelled") setError(errorDetails(t`Sign-in cancelled. Try again.`));
+          await onChanged();
         } catch (err) {
-          if (controller.signal.aborted || isAbortError(err)) return;
           if (errorCode(err) === MCP_OAUTH_CLIENT_REQUIRED && server.manageable !== false) {
             if (live.current) setEditingOAuthId(server.id);
             await onChanged();
             return;
           }
           throw err;
-        } finally {
-          if (signInAttempt.current === controller) {
-            signInAttempt.current = null;
-            if (live.current) setSigningInServerId(null);
-          }
         }
       },
       t`Could not sign in`,
@@ -485,13 +452,7 @@ export function PluginDetail({
       ) : (
         <>
           {managed.connecting && managed.onCancelConnect ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={busy}
-              onClick={managed.onCancelConnect}
-            >
+            <Button variant="ghost" onClick={managed.onCancelConnect}>
               <Trans>Cancel</Trans>
             </Button>
           ) : null}
@@ -598,7 +559,7 @@ export function PluginDetail({
             ) : null;
           })()}
         </div>
-        <div className="flex shrink-0 items-center gap-2 pt-2">{headerAction()}</div>
+        <div className="flex shrink-0 gap-2 pt-2">{headerAction()}</div>
       </div>
 
       {detail?.description || selection.description ? (
@@ -716,18 +677,13 @@ export function PluginDetail({
                               <Trans>Edit OAuth client</Trans>
                             </Button>
                           ) : null}
-                          {signingInServerId === server.id ? (
-                            <Button type="button" size="sm" variant="ghost" onClick={cancelSignIn}>
-                              <Trans>Cancel</Trans>
-                            </Button>
-                          ) : null}
                           <Button
                             size="sm"
                             variant="secondary"
                             disabled={busy}
                             onClick={() => void signIn(server)}
                           >
-                            {signingInServerId === server.id ? (
+                            {pending === server.id ? (
                               <Trans>Connecting…</Trans>
                             ) : server.oauthStatus === "reconnect" ? (
                               <Trans>Reconnect</Trans>

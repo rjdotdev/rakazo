@@ -354,6 +354,9 @@ export function connectionsRoutes(ctx: RouterContext) {
         await publishConnectionChange(deps, actor, row.organizationId);
         return connectionDto(row, row.organizationId);
       }),
+      cancel: authed.connections.cancel.handler(({ context, input }) =>
+        revokeConnection(deps, context, input),
+      ),
       revoke: authed.connections.revoke.handler(({ context, input }) =>
         revokeConnection(deps, context, input),
       ),

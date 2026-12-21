@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import type { CapabilityInstall, McpServer } from "@rakazo/contracts";
 import { MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
-import { deferred } from "@rakazo/core/test-async";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
-import { act, createContext, useContext } from "react";
+import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,7 +62,6 @@ vi.mock("@rakazo/chat-ui/web", () => ({
   },
 }));
 vi.mock("@rakazo/ui-web", () => {
-  const AlertDialogClose = createContext<(() => void) | null>(null);
   const Container = ({ children, summary }: { children?: ReactNode; summary?: ReactNode }) => (
     <div>
       {summary}
@@ -71,42 +69,6 @@ vi.mock("@rakazo/ui-web", () => {
     </div>
   );
   return {
-    AlertDialog: ({
-      open,
-      onOpenChange,
-      children,
-    }: {
-      open?: boolean;
-      onOpenChange?: (next: boolean) => void;
-      children?: ReactNode;
-    }) =>
-      open ? (
-        <AlertDialogClose.Provider value={() => onOpenChange?.(false)}>
-          <div role="alertdialog">{children}</div>
-        </AlertDialogClose.Provider>
-      ) : null,
-    AlertDialogContent: Container,
-    AlertDialogHeader: Container,
-    AlertDialogTitle: ({ children }: { children?: ReactNode }) => <h2>{children}</h2>,
-    AlertDialogDescription: ({ children }: { children?: ReactNode }) => <p>{children}</p>,
-    AlertDialogFooter: Container,
-    AlertDialogCancel: ({ onClick, ...props }: ComponentProps<"button">) => {
-      const close = useContext(AlertDialogClose);
-      return (
-        <button
-          type="button"
-          {...props}
-          onClick={(event) => {
-            onClick?.(event);
-            close?.();
-          }}
-        />
-      );
-    },
-    AlertDialogAction: ({
-      variant: _variant,
-      ...props
-    }: ComponentProps<"button"> & { variant?: string }) => <button type="button" {...props} />,
     Disclosure: Container,
     Field: Container,
     FormActions: Container,
@@ -290,12 +252,7 @@ describe("plugin detail", () => {
     expect(api.preview).not.toHaveBeenCalled();
     expect(container.textContent).toContain("notes-mcp");
     await click("Sign in");
-    expect(api.connect).toHaveBeenCalledWith(
-      server.id,
-      undefined,
-      undefined,
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
+    expect(api.connect).toHaveBeenCalledWith(server.id, undefined);
     expect(container.querySelector("[role=alert]")?.textContent).toContain("Sign-in cancelled");
     await click("Use in this bot");
     expect(api.approve).toHaveBeenCalledWith({ botId: "bot-1", serverId: server.id });
@@ -387,6 +344,38 @@ describe("plugin detail", () => {
     expect(onConnect).toHaveBeenCalled();
     expect(api.install).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain("https://notes.example.test/mcp");
+  });
+
+  it("shows Cancel beside Connecting for a managed app", async () => {
+    const onCancelConnect = vi.fn();
+    await act(async () =>
+      root.render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: true,
+              onConnect: vi.fn(),
+              onCancelConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(container.textContent).toContain("Connecting…");
+    await click("Cancel");
+    expect(onCancelConnect).toHaveBeenCalledOnce();
   });
 
   it("opens an installed plugin skill's saved instructions", async () => {
@@ -585,145 +574,6 @@ describe("plugin detail", () => {
     expect(form).not.toBeNull();
     const clientIdInput = form?.querySelector("input:not([readonly])") as HTMLInputElement;
     expect(clientIdInput.value).toBe("stored-client-id");
-  });
-
-  it("shows Cancel beside Connecting for PluginDetail managed links and MCP server sign-in", async () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const onCancelConnect = vi.fn();
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <PluginDetail
-            selection={{
-              source,
-              installedSource: source,
-              name: "Notes",
-              description: "Daily planning",
-            }}
-            installs={[]}
-            servers={[]}
-            assigned={new Set()}
-            managed={{
-              name: "Notes",
-              logo: null,
-              connected: false,
-              connecting: true,
-              onConnect: vi.fn(),
-              onCancelConnect,
-              onManage: vi.fn(),
-            }}
-            onBack={() => undefined}
-            onChanged={vi.fn(async () => undefined)}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    expect(container.textContent).toContain("Connecting…");
-    await click("Cancel");
-    expect(onCancelConnect).toHaveBeenCalledOnce();
-
-    const signInAttempt = deferred<"connected">();
-    let passedSignal: AbortSignal | undefined;
-    api.connect.mockImplementationOnce(
-      (
-        _serverId: string,
-        _spaceId: unknown,
-        _card: unknown,
-        options?: { signal?: AbortSignal },
-      ) => {
-        passedSignal = options?.signal;
-        return signInAttempt.promise;
-      },
-    );
-    const localOnChanged = vi.fn(async () => undefined);
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <PluginDetail
-            selection={{
-              source,
-              installedSource: source,
-              installId: install.id,
-              name: "Notes",
-              description: "Daily planning",
-            }}
-            installs={[install]}
-            servers={[server]}
-            assigned={new Set()}
-            onBack={() => undefined}
-            onChanged={localOnChanged}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await click("Sign in");
-    expect(container.textContent).toContain("Connecting…");
-    await click("Cancel");
-    expect(passedSignal?.aborted).toBe(true);
-    await vi.waitFor(() => expect(container.textContent).not.toContain("Connecting…"));
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(localOnChanged).not.toHaveBeenCalled();
-
-    const approveAttempt = deferred<void>();
-    api.approve.mockReturnValueOnce(approveAttempt.promise);
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <PluginDetail
-            selection={{
-              source,
-              installedSource: source,
-              installId: install.id,
-              name: "Notes",
-              description: "Daily planning",
-            }}
-            installs={[install]}
-            servers={[server]}
-            assigned={new Set()}
-            activeBotId="bot-1"
-            onBack={() => undefined}
-            onChanged={localOnChanged}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await click("Use in this bot");
-    expect(container.textContent).not.toContain("Connecting…");
-    expect(
-      [...container.querySelectorAll("button")].some((node) => node.textContent === "Cancel"),
-    ).toBe(false);
-    await act(async () => approveAttempt.resolve());
-
-    const refreshAttempt = deferred<void>();
-    api.connect.mockResolvedValueOnce("connected");
-    const slowRefresh = vi.fn(() => refreshAttempt.promise);
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <PluginDetail
-            selection={{
-              source,
-              installedSource: source,
-              installId: install.id,
-              name: "Notes",
-              description: "Daily planning",
-            }}
-            installs={[install]}
-            servers={[server]}
-            assigned={new Set()}
-            onBack={() => undefined}
-            onChanged={slowRefresh}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await click("Sign in");
-    expect(slowRefresh).toHaveBeenCalledOnce();
-    expect(container.textContent).not.toContain("Connecting…");
-    expect(
-      [...container.querySelectorAll("button")].some((node) => node.textContent === "Cancel"),
-    ).toBe(false);
-    await act(async () => refreshAttempt.resolve());
   });
 });
 
@@ -937,287 +787,5 @@ describe("integration fallback icons", () => {
     await act(async () => added?.click());
     expect(onOpenApp).toHaveBeenCalledTimes(2);
     expect(onOpenDetail).not.toHaveBeenCalled();
-  });
-
-  it("shows Cancel beside Connecting in ConnectorDetail header and invokes cancelConnect", async () => {
-    const cancelConnect = vi.fn();
-    const item = {
-      connectorId: "composio",
-      slug: "slack",
-      name: "Slack",
-      logo: null,
-      connected: false,
-      noAuth: false,
-    };
-    const renderWith = (cancellableConnect: string | null) =>
-      root.render(
-        <ConnectorDetail
-          item={item}
-          state={
-            {
-              connections: [],
-              pending: "composio:slack",
-              cancellableConnect,
-              tools: [],
-              labelDrafts: {},
-              connect: vi.fn(),
-              cancelConnect,
-              revokeAccount: vi.fn(),
-              revokeError: null,
-              setCatalogError: vi.fn(),
-              uninstall: vi.fn(),
-              renameAccount: vi.fn(),
-            } as unknown as PluginConnections
-          }
-          onBack={() => undefined}
-        />,
-      );
-    await act(async () => renderWith("composio:slack"));
-    const detail = container.querySelector('[data-testid="connection-detail"]')!;
-    expect(detail.textContent).toContain("Connecting…");
-    const cancel = [...detail.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel",
-    );
-    expect(cancel).toBeDefined();
-    expect(
-      [...detail.querySelectorAll("button")].some((button) => button.textContent === "Connect"),
-    ).toBe(false);
-    await act(async () => cancel?.click());
-    expect(cancelConnect).toHaveBeenCalledOnce();
-
-    await act(async () => renderWith(null));
-    expect(detail.textContent).toContain("Connecting…");
-    expect(
-      [...detail.querySelectorAll("button")].some((button) => button.textContent === "Cancel"),
-    ).toBe(false);
-
-    await act(async () =>
-      root.render(
-        <ConnectorDetail
-          item={item}
-          state={
-            {
-              connections: [],
-              pending: "composio:slack",
-              cancellableConnect: "composio:slack",
-              cancellableConnectMode: "stop",
-              tools: [],
-              labelDrafts: {},
-              connect: vi.fn(),
-              cancelConnect,
-              revokeAccount: vi.fn(),
-              revokeError: null,
-              uninstallError: null,
-              setCatalogError: vi.fn(),
-              uninstall: vi.fn(),
-              renameAccount: vi.fn(),
-            } as unknown as PluginConnections
-          }
-          onBack={() => undefined}
-        />,
-      ),
-    );
-    expect(
-      [...detail.querySelectorAll("button")].some((button) => button.textContent === "Cancel"),
-    ).toBe(false);
-    const stop = [...detail.querySelectorAll("button")].find(
-      (button) => button.textContent === "Stop waiting",
-    );
-    expect(stop).toBeDefined();
-    await act(async () => stop?.click());
-    expect(cancelConnect).toHaveBeenCalledTimes(2);
-  });
-
-  it("requires Disconnect then Confirm disconnect for connected OAuth accounts, leaving noAuth accounts direct", async () => {
-    const revokeAccount = vi.fn();
-    const setCatalogError = vi.fn();
-    const oauthItem = {
-      connectorId: "composio",
-      slug: "gmail",
-      name: "Gmail",
-      logo: null,
-      connected: true,
-      noAuth: false,
-    };
-    const oauthAccount = {
-      id: "conn-1",
-      connectorId: "composio",
-      provider: "gmail",
-      displayName: "Work Gmail",
-      status: "connected" as const,
-      capabilities: [],
-      createdAt: "2026-01-01T00:00:00.000Z",
-    };
-    const renderDetail = (
-      item: typeof oauthItem,
-      connection: typeof oauthAccount | null,
-      pending: string | null = null,
-    ) =>
-      root.render(
-        <ConnectorDetail
-          item={item}
-          state={
-            {
-              connections: connection ? [connection] : [],
-              pending,
-              cancellableConnect: null,
-              tools: [],
-              labelDrafts: {},
-              connect: vi.fn(),
-              cancelConnect: vi.fn(),
-              revokeAccount,
-              revokeError: null,
-              setCatalogError,
-              uninstall: vi.fn(),
-              renameAccount: vi.fn(),
-            } as unknown as PluginConnections
-          }
-          onBack={() => undefined}
-        />,
-      );
-
-    await act(async () => renderDetail(oauthItem, oauthAccount));
-    const disconnect = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Disconnect",
-    );
-    expect(disconnect).toBeDefined();
-    await act(async () => disconnect?.click());
-    expect(revokeAccount).not.toHaveBeenCalled();
-
-    const dialog = container.querySelector('[role="alertdialog"]');
-    expect(dialog?.textContent).toContain("Disconnect Work Gmail?");
-    expect(dialog?.textContent).toContain("Confirm disconnect");
-
-    const cancel = [...dialog!.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel",
-    );
-    await act(async () => cancel?.click());
-    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(revokeAccount).not.toHaveBeenCalled();
-
-    await act(async () => disconnect?.click());
-    const confirm = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
-    ].find((button) => button.textContent === "Confirm disconnect");
-    await act(async () => confirm?.click());
-    expect(revokeAccount).toHaveBeenCalledExactlyOnceWith(oauthAccount);
-
-    await act(async () => renderDetail(oauthItem, oauthAccount, oauthAccount.id));
-    const busyConfirm = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
-    ].find((button) => button.textContent === "Disconnecting…");
-    expect(busyConfirm?.disabled).toBe(true);
-    await act(async () => busyConfirm?.click());
-    expect(revokeAccount).toHaveBeenCalledTimes(1);
-
-    // Once revoked and removed from the list, reconnecting with the same row ID must not reopen the dialog.
-    await act(async () => renderDetail(oauthItem, null));
-    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-    await act(async () => renderDetail(oauthItem, oauthAccount));
-    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-
-    const noAuthItem = { ...oauthItem, slug: "local", name: "Local", noAuth: true };
-    const noAuthAccount = { ...oauthAccount, id: "conn-2", provider: "local" };
-    revokeAccount.mockClear();
-    await act(async () => renderDetail(noAuthItem, noAuthAccount));
-    const remove = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Remove",
-    );
-    await act(async () => remove?.click());
-    expect(revokeAccount).toHaveBeenCalledExactlyOnceWith(noAuthAccount);
-  });
-
-  it("confirms bulk Uninstall for connected OAuth accounts with count and keeps partial failure open", async () => {
-    const uninstall = vi.fn();
-    const setCatalogError = vi.fn();
-    const oauthItem = {
-      connectorId: "composio",
-      slug: "gmail",
-      name: "Gmail",
-      logo: null,
-      connected: true,
-      noAuth: false,
-    };
-    const first = {
-      id: "conn-1",
-      connectorId: "composio",
-      provider: "gmail",
-      displayName: "Work Gmail",
-      status: "connected" as const,
-      capabilities: [],
-      createdAt: "2026-01-01T00:00:00.000Z",
-    };
-    const second = { ...first, id: "conn-2", displayName: "Personal Gmail" };
-    const renderDetail = (
-      item: typeof oauthItem,
-      connections: (typeof first)[],
-      options: { pending?: string | null; uninstallError?: string | null } = {},
-    ) =>
-      root.render(
-        <ConnectorDetail
-          item={item}
-          state={
-            {
-              connections,
-              pending: options.pending ?? null,
-              cancellableConnect: null,
-              tools: [],
-              labelDrafts: {},
-              connect: vi.fn(),
-              cancelConnect: vi.fn(),
-              revokeAccount: vi.fn(),
-              revokeError: null,
-              uninstallError: options.uninstallError ?? null,
-              setCatalogError,
-              uninstall,
-              renameAccount: vi.fn(),
-            } as unknown as PluginConnections
-          }
-          onBack={() => undefined}
-        />,
-      );
-
-    await act(async () => renderDetail(oauthItem, [first, second]));
-    const uninstallButton = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Uninstall",
-    );
-    expect(uninstallButton).toBeDefined();
-    await act(async () => uninstallButton?.click());
-    expect(uninstall).not.toHaveBeenCalled();
-
-    const dialog = container.querySelector('[role="alertdialog"]');
-    expect(dialog?.textContent).toContain("Disconnect Gmail?");
-    expect(dialog?.textContent).toContain("2 accounts");
-
-    const cancel = [...dialog!.querySelectorAll("button")].find(
-      (button) => button.textContent === "Cancel",
-    );
-    await act(async () => cancel?.click());
-    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
-    expect(uninstall).not.toHaveBeenCalled();
-
-    await act(async () => uninstallButton?.click());
-    const confirm = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
-    ].find((button) => button.textContent === "Confirm disconnect");
-    await act(async () => confirm?.click());
-    expect(uninstall).toHaveBeenCalledExactlyOnceWith(oauthItem);
-
-    // Partial failure leaves the surviving account and error visible with the updated count.
-    await act(async () => renderDetail(oauthItem, [second], { uninstallError: "Revoke failed" }));
-    const partialDialog = container.querySelector('[role="alertdialog"]');
-    expect(partialDialog?.textContent).toContain("1 account");
-    expect(partialDialog?.textContent).toContain("Revoke failed");
-
-    // No-auth uninstall remains immediate without confirmation.
-    const noAuthItem = { ...oauthItem, slug: "local", name: "Local", noAuth: true };
-    const noAuthAccount = { ...first, id: "conn-3", provider: "local" };
-    uninstall.mockClear();
-    await act(async () => renderDetail(noAuthItem, [noAuthAccount]));
-    const noAuthUninstall = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "Uninstall",
-    );
-    await act(async () => noAuthUninstall?.click());
-    expect(uninstall).toHaveBeenCalledExactlyOnceWith(noAuthItem);
   });
 });

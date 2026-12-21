@@ -42,12 +42,10 @@ import {
   IsolationError,
   lockOrganizationSpaces,
   ProviderTransactionBusyError,
-  readJsonColumn,
   recordSecurityEvent,
   runAsSystem,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import * as z from "zod";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
 import type { RouterDeps } from "../router.js";
 import {
@@ -555,8 +553,6 @@ export async function beginConnection(
   return { connectionId: row.id, authorizationUrl: auth.authorizationUrl, attempt };
 }
 
-const ConnectionAttemptMetadata = z.object({ attempt: z.string().min(1).optional() });
-
 /** A removal's provider call ends this long into its transaction, leaving time to commit. */
 const REVOKE_CALL_ENDS_BY_MS = PROVIDER_LOCK_TRANSACTION_MS - 15_000;
 /** Less than this left and the provider call would likely be cut off part-way. */
@@ -601,7 +597,8 @@ export async function revokeConnection(
         },
       });
       if (!row) return { skipped: true };
-      const disconnectedProvider = row.status === "connected" ? row.provider : undefined;
+      const disconnectedProvider =
+        input.attempt === undefined && row.status === "connected" ? row.provider : undefined;
       if (organizationId) await requireConnectionOrganization(tx, context.actor, organizationId);
 
       // Advisory lock covers inserts as well as existing rows. SELECT FOR UPDATE
@@ -623,22 +620,13 @@ export async function revokeConnection(
         FOR UPDATE`;
       }
 
-      if (input.attempt !== undefined) {
-        const meta = readJsonColumn(
-          ConnectionAttemptMetadata,
-          row.metadata,
-          { table: "connections", column: "metadata", id: row.id },
-          { fallback: {} },
-        );
-        if (meta?.attempt !== input.attempt || row.status !== "pending") return { skipped: true };
-      }
-
       const updated = await tx.connection.updateMany({
         where: {
           id: row.id,
           ...owned,
-          status:
-            input.attempt !== undefined ? "pending" : { in: ["connected", "pending", "error"] },
+          ...(input.attempt !== undefined
+            ? { status: "pending", metadata: { path: ["attempt"], equals: input.attempt } }
+            : { status: { in: ["connected", "pending", "error"] } }),
         },
         data: { status: "revoked" },
       });

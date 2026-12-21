@@ -1,4 +1,4 @@
-import { createRouterClient } from "@orpc/server";
+import { createRouterClient, os } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { BackgroundJob, ManagedConnectorProvider } from "@rakazo/adapter-kit";
 import { connectionCleanupJob } from "@rakazo/adapter-kit";
@@ -450,6 +450,7 @@ describe("connections.complete", () => {
       displayName: "Gmail",
       providerRef: "gmail",
       status,
+      metadata: {} as Record<string, unknown>,
       createdAt: new Date("2026-08-26T00:00:00.000Z"),
     };
     const connection = {
@@ -463,11 +464,18 @@ describe("connections.complete", () => {
           where,
           data,
         }: {
-          where: { status?: string | { in: string[] } };
+          where: {
+            status?: string | { in: string[] };
+            metadata?: { path?: string[]; equals?: unknown };
+          };
           data: Partial<typeof row>;
         }) => {
           const statuses = typeof where.status === "string" ? [where.status] : where.status?.in;
           if (statuses && !statuses.includes(row.status)) return { count: 0 };
+          if (where.metadata?.path?.length === 1) {
+            const key = where.metadata.path[0]!;
+            if (row.metadata?.[key] !== where.metadata.equals) return { count: 0 };
+          }
           Object.assign(row, data);
           return { count: 1 };
         },
@@ -506,11 +514,13 @@ describe("connections.complete", () => {
       enqueueIn: vi.fn(async (_tx: unknown, _job: BackgroundJob) => undefined),
     };
     const analytics = { capture: vi.fn(), flush: vi.fn() };
+    const events = { publishSpaceChange: vi.fn(async () => undefined) };
     const handler = new RPCHandler(
       createRouter({
         prisma,
         jobs,
         analytics,
+        events,
         connectors: { managed: () => connector },
         env: {
           defaultProvider: "fake",
@@ -524,25 +534,25 @@ describe("connections.complete", () => {
     const sink = createTestSink();
     installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
     async function complete(connectionId = row.id, signal?: AbortSignal) {
-      return call("complete", connectionId, signal);
+      return call("complete", { connectionId }, signal);
     }
-    async function revoke(signal?: AbortSignal, attempt?: string) {
-      return call("revoke", row.id, signal, attempt);
+    async function revoke(signal?: AbortSignal) {
+      return call("revoke", { connectionId: row.id }, signal);
+    }
+    async function cancel(attempt?: string) {
+      return call("cancel", { connectionId: row.id, ...(attempt ? { attempt } : {}) });
     }
     async function call(
       operation: string,
-      connectionId: string,
+      json: { connectionId: string; attempt?: string },
       signal?: AbortSignal,
-      attempt?: string,
     ) {
       const response = await handle(
         handler,
         new Request(`http://127.0.0.1/rpc/connections/${operation}`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            json: attempt === undefined ? { connectionId } : { connectionId, attempt },
-          }),
+          body: JSON.stringify({ json }),
         }),
         {
           prefix: "/rpc",
@@ -563,10 +573,12 @@ describe("connections.complete", () => {
     return {
       complete,
       revoke,
+      cancel,
       connector,
       connection,
       client,
       jobs,
+      events,
       securityEvents,
       analytics,
       row,
@@ -670,6 +682,67 @@ describe("connections.complete", () => {
     expect(row.status).toBe("connected");
   });
 
+  it.each([
+    ["matching pending attempt", "pending", "attempt-1", "attempt-1", 200, "revoked", 1],
+    ["late completion", "connected", "attempt-1", "attempt-1", 200, "connected", 0],
+    ["newer attempt", "pending", "attempt-2", "attempt-1", 200, "pending", 0],
+    ["missing attempt", "pending", "attempt-1", undefined, 400, "pending", 0],
+  ] as const)(
+    "guards connections.cancel for %s",
+    async (_label, status, rowAttempt, sentAttempt, httpStatus, nextStatus, calls) => {
+      const { cancel, client, connector, connection, events, jobs, row } = pollFixture(status);
+      row.providerRef = "account-1";
+      row.metadata = { attempt: rowAttempt };
+      const order: string[] = [];
+      client.$executeRaw.mockImplementation(async () => void order.push("lock"));
+      connection.findFirst.mockImplementation(async () => {
+        order.push("findFirst");
+        return { ...row };
+      });
+
+      await expect(cancel(sentAttempt)).resolves.toMatchObject({ status: httpStatus });
+      expect(row.status).toBe(nextStatus);
+      expect(connector.revoke).toHaveBeenCalledTimes(calls);
+      expect(events.publishSpaceChange).toHaveBeenCalledTimes(calls);
+      expect(jobs.enqueueIn).not.toHaveBeenCalled();
+      if (calls) {
+        expect(order.slice(0, 3)).toEqual(["findFirst", "lock", "findFirst"]);
+        expect(connection.updateMany).toHaveBeenCalledWith({
+          where: expect.objectContaining({
+            id: row.id,
+            status: "pending",
+            metadata: { path: ["attempt"], equals: sentAttempt },
+          }),
+          data: { status: "revoked" },
+        });
+      }
+    },
+  );
+
+  it("keeps normal revoke unchanged and fails closed on old servers lacking connections.cancel", async () => {
+    const { revoke, connector, row } = pollFixture("pending");
+    row.providerRef = "account-1";
+    row.metadata = { attempt: "attempt-2" };
+    await expect(revoke()).resolves.toMatchObject({ status: 200 });
+    expect(row.status).toBe("revoked");
+    expect(connector.revoke).toHaveBeenCalledTimes(1);
+
+    const oldRevoke = vi.fn(async () => ({ ok: true as const }));
+    const oldHandler = new RPCHandler(
+      os.router({ connections: { revoke: os.handler(oldRevoke) } }),
+    );
+    const res = await oldHandler.handle(
+      new Request("http://127.0.0.1/rpc/connections/cancel", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { connectionId: row.id, attempt: "attempt-1" } }),
+      }),
+      { prefix: "/rpc", context: {} },
+    );
+    expect(res).toEqual({ matched: false, response: undefined });
+    expect(oldRevoke).not.toHaveBeenCalled();
+  });
+
   it("leaves the account at the provider while another active row has saved it", async () => {
     const { revoke, connector, connection, row, jobs } = pollFixture("connected");
     row.providerRef = "account-1";
@@ -686,37 +759,6 @@ describe("connections.complete", () => {
     expect(row.status).toBe("revoked");
     expect(connector.revoke).not.toHaveBeenCalled();
     expect(jobs.enqueueIn).not.toHaveBeenCalled();
-  });
-
-  it("skips attempt-guarded revoke when the row was replaced or already connected", async () => {
-    const { revoke, connector, connection, client, row } = pollFixture("pending");
-    Object.assign(row, { metadata: { attempt: "attempt-2" } });
-
-    const lockCalls: string[] = [];
-    client.$executeRaw.mockImplementation(async () => {
-      lockCalls.push("lock");
-    });
-    const origFindFirst = connection.findFirst.getMockImplementation()!;
-    connection.findFirst.mockImplementation(async (...args: Parameters<typeof origFindFirst>) => {
-      lockCalls.push("findFirst");
-      return origFindFirst(...args);
-    });
-
-    await expect(revoke(undefined, "attempt-1")).resolves.toMatchObject({ status: 200 });
-    // Pre-tx snapshot read, then advisory lock before the in-tx read that checks attempt.
-    expect(lockCalls).toEqual(["findFirst", "lock", "findFirst"]);
-    expect(row.status).toBe("pending");
-    expect(connector.revoke).not.toHaveBeenCalled();
-
-    row.status = "connected";
-    await expect(revoke(undefined, "attempt-2")).resolves.toMatchObject({ status: 200 });
-    expect(row.status).toBe("connected");
-    expect(connector.revoke).not.toHaveBeenCalled();
-
-    row.status = "pending";
-    await expect(revoke(undefined, "attempt-2")).resolves.toMatchObject({ status: 200 });
-    expect(row.status).toBe("revoked");
-    expect(connector.revoke).toHaveBeenCalledOnce();
   });
 
   it("records nothing but keeps the account id when the catalog connected the row first", async () => {

@@ -13,9 +13,7 @@ import {
   catalogWithOrganizationConnections,
   connectCatalogItem,
   connectedAppMarks,
-  isAbortError,
   isCatalogItemConnected,
-  withAbort,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
 import { bestEffort } from "@rakazo/logging/best-effort";
@@ -42,16 +40,6 @@ function markConnected(
   );
 }
 
-/** A connection stopped by the user; clears pending without reporting an error. */
-class ConnectStopped extends Error {}
-
-/** Abort reason distinguishing explicit user cancel from unmount or supersession. */
-class ConnectCancelled extends Error {}
-
-function explicitlyCancelled(signal: AbortSignal) {
-  return signal.aborted && signal.reason instanceof ConnectCancelled;
-}
-
 export type PluginConnections = ReturnType<typeof usePluginConnections>;
 
 /**
@@ -74,15 +62,8 @@ export function usePluginConnections({
   // Only accounts whose label is being edited; the rest follow the saved name.
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [sourcePending, setPending] = useState<string | null>(null);
-  const [cancellableConnect, setCancellableConnect] = useState<string | null>(null);
-  const [cancellableConnectMode, setCancellableConnectMode] = useState<"cancel" | "stop" | null>(
-    null,
-  );
   const [notice, setNotice] = useState<string | null>(null);
-  const connectionAttempt = useRef<AbortController | null>(null);
-  const retirements = useRef(new Map<string, Promise<unknown>>());
-  const failedRetirements = useRef(new Map<string, { connectionId: string; attempt: string }>());
-  const mounted = useRef(true);
+  const connectionAttempt = useRef<{ controller: AbortController; cancel: boolean } | null>(null);
   const queries = useSpaceQueries();
   const spaceRpc = useSpaceRpc();
   const queryClient = useQueryClient();
@@ -185,11 +166,7 @@ export function usePluginConnections({
   }
 
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-      connectionAttempt.current?.abort();
-    };
+    return () => connectionAttempt.current?.controller.abort();
   }, []);
 
   useEffect(() => {
@@ -201,123 +178,45 @@ export function usePluginConnections({
   }
 
   const stale = [integrationsOptions.queryKey, queries.connections.tools.key()];
-  const trackRetirement = <T>(attemptKey: string, task: Promise<T>): Promise<T> => {
-    const tracked = task.finally(() => {
-      if (retirements.current.get(attemptKey) === tracked) {
-        retirements.current.delete(attemptKey);
-      }
-    });
-    retirements.current.set(attemptKey, tracked);
-    return tracked;
-  };
-  const retireAttempt = (
-    attemptKey: string,
-    itemName: string,
-    pendingAttempt: { connectionId: string; attempt: string },
-    revoke: (input: { connectionId: string; attempt: string }) => Promise<unknown>,
-  ) => {
-    const { connectionId, attempt } = pendingAttempt;
-    const task = revoke({ connectionId, attempt }).then(
-      () => {
-        const failed = failedRetirements.current.get(attemptKey);
-        if (failed?.connectionId === connectionId && failed.attempt === attempt) {
-          failedRetirements.current.delete(attemptKey);
-        }
-        void Promise.allSettled(
-          stale.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-        );
-        return true;
-      },
-      () => {
-        failedRetirements.current.set(attemptKey, { connectionId, attempt });
-        if (mounted.current) {
-          setNotice(t`Could not finish cancelling ${itemName}. Try Connect again to retry.`);
-        }
-        return false;
-      },
-    );
-    return trackRetirement(attemptKey, task);
-  };
   const connectSave = useSave({
     save: async (
       { item, target }: { item: ConnectionCatalogItem; target: CatalogConnectionTarget },
       client,
-    ) => {
-      connectionAttempt.current?.abort();
-      const controller = new AbortController();
-      connectionAttempt.current = controller;
-      const attemptKey = catalogItemKey(item);
-      const isReconnect = target !== "me" && target !== "organization";
-      if (mounted.current) {
-        setCancellableConnect(attemptKey);
-        setCancellableConnectMode(isReconnect ? "stop" : "cancel");
-      }
-      let started: {
-        connectionId: string;
-        authorizationUrl: string | null;
-        attempt?: string;
-      } | null = null;
-      let retirementInFlight = false;
-      let retirementDone = false;
-      const retire = (pendingAttempt: {
-        connectionId: string;
-        authorizationUrl: string | null;
-        attempt?: string;
-      }) => {
-        if (retirementDone || retirementInFlight) return;
-        if (!explicitlyCancelled(controller.signal)) return;
-        if (isReconnect) return;
-        if (item.noAuth && !pendingAttempt.authorizationUrl) return;
-        if (!pendingAttempt.attempt) return;
-        retirementInFlight = true;
-        void retireAttempt(
-          attemptKey,
-          item.name,
-          { connectionId: pendingAttempt.connectionId, attempt: pendingAttempt.attempt },
-          (input) => client.connections.revoke(input),
-        ).then((retired) => {
-          retirementInFlight = false;
-          if (retired) retirementDone = true;
-        });
-      };
-      const beginBase = catalogConnectionBegin(item, target, client.connections);
-      const begin = (input: Parameters<typeof beginBase>[0]) => {
-        const request = beginBase(input).then((result) => {
-          started = result;
-          if (explicitlyCancelled(controller.signal)) retire(result);
-          return result;
-        });
-        trackRetirement(attemptKey, Promise.allSettled([request]));
-        return request;
-      };
+    ): Promise<Awaited<ReturnType<typeof connectCatalogItem>> & { cleanupFailed?: boolean }> => {
+      connectionAttempt.current?.controller.abort();
+      const attempt = { controller: new AbortController(), cancel: false };
+      connectionAttempt.current = attempt;
+      const isReconnect = typeof target === "object";
+      const rawBegin = catalogConnectionBegin(item, target, client.connections);
+      const pendingAttempt: {
+        started?: Awaited<ReturnType<typeof rawBegin>>;
+      } = {};
       try {
-        while (retirements.current.has(attemptKey)) {
-          await withAbort(retirements.current.get(attemptKey)!, controller.signal);
-        }
-        const failed = failedRetirements.current.get(attemptKey);
-        if (failed) {
-          if (controller.signal.aborted) throw new ConnectStopped();
-          const retired = await withAbort(
-            retireAttempt(attemptKey, item.name, failed, (input) =>
-              client.connections.revoke(input),
-            ),
-            controller.signal,
-          );
-          if (!retired) throw new ConnectStopped();
-        }
-        if (controller.signal.aborted) throw new ConnectStopped();
-        const result = await withAbort(
-          connectCatalogItem(item, connections, {
-            begin,
-            complete: (input) => client.connections.complete(input),
-            openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
-            signal: controller.signal,
-          }),
-          controller.signal,
-        );
-        if (controller.signal.aborted) {
-          if (started) retire(started);
-          throw new ConnectStopped();
+        const result = await connectCatalogItem(item, connections, {
+          begin: async (input) => {
+            const started = await rawBegin(input);
+            pendingAttempt.started = started;
+            return started;
+          },
+          complete: (input) => client.connections.complete(input),
+          openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
+          signal: attempt.controller.signal,
+        });
+        const started = pendingAttempt.started;
+        if (
+          attempt.cancel &&
+          !isReconnect &&
+          started?.attempt &&
+          result.status === "aborted" &&
+          !(item.noAuth && !started.authorizationUrl)
+        ) {
+          const cleanupFailed = await client.connections
+            .cancel({ connectionId: started.connectionId, attempt: started.attempt })
+            .then(
+              () => false,
+              () => true,
+            );
+          return { ...result, cleanupFailed };
         }
         if (result.status === "connected" && activeBotId)
           void bestEffort(
@@ -333,24 +232,19 @@ export function usePluginConnections({
           );
         return result;
       } catch (error) {
-        if (controller.signal.aborted || isAbortError(error)) {
-          if (started) retire(started);
-          throw new ConnectStopped();
-        }
+        if (attempt.cancel) return { status: "aborted" };
         throw error;
       } finally {
-        if (connectionAttempt.current === controller) {
-          connectionAttempt.current = null;
-          if (mounted.current) {
-            setCancellableConnect(null);
-            setCancellableConnectMode(null);
-          }
-        }
+        if (connectionAttempt.current === attempt) connectionAttempt.current = null;
       }
     },
     stale,
     onSaved: (result, { item, target }) => {
-      if (result.status === "pending")
+      if (result.status === "aborted" && result.cleanupFailed)
+        setNotice(
+          t`Could not finish cancelling ${item.name}. Remove the pending account to try again.`,
+        );
+      else if (result.status === "pending")
         setNotice(
           target === "me"
             ? t`Connection to ${item.name} is still pending. You can close this and check again.`
@@ -397,19 +291,15 @@ export function usePluginConnections({
           : uninstallSave.pending && uninstallSave.input
             ? `uninstall:${catalogItemKey(uninstallSave.input)}`
             : null);
-  const revokeError = revokeSave.error
-    ? errorText(revokeSave.error, t`Could not revoke connection`)
-    : null;
-  const uninstallError = uninstallSave.error
-    ? errorText(uninstallSave.error, t`Could not revoke connection`)
-    : null;
   const catalogError =
     notice ??
-    (connectSave.error && !(connectSave.error instanceof ConnectStopped)
+    (connectSave.error
       ? errorText(connectSave.error, t`Could not connect`)
       : renameSave.error
         ? errorText(renameSave.error, t`Could not rename connection`)
-        : (revokeError ?? uninstallError));
+        : revokeSave.error || uninstallSave.error
+          ? errorText(revokeSave.error ?? uninstallSave.error, t`Could not revoke connection`)
+          : null);
   function setCatalogError(message: string | null) {
     setNotice(message);
     connectSave.reset();
@@ -422,12 +312,10 @@ export function usePluginConnections({
     connectSave.run({ item, target });
   }
   function cancelConnect() {
-    const controller = connectionAttempt.current;
-    if (!controller) return;
-    connectionAttempt.current = null;
-    setCancellableConnect(null);
-    setCancellableConnectMode(null);
-    controller.abort(new ConnectCancelled());
+    const current = connectionAttempt.current;
+    if (!current) return;
+    current.cancel = true;
+    current.controller.abort();
   }
   function revokeAccount(row: Connection) {
     setCatalogError(null);
@@ -478,8 +366,6 @@ export function usePluginConnections({
     labelDrafts,
     setLabelDrafts,
     pending,
-    cancellableConnect,
-    cancellableConnectMode,
     setPending,
     catalogError,
     setCatalogError,
@@ -487,8 +373,6 @@ export function usePluginConnections({
     connect,
     cancelConnect,
     revokeAccount,
-    revokeError,
-    uninstallError,
     uninstall,
     renameAccount,
   };

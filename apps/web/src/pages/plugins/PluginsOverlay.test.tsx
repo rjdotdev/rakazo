@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { act, cloneElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConnectorDetail } from "./connector-detail";
 import { PluginsOverlay } from "./PluginsOverlay";
 import { SourceFormView, useSourceForm } from "./source-form";
 import { usePluginConnections } from "./use-plugin-connections";
@@ -20,16 +21,14 @@ const api = vi.hoisted(() => ({
     beginForOrganization: vi.fn(),
     reconnectOrganization: vi.fn(),
     complete: vi.fn(),
+    cancel: vi.fn(),
     revoke: vi.fn(),
   },
+  onboarding: { appConnected: vi.fn() },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
   me: vi.fn(),
-}));
-const toastMock = vi.hoisted(() => ({
-  error: vi.fn(),
-  success: vi.fn(),
 }));
 
 vi.mock("../../lib/query/rpc", () => ({
@@ -54,14 +53,6 @@ vi.mock("@rakazo/ui-web", async () => {
     createElement("div", null, children);
   return Object.fromEntries([
     ...[
-      "AlertDialog",
-      "AlertDialogAction",
-      "AlertDialogCancel",
-      "AlertDialogContent",
-      "AlertDialogDescription",
-      "AlertDialogFooter",
-      "AlertDialogHeader",
-      "AlertDialogTitle",
       "Badge",
       "Dialog",
       "DialogContent",
@@ -79,7 +70,6 @@ vi.mock("@rakazo/ui-web", async () => {
       "SectionHeading",
       "Spinner",
     ].map((name) => [name, container]),
-    ["toast", toastMock],
     ["useCopyText", () => [false, () => {}]],
     [
       "DropdownMenuItem",
@@ -154,9 +144,9 @@ beforeEach(() => {
   api.connections.beginForOrganization.mockReset();
   api.connections.reconnectOrganization.mockReset();
   api.connections.complete.mockReset();
+  api.connections.cancel.mockReset().mockResolvedValue({ ok: true });
   api.connections.revoke.mockReset().mockResolvedValue({ ok: true });
-  toastMock.error.mockReset();
-  toastMock.success.mockReset();
+  api.onboarding.appConnected.mockReset().mockResolvedValue({});
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
   api.capabilities.catalogSearch
@@ -524,374 +514,50 @@ it("keeps edits made while an earlier account rename is saving", async () => {
   expect(state.labelDrafts.row).toBe("Second");
 });
 
-it("cancels an in-flight connection cleanly without showing an error", async () => {
-  const begin = deferred<{ connectionId: string; authorizationUrl: string | null }>();
-  api.connections.begin.mockReturnValueOnce(begin.promise);
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "slack",
-    name: "Slack",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item));
-  expect(state.pending).toBe("composio:slack");
+const gmailItem = {
+  connectorId: "composio",
+  slug: "gmail",
+  name: "Gmail",
+  logo: null,
+  connected: false,
+  noAuth: false,
+};
 
-  await act(async () => state.cancelConnect());
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.catalogError).toBeNull();
-  expect(toastMock.error).not.toHaveBeenCalled();
-
-  await act(async () => begin.reject(new DOMException("Aborted", "AbortError")));
-  await act(flush);
-  expect(state.pending).toBeNull();
-  expect(state.catalogError).toBeNull();
-  expect(toastMock.error).not.toHaveBeenCalled();
-});
-
-it("retires a late organization sign-in after cancel before starting a retry", async () => {
-  const firstBegin = deferred<{
-    connectionId: string;
-    authorizationUrl: string | null;
-    attempt?: string;
-  }>();
-  const firstRevoke = deferred<{ ok: true }>();
-  const secondBegin = deferred<{
-    connectionId: string;
-    authorizationUrl: string | null;
-    attempt?: string;
-  }>();
-  api.connections.beginForOrganization
-    .mockReturnValueOnce(firstBegin.promise)
-    .mockReturnValueOnce(secondBegin.promise);
-  api.connections.revoke.mockReturnValueOnce(firstRevoke.promise);
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "github",
-    name: "GitHub",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item, "organization"));
-  expect(state.pending).toBe("composio:github");
-  expect(state.cancellableConnect).toBe("composio:github");
-
-  await act(async () => state.cancelConnect());
-  expect(state.cancellableConnect).toBeNull();
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.catalogError).toBeNull();
-
-  // Retry while the cancelled begin is still in flight: waits for it to be retired first.
-  await act(async () => state.connect(item, "organization"));
-  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
-
-  await act(async () =>
-    firstBegin.resolve({
-      connectionId: "pending-org-1",
-      authorizationUrl: "https://example.test/auth",
-      attempt: "attempt-1",
-    }),
-  );
-  await vi.waitFor(() =>
-    expect(api.connections.revoke).toHaveBeenCalledExactlyOnceWith({
-      connectionId: "pending-org-1",
-      attempt: "attempt-1",
-    }),
-  );
-  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
-
-  await act(async () => firstRevoke.resolve({ ok: true }));
-  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
-
-  await act(async () => state.cancelConnect());
-  await act(async () => secondBegin.reject(new DOMException("Aborted", "AbortError")));
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.catalogError).toBeNull();
-  expect(toastMock.error).not.toHaveBeenCalled();
-});
-
-it("clears pending immediately on cancel while revoke is slow, and retries failed cleanup on next connect", async () => {
-  const slowRevoke = deferred<{ ok: true }>();
-  api.connections.beginForOrganization
-    .mockResolvedValueOnce({
-      connectionId: "pending-org-2",
-      authorizationUrl: "https://example.test/auth",
-      attempt: "attempt-2",
-    })
-    .mockResolvedValueOnce({
-      connectionId: "pending-org-3",
-      authorizationUrl: "https://example.test/auth",
-      attempt: "attempt-3",
-    });
-  api.connections.complete.mockReturnValue(new Promise(() => {}));
-  api.connections.revoke
-    .mockReturnValueOnce(slowRevoke.promise)
-    .mockResolvedValueOnce({ ok: true });
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "linear",
-    name: "Linear",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item, "organization"));
-  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1));
-
-  // Cancel clears UI pending immediately even though revoke has not settled yet.
-  await act(async () => state.cancelConnect());
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.cancellableConnect).toBeNull();
-  expect(api.connections.revoke).toHaveBeenCalledExactlyOnceWith({
-    connectionId: "pending-org-2",
-    attempt: "attempt-2",
-  });
-
-  // Failed cleanup surfaces an actionable notice and is retried on the next Connect.
-  await act(async () => slowRevoke.reject(new Error("network down")));
-  await vi.waitFor(() =>
-    expect(state.catalogError).toContain("Could not finish cancelling Linear"),
-  );
-
-  await act(async () => state.connect(item, "organization"));
-  await vi.waitFor(() => expect(api.connections.revoke).toHaveBeenCalledTimes(2));
-  expect(api.connections.revoke).toHaveBeenLastCalledWith({
-    connectionId: "pending-org-2",
-    attempt: "attempt-2",
-  });
-  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
-  await act(async () => state.cancelConnect());
-});
-
-it("unblocks Cancel during a deferred cleanup retry and skips retry on the next Connect once settled", async () => {
-  const firstRevoke = deferred<{ ok: true }>();
-  const retryRevoke = deferred<{ ok: true }>();
-  const freshBegin = deferred<{
-    connectionId: string;
-    authorizationUrl: string | null;
-    attempt?: string;
-  }>();
-  const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
-  api.connections.beginForOrganization
-    .mockResolvedValueOnce({
-      connectionId: "pending-retry-1",
-      authorizationUrl: "https://example.test/auth-1",
-      attempt: "attempt-1",
-    })
-    .mockReturnValueOnce(freshBegin.promise);
-  api.connections.complete.mockReturnValue(new Promise(() => {}));
-  api.connections.revoke
-    .mockReturnValueOnce(firstRevoke.promise)
-    .mockReturnValueOnce(retryRevoke.promise);
-
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "notion",
-    name: "Notion",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item, "organization"));
-  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1));
-  openSpy.mockClear();
-
-  await act(async () => state.cancelConnect());
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  await act(async () => firstRevoke.reject(new Error("offline")));
-  await vi.waitFor(() =>
-    expect(state.catalogError).toContain("Could not finish cancelling Notion"),
-  );
-
-  // Retry Connect starts the cleanup retry; cancelling while it is unresolved clears UI immediately.
-  await act(async () => state.connect(item, "organization"));
-  expect(state.pending).toBe("composio:notion");
-  await vi.waitFor(() => expect(api.connections.revoke).toHaveBeenCalledTimes(2));
-  await act(async () => state.cancelConnect());
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.cancellableConnect).toBeNull();
-  expect(state.catalogError).toBeNull();
-  expect(toastMock.error).not.toHaveBeenCalled();
-  expect(openSpy).not.toHaveBeenCalled();
-  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
-
-  // Once the background retry resolves, a fresh Connect proceeds directly to begin.
-  await act(async () => retryRevoke.resolve({ ok: true }));
-  await act(flush);
-  await act(async () => state.connect(item, "organization"));
-  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
-  expect(api.connections.revoke).toHaveBeenCalledTimes(2);
-  await act(async () => state.cancelConnect());
-  await act(async () => freshBegin.reject(new DOMException("Aborted", "AbortError")));
-  openSpy.mockRestore();
-});
-
-it("marks reconnect cancellation as stop-only and preserves the shared row", async () => {
-  const begin = deferred<{
-    connectionId: string;
-    authorizationUrl: string | null;
-    attempt?: string;
-  }>();
-  api.connections.reconnectOrganization.mockReturnValueOnce(begin.promise);
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "jira",
-    name: "Jira",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item, { reconnectId: "org-row-1" }));
-  expect(state.cancellableConnect).toBe("composio:jira");
-  expect(state.cancellableConnectMode).toBe("stop");
-
-  await act(async () => state.cancelConnect());
-  await vi.waitFor(() => expect(state.pending).toBeNull());
-  expect(state.cancellableConnectMode).toBeNull();
-
-  await act(async () =>
-    begin.resolve({
-      connectionId: "org-row-1",
-      authorizationUrl: "https://example.test/reauth",
-      attempt: "reconnect-attempt-1",
-    }),
-  );
-  await act(flush);
-  expect(api.connections.revoke).not.toHaveBeenCalled();
-  expect(state.catalogError).toBeNull();
-});
-
-it("does not retire a pending sign-in on unmount", async () => {
-  const begin = deferred<{
-    connectionId: string;
-    authorizationUrl: string | null;
-    attempt?: string;
-  }>();
-  api.connections.beginForOrganization.mockReturnValueOnce(begin.promise);
-  let state!: ReturnType<typeof usePluginConnections>;
-  function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
-  }
-  await act(async () =>
-    root.render(
-      <QueryClientProvider client={client}>
-        <Harness />
-      </QueryClientProvider>,
-    ),
-  );
-  const item = {
-    connectorId: "composio",
-    slug: "figma",
-    name: "Figma",
-    logo: null,
-    connected: false,
-    noAuth: false,
-  };
-  await act(async () => state.connect(item, "organization"));
-  await act(async () => root.unmount());
-  await act(async () =>
-    begin.resolve({
-      connectionId: "org-unmount-1",
-      authorizationUrl: "https://example.test/figma",
-      attempt: "attempt-unmount-1",
-    }),
-  );
-  await act(flush);
-  expect(api.connections.revoke).not.toHaveBeenCalled();
-});
-
-it("surfaces uninstallError and refreshes surviving accounts after a partial bulk uninstall failure", async () => {
-  const item = {
-    connectorId: "composio",
-    slug: "gmail",
-    name: "Gmail",
-    logo: null,
-    connected: true,
-    noAuth: false,
-  };
-  const first = {
-    id: "acc-1",
+async function startSignIn(
+  opts: { target?: "me" | { reconnectId: string }; detail?: boolean; botId?: string } = {},
+) {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const completed = deferred<{ id: string; status: string }>();
+  const row = {
+    id: "conn-1",
     connectorId: "composio",
     provider: "gmail",
-    displayName: "Work",
-    status: "connected" as const,
+    displayName: "Gmail",
+    status: "pending",
     capabilities: [],
-    createdAt: "2026-01-01T00:00:00.000Z",
+    createdAt: "2026-12-21T00:00:00.000Z",
   };
-  const second = { ...first, id: "acc-2", displayName: "Personal" };
-  api.connections.catalog.mockResolvedValue([item]);
-  api.connections.list.mockResolvedValueOnce([first, second]).mockResolvedValueOnce([second]);
-  api.connections.revoke
-    .mockResolvedValueOnce({ ok: true })
-    .mockRejectedValueOnce(new Error("Revoke failed"));
-
+  api.connections.catalog.mockResolvedValue([gmailItem]);
+  api.connections.list.mockResolvedValue(opts.detail ? [row] : []);
+  (opts.target
+    ? api.connections.reconnectOrganization
+    : api.connections.begin
+  ).mockResolvedValueOnce({
+    connectionId: row.id,
+    authorizationUrl: "https://auth.example.test/start",
+    attempt: "attempt-1",
+  });
+  api.connections.complete.mockReturnValueOnce(completed.promise);
   let state!: ReturnType<typeof usePluginConnections>;
   function Harness() {
-    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
-    return null;
+    state = usePluginConnections({
+      activeBotId: opts.botId,
+      detailKey: null,
+      closeDetail: () => {},
+    });
+    return opts.detail ? (
+      <ConnectorDetail item={gmailItem} state={state} onBack={() => {}} />
+    ) : null;
   }
   await act(async () =>
     root.render(
@@ -900,12 +566,55 @@ it("surfaces uninstallError and refreshes surviving accounts after a partial bul
       </QueryClientProvider>,
     ),
   );
-  await vi.waitFor(() => expect(state.connections).toHaveLength(2));
+  await vi.waitFor(() => expect(state.catalogLoaded).toBe(true));
+  await act(async () => state.connect(gmailItem, opts.target ?? "me"));
+  await vi.waitFor(() => expect(api.connections.complete).toHaveBeenCalledOnce());
+  return { getState: () => state, completed, row, restore: () => open.mockRestore() };
+}
 
-  await act(async () => state.uninstall(item));
-  await vi.waitFor(() => expect(state.uninstallError).toBe("Revoke failed"));
-  expect(api.connections.revoke).toHaveBeenCalledTimes(2);
-  expect(api.connections.revoke).toHaveBeenNthCalledWith(1, { connectionId: "acc-1" });
-  expect(api.connections.revoke).toHaveBeenNthCalledWith(2, { connectionId: "acc-2" });
-  await vi.waitFor(() => expect(state.connections).toEqual([second]));
+it.each([
+  ["explicit cancel", "cancel", "connected", true],
+  ["reconnect cancel", "reconnect", "pending", false],
+  ["unmount abort", "unmount", "pending", false],
+] as const)(
+  "handles %s without misusing revoke",
+  async (_label, mode, lateStatus, shouldCancel) => {
+    const flow = await startSignIn({
+      target: mode === "reconnect" ? { reconnectId: "conn-1" } : undefined,
+      botId: "bot-1",
+    });
+    if (mode === "unmount") await act(async () => root.unmount());
+    else await act(async () => flow.getState().cancelConnect());
+    await act(async () => flow.completed.resolve({ id: "conn-1", status: lateStatus }));
+    await (mode === "unmount"
+      ? flush()
+      : vi.waitFor(() => expect(flow.getState().pending).toBeNull()));
+    if (shouldCancel)
+      expect(api.connections.cancel).toHaveBeenCalledWith({
+        connectionId: "conn-1",
+        attempt: "attempt-1",
+      });
+    else expect(api.connections.cancel).not.toHaveBeenCalled();
+    expect(api.connections.revoke).not.toHaveBeenCalled();
+    expect(api.onboarding.appConnected).not.toHaveBeenCalled();
+    if (mode === "unmount") root = createRoot(host);
+    flow.restore();
+  },
+);
+
+it("recovers via direct Remove when connections.cancel fails", async () => {
+  api.connections.cancel.mockRejectedValueOnce(new Error("old server or network"));
+  const flow = await startSignIn({ detail: true });
+  const btn = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text)!;
+  expect(host.textContent).toContain("Adding…");
+  await act(async () => btn("Cancel").click());
+  await act(async () => flow.completed.resolve({ id: flow.row.id, status: "pending" }));
+  await vi.waitFor(() => expect(flow.getState().pending).toBeNull());
+  expect(flow.getState().catalogError).toContain("Could not finish cancelling Gmail");
+  await act(async () => btn("Remove").click());
+  await vi.waitFor(() =>
+    expect(api.connections.revoke).toHaveBeenCalledWith({ connectionId: flow.row.id }),
+  );
+  flow.restore();
 });
