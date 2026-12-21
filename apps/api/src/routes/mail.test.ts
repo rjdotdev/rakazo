@@ -135,7 +135,17 @@ describe("GET /api/mail/messages/:messageId/eml", () => {
     session?: { actor: Actor; spacePaused?: boolean; userLabs?: string[] } | null;
     deploymentLabs?: LabFeature[];
     bot?: { id: string; spaceId: string; userId: string } | null;
-    message?: typeof sampleMessage | null;
+    message?:
+      | (Omit<typeof sampleMessage, "attachments"> & {
+          attachments: Array<{
+            name: string;
+            artifactId?: string;
+            mimeType?: string;
+            size?: number;
+          }>;
+        })
+      | null;
+    artifactRow?: Record<string, unknown> | null | Error;
     artifactBytes?: Uint8Array | Error;
   }) {
     const app = new Hono();
@@ -171,16 +181,20 @@ describe("GET /api/mail/messages/:messageId/eml", () => {
         ),
       },
       artifact: {
-        findFirst: vi.fn(async () => ({
-          id: "art-1",
-          spaceId: actor.spaceId,
-          botId: "bot-1",
-          groupId: null,
-          storageKey: "art-key-1",
-          name: "report.pdf",
-          mimeType: "application/pdf",
-          size: 3,
-        })),
+        findFirst: vi.fn(async () => {
+          if (options?.artifactRow instanceof Error) throw options.artifactRow;
+          if (options?.artifactRow !== undefined) return options.artifactRow;
+          return {
+            id: "art-1",
+            spaceId: actor.spaceId,
+            botId: "bot-1",
+            groupId: null,
+            storageKey: "art-key-1",
+            name: "report.pdf",
+            mimeType: "application/pdf",
+            size: 3,
+          };
+        }),
       },
       user: {
         findUnique: vi.fn(async () => ({ labs: [] })),
@@ -279,25 +293,76 @@ describe("GET /api/mail/messages/:messageId/eml", () => {
     const body = await res.text();
     expect(body).toContain('From: "Sender" <sender@example.test>\r\n');
     expect(body).toContain("Content-Type: multipart/mixed;");
-    expect(body).toContain('filename="report.pdf"');
+    expect(body).toContain("Content-Disposition: attachment; filename=report.pdf");
     expect(body).toContain(Buffer.from([37, 80, 68]).toString("base64"));
     expect(body).not.toContain("\r\nBcc:");
   });
 
-  it("still exports the message if an attachment artifact cannot be loaded", async () => {
-    const { app } = setupEmlApp({ artifactBytes: new Error("missing blob") });
-    const res = await app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("message/rfc822");
-    const body = await res.text();
-    expect(body).toContain("Content-Type: text/plain; charset=UTF-8");
-    expect(body).toContain("See attached.");
+  it("skips only missing blobs, inaccessible artifact rows, and name-only attachments", async () => {
+    for (const err of [
+      Object.assign(new Error("gone"), { code: "ENOENT" }),
+      Object.assign(new Error("missing"), { code: "NoSuchKey" }),
+      Object.assign(new Error("missing"), { code: "BlobNotFound" }),
+    ]) {
+      const { app } = setupEmlApp({ artifactBytes: err });
+      const res = await app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).toContain("Content-Type: text/plain; charset=utf-8");
+      expect(body).toContain("See attached.");
+      expect(body).not.toContain("filename=report.pdf");
+    }
+
+    const removedRow = setupEmlApp({ artifactRow: null });
+    const removedRes = await removedRow.app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+    expect(removedRes.status).toBe(200);
+    expect(await removedRes.text()).not.toContain("filename=report.pdf");
+
+    const nameOnly = setupEmlApp({
+      message: {
+        ...sampleMessage,
+        attachments: [{ name: "omitted.pdf" }],
+      },
+    });
+    const nameOnlyRes = await nameOnly.app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+    expect(nameOnlyRes.status).toBe(200);
+    expect(nameOnly.artifacts.get).not.toHaveBeenCalled();
   });
 
-  it("returns 503 when attachment storage is temporarily unavailable", async () => {
-    const { app } = setupEmlApp({ artifactBytes: new ObjectStorageUnavailableError() });
-    const res = await app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
-    expect(res.status).toBe(503);
-    expect(res.headers.get("cache-control")).toBe("no-store");
+  it("fails the export instead of silently omitting attachments on config, permission, or storage errors", async () => {
+    const unconfigured = setupEmlApp({
+      artifactBytes: new Error("This artifact requires the configured object storage"),
+    });
+    const unconfiguredRes = await unconfigured.app.request(
+      "/api/mail/messages/msg-1/eml?mailboxId=bot-1",
+    );
+    expect(unconfiguredRes.status).toBe(500);
+    expect(unconfiguredRes.headers.get("cache-control")).toBe("no-store");
+
+    const denied = setupEmlApp({
+      artifactBytes: Object.assign(new Error("permission denied"), { code: "EACCES" }),
+    });
+    const deniedRes = await denied.app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+    expect(deniedRes.status).toBe(500);
+    expect(deniedRes.headers.get("cache-control")).toBe("no-store");
+
+    const unavailable = setupEmlApp({ artifactBytes: new ObjectStorageUnavailableError() });
+    const unavailableRes = await unavailable.app.request(
+      "/api/mail/messages/msg-1/eml?mailboxId=bot-1",
+    );
+    expect(unavailableRes.status).toBe(503);
+    expect(unavailableRes.headers.get("cache-control")).toBe("no-store");
+
+    const dbOutage = setupEmlApp({
+      artifactRow: Object.assign(new Error("terminating connection"), { code: "57P01" }),
+    });
+    let escaped: unknown;
+    dbOutage.app.onError((err) => {
+      escaped = err;
+      return new Response("Service Unavailable", { status: 503 });
+    });
+    const dbRes = await dbOutage.app.request("/api/mail/messages/msg-1/eml?mailboxId=bot-1");
+    expect(dbRes.status).toBe(503);
+    expect(escaped).toMatchObject({ code: "57P01" });
   });
 });

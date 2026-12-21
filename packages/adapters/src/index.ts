@@ -107,6 +107,7 @@ export * from "./devices/registry/paired-phones.js";
 export * from "./devices/transport/browser-egress-relay.js";
 export * from "./email/email-emulator.js";
 export * from "./email/email-provider.js";
+export * from "./email/eml-composer.js";
 export * from "./email/inbound-email.js";
 export * from "./email/lifecycle-email.js";
 export * from "./ingress/ingress-factory.js";

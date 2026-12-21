@@ -576,3 +576,64 @@ it("downloads an email message as .eml from the authorized API route", async () 
     anchorClick.mockRestore();
   }
 });
+
+it("keeps each message download button disabled independently during overlapping .eml downloads", async () => {
+  const firstResponse = deferred<Response>();
+  const secondResponse = deferred<Response>();
+  const fetchMock = vi.fn((url: string) =>
+    url.includes("message-a") ? firstResponse.promise : secondResponse.promise,
+  );
+  const createObjectURL = vi.fn(() => "blob:eml");
+  const revokeObjectURL = vi.fn();
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  vi.stubGlobal("fetch", fetchMock);
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+  const base = opened(first, []);
+  const twoMessageDetail: MailThreadDetailDto = {
+    ...base,
+    messages: [
+      { ...base.messages[0]!, id: "message-a", subject: "Alpha report" },
+      { ...base.messages[0]!, id: "message-b", subject: "Beta report" },
+    ],
+  };
+
+  try {
+    await renderMail();
+    api.mail.thread.mockResolvedValue(twoMessageDetail);
+    await click(
+      () =>
+        Array.from(container.querySelectorAll("li button")).find((button) =>
+          button.textContent?.includes("Quarterly report"),
+        ) ?? null,
+    );
+    const buttons = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('button[aria-label="Download .eml"]'),
+      );
+    await onScreen(() => buttons()[1] ?? null);
+
+    await click(() => buttons()[0] ?? null);
+    await click(() => buttons()[1] ?? null);
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(buttons()[1]!.disabled).toBe(true);
+
+    await act(async () => {
+      secondResponse.resolve(new Response("beta", { status: 200 }));
+      await flush();
+    });
+    expect(buttons()[0]!.disabled).toBe(true);
+    expect(buttons()[1]!.disabled).toBe(false);
+
+    await act(async () => {
+      firstResponse.resolve(new Response("alpha", { status: 200 }));
+      await flush();
+    });
+    expect(buttons()[0]!.disabled).toBe(false);
+    expect(buttons()[1]!.disabled).toBe(false);
+    expect(createObjectURL).toHaveBeenCalledTimes(2);
+    expect(anchorClick).toHaveBeenCalledTimes(2);
+  } finally {
+    anchorClick.mockRestore();
+  }
+});

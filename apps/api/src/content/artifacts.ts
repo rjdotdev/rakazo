@@ -838,12 +838,13 @@ async function removeArtifactBlob(
       createAdapterContext(actor, member.botId ?? member.id, `artifact-delete:${member.id}`),
     );
   } catch (error) {
-    if (isAlreadyRemoved(error)) return;
+    if (isMissingArtifactBlobError(error)) return;
     throw error;
   }
 }
 
-function isAlreadyRemoved(error: unknown): boolean {
+/** True when a storage backend reports the requested blob itself does not exist. */
+export function isMissingArtifactBlobError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   const code = "code" in error ? error.code : undefined;
   const name = "name" in error ? error.name : undefined;
@@ -851,6 +852,7 @@ function isAlreadyRemoved(error: unknown): boolean {
     code === "ENOENT" ||
     code === "ENOTDIR" ||
     code === "NoSuchKey" ||
+    code === "BlobNotFound" ||
     name === "NotFound" ||
     name === "NoSuchKey"
   );

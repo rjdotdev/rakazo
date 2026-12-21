@@ -1,16 +1,16 @@
 import type { ArtifactStore, MailProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import { BotMailProvider, ObjectStorageUnavailableError } from "@rakazo/adapters";
+import type { Rfc5322Attachment } from "@rakazo/adapters";
+import { BotMailProvider, composeRfc5322Message } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { hasLab, hasNoNulByte } from "@rakazo/contracts";
-import type { Rfc5322Attachment } from "@rakazo/core";
-import { ClientError, sanitizeEmlFilename, serializeRfc5322Message } from "@rakazo/core";
+import { ClientError, sanitizeEmlFilename } from "@rakazo/core";
 import { IsolationError, runAsTenant, spacePaused } from "@rakazo/db";
 import { bestEffort, getLogger, warnExpectedFailure } from "@rakazo/logging";
 import type { Hono } from "hono";
 import type { isTrustedOrigin } from "../auth/trusted-origins.js";
 import { clientErrorStatus } from "../client-error-status.js";
-import { findClientArtifact } from "../content/artifacts.js";
+import { findClientArtifact, isMissingArtifactBlobError } from "../content/artifacts.js";
 import { crossSiteCookieGet } from "../http/rpc-route.js";
 import type { RouterDeps } from "../router.js";
 import { failedOnDatabaseOutage } from "../rpc-errors.js";
@@ -100,7 +100,7 @@ export function mountMailEmlRoute(
   app: Hono,
   deps: {
     prisma: RouterDeps["prisma"];
-    artifacts?: Pick<ArtifactStore, "get">;
+    artifacts: Pick<ArtifactStore, "get">;
     env?: Pick<NonNullable<RouterDeps["env"]>, "inboundEmailDomain" | "deploymentLabs">;
   },
   authenticate: (request: Request) => Promise<MailEmlSession | null>,
@@ -152,12 +152,21 @@ export function mountMailEmlRoute(
 
         const attachments: Rfc5322Attachment[] = [];
         for (const item of message.attachments) {
-          if (!item.artifactId || !deps.artifacts) continue;
+          if (!item.artifactId) continue;
+          let artifact: Awaited<ReturnType<typeof findClientArtifact>>;
           try {
-            const artifact = await findClientArtifact(deps.prisma, actor, {
+            artifact = await findClientArtifact(deps.prisma, actor, {
               artifactId: item.artifactId,
               botId: mailboxId,
             });
+          } catch (error) {
+            if (error instanceof IsolationError) {
+              warnExpectedFailure("mail eml attachment skipped", error);
+              continue;
+            }
+            throw error;
+          }
+          try {
             const content = await deps.artifacts.get(
               artifact.storageKey,
               createAdapterContext(actor, mailboxId, `mail-eml:${message.id}`),
@@ -168,14 +177,15 @@ export function mountMailEmlRoute(
               content,
             });
           } catch (error) {
-            if (failedOnDatabaseOutage(error) || error instanceof ObjectStorageUnavailableError) {
-              throw error;
+            if (isMissingArtifactBlobError(error)) {
+              warnExpectedFailure("mail eml attachment skipped", error);
+              continue;
             }
-            warnExpectedFailure("mail eml attachment skipped", error);
+            throw error;
           }
         }
 
-        const eml = serializeRfc5322Message({
+        const eml = await composeRfc5322Message({
           messageId: message.messageId,
           inReplyTo: message.references.at(-1) ?? null,
           references: message.references,

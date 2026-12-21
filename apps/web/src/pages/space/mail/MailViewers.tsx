@@ -45,17 +45,6 @@ import { recheckSessionOnUnauthorized, withSpaceHeaders } from "../../../lib/que
 import { EmailBodyFrame } from "./EmailBodyFrame";
 import { parseRecipientInput } from "./recipient-input";
 
-function responseAttachmentFilename(header: string | null, fallback: string): string {
-  if (!header) return fallback;
-  const marker = 'filename="';
-  const start = header.toLowerCase().indexOf(marker);
-  if (start === -1) return fallback;
-  const valueStart = start + marker.length;
-  const end = header.indexOf('"', valueStart);
-  if (end <= valueStart) return fallback;
-  return sanitizeEmlFilename(header.slice(valueStart, end), fallback);
-}
-
 export function formatMailTimestamp(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
@@ -104,7 +93,9 @@ export function ThreadViewer({
 }) {
   const { t } = useLingui();
   const [replyText, setReplyText] = useState("");
-  const [downloadingMessageId, setDownloadingMessageId] = useState<string | null>(null);
+  const [downloadingMessageIds, setDownloadingMessageIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const defaultReplyTarget = {
@@ -139,7 +130,12 @@ export function ThreadViewer({
   });
 
   async function downloadMessageEml(messageId: string, subject: string) {
-    setDownloadingMessageId(messageId);
+    if (downloadingMessageIds.has(messageId)) return;
+    setDownloadingMessageIds((current) => {
+      const next = new Set(current);
+      next.add(messageId);
+      return next;
+    });
     try {
       const params = new URLSearchParams({ mailboxId: detail.mailboxId });
       const response = await fetch(
@@ -155,16 +151,16 @@ export function ThreadViewer({
         toast.error(message ?? t`Couldn't download email`);
         return;
       }
-      const fallback = sanitizeEmlFilename(subject, `message-${messageId}`);
-      const filename = responseAttachmentFilename(
-        response.headers.get("content-disposition"),
-        fallback,
-      );
+      const filename = sanitizeEmlFilename(subject, `message-${messageId}`);
       downloadBlob(filename, await response.blob());
     } catch {
       toast.error(t`Couldn't download email`);
     } finally {
-      setDownloadingMessageId((current) => (current === messageId ? null : current));
+      setDownloadingMessageIds((current) => {
+        const next = new Set(current);
+        next.delete(messageId);
+        return next;
+      });
     }
   }
 
@@ -317,7 +313,7 @@ export function ThreadViewer({
                   <Button
                     variant="ghost"
                     size="icon-xs"
-                    disabled={downloadingMessageId === message.id}
+                    disabled={downloadingMessageIds.has(message.id)}
                     aria-label={t`Download .eml`}
                     onClick={() => void downloadMessageEml(message.id, message.subject)}
                   >
