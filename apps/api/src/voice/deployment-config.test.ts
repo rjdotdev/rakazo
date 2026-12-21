@@ -45,6 +45,19 @@ const config = {
   pricing: { synthesize: price, transcribe: { ...price, unit: "seconds" } },
 };
 const actor = { userId: "test-user", spaceId: "test-space" } as Actor;
+const callsAllowed = {
+  space: {
+    findUniqueOrThrow: async () => ({
+      organizationId: "org",
+      organization: { allowPhoneCalls: true },
+    }),
+  },
+  organization: { findUniqueOrThrow: async () => ({ allowPhoneCalls: true }) },
+  $queryRaw: async () => [],
+};
+
+const phoneCallGate = { beforeLock: expect.any(Function) };
+
 function deps(override = false, cred: unknown = null) {
   return {
     env: { deploymentVoice: deploymentVoiceFromEnv(JSON.stringify(config)) },
@@ -54,6 +67,8 @@ function deps(override = false, cred: unknown = null) {
       spaceVoicePreference: { findFirst: vi.fn().mockResolvedValue(null) },
       userVoiceCredential: { findFirst: vi.fn().mockResolvedValue(null) },
       secret: { findFirst: vi.fn().mockResolvedValue(null) },
+      ...callsAllowed,
+      $transaction: async (run: (tx: unknown) => unknown) => run(callsAllowed),
     },
     secrets: { load: vi.fn() },
   } as unknown as VoiceDeps;
@@ -752,7 +767,14 @@ describe("included live calls", () => {
     d.env!.deploymentVoice = deploymentVoiceFromEnv(JSON.stringify(deployment));
     const result = await openInAppRealtime(d, actor, request);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ model }), expect.anything());
-    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, "google", "live", live);
+    expect(admitSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      "live",
+      live,
+      phoneCallGate,
+    );
     await result.session.close();
     const screen = await openInAppRealtime(d, actor, {
       ...request,
@@ -762,10 +784,14 @@ describe("included live calls", () => {
       expect.objectContaining({ model: undefined }),
       expect.anything(),
     );
-    expect(admitSpeech).toHaveBeenLastCalledWith(d.prisma, actor, "google", "live", {
-      ...live,
-      ...adapters.defaultLiveRate("google"),
-    });
+    expect(admitSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      "google",
+      "live",
+      { ...live, ...adapters.defaultLiveRate("google") },
+      phoneCallGate,
+    );
     await screen.session.close();
     expect(
       deploymentVoiceFromEnv(JSON.stringify({ ...primary, connection }))?.pricing.live,
@@ -814,10 +840,14 @@ describe("included live calls", () => {
       compatible.provider,
       expect.objectContaining({ realtimeModel: "local/live" }),
     );
-    expect(admitSpeech).toHaveBeenCalledWith(d.prisma, actor, compatible.provider, "live", {
-      ...compatible.pricing.live,
-      model: "local/live",
-    });
+    expect(admitSpeech).toHaveBeenCalledWith(
+      d.prisma,
+      actor,
+      compatible.provider,
+      "live",
+      { ...compatible.pricing.live, model: "local/live" },
+      phoneCallGate,
+    );
     await result.session.close();
     expect(settleSpeech).toHaveBeenCalledWith(
       d.prisma,
@@ -868,6 +898,7 @@ describe("included live calls", () => {
       "google",
       "live",
       expect.objectContaining(liveRate),
+      phoneCallGate,
     );
     await result.session.close();
     await result.session.close();
@@ -897,7 +928,14 @@ describe("included live calls", () => {
     expect(vi.mocked(settleSpeech).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(admitSpeech).mock.invocationCallOrder[1]!,
     );
-    expect(admitSpeech).toHaveBeenLastCalledWith(d.prisma, actor, "openai", "live", backup.pricing);
+    expect(admitSpeech).toHaveBeenLastCalledWith(
+      d.prisma,
+      actor,
+      "openai",
+      "live",
+      backup.pricing,
+      phoneCallGate,
+    );
     await result.session.close();
     await result.session.close();
     expect(settleSpeech).toHaveBeenCalledTimes(2);
