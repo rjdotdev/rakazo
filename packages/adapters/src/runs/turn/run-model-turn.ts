@@ -462,6 +462,7 @@ function modelTurnRequest(
           resumeAnswerReplyContexts,
         },
       );
+      if (messages.length > 0) ctx.state.steeringClaimed = true;
       for (const message of messages) {
         if (containsMeetingTranscript(message.text))
           await markReadOutsideContent(ctx, message.text);

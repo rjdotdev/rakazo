@@ -37,6 +37,7 @@ import { builtinAgentSkillRecords } from "../../tools/skill-tools.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { buildApprovalContinuation } from "../lifecycle/run-effects.js";
 import { createReplyState } from "../lifecycle/run-progress.js";
+import { pendingApprovalPrompt } from "../tools/resolve-pending-approval.prompt.js";
 import { approvalRuleCallArgs, SUGGEST_APPROVAL_RULE } from "../tools/run-tools-approval-rules.js";
 import { offlineUserComputerCalls } from "../tools/run-tools-user-computer.js";
 import { withLatestStepScreenshot, withRecentTurnImages } from "../turn/run-turn-images.js";
@@ -279,6 +280,7 @@ export async function createRunContext(
       routineItems: tools.some(({ name }) => name === ROUTINE_ITEMS_TOOL)
         ? parts.records.routineItems
         : undefined,
+      pendingApproval: parts.tools.pendingApproval,
     },
     trust: { ...trustLoaders, searchResultUrls },
     memory: {
@@ -560,6 +562,9 @@ export async function buildTurnPrompt(
     userComputerConnected === undefined
       ? undefined
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
+    parts.tools.pendingApproval
+      ? `<pending_approval>\n${pendingApprovalPrompt(parts.tools.pendingApproval, runSecrets)}\n</pending_approval>`
+      : undefined,
     lateRoutineNote,
     sharedSpaceNote,
     (await routineOffer) ? FIRST_ROUTINE_OFFER_NOTE : undefined,

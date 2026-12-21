@@ -7,11 +7,15 @@ import {
   OutgoingDraft,
   TEAM_CHAT_RULES_MAX_LENGTH,
 } from "@rakazo/contracts";
+import type { resolveActionApprovalForTools } from "@rakazo/core";
 import {
+  approvalRuleLabel,
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
+  decisiveActionApprovalRules,
   instructionUpdateDiff,
+  isSensitiveApprovalBlock,
   messagingProviderName,
   redactSecrets,
   SITE_SENDING_TOOLS,
@@ -48,6 +52,21 @@ export type FleetCardSummary = {
  * instructions plus the two length lines above them. A child settings card holds the longest
  * team chat rules beside its other lines.
  */
+export function blockingRuleSuffix(
+  resolved: ReturnType<typeof resolveActionApprovalForTools>,
+): string {
+  const labels = decisiveActionApprovalRules(resolved).map((rule) => {
+    const value = rule.matchValue.trim().replace(/\s+/g, " ");
+    return JSON.stringify(
+      approvalRuleLabel(
+        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
+      ),
+    );
+  });
+  if (labels.length === 0) return "";
+  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
+}
+
 export function approvalDetailLength(toolName: string): number {
   if (toolName === "set_child_instructions")
     return BOT_INSTRUCTIONS_MAX_LENGTH + MAX_APPROVAL_SUMMARY_LENGTH;
@@ -74,6 +93,8 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  /** True when the approval gate confirmed this card may be answered by replying in chat. */
+  chatApprovalEligible?: boolean;
 };
 
 export function buildApprovalAskBlock(
@@ -83,6 +104,19 @@ export function buildApprovalAskBlock(
   secrets: string[],
   options?: ApprovalCardOptions,
 ): MessageBlock {
+  const block = buildRawApprovalAskBlock(effectId, toolName, args, secrets, options);
+  return options?.chatApprovalEligible && !isSensitiveApprovalBlock(block)
+    ? { ...block, chatApprovalEligible: true as const }
+    : block;
+}
+
+function buildRawApprovalAskBlock(
+  effectId: string,
+  toolName: string,
+  args: Record<string, unknown>,
+  secrets: string[],
+  options?: ApprovalCardOptions,
+): Extract<MessageBlock, { kind: "ask" }> {
   const onceOnly = !toolAllowsStandingApproval(toolName) || Boolean(options?.onceOnly);
   const draft = options?.allowOutgoingDraft
     ? outgoingDraftForApproval(options, args, secrets)

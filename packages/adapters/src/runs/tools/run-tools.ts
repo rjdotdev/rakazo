@@ -42,6 +42,8 @@ import { markReadOutsideContent } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
+import { PENDING_APPROVAL_REFUSALS } from "./resolve-pending-approval.prompt.js";
+import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
 import { auditToolCall } from "./run-tool-audit.js";
 import type { ToolHandler } from "./run-tool-gate.js";
 import { gateToolCall } from "./run-tool-gate.js";
@@ -55,6 +57,7 @@ import {
 } from "./run-tool-selection.js";
 import { computerUnavailableToolReason } from "./run-tool-selection.prompt.js";
 import { approvalRuleTools } from "./run-tools-approval-rules.js";
+import { resolvePendingApprovalCall } from "./run-tools-chat-approval.js";
 import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { devSandboxTools } from "./run-tools-dev-sandbox.js";
@@ -358,6 +361,14 @@ async function dispatchTool(
       refusal("routine_items_unavailable", "Item tracking is unavailable in this run."),
     );
   }
+  if (name === RESOLVE_PENDING_APPROVAL_TOOL) {
+    if (
+      !ctx.tools.offered.some((tool) => tool.name === RESOLVE_PENDING_APPROVAL_TOOL && !tool.route)
+    ) {
+      return refuse(refusal(...PENDING_APPROVAL_REFUSALS.unavailable));
+    }
+    return logRefusal(await resolvePendingApprovalCall(ctx, args));
+  }
   if (Object.hasOwn(memoryTools, name) && !ctx.tools.offered.some((tool) => tool.name === name)) {
     return refuse(
       refusal("memory_tool_unavailable", "This memory tool is unavailable in this run."),
@@ -384,6 +395,10 @@ async function dispatchTool(
   // Even read-only discovery and search can send their arguments to another service.
   const blocked = locationInputRefusal(ctx, args);
   if (blocked) return refuse(blocked);
+  const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
+  if ((toolResultTaintsRun(name) && !ownProfile) || name === "save_page") {
+    ctx.state.outsideToolStarted = true;
+  }
   const request = await resolveToolRequest(ctx, name, args, executionId);
   if ("error" in request) return refuse(request);
   // A catalog call resolves to a connector tool after the checks above; one named like a local

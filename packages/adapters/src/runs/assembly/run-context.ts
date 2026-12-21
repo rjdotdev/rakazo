@@ -20,7 +20,7 @@ import type {
   ReplyMode,
   ToolStepCall,
 } from "@rakazo/contracts";
-import type { ToolStepOutcome } from "@rakazo/core";
+import type { ChatPendingApproval, ToolStepOutcome } from "@rakazo/core";
 import { createStreamingRedactor, toolResultTaintsRun } from "@rakazo/core";
 import {
   isToolEffectIdempotencyKey,
@@ -259,6 +259,10 @@ export interface RunState {
    * attempt refuses own instruction writes rather than guessing.
    */
   ownInstructionsBaseline: string | undefined;
+  /** Set synchronously before any tool that can read outside content starts executing. */
+  outsideToolStarted?: true;
+  /** Set once any mid-turn steering message has been claimed into this run. */
+  steeringClaimed?: true;
   /** Set once this run archives its own bot: it may only finish its reply. */
   selfArchived?: true;
   earlierAttempt: Promise<boolean> | undefined;
@@ -355,6 +359,7 @@ export interface RunSource {
 
 export interface RunTools {
   routineItems?: RoutineItemScope;
+  pendingApproval?: ChatPendingApproval;
   offered: ConnectorTool[];
   builtins: ConnectorTool[];
   connector: Map<string, ConnectorTool>;

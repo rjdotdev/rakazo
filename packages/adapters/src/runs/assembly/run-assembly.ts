@@ -6,6 +6,7 @@ import { recentMeetingContext } from "../../meetings/meeting-chat.prompt.js";
 import { READ_MEETING_TRANSCRIPT } from "../../meetings/meeting-chat.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { mayOpenModelStream, requeueComputerRun } from "../lifecycle/run-lifecycle.js";
+import { loadPendingApprovalForTurn } from "../tools/run-tools-chat-approval.js";
 import { takeoverCheckpointOf } from "../turn/takeover-resume.js";
 import {
   prepareRunComputer,
@@ -52,6 +53,18 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
         )
       : Promise.resolve({}),
   ]);
+  const sourceMsg = hold.run.sourceMessageId
+    ? records.messages.find((m) => m.id === hold.run.sourceMessageId && m.role === "user")
+    : undefined;
+  const pendingApproval = await loadPendingApprovalForTurn(hold.deps, {
+    run: { ...hold.run, id: hold.runId },
+    threadId: records.conversationThread.id,
+    ownerStartedRun: capabilities.ownerStartedRun,
+    nonOwnerChatRun: records.nonOwnerChatRun,
+    hasTurnCheckpoint: Boolean(saved.turnCheckpoint),
+    currentTurnRole: turnContext.currentTurnMessage?.role,
+    sourceMessage: sourceMsg,
+  });
   const tools = await selectRunTools(services, hold, {
     media,
     saved,
@@ -59,6 +72,7 @@ export async function assembleRunTurn(services: RunExecutorServices, hold: RunHo
     connected,
     turnContext,
     capabilities,
+    pendingApproval,
     meetingTranscriptsAvailable: meetings.some(({ status }) => status === "ready"),
   });
   const computerInstructions = await loadComputerInstructions(hold, {

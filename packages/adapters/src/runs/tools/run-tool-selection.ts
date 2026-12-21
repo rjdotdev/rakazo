@@ -53,6 +53,7 @@ import {
   SCHEDULE_TOOL_NAMES,
 } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
+import { RESOLVE_PENDING_APPROVAL_TOOL } from "./resolve-pending-approval.tool-definition.js";
 import {
   backgroundRunToolUnavailableReason,
   computerUnavailableToolReason,
@@ -132,6 +133,11 @@ const PURCHASE_TOOL_NAMES = new Set(["request_purchase", "purchase_status", "pai
 
 const MAC_APP_NAMES = new Set(macAppTools.map((tool) => tool.name));
 export const BUILTIN_AGENT_TOOL_NAMES = new Set(builtinAgentTools.map((tool) => tool.name));
+/** Local tool names reserved against connector collision (built-ins plus turn-scoped local tools). */
+export const RESERVED_LOCAL_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...BUILTIN_AGENT_TOOL_NAMES,
+  RESOLVE_PENDING_APPROVAL_TOOL,
+]);
 
 const CONNECTOR_PREFIX = "connector__";
 
@@ -150,7 +156,7 @@ export function connectorExecutionName(name: string, route?: ConnectorRoute) {
 export function dispatchToolName(tool: ConnectorTool): string | undefined {
   // A provider cannot impersonate another route's alias or inherit its approvals.
   const reserved = tool.name.startsWith(CONNECTOR_PREFIX);
-  if (!reserved && !BUILTIN_AGENT_TOOL_NAMES.has(tool.name)) return tool.name;
+  if (!reserved && !RESERVED_LOCAL_TOOL_NAMES.has(tool.name)) return tool.name;
   if (
     (reserved || MAC_APP_NAMES.has(tool.name)) &&
     tool.route?.toolName === tool.name &&

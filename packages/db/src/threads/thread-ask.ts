@@ -52,6 +52,7 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
+import { verifyChatApprovalInTx } from "./chat-approval.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -162,6 +163,8 @@ export interface AnswerRunInput {
   dismiss?: boolean;
   /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
   expired?: boolean;
+  /** Re-verifies single-card, bot, quote, sequence, superseding, expiry, and sensitivity rules under the lock. */
+  chatApprovalGuard?: { sourceMessageId: string; actorBotId: string; callerRunId: string };
 }
 
 /** What a call whose approval card expired unanswered returns to the bot. */
@@ -237,6 +240,11 @@ async function commitAnswerRunInput(
   // Thread row first, then run rows — the same order as clearThread and finalizeRun, so a
   // concurrent clear cannot deadlock against this transaction.
   await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+  if (
+    input.chatApprovalGuard &&
+    !(await verifyChatApprovalInTx(tx, { ...input, ...input.chatApprovalGuard }))
+  )
+    return null;
   const run = await tx.run.findFirst({
     where: {
       id: input.runId,

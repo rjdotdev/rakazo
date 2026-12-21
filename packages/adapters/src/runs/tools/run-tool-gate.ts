@@ -2,15 +2,14 @@ import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
-  approvalRuleLabel,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
-  decisiveActionApprovalRules,
   displayName,
+  isChatApprovalEligibleCall,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
   ownComputerActionNeedsReview,
@@ -33,6 +32,7 @@ import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   approvalActionName,
+  blockingRuleSuffix,
   buildApprovalAskBlock,
   MAX_FETCH_URL_LENGTH,
 } from "../../approvals/approval-ask.js";
@@ -384,19 +384,20 @@ export async function gateToolCall(
     !toolRequiresApproval(name, viaConnector);
   // Never ask refuses a capture that outside content could have requested.
   const outsideScreenshot = attachesScreenshot && request.heldForApproval;
+  const gateTools = approvalToolNames.map((toolName) => ({
+    name: toolName,
+    aliases: toolName === approvalName ? approvalAliases : undefined,
+    connectorKind:
+      toolName === approvalName
+        ? connectorKind
+        : connectorKindFromToolName(toolName, connectorProviders),
+    readOnly: declaredReadOnlyFor(toolName),
+    vettedRead: vettedReadFor(toolName),
+    connectionId: approvalScope?.connectionId,
+    connectionRevision: approvalScope?.connectionRevision,
+  }));
   const resolvedRules = resolveActionApprovalForTools({
-    tools: approvalToolNames.map((toolName) => ({
-      name: toolName,
-      aliases: toolName === approvalName ? approvalAliases : undefined,
-      connectorKind:
-        toolName === approvalName
-          ? connectorKind
-          : connectorKindFromToolName(toolName, connectorProviders),
-      readOnly: declaredReadOnlyFor(toolName),
-      vettedRead: vettedReadFor(toolName),
-      connectionId: approvalScope?.connectionId,
-      connectionRevision: approvalScope?.connectionRevision,
-    })),
+    tools: gateTools,
     wrapper: batch
       ? {
           name,
@@ -735,6 +736,16 @@ export async function gateToolCall(
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    chatApprovalEligible: isChatApprovalEligibleCall(
+      mandatoryInAnyRun ||
+        ignoresAllowRules ||
+        scheduleNamesNewSite ||
+        routineAddsEvents ||
+        attachesScreenshot ||
+        unidentifiedAction,
+      gateTools,
+      { kind: replayEffectToolName, request: effectRequest, batchActions: batch?.actions ?? null },
+    ),
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -827,19 +838,6 @@ export async function gateToolCall(
     for (const trust of connectorTrusts) trusted.add(trust);
   }
   return { call };
-}
-
-function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
-  const labels = decisiveActionApprovalRules(resolved).map((rule) => {
-    const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(
-      approvalRuleLabel(
-        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
-      ),
-    );
-  });
-  if (labels.length === 0) return "";
-  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
 }
 
 function createToolCall(

@@ -1,6 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { APP_USAGE_TODAY, disabledBuiltinToolSet } from "@rakazo/contracts";
+import type { ChatPendingApproval } from "@rakazo/core";
 import {
   BACKGROUND_HELPER_TRIGGER,
   chatAppConnectNote,
@@ -83,6 +84,7 @@ import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import type { RunExecutorServices, RunHold } from "../lifecycle/run-attempt.js";
 import { APPROVED_EFFECT_REPLAY_ORDER } from "../lifecycle/run-effects.js";
 import { createRunWorkspaceCheckpoint, failRunBeforeTurn } from "../lifecycle/run-lifecycle.js";
+import { resolvePendingApprovalTool } from "../tools/resolve-pending-approval.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
   devSandboxAvailability,
@@ -727,6 +729,7 @@ export async function selectRunTools(
     turnContext: TurnContext;
     capabilities: RunCapabilities;
     meetingTranscriptsAvailable?: boolean;
+    pendingApproval?: ChatPendingApproval;
     media: RunMediaSources;
   },
 ) {
@@ -944,10 +947,15 @@ export async function selectRunTools(
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.
+  const pendingApproval = parts.pendingApproval;
   const tools =
     run.trigger === "created"
       ? strategicBuiltins
-      : [...strategicBuiltins, ...strategicConnectorTools];
+      : [
+          ...strategicBuiltins,
+          ...strategicConnectorTools,
+          ...(pendingApproval ? [resolvePendingApprovalTool] : []),
+        ];
   // Reasons come from the bot's own settings, not the handoff_to_bot entry added above.
   const unavailableToolReasons = unavailableBuiltinToolReasons(
     {
@@ -983,6 +991,7 @@ export async function selectRunTools(
     taskCatalogInstruction,
     approvedEffects,
     approvedEffectReplays,
+    pendingApproval,
   };
 }
 

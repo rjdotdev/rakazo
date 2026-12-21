@@ -610,6 +610,10 @@ function categoryMatches(
   }
   return false;
 }
+export const isPurchaseConnectorKind = (kind: string) =>
+  PURCHASE_CONNECTOR_SLUGS.has(kind.toLowerCase());
+export const isPurchaseTool = (tool: string, kind?: string, ro?: boolean, vr?: boolean) =>
+  categoryMatches("purchase", tool, kind ?? connectorKindFromToolName(tool), ro, vr);
 
 /**
  * These run code inside Composio that can call any action, so a block scoped to one action could
