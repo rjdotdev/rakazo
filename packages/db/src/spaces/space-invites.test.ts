@@ -9,6 +9,8 @@ import {
 } from "./space-invites.js";
 
 const future = () => new Date(Date.now() + 60_000);
+const sqlOf = (query: TemplateStringsArray | { strings: readonly string[] }) =>
+  "strings" in query ? query.strings.join("?") : query.join("?");
 
 function inviteRow(allowInviteLinks: boolean) {
   return {
@@ -69,8 +71,6 @@ describe("allowInviteLinks organization policy", () => {
 
   it("refuses creating a space invite link when disabled under a FOR SHARE lock", async () => {
     const inviteCreate = vi.fn();
-    const sqlOf = (query: TemplateStringsArray | { strings: readonly string[] }) =>
-      Array.isArray(query) ? query.join("?") : query.strings.join("?");
     const queryRaw = vi.fn(async (query: TemplateStringsArray | { strings: readonly string[] }) => {
       if (sqlOf(query).includes('FROM "organization"')) return [{ allowInviteLinks: false }];
       return [{ lock: "ok" }];
@@ -115,10 +115,23 @@ describe("allowInviteLinks organization policy", () => {
 
   it("refuses previewing and accepting an invite link when disabled for non-members", async () => {
     const inviteUpdateMany = vi.fn();
+    const lockKeys: string[] = [];
+    const queries: string[] = [];
+    const queryRaw = vi.fn(
+      async (
+        query: TemplateStringsArray | { strings: readonly string[]; values?: readonly unknown[] },
+      ) => {
+        queries.push(sqlOf(query));
+        if ("strings" in query && query.values) {
+          for (const value of query.values) {
+            if (typeof value === "string") lockKeys.push(value);
+          }
+        }
+        return [{ allowedDomains: [], allowGuests: true, allowInviteLinks: false }];
+      },
+    );
     const tx = {
-      $queryRaw: vi.fn(async () => [
-        { allowedDomains: [], allowGuests: true, allowInviteLinks: false },
-      ]),
+      $queryRaw: queryRaw,
       spaceInvite: {
         findUnique: vi.fn(async () => inviteRow(false)),
         updateMany: inviteUpdateMany,
@@ -140,6 +153,10 @@ describe("allowInviteLinks organization policy", () => {
     await expect(
       acceptSpaceInvite(prisma, { token: "tok", userId: "user-2", requireVerifiedEmail: false }),
     ).rejects.toThrow(InviteLinksDisabledError);
+    expect(lockKeys).not.toContain("organization-members:org-1");
+    expect(
+      queries.some((sql) => sql.includes('FROM "organization"') && sql.includes("FOR SHARE")),
+    ).toBe(true);
     expect(inviteUpdateMany).not.toHaveBeenCalled();
   });
 

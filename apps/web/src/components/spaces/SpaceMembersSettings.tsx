@@ -52,11 +52,9 @@ export function SpaceMembersSettings({
   const inviteLinksDisabled = members?.allowInviteLinks === false;
   const inviteLinksDisabledRef = useRef(inviteLinksDisabled);
   inviteLinksDisabledRef.current = inviteLinksDisabled;
-  const dismissManualLinkRef = useRef(dismissManualLink);
-  dismissManualLinkRef.current = dismissManualLink;
   useEffect(() => {
-    if (inviteLinksDisabled) dismissManualLinkRef.current();
-  }, [inviteLinksDisabled]);
+    if (inviteLinksDisabled) dismissManualLink();
+  }, [dismissManualLink, inviteLinksDisabled]);
   /** The address being invited; null while the form is closed. */
   const [email, setEmail] = useState<string | null>(null);
   const [enrollment, setEnrollment] = useState<{

@@ -27,7 +27,7 @@ import {
   useResolvedAppearance,
   useThemedStyles,
 } from "../lib/native/native";
-import { targetRpcQuery, useSave } from "../lib/query/query";
+import { queryClient, targetRpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { settingsTarget } from "../lib/query/settings-target";
 import { useBackToSettings } from "../lib/settings/back-to-settings";
@@ -83,6 +83,7 @@ export default function SpaceMembersScreen() {
     onSaved: async (link, ask) => {
       if (ask.kind === "email") setEmail(null);
       if (!link || link.emailed) return;
+      if (queryClient.getQueryData(membersRead.queryKey)?.allowInviteLinks === false) return;
       // iOS shares a URL as a link; Android only takes text.
       await Share.share(Platform.OS === "ios" ? { url: link.url } : { message: link.url }).catch(
         (err: unknown) =>

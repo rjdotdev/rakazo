@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { toast, writeClipboard } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 /**
  * Copies an invite link and says so. `manualLink` is the last link the browser would not copy,
@@ -22,9 +22,9 @@ export function useCopyInviteLink() {
       toast(t`Invite link copied`);
     } else setManualLink(url);
   }
-  function dismissManualLink() {
+  const dismissManualLink = useCallback(() => {
     latest.current += 1;
     setManualLink(null);
-  }
+  }, []);
   return { manualLink, copyLink, dismissManualLink };
 }

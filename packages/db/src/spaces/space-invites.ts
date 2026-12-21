@@ -247,7 +247,6 @@ export async function acceptSpaceInvite(
         // read below checks the current policy even if it changed during the wait.
         if (
           !invite.space.organization.allowGuests ||
-          !invite.space.organization.allowInviteLinks ||
           invite.space.organization.allowedDomains.length
         )
           await lockOrganizationMembers(tx, invite.space.organizationId);
