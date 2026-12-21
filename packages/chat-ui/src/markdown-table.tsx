@@ -18,8 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { downloadBlob } from "./download.web";
-import { CheckIcon, CopyIcon, DownloadIcon } from "./icons";
+import { CheckIcon, CopyIcon } from "./icons";
 import { useMarkdownCopy } from "./markdown-copy";
 import type { ExtractedTable, HastNode, TableAlign, TableSortDirection } from "./table-utils";
 import {
@@ -435,6 +434,35 @@ function SortIndicator({ direction }: { direction: TableSortDirection | null }) 
       <ChevronUpIcon active={direction === "asc"} />
       <ChevronDownIcon active={direction === "desc"} />
     </span>
+  );
+}
+
+export function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+export function DownloadIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 4v11m0 0 4-4m-4 4-4-4"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 

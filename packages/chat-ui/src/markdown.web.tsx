@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactElement, ReactNode, RefObject } from "react";
+import type { CSSProperties, MouseEvent, ReactElement, ReactNode, RefObject } from "react";
 import {
   Component,
   createContext,
@@ -32,8 +32,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
+  CopyTextFallback,
+  useCopyText,
 } from "@rakazo/ui-web";
-import { GlobeIcon, ImageIcon } from "./icons";
+import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
@@ -57,13 +59,13 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
-import { CopyButton } from "./markdown-copy-button.web";
-import { MermaidDiagram } from "./markdown-diagram.web";
+import { DiagramActions } from "./markdown-diagram-actions.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
 import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
-import { isMermaidFence } from "./mermaid";
+import { isMermaidFence, mermaidSvgImage } from "./mermaid";
+import { useMermaidSvg } from "./mermaid.web";
 import { PAGE_ICON } from "./page-icon";
 import { majorityDirection } from "./text-direction";
 
@@ -125,6 +127,30 @@ function setMarkdownDirection() {
   };
 }
 
+function CopyButton({ read, label }: { read: () => string; label: string }) {
+  const copy = useMarkdownCopy();
+  const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
+
+  return (
+    <>
+      <button
+        type="button"
+        className="rk-chat-markdown-copy"
+        onClick={() => copyText(read())}
+        aria-label={copied ? copy.copied : label}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />}
+      </button>
+      <CopyTextFallback
+        open={copyFailed}
+        onOpenChange={resetCopy}
+        text={failedText}
+        label={label}
+      />
+    </>
+  );
+}
+
 function CodeBlock({
   copyable,
   prose,
@@ -138,11 +164,7 @@ function CodeBlock({
   return (
     <div className="rk-chat-markdown-pre-wrap">
       <pre {...props} className={prose ? "rk-chat-markdown-pre-prose" : undefined} ref={preRef} />
-      {copyable ? (
-        <div className="rk-chat-markdown-actions">
-          <CopyButton read={readCode} label={copy.copyCode} />
-        </div>
-      ) : null}
+      {copyable ? <CopyButton read={readCode} label={copy.copyCode} /> : null}
     </div>
   );
 }
@@ -175,6 +197,34 @@ function mermaidFenceSource(node: MarkdownHast | undefined): string | undefined 
   }
   const source = codeText(code);
   return source.trim() ? source.trimEnd() : undefined;
+}
+
+function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
+  const copy = useMarkdownCopy();
+  const svg = useMermaidSvg(source);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const readSource = useCallback(() => source, [source]);
+  const image = svg ? mermaidSvgImage(svg) : undefined;
+  // Rendering, or source Mermaid cannot draw: the code block keeps the content readable.
+  if (!image) return fallback;
+  return (
+    <div className="rk-chat-markdown-pre-wrap">
+      <figure className="rk-chat-markdown-diagram" data-testid="chat-diagram">
+        {/* An image, not inline SVG: nothing in a diagram can script or style the page. */}
+        <img
+          ref={imageRef}
+          src={image.src}
+          width={image.width}
+          height={image.height}
+          alt={image.alt}
+          style={{ "--rk-diagram-width": `${image.width}px` } as CSSProperties}
+        />
+      </figure>
+      <DiagramActions imageRef={imageRef}>
+        <CopyButton read={readSource} label={copy.copyDiagramSource} />
+      </DiagramActions>
+    </div>
+  );
 }
 
 function MarkdownPre({

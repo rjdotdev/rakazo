@@ -9,11 +9,10 @@ export type MarkdownCopy = {
   /** Shared confirmation for every copy button. */
   copied: string;
   copyCode: string;
+  copyDiagramSource: string;
   copyDiagramImage: string;
-  copyDiagramImageFailed: string;
   downloadDiagramPng: string;
   diagramPngFailed: string;
-  copyDiagramSource: string;
   /** Scrollable regions and the expanded dialog's title. */
   table: string;
   markdownTable: string;
@@ -33,11 +32,10 @@ export type MarkdownCopy = {
 export const defaultMarkdownCopy: MarkdownCopy = {
   copied: "Copied",
   copyCode: "Copy code",
+  copyDiagramSource: "Copy diagram source",
   copyDiagramImage: "Copy image",
-  copyDiagramImageFailed: "Could not copy image. Try Download PNG.",
   downloadDiagramPng: "Download PNG",
   diagramPngFailed: "Could not export PNG.",
-  copyDiagramSource: "Copy diagram source",
   table: "Table",
   markdownTable: "Markdown table",
   noRows: "No rows",

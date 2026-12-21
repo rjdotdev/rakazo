@@ -1,6 +1,6 @@
 import { darkTokens, lightTokens } from "@rakazo/ui-tokens";
 import { describe, expect, it } from "vitest";
-import { chatMermaidConfig, isMermaidFence, mermaidSvgImage, sizedMermaidSvg } from "./mermaid";
+import { chatMermaidConfig, isMermaidFence, mermaidSvgImage } from "./mermaid";
 
 describe("isMermaidFence", () => {
   it("matches the mermaid info string in any case, with or without attributes", () => {
@@ -82,14 +82,5 @@ describe("mermaidSvgImage", () => {
   it("keeps a $ in the diagram as text", () => {
     const image = mermaidSvgImage(svg('viewBox="0 0 10 10"', "<text>$& costs $1</text>"));
     expect(decodeURIComponent(image!.src)).toContain("<text>$& costs $1</text>");
-  });
-
-  it("adds the SVG XML namespace only when missing", () => {
-    const withoutXmlns = sizedMermaidSvg('<svg viewBox="0 0 20 10"><g/></svg>');
-    expect(withoutXmlns?.markup).toBe(
-      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><g/></svg>',
-    );
-    const withXmlns = sizedMermaidSvg(svg('viewBox="0 0 20 10"'));
-    expect(withXmlns?.markup.match(/xmlns=/g)).toHaveLength(1);
   });
 });

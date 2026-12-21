@@ -5,8 +5,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatMarkdown, defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown.web";
-import * as mermaidWeb from "./mermaid.web";
+import { ChatMarkdown } from "./markdown.web";
 
 // jsdom cannot lay out SVG, so Mermaid itself is replaced. The browser spec draws real diagrams.
 const mermaid = vi.hoisted(() => ({
@@ -49,7 +48,6 @@ afterEach(async () => {
   await act(async () => {
     root.unmount();
   });
-  vi.useRealTimers();
   container.remove();
   delete document.documentElement.dataset.theme;
   Reflect.deleteProperty(navigator, "clipboard");
@@ -164,94 +162,64 @@ describe("web markdown diagrams", () => {
     expect(container.querySelector('[data-testid="chat-diagram"] img')).not.toBeNull();
   });
 
-  it("hides Copy image when ClipboardItem PNG write is unsupported and keeps Download PNG", async () => {
-    Reflect.deleteProperty(navigator, "clipboard");
+  function stubPng() {
+    const canvases: HTMLCanvasElement[] = [];
+    HTMLImageElement.prototype.decode = async () => {};
+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(5_000);
+    vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(5_000);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      scale: vi.fn(),
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+      this: HTMLCanvasElement,
+      done,
+    ) {
+      canvases.push(this);
+      done(new Blob(["png"]));
+    });
+    return canvases;
+  }
+
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it("writes the PNG inside the click, within canvas limits, and recovers from a refusal", async () => {
+    const canvases = stubPng();
+    const items: Array<Record<string, Promise<Blob>>> = [];
+    const write = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(item: Record<string, Promise<Blob>>) {
+          items.push(item);
+        }
+      },
+    );
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
     await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
 
-    expect(container.querySelector('button[aria-label="Copy image"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="Download PNG"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Copy diagram source"]')).not.toBeNull();
+    act(() => button("Copy image")?.click());
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => await flush());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not export PNG.");
+
+    await act(async () => button("Copy image")?.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Copied")?.disabled).toBe(false);
+    await expect(items[1]?.["image/png"]).resolves.toBeInstanceOf(Blob);
+    expect([canvases[0]?.width, canvases[0]?.height]).toEqual([4_096, 4_096]);
   });
 
-  it("copies PNG, downloads PNG, honors custom labels, and recovers from failures", async () => {
-    vi.spyOn(mermaidWeb, "canCopyPngImage").mockReturnValue(true);
-    const copySpy = vi.spyOn(mermaidWeb, "copyMermaidPng");
-    const downloadSpy = vi.spyOn(mermaidWeb, "downloadMermaidPng");
+  it("downloads the PNG, and offers no image copy without ClipboardItem", async () => {
+    stubPng();
+    URL.createObjectURL = vi.fn(() => "blob:diagram");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
 
-    await act(async () => {
-      root.render(
-        <MarkdownCopyProvider
-          copy={{
-            ...defaultMarkdownCopy,
-            copyDiagramImage: "Copiar imagen",
-            copyDiagramImageFailed: "No se pudo copiar",
-            downloadDiagramPng: "Descargar PNG",
-            diagramPngFailed: "No se pudo exportar",
-          }}
-        >
-          <ChatMarkdown>{`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``}</ChatMarkdown>
-        </MarkdownCopyProvider>,
-      );
-    });
-    await act(async () => await flush());
-
-    const copyBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Copiar imagen"]',
-    )!;
-    const downloadBtn = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Descargar PNG"]',
-    )!;
-    expect(copyBtn).not.toBeNull();
-    expect(downloadBtn).not.toBeNull();
-    expect(container.querySelector('button[aria-label="Copy diagram source"]')).not.toBeNull();
-
-    copySpy.mockResolvedValueOnce("clipboard-failed");
-    await act(async () => {
-      copyBtn.click();
-      await flush();
-    });
-    expect(copyBtn.disabled).toBe(false);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo copiar");
-
-    copySpy.mockResolvedValueOnce("render-failed");
-    await act(async () => {
-      copyBtn.click();
-      await flush();
-    });
-    expect(copyBtn.disabled).toBe(false);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
-
-    downloadSpy.mockRejectedValueOnce(new Error("boom"));
-    await act(async () => {
-      downloadBtn.click();
-      await flush();
-    });
-    expect(downloadBtn.disabled).toBe(false);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
-
-    downloadSpy.mockResolvedValueOnce(false);
-    await act(async () => {
-      downloadBtn.click();
-      await flush();
-    });
-    expect(downloadBtn.disabled).toBe(false);
-    expect(container.querySelector('[role="alert"]')?.textContent).toBe("No se pudo exportar");
-
-    downloadSpy.mockResolvedValueOnce(true);
-    await act(async () => {
-      downloadBtn.click();
-      await flush();
-    });
-    expect(container.querySelector('[role="alert"]')).toBeNull();
-
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    copySpy.mockResolvedValueOnce("copied");
-    await act(async () => {
-      copyBtn.click();
-      await Promise.resolve();
-    });
-    expect(copyBtn.getAttribute("aria-label")).toBe("Copied");
-    await act(async () => vi.advanceTimersByTime(2_000));
-    expect(copyBtn.getAttribute("aria-label")).toBe("Copiar imagen");
+    expect(button("Copy image")).toBeNull();
+    await act(async () => button("Download PNG")?.click());
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("diagram.png");
   });
 });
