@@ -18,6 +18,7 @@ const api = vi.hoisted(() => ({
     rename: vi.fn(),
     begin: vi.fn(),
     beginForOrganization: vi.fn(),
+    reconnectOrganization: vi.fn(),
     complete: vi.fn(),
     revoke: vi.fn(),
   },
@@ -151,6 +152,7 @@ beforeEach(() => {
   api.connections.tools.mockReset().mockResolvedValue([]);
   api.connections.begin.mockReset();
   api.connections.beginForOrganization.mockReset();
+  api.connections.reconnectOrganization.mockReset();
   api.connections.complete.mockReset();
   api.connections.revoke.mockReset().mockResolvedValue({ ok: true });
   toastMock.error.mockReset();
@@ -697,4 +699,213 @@ it("clears pending immediately on cancel while revoke is slow, and retries faile
   });
   await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
   await act(async () => state.cancelConnect());
+});
+
+it("unblocks Cancel during a deferred cleanup retry and skips retry on the next Connect once settled", async () => {
+  const firstRevoke = deferred<{ ok: true }>();
+  const retryRevoke = deferred<{ ok: true }>();
+  const freshBegin = deferred<{
+    connectionId: string;
+    authorizationUrl: string | null;
+    attempt?: string;
+  }>();
+  const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+  api.connections.beginForOrganization
+    .mockResolvedValueOnce({
+      connectionId: "pending-retry-1",
+      authorizationUrl: "https://example.test/auth-1",
+      attempt: "attempt-1",
+    })
+    .mockReturnValueOnce(freshBegin.promise);
+  api.connections.complete.mockReturnValue(new Promise(() => {}));
+  api.connections.revoke
+    .mockReturnValueOnce(firstRevoke.promise)
+    .mockReturnValueOnce(retryRevoke.promise);
+
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "notion",
+    name: "Notion",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item, "organization"));
+  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1));
+  openSpy.mockClear();
+
+  await act(async () => state.cancelConnect());
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  await act(async () => firstRevoke.reject(new Error("offline")));
+  await vi.waitFor(() =>
+    expect(state.catalogError).toContain("Could not finish cancelling Notion"),
+  );
+
+  // Retry Connect starts the cleanup retry; cancelling while it is unresolved clears UI immediately.
+  await act(async () => state.connect(item, "organization"));
+  expect(state.pending).toBe("composio:notion");
+  await vi.waitFor(() => expect(api.connections.revoke).toHaveBeenCalledTimes(2));
+  await act(async () => state.cancelConnect());
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.cancellableConnect).toBeNull();
+  expect(state.catalogError).toBeNull();
+  expect(toastMock.error).not.toHaveBeenCalled();
+  expect(openSpy).not.toHaveBeenCalled();
+  expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(1);
+
+  // Once the background retry resolves, a fresh Connect proceeds directly to begin.
+  await act(async () => retryRevoke.resolve({ ok: true }));
+  await act(flush);
+  await act(async () => state.connect(item, "organization"));
+  await vi.waitFor(() => expect(api.connections.beginForOrganization).toHaveBeenCalledTimes(2));
+  expect(api.connections.revoke).toHaveBeenCalledTimes(2);
+  await act(async () => state.cancelConnect());
+  await act(async () => freshBegin.reject(new DOMException("Aborted", "AbortError")));
+  openSpy.mockRestore();
+});
+
+it("marks reconnect cancellation as stop-only and preserves the shared row", async () => {
+  const begin = deferred<{
+    connectionId: string;
+    authorizationUrl: string | null;
+    attempt?: string;
+  }>();
+  api.connections.reconnectOrganization.mockReturnValueOnce(begin.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "jira",
+    name: "Jira",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item, { reconnectId: "org-row-1" }));
+  expect(state.cancellableConnect).toBe("composio:jira");
+  expect(state.cancellableConnectMode).toBe("stop");
+
+  await act(async () => state.cancelConnect());
+  await vi.waitFor(() => expect(state.pending).toBeNull());
+  expect(state.cancellableConnectMode).toBeNull();
+
+  await act(async () =>
+    begin.resolve({
+      connectionId: "org-row-1",
+      authorizationUrl: "https://example.test/reauth",
+      attempt: "reconnect-attempt-1",
+    }),
+  );
+  await act(flush);
+  expect(api.connections.revoke).not.toHaveBeenCalled();
+  expect(state.catalogError).toBeNull();
+});
+
+it("does not retire a pending sign-in on unmount", async () => {
+  const begin = deferred<{
+    connectionId: string;
+    authorizationUrl: string | null;
+    attempt?: string;
+  }>();
+  api.connections.beginForOrganization.mockReturnValueOnce(begin.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  const item = {
+    connectorId: "composio",
+    slug: "figma",
+    name: "Figma",
+    logo: null,
+    connected: false,
+    noAuth: false,
+  };
+  await act(async () => state.connect(item, "organization"));
+  await act(async () => root.unmount());
+  await act(async () =>
+    begin.resolve({
+      connectionId: "org-unmount-1",
+      authorizationUrl: "https://example.test/figma",
+      attempt: "attempt-unmount-1",
+    }),
+  );
+  await act(flush);
+  expect(api.connections.revoke).not.toHaveBeenCalled();
+});
+
+it("surfaces uninstallError and refreshes surviving accounts after a partial bulk uninstall failure", async () => {
+  const item = {
+    connectorId: "composio",
+    slug: "gmail",
+    name: "Gmail",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  };
+  const first = {
+    id: "acc-1",
+    connectorId: "composio",
+    provider: "gmail",
+    displayName: "Work",
+    status: "connected" as const,
+    capabilities: [],
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+  const second = { ...first, id: "acc-2", displayName: "Personal" };
+  api.connections.catalog.mockResolvedValue([item]);
+  api.connections.list.mockResolvedValueOnce([first, second]).mockResolvedValueOnce([second]);
+  api.connections.revoke
+    .mockResolvedValueOnce({ ok: true })
+    .mockRejectedValueOnce(new Error("Revoke failed"));
+
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({ detailKey: null, closeDetail: () => {} });
+    return null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(state.connections).toHaveLength(2));
+
+  await act(async () => state.uninstall(item));
+  await vi.waitFor(() => expect(state.uninstallError).toBe("Revoke failed"));
+  expect(api.connections.revoke).toHaveBeenCalledTimes(2);
+  expect(api.connections.revoke).toHaveBeenNthCalledWith(1, { connectionId: "acc-1" });
+  expect(api.connections.revoke).toHaveBeenNthCalledWith(2, { connectionId: "acc-2" });
+  await vi.waitFor(() => expect(state.connections).toEqual([second]));
 });

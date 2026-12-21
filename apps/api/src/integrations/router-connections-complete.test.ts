@@ -689,10 +689,22 @@ describe("connections.complete", () => {
   });
 
   it("skips attempt-guarded revoke when the row was replaced or already connected", async () => {
-    const { revoke, connector, row } = pollFixture("pending");
+    const { revoke, connector, connection, client, row } = pollFixture("pending");
     Object.assign(row, { metadata: { attempt: "attempt-2" } });
 
+    const lockCalls: string[] = [];
+    client.$executeRaw.mockImplementation(async () => {
+      lockCalls.push("lock");
+    });
+    const origFindFirst = connection.findFirst.getMockImplementation()!;
+    connection.findFirst.mockImplementation(async (...args: Parameters<typeof origFindFirst>) => {
+      lockCalls.push("findFirst");
+      return origFindFirst(...args);
+    });
+
     await expect(revoke(undefined, "attempt-1")).resolves.toMatchObject({ status: 200 });
+    // Pre-tx snapshot read, then advisory lock before the in-tx read that checks attempt.
+    expect(lockCalls).toEqual(["findFirst", "lock", "findFirst"]);
     expect(row.status).toBe("pending");
     expect(connector.revoke).not.toHaveBeenCalled();
 

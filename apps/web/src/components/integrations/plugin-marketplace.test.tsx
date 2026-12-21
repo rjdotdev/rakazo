@@ -990,6 +990,42 @@ describe("integration fallback icons", () => {
     expect(
       [...detail.querySelectorAll("button")].some((button) => button.textContent === "Cancel"),
     ).toBe(false);
+
+    await act(async () =>
+      root.render(
+        <ConnectorDetail
+          item={item}
+          state={
+            {
+              connections: [],
+              pending: "composio:slack",
+              cancellableConnect: "composio:slack",
+              cancellableConnectMode: "stop",
+              tools: [],
+              labelDrafts: {},
+              connect: vi.fn(),
+              cancelConnect,
+              revokeAccount: vi.fn(),
+              revokeError: null,
+              uninstallError: null,
+              setCatalogError: vi.fn(),
+              uninstall: vi.fn(),
+              renameAccount: vi.fn(),
+            } as unknown as PluginConnections
+          }
+          onBack={() => undefined}
+        />,
+      ),
+    );
+    expect(
+      [...detail.querySelectorAll("button")].some((button) => button.textContent === "Cancel"),
+    ).toBe(false);
+    const stop = [...detail.querySelectorAll("button")].find(
+      (button) => button.textContent === "Stop waiting",
+    );
+    expect(stop).toBeDefined();
+    await act(async () => stop?.click());
+    expect(cancelConnect).toHaveBeenCalledTimes(2);
   });
 
   it("requires Disconnect then Confirm disconnect for connected OAuth accounts, leaving noAuth accounts direct", async () => {
@@ -1089,5 +1125,99 @@ describe("integration fallback icons", () => {
     );
     await act(async () => remove?.click());
     expect(revokeAccount).toHaveBeenCalledExactlyOnceWith(noAuthAccount);
+  });
+
+  it("confirms bulk Uninstall for connected OAuth accounts with count and keeps partial failure open", async () => {
+    const uninstall = vi.fn();
+    const setCatalogError = vi.fn();
+    const oauthItem = {
+      connectorId: "composio",
+      slug: "gmail",
+      name: "Gmail",
+      logo: null,
+      connected: true,
+      noAuth: false,
+    };
+    const first = {
+      id: "conn-1",
+      connectorId: "composio",
+      provider: "gmail",
+      displayName: "Work Gmail",
+      status: "connected" as const,
+      capabilities: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+    };
+    const second = { ...first, id: "conn-2", displayName: "Personal Gmail" };
+    const renderDetail = (
+      item: typeof oauthItem,
+      connections: (typeof first)[],
+      options: { pending?: string | null; uninstallError?: string | null } = {},
+    ) =>
+      root.render(
+        <ConnectorDetail
+          item={item}
+          state={
+            {
+              connections,
+              pending: options.pending ?? null,
+              cancellableConnect: null,
+              tools: [],
+              labelDrafts: {},
+              connect: vi.fn(),
+              cancelConnect: vi.fn(),
+              revokeAccount: vi.fn(),
+              revokeError: null,
+              uninstallError: options.uninstallError ?? null,
+              setCatalogError,
+              uninstall,
+              renameAccount: vi.fn(),
+            } as unknown as PluginConnections
+          }
+          onBack={() => undefined}
+        />,
+      );
+
+    await act(async () => renderDetail(oauthItem, [first, second]));
+    const uninstallButton = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Uninstall",
+    );
+    expect(uninstallButton).toBeDefined();
+    await act(async () => uninstallButton?.click());
+    expect(uninstall).not.toHaveBeenCalled();
+
+    const dialog = container.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Disconnect Gmail?");
+    expect(dialog?.textContent).toContain("2 accounts");
+
+    const cancel = [...dialog!.querySelectorAll("button")].find(
+      (button) => button.textContent === "Cancel",
+    );
+    await act(async () => cancel?.click());
+    expect(container.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(uninstall).not.toHaveBeenCalled();
+
+    await act(async () => uninstallButton?.click());
+    const confirm = [
+      ...container.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button'),
+    ].find((button) => button.textContent === "Confirm disconnect");
+    await act(async () => confirm?.click());
+    expect(uninstall).toHaveBeenCalledExactlyOnceWith(oauthItem);
+
+    // Partial failure leaves the surviving account and error visible with the updated count.
+    await act(async () => renderDetail(oauthItem, [second], { uninstallError: "Revoke failed" }));
+    const partialDialog = container.querySelector('[role="alertdialog"]');
+    expect(partialDialog?.textContent).toContain("1 account");
+    expect(partialDialog?.textContent).toContain("Revoke failed");
+
+    // No-auth uninstall remains immediate without confirmation.
+    const noAuthItem = { ...oauthItem, slug: "local", name: "Local", noAuth: true };
+    const noAuthAccount = { ...first, id: "conn-3", provider: "local" };
+    uninstall.mockClear();
+    await act(async () => renderDetail(noAuthItem, [noAuthAccount]));
+    const noAuthUninstall = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Uninstall",
+    );
+    await act(async () => noAuthUninstall?.click());
+    expect(uninstall).toHaveBeenCalledExactlyOnceWith(noAuthItem);
   });
 });

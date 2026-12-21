@@ -1,4 +1,4 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
 import type { ConnectionOwnerChoice } from "@rakazo/core";
@@ -32,6 +32,7 @@ export function ConnectorDetail({
     connections,
     pending,
     cancellableConnect,
+    cancellableConnectMode,
     labelDrafts,
     setLabelDrafts,
     tools,
@@ -41,28 +42,45 @@ export function ConnectorDetail({
     cancelConnect,
     revokeAccount,
     revokeError,
+    uninstallError,
     setCatalogError,
     uninstall,
     renameAccount,
   } = state;
   const [owner, setOwner] = useState<ConnectionOwnerChoice>("me");
-  const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
+  const [disconnectTarget, setDisconnectTarget] = useState<
+    { kind: "account"; id: string } | { kind: "uninstall" } | null
+  >(null);
   const accounts = catalogItemAccounts(connections, item);
+  const manageableAccounts = accounts.filter((row) => row.manageable !== false);
   const shared = accounts.some((row) => row.organization);
   const adding = !accounts.length && !item.connected;
   const key = catalogItemKey(item);
   const connecting = pending === key;
   const canCancelConnect = cancellableConnect === key;
   const uninstalling = pending === `uninstall:${key}`;
-  const disconnecting = disconnectingId
-    ? (accounts.find((row) => row.id === disconnectingId) ?? null)
-    : null;
+  const confirmUninstall =
+    !item.noAuth && manageableAccounts.some((row) => row.status === "connected");
+  const disconnecting =
+    disconnectTarget?.kind === "account"
+      ? (accounts.find((row) => row.id === disconnectTarget.id) ?? null)
+      : null;
+  const confirmingUninstall = disconnectTarget?.kind === "uninstall";
 
   useEffect(() => {
-    if (disconnectingId && !accounts.some((row) => row.id === disconnectingId)) {
-      setDisconnectingId(null);
+    if (
+      disconnectTarget?.kind === "account" &&
+      !accounts.some((row) => row.id === disconnectTarget.id)
+    ) {
+      setDisconnectTarget(null);
+    } else if (
+      disconnectTarget?.kind === "uninstall" &&
+      manageableAccounts.length === 0 &&
+      !uninstallError
+    ) {
+      setDisconnectTarget(null);
     }
-  }, [accounts, disconnectingId]);
+  }, [accounts, disconnectTarget, manageableAccounts.length, uninstallError]);
 
   const connectButton = (
     <Button
@@ -114,7 +132,11 @@ export function ConnectorDetail({
             </span>
             {canCancelConnect ? (
               <Button type="button" variant="ghost" size="sm" onClick={cancelConnect}>
-                <Trans>Cancel</Trans>
+                {cancellableConnectMode === "stop" ? (
+                  <Trans>Stop waiting</Trans>
+                ) : (
+                  <Trans>Cancel</Trans>
+                )}
               </Button>
             ) : null}
           </div>
@@ -124,7 +146,14 @@ export function ConnectorDetail({
             variant="secondary"
             size="sm"
             disabled={uninstalling}
-            onClick={() => void uninstall(item)}
+            onClick={() => {
+              if (confirmUninstall) {
+                setCatalogError(null);
+                setDisconnectTarget({ kind: "uninstall" });
+              } else {
+                void uninstall(item);
+              }
+            }}
           >
             {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
           </Button>
@@ -201,7 +230,7 @@ export function ConnectorDetail({
                       onClick={() => {
                         if (confirmDisconnect) {
                           setCatalogError(null);
-                          setDisconnectingId(row.id);
+                          setDisconnectTarget({ kind: "account", id: row.id });
                         } else {
                           revokeAccount(row);
                         }
@@ -253,28 +282,47 @@ export function ConnectorDetail({
         </p>
       ) : null}
 
-      {disconnecting ? (
+      {disconnecting || confirmingUninstall ? (
         <ConfirmDialog
           onCancel={() => {
-            setDisconnectingId(null);
+            setDisconnectTarget(null);
             setCatalogError(null);
           }}
-          title={<Trans>Disconnect {disconnecting.displayName}?</Trans>}
+          title={
+            disconnecting ? (
+              <Trans>Disconnect {disconnecting.displayName}?</Trans>
+            ) : (
+              <Trans>Disconnect {item.name}?</Trans>
+            )
+          }
           description={
-            <Trans>Revokes access for this account. You can reconnect it anytime.</Trans>
+            disconnecting ? (
+              <Trans>Revokes access for this account. You can reconnect it anytime.</Trans>
+            ) : (
+              <Plural
+                value={manageableAccounts.length}
+                one="Revokes access for # account. You can reconnect it anytime."
+                other="Revokes access for # accounts. You can reconnect them anytime."
+              />
+            )
           }
           confirmLabel={
-            pending === disconnecting.id ? (
+            (disconnecting ? pending === disconnecting.id : uninstalling) ? (
               <Trans>Disconnecting…</Trans>
             ) : (
               <Trans>Confirm disconnect</Trans>
             )
           }
-          busy={pending === disconnecting.id}
-          error={revokeError}
+          busy={disconnecting ? pending === disconnecting.id : uninstalling}
+          error={disconnecting ? revokeError : uninstallError}
           onConfirm={() => {
-            if (pending === disconnecting.id) return;
-            revokeAccount(disconnecting);
+            if (disconnecting) {
+              if (pending === disconnecting.id) return;
+              revokeAccount(disconnecting);
+            } else {
+              if (uninstalling) return;
+              uninstall(item);
+            }
           }}
         />
       ) : null}

@@ -592,7 +592,7 @@ export async function revokeConnection(
       tx,
     ): Promise<{ uncertain?: unknown; disconnectedProvider?: string; skipped?: boolean }> => {
       const startedAt = Date.now();
-      if (snapshot && organizationId)
+      if (snapshot)
         await lockProviderConnectionScope(tx, owner, snapshot.connectorId, snapshot.provider);
       const row = await tx.connection.findFirst({
         where: {
@@ -611,7 +611,7 @@ export async function revokeConnection(
           SELECT id FROM connections WHERE "organizationId" = ${organizationId} AND id = ${row.id}
           FOR UPDATE`;
       } else {
-        await lockProviderConnectionScope(tx, owner, row.connectorId, row.provider);
+        if (!snapshot) await lockProviderConnectionScope(tx, owner, row.connectorId, row.provider);
         await tx.$queryRaw`
         SELECT id
         FROM connections
