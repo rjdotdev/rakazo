@@ -57,16 +57,6 @@ function promptMatchesRoutine(
   );
 }
 
-type LoadedMessage = {
-  id: string;
-  threadId: string;
-  seq: number;
-  role: string;
-  botId: string | null;
-  runId: string | null;
-  blocks: unknown;
-};
-
 export type RoutineContinuityInput = {
   run: ModelFields & {
     id: string;
@@ -89,47 +79,16 @@ export type RoutineContinuityInput = {
   };
   now: Date;
   historyCompactedUpToSeq?: number | null;
-  loadedMessages?: readonly LoadedMessage[];
   agentSkills: readonly SkillRecord[];
   runSecrets: readonly string[];
 };
-
-function latestLoadedReply(
-  messages: readonly LoadedMessage[] | undefined,
-  run: Pick<RoutineContinuityInput["run"], "botId" | "threadId">,
-  previousRunId: string,
-  historyCompactedUpToSeq: number | null | undefined,
-): LoadedMessage | undefined {
-  let latest: LoadedMessage | undefined;
-  for (const message of messages ?? []) {
-    if (
-      message.runId === previousRunId &&
-      message.threadId === run.threadId &&
-      message.role === "bot" &&
-      message.botId === run.botId &&
-      (historyCompactedUpToSeq == null || message.seq > historyCompactedUpToSeq) &&
-      (!latest || message.seq > latest.seq)
-    ) {
-      latest = message;
-    }
-  }
-  return latest;
-}
 
 export async function loadRoutineContinuityPrompt(
   prisma: Pick<PrismaClient, "run" | "message">,
   input: RoutineContinuityInput,
 ): Promise<string | undefined> {
-  const {
-    run,
-    currentTask,
-    routine,
-    now,
-    historyCompactedUpToSeq,
-    loadedMessages,
-    agentSkills,
-    runSecrets,
-  } = input;
+  const { run, currentTask, routine, now, historyCompactedUpToSeq, agentSkills, runSecrets } =
+    input;
   if (
     routine.inChat ||
     run.routineDefinitionRevision == null ||
@@ -203,18 +162,16 @@ export async function loadRoutineContinuityPrompt(
     return undefined;
   }
 
-  const message =
-    latestLoadedReply(loadedMessages, run, previous.id, historyCompactedUpToSeq) ??
-    (await prisma.message.findFirst({
-      where: {
-        runId: previous.id,
-        threadId: run.threadId,
-        role: "bot",
-        ...(historyCompactedUpToSeq == null ? {} : { seq: { gt: historyCompactedUpToSeq } }),
-      },
-      orderBy: { seq: "desc" },
-      select: { id: true, threadId: true, role: true, blocks: true },
-    }));
+  const message = await prisma.message.findFirst({
+    where: {
+      runId: previous.id,
+      threadId: run.threadId,
+      role: "bot",
+      ...(historyCompactedUpToSeq == null ? {} : { seq: { gt: historyCompactedUpToSeq } }),
+    },
+    orderBy: { seq: "desc" },
+    select: { id: true, threadId: true, role: true, blocks: true },
+  });
   const rawSummary = message ? messageToAgentHistoryText(message).trim() : "";
   if (!rawSummary) return undefined;
 

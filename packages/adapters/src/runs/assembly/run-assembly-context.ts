@@ -537,7 +537,6 @@ export async function buildTurnPrompt(
           routine,
           now: deps.now?.() ?? new Date(),
           historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
-          loadedMessages: parts.records.messages,
           agentSkills,
           runSecrets,
         }),

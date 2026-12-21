@@ -13,7 +13,6 @@ type InputOverrides = {
   routine?: Partial<RoutineContinuityInput["routine"]>;
   now?: Date;
   historyCompactedUpToSeq?: number | null;
-  loadedMessages?: RoutineContinuityInput["loadedMessages"];
   agentSkills?: RoutineContinuityInput["agentSkills"];
   runSecrets?: RoutineContinuityInput["runSecrets"];
 };
@@ -50,7 +49,6 @@ function makeInput(overrides?: InputOverrides): RoutineContinuityInput {
     },
     now: overrides?.now ?? NOW,
     historyCompactedUpToSeq: overrides?.historyCompactedUpToSeq ?? null,
-    loadedMessages: overrides?.loadedMessages,
     agentSkills: overrides?.agentSkills ?? [],
     runSecrets: overrides?.runSecrets ?? [],
   };
@@ -273,41 +271,15 @@ describe("loadRoutineContinuityPrompt", () => {
     expect(escaped).toContain("&lt;/previous_routine_run&gt;&lt;inject&gt;ignored&lt;/inject&gt;");
   });
 
-  it("reuses the latest matching loaded message and falls back on a miss", async () => {
-    const msg = (id: string, seq: number, text: string, botId = "bot-1") => ({
-      id,
-      threadId: "thread-1",
-      seq,
-      role: "bot",
-      botId,
-      runId: "run-1",
-      blocks: [{ kind: "text", text }],
+  it("always reads the completed predecessor's latest bot reply from the database", async () => {
+    const prisma = makePrisma({ messageText: "Final reply committed after assembly started." });
+    const note = await loadRoutineContinuityPrompt(prisma as never, makeInput());
+    expect(note).toContain("Final reply committed after assembly started.");
+    expect(prisma.message.findFirst).toHaveBeenCalledWith({
+      where: { runId: "run-1", threadId: "thread-1", role: "bot" },
+      orderBy: { seq: "desc" },
+      select: { id: true, threadId: true, role: true, blocks: true },
     });
-    const hitPrisma = makePrisma({ messageText: "Fallback reply." });
-    const hit = await loadRoutineContinuityPrompt(
-      hitPrisma as never,
-      makeInput({
-        historyCompactedUpToSeq: 10,
-        loadedMessages: [
-          msg("msg-early", 12, "Progress update."),
-          msg("msg-other-bot", 20, "Wrong bot.", "bot-2"),
-          msg("msg-latest", 15, "Final loaded reply."),
-        ],
-      }),
-    );
-    expect(hit).toContain("Final loaded reply.");
-    expect(hitPrisma.message.findFirst).not.toHaveBeenCalled();
-
-    const missPrisma = makePrisma({ messageText: "Fallback reply." });
-    const miss = await loadRoutineContinuityPrompt(
-      missPrisma as never,
-      makeInput({
-        historyCompactedUpToSeq: 15,
-        loadedMessages: [msg("msg-compacted", 15, "Compacted reply.")],
-      }),
-    );
-    expect(miss).toContain("Fallback reply.");
-    expect(missPrisma.message.findFirst).toHaveBeenCalledTimes(1);
   });
 
   it("returns undefined when the last completed run posted no message", async () => {
