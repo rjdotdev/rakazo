@@ -448,10 +448,10 @@ export const Transcript = memo(function Transcript({
   const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
+    const row = element?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
     );
-    if (!element || !row) return;
+    if (!element || !row || row.hidden || row.closest("[hidden]")) return;
     scrolledJump.current = scrollRequest.nonce;
     previewWheelTop.current = null;
     following.current = false;

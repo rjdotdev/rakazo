@@ -362,8 +362,15 @@ export function useThreadRows({
           </Fragment>
         );
       // Only the inverted list needs a wrapper to keep links below the message.
+      const hidden = options?.stackMeta?.hidden;
       return (
-        <View key={message.id} collapsable={false}>
+        <View
+          key={message.id}
+          collapsable={false}
+          accessibilityElementsHidden={hidden || undefined}
+          importantForAccessibility={hidden ? "no-hide-descendants" : undefined}
+          style={hidden ? { display: "none" } : undefined}
+        >
           {row}
           {links}
         </View>
