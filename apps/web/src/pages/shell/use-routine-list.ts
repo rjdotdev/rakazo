@@ -66,8 +66,14 @@ export function useRoutineList({
     }
     if (!routinesQuery.data || routinesQuery.dataUpdatedAt <= previous.at) return;
     syncedRef.current = { botId, at: routinesQuery.dataUpdatedAt };
-    if (routineToggles.current.size > 0) return;
-    setRoutines(routinesQuery.data);
+    setRoutines(
+      routineToggles.current.size === 0
+        ? routinesQuery.data
+        : routinesQuery.data.map((item) => {
+            const pending = routineToggles.current.get(item.id);
+            return pending === undefined ? item : { ...item, active: pending };
+          }),
+    );
     setRoutinesBotId(botId);
   }, [botId, routinesQuery.data, routinesQuery.dataUpdatedAt, setRoutines, setRoutinesBotId]);
   // Until this visit's read lands, a bot shows the routines and skills it had last time.
