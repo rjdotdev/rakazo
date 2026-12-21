@@ -68,119 +68,47 @@ afterEach(() => {
   queryClient.clear();
 });
 
-it("updates the displayed routine list on global run signals through fail, retry, and success", async () => {
-  const read = vi
-    .fn()
-    .mockResolvedValueOnce([routine(true)])
-    .mockResolvedValueOnce([routine(true)])
-    .mockResolvedValueOnce([routine(false)]);
-  const baseQueries = spaceQueries("user-1", "space-1");
-  const key = baseQueries.routines.list.queryKey({ input: { botId: "bot-1" } });
-  const initial = [routine(false)];
-  queryClient.setQueryData(key, initial);
-  const queries = {
-    routines: {
-      list: {
-        queryKey: baseQueries.routines.list.queryKey,
-        queryOptions: (args: { input: { botId: string } }) => ({
-          ...baseQueries.routines.list.queryOptions(args),
-          queryFn: read,
-        }),
-      },
-    },
-  } as unknown as SpaceQueries;
+const signalRuns = () =>
+  act(async () => {
+    await spaceChanged("runs", queryClient);
+    await flush();
+  });
 
-  function Harness() {
-    const [routines, setRoutines] = useState<Routine[]>(initial);
-    const [routinesBotId, setRoutinesBotId] = useState<string | null>("bot-1");
-    const list = useRoutineList({
-      rpc: {} as never,
-      queries,
-      thread: {
-        routines,
-        setRoutines,
-        routinesBotId,
-        setRoutinesBotId,
-        snapshot: null,
-      } as unknown as ThreadState,
-      active: { id: "bot-1" } as Bot,
-      inGroup: false,
-      activeBotId: { current: "bot-1" },
-      refreshThread: vi.fn(),
-      startRoutine: vi.fn(),
-      runFromList: vi.fn(),
-      stopRun: vi.fn(),
-      setSendError: vi.fn(),
-    });
-    return <span>{list.routines[0]?.lastRunFailed ? "failed" : "ok"}</span>;
+async function mount(
+  initial: Record<string, Routine[]>,
+  reads: Record<string, () => Promise<Routine[]>>,
+  update: () => Promise<unknown> = async () => undefined,
+) {
+  const baseQueries = spaceQueries("user-1", "space-1");
+  const botIds = Object.keys(initial);
+  const firstBot = botIds[0]!;
+  for (const botId of botIds) {
+    queryClient.setQueryData(
+      baseQueries.routines.list.queryKey({ input: { botId } }),
+      initial[botId],
+    );
   }
-
-  await act(async () => {
-    root.render(<Harness />);
-    await flush();
-  });
-  expect(container.textContent).toBe("ok");
-
-  await act(async () => {
-    await spaceChanged("runs", queryClient);
-    await flush();
-  });
-  expect(read).toHaveBeenCalledTimes(1);
-  expect(container.textContent).toBe("failed");
-
-  await act(async () => {
-    await spaceChanged("runs", queryClient);
-    await flush();
-  });
-  expect(read).toHaveBeenCalledTimes(2);
-  expect(container.textContent).toBe("failed");
-
-  await act(async () => {
-    await spaceChanged("runs", queryClient);
-    await flush();
-  });
-  expect(read).toHaveBeenCalledTimes(3);
-  expect(container.textContent).toBe("ok");
-});
-
-it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A's dot update", async () => {
-  const toggleA = deferred<void>();
-  const baseQueries = spaceQueries("user-1", "space-1");
-  const initialA = [routine(false, { id: "ra", botId: "bot-a", active: true })];
-  const initialB = [routine(false, { id: "rb", botId: "bot-b", active: true })];
-  queryClient.setQueryData(
-    baseQueries.routines.list.queryKey({ input: { botId: "bot-a" } }),
-    initialA,
-  );
-  queryClient.setQueryData(
-    baseQueries.routines.list.queryKey({ input: { botId: "bot-b" } }),
-    initialB,
-  );
-  const reads = {
-    "bot-a": vi.fn().mockResolvedValue([routine(true, { id: "ra", botId: "bot-a", active: true })]),
-    "bot-b": vi.fn().mockResolvedValue([routine(true, { id: "rb", botId: "bot-b", active: true })]),
-  };
   const queries = {
     routines: {
       list: {
         queryKey: baseQueries.routines.list.queryKey,
         queryOptions: (args: { input: { botId: string } }) => ({
           ...baseQueries.routines.list.queryOptions(args),
-          queryFn: reads[args.input.botId as keyof typeof reads],
+          queryFn: reads[args.input.botId],
         }),
       },
     },
   } as unknown as SpaceQueries;
-  const activeBotId = { current: "bot-a" };
-  let triggerToggle!: () => void;
-  let switchToB!: () => void;
+  const activeBotId = { current: firstBot };
+  let toggle!: () => void;
+  let open!: (botId: string) => void;
 
   function Harness() {
-    const [active, setActive] = useState("bot-a");
-    const [routines, setRoutines] = useState<Routine[]>(initialA);
-    const [routinesBotId, setRoutinesBotId] = useState<string | null>("bot-a");
+    const [active, setActive] = useState(firstBot);
+    const [routines, setRoutines] = useState<Routine[]>(initial[firstBot]!);
+    const [routinesBotId, setRoutinesBotId] = useState<string | null>(firstBot);
     const list = useRoutineList({
-      rpc: { routines: { update: () => toggleA.promise } } as never,
+      rpc: { routines: { update } } as never,
       queries,
       thread: {
         routines,
@@ -188,7 +116,7 @@ it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A'
         routinesBotId,
         setRoutinesBotId,
         snapshot: null,
-      } as unknown as ThreadState,
+      } as ThreadState,
       active: { id: active } as Bot,
       inGroup: false,
       activeBotId,
@@ -198,12 +126,12 @@ it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A'
       stopRun: vi.fn(),
       setSendError: vi.fn(),
     });
-    triggerToggle = () => list.onToggle(list.routines[0]!, false);
-    switchToB = () => {
-      activeBotId.current = "bot-b";
-      setActive("bot-b");
-      setRoutines(initialB);
-      setRoutinesBotId("bot-b");
+    toggle = () => list.onToggle(list.routines[0]!, false);
+    open = (botId) => {
+      activeBotId.current = botId;
+      setActive(botId);
+      setRoutines(initial[botId]!);
+      setRoutinesBotId(botId);
     };
     const row = list.routines[0];
     return (
@@ -215,28 +143,65 @@ it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A'
     root.render(<Harness />);
     await flush();
   });
-  await act(async () => {
-    triggerToggle();
-    await flush();
-  });
+  return {
+    toggle: () =>
+      act(async () => {
+        toggle();
+        await flush();
+      }),
+    open: (botId: string) =>
+      act(async () => {
+        open(botId);
+        await flush();
+      }),
+  };
+}
+
+it("updates the displayed routine list on global run signals through fail, retry, and success", async () => {
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce([routine(true)])
+    .mockResolvedValueOnce([routine(true)])
+    .mockResolvedValueOnce([routine(false)]);
+  await mount({ "bot-1": [routine(false)] }, { "bot-1": read });
+  expect(container.textContent).toBe("r1:on:ok");
+
+  await signalRuns();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toBe("r1:on:failed");
+
+  await signalRuns();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("r1:on:failed");
+
+  await signalRuns();
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toBe("r1:on:ok");
+});
+
+it("overlays only pending toggles so a toggle on A cannot drop B's refresh or A's dot update", async () => {
+  const toggleA = deferred<void>();
+  const view = await mount(
+    {
+      "bot-a": [routine(false, { id: "ra", botId: "bot-a" })],
+      "bot-b": [routine(false, { id: "rb", botId: "bot-b" })],
+    },
+    {
+      "bot-a": vi.fn().mockResolvedValue([routine(true, { id: "ra", botId: "bot-a" })]),
+      "bot-b": vi.fn().mockResolvedValue([routine(true, { id: "rb", botId: "bot-b" })]),
+    },
+    () => toggleA.promise,
+  );
+  await view.toggle();
   expect(container.textContent).toBe("ra:off:ok");
 
-  await act(async () => {
-    await spaceChanged("runs", queryClient);
-    await flush();
-  });
+  await signalRuns();
   expect(container.textContent).toBe("ra:off:failed");
 
-  await act(async () => {
-    switchToB();
-    await flush();
-  });
+  await view.open("bot-b");
   expect(container.textContent).toBe("rb:on:ok");
 
-  await act(async () => {
-    await spaceChanged("runs", queryClient);
-    await flush();
-  });
+  await signalRuns();
   expect(container.textContent).toBe("rb:on:failed");
 
   await act(async () => {
