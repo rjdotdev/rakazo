@@ -28,30 +28,19 @@ export function savedRoutineInstructions(
   return routineTaskInstructions(task.prompt);
 }
 
-type RoutineModelFields = {
+type ModelFields = {
   modelProvider: string | null;
   modelId: string | null;
   thinkingLevel: string | null;
 };
 
-function modelPinTuple(pin: ReturnType<typeof routineRunModelPin>) {
-  return {
-    modelProvider: pin.modelProvider ?? null,
-    modelId: pin.modelId ?? null,
-    thinkingLevel: pin.thinkingLevel ?? null,
-  };
-}
-
-function routineModelChanged(
-  run: RoutineModelFields & { modelPinned: boolean },
-  routine: RoutineModelFields,
-): boolean {
-  const runPin = modelPinTuple(run.modelPinned ? routineRunModelPin(run) : {});
-  const routinePin = modelPinTuple(routineRunModelPin(routine));
+function sameModelPin(run: ModelFields & { modelPinned: boolean }, routine: ModelFields): boolean {
+  const runPin = run.modelPinned ? routineRunModelPin(run) : {};
+  const routinePin = routineRunModelPin(routine);
   return (
-    runPin.modelProvider !== routinePin.modelProvider ||
-    runPin.modelId !== routinePin.modelId ||
-    runPin.thinkingLevel !== routinePin.thinkingLevel
+    (runPin.modelProvider ?? null) === (routinePin.modelProvider ?? null) &&
+    (runPin.modelId ?? null) === (routinePin.modelId ?? null) &&
+    (runPin.thinkingLevel ?? null) === (routinePin.thinkingLevel ?? null)
   );
 }
 
@@ -68,14 +57,18 @@ function promptMatchesRoutine(
   );
 }
 
-type RoutineContinuity = {
-  completedAt: Date;
-  elapsedMinutes: number;
-  summary: string;
+type LoadedMessage = {
+  id: string;
+  threadId: string;
+  seq: number;
+  role: string;
+  botId: string | null;
+  runId: string | null;
+  blocks: unknown;
 };
 
 export type RoutineContinuityInput = {
-  run: RoutineModelFields & {
+  run: ModelFields & {
     id: string;
     spaceId: string;
     botId: string;
@@ -89,36 +82,68 @@ export type RoutineContinuityInput = {
     routineInstructions: string;
     routinePromptSnapshot: boolean;
   };
-  routine: RoutineModelFields & {
+  routine: ModelFields & {
     definitionRevision: number;
     inChat: boolean;
     prompt: string;
   };
   now: Date;
   historyCompactedUpToSeq?: number | null;
+  loadedMessages?: readonly LoadedMessage[];
   agentSkills: readonly SkillRecord[];
   runSecrets: readonly string[];
 };
 
-async function loadRoutineContinuity(
+function latestLoadedReply(
+  messages: readonly LoadedMessage[] | undefined,
+  run: Pick<RoutineContinuityInput["run"], "botId" | "threadId">,
+  previousRunId: string,
+  historyCompactedUpToSeq: number | null | undefined,
+): LoadedMessage | undefined {
+  let latest: LoadedMessage | undefined;
+  for (const message of messages ?? []) {
+    if (
+      message.runId === previousRunId &&
+      message.threadId === run.threadId &&
+      message.role === "bot" &&
+      message.botId === run.botId &&
+      (historyCompactedUpToSeq == null || message.seq > historyCompactedUpToSeq) &&
+      (!latest || message.seq > latest.seq)
+    ) {
+      latest = message;
+    }
+  }
+  return latest;
+}
+
+export async function loadRoutineContinuityPrompt(
   prisma: Pick<PrismaClient, "run" | "message">,
   input: RoutineContinuityInput,
-): Promise<RoutineContinuity | undefined> {
-  const { run, currentTask, routine, now, historyCompactedUpToSeq, agentSkills, runSecrets } =
-    input;
-  if (routine.inChat || run.routineDefinitionRevision == null) return undefined;
-  if (run.routineDefinitionRevision !== routine.definitionRevision) return undefined;
+): Promise<string | undefined> {
+  const {
+    run,
+    currentTask,
+    routine,
+    now,
+    historyCompactedUpToSeq,
+    loadedMessages,
+    agentSkills,
+    runSecrets,
+  } = input;
   if (
+    routine.inChat ||
+    run.routineDefinitionRevision == null ||
+    run.routineDefinitionRevision !== routine.definitionRevision ||
     !promptMatchesRoutine(
       currentTask.routineInstructions,
       currentTask.routinePromptSnapshot,
       routine.prompt,
       agentSkills,
-    )
+    ) ||
+    !sameModelPin(run, routine)
   ) {
     return undefined;
   }
-  if (routineModelChanged(run, routine)) return undefined;
 
   const previous = await prisma.run.findFirst({
     where: {
@@ -144,16 +169,18 @@ async function loadRoutineContinuity(
       thinkingLevel: true,
       modelPinned: true,
       task: {
-        select: {
-          prompt: true,
-          routinePromptLength: true,
-          routinePromptSnapshot: true,
-        },
+        select: { prompt: true, routinePromptLength: true, routinePromptSnapshot: true },
       },
     },
   });
-  if (previous?.status !== "completed" || !previous.completedAt || !previous.task) return undefined;
-  if (previous.routineDefinitionRevision !== run.routineDefinitionRevision) return undefined;
+  if (
+    previous?.status !== "completed" ||
+    !previous.completedAt ||
+    !previous.task ||
+    previous.routineDefinitionRevision !== run.routineDefinitionRevision
+  ) {
+    return undefined;
+  }
 
   const elapsedMs = now.getTime() - previous.completedAt.getTime();
   if (elapsedMs < 0 || elapsedMs > ROUTINE_CONTINUITY_WINDOW_MS) return undefined;
@@ -164,44 +191,36 @@ async function loadRoutineContinuity(
     previous.task,
   );
   if (
+    previousInstructions !== currentTask.routineInstructions ||
     !promptMatchesRoutine(
       previousInstructions,
       previous.task.routinePromptSnapshot,
       routine.prompt,
       agentSkills,
     ) ||
-    previousInstructions !== currentTask.routineInstructions
+    !sameModelPin(previous, routine)
   ) {
     return undefined;
   }
-  if (routineModelChanged(previous, routine)) return undefined;
 
-  const message = await prisma.message.findFirst({
-    where: {
-      runId: previous.id,
-      threadId: run.threadId,
-      role: "bot",
-      ...(historyCompactedUpToSeq == null ? {} : { seq: { gt: historyCompactedUpToSeq } }),
-    },
-    orderBy: { seq: "desc" },
-    select: { id: true, threadId: true, role: true, blocks: true },
-  });
-  if (!message) return undefined;
-
-  const rawSummary = messageToAgentHistoryText(message).trim();
+  const message =
+    latestLoadedReply(loadedMessages, run, previous.id, historyCompactedUpToSeq) ??
+    (await prisma.message.findFirst({
+      where: {
+        runId: previous.id,
+        threadId: run.threadId,
+        role: "bot",
+        ...(historyCompactedUpToSeq == null ? {} : { seq: { gt: historyCompactedUpToSeq } }),
+      },
+      orderBy: { seq: "desc" },
+      select: { id: true, threadId: true, role: true, blocks: true },
+    }));
+  const rawSummary = message ? messageToAgentHistoryText(message).trim() : "";
   if (!rawSummary) return undefined;
 
-  return {
+  return routineContinuityInstruction({
     completedAt: previous.completedAt,
     elapsedMinutes: Math.floor(elapsedMs / MS_PER_MINUTE),
     summary: redactSecrets(rawSummary, runSecrets),
-  };
-}
-
-export async function loadRoutineContinuityPrompt(
-  prisma: Pick<PrismaClient, "run" | "message">,
-  input: RoutineContinuityInput,
-): Promise<string | undefined> {
-  const continuity = await loadRoutineContinuity(prisma, input);
-  return continuity ? routineContinuityInstruction(continuity) : undefined;
+  });
 }

@@ -529,19 +529,7 @@ export async function buildTurnPrompt(
       routineContinuityNote = await bestEffort(
         "load routine continuity",
         loadRoutineContinuityPrompt(deps.prisma, {
-          run: {
-            id: run.id,
-            spaceId: run.spaceId,
-            botId: run.botId,
-            userId: run.userId,
-            threadId: thread.id,
-            routineId: run.routineId,
-            routineDefinitionRevision: run.routineDefinitionRevision,
-            modelProvider: run.modelProvider,
-            modelId: run.modelId,
-            thinkingLevel: run.thinkingLevel,
-            modelPinned: run.modelPinned,
-          },
+          run: { ...run, routineId: run.routineId, threadId: thread.id },
           currentTask: {
             routineInstructions: parts.records.routineInstructions,
             routinePromptSnapshot: task.routinePromptSnapshot,
@@ -549,6 +537,7 @@ export async function buildTurnPrompt(
           routine,
           now: deps.now?.() ?? new Date(),
           historyCompactedUpToSeq: thread.historyCompactedUpToSeq,
+          loadedMessages: parts.records.messages,
           agentSkills,
           runSecrets,
         }),

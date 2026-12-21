@@ -584,9 +584,6 @@ export async function retryRoutineRun(deps: ExecutorDeps, runId: string) {
           trigger: "routine",
           routineId: failed.routineId,
           retryOfRunId: failed.id,
-          ...(failed.routineDefinitionRevision === undefined
-            ? {}
-            : { routineDefinitionRevision: failed.routineDefinitionRevision }),
           ...(failed.modelPinned
             ? {
                 modelProvider: failed.modelProvider,

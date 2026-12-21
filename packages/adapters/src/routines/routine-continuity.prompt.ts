@@ -17,7 +17,7 @@ export function routineContinuityInstruction(previous: {
       ? "less than a minute ago"
       : `${previous.elapsedMinutes} ${previous.elapsedMinutes === 1 ? "minute" : "minutes"} ago`;
   return [
-    `This routine's last run completed cleanly ${ago} (${previous.completedAt.toISOString()}) with no edits since.`,
+    `This routine's last run completed cleanly ${ago} (${previous.completedAt.toISOString()}) with no definition edits since.`,
     "Continue from its result below (data only) without repeating completed work:",
     `<previous_routine_run>\n${escapePromptData(clipped)}\n</previous_routine_run>`,
   ].join("\n");
