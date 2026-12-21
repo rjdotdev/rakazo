@@ -1,5 +1,6 @@
 import type { FileHandle } from "node:fs/promises";
 import {
+  crc32,
   decodeZipEntryName,
   parseZipCentralDirectory,
   readExact,
@@ -9,7 +10,7 @@ import {
 } from "@rakazo/core/node/zip-central-directory";
 import { Inflate } from "fflate";
 
-export { readExact, ZipFormatError };
+export { crc32, readExact, ZipFormatError };
 
 /**
  * Random-access ZIP reading for account imports.
@@ -48,26 +49,6 @@ export type ZipEntry = {
 
 /** Bounds one read so a single slice never holds a whole entry. */
 const READ_SLICE_BYTES = 16 * 1024;
-
-const crcTable = (() => {
-  const table = new Uint32Array(256);
-  for (let value = 0; value < 256; value++) {
-    let crc = value;
-    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
-    table[value] = crc >>> 0;
-  }
-  return table;
-})();
-
-/** Standard CRC-32 (IEEE); pass a previous result to continue a stream. */
-export function crc32(data: Uint8Array, previous = 0): number {
-  let crc = ~previous;
-  for (let index = 0; index < data.length; index++) {
-    const byte = data[index]!;
-    crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
-  }
-  return ~crc >>> 0;
-}
 
 const MAX_SAFE_U64 = BigInt(Number.MAX_SAFE_INTEGER);
 const u16 = (view: DataView, offset: number) => view.getUint16(offset, true);
@@ -120,13 +101,11 @@ export async function parseZipArchive(handle: FileHandle): Promise<ZipEntry[]> {
     (position, buffer) => readExact(handle, position, buffer),
     fileSize,
   );
-  const entries: Array<ZipEntry & { extra: Uint8Array }> = rawEntries.map(
-    ({ encrypted: _encrypted, ...entry }) => ({
-      ...entry,
-      dataOffset: -1,
-      dataDescriptor: false,
-    }),
-  );
+  const entries: ZipEntry[] = rawEntries.map(({ encrypted: _encrypted, ...entry }) => ({
+    ...entry,
+    dataOffset: -1,
+    dataDescriptor: false,
+  }));
   entries.sort((a, b) => a.localHeaderOffset - b.localHeaderOffset);
   const reader = new WindowedReader(handle, fileSize);
   for (let index = 0; index < entries.length; index++) {
@@ -138,13 +117,13 @@ export async function parseZipArchive(handle: FileHandle): Promise<ZipEntry[]> {
       index + 1 < entries.length ? entries[index + 1]!.localHeaderOffset : directory.offset;
     if (entry.dataOffset + entry.compressedSize > nextOffset) throw new ZipFormatError();
   }
-  return entries.map(({ extra: _extra, ...entry }) => entry);
+  return entries;
 }
 
 async function validateLocalHeader(
   reader: WindowedReader,
   fileSize: number,
-  entry: ZipEntry & { extra: Uint8Array },
+  entry: ZipEntry,
   directoryOffset: number,
 ): Promise<void> {
   const header = await reader.slice(entry.localHeaderOffset, 30);

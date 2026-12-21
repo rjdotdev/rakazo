@@ -1,10 +1,24 @@
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
-  bufferZipReader,
+  crc32,
+  decodeZipEntryName,
   parseZipCentralDirectory,
   ZipFormatError,
 } from "./zip-central-directory.js";
+
+function bufferZipReader(bytes: Uint8Array) {
+  return async (position: number, buffer: Uint8Array) => {
+    if (
+      position < 0 ||
+      !Number.isSafeInteger(position) ||
+      position > bytes.byteLength - buffer.byteLength
+    ) {
+      throw new ZipFormatError();
+    }
+    buffer.set(bytes.subarray(position, position + buffer.byteLength));
+  };
+}
 
 function buildArchive(
   files: Array<[name: string, content: string | Uint8Array, stored?: boolean]>,
@@ -24,16 +38,25 @@ function buildArchive(
   return Buffer.concat(chunks);
 }
 
-/** Builds a minimal stored-entry archive with optional ZIP64 EOCD/locator. */
+/** Builds a minimal stored-entry archive with optional flags, raw names, extra fields, or ZIP64 EOCD/locator. */
 function buildStoredEntries(
-  names: string[],
-  options: { encrypted?: boolean; method?: number; zip64?: boolean } = {},
+  names: Array<string | Uint8Array>,
+  options: {
+    encrypted?: boolean;
+    method?: number;
+    flags?: number;
+    extra?: Uint8Array;
+    zip64?: boolean;
+  } = {},
 ): Uint8Array {
   const encoder = new TextEncoder();
-  const encodedNames = names.map((name) => encoder.encode(name));
+  const encodedNames = names.map((name) =>
+    typeof name === "string" ? encoder.encode(name) : name,
+  );
+  const extra = options.extra ?? new Uint8Array(0);
   const localSize = encodedNames.reduce((sum, name) => sum + 30 + name.length, 0);
-  const cdSize = encodedNames.reduce((sum, name) => sum + 46 + name.length, 0);
-  const flags = options.encrypted ? 1 : 0;
+  const cdSize = encodedNames.reduce((sum, name) => sum + 46 + name.length + extra.length, 0);
+  const flags = options.flags ?? (options.encrypted ? 1 : 0);
   const method = options.method ?? 0;
   const zip64Tail = options.zip64 ? 56 + 20 : 0;
   const bytes = new Uint8Array(localSize + cdSize + zip64Tail + 22);
@@ -59,9 +82,11 @@ function buildStoredEntries(
     view.setUint16(at + 8, flags, true);
     view.setUint16(at + 10, method, true);
     view.setUint16(at + 28, name.length, true);
+    view.setUint16(at + 30, extra.length, true);
     view.setUint32(at + 42, offsets[index]!, true);
     bytes.set(name, at + 46);
-    at += 46 + name.length;
+    bytes.set(extra, at + 46 + name.length);
+    at += 46 + name.length + extra.length;
   }
   if (options.zip64) {
     const zip64EocdOffset = at;
@@ -87,8 +112,24 @@ function buildStoredEntries(
   return bytes;
 }
 
+function buildUnicodePathExtra(
+  unicodeName: string,
+  rawName: Uint8Array,
+  options?: { version?: number; nameCrc?: number },
+): Uint8Array {
+  const utf8 = new TextEncoder().encode(unicodeName);
+  const extra = new Uint8Array(4 + 5 + utf8.length);
+  const view = new DataView(extra.buffer);
+  view.setUint16(0, 0x7075, true);
+  view.setUint16(2, 5 + utf8.length, true);
+  view.setUint8(4, options?.version ?? 1);
+  view.setUint32(5, options?.nameCrc ?? crc32(rawName), true);
+  extra.set(utf8, 9);
+  return extra;
+}
+
 describe("parseZipCentralDirectory", () => {
-  it("lists entry names and uncompressed sizes without inflating payloads", async () => {
+  it("lists entry names and uncompressed sizes without inflating payloads or copying extra fields", async () => {
     const bytes = buildArchive([
       ["README.md", "hello world"],
       ["src/index.ts", "export const ok = true;\n", true],
@@ -100,6 +141,73 @@ describe("parseZipCentralDirectory", () => {
       ["README.md", 11],
       ["src/index.ts", 24],
     ]);
+    expect(listing.entries[0]).not.toHaveProperty("extra");
+  });
+
+  it("decodes CP437, unflagged UTF-8, and validated Info-ZIP Unicode path metadata only when opted in", async () => {
+    // CP437 "café.txt" (0x82 = é)
+    const cp437Bytes = new Uint8Array([0x63, 0x61, 0x66, 0x82, 0x2e, 0x74, 0x78, 0x74]);
+    const cp437Zip = buildStoredEntries([cp437Bytes], { flags: 0 });
+    expect(decodeZipEntryName(cp437Bytes, false)).toBe("caf‚.txt");
+    const strictListing = await parseZipCentralDirectory(
+      bufferZipReader(cp437Zip),
+      cp437Zip.byteLength,
+    );
+    expect(strictListing.entries[0]?.name).toBe("caf‚.txt");
+    const unicodeListing = await parseZipCentralDirectory(
+      bufferZipReader(cp437Zip),
+      cp437Zip.byteLength,
+      { preferUnicodeNames: true },
+    );
+    expect(unicodeListing.entries[0]?.name).toBe("café.txt");
+
+    // Unflagged UTF-8 "café.txt"
+    const utf8Bytes = new TextEncoder().encode("café.txt");
+    const unflaggedUtf8Zip = buildStoredEntries([utf8Bytes], { flags: 0 });
+    const unflaggedResult = await parseZipCentralDirectory(
+      bufferZipReader(unflaggedUtf8Zip),
+      unflaggedUtf8Zip.byteLength,
+      { preferUnicodeNames: true },
+    );
+    expect(unflaggedResult.entries[0]?.name).toBe("café.txt");
+
+    // Valid Info-ZIP Unicode Path Extra Field (0x7075) overrides raw legacy name.
+    const asciiFallback = new TextEncoder().encode("doc_?.txt");
+    const validExtraZip = buildStoredEntries([asciiFallback], {
+      flags: 0,
+      extra: buildUnicodePathExtra("日本語.txt", asciiFallback),
+    });
+    const extraResult = await parseZipCentralDirectory(
+      bufferZipReader(validExtraZip),
+      validExtraZip.byteLength,
+      { preferUnicodeNames: true },
+    );
+    expect(extraResult.entries[0]?.name).toBe("日本語.txt");
+
+    // Mismatched CRC or version causes 0x7075 to be ignored.
+    const badCrcZip = buildStoredEntries([asciiFallback], {
+      flags: 0,
+      extra: buildUnicodePathExtra("evil.txt", asciiFallback, { nameCrc: 0xdeadbeef }),
+    });
+    expect(
+      (
+        await parseZipCentralDirectory(bufferZipReader(badCrcZip), badCrcZip.byteLength, {
+          preferUnicodeNames: true,
+        })
+      ).entries[0]?.name,
+    ).toBe("doc_?.txt");
+
+    const badVersionZip = buildStoredEntries([asciiFallback], {
+      flags: 0,
+      extra: buildUnicodePathExtra("evil.txt", asciiFallback, { version: 2 }),
+    });
+    expect(
+      (
+        await parseZipCentralDirectory(bufferZipReader(badVersionZip), badVersionZip.byteLength, {
+          preferUnicodeNames: true,
+        })
+      ).entries[0]?.name,
+    ).toBe("doc_?.txt");
   });
 
   it("caps collected entries at collectLimit while reporting the total count", async () => {

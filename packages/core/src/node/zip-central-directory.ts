@@ -5,6 +5,7 @@ export const ZIP64_END_OF_CENTRAL_DIRECTORY = 0x06064b50;
 export const ZIP64_END_OF_CENTRAL_DIRECTORY_LOCATOR = 0x07064b50;
 const CENTRAL_HEADER = 0x02014b50;
 const ZIP64_EXTRA_TAG = 0x0001;
+const UNICODE_PATH_EXTRA_TAG = 0x7075;
 
 // Bounds central-directory metadata allocation before accumulating entries.
 export const MAX_ARCHIVE_ENTRIES = 100_000;
@@ -21,7 +22,32 @@ const MAX_U16 = 0xffff;
 const MAX_U32 = 0xffffffff;
 
 const utf8Decoder = new TextDecoder("utf-8");
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 const legacyDecoder = new TextDecoder("windows-1252");
+// CP437 bytes 0x80..0xFF (0x00..0x7F match ASCII).
+const CP437_HIGH =
+  "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐" +
+  "└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u00a0";
+
+const crcTable = (() => {
+  const table = new Uint32Array(256);
+  for (let value = 0; value < 256; value++) {
+    let crc = value;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+    table[value] = crc >>> 0;
+  }
+  return table;
+})();
+
+/** Standard CRC-32 (IEEE); pass a previous result to continue a stream. */
+export function crc32(data: Uint8Array, previous = 0): number {
+  let crc = ~previous;
+  for (let index = 0; index < data.length; index++) {
+    const byte = data[index]!;
+    crc = crcTable[(crc ^ byte) & 0xff]! ^ (crc >>> 8);
+  }
+  return ~crc >>> 0;
+}
 
 /** An archive header or central-directory entry could not be parsed or violated bounds. */
 export class ZipFormatError extends Error {
@@ -51,8 +77,6 @@ type ZipCentralDirectoryEntry = {
   zip64Sizes: boolean;
   /** General purpose bit 0: entry payload is encrypted. */
   encrypted: boolean;
-  /** Raw extra field bytes copied out of the sliding read window. */
-  extra: Uint8Array;
 };
 
 type ZipCentralDirectoryListing = {
@@ -72,6 +96,11 @@ type ParseZipCentralDirectoryOptions = {
   collectLimit?: number;
   allowEncrypted?: boolean;
   allowUnsupportedMethod?: boolean;
+  /**
+   * Resolve legacy filenames using validated Info-ZIP Unicode Path metadata (0x7075),
+   * unflagged valid UTF-8, then CP437. Leave false for strict import header matching.
+   */
+  preferUnicodeNames?: boolean;
   signal?: AbortSignal;
 };
 
@@ -103,22 +132,48 @@ export async function readExact(
   }
 }
 
-/** Creates a random-access reader backed by an in-memory buffer. */
-export function bufferZipReader(bytes: Uint8Array): ZipReadExact {
-  return async (position, buffer) => {
-    if (
-      position < 0 ||
-      !Number.isSafeInteger(position) ||
-      position > bytes.byteLength - buffer.byteLength
-    ) {
-      throw new ZipFormatError();
-    }
-    buffer.set(bytes.subarray(position, position + buffer.byteLength));
-  };
-}
-
 export function decodeZipEntryName(bytes: Uint8Array, utf8: boolean): string {
   return (utf8 ? utf8Decoder : legacyDecoder).decode(bytes);
+}
+
+function decodeCp437(bytes: Uint8Array): string {
+  let out = "";
+  for (const byte of bytes) {
+    out += byte < 0x80 ? String.fromCharCode(byte) : CP437_HIGH[byte - 0x80]!;
+  }
+  return out;
+}
+
+function readUnicodePathExtra(extra: Uint8Array, rawName: Uint8Array): string | undefined {
+  const view = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+  let at = 0;
+  while (at + 4 <= extra.byteLength) {
+    const tag = u16(view, at);
+    const size = u16(view, at + 2);
+    if (at + 4 + size > extra.byteLength) return undefined;
+    if (tag === UNICODE_PATH_EXTRA_TAG) {
+      if (size < 5 || view.getUint8(at + 4) !== 1) return undefined;
+      if (u32(view, at + 5) !== crc32(rawName)) return undefined;
+      try {
+        return utf8FatalDecoder.decode(extra.subarray(at + 9, at + 4 + size));
+      } catch {
+        return undefined;
+      }
+    }
+    at += 4 + size;
+  }
+  return undefined;
+}
+
+function decodeListingZipEntryName(rawName: Uint8Array, extra: Uint8Array, utf8: boolean): string {
+  if (utf8) return utf8Decoder.decode(rawName);
+  const unicodePath = readUnicodePathExtra(extra, rawName);
+  if (unicodePath !== undefined) return unicodePath;
+  try {
+    return utf8FatalDecoder.decode(rawName);
+  } catch {
+    return decodeCp437(rawName);
+  }
 }
 
 /**
@@ -217,7 +272,11 @@ async function readZipCentralDirectory(
 function parseCentralRecord(
   view: DataView,
   at: number,
-  options: { allowEncrypted: boolean; allowUnsupportedMethod: boolean },
+  options: {
+    allowEncrypted: boolean;
+    allowUnsupportedMethod: boolean;
+    preferUnicodeNames: boolean;
+  },
 ): { entry: ZipCentralDirectoryEntry; length: number } {
   if (u32(view, at) !== CENTRAL_HEADER) throw new ZipFormatError();
   const flags = u16(view, at + 8);
@@ -232,15 +291,18 @@ function parseCentralRecord(
   let localHeaderOffset = u32(view, at + 42);
   const length = CENTRAL_HEADER_FIXED_BYTES + nameLength + extraLength + commentLength;
   const bytes = new Uint8Array(view.buffer, view.byteOffset + at, length);
-  const name = decodeZipEntryName(
-    bytes.subarray(CENTRAL_HEADER_FIXED_BYTES, CENTRAL_HEADER_FIXED_BYTES + nameLength),
-    (flags & 0x800) !== 0,
+  const rawName = bytes.subarray(
+    CENTRAL_HEADER_FIXED_BYTES,
+    CENTRAL_HEADER_FIXED_BYTES + nameLength,
   );
-  // Copy extra bytes out of the sliding window buffer reused across reads.
-  const extra = bytes.slice(
+  const extra = bytes.subarray(
     CENTRAL_HEADER_FIXED_BYTES + nameLength,
     CENTRAL_HEADER_FIXED_BYTES + nameLength + extraLength,
   );
+  const utf8 = (flags & 0x800) !== 0;
+  const name = options.preferUnicodeNames
+    ? decodeListingZipEntryName(rawName, extra, utf8)
+    : decodeZipEntryName(rawName, utf8);
   const zip64Sizes = compressedSize === MAX_U32 || uncompressedSize === MAX_U32;
   if (zip64Sizes || localHeaderOffset === MAX_U32) {
     const values = readZip64ExtraValues(
@@ -268,7 +330,6 @@ function parseCentralRecord(
       localHeaderOffset,
       zip64Sizes,
       encrypted,
-      extra,
     },
     length,
   };
@@ -290,6 +351,7 @@ export async function parseZipCentralDirectory(
   const recordOptions = {
     allowEncrypted: options.allowEncrypted ?? false,
     allowUnsupportedMethod: options.allowUnsupportedMethod ?? false,
+    preferUnicodeNames: options.preferUnicodeNames ?? false,
   };
 
   options.signal?.throwIfAborted();

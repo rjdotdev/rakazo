@@ -1,3 +1,5 @@
+import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import type {
   AdapterContext,
   ArtifactStore,
@@ -21,8 +23,11 @@ import {
 import {
   currentTurnFilesInstruction,
   recentThreadFilesInstruction,
+  ZIP_LISTING_PROMPT_MAX_CHARS,
   zipArchiveListingsInstruction,
+  zipArchivePromptContext,
 } from "./thread-artifacts.prompt.js";
+import { buildStoredZip, streamOf } from "./thread-artifacts.test-support.js";
 
 describe("current-turn thread files", () => {
   it("reads only matching originals in this space, bounded by the stored size and the turn limit", async () => {
@@ -938,54 +943,6 @@ describe("earlier file queue", () => {
   });
 });
 
-function buildStoredZip(
-  files: Array<{ name: string; content: string; encrypted?: boolean }>,
-): Uint8Array {
-  const encoder = new TextEncoder();
-  const parts: Uint8Array[] = [];
-  const central: Uint8Array[] = [];
-  let offset = 0;
-  for (const file of files) {
-    const name = encoder.encode(file.name);
-    const data = encoder.encode(file.content);
-    const flags = file.encrypted ? 1 : 0;
-    const local = new Uint8Array(30 + name.length + data.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint16(6, flags, true);
-    lv.setUint32(18, data.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, name.length, true);
-    local.set(name, 30);
-    local.set(data, 30 + name.length);
-    parts.push(local);
-
-    const cd = new Uint8Array(46 + name.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint16(8, flags, true);
-    cv.setUint32(20, data.length, true);
-    cv.setUint32(24, data.length, true);
-    cv.setUint16(28, name.length, true);
-    cv.setUint32(42, offset, true);
-    cd.set(name, 46);
-    central.push(cd);
-    offset += local.length;
-  }
-  const cdSize = central.reduce((sum, entry) => sum + entry.byteLength, 0);
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, cdSize, true);
-  ev.setUint32(16, offset, true);
-  return new Uint8Array(Buffer.concat([...parts, ...central, eocd]));
-}
-
 describe("no-computer zip attachment inspection", () => {
   const context = {
     spaceId: "space",
@@ -999,6 +956,8 @@ describe("no-computer zip attachment inspection", () => {
     const zipBytes = buildStoredZip([
       { name: "README.md", content: "hello" },
       { name: "secret/key.txt", content: "12345678", encrypted: true },
+      // CP437 "café.txt" (0x82 = é) with bit 11 clear.
+      { name: new Uint8Array([0x63, 0x61, 0x66, 0x82, 0x2e, 0x74, 0x78, 0x74]), content: "hi" },
     ]);
     const block: MessageBlock = {
       kind: "file",
@@ -1039,9 +998,10 @@ describe("no-computer zip attachment inspection", () => {
       where: { id: { in: ["zip-1"] }, spaceId: "space" },
     });
     const prompt = zipArchiveListingsInstruction(listings);
-    expect(prompt).toContain('"bundle.zip" (2 entries');
+    expect(prompt).toContain('"bundle.zip" (3 entries');
     expect(prompt).toContain('- "README.md" (5 bytes)');
     expect(prompt).toContain('- "secret/key.txt" (8 bytes, encrypted)');
+    expect(prompt).toContain('- "café.txt" (2 bytes)');
   });
 
   it("truncates at maxEntries with the total count notice", async () => {
@@ -1073,7 +1033,7 @@ describe("no-computer zip attachment inspection", () => {
             ]),
           },
         } as unknown as PrismaClient,
-        artifacts: { get: vi.fn().mockResolvedValue(zipBytes) } as unknown as ArtifactStore,
+        artifacts: { getStream: vi.fn(() => streamOf(zipBytes)) } as unknown as ArtifactStore,
       },
       [block],
       context,
@@ -1119,13 +1079,106 @@ describe("no-computer zip attachment inspection", () => {
             ]),
           },
         } as unknown as PrismaClient,
-        artifacts: { get: vi.fn().mockResolvedValue(corrupt) } as unknown as ArtifactStore,
+        artifacts: { getStream: vi.fn(() => streamOf(corrupt)) } as unknown as ArtifactStore,
       },
       blocks,
       context,
     );
-    const prompt = zipArchiveListingsInstruction(listings);
+    const { prompt, outsideText } = zipArchivePromptContext(listings);
     expect(prompt).toContain('"bad.zip" could not be listed (not a readable ZIP archive).');
     expect(prompt).toContain('"gone.zip" could not be loaded.');
+    expect(outsideText).toBe("");
+  });
+
+  it("rethrows abort during spooling and removes the temp spool file", async () => {
+    const zipBytes = buildStoredZip([{ name: "a.txt", content: "hello" }]);
+    const before = new Set(
+      (await readdir(tmpdir())).filter((f) => f.startsWith("rakazo-zip-inspect-")),
+    );
+    const controller = new AbortController();
+    const getStream = vi.fn(async function* () {
+      yield zipBytes.subarray(0, 16);
+      controller.abort(new Error("cancelled"));
+      yield zipBytes.subarray(16);
+    });
+    await expect(
+      listCurrentTurnZipArchives(
+        {
+          prisma: {
+            artifact: {
+              findMany: vi.fn().mockResolvedValue([
+                {
+                  id: "zip-abort",
+                  name: "abort.zip",
+                  mimeType: "application/zip",
+                  size: zipBytes.byteLength,
+                  storageKey: "abort",
+                },
+              ]),
+            },
+          } as unknown as PrismaClient,
+          artifacts: { getStream } as unknown as ArtifactStore,
+        },
+        [
+          {
+            kind: "file",
+            artifactId: "zip-abort",
+            name: "abort.zip",
+            mimeType: "application/zip",
+            size: zipBytes.byteLength,
+          },
+        ],
+        { ...context, signal: controller.signal },
+      ),
+    ).rejects.toThrow("cancelled");
+    const after = (await readdir(tmpdir())).filter((f) => f.startsWith("rakazo-zip-inspect-"));
+    expect(after.filter((f) => !before.has(f))).toEqual([]);
+  });
+
+  it("enforces a shared prompt budget across archives, bounds JSON escaping, and aligns outsideText", () => {
+    const makeArchive = (index: number) => ({
+      name: `archive-${index}.zip`,
+      status: "ok" as const,
+      entries: Array.from({ length: 100 }, (_, entryIndex) => ({
+        name: `${"\u0000".repeat(10)}${"a".repeat(240)}-${entryIndex}.txt`,
+        uncompressedSize: 123,
+        encrypted: false,
+      })),
+      totalEntries: 100,
+      truncated: false,
+    });
+    const { prompt, outsideText } = zipArchivePromptContext([
+      makeArchive(0),
+      makeArchive(1),
+      makeArchive(2),
+      makeArchive(3),
+      { name: "empty.zip", status: "ok", entries: [], totalEntries: 0, truncated: false },
+    ]);
+    expect(prompt.length).toBeLessThanOrEqual(ZIP_LISTING_PROMPT_MAX_CHARS);
+    expect(outsideText.length).toBeLessThanOrEqual(prompt.length);
+    for (let index = 0; index < 4; index++) {
+      expect(prompt).toContain(`"archive-${index}.zip"`);
+      expect(prompt).toMatch(/…truncated: showing \d+ of 100 entries\./);
+    }
+    expect(prompt).toContain('"empty.zip" (0 entries): empty archive.');
+    expect(outsideText).not.toContain('"empty.zip"');
+    for (const line of outsideText.split("\n")) {
+      expect(prompt).toContain(line);
+    }
+    // Every rendered entry line stays intact and closes its quote.
+    for (const line of prompt.split("\n").filter((l) => l.startsWith("- "))) {
+      expect(line).toMatch(/^- ".*" \(123 bytes\)$/);
+    }
+    expect(outsideText).not.toContain("-99.txt");
+
+    // Many status-only archives still respect maxChars and report omitted archives.
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      name: `${"x".repeat(200)}-${index}.zip`,
+      status: "unavailable" as const,
+    }));
+    const capped = zipArchivePromptContext(many, 800);
+    expect(capped.prompt.length).toBeLessThanOrEqual(800);
+    expect(capped.prompt).toMatch(/…truncated: \d+ of 12 archives omitted\.$/);
+    expect(capped.outsideText).toBe("");
   });
 });

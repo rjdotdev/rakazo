@@ -946,12 +946,12 @@ export async function selectRunTools(
   // What Auto Review checks a call's targets against: a run someone else started carries their
   // words in its task, and replayed history the results earlier turns read.
   const initialOutsideText = [
-    ...(parts.capabilities.zipOutsideText ? [parts.capabilities.zipOutsideText] : []),
     ...recordedHistory,
     ...(taskPromptIsOutside(run, ownerStartedRun, task.prompt)
       ? [parts.turnContext.routinePrompt ?? task.prompt]
       : []),
     ...historyToolResults(history),
+    ...(parts.capabilities.zipOutsideText ? [parts.capabilities.zipOutsideText] : []),
   ].reduce<string>(appendOutsideText, "");
   // The creation intro only asks what the bot is for (see selectBuiltinToolsForRun),
   // so it gets no connector tools either.

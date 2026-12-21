@@ -7,6 +7,7 @@ import {
   MODEL_IMAGE_MAX_RAW_BYTES,
   TOOL_IMAGE_MAX_EDGE,
 } from "../../media/tool-result-image.js";
+import { buildStoredZip, streamOf } from "../../storage/thread-artifacts.test-support.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
 import {
   claimRunSteering,
@@ -321,34 +322,7 @@ it("skips workspace file queueing and instructions in claimRunSteering when no c
 });
 
 it("marks steering zip archive listings as outside content without a computer", async () => {
-  const name = new TextEncoder().encode("payload.txt");
-  const data = new TextEncoder().encode("hello");
-  const local = new Uint8Array(30 + name.length + data.length);
-  const lv = new DataView(local.buffer);
-  lv.setUint32(0, 0x04034b50, true);
-  lv.setUint16(4, 20, true);
-  lv.setUint32(18, data.length, true);
-  lv.setUint32(22, data.length, true);
-  lv.setUint16(26, name.length, true);
-  local.set(name, 30);
-  local.set(data, 30 + name.length);
-  const cd = new Uint8Array(46 + name.length);
-  const cv = new DataView(cd.buffer);
-  cv.setUint32(0, 0x02014b50, true);
-  cv.setUint16(4, 20, true);
-  cv.setUint16(6, 20, true);
-  cv.setUint32(20, data.length, true);
-  cv.setUint32(24, data.length, true);
-  cv.setUint16(28, name.length, true);
-  cd.set(name, 46);
-  const eocd = new Uint8Array(22);
-  const ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, 1, true);
-  ev.setUint16(10, 1, true);
-  ev.setUint32(12, cd.byteLength, true);
-  ev.setUint32(16, local.byteLength, true);
-  const zipBytes = new Uint8Array(Buffer.concat([local, cd, eocd]));
+  const zipBytes = buildStoredZip([{ name: "payload.txt", content: "hello" }]);
 
   const onOutsideContent = vi.fn(async () => undefined);
   const blocks: MessageBlock[] = [
@@ -380,7 +354,7 @@ it("marks steering zip archive listings as outside content without a computer", 
         ]),
       },
     },
-    artifacts: { get: vi.fn(async () => zipBytes) },
+    artifacts: { getStream: vi.fn(() => streamOf(zipBytes)) },
   } as unknown as ExecutorDeps;
 
   const claimed = await claimRunSteering(

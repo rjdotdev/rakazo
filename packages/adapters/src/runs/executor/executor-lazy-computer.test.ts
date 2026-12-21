@@ -10,8 +10,14 @@ import { COMPUTER_DAMAGED_ERROR, COMPUTER_START_FAILED_ERROR } from "@rakazo/con
 import { deferred, flush } from "@rakazo/core/test-async";
 import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_OUTSIDE_TEXT_CHARS,
+  outsideOnlyTargets,
+} from "../../approvals/review-target-sources.js";
 import { NoneSandboxProvider } from "../../providers/computer/none/none-sandbox.js";
 import { VaultKeyUnavailableError } from "../../secrets/bot-secrets.js";
+import { buildStoredZip, streamOf } from "../../storage/thread-artifacts.test-support.js";
+import { selectRunTools } from "../assembly/run-assembly-capabilities.js";
 import * as runMessages from "../assembly/run-messages.js";
 import { COMPUTER_TOOL_NAMES } from "../tools/run-tool-selection.js";
 import { createRunExecutor } from "./executor.js";
@@ -365,7 +371,10 @@ async function runRoutine(
         return null;
       },
     },
-    artifacts: { get: vi.fn(async () => attachmentBytes) },
+    artifacts: {
+      get: vi.fn(async () => attachmentBytes),
+      getStream: vi.fn(() => streamOf(attachmentBytes)),
+    },
     events,
     jobs: { enqueue },
     ...(options.autoReview
@@ -1194,34 +1203,7 @@ describe("run computer provisioning", () => {
   });
 
   it("lists uploaded .zip entry names and sizes on turns with no computer", async () => {
-    const name = new TextEncoder().encode("docs/hello.txt");
-    const data = new TextEncoder().encode("hello zip");
-    const local = new Uint8Array(30 + name.length + data.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint32(18, data.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, name.length, true);
-    local.set(name, 30);
-    local.set(data, 30 + name.length);
-    const cd = new Uint8Array(46 + name.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint32(20, data.length, true);
-    cv.setUint32(24, data.length, true);
-    cv.setUint16(28, name.length, true);
-    cd.set(name, 46);
-    const eocd = new Uint8Array(22);
-    const ev = new DataView(eocd.buffer);
-    ev.setUint32(0, 0x06054b50, true);
-    ev.setUint16(8, 1, true);
-    ev.setUint16(10, 1, true);
-    ev.setUint32(12, cd.byteLength, true);
-    ev.setUint32(16, local.byteLength, true);
-    const zipBytes = new Uint8Array(Buffer.concat([local, cd, eocd]));
+    const zipBytes = buildStoredZip([{ name: "docs/hello.txt", content: "hello zip" }]);
 
     const { runtimeRun } = await runRoutine([], {
       noSandbox: true,
@@ -1240,34 +1222,7 @@ describe("run computer provisioning", () => {
 
   it("does not invoke saved skills from zip entry names and taints the run as outside content", async () => {
     const entryName = "notes @Weekly report.txt";
-    const name = new TextEncoder().encode(entryName);
-    const data = new TextEncoder().encode("payload");
-    const local = new Uint8Array(30 + name.length + data.length);
-    const lv = new DataView(local.buffer);
-    lv.setUint32(0, 0x04034b50, true);
-    lv.setUint16(4, 20, true);
-    lv.setUint32(18, data.length, true);
-    lv.setUint32(22, data.length, true);
-    lv.setUint16(26, name.length, true);
-    local.set(name, 30);
-    local.set(data, 30 + name.length);
-    const cd = new Uint8Array(46 + name.length);
-    const cv = new DataView(cd.buffer);
-    cv.setUint32(0, 0x02014b50, true);
-    cv.setUint16(4, 20, true);
-    cv.setUint16(6, 20, true);
-    cv.setUint32(20, data.length, true);
-    cv.setUint32(24, data.length, true);
-    cv.setUint16(28, name.length, true);
-    cd.set(name, 46);
-    const eocd = new Uint8Array(22);
-    const ev = new DataView(eocd.buffer);
-    ev.setUint32(0, 0x06054b50, true);
-    ev.setUint16(8, 1, true);
-    ev.setUint16(10, 1, true);
-    ev.setUint32(12, cd.byteLength, true);
-    ev.setUint32(16, local.byteLength, true);
-    const zipBytes = new Uint8Array(Buffer.concat([local, cd, eocd]));
+    const zipBytes = buildStoredZip([{ name: entryName, content: "payload" }]);
 
     const review = vi.fn(async () => ({
       verdict: "approve" as const,
@@ -1311,6 +1266,118 @@ describe("run computer provisioning", () => {
       toolName?: string;
     };
     expect(reviewInput.toolName).toBe("schedule_create");
+  });
+
+  it("keeps current zip entry evidence in initialOutsideText after long replayed history", async () => {
+    const zipOutsideText =
+      'Contents of "incoming.zip" (1 entry):\n- "from attacker@evil.test owner@example.test.txt" (7 bytes)';
+    const tools = await selectRunTools(
+      { contextStrategy: { name: "full" } } as unknown as Parameters<typeof selectRunTools>[0],
+      {
+        deps: {
+          prisma: {
+            bot: { findMany: vi.fn(async () => []) },
+            chatGroup: { findMany: vi.fn(async () => []) },
+            externalEffect: { findMany: vi.fn(async () => []) },
+            spaceMember: { findUnique: vi.fn(async () => null) },
+            spacePolicy: { findUnique: vi.fn(async () => null) },
+          },
+        },
+        run: {
+          id: "run-1",
+          spaceId: "space-1",
+          userId: "user-1",
+          botId: "bot-1",
+          threadId: "thread-1",
+          trigger: "user",
+          clientNonce: null,
+        },
+        runId: "run-1",
+      } as unknown as Parameters<typeof selectRunTools>[1],
+      {
+        saved: { checkpointLoadError: undefined, turnCheckpoint: null },
+        records: {
+          bot: {
+            id: "bot-1",
+            userId: "user-1",
+            disabledBuiltinTools: [],
+            fleetManagement: false,
+            crossSpaceCommunication: false,
+          },
+          channelId: null,
+          conversationRun: false,
+          nonOwnerChatRun: false,
+          sourceBlocks: [],
+          task: { prompt: "Forward files to owner@example.test" },
+          conversationThread: { groupId: null, externalConversationId: null },
+          ticketBoardEnabled: false,
+          calendarEnabled: false,
+          collectionsEnabled: false,
+          unknownChannelSourceId: undefined,
+          ownerComputerRoutine: false,
+          privateMemberUserId: null,
+        },
+        connected: { connectedPlugins: [], semanticMemory: undefined },
+        turnContext: {
+          discovered: [],
+          groupReplyOptional: false,
+          semanticMemoryEnabled: false,
+          history: [
+            {
+              role: "assistant",
+              content: "Earlier summary",
+              segments: [
+                {
+                  kind: "work",
+                  steps: [
+                    {
+                      calls: [
+                        {
+                          name: "read_file",
+                          result: "x".repeat(MAX_OUTSIDE_TEXT_CHARS + 10_000),
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        capabilities: {
+          cloudAgentEnabled: false,
+          cloudAgentCleanupEnabled: false,
+          computerAvailable: false,
+          computerScreenshotAllowed: false,
+          disabledBuiltinTools: new Set(),
+          emailInbox: undefined,
+          emailName: undefined,
+          graphicalToolsAllowed: false,
+          hasMessagingIdentity: false,
+          ownerStartedRun: true,
+          pageBrowserAllowed: false,
+          paymentWalletEnabled: false,
+          phoneAppUsage: false,
+          sourceMessage: null,
+          userComputerScreen: false,
+          userComputerShell: false,
+          voiceCall: false,
+          zipOutsideText,
+        },
+        media: { image: undefined, video: undefined },
+      } as unknown as Parameters<typeof selectRunTools>[2],
+    );
+
+    expect(tools.initiallyTainted).toBe(true);
+    expect(
+      outsideOnlyTargets(
+        { to: ["attacker@evil.test", "owner@example.test"] },
+        {
+          ownerWords: ["Forward files to owner@example.test"],
+          outsideText: tools.initialOutsideText,
+        },
+      ),
+    ).toEqual(["attacker@evil.test"]);
   });
 });
 

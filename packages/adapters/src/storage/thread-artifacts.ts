@@ -27,7 +27,6 @@ import {
   validateAttachmentMimeType,
 } from "@rakazo/core";
 import {
-  bufferZipReader,
   parseZipCentralDirectory,
   readExact,
   ZipFormatError,
@@ -285,60 +284,41 @@ async function readZipListingFromStore(
   maxBytes: number,
   maxEntries: number,
 ): Promise<Omit<Extract<ZipArchiveListingResult, { status: "ok" }>, "name"> | "unavailable"> {
-  const options = {
-    collectLimit: maxEntries,
-    allowEncrypted: true,
-    allowUnsupportedMethod: true,
-    signal: context.signal,
-  };
-  if (typeof store.getStream === "function") {
-    const spoolPath = path.join(tmpdir(), `${ZIP_INSPECT_SPOOL_PREFIX}${randomUUID()}`);
-    const handle = await open(spoolPath, "wx+", 0o600);
-    let size = 0;
-    try {
-      for await (const chunk of store.getStream(storageKey, context)) {
-        context.signal.throwIfAborted();
-        size += chunk.byteLength;
-        if (size > maxBytes) return "unavailable";
-        await writeAll(handle, chunk);
-      }
-      const listing = await parseZipCentralDirectory(
-        (position, buffer) => readExact(handle, position, buffer),
-        size,
-        options,
-      );
-      return {
-        status: "ok",
-        entries: listing.entries.map((entry) => ({
-          name: entry.name,
-          uncompressedSize: entry.uncompressedSize,
-          encrypted: entry.encrypted,
-        })),
-        totalEntries: listing.totalEntries,
-        truncated: listing.truncated,
-      };
-    } finally {
-      await bestEffort("close zip inspection spool file", handle.close());
-      await bestEffort("delete zip inspection spool file", rm(spoolPath, { force: true }));
+  const spoolPath = path.join(tmpdir(), `${ZIP_INSPECT_SPOOL_PREFIX}${randomUUID()}`);
+  const handle = await open(spoolPath, "wx+", 0o600);
+  let size = 0;
+  try {
+    for await (const chunk of store.getStream(storageKey, context)) {
+      context.signal.throwIfAborted();
+      size += chunk.byteLength;
+      if (size > maxBytes) return "unavailable";
+      await writeAll(handle, chunk);
     }
+    const listing = await parseZipCentralDirectory(
+      (position, buffer) => readExact(handle, position, buffer),
+      size,
+      {
+        collectLimit: maxEntries,
+        allowEncrypted: true,
+        allowUnsupportedMethod: true,
+        preferUnicodeNames: true,
+        signal: context.signal,
+      },
+    );
+    return {
+      status: "ok",
+      entries: listing.entries.map((entry) => ({
+        name: entry.name,
+        uncompressedSize: entry.uncompressedSize,
+        encrypted: entry.encrypted,
+      })),
+      totalEntries: listing.totalEntries,
+      truncated: listing.truncated,
+    };
+  } finally {
+    await bestEffort("close zip inspection spool file", handle.close());
+    await bestEffort("delete zip inspection spool file", rm(spoolPath, { force: true }));
   }
-  const bytes =
-    typeof store.getBounded === "function"
-      ? await store.getBounded(storageKey, context, maxBytes)
-      : await store.get(storageKey, context);
-  context.signal.throwIfAborted();
-  if (bytes.byteLength > maxBytes) return "unavailable";
-  const listing = await parseZipCentralDirectory(bufferZipReader(bytes), bytes.byteLength, options);
-  return {
-    status: "ok",
-    entries: listing.entries.map((entry) => ({
-      name: entry.name,
-      uncompressedSize: entry.uncompressedSize,
-      encrypted: entry.encrypted,
-    })),
-    totalEntries: listing.totalEntries,
-    truncated: listing.truncated,
-  };
 }
 
 /**
