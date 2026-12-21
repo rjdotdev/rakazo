@@ -16,7 +16,7 @@ import { reorderBotTo } from "@rakazo/core";
 import type { RosterDropTarget } from "@rakazo/core/bot-sections";
 import { resolveRosterDrop } from "@rakazo/core/bot-sections";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { replaceEqualDeep } from "@tanstack/react-query";
+import { QueryObserver, replaceEqualDeep } from "@tanstack/react-query";
 import type { RefObject } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { matchPath, useLocation } from "react-router-dom";
@@ -38,6 +38,7 @@ import {
   lastChatOf,
   queryClient,
   seedOnLeave,
+  spaceQueries,
   spaceSeedKey,
 } from "../../../lib/query/query";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
@@ -185,15 +186,22 @@ export function useSpaceRoster({
     const userId = bootstrapMe?.userId;
     const spaceId = bootstrapMe?.spaceId;
     if (!userId || !spaceId) return;
-    return queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" || event.action.type !== "success") return;
-      const key = event.query.queryKey[0];
-      if (!Array.isArray(key) || key.at(-1) !== "me") return;
-      const next = event.query.state.data as Me | undefined;
+    const observer = new QueryObserver<Me>(queryClient, {
+      queryKey: spaceQueries(userId, spaceId).me.queryKey(),
+      enabled: false,
+    });
+    return observer.subscribe((result) => {
+      const next = result.data;
       if (next?.userId !== userId || next.spaceId !== spaceId) return;
       setBootstrapMe((previous) =>
-        previous && previous.phoneCallsEnabled !== next.phoneCallsEnabled
-          ? { ...previous, phoneCallsEnabled: next.phoneCallsEnabled }
+        previous &&
+        (previous.phoneCallsEnabled !== next.phoneCallsEnabled ||
+          previous.dictationEnabled !== next.dictationEnabled)
+          ? {
+              ...previous,
+              phoneCallsEnabled: next.phoneCallsEnabled,
+              dictationEnabled: next.dictationEnabled,
+            }
           : previous,
       );
     });

@@ -221,15 +221,15 @@ export class PhoneCallService {
     executor: Pick<ExecutorDeps, "runLease">,
   ): Promise<{ ok: true; callId: string; status: PhoneCallStatus } | { error: string }> {
     if (!this.enabled(run.spaceId)) return { error: "Phone calls are not available here." };
-    const policy = await runAsSystem("check organization phone call policy", () =>
-      organizationPolicyForSpace(this.deps.prisma, run.spaceId),
-    );
-    if (!policy.allowPhoneCalls) throw new PhoneCallsDisabledError();
     const callId = callIdFor(effectKey);
     const existing = await runAsSystem("find a placed call", () =>
       this.deps.prisma.phoneCall.findUnique({ where: { id: callId }, select: { status: true } }),
     );
     if (existing) return { ok: true, callId, status: existing.status as PhoneCallStatus };
+    const policy = await runAsSystem("check organization phone call policy", () =>
+      organizationPolicyForSpace(this.deps.prisma, run.spaceId),
+    );
+    if (!policy.allowPhoneCalls) throw new PhoneCallsDisabledError();
     // Checked again under the lock below; this keeps a refused call from buying a number.
     const refused = await runAsSystem("count a user's calls today", () =>
       this.dailyLimitRefusal(this.deps.prisma, run.userId),

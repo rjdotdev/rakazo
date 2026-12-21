@@ -22,7 +22,7 @@ describe("organization allowPhoneCalls policy", () => {
     const telephony = new TelephonyEmulator();
     const buy = vi.spyOn(telephony, "buyNumber");
     const dial = vi.spyOn(telephony, "placeCall");
-    const findCall = vi.fn();
+    const findCall = vi.fn(async () => null);
     const service = new PhoneCallService({
       prisma: policyPrisma(false, { phoneCall: { findUnique: findCall } }),
       events: { notify: vi.fn() } as Pick<ThreadEvents, "notify">,
@@ -41,9 +41,51 @@ describe("organization allowPhoneCalls policy", () => {
         {},
       ),
     ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    expect(findCall).toHaveBeenCalledOnce();
     expect(buy).not.toHaveBeenCalled();
     expect(dial).not.toHaveBeenCalled();
-    expect(findCall).not.toHaveBeenCalled();
+  });
+
+  it("replays an existing placed call after phone calls are disabled while refusing a new key", async () => {
+    const telephony = new TelephonyEmulator();
+    const buy = vi.spyOn(telephony, "buyNumber");
+    const dial = vi.spyOn(telephony, "placeCall");
+    const findSpace = vi.fn(async () => ({ organization: { allowPhoneCalls: false } }));
+    const findCall = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "completed" })
+      .mockResolvedValueOnce(null);
+    const service = new PhoneCallService({
+      prisma: {
+        space: { findUniqueOrThrow: findSpace },
+        phoneCall: { findUnique: findCall },
+      } as unknown as PrismaClient,
+      events: { notify: vi.fn() } as Pick<ThreadEvents, "notify">,
+      jobs: {} as JobPublisher,
+      telephony,
+      providerId: "emulator",
+      publicOrigin: "https://rakazo.test",
+      limits: { maxNumbers: 5, dailyCalls: 5, maxCallMinutes: 10 },
+    });
+    const run = {
+      id: "run-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      threadId: "thread-1",
+    };
+    const input = { to: "+15551234567", name: "Support", goal: "Ask hours", facts: [] };
+
+    const replayed = await service.place(run, input, "effect-existing", {});
+    expect(replayed).toMatchObject({ ok: true, status: "completed" });
+    expect(findSpace).not.toHaveBeenCalled();
+
+    await expect(service.place(run, input, "effect-new", {})).rejects.toBeInstanceOf(
+      PhoneCallsDisabledError,
+    );
+    expect(findSpace).toHaveBeenCalledOnce();
+    expect(buy).not.toHaveBeenCalled();
+    expect(dial).not.toHaveBeenCalled();
   });
 
   it("refuses preparePlaceCall before prompting approval when disabled", async () => {

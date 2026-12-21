@@ -97,8 +97,9 @@ describe("call route gates", () => {
     });
   });
 
-  it("reports phoneCallsEnabled false in meDto when disabled by organization policy", async () => {
-    const prismaFor = (allowPhoneCalls: boolean) => {
+  it("separates dictationEnabled from org phone call policy in meDto", async () => {
+    const prismaFor = (allowPhoneCalls: boolean, findSpace = vi.fn()) => {
+      findSpace.mockResolvedValue({ organization: { allowPhoneCalls } });
       const prisma = {
         user: {
           findFirst: async () => null,
@@ -120,15 +121,28 @@ describe("call route gates", () => {
           }),
         },
         deploymentSettings: { findUnique: async () => null },
-        space: { findUniqueOrThrow: async () => ({ organization: { allowPhoneCalls } }) },
+        space: { findUniqueOrThrow: findSpace },
       };
       return withModelRoles(prisma as never);
     };
     const base = { env: { phoneCallsEnabled: true, sandboxProvider: "docker" } };
     const off = await meDto({ ...base, prisma: prismaFor(false) } as never, actor);
     const on = await meDto({ ...base, prisma: prismaFor(true) } as never, actor);
+    const findSpaceWhenDisabled = vi.fn();
+    const deploymentOff = await meDto(
+      {
+        env: { phoneCallsEnabled: false, sandboxProvider: "docker" },
+        prisma: prismaFor(true, findSpaceWhenDisabled),
+      } as never,
+      actor,
+    );
     expect(off.phoneCallsEnabled).toBe(false);
+    expect(off.dictationEnabled).toBe(true);
     expect(on.phoneCallsEnabled).toBe(true);
+    expect(on.dictationEnabled).toBe(true);
+    expect(deploymentOff.phoneCallsEnabled).toBe(false);
+    expect(deploymentOff.dictationEnabled).toBe(false);
+    expect(findSpaceWhenDisabled).not.toHaveBeenCalled();
   });
 
   it("notifies organization members and guests when phone call policy changes", async () => {

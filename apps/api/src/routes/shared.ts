@@ -39,6 +39,7 @@ function hostCredentials(active: boolean, provider: string) {
 
 export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
   const admins = deps.env.adminEmails ?? [];
+  const dictationEnabled = deps.env.phoneCallsEnabled === true;
   const [user, setup, configured, meetingsEnabled, allowPhoneCalls] = await Promise.all([
     deps.prisma.user.findUniqueOrThrow({
       where: { id: actor.userId },
@@ -62,7 +63,7 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     modelSetup(deps, actor),
     hasServerAdmin(deps.prisma, admins),
     deps.meetings?.visible(actor),
-    deps.env.phoneCallsEnabled === true
+    dictationEnabled
       ? organizationPolicyForSpace(deps.prisma, actor.spaceId).then((p) => p.allowPhoneCalls)
       : Promise.resolve(false),
   ]);
@@ -77,7 +78,8 @@ export async function meDto(deps: RouterDeps, actor: Actor): Promise<Me> {
     ticketBoardEnabled: labs.includes("board"),
     meetingsEnabled,
     inboundOrigin: deps.env.publishedInboundOrigin,
-    phoneCallsEnabled: deps.env.phoneCallsEnabled === true && allowPhoneCalls,
+    phoneCallsEnabled: allowPhoneCalls,
+    dictationEnabled,
     navLinks: deps.env.navLinks ?? [],
     maxUploadSizeBytes: attachmentMaxBytes(deps.env),
     maxAttachmentsPerMessage: attachmentMaxCount(deps.env),
