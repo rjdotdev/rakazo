@@ -41,7 +41,6 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
 ) {
   const needle = query.toLowerCase();
   const unreadOnly = options?.unreadOnly === true;
-  const filtering = Boolean(needle) || unreadOnly;
   const showSpaceNames = spaces.length > 1;
   // Search still finds a snoozed chat; the list itself leaves it out until it wakes.
   const listed = (chat: SidebarChat) =>
@@ -68,7 +67,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     );
     // Keep destinations visible after their last bot is dragged out. Search
     // still hides empty lists, and spaces without sections keep their old layout.
-    if (!filtering && space.botSections.length > 0 && grouped.length > 0) {
+    if (!needle && !unreadOnly && space.botSections.length > 0 && grouped.length > 0) {
       for (const section of space.botSections) {
         const key = `section:${section.id}`;
         if (!grouped.some((group) => group.key === key)) {
@@ -126,7 +125,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     if (unreadOnly || (needle && (space.bots.length > 0 || space.groups.length > 0))) return [];
     // Saved sections stay listed under the placeholder so they can still be
     // renamed or deleted after their last chat leaves.
-    const emptySections = filtering
+    const emptySections = needle
       ? []
       : space.botSections.map((section) => ({
           key: showSpaceNames ? `space:${space.id}:section:${section.id}` : `section:${section.id}`,
@@ -145,7 +144,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
         }));
     // A lone space is the selected one, so its settings stay in the account menu too.
     const lone = !showSpaceNames && !space.canRename && !space.canDelete;
-    if (lone && (filtering || emptySections.length > 0)) {
+    if (lone && (needle || emptySections.length > 0)) {
       return emptySections;
     }
     return [

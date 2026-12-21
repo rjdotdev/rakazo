@@ -734,9 +734,6 @@ export function SidebarRoster({
               data-testid="sidebar-unread-filter"
               className="shrink-0 gap-1.5 text-muted-foreground hover:text-foreground aria-pressed:border-border aria-pressed:bg-sidebar-accent aria-pressed:text-foreground"
             >
-              {unreadCount > 0 ? (
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-unread" />
-              ) : null}
               <Trans>Unread</Trans>
               {unreadCount > 0 ? (
                 <span aria-hidden="true" className="tabular-nums text-muted-foreground">

@@ -11,6 +11,7 @@ import {
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
+import type { useInboxNavigation } from "./use-sidebar-scroll";
 
 /**
  * What the sidebar shows: whether it is collapsed, every space's chats grouped for the roster, the
@@ -29,12 +30,10 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
-  navigation: {
-    filter: string | null;
-    setFilter: (value: string | null) => void;
-    unreadOnly: boolean;
-    setUnreadOnly: (next: boolean) => void;
-  };
+  navigation: Pick<
+    ReturnType<typeof useInboxNavigation>,
+    "filter" | "setFilter" | "unreadOnly" | "setUnreadOnly"
+  >;
   userId: string | undefined;
   isMobile: boolean;
   bootstrapMe: Me | null | undefined;
@@ -97,20 +96,21 @@ export function useSidebarView({
     )
       setFilter(null);
   }, [filter, spaces.length, inbox.options, setFilter]);
+  const effectiveUnreadOnly = !mini && unreadOnly;
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,
       mini ? "" : searchQuery,
       { pinned: t`Pinned`, unassigned: t`Unassigned` },
       now,
-      { unreadOnly: mini ? false : unreadOnly },
+      { unreadOnly: effectiveUnreadOnly },
     );
     if (!inbox.labels.size) return sections;
     return unifiedSidebarGroups<Space["bots"][number], Space["groups"][number]>(
       sections,
       inbox.spaces,
     );
-  }, [inbox, searchQuery, mini, unreadOnly, t, now]);
+  }, [inbox, searchQuery, mini, effectiveUnreadOnly, t, now]);
   // The Dock badge ignores the roster search box and unread filter: filters must not hide unread chats.
   const unreadChatCount = useMemo(
     () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
@@ -142,6 +142,6 @@ export function useSidebarView({
     sidebarGroups,
     snoozed,
     inbox,
-    unread: { only: unreadOnly, set: setUnreadOnly, count: inboxUnreadCount },
+    unread: { only: effectiveUnreadOnly, set: setUnreadOnly, count: inboxUnreadCount },
   };
 }
