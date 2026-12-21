@@ -804,6 +804,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["connections/reconnectOrganization", { connectionId: "missing-connection" }],
       ["connections/complete", { connectionId: "missing-connection" }],
       ["connections/revoke", { connectionId: "missing-connection" }],
+      ["connections/cancel", { connectionId: "missing-connection", attempt: "x" }],
       ["connections/rename"],
       ["connections/tools"],
       ["approvalRules/list"],
