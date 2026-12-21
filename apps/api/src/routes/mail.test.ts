@@ -291,7 +291,7 @@ describe("GET /api/mail/messages/:messageId/eml", () => {
     expect(artifacts.get).toHaveBeenCalledOnce();
 
     const body = await res.text();
-    expect(body).toContain('From: "Sender" <sender@example.test>\r\n');
+    expect(body).toContain("From: Sender <sender@example.test>\r\n");
     expect(body).toContain("Content-Type: multipart/mixed;");
     expect(body).toContain("Content-Disposition: attachment; filename=report.pdf");
     expect(body).toContain(Buffer.from([37, 80, 68]).toString("base64"));

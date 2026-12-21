@@ -209,6 +209,19 @@ describe("composeRfc5322Message", () => {
     ]);
   });
 
+  it("handles angle brackets inside display names without triggering quoted-local overrides", async () => {
+    const eml = await composeRfc5322Message({
+      fromAddress: "bot@example.test",
+      to: ['"Alice <VIP>" <alice@example.test>'],
+      subject: "Display brackets",
+      date: "2026-12-20T12:34:56.000Z",
+      text: "Hello",
+    });
+
+    const parsed = await PostalMime.parse(eml);
+    expect(parsed.to).toEqual([{ name: "Alice <VIP>", address: "alice@example.test" }]);
+  });
+
   it("folds long ASCII headers and wraps overlong body lines within RFC 5322 limits", async () => {
     const longSubject =
       "Quarterly operational summary for engineering product design and customer support teams across regions";
@@ -226,6 +239,6 @@ describe("composeRfc5322Message", () => {
     }
     const parsed = await PostalMime.parse(eml);
     expect(parsed.subject).toBe(longSubject);
-    expect(parsed.text).toBe(`${longLine}\n`);
+    expect(parsed.text).toBe(longLine);
   });
 });

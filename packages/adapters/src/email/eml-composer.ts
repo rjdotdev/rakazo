@@ -1,4 +1,7 @@
 import { sanitizeHeaderValue } from "@rakazo/core";
+import addressparser from "nodemailer/lib/addressparser";
+import MailComposer from "nodemailer/lib/mail-composer";
+import * as mimeFuncs from "nodemailer/lib/mime-funcs";
 
 const CRLF = "\r\n";
 const HEADER_FOLD_LIMIT = 78;
@@ -32,24 +35,6 @@ type Rfc5322Message = {
   attachments?: readonly Rfc5322Attachment[];
 };
 
-let composerDeps:
-  | Promise<{
-      MailComposer: typeof import("nodemailer/lib/mail-composer").default;
-      mimeFuncs: typeof import("nodemailer/lib/mime-funcs");
-    }>
-  | undefined;
-
-function loadComposerDeps() {
-  composerDeps ??= Promise.all([
-    import("nodemailer/lib/mail-composer"),
-    import("nodemailer/lib/mime-funcs"),
-  ]).then(([composerModule, mimeFuncsModule]) => ({
-    MailComposer: composerModule.default,
-    mimeFuncs: mimeFuncsModule,
-  }));
-  return composerDeps;
-}
-
 function isPrintableAscii(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
@@ -58,16 +43,14 @@ function isPrintableAscii(value: string): boolean {
   return true;
 }
 
-function isAsciiAlphaNum(code: number): boolean {
-  return (
+function isMimeTokenChar(code: number): boolean {
+  if (
     (code >= 0x30 && code <= 0x39) ||
     (code >= 0x41 && code <= 0x5a) ||
     (code >= 0x61 && code <= 0x7a)
-  );
-}
-
-function isMimeTokenChar(code: number): boolean {
-  if (isAsciiAlphaNum(code)) return true;
+  ) {
+    return true;
+  }
   return "!#$%&'*+-.^_`|~".includes(String.fromCharCode(code));
 }
 
@@ -91,139 +74,57 @@ function sanitizeAttachmentFilename(raw: string): string {
   );
 }
 
-function escapeQuotedString(value: string): string {
-  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
-}
-
-function stripAddressDelimiters(value: string): string {
+/** Strip header control characters while keeping repeated spaces inside quoted local parts. */
+function stripHeaderControls(value: string): string {
   let out = "";
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i]!;
-    if (ch === "<" || ch === ">" || ch === '"' || ch === "," || ch === ";" || ch === " ") continue;
-    out += ch;
-  }
-  return out;
-}
-
-function parseQuotedLocalPart(clean: string): { local: string; domain: string } | null {
-  if (!clean.startsWith('"')) return null;
-  let inner = "";
-  let closedAt = -1;
-  for (let i = 1; i < clean.length; i += 1) {
-    const ch = clean[i]!;
-    if (ch === "\\" && i + 1 < clean.length) {
-      inner += clean[i + 1]!;
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      closedAt = i;
-      break;
-    }
-    inner += ch;
-  }
-  if (closedAt === -1 || clean[closedAt + 1] !== "@") return null;
-  return { local: inner, domain: clean.slice(closedAt + 2) };
-}
-
-/** Remove header controls without collapsing repeated spaces inside quoted local parts. */
-function sanitizeAddressInput(value: string): string {
-  let out = "";
-  let inQuotes = false;
-  let pendingSpace = false;
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (inQuotes && code === 0x5c && i + 1 < value.length) {
-      const nextCode = value.charCodeAt(i + 1);
-      if (nextCode === ASCII_CR || nextCode === ASCII_LF || nextCode === ASCII_TAB) {
-        out += " ";
-      } else if (nextCode >= ASCII_SPACE && nextCode !== ASCII_DEL) {
-        out += `\\${value[i + 1]!}`;
-      }
-      i += 1;
-      continue;
-    }
-    if (code === ASCII_CR || code === ASCII_LF) {
+    if (code === ASCII_CR || code === ASCII_LF || code === ASCII_TAB) {
       if (code === ASCII_CR && value.charCodeAt(i + 1) === ASCII_LF) i += 1;
-      if (inQuotes) out += " ";
-      else if (out.length > 0) pendingSpace = true;
-      continue;
-    }
-    if (code === ASCII_TAB || code === ASCII_SPACE) {
-      if (inQuotes) out += " ";
-      else if (out.length > 0) pendingSpace = true;
+      out += " ";
       continue;
     }
     if (code < ASCII_SPACE || code === ASCII_DEL) continue;
-    if (pendingSpace) {
-      out += " ";
-      pendingSpace = false;
-    }
-    const ch = value[i]!;
-    if (ch === '"') inQuotes = !inQuotes;
-    out += ch;
+    out += value[i]!;
   }
   return out;
 }
 
-function sanitizeAddressToken(raw: string): string {
-  const clean = sanitizeAddressInput(raw);
-  if (!clean) return "";
-  const quoted = parseQuotedLocalPart(clean);
-  if (quoted) {
-    const domain = stripAddressDelimiters(quoted.domain);
-    return domain ? `"${escapeQuotedString(quoted.local)}"@${domain}` : "";
-  }
-  return stripAddressDelimiters(clean);
+function hasQuotedAngle(value: string): boolean {
+  return value.includes('"') && (value.includes("<") || value.includes(">"));
 }
 
-function formatMailbox(
+function formatExceptionMailbox(
   address: string,
-  name: string | null | undefined,
+  name: string,
   encodeWords: (str: string) => string,
 ): string {
-  const cleanAddress = sanitizeAddressToken(address);
+  const cleanAddress = stripHeaderControls(address).trim();
   if (!cleanAddress) return "";
-  const cleanName = name ? sanitizeHeaderValue(name) : "";
-  if (!cleanName) return cleanAddress;
-  if (isPrintableAscii(cleanName)) {
-    return `"${escapeQuotedString(cleanName)}" <${cleanAddress}>`;
-  }
+  const cleanName = sanitizeHeaderValue(name);
+  if (!cleanName) return `<${cleanAddress}>`;
   // RFC 2047 forbids enclosing encoded-words in double quotes.
-  return `${encodeWords(cleanName)} <${cleanAddress}>`;
+  const formattedName = isPrintableAscii(cleanName)
+    ? JSON.stringify(cleanName)
+    : encodeWords(cleanName);
+  return `${formattedName} <${cleanAddress}>`;
 }
 
-function findAngleAddress(clean: string): { open: number; close: number } | null {
-  let inQuotes = false;
-  let open = -1;
-  for (let i = 0; i < clean.length; i += 1) {
-    const ch = clean[i]!;
-    if (inQuotes && ch === "\\" && i + 1 < clean.length) {
-      i += 1;
-      continue;
-    }
-    if (ch === '"') {
-      inQuotes = !inQuotes;
-      continue;
-    }
-    if (inQuotes) continue;
-    if (ch === "<") open = i;
-    else if (ch === ">" && open !== -1) return { open, close: i };
+function formatAddressListOverride(
+  header: "To" | "Cc",
+  entries: readonly string[],
+  encodeWords: (str: string) => string,
+): string | null {
+  if (!entries.some(hasQuotedAngle)) return null;
+  const parsed = entries.flatMap((entry) => addressparser(entry, { flatten: true }));
+  if (!parsed.some((item) => item.address.includes("<") || item.address.includes(">"))) {
+    return null;
   }
-  return null;
-}
-
-function formatAddressEntry(raw: string, encodeWords: (str: string) => string): string {
-  const clean = sanitizeAddressInput(raw);
-  if (!clean) return "";
-  const angle = findAngleAddress(clean);
-  if (angle) {
-    const name = clean.slice(0, angle.open).trim();
-    const unquoted =
-      name.length >= 2 && name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1) : name;
-    return formatMailbox(clean.slice(angle.open + 1, angle.close), unquoted, encodeWords);
-  }
-  return formatMailbox(clean, null, encodeWords);
+  const formatted = parsed
+    .map((item) => formatExceptionMailbox(item.address, item.name, encodeWords))
+    .filter(Boolean)
+    .join(", ");
+  return formatted ? mimeFuncs.foldLines(`${header}: ${formatted}`, HEADER_FOLD_LIMIT) : null;
 }
 
 function formatMessageId(raw: string): string {
@@ -242,7 +143,11 @@ function parseValidDate(input: Date | string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function splitTopHeaders(raw: string): { headers: string[]; body: string } {
+function rewriteTopHeaders(
+  raw: string,
+  dropNames: ReadonlySet<string>,
+  prepend: readonly string[],
+): string {
   const sep = raw.indexOf(CRLF + CRLF);
   const block = sep === -1 ? raw : raw.slice(0, sep);
   const body = sep === -1 ? "" : raw.slice(sep + 4);
@@ -254,22 +159,21 @@ function splitTopHeaders(raw: string): { headers: string[]; body: string } {
       headers.push(line);
     }
   }
-  return { headers, body };
-}
-
-function headerName(headerLine: string): string {
-  const colon = headerLine.indexOf(":");
-  return colon === -1 ? "" : headerLine.slice(0, colon).toLowerCase();
+  const kept = headers.filter((line) => {
+    const colon = line.indexOf(":");
+    return colon === -1 || !dropNames.has(line.slice(0, colon).toLowerCase());
+  });
+  return `${[...prepend, ...kept].join(CRLF)}${CRLF}${CRLF}${body}`;
 }
 
 /**
  * Compose a provider-neutral email message as an RFC 5322 `.eml` payload using Nodemailer's
- * offline `MailComposer`. File and URL reads are disabled, caller-supplied addresses retain
- * quoted local parts verbatim, and missing `Message-ID` or invalid `Date` values are omitted
- * rather than fabricated.
+ * offline `MailComposer`. File and URL reads are disabled. Ordinary headers and MIME encoding
+ * flow straight through Nodemailer; only demonstrated exceptions (quoted local parts containing
+ * `<` or `>`, missing `Message-ID` or invalid `Date`, header control characters, and safe
+ * attachment metadata) are handled locally.
  */
 export async function composeRfc5322Message(message: Rfc5322Message): Promise<string> {
-  const { MailComposer, mimeFuncs } = await loadComposerDeps();
   const encodeWords = (value: string) => mimeFuncs.encodeWords(value, "B", 52);
   const validDate = parseValidDate(message.date);
   const messageId = message.messageId ? formatMessageId(message.messageId) : "";
@@ -278,6 +182,10 @@ export async function composeRfc5322Message(message: Rfc5322Message): Promise<st
     ? message.references.map(formatMessageId).filter(Boolean)
     : [];
   const subject = sanitizeHeaderValue(message.subject);
+  const fromAddress = stripHeaderControls(message.fromAddress).trim();
+  const fromName = message.fromName ? sanitizeHeaderValue(message.fromName) : "";
+  const to = message.to.map((entry) => stripHeaderControls(entry).trim()).filter(Boolean);
+  const cc = (message.cc ?? []).map((entry) => stripHeaderControls(entry).trim()).filter(Boolean);
   const hasHtml = typeof message.html === "string" && message.html.length > 0;
   const attachments = message.attachments ?? [];
 
@@ -285,6 +193,10 @@ export async function composeRfc5322Message(message: Rfc5322Message): Promise<st
     disableFileAccess: true,
     disableUrlAccess: true,
     newline: "windows",
+    textEncoding: "B",
+    ...(fromAddress ? { from: { name: fromName, address: fromAddress } } : {}),
+    ...(to.length > 0 ? { to } : {}),
+    ...(cc.length > 0 ? { cc } : {}),
     ...(validDate ? { date: validDate } : {}),
     ...(messageId ? { messageId } : {}),
     ...(inReplyTo ? { inReplyTo } : {}),
@@ -305,43 +217,32 @@ export async function composeRfc5322Message(message: Rfc5322Message): Promise<st
       : {}),
   });
 
-  const rawBuffer = await new Promise<Buffer>((resolve, reject) => {
-    composer.compile().build((error, built) => {
-      if (error) reject(error);
-      else resolve(built);
-    });
-  });
+  const raw = (await composer.compile().build()).toString("utf8");
 
-  // Splice sanitized address headers outside MailComposer so quoted local parts containing
-  // "<" or ">" survive verbatim, and drop any Date or Message-ID Nodemailer fabricated.
-  const addressHeaders: string[] = [];
-  const formattedFrom = formatMailbox(message.fromAddress, message.fromName, encodeWords);
-  const formattedTo = message.to
-    .map((entry) => formatAddressEntry(entry, encodeWords))
-    .filter(Boolean)
-    .join(", ");
-  const formattedCc = (message.cc ?? [])
-    .map((entry) => formatAddressEntry(entry, encodeWords))
-    .filter(Boolean)
-    .join(", ");
-  if (formattedFrom) {
-    addressHeaders.push(mimeFuncs.foldLines(`From: ${formattedFrom}`, HEADER_FOLD_LIMIT));
+  // MimeNode._normalizeAddress strips "<" and ">" even inside quoted local parts, and
+  // FORMATTED_HEADERS ignores prepared overrides for From/To/Cc/Date; MailComposer also
+  // fabricates Message-ID and Date when absent. Only touch top headers for those exceptions.
+  const dropNames = new Set<string>();
+  const overrides: string[] = [];
+  if (fromAddress && hasQuotedAngle(fromAddress)) {
+    const formattedFrom = formatExceptionMailbox(fromAddress, fromName, encodeWords);
+    if (formattedFrom) {
+      dropNames.add("from");
+      overrides.push(mimeFuncs.foldLines(`From: ${formattedFrom}`, HEADER_FOLD_LIMIT));
+    }
   }
-  if (formattedTo) {
-    addressHeaders.push(mimeFuncs.foldLines(`To: ${formattedTo}`, HEADER_FOLD_LIMIT));
+  for (const [header, entries] of [
+    ["To", to],
+    ["Cc", cc],
+  ] as const) {
+    const override = formatAddressListOverride(header, entries, encodeWords);
+    if (override) {
+      dropNames.add(header.toLowerCase());
+      overrides.push(override);
+    }
   }
-  if (formattedCc) {
-    addressHeaders.push(mimeFuncs.foldLines(`Cc: ${formattedCc}`, HEADER_FOLD_LIMIT));
-  }
+  if (!messageId) dropNames.add("message-id");
+  if (!validDate) dropNames.add("date");
 
-  const { headers, body } = splitTopHeaders(rawBuffer.toString("utf8"));
-  const kept = headers.filter((line) => {
-    const name = headerName(line);
-    if (name === "from" || name === "to" || name === "cc") return false;
-    if (!messageId && name === "message-id") return false;
-    if (!validDate && name === "date") return false;
-    return true;
-  });
-
-  return `${[...addressHeaders, ...kept].join(CRLF)}${CRLF}${CRLF}${body}`;
+  return dropNames.size > 0 ? rewriteTopHeaders(raw, dropNames, overrides) : raw;
 }
