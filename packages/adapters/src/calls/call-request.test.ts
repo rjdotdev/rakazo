@@ -42,7 +42,10 @@ function prismaWith(options: {
     organization: {
       findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: options.allowPhoneCalls ?? true })),
     },
-    thread: { update: vi.fn(async () => ({ nextEventSeq: 1 })) },
+    thread: {
+      findUnique: vi.fn(async () => ({ spaceId: "space-1" })),
+      update: vi.fn(async () => ({ nextEventSeq: 1 })),
+    },
     event: { create: vi.fn(async () => ({ seq: 0 })) },
     userVoiceCredential: {
       findFirst: vi.fn(async () => (options.voice === false ? null : { id: "voice-1" })),
@@ -153,7 +156,7 @@ describe("call_user", () => {
 });
 
 describe("settleCallRequest", () => {
-  it("refuses answering under the organization lock when phone calls are disabled", async () => {
+  it("refuses answering under the organization lock before locking the thread", async () => {
     const prisma = prismaWith({ allowPhoneCalls: false });
     await expect(
       settleCallRequest(
@@ -167,6 +170,18 @@ describe("settleCallRequest", () => {
         },
       ),
     ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    const queries = (prisma.$queryRaw as ReturnType<typeof vi.fn>).mock.calls.map((call) => {
+      const arg: unknown = call[0];
+      if (Array.isArray(arg)) return arg.join("?");
+      if (arg && typeof arg === "object" && "strings" in arg && Array.isArray(arg.strings)) {
+        return arg.strings.join("?");
+      }
+      return "";
+    });
+    const orgLock = queries.findIndex((sql) => sql.includes("pg_advisory"));
+    const threadLock = queries.findIndex((sql) => sql.includes("FROM threads"));
+    expect(orgLock).toBeGreaterThanOrEqual(0);
+    expect(threadLock).toBeGreaterThan(orgLock);
     expect(prisma.message.updateMany).not.toHaveBeenCalled();
   });
 

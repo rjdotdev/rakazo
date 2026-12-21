@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "../database/client.js";
-import { organizationPolicySelect, setOrganizationPolicy } from "./organization-policy.js";
+import { runAsTenant } from "../database/row-security.js";
+import { admitSpeech } from "../speech/costs.js";
+import {
+  assertOrganizationAllowsPhoneCallsLocked,
+  organizationPolicySelect,
+  PhoneCallsDisabledError,
+  setOrganizationPolicy,
+} from "./organization-policy.js";
 
 describe("organizationPolicy allowPhoneCalls", () => {
   it("selects allowPhoneCalls and updates it with an audit event", async () => {
@@ -39,5 +46,42 @@ describe("organizationPolicy allowPhoneCalls", () => {
         }),
       ],
     });
+  });
+
+  it("refuses admitSpeech inside the same transaction when allowPhoneCalls is false", async () => {
+    const executeRaw = vi.fn(async () => 1);
+    const queryRaw = vi.fn(async () => []);
+    const tx = {
+      $queryRaw: queryRaw,
+      $executeRaw: executeRaw,
+      space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+      organization: { findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: false })) },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      runAsTenant({ userId: "user-1", spaceId: "space-1" }, () =>
+        admitSpeech(
+          prisma,
+          { userId: "user-1", spaceId: "space-1" },
+          "openai",
+          "live",
+          {
+            model: "realtime",
+            unit: "seconds",
+            microsPerUnit: 1,
+            maxRequestMicros: 100,
+            source: "test",
+            version: "1",
+          },
+          { beforeLock: (client) => assertOrganizationAllowsPhoneCallsLocked(client, "space-1") },
+        ),
+      ),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(executeRaw).not.toHaveBeenCalled();
   });
 });

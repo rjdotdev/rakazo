@@ -168,12 +168,16 @@ export async function openInAppRealtime(
             )
           : (request.voiceId ?? loaded.cred.voiceId));
       request.signal?.throwIfAborted();
-      await deps.prisma.$transaction((tx) =>
-        assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
-      );
-      const speechCostId = pricing
-        ? await admitSpeech(deps.prisma, actor, id, "live", pricing)
-        : undefined;
+      let speechCostId: string | undefined;
+      if (pricing) {
+        speechCostId = await admitSpeech(deps.prisma, actor, id, "live", pricing, {
+          beforeLock: (tx) => assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
+        });
+      } else {
+        await deps.prisma.$transaction((tx) =>
+          assertOrganizationAllowsPhoneCallsLocked(tx, actor.spaceId),
+        );
+      }
       const cancelledBeforeDispatch = request.signal?.aborted;
       let session: RealtimeVoiceSession;
       try {

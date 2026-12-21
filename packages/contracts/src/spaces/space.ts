@@ -189,4 +189,5 @@ export const CAPABILITY_READ_PATHS = [
   "mcp/servers/list",
   "mcp/servers/spaceAccess",
   "spacePolicy/get",
+  "me",
 ] as const;

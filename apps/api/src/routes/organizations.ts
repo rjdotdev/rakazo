@@ -113,7 +113,8 @@ export function organizationsRoutes(ctx: RouterContext) {
             if (
               input.key === "allowPersonalMcp" ||
               input.key === "allowPersonalPlugins" ||
-              input.key === "allowCustomApis"
+              input.key === "allowCustomApis" ||
+              input.key === "allowPhoneCalls"
             )
               void signalOrganizationCapabilities(deps.prisma, deps.events, input.organizationId);
             if (input.key === "allowPhoneCalls")

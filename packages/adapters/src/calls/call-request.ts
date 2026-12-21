@@ -21,6 +21,8 @@ import {
   changeMessageBlocks,
   createThreadMessageInTransaction,
   isUniqueViolation,
+  PhoneCallsDisabledError,
+  readOrganizationAllowsPhoneCallsLocked,
   runAsSystem,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
@@ -126,7 +128,16 @@ export async function settleCallRequest(
   },
 ): Promise<CallRequestBlock | null> {
   const result = await deps.prisma.$transaction(async (tx) => {
-    // Match clearThread: thread first, then messages.
+    let allowPhoneCalls = true;
+    if (input.requireAllowedPhoneCalls && input.status === "answered") {
+      const thread = await tx.thread.findUnique({
+        where: { id: input.threadId },
+        select: { spaceId: true },
+      });
+      if (thread)
+        allowPhoneCalls = await readOrganizationAllowsPhoneCallsLocked(tx, thread.spaceId);
+    }
+    // Match clearThread: thread first, then messages (always after the organization lock).
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     const message = await tx.message.findUnique({
       where: {
@@ -165,8 +176,13 @@ export async function settleCallRequest(
       if (block.answerConfirmed) return { confirmed: block };
     }
     const expired = block.status === "ringing" && !callIsRinging(block);
-    if (input.requireAllowedPhoneCalls && !expired && input.status === "answered") {
-      await assertOrganizationAllowsPhoneCallsLocked(tx, message.thread.spaceId);
+    if (
+      input.requireAllowedPhoneCalls &&
+      !expired &&
+      input.status === "answered" &&
+      !allowPhoneCalls
+    ) {
+      throw new PhoneCallsDisabledError();
     }
     const next: CallRequestBlock = {
       ...block,

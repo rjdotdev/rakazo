@@ -32,10 +32,10 @@ export async function organizationPolicyForSpace(
   return organization;
 }
 
-export async function assertOrganizationAllowsPhoneCallsLocked(
+export async function readOrganizationAllowsPhoneCallsLocked(
   tx: Prisma.TransactionClient,
   spaceId: string,
-): Promise<void> {
+): Promise<boolean> {
   const space = await tx.space.findUniqueOrThrow({
     where: { id: spaceId },
     select: { organizationId: true },
@@ -45,7 +45,16 @@ export async function assertOrganizationAllowsPhoneCallsLocked(
     where: { id: space.organizationId },
     select: { allowPhoneCalls: true },
   });
-  if (!allowPhoneCalls) throw new PhoneCallsDisabledError();
+  return allowPhoneCalls;
+}
+
+export async function assertOrganizationAllowsPhoneCallsLocked(
+  tx: Prisma.TransactionClient,
+  spaceId: string,
+): Promise<void> {
+  if (!(await readOrganizationAllowsPhoneCallsLocked(tx, spaceId))) {
+    throw new PhoneCallsDisabledError();
+  }
 }
 
 export async function setOrganizationPolicy(

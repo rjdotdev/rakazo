@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { VoiceUsage } from "@rakazo/adapter-kit";
 import { ClientError, sanitizeJsonValue } from "@rakazo/core";
 import { speechAllowancePlan } from "../billing/sandbox-allowance.js";
-import type { PrismaClient } from "../database/client.js";
+import type { Prisma, PrismaClient } from "../database/client.js";
 import { currentDbContext, runAsSystem } from "../database/row-security.js";
 import { storedText } from "../database/text-sanitization.js";
 
@@ -51,6 +51,7 @@ export async function admitSpeech(
   provider: string,
   operation: "synthesize" | "transcribe" | "live",
   price: SpeechPrice,
+  options?: { beforeLock?: (tx: Prisma.TransactionClient) => Promise<void> },
 ) {
   const context = currentDbContext();
   if (!context) throw new Error("Speech admission requires the owning account context");
@@ -62,6 +63,7 @@ export async function admitSpeech(
   const id = randomUUID();
   await runAsSystem("Admit operator-funded speech for the authenticated account", () =>
     prisma.$transaction(async (tx) => {
+      if (options?.beforeLock) await options.beforeLock(tx);
       // One organization's admissions run one at a time, so concurrent requests cannot overspend.
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(
         'speech:' || (SELECT "organizationId" FROM spaces WHERE id = ${scope.spaceId}), 0))::text`;

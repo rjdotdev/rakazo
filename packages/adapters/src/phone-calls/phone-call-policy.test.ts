@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { TelephonyEmulator } from "../providers/telephony/emulator/telephony-emulator.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { preparePlaceCall } from "../runs/tools/run-tools-phone-calls.js";
+import { acquirePhoneLine } from "./phone-call-line.js";
 import { PhoneCallService } from "./phone-call-service.js";
 import { phoneCallToolAccess } from "./phone-call-tool-access.js";
 
@@ -208,5 +209,43 @@ describe("organization allowPhoneCalls policy", () => {
     expect(tx.$queryRaw).toHaveBeenCalledOnce();
     expect(createCall).not.toHaveBeenCalled();
     expect(dial).not.toHaveBeenCalled();
+  });
+
+  it("releases a newly bought phone number if calls are disabled before saving the line", async () => {
+    const telephony = new TelephonyEmulator();
+    const buy = vi
+      .spyOn(telephony, "buyNumber")
+      .mockResolvedValue({ externalId: "num-1", number: "+15550000009" });
+    const release = vi.spyOn(telephony, "releaseNumber").mockResolvedValue(undefined);
+    const createLine = vi.fn();
+    const findLine = vi.fn(async () => null);
+    const tx = {
+      $queryRaw: vi.fn(async () => []),
+      space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+      organization: { findUniqueOrThrow: vi.fn(async () => ({ allowPhoneCalls: false })) },
+      phoneLine: { create: createLine },
+    };
+    const prisma = {
+      phoneLine: { findUnique: findLine, count: vi.fn(async () => 0) },
+      $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
+    } as unknown as PrismaClient;
+
+    await expect(
+      acquirePhoneLine(
+        {
+          prisma,
+          telephony,
+          providerId: "emulator",
+          limits: { maxNumbers: 5 },
+          inboundUrl: "https://rakazo.test/api/phone-calls/inbound",
+        },
+        { spaceId: "space-1", userId: "user-1" },
+      ),
+    ).rejects.toBeInstanceOf(PhoneCallsDisabledError);
+    expect(buy).toHaveBeenCalledOnce();
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+    expect(createLine).not.toHaveBeenCalled();
+    expect(findLine).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledWith("num-1", expect.anything());
   });
 });
