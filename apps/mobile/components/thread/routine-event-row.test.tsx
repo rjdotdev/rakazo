@@ -110,6 +110,25 @@ it("reads the bot's key back and shows it with its URL, each ready to copy", asy
   expect(state.copy).toHaveBeenCalledWith("key-123");
 });
 
+it("shows the signature header instead of bearer auth for webhook presets", async () => {
+  state.rpc.mockResolvedValue({ secret: "whsec-123" });
+  act(() =>
+    root.render(
+      <WebhookKeyButton botId="bot-1" title="Linear issues" preset="linear" color="gray" />,
+    ),
+  );
+  await press();
+  await vi.waitFor(() => expect(state.alert).toHaveBeenCalled());
+  const [title, body, buttons] = state.alert.mock.calls[0]!;
+  expect(title).toBe("Linear issues");
+  expect(body).toBe(
+    "https://app.example.test/api/v1/bots/bot-1/webhook\n\nSigned with Linear-Signature\nwhsec-123",
+  );
+  expect(body).not.toContain("Bearer");
+  buttons[1].onPress();
+  expect(state.copy).toHaveBeenCalledWith("whsec-123");
+});
+
 it("asks the person to confirm it's them, and shows nothing when they decline", async () => {
   state.rpc.mockRejectedValue(identityRequired());
   state.confirmIdentity.mockResolvedValue(false);

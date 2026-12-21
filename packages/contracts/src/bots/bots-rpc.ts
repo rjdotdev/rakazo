@@ -159,15 +159,17 @@ export const botsRpc = {
     claimEmailAddress: oc
       .input(z.object({ botId: Id, name: BotEmailNameSchema }))
       .output(z.object({ address: z.string() })),
-    rotateWebhookSecret: oc
+    rotateWebhookSecret: oc.input(botId).output(
+      z.object({
+        secret: z.string(),
+        path: z.string(),
+        webhookConfigured: z.literal(true),
+      }),
+    ),
+    setWebhookSecret: oc
       .input(
         botId.extend({
-          secret: z
-            .string()
-            .trim()
-            .min(WEBHOOK_SECRET_MIN_LENGTH)
-            .max(WEBHOOK_SECRET_MAX_LENGTH)
-            .optional(),
+          secret: z.string().trim().min(WEBHOOK_SECRET_MIN_LENGTH).max(WEBHOOK_SECRET_MAX_LENGTH),
         }),
       )
       .output(

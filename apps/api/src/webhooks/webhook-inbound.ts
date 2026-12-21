@@ -15,6 +15,7 @@ import {
 import type { MessageBlock, RoutineEmailSenders } from "@rakazo/contracts";
 import type { RoutineEvent } from "@rakazo/core";
 import { inboundRoutineBlock, jsonEventField } from "@rakazo/core";
+import { WEBHOOK_PRESET_FILTER_FIELD } from "@rakazo/core/routine-presets";
 import type { Prisma, PrismaClient, SendUserMessageInput } from "@rakazo/db";
 import {
   accountDeactivated,
@@ -133,6 +134,7 @@ export function webhookRoutineEvent(
       return webhookMatchText(raw, payload, form);
     },
     field: (name) => {
+      if (name === WEBHOOK_PRESET_FILTER_FIELD) return undefined;
       if (form) return form.has(name) ? form.getAll(name) : undefined;
       return jsonEventField(payload, name);
     },

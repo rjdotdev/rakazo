@@ -48,6 +48,7 @@ import {
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { BotEmailAddressField } from "../../../components/BotEmailAddressField";
+import { ConfirmDialog } from "../../../components/ConfirmDialog";
 import { InfoTooltip } from "../../../components/InfoTooltip";
 import { authClient } from "../../../lib/auth/auth";
 import { useSave } from "../../../lib/query/query";
@@ -447,10 +448,12 @@ export function InboundTriggerCard({
   const { t } = useLingui();
   const id = useId();
   const [editingSecret, setEditingSecret] = useState(false);
+  const [confirmingSecret, setConfirmingSecret] = useState(false);
   const [customSecret, setCustomSecret] = useState("");
   const saveSecret = useSave({
     save: async (value: string) => (onSetSecret ? onSetSecret(value) : false),
     onSaved: (ok) => {
+      setConfirmingSecret(false);
       if (ok) {
         setCustomSecret("");
         setEditingSecret(false);
@@ -571,7 +574,9 @@ export function InboundTriggerCard({
             <Button
               size="xs"
               disabled={!canSaveSecret}
-              onClick={() => saveSecret.run(trimmedSecret)}
+              onClick={() =>
+                configured ? setConfirmingSecret(true) : saveSecret.run(trimmedSecret)
+              }
             >
               {saveSecret.pending ? t`Saving…` : t`Save secret`}
             </Button>
@@ -580,6 +585,7 @@ export function InboundTriggerCard({
               size="xs"
               disabled={saveSecret.pending}
               onClick={() => {
+                setConfirmingSecret(false);
                 setCustomSecret("");
                 setEditingSecret(false);
               }}
@@ -588,6 +594,21 @@ export function InboundTriggerCard({
             </Button>
           </div>
         </div>
+      ) : null}
+      {confirmingSecret && onSetSecret ? (
+        <ConfirmDialog
+          onCancel={() => setConfirmingSecret(false)}
+          title={<Trans>Replace bot signing secret?</Trans>}
+          description={
+            <Trans>
+              This immediately replaces the secret shared by all webhook and Git event routines on
+              this bot, even if you discard this draft.
+            </Trans>
+          }
+          confirmLabel={saveSecret.pending ? t`Saving…` : t`Replace secret`}
+          busy={saveSecret.pending}
+          onConfirm={() => saveSecret.run(trimmedSecret)}
+        />
       ) : null}
       {presetHeader && presetFields ? (
         <div className="mt-2 space-y-0.5 px-0.5 text-body-sm text-muted-foreground">

@@ -28,6 +28,7 @@ import { NativeActionButton } from "../components/native/native-action-button";
 import { RoutineEmailTrigger } from "../components/routines/routine-email-trigger";
 import { RoutineEndDate } from "../components/routines/routine-end-date";
 import { RoutineScheduleEditor } from "../components/routines/routine-schedule-editor";
+import { WebhookSecretRow } from "../components/routines/webhook-secret-row";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -47,7 +48,7 @@ import { iosAtLeast } from "../lib/native/native-controls";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import type { RoutineWebTrigger } from "../lib/routines/routine";
-import { deviceTimeZone, routineTriggerRows, routineWebTriggers } from "../lib/routines/routine";
+import { deviceTimeZone, routineTriggerEntries, routineWebTriggers } from "../lib/routines/routine";
 import type { MobileRoutineDraft } from "../lib/routines/routine-draft";
 import {
   draftWebTriggers,
@@ -192,10 +193,8 @@ function RoutineView({
     save: (_, send) => send("routines/testRun", { routineId: routine.id }),
     onFailed: (cause) => Alert.alert(t`Could not run routine`, errorText(cause, t`Try again.`)),
   });
-  const triggers = routineTriggerRows(routine, deviceTimeZone());
-  const webhookLabel = routineWebTriggers(routine).find(
-    (trigger) => trigger.key === "webhookEnabled",
-  )?.label;
+  const triggers = routineTriggerEntries(routine, deviceTimeZone());
+  const webhookTrigger = triggers.find((trigger) => trigger.isWebhook);
   const nextRun =
     !routine.active || !routine.nextRunAt
       ? null
@@ -282,20 +281,22 @@ function RoutineView({
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
           <SettingsRow
-            key={trigger}
-            title={trigger}
+            key={trigger.key}
+            title={trigger.label}
             trailing={
               // The key is the bot creator's, whoever owns the routine, as in the chat row.
-              trigger === webhookLabel ? (
+              trigger.isWebhook ? (
                 <WebhookKeyButton
                   botId={botId}
                   title={routine.name}
+                  preset={trigger.webhookPreset}
                   color={tokens.mutedForeground}
                 />
               ) : undefined
             }
           />
         ))}
+        {webhookTrigger?.webhookPreset ? <WebhookSecretRow botId={botId} /> : null}
         {nextRun ? <SettingsRow key="next" title={t`Next run`} value={nextRun} /> : null}
         {routine.endsAt ? (
           <SettingsRow

@@ -43,6 +43,7 @@ export const ROSTER_PROCEDURES: Record<string, RosterScope> = {
   "bots.restore": actorSpace,
   "bots.remove": actorSpace,
   "bots.rotateWebhookSecret": actorSpace,
+  "bots.setWebhookSecret": actorSpace,
   "bots.ensureWebhookSecret": actorSpace,
   "onboarding.firstBot": actorSpace,
   "groups.create": actorSpace,

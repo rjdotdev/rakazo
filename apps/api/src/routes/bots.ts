@@ -83,6 +83,7 @@ import { enqueueBotIntroRun } from "../bots/bot-intro.js";
 import { validateBotModelUpdate } from "../bots/bot-model-update.js";
 import { loadBotForRemoval, memberComputersOnModeSwitch } from "../bots/bot-removal.js";
 import { anySharedAsTemplate } from "../bots/bot-template-shares.js";
+import { replaceWebhookSecret } from "../bots/bot-webhook-secret.js";
 import {
   botEmailAddress,
   botEmailAddresses,
@@ -654,29 +655,19 @@ export function botsRoutes(ctx: RouterContext) {
         if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
         return claimBotEmailAddress(deps.prisma, deps.env.inboundEmailDomain, bot.id, input.name);
       }),
-      rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(async ({ context, input }) => {
-        const bot = await repos.getBot(context.actor, input.botId);
-        // Webhook runs act as the bot's creator, so only the creator can issue its secret.
-        if (bot.userId !== context.actor.userId) throw new ORPCError("FORBIDDEN");
-        const plaintext = await storeBotWebhookKey(
-          { prisma: deps.prisma, secretStore: deps.secrets },
-          bot,
-          {
-            operationId: "bots.rotateWebhookSecret",
-            traceId: "bots.rotateWebhookSecret",
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-            signal: context.signal ?? new AbortController().signal,
-          },
-          { replace: true, secret: input.secret },
-        );
-        if (!plaintext) throw new ClientError("NOT_FOUND", "Not Found");
-        return {
-          secret: plaintext,
-          path: botInboundPath(bot.id, "webhook"),
-          webhookConfigured: true as const,
-        };
-      }),
+      rotateWebhookSecret: authed.bots.rotateWebhookSecret.handler(async ({ context, input }) =>
+        replaceWebhookSecret(deps, repos, context, input.botId, "bots.rotateWebhookSecret"),
+      ),
+      setWebhookSecret: authed.bots.setWebhookSecret.handler(async ({ context, input }) =>
+        replaceWebhookSecret(
+          deps,
+          repos,
+          context,
+          input.botId,
+          "bots.setWebhookSecret",
+          input.secret,
+        ),
+      ),
       ensureWebhookSecret: authed.bots.ensureWebhookSecret.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
         const existing = {

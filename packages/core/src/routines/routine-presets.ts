@@ -58,5 +58,6 @@ export {
   webhookFiltersWithoutPreset,
   webhookPresetById,
   webhookPresetFromFilters,
+  withWebhookPreset,
   withWebhookPresetFilter,
 } from "./webhook-presets.js";

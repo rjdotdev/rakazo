@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { botInboundUrl, isIdentityConfirmationRequired } from "@rakazo/contracts";
 import { errorCode } from "@rakazo/core";
+import type { WebhookPresetId } from "@rakazo/core/routine-presets";
+import { webhookPresetById } from "@rakazo/core/routine-presets";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import * as Clipboard from "expo-clipboard";
 import { useIsFocused } from "expo-router";
@@ -63,14 +65,17 @@ function createStyles() {
 export function WebhookKeyButton({
   botId,
   title,
+  preset,
   color,
 }: {
   botId: string;
   title: string;
+  preset?: WebhookPresetId | null;
   color: string;
 }) {
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
+  const presetInfo = webhookPresetById(preset);
   // A key or failure that arrives after the person left this chat is never shown over another one.
   const focused = useRef(false);
   focused.current = useIsFocused();
@@ -82,9 +87,12 @@ export function WebhookKeyButton({
       const url = publishedUrl ?? botInboundUrl(currentApiBase(), botId, "webhook");
       const copy = (text: string) =>
         void bestEffort("copy webhook", Clipboard.setStringAsync(text));
-      Alert.alert(title, `${url}\n\nAuthorization: Bearer ${secret}`, [
+      const body = presetInfo
+        ? `${url}\n\n${t`Signed with ${presetInfo.signatureHeader}`}\n${secret}`
+        : `${url}\n\nAuthorization: Bearer ${secret}`;
+      Alert.alert(title, body, [
         { text: t`Copy URL`, onPress: () => copy(url) },
-        { text: t`Copy key`, onPress: () => copy(secret) },
+        { text: presetInfo ? t`Copy secret` : t`Copy key`, onPress: () => copy(secret) },
         { text: t`Done`, style: "cancel" },
       ]);
     },

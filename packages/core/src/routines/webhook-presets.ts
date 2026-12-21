@@ -68,21 +68,29 @@ export function withWebhookPresetFilter(
   return preset ? { ...rest, [WEBHOOK_PRESET_FILTER_FIELD]: [preset] } : rest;
 }
 
-/** Strips `webhook_preset` from webhook filters for display where the preset name is already shown. */
-export function webhookFiltersWithoutPreset(filters: RoutineEventFilters): RoutineEventFilters {
-  const webhook = filters.webhook;
-  if (!webhook?.where || !webhookPresetFromFilters(filters)) return filters;
-  const where = withWebhookPresetFilter(webhook.where, null);
+/** Returns `filters` with `webhook.where.webhook_preset` set to `preset`, or removed when null. */
+export function withWebhookPreset(
+  filters: RoutineEventFilters,
+  preset: WebhookPresetId | null,
+): RoutineEventFilters {
+  const previous = filters.webhook;
+  const where = withWebhookPresetFilter(previous?.where, preset);
   const hasWhere = Object.keys(where).length > 0;
-  if (!webhook.contains && !hasWhere) {
+  if (!previous?.contains && !hasWhere) {
     const { webhook: _dropped, ...rest } = filters;
     return rest;
   }
   return {
     ...filters,
     webhook: {
-      ...(webhook.contains ? { contains: webhook.contains } : {}),
+      ...(previous?.contains ? { contains: previous.contains } : {}),
       ...(hasWhere ? { where } : {}),
     },
   };
+}
+
+/** Strips `webhook_preset` from webhook filters for display where the preset name is already shown. */
+export function webhookFiltersWithoutPreset(filters: RoutineEventFilters): RoutineEventFilters {
+  if (!filters.webhook?.where || !webhookPresetFromFilters(filters)) return filters;
+  return withWebhookPreset(filters, null);
 }

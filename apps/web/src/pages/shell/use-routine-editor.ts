@@ -132,11 +132,13 @@ export function useRoutineEditor({
     }
     // Serialize all replacements per bot so overlapping rotate/save calls cannot show a revoked key.
     const generation = bumpWebhookKeyGeneration(botId);
+    hideWebhookSecret(botId);
     const previous = webhookKeyReplaceRef.current.get(botId) ?? Promise.resolve();
     const next = previous.then(async () => {
-      const { secret } = await rpc.bots.rotateWebhookSecret(
-        customSecret !== undefined ? { botId, secret: customSecret } : { botId },
-      );
+      const { secret } =
+        customSecret !== undefined
+          ? await rpc.bots.setWebhookSecret({ botId, secret: customSecret })
+          : await rpc.bots.rotateWebhookSecret({ botId });
       applyWebhookSecret(botId, generation, secret);
     });
     const tail = next.then(
@@ -276,6 +278,7 @@ export function useRoutineEditor({
           changeWebhookSecret(active.id, true, customSecret),
         onRevealWebhook: async () => {
           const targetBotId = active.id;
+          if (webhookKeyReplaceRef.current.has(targetBotId)) return;
           const request = routineSaveRequest.current;
           const generation = webhookKeyGenerations.current.get(targetBotId) ?? 0;
           // A reveal that lands after the person left this routine, or after a rotation, shows nothing.

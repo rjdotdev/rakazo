@@ -49,10 +49,29 @@ vi.mock("./routine", async () => {
   );
   return {
     deviceTimeZone: () => "UTC",
-    routineTriggerRows: (routine: { webhookEnabled?: boolean }) => [
-      "Every day at 9:00 AM",
-      ...(routine.webhookEnabled ? ["Webhook"] : []),
-    ],
+    routineTriggerEntries: (routine: {
+      webhookEnabled?: boolean;
+      eventFilters?: import("@rakazo/contracts").RoutineEventFilters;
+    }) => {
+      const preset = routine.webhookEnabled
+        ? webhookPresetById(webhookPresetFromFilters(routine.eventFilters))
+        : undefined;
+      const contains = routine.eventFilters?.webhook?.contains;
+      const base = preset ? `${preset.name} webhook` : "Webhook";
+      return [
+        { key: "cron:0", label: "Every day at 9:00 AM" },
+        ...(routine.webhookEnabled
+          ? [
+              {
+                key: "webhookEnabled",
+                label: contains?.length ? `${base} with ${contains.join(", ")}` : base,
+                isWebhook: true,
+                webhookPreset: preset?.id ?? null,
+              },
+            ]
+          : []),
+      ];
+    },
     routineWebTriggers: (routine: {
       webhookEnabled?: boolean;
       messageProvider?: string | null;
@@ -118,6 +137,9 @@ vi.mock("../../components/ui/growing-text-input", () => ({ GrowingTextInput: () 
 vi.mock("../../components/routines/routine-end-date", () => ({ RoutineEndDate: () => null }));
 vi.mock("../../components/routines/routine-email-trigger", () => ({
   RoutineEmailTrigger: () => null,
+}));
+vi.mock("../../components/routines/webhook-secret-row", () => ({
+  WebhookSecretRow: () => createElement("span", null, "Use existing secret"),
 }));
 vi.mock("../../components/bots/bot-email", () => ({
   useBotEmail: () => ({ address: null, ownerDomain: "", setAddress: () => undefined }),
@@ -391,6 +413,25 @@ it("offers the webhook key on another member's routine, for the bot's creator", 
   });
   await act(async () => root.render(createElement(RoutineDetail)));
   expect(container.textContent).toContain("Show webhook key");
+  expect(container.textContent).not.toContain("Use existing secret");
+});
+
+it("keeps the webhook key and provider secret action visible for filtered preset routines", async () => {
+  state.useBotRoutines.mockReturnValue({
+    routines: [
+      {
+        ...routine,
+        webhookEnabled: true,
+        eventFilters: {
+          webhook: { contains: ["urgent"], where: { webhook_preset: ["linear"] } },
+        },
+      },
+    ],
+  });
+  await act(async () => root.render(createElement(RoutineDetail)));
+  expect(container.textContent).toContain("Linear webhook with urgent");
+  expect(container.textContent).toContain("Show webhook key");
+  expect(container.textContent).toContain("Use existing secret");
 });
 
 async function startDelete() {

@@ -13,7 +13,7 @@ import {
   routinePreferenceUpdate,
 } from "@rakazo/core";
 import type { WebhookPresetId } from "@rakazo/core/routine-presets";
-import { webhookPresetFromFilters, withWebhookPresetFilter } from "@rakazo/core/routine-presets";
+import { webhookPresetFromFilters, withWebhookPreset } from "@rakazo/core/routine-presets";
 import type { RoutineWebTrigger } from "./routine";
 import { routineWebTriggers } from "./routine";
 
@@ -36,26 +36,6 @@ export type MobileRoutineDraft = RoutineDraft &
     /** Preset discriminator persisted under eventFilters.webhook.where.webhook_preset. */
     webhookPreset?: WebhookPresetId | null;
   };
-
-function filtersWithWebhookPreset(
-  filters: RoutineEventFilters,
-  preset: WebhookPresetId | null,
-): RoutineEventFilters {
-  const previous = filters.webhook;
-  const where = withWebhookPresetFilter(previous?.where, preset);
-  const hasWhere = Object.keys(where).length > 0;
-  if (!previous?.contains && !hasWhere) {
-    const { webhook: _dropped, ...rest } = filters;
-    return rest;
-  }
-  return {
-    ...filters,
-    webhook: {
-      ...(previous?.contains ? { contains: previous.contains } : {}),
-      ...(hasWhere ? { where } : {}),
-    },
-  };
-}
 
 function eventFiltersForDraft(
   filters: RoutineEventFilters,
@@ -85,7 +65,7 @@ export function routineWithDraftTriggers<
     ...(draft.messageProvider !== undefined ? { messageProvider: draft.messageProvider } : {}),
     ...(draft.watch === null ? { watch: null } : {}),
     ...(draft.webhookPreset !== undefined
-      ? { eventFilters: filtersWithWebhookPreset(routine.eventFilters ?? {}, draft.webhookPreset) }
+      ? { eventFilters: withWebhookPreset(routine.eventFilters ?? {}, draft.webhookPreset) }
       : {}),
   };
 }
@@ -150,7 +130,7 @@ function routineChanges(draft: MobileRoutineDraft, routine: Routine) {
     draft.webhookEnabled !== false
       ? {
           eventFilters: eventFiltersForDraft(
-            filtersWithWebhookPreset(routine.eventFilters, draft.webhookPreset),
+            withWebhookPreset(routine.eventFilters, draft.webhookPreset),
             routineWithDraftTriggers(routine, draft),
             routine,
             draft.emailSenders,
@@ -266,7 +246,7 @@ export function routineSaveRequest(
           : {
               ...(draft.webhookEnabled ? { webhookEnabled: true } : {}),
               ...(draft.webhookEnabled && draft.webhookPreset
-                ? { eventFilters: filtersWithWebhookPreset({}, draft.webhookPreset) }
+                ? { eventFilters: withWebhookPreset({}, draft.webhookPreset) }
                 : {}),
               ...(draft.messageProvider ? { messageProvider: draft.messageProvider } : {}),
             }),
