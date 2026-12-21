@@ -226,15 +226,18 @@ describe("createPullRequestResolver", () => {
     expect(await resolver.pullRequest(scope, "https://github.com/acme/app/pull/3")).toEqual({
       preview: null,
       retry: true,
+      retryAfterMs: 30_000,
     });
+    clock += 10_000;
     const countBefore = fetchMock.mock.calls.length;
     expect(await resolver.pullRequest(scope, "https://github.com/acme/app/pull/4")).toEqual({
       preview: null,
       retry: true,
+      retryAfterMs: 20_000,
     });
     expect(fetchMock.mock.calls.length).toBe(countBefore);
 
-    clock += 30_001;
+    clock += 20_001;
     expect(
       (await resolver.pullRequest(scope, "https://github.com/acme/app/pull/4")).preview?.title,
     ).toBe("OK 4");
@@ -258,7 +261,7 @@ describe("createPullRequestResolver", () => {
 
     const first = resolver.pullRequest(scope, "https://github.com/acme/app/pull/10");
     const limited = await resolver.pullRequest(scope, "https://github.com/acme/app/pull/11");
-    expect(limited).toEqual({ preview: null, retry: true });
+    expect(limited).toEqual({ preview: null, retry: true, retryAfterMs: 30_000 });
 
     slowOk.resolve(Response.json(ghPayload({ title: "Slow OK" })));
     expect((await first).preview?.title).toBe("Slow OK");
@@ -267,6 +270,7 @@ describe("createPullRequestResolver", () => {
     expect(await resolver.pullRequest(scope, "https://github.com/acme/app/pull/12")).toEqual({
       preview: null,
       retry: true,
+      retryAfterMs: 30_000,
     });
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });

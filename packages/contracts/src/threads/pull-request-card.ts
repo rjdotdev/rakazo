@@ -25,6 +25,8 @@ export type PullRequestPreview = z.infer<typeof PullRequestPreviewSchema>;
 export const PullRequestPreviewAnswerSchema = z.object({
   preview: PullRequestPreviewSchema.nullable(),
   retry: z.boolean().optional(),
+  /** Milliseconds until a rate-limited credential scope may be retried. */
+  retryAfterMs: z.number().int().nonnegative().optional(),
 });
 export type PullRequestPreviewAnswer = z.infer<typeof PullRequestPreviewAnswerSchema>;
 
@@ -104,9 +106,7 @@ export const GITHUB_PULL_REQUEST_HOST: PullRequestHostDescriptor = {
   },
 };
 
-export const DEFAULT_PULL_REQUEST_HOSTS: readonly PullRequestHostDescriptor[] = [
-  GITHUB_PULL_REQUEST_HOST,
-];
+const DEFAULT_PULL_REQUEST_HOSTS: readonly PullRequestHostDescriptor[] = [GITHUB_PULL_REQUEST_HOST];
 
 /**
  * Parses an HTTPS pull request URL using `new URL()` and pathname segments only.

@@ -1,6 +1,7 @@
 import { Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { PullRequestPreview, PullRequestStatus } from "@rakazo/contracts";
+import { parsePullRequestUrl } from "@rakazo/contracts";
 import { Badge, cn } from "@rakazo/ui-web";
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
 import type { MouseEvent } from "react";
@@ -27,18 +28,19 @@ function statusLabel(status: PullRequestStatus) {
   return <Trans>closed</Trans>;
 }
 
-export function PullRequestCard({ preview }: { preview: PullRequestPreview }) {
+export function PullRequestCard({ preview, href }: { preview: PullRequestPreview; href?: string }) {
   const { open, dialog } = useExternalLinkOpener();
+  const targetUrl = href && parsePullRequestUrl(href) ? href : preview.url;
   const Icon = statusIcon(preview.status);
   const hold = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
-    open(preview.url);
+    open(targetUrl);
   };
   return (
     <>
       <a
-        href={preview.url}
+        href={targetUrl}
         target="_blank"
         rel="noreferrer noopener"
         className="block max-w-full no-underline"

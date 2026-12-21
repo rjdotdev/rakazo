@@ -1,6 +1,7 @@
 import type { PullRequestPreviewAnswer, PullRequestRef } from "@rakazo/contracts";
 import { pullRequestCacheId } from "@rakazo/contracts";
 import type { ResolveHostname } from "../../network/network-address.js";
+import { BUSY, concurrencyLimit } from "../../web/concurrency-limit.js";
 import type {
   PullRequestCredential,
   PullRequestFetchResult,
@@ -64,7 +65,7 @@ export function createPullRequestResolver(
   const rateLimitTtlMs = options.limits?.rateLimitTtlMs ?? DEFAULT_RATE_LIMIT_TTL_MS;
   const maxEntries = options.limits?.maxEntries ?? DEFAULT_MAX_ENTRIES;
   const deadlineMs = options.limits?.deadlineMs ?? DEFAULT_DEADLINE_MS;
-  const limit = createConcurrencyLimiter(
+  const limit = concurrencyLimit(
     options.limits?.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
     options.limits?.maxWaiting ?? DEFAULT_MAX_WAITING,
     options.limits?.maxWaitMs ?? DEFAULT_MAX_WAIT_MS,
@@ -121,7 +122,8 @@ export function createPullRequestResolver(
       const cooldownKey = JSON.stringify([provider.id, credential.scope]);
       const limitedUntil = providerRateLimitedUntil.get(cooldownKey);
       if (limitedUntil !== undefined) {
-        if (limitedUntil > now()) return { preview: null, retry: true };
+        const remainingMs = limitedUntil - now();
+        if (remainingMs > 0) return { preview: null, retry: true, retryAfterMs: remainingMs };
         providerRateLimitedUntil.delete(cooldownKey);
       }
       const pending = inFlight.get(cacheKey);
@@ -144,6 +146,7 @@ export function createPullRequestResolver(
           if (result.retry) {
             if (result.rateLimited) {
               providerRateLimitedUntil.set(cooldownKey, now() + rateLimitTtlMs);
+              return { preview: null, retry: true, retryAfterMs: rateLimitTtlMs };
             }
             return { preview: null, retry: true };
           }
@@ -159,48 +162,4 @@ export function createPullRequestResolver(
       return lookup;
     },
   };
-}
-
-const BUSY = Symbol("busy");
-
-function createConcurrencyLimiter(maxConcurrent: number, maxWaiting: number, maxWaitMs: number) {
-  let active = 0;
-  const waiting: Array<{ start: () => void; timer: ReturnType<typeof setTimeout> }> = [];
-  const next = () => {
-    while (active < maxConcurrent && waiting.length > 0) {
-      const item = waiting.shift();
-      if (!item) return;
-      clearTimeout(item.timer);
-      item.start();
-    }
-  };
-  return <T>(run: () => Promise<T>): Promise<T | typeof BUSY> =>
-    new Promise((resolve) => {
-      const start = () => {
-        active += 1;
-        run()
-          .then(resolve)
-          .finally(() => {
-            active -= 1;
-            next();
-          });
-      };
-      if (active < maxConcurrent) {
-        start();
-        return;
-      }
-      if (waiting.length >= maxWaiting) {
-        resolve(BUSY);
-        return;
-      }
-      const entry = {
-        start,
-        timer: setTimeout(() => {
-          const index = waiting.indexOf(entry);
-          if (index >= 0) waiting.splice(index, 1);
-          resolve(BUSY);
-        }, maxWaitMs),
-      };
-      waiting.push(entry);
-    });
 }

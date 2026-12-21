@@ -2,7 +2,7 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ChatMarkdown,
-  extractUniquePullRequestUrls,
+  extractUniquePullRequestEntries,
   LinkifiedText,
   plainTextLinkParts,
   withBlockMentions,
@@ -427,7 +427,11 @@ export const MessageView = memo(function MessageView({
         {messageContext}
         {soleNarrationPr ? (
           <SolePullRequestMessage
-            url={soleNarrationPr.url}
+            href={
+              visibleNarrationBlocks[0]!.kind === "text"
+                ? visibleNarrationBlocks[0]!.text.trim()
+                : soleNarrationPr.url
+            }
             side="start"
             hoverActions={hoverActions}
             fallback={narrationBubble}
@@ -801,23 +805,23 @@ export const MessageView = memo(function MessageView({
               return (
                 <SolePullRequestMessage
                   key={i}
-                  url={solePr.url}
+                  href={block.text.trim()}
                   side="end"
                   hoverActions={i === hoverAnchorIndex ? hoverActions : null}
                   fallback={userBubble}
                 />
               );
             }
-            const prUrls = extractUniquePullRequestUrls(
+            const prEntries = extractUniquePullRequestEntries(
               plainTextLinkParts(block.text).flatMap((part) =>
                 part.type === "link" ? [part.href] : [],
               ),
             );
-            if (prUrls.length === 0) return userBubble;
+            if (prEntries.length === 0) return userBubble;
             return (
               <div key={i} className="flex max-w-full flex-col items-end gap-2">
                 {userBubble}
-                <PullRequestCardList urls={prUrls} align="end" />
+                <PullRequestCardList entries={prEntries} />
               </div>
             );
           }
@@ -842,7 +846,7 @@ export const MessageView = memo(function MessageView({
               return (
                 <SolePullRequestMessage
                   key={i}
-                  url={solePr.url}
+                  href={block.text.trim()}
                   side="start"
                   hoverActions={i === hoverAnchorIndex ? hoverActions : null}
                   fallback={botBubble}

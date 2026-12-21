@@ -988,11 +988,5 @@ export {
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
 export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
-export type { PullRequestPreviews } from "./pull-request";
-export {
-  extractUniquePullRequestUrls,
-  invalidatePullRequestPreviews,
-  PullRequestPreviewsContext,
-  usePullRequestPreview,
-  usePullRequestPreviews,
-} from "./pull-request";
+export type { PullRequestLinkEntry, PullRequestPreviews } from "./pull-request";
+export { extractUniquePullRequestEntries, PullRequestPreviewsContext } from "./pull-request";

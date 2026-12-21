@@ -41,7 +41,7 @@ const basePreview: PullRequestPreview = {
   deletions: 18,
 };
 
-async function renderCard(preview: PullRequestPreview = basePreview) {
+async function renderCard(preview: PullRequestPreview = basePreview, href?: string) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
@@ -52,7 +52,7 @@ async function renderCard(preview: PullRequestPreview = basePreview) {
       <QueryClientProvider client={client}>
         <QueryUserProvider value="user-1">
           <MarkdownLinkPrompt>
-            <PullRequestCard preview={preview} />
+            <PullRequestCard preview={preview} href={href} />
           </MarkdownLinkPrompt>
         </QueryUserProvider>
       </QueryClientProvider>,
@@ -104,4 +104,12 @@ it("prompts before opening an untrusted PR link and opens trusted sites directly
   expect(document.querySelector("[role='alertdialog']")).toBeNull();
   expect(open).toHaveBeenCalledWith(basePreview.url, "_blank", "noopener,noreferrer");
   await trusted.cleanup();
+
+  const deepLink = "https://github.com/acme/app/pull/42?diff=unified#discussion_r1";
+  const deep = await renderCard(basePreview, deepLink);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(deep.link()?.getAttribute("href")).toBe(deepLink);
+  await act(async () => deep.link()?.click());
+  expect(open).toHaveBeenCalledWith(deepLink, "_blank", "noopener,noreferrer");
+  await deep.cleanup();
 });

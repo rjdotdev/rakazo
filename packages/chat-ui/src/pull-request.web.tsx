@@ -1,12 +1,8 @@
 import { parsePullRequestUrl, pullRequestCacheId } from "@rakazo/contracts";
-import type { ReactNode } from "react";
-import { Fragment, useContext } from "react";
-import {
-  extractUniquePullRequestUrls,
-  PullRequestPreviewsContext,
-  usePullRequestPreview,
-  usePullRequestPreviews,
-} from "./pull-request";
+import { useContext } from "react";
+import { LinkFaviconsPausedContext } from "./markdown";
+import type { PullRequestLinkEntry } from "./pull-request";
+import { extractUniquePullRequestEntries, PullRequestPreviewsContext } from "./pull-request";
 
 type ParagraphHast = {
   type?: string;
@@ -34,16 +30,16 @@ function solePullRequestHref(node: ParagraphHast | undefined): string | undefine
   });
   const only = parts.length === 1 ? parts[0] : undefined;
   if (only?.tagName !== "a") return undefined;
-  const href = hastHref(only);
+  const href = hastHref(only)?.trim();
   const hrefRef = href ? parsePullRequestUrl(href) : null;
   if (!hrefRef) return undefined;
   const text = hastPlainText(only);
   const textRef = text ? parsePullRequestUrl(text) : null;
   if (!textRef || pullRequestCacheId(textRef) !== pullRequestCacheId(hrefRef)) return undefined;
-  return hrefRef.url;
+  return href;
 }
 
-function paragraphPullRequestHrefs(node: ParagraphHast | undefined): string[] {
+function paragraphPullRequestEntries(node: ParagraphHast | undefined): PullRequestLinkEntry[] {
   const hrefs: string[] = [];
   const walk = (current: ParagraphHast | undefined) => {
     if (!current || current.tagName === "code" || current.tagName === "pre") return;
@@ -54,29 +50,7 @@ function paragraphPullRequestHrefs(node: ParagraphHast | undefined): string[] {
     for (const child of current.children ?? []) walk(child);
   };
   walk(node);
-  return extractUniquePullRequestUrls(hrefs);
-}
-
-function SolePullRequestParagraph({ href, fallback }: { href: string; fallback: ReactNode }) {
-  const source = useContext(PullRequestPreviewsContext);
-  const preview = usePullRequestPreview(source?.renderCard ? href : undefined);
-  if (preview && source?.renderCard) {
-    return <div className="my-1">{source.renderCard(preview)}</div>;
-  }
-  return fallback;
-}
-
-function PullRequestParagraphCards({ urls }: { urls: readonly string[] }) {
-  const source = useContext(PullRequestPreviewsContext);
-  const previews = usePullRequestPreviews(source?.renderCard ? urls : []);
-  if (!source?.renderCard || previews.length === 0) return null;
-  return (
-    <div className="my-2 flex flex-col gap-2">
-      {previews.map((preview) => (
-        <Fragment key={preview.url}>{source.renderCard?.(preview)}</Fragment>
-      ))}
-    </div>
-  );
+  return extractUniquePullRequestEntries(hrefs);
 }
 
 export function MarkdownParagraph({
@@ -84,15 +58,18 @@ export function MarkdownParagraph({
   children,
   ...props
 }: React.ComponentPropsWithoutRef<"p"> & { node?: ParagraphHast }) {
+  const source = useContext(PullRequestPreviewsContext);
+  const paused = useContext(LinkFaviconsPausedContext);
   const paragraph = <p {...props}>{children}</p>;
+  if (!source) return paragraph;
   const soleHref = solePullRequestHref(node);
-  if (soleHref) return <SolePullRequestParagraph href={soleHref} fallback={paragraph} />;
-  const urls = paragraphPullRequestHrefs(node);
-  if (urls.length === 0) return paragraph;
+  if (soleHref) return source.renderSole({ href: soleHref, paused, fallback: paragraph });
+  const entries = paragraphPullRequestEntries(node);
+  if (entries.length === 0) return paragraph;
   return (
     <>
       {paragraph}
-      <PullRequestParagraphCards urls={urls} />
+      {source.renderList({ entries, paused })}
     </>
   );
 }
