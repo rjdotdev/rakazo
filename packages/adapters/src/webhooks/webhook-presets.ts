@@ -4,14 +4,15 @@ import { isRecord, jsonEventField } from "@rakazo/core";
 import type { WebhookPreset, WebhookPresetId } from "@rakazo/core/routine-presets";
 import { WEBHOOK_PRESET_FILTER_FIELD, WEBHOOK_PRESETS } from "@rakazo/core/routine-presets";
 
-const HEX_SHA256 = /^[0-9a-f]{64}$/i;
 const PAGERDUTY_SIGNATURE_PREFIX = "v1=";
 
 type HeaderReader = (name: string) => string | undefined;
 type PresetFields = Record<string, EventFieldValue | EventFieldValue[] | undefined>;
 
 function matchesHexSha256(value: string, expected: Buffer): boolean {
-  return HEX_SHA256.test(value) && timingSafeEqual(Buffer.from(value, "hex"), expected);
+  if (value.length !== expected.byteLength * 2) return false;
+  const candidate = Buffer.from(value, "hex");
+  return candidate.byteLength === expected.byteLength && timingSafeEqual(candidate, expected);
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
