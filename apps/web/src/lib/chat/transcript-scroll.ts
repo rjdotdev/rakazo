@@ -62,7 +62,7 @@ export function firstReplyRow(
   for (const message of messages.slice(start)) {
     if (message.role === "user") continue;
     const row = element.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(message.id)}"]`);
-    if (row) return row;
+    if (row && !row.hidden && !row.closest("[hidden]")) return row;
   }
   return null;
 }

@@ -1,5 +1,4 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { ThreadItem } from "@rakazo/core";
 import { reconcileThreadScrollState } from "@rakazo/core";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
@@ -13,6 +12,7 @@ import type {
 import { Platform } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
+import type { MobileTranscriptItem } from "../../../components/thread/thread-message-list";
 import type { MobileMessage } from "../../api/mobile-types";
 import { helperHeaderOffset, helperOpenTarget } from "../../layout/helper-header-offset";
 import type { ThreadHistory } from "../thread-history";
@@ -57,7 +57,7 @@ export function useThreadListScroll({
     loadingOlderContent,
     pinnedScrollMetrics,
   } = history;
-  const list = useRef<FlatList<ThreadItem<MobileMessage>>>(null);
+  const list = useRef<FlatList<MobileTranscriptItem<MobileMessage>>>(null);
   const pinnedList = useRef<ScrollViewInstance>(null);
   const helperViewport = useRef<ViewInstance>(null);
   const helperScrollOffset = useRef(0);

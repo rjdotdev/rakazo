@@ -6,10 +6,17 @@ export {
 export { usePageRoutineConfirmation } from "./page-routine-action.js";
 
 import type { AnalyticsSurface, StarterCreditRecoveryInput } from "@rakazo/contracts";
-import type { ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
-import { listSearch, voiceChatDuration } from "@rakazo/core";
+import type { ApprovalStackMessage, ListSearchOptions, VoiceChatGroup } from "@rakazo/core";
+import { listSearch, resolveApprovalStackView, voiceChatDuration } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
-import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /** Mount with the recovery button. A quick tap can precede the impression response. */
 export function useStarterCreditRecovery(
@@ -80,4 +87,39 @@ export function useSecondsSince(key: unknown, running: boolean): number {
 export function useListSearch<T>(items: readonly T[], options: ListSearchOptions<T>) {
   const [query, setQuery] = useState("");
   return { query, setQuery, ...listSearch(items, query, options) };
+}
+
+/** Tracks approval stack expansion and selection by member id so surviving cards keep state. */
+export function useApprovalStackState() {
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const select = useCallback((messages: readonly ApprovalStackMessage[], messageId: string) => {
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      for (const message of messages) next.delete(message.id);
+      next.add(messageId);
+      return next;
+    });
+  }, []);
+
+  const toggleExpanded = useCallback((messages: readonly ApprovalStackMessage[]) => {
+    setExpandedIds((current) => {
+      const expanded = messages.some((message) => current.has(message.id));
+      const next = new Set(current);
+      for (const message of messages) {
+        if (expanded) next.delete(message.id);
+        else next.add(message.id);
+      }
+      return next;
+    });
+  }, []);
+
+  const viewFor = useCallback(
+    (messages: readonly ApprovalStackMessage[]) =>
+      resolveApprovalStackView(messages, expandedIds, selectedIds),
+    [expandedIds, selectedIds],
+  );
+
+  return { viewFor, select, toggleExpanded };
 }

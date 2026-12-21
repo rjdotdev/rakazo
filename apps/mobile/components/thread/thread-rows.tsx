@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ThreadItem } from "@rakazo/core";
+import { useApprovalStackState } from "@rakazo/chat-ui/hooks";
+
 import {
   answerableAskMessageIds,
   continuedSenderMessageIds,
   dismissableAskMessageIds,
+  groupTranscriptApprovalStacks,
   groupVoiceChats,
   memberName,
   messageAuthorName,
@@ -24,9 +26,12 @@ import { threadHeaderFloats } from "../../lib/thread/scroll/thread-edges";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
 import type { useThreadTranscript } from "../../lib/thread/thread-transcript";
 import { VoiceChatCard } from "../calls/VoiceChatCard";
+import { ApprovalStackHeader } from "./approval-stack";
 import { hasSenderLabelContent } from "./message-bubble";
 import type { MessageRowActions } from "./message-row";
 import { MessageRow } from "./message-row";
+import type { MobileTranscriptItem } from "./thread-message-list";
+import { threadItemKey } from "./thread-message-list";
 import { TimeSeparator } from "./time-separator";
 import { UnreadDivider } from "./unread-divider";
 
@@ -42,26 +47,29 @@ function retainSet<T>(previous: ReadonlySet<T>, next: Set<T>): ReadonlySet<T> {
   return previous;
 }
 
-function threadItemKey(item: ThreadItem<MobileMessage>): string {
-  return item.kind === "voiceChat" ? item.key : item.message.id;
+function sameMessages(previous: readonly MobileMessage[], next: readonly MobileMessage[]): boolean {
+  return (
+    previous.length === next.length && previous.every((message, index) => message === next[index])
+  );
 }
 
 function retainThreadItem(
-  previous: ThreadItem<MobileMessage> | undefined,
-  next: ThreadItem<MobileMessage>,
-): ThreadItem<MobileMessage> {
+  previous: MobileTranscriptItem<MobileMessage> | undefined,
+  next: MobileTranscriptItem<MobileMessage>,
+): MobileTranscriptItem<MobileMessage> {
   if (!previous || previous.kind !== next.kind) return next;
   if (previous.kind === "message" && next.kind === "message") {
     return previous.message === next.message ? previous : next;
   }
-  if (
-    previous.kind === "voiceChat" &&
-    next.kind === "voiceChat" &&
-    previous.key === next.key &&
-    previous.messages.length === next.messages.length &&
-    previous.messages.every((message, index) => message === next.messages[index])
-  ) {
-    return previous;
+  if (previous.kind === "voiceChat" && next.kind === "voiceChat") {
+    return previous.key === next.key && sameMessages(previous.messages, next.messages)
+      ? previous
+      : next;
+  }
+  if (previous.kind === "approvalStackHeader" && next.kind === "approvalStackHeader") {
+    return previous.key === next.key && sameMessages(previous.group.messages, next.group.messages)
+      ? previous
+      : next;
   }
   return next;
 }
@@ -177,13 +185,30 @@ export function useThreadRows({
     () => unreadDividerMessageId(visibleMessages, readSeq, snap?.olderCursor ?? null, userId),
     [visibleMessages, readSeq, snap?.olderCursor, userId],
   );
-  const prevItemsRef = useRef<Map<string, ThreadItem<MobileMessage>>>(new Map());
+  const stackState = useApprovalStackState();
+  const prevItemsRef = useRef<Map<string, MobileTranscriptItem<MobileMessage>>>(new Map());
   const prevContinuedSenderIds = useRef<ReadonlySet<string>>(new Set());
-  // Group calls in reading order, then reverse for the inverted list.
-  const { liveItems, continuedSenderIds } = useMemo(() => {
-    const rawItems = groupVoiceChats(visibleMessages);
-    const nextMap = new Map<string, ThreadItem<MobileMessage>>();
-    const retainedItems = rawItems.map((item) => {
+  // Group calls and approval stacks in reading order, flatten stacks so each card keeps its own
+  // FlatList key across group transitions, then reverse for the inverted list.
+  const { liveItems, stackGroups, continuedSenderIds } = useMemo(() => {
+    const breakBeforeIds = new Set(separatorIds);
+    if (unreadDividerId) breakBeforeIds.add(unreadDividerId);
+    const rawEntries = groupTranscriptApprovalStacks(
+      groupVoiceChats(visibleMessages),
+      breakBeforeIds,
+    );
+    const stackGroups = rawEntries.filter((entry) => entry.kind === "approvalStack");
+    const flatItems: MobileTranscriptItem<MobileMessage>[] = [];
+    for (const entry of rawEntries) {
+      if (entry.kind === "approvalStack") {
+        flatItems.push({ kind: "approvalStackHeader", key: entry.key, group: entry });
+        for (const message of entry.messages) flatItems.push({ kind: "message", message });
+      } else {
+        flatItems.push(entry);
+      }
+    }
+    const nextMap = new Map<string, MobileTranscriptItem<MobileMessage>>();
+    const retainedItems = flatItems.map((item) => {
       const key = threadItemKey(item);
       const retained = retainThreadItem(prevItemsRef.current.get(key), item);
       nextMap.set(key, retained);
@@ -193,22 +218,54 @@ export function useThreadRows({
     const nextContinued = retainSet(
       prevContinuedSenderIds.current,
       continuedSenderMessageIds(
-        retainedItems,
+        rawEntries.map((entry) =>
+          entry.kind === "approvalStack"
+            ? { kind: "message" as const, message: entry.messages[0]! }
+            : entry,
+        ),
         separatorIds,
         unreadDividerId,
         hasSenderLabelContent,
       ),
     );
     prevContinuedSenderIds.current = nextContinued;
-    return { liveItems: retainedItems.reverse(), continuedSenderIds: nextContinued };
+    return {
+      liveItems: retainedItems.reverse(),
+      stackGroups,
+      continuedSenderIds: nextContinued,
+    };
   }, [visibleMessages, separatorIds, unreadDividerId]);
+  const stackMetaByMessageId = useMemo(() => {
+    const map = new Map<string, { hidden: boolean; peek: 0 | 1 | 2; topGap: number }>();
+    for (const group of stackGroups) {
+      const view = stackState.viewFor(group.messages);
+      const peekCount: 1 | 2 = group.messages.length >= 3 ? 2 : 1;
+      for (let i = 0; i < group.messages.length; i++) {
+        const message = group.messages[i]!;
+        const isActive = i === view.activeIndex;
+        map.set(message.id, {
+          hidden: !view.expanded && !isActive,
+          peek: !view.expanded && isActive ? peekCount : 0,
+          topGap: view.expanded && i > 0 ? 8 : 6,
+        });
+      }
+    }
+    return map;
+  }, [stackGroups, stackState.viewFor]);
   const messagesById = useMemo(
     () => new Map((snap?.messages ?? []).map((message) => [message.id, message])),
     [snap?.messages],
   );
 
   const renderMessageRow = useCallback(
-    (message: MobileMessage, options?: { enableJump?: boolean; index?: number }) => {
+    (
+      message: MobileMessage,
+      options?: {
+        enableJump?: boolean;
+        index?: number;
+        stackMeta?: { hidden: boolean; peek: 0 | 1 | 2; topGap: number };
+      },
+    ) => {
       const parent = message.replyToMessageId
         ? messagesById.get(message.replyToMessageId)
         : undefined;
@@ -258,9 +315,14 @@ export function useThreadRows({
           canAnswer={!readOnly && answerableAskIds.has(message.id)}
           canDismiss={dismissableAskIds.has(message.id)}
           highlighted={highlightedMessageId === message.id}
-          separator={separatorIds.has(message.id)}
-          headerAdjacent={threadHeaderFloats() && message.id === visibleMessages[0]?.id}
-          unreadDivider={message.id === unreadDividerId}
+          separator={!options?.stackMeta && separatorIds.has(message.id)}
+          headerAdjacent={
+            !options?.stackMeta && threadHeaderFloats() && message.id === visibleMessages[0]?.id
+          }
+          unreadDivider={!options?.stackMeta && message.id === unreadDividerId}
+          stackHidden={options?.stackMeta?.hidden}
+          stackPeek={options?.stackMeta?.peek}
+          stackTopGap={options?.stackMeta?.topGap}
           markedUnread={message.id === markedUnreadMessageId}
           pinned={pinnedIds?.has(message.id)}
           authorName={
@@ -300,8 +362,15 @@ export function useThreadRows({
           </Fragment>
         );
       // Only the inverted list needs a wrapper to keep links below the message.
+      const hidden = options?.stackMeta?.hidden;
       return (
-        <View key={message.id} collapsable={false}>
+        <View
+          key={message.id}
+          collapsable={false}
+          accessibilityElementsHidden={hidden || undefined}
+          importantForAccessibility={hidden ? "no-hide-descendants" : undefined}
+          style={hidden ? { display: "none" } : undefined}
+        >
           {row}
           {links}
         </View>
@@ -347,68 +416,68 @@ export function useThreadRows({
   );
 
   const firstVisibleMessageId = visibleMessages[0]?.id;
-  const renderItemImplRef = useRef(({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
-    item.kind === "voiceChat" ? (
-      <View
-        style={[
-          rowStyles.row,
-          threadHeaderFloats() && item.messages[0]?.id === firstVisibleMessageId
-            ? { marginTop: 0 }
-            : undefined,
-        ]}
-      >
-        {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-          <TimeSeparator createdAt={item.messages[0].createdAt} />
-        ) : null}
-        {voiceChatHoldsMessage(item, unreadDividerId) ? (
-          <UnreadDivider
-            afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
+  const renderEntry = ({ item }: ListRenderItemInfo<MobileTranscriptItem<MobileMessage>>) => {
+    if (item.kind === "voiceChat") {
+      return (
+        <View
+          style={[
+            rowStyles.row,
+            threadHeaderFloats() && item.messages[0]?.id === firstVisibleMessageId
+              ? { marginTop: 0 }
+              : undefined,
+          ]}
+        >
+          {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
+            <TimeSeparator createdAt={item.messages[0].createdAt} />
+          ) : null}
+          {voiceChatHoldsMessage(item, unreadDividerId) ? (
+            <UnreadDivider
+              afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
+            />
+          ) : null}
+          <VoiceChatCard
+            callClock={callClock}
+            group={item}
+            selectedIds={selectedIds}
+            onToggleSelection={rowActions.toggleSelection}
+            onStartSelection={rowActions.startSelection}
           />
-        ) : null}
-        <VoiceChatCard
-          callClock={callClock}
-          group={item}
-          selectedIds={selectedIds}
-          onToggleSelection={rowActions.toggleSelection}
-          onStartSelection={rowActions.startSelection}
-        />
-      </View>
-    ) : (
-      renderMessageRow(item.message)
-    ),
-  );
-  renderItemImplRef.current = ({ item }: ListRenderItemInfo<ThreadItem<MobileMessage>>) =>
-    item.kind === "voiceChat" ? (
-      <View
-        style={[
-          rowStyles.row,
-          threadHeaderFloats() && item.messages[0]?.id === firstVisibleMessageId
-            ? { marginTop: 0 }
-            : undefined,
-        ]}
-      >
-        {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
-          <TimeSeparator createdAt={item.messages[0].createdAt} />
-        ) : null}
-        {voiceChatHoldsMessage(item, unreadDividerId) ? (
-          <UnreadDivider
-            afterSeparator={Boolean(item.messages[0] && separatorIds.has(item.messages[0].id))}
+        </View>
+      );
+    }
+    if (item.kind === "approvalStackHeader") {
+      const first = item.group.messages[0]!;
+      const view = stackState.viewFor(item.group.messages);
+      return (
+        <View
+          style={[
+            rowStyles.row,
+            threadHeaderFloats() && first.id === firstVisibleMessageId
+              ? { marginTop: 0 }
+              : undefined,
+          ]}
+        >
+          {separatorIds.has(first.id) ? <TimeSeparator createdAt={first.createdAt} /> : null}
+          {first.id === unreadDividerId ? (
+            <UnreadDivider afterSeparator={separatorIds.has(first.id)} />
+          ) : null}
+          <ApprovalStackHeader
+            group={item.group}
+            view={view}
+            onSelect={(messageId) => stackState.select(item.group.messages, messageId)}
+            onToggleExpanded={() => stackState.toggleExpanded(item.group.messages)}
           />
-        ) : null}
-        <VoiceChatCard
-          callClock={callClock}
-          group={item}
-          selectedIds={selectedIds}
-          onToggleSelection={rowActions.toggleSelection}
-          onStartSelection={rowActions.startSelection}
-        />
-      </View>
-    ) : (
-      renderMessageRow(item.message)
-    );
+        </View>
+      );
+    }
+    return renderMessageRow(item.message, { stackMeta: stackMetaByMessageId.get(item.message.id) });
+  };
+  const renderItemImplRef = useRef(renderEntry);
+  renderItemImplRef.current = renderEntry;
 
   const renderItem = useCallback(
-    (info: ListRenderItemInfo<ThreadItem<MobileMessage>>) => renderItemImplRef.current(info),
+    (info: ListRenderItemInfo<MobileTranscriptItem<MobileMessage>>) =>
+      renderItemImplRef.current(info),
     [],
   );
 
@@ -447,6 +516,7 @@ export function useThreadRows({
       columnWidth,
       userId,
       locale,
+      stackMetaByMessageId,
     }),
     [
       receipts,
@@ -481,6 +551,7 @@ export function useThreadRows({
       columnWidth,
       userId,
       locale,
+      stackMetaByMessageId,
     ],
   );
 

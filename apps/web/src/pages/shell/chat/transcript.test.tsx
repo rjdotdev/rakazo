@@ -735,3 +735,43 @@ it("centers a linked call message when the lazy transcript first mounts", async 
   expect(vi.mocked(HTMLElement.prototype.scrollIntoView).mock.contexts).toEqual([row]);
   expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
 });
+
+it("waits until an inactive stacked approval is revealed before scrolling and clearing the jump request", () => {
+  const mcp = (id: string, seq: number): ThreadMessage => ({
+    id,
+    threadId: "thread-1",
+    seq,
+    role: "bot",
+    runId: "run-1",
+    createdAt: "2026-12-20T12:00:00.000Z",
+    blocks: [
+      {
+        kind: "mcp_approval",
+        name: `Server ${id}`,
+        serverId: `server-${id}`,
+        transport: "streamable_http",
+        endpoint: "https://example.test/mcp",
+        needsOAuth: true,
+        status: "pending",
+      },
+    ],
+  });
+  vi.stubGlobal("CSS", { ...globalThis.CSS, escape: (id: string) => id });
+  HTMLElement.prototype.animate = vi.fn();
+  const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+  const visibilityAtScroll: boolean[] = [];
+  scrollIntoView.mockImplementation(function (this: HTMLElement) {
+    visibilityAtScroll.push(!this.hidden && !this.closest("[hidden]"));
+  });
+  const props = {
+    ...baseProps([mcp("m1", 1), mcp("m2", 2)]),
+    scrollRequest: { messageId: "m2", nonce: 7 },
+  };
+  render(props);
+  const row = container.querySelector<HTMLElement>('[data-message-id="m2"]');
+  expect(row).not.toBeNull();
+  expect(row?.hidden).toBe(false);
+  expect(visibilityAtScroll).toEqual([true]);
+  expect(scrollIntoView.mock.contexts).toEqual([row]);
+  expect(props.onScrollRequestHandled).toHaveBeenCalledTimes(1);
+});

@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
-import { useTimeout } from "@rakazo/chat-ui/hooks";
+import { useApprovalStackState, useTimeout } from "@rakazo/chat-ui/hooks";
 import type {
   BotAvatarSet,
   ComputerReleaseReason,
@@ -12,6 +12,7 @@ import type { ChildBotBlock, FoldedTranscript } from "@rakazo/core";
 import {
   continuedSenderMessageIds,
   expandPeerReplies,
+  groupTranscriptApprovalStacks,
   groupVoiceChats,
   isComposingProgress,
   isPeerReceiptBlocks,
@@ -44,11 +45,7 @@ import {
 } from "react";
 import { ActiveBotGlyph } from "../../../components/ai/CollaborationMarker";
 import { LazyVoiceChatCard } from "../../../components/call/LazyVoiceChatCard";
-import {
-  isDetachedRange,
-  lastSelectedText,
-  quoteDraftForSelection,
-} from "../../../lib/chat/quote-selection";
+import { ApprovalStackHeader, ApprovalStackPeek } from "../../../components/messages/ApprovalStack";
 import { messageHasVisibleBlocks } from "../../../lib/chat/tool-activity-view";
 import { TRANSCRIPT_CONTENT_PADDING } from "../../../lib/chat/transcript-layout";
 import {
@@ -60,17 +57,17 @@ import {
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { projectPageCards } from "../../../lib/pages/page-cards";
 import type { createSpaceRpc } from "../../../lib/query/rpc";
-import { useEventListener } from "../../../lib/use-event-listener";
 import type { ImportSetupTarget } from "../bots/import-setup-card";
 import { PointPanelContext } from "../point-ask/point-panel-context";
-import { isEditableTarget } from "../shell-shortcuts";
 import { TimeSeparator, UnreadDivider } from "./chat-context";
+import { FALLBACK_BOT_COLOR } from "./chat-shared";
 import { helperRowKey } from "./helper-details";
 import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
 import { QuoteSelectionButton } from "./quote-selection-button";
+import { useQuoteDraft } from "./use-quote-draft";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
 
@@ -328,15 +325,15 @@ export const Transcript = memo(function Transcript({
   useLayoutEffect(() => {
     committedSeparateAnswers.current = separateAnswers;
   }, [separateAnswers]);
-  const { visibleReceipts, items } = useMemo(() => {
+  const { visibleReceipts, voiceItems } = useMemo(() => {
     // A reply made only of quotes has no blocks of its own to show.
     const shown = (message: ThreadMessage) =>
       messageHasVisibleBlocks(message.blocks, showToolActivity) || Boolean(message.replyQuotes);
     const visibleReceipts = reactionView.visibleMessages.filter(shown);
-    const items = groupVoiceChats(reactionView.visibleMessages).filter(
+    const voiceItems = groupVoiceChats(reactionView.visibleMessages).filter(
       (item) => item.kind === "voiceChat" || shown(item.message),
     );
-    return { visibleReceipts, items };
+    return { visibleReceipts, voiceItems };
   }, [reactionView.visibleMessages, showToolActivity]);
   const exchanges = peerExchangeLines({ ...transcript, messages: visibleReceipts });
   const shownMessages = visibleReceipts.filter(
@@ -347,6 +344,12 @@ export const Transcript = memo(function Transcript({
   const unreadDividerId = pointPanel
     ? null
     : unreadDividerMessageId(shownMessages, unreadAfterSeq, olderCursor, meId);
+  const stackState = useApprovalStackState();
+  const items = useMemo(() => {
+    const breakBeforeIds = new Set(separatorIds);
+    if (unreadDividerId) breakBeforeIds.add(unreadDividerId);
+    return groupTranscriptApprovalStacks(voiceItems, breakBeforeIds);
+  }, [voiceItems, separatorIds, unreadDividerId]);
   // Remounted per chat, so each opened chat paints its latest rows before the full history.
   const [tailOnly, setTailOnly] = useState(true);
   useEffect(() => startTransition(() => setTailOnly(false)), []);
@@ -355,112 +358,25 @@ export const Transcript = memo(function Transcript({
   const showTail = tailOnly && !scrollRequest;
   const exchangeItems = pointPanel
     ? items.filter((item) =>
-        (item.kind === "voiceChat" ? item.messages : [item.message]).some((message) =>
+        (item.kind === "message" ? [item.message] : item.messages).some((message) =>
           pointPanel.inExchange(message, pointPanel.since),
         ),
       )
     : items;
   const shownItems = showTail ? exchangeItems.slice(-FIRST_FRAME_ROWS) : exchangeItems;
-  const continuedSenderIds = continuedSenderMessageIds(shownItems, separatorIds, unreadDividerId);
+  const continuedSenderIds = continuedSenderMessageIds(
+    shownItems.map((item) =>
+      item.kind === "approvalStack"
+        ? { kind: "message" as const, message: item.messages[0]! }
+        : item,
+    ),
+    separatorIds,
+    unreadDividerId,
+  );
   const activity = liveActivityLine(messages);
   const retrying = activity?.modelRetry;
   const activityLine = modelRetryLabel(activity) ?? (activity?.text.trim() || undefined);
   const workingLabel = activityLine ?? workingFallback(messages, workingRoutine);
-  const [quoteDraft, setQuoteDraft] = useState<{
-    message: ThreadMessage;
-    text: string;
-    range: Range;
-    /** The range's text when armed: a rewrite that removes one endpoint moves it without collapsing. */
-    rangeText: string;
-  } | null>(null);
-  const selectingWithMouse = useRef(false);
-  const applyQuote = useCallback(() => {
-    const selection = window.getSelection();
-    if (
-      !quoteDraft ||
-      !selection ||
-      selection.isCollapsed ||
-      !selection.rangeCount ||
-      isDetachedRange(quoteDraft.range) ||
-      quoteDraft.range.toString() !== quoteDraft.rangeText
-    ) {
-      return false;
-    }
-    const range = selection.getRangeAt(0);
-    if (
-      range.compareBoundaryPoints(Range.START_TO_START, quoteDraft.range) !== 0 ||
-      range.compareBoundaryPoints(Range.END_TO_END, quoteDraft.range) !== 0
-    ) {
-      return false;
-    }
-    // Clear the selection first: onQuote focuses the composer, and clearing afterwards drops its caret.
-    selection.removeAllRanges();
-    onQuote(quoteDraft.message, quoteDraft.text);
-    setQuoteDraft(null);
-    return true;
-  }, [onQuote, quoteDraft]);
-  useLayoutEffect(() => {
-    onQuoteShortcutChange?.(
-      quoteDraft ? () => !isEditableTarget(document.activeElement) && applyQuote() : null,
-    );
-    return () => onQuoteShortcutChange?.(null);
-  }, [onQuoteShortcutChange, applyQuote, quoteDraft]);
-
-  // A streaming edit can replace the selected nodes without firing selectionchange: replacing
-  // both endpoints collapses the range, replacing one moves it; the pill must not keep its
-  // stale placement either way.
-  useLayoutEffect(() => {
-    setQuoteDraft((prev) =>
-      prev && (isDetachedRange(prev.range) || prev.range.toString() !== prev.rangeText)
-        ? null
-        : prev,
-    );
-  }, [messages]);
-
-  const evaluateSelection = useCallback(() => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
-      setQuoteDraft(null);
-      return;
-    }
-    const range = selection.getRangeAt(0);
-    const contentOf = (node: Node) =>
-      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
-        "[data-quote-message-id]",
-      ) ?? null;
-    const startContent = contentOf(range.startContainer);
-    const endContent = contentOf(lastSelectedText(range));
-    // selection.toString() serializes the whole range (a Ctrl+A transcript is
-    // unbounded), so it only runs once both endpoints sit in one message.
-    const draft = quoteDraftForSelection(
-      {
-        startContent,
-        endContent,
-        text: startContent && startContent === endContent ? selection.toString() : "",
-      },
-      messageById,
-    );
-    setQuoteDraft((prev) => {
-      if (!draft) return null;
-      // Repeat firings for an unchanged selection reuse the draft so the
-      // transcript isn't re-rendered by every unrelated selection event. A
-      // moved selection (e.g. keyboard-selecting a second occurrence of the
-      // same text) must carry its new Range — the pill anchors to it.
-      if (
-        prev &&
-        prev.message === draft.message &&
-        prev.text === draft.text &&
-        prev.range.compareBoundaryPoints(Range.START_TO_START, range) === 0 &&
-        prev.range.compareBoundaryPoints(Range.END_TO_END, range) === 0
-      ) {
-        return prev;
-      }
-      return { ...draft, range, rangeText: range.toString() };
-    });
-  }, [messageById]);
-
-  // A click, selection or small nudge that ends near the end leaves the reader at the
-  // latest message, so new messages keep following; scrolling away beyond it does not.
   const followIfNearEnd = useCallback(() => {
     const element = scrollRef.current;
     if (
@@ -473,42 +389,12 @@ export const Transcript = memo(function Transcript({
       following.current = true;
     }
   }, [scrollRef, onLoadNewer]);
-
-  // Keyboard and assistive-tech selections never reach a mouseup, so the pill
-  // lifecycle listens on selectionchange; the mouse flag keeps it hidden while
-  // a drag is still in flight.
-  useEventListener(
-    document,
-    "mousedown",
-    (event) => {
-      selectingWithMouse.current = true;
-      if ((event.target as Element | null)?.closest?.("[data-quote-selection]")) return;
-      setQuoteDraft(null);
-    },
-    true,
-  );
-  useEventListener(
-    document,
-    "mouseup",
-    () => {
-      selectingWithMouse.current = false;
-      // Clicks and selection drags end here even when released over the composer.
-      followIfNearEnd();
-      evaluateSelection();
-    },
-    true,
-  );
-  useEventListener(document, "selectionchange", () => {
-    if (!selectingWithMouse.current) evaluateSelection();
-  });
-  // On window, so a handler on document (the phone drawer closing) consumes the key first.
-  useEventListener(window, "keydown", (event) => {
-    if (event.key === "Escape" && !event.defaultPrevented) setQuoteDraft(null);
-  });
-  // A drag that ends outside the window never fires document mouseup; reset
-  // the flag on blur so keyboard selections keep working afterwards.
-  useEventListener(window, "blur", () => {
-    selectingWithMouse.current = false;
+  const { quoteDraft, applyQuote } = useQuoteDraft({
+    messages,
+    messageById,
+    onQuote,
+    onQuoteShortcutChange,
+    onMouseUp: followIfNearEnd,
   });
   const snapToEnd = useCallback(() => {
     const element = scrollRef.current;
@@ -562,10 +448,10 @@ export const Transcript = memo(function Transcript({
   const scrollToRequestedMessage = useCallback(() => {
     if (!scrollRequest || scrolledJump.current === scrollRequest.nonce) return;
     const element = scrollRef.current;
-    const row = element?.querySelector(
+    const row = element?.querySelector<HTMLElement>(
       `[data-message-id="${CSS.escape(exchanges.lineOf.get(scrollRequest.messageId) ?? scrollRequest.messageId)}"]`,
     );
-    if (!element || !row) return;
+    if (!element || !row || row.hidden || row.closest("[hidden]")) return;
     scrolledJump.current = scrollRequest.nonce;
     previewWheelTop.current = null;
     following.current = false;
@@ -796,154 +682,217 @@ export const Transcript = memo(function Transcript({
               {t`Load earlier messages`}
             </Button>
           ) : null}
-          {shownItems.map((item) => {
-            if (item.kind === "voiceChat") {
-              return (
-                <div key={item.key}>
-                  {item.messages[0] && separatorIds.has(item.messages[0].id) ? (
+          {shownItems.flatMap((entry) => {
+            if (entry.kind === "voiceChat") {
+              return [
+                <div key={entry.key}>
+                  {entry.messages[0] && separatorIds.has(entry.messages[0].id) ? (
                     <TimeSeparator
-                      createdAt={item.messages[0].createdAt}
+                      createdAt={entry.messages[0].createdAt}
                       locale={i18n.locale || "en"}
                     />
                   ) : null}
-                  {voiceChatHoldsMessage(item, unreadDividerId) ? (
+                  {voiceChatHoldsMessage(entry, unreadDividerId) ? (
                     <UnreadDivider
                       afterSeparator={Boolean(
-                        item.messages[0] && separatorIds.has(item.messages[0].id),
+                        entry.messages[0] && separatorIds.has(entry.messages[0].id),
                       )}
                     />
                   ) : null}
                   <LazyVoiceChatCard
-                    group={item}
+                    group={entry}
                     revealMessageId={scrollRequest?.messageId}
                     onReveal={scrollToRequestedMessage}
                     onCallBack={onCallBack}
                   />
-                </div>
-              );
+                </div>,
+              ];
             }
-            const message = item.message;
-            const peerReceipt = isPeerReceiptBlocks(message.blocks);
-            const swipe = peerReceipt ? undefined : replySwipe(message);
-            const messageReactions = reactionView.reactions.get(message.id);
-            return (
-              <Fragment key={helperRowKey(message)}>
-                {separatorIds.has(message.id) ? (
-                  <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
-                ) : null}
-                {message.id === unreadDividerId ? (
-                  <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
-                ) : null}
-                <div
-                  data-message-id={message.id}
-                  className={peerReceipt ? "relative" : "group/message relative hover:z-[1]"}
-                >
+            const renderMessage = (
+              message: ThreadMessage,
+              stack?: { hidden: boolean; peek: 0 | 1 | 2 },
+            ) => {
+              const peerReceipt = isPeerReceiptBlocks(message.blocks);
+              const swipe = peerReceipt ? undefined : replySwipe(message);
+              const peek = stack?.peek ?? 0;
+              return (
+                <Fragment key={helperRowKey(message)}>
+                  {!stack && separatorIds.has(message.id) ? (
+                    <TimeSeparator createdAt={message.createdAt} locale={i18n.locale || "en"} />
+                  ) : null}
+                  {!stack && message.id === unreadDividerId ? (
+                    <UnreadDivider afterSeparator={separatorIds.has(message.id)} />
+                  ) : null}
                   <div
+                    data-message-id={message.id}
+                    hidden={Boolean(stack?.hidden)}
                     className={
-                      peerReceipt
-                        ? undefined
-                        : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
+                      stack?.hidden
+                        ? "hidden"
+                        : peerReceipt
+                          ? "relative"
+                          : stack
+                            ? "group/message relative -mt-0.5 hover:z-[1]"
+                            : "group/message relative hover:z-[1]"
                     }
                   >
                     <div
-                      {...swipe}
-                      data-testid={peerReceipt ? undefined : "message-bubble-frame"}
                       className={
                         peerReceipt
                           ? undefined
-                          : message.blocks.some(
-                                (block) =>
-                                  block.kind === "ask" ||
-                                  block.kind === "mcp_approval" ||
-                                  block.kind === "tool_question",
-                              )
-                            ? "relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl"
-                            : // Product cards scroll across the transcript, wider than a bubble, but
-                              // still leave room for the actions beside them.
-                              message.blocks.some((block) => block.kind === "products")
-                              ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
-                              : `relative ${
-                                  message.blocks.some(
-                                    (block) =>
-                                      block.kind === "app_connect" ||
-                                      block.kind === "page" ||
-                                      block.kind === "computer" ||
-                                      block.kind === "phone_call" ||
-                                      block.kind === "routine_event",
-                                  ) || pageView.pages.has(message.id)
-                                    ? "w-full"
-                                    : "w-fit"
-                                } min-w-0 ${bubbleFrameWidth(message.role)}`
+                          : `relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`
                       }
                     >
-                      {swipe ? (
-                        <Reply
-                          aria-hidden
-                          size={18}
-                          className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
-                        />
-                      ) : null}
-                      <MessageView
-                        artifactTarget={artifactTarget}
-                        message={message}
-                        separateAnswers={separateAnswers.get(message.id)}
-                        meId={meId}
-                        markedUnread={message.id === markedUnreadMessageId}
-                        mentions={mentionView.mentions.get(message.id)}
-                        pages={pageView.pages.get(message.id)}
-                        isPageSuperseded={pageView.isSuperseded}
-                        canAnswer={answerableAskIds.has(message.id)}
-                        canDismiss={dismissableAskIds.has(message.id)}
-                        onOpenBot={onOpenBot}
-                        onOpenPeerMessages={onOpenPeerMessages}
-                        peerExchange={exchanges.lines.get(message.id)}
-                        hideSenderLabel={continuedSenderIds.has(message.id)}
-                        onAnswer={onAnswer}
-                        speakerName={
+                      <div
+                        {...swipe}
+                        data-testid={peerReceipt ? undefined : "message-bubble-frame"}
+                        className={
                           peerReceipt
                             ? undefined
-                            : message.role === "bot"
-                              ? memberName?.(message.botId)
-                              : undefined
+                            : message.blocks.some(
+                                  (block) =>
+                                    block.kind === "ask" ||
+                                    block.kind === "mcp_approval" ||
+                                    block.kind === "tool_question",
+                                )
+                              ? `relative w-full min-w-0 max-w-[min(calc(100%_-_8rem),36rem)] [@media(hover:none)]:max-w-xl${peek === 2 ? " pb-3" : peek === 1 ? " pb-1.5" : ""}`
+                              : // Product cards scroll across the transcript, wider than a bubble, but
+                                // still leave room for the actions beside them.
+                                message.blocks.some((block) => block.kind === "products")
+                                ? "relative w-full min-w-0 max-w-[calc(100%_-_8rem)] [@media(hover:none)]:max-w-none"
+                                : `relative ${
+                                    message.blocks.some(
+                                      (block) =>
+                                        block.kind === "app_connect" ||
+                                        block.kind === "page" ||
+                                        block.kind === "computer" ||
+                                        block.kind === "phone_call" ||
+                                        block.kind === "routine_event",
+                                    ) || pageView.pages.has(message.id)
+                                      ? "w-full"
+                                      : "w-fit"
+                                  } min-w-0 ${bubbleFrameWidth(message.role)}`
                         }
-                        memberName={memberName}
-                        peerBot={peerBot}
-                        replyParent={
-                          message.replyToMessageId
-                            ? messageById.get(message.replyToMessageId)
-                            : undefined
-                        }
-                        onJumpToMessage={jumpToMessage}
-                        onRefresh={onRefresh}
-                        onBotChanged={onBotChanged}
-                        onAddRoutine={onAddRoutine}
-                        voiceReady={voiceReady}
-                        speaking={speakingMessageId === message.id}
-                        callHoldsSpeaker={callHoldsSpeaker}
-                        onSpeak={onSpeak}
-                        onOpenComputer={onOpenComputer}
-                        onReleaseComputer={onReleaseComputer}
-                        onOpenImportSetup={onOpenImportSetup}
-                        onOpenAgentImport={onOpenAgentImport}
-                        onOpenApprovalSettings={onOpenApprovalSettings}
-                        rpc={rpc}
-                        showToolActivity={showToolActivity}
-                        onReply={onReply}
-                        onMarkUnread={onMarkUnread}
-                        onReact={onReact}
-                      />
+                      >
+                        {swipe ? (
+                          <Reply
+                            aria-hidden
+                            size={18}
+                            className="pointer-events-none absolute -left-8 top-2.5 hidden text-muted-foreground [[data-reply-ready]>&]:block"
+                          />
+                        ) : null}
+                        <div className={peek > 0 ? "relative z-[1] min-w-0" : "contents"}>
+                          <MessageView
+                            artifactTarget={artifactTarget}
+                            message={message}
+                            separateAnswers={separateAnswers.get(message.id)}
+                            meId={meId}
+                            markedUnread={message.id === markedUnreadMessageId}
+                            mentions={mentionView.mentions.get(message.id)}
+                            pages={pageView.pages.get(message.id)}
+                            isPageSuperseded={pageView.isSuperseded}
+                            canAnswer={answerableAskIds.has(message.id)}
+                            canDismiss={dismissableAskIds.has(message.id)}
+                            onOpenBot={onOpenBot}
+                            onOpenPeerMessages={onOpenPeerMessages}
+                            peerExchange={exchanges.lines.get(message.id)}
+                            hideSenderLabel={Boolean(stack) || continuedSenderIds.has(message.id)}
+                            onAnswer={onAnswer}
+                            speakerName={
+                              peerReceipt
+                                ? undefined
+                                : message.role === "bot"
+                                  ? memberName?.(message.botId)
+                                  : undefined
+                            }
+                            memberName={memberName}
+                            peerBot={peerBot}
+                            replyParent={
+                              message.replyToMessageId
+                                ? messageById.get(message.replyToMessageId)
+                                : undefined
+                            }
+                            onJumpToMessage={jumpToMessage}
+                            onRefresh={onRefresh}
+                            onBotChanged={onBotChanged}
+                            onAddRoutine={onAddRoutine}
+                            voiceReady={voiceReady}
+                            speaking={speakingMessageId === message.id}
+                            callHoldsSpeaker={callHoldsSpeaker}
+                            onSpeak={onSpeak}
+                            onOpenComputer={onOpenComputer}
+                            onReleaseComputer={onReleaseComputer}
+                            onOpenImportSetup={onOpenImportSetup}
+                            onOpenAgentImport={onOpenAgentImport}
+                            onOpenApprovalSettings={onOpenApprovalSettings}
+                            rpc={rpc}
+                            showToolActivity={showToolActivity}
+                            onReply={onReply}
+                            onMarkUnread={onMarkUnread}
+                            onReact={onReact}
+                          />
+                        </div>
+                        {peek > 0 ? <ApprovalStackPeek layers={peek === 2 ? 2 : 1} /> : null}
+                      </div>
                     </div>
+                    {sideChats?.get(message.id)}
+                    {!peerReceipt ? (
+                      <MessageReactionChips
+                        reactions={reactionView.reactions.get(message.id)}
+                        align={message.role === "user" ? "end" : "start"}
+                      />
+                    ) : null}
                   </div>
-                  {sideChats?.get(message.id)}
-                  {!peerReceipt ? (
-                    <MessageReactionChips
-                      reactions={messageReactions}
-                      align={message.role === "user" ? "end" : "start"}
-                    />
-                  ) : null}
-                </div>
-              </Fragment>
-            );
+                </Fragment>
+              );
+            };
+            if (entry.kind === "message") return [renderMessage(entry.message)];
+            const first = entry.messages[0]!;
+            const view = stackState.viewFor(entry.messages);
+            const name = continuedSenderIds.has(first.id) ? undefined : memberName?.(first.botId);
+            const bot = first.botId ? peerBot(first.botId) : undefined;
+            const layers: 1 | 2 = entry.messages.length >= 3 ? 2 : 1;
+            return [
+              separatorIds.has(first.id) ? (
+                <TimeSeparator
+                  key={`${entry.key}:sep`}
+                  createdAt={first.createdAt}
+                  locale={i18n.locale || "en"}
+                />
+              ) : null,
+              first.id === unreadDividerId ? (
+                <UnreadDivider
+                  key={`${entry.key}:unread`}
+                  afterSeparator={separatorIds.has(first.id)}
+                />
+              ) : null,
+              <ApprovalStackHeader
+                key={entry.key}
+                group={entry}
+                view={view}
+                speaker={
+                  name
+                    ? {
+                        name,
+                        botId: first.botId,
+                        color: bot?.color ?? FALLBACK_BOT_COLOR,
+                        avatarSet: bot?.avatarSet,
+                      }
+                    : undefined
+                }
+                revealMessageId={scrollRequest?.messageId}
+                onReveal={scrollToRequestedMessage}
+                onSelect={(messageId) => stackState.select(entry.messages, messageId)}
+                onToggleExpanded={() => stackState.toggleExpanded(entry.messages)}
+              />,
+              ...entry.messages.map((message, index) => {
+                const isActive = index === view.activeIndex;
+                return renderMessage(message, {
+                  hidden: !view.expanded && !isActive,
+                  peek: !view.expanded && isActive ? layers : 0,
+                });
+              }),
+            ];
           })}
           {running && activity?.quotaRetryAt !== undefined ? (
             <div role="status" className="px-1 text-body text-muted-foreground">

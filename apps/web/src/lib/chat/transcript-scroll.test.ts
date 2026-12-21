@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  firstReplyRow,
   replyStartScrollTop,
   transcriptCanSnapAfterFrame,
   transcriptIsNearEnd,
@@ -55,5 +56,28 @@ describe("replyStartScrollTop", () => {
 
   it("stops with the reply's first line under the top padding once it would scroll away", () => {
     expect(replyStartScrollTop(view(1_037), row, 64)).toBe(536);
+  });
+});
+
+describe("firstReplyRow", () => {
+  it("skips hidden stacked approval rows and anchors on the visible card", () => {
+    const visible = { hidden: false, closest: () => null };
+    const hidden = { hidden: true, closest: () => hidden };
+    const element = {
+      querySelector: (selector: string) =>
+        selector.includes("m1") ? hidden : selector.includes("m2") ? visible : null,
+    } as unknown as HTMLElement;
+    const origCss = globalThis.CSS;
+    globalThis.CSS = { escape: (value: string) => value } as typeof CSS;
+    try {
+      const messages = [
+        { id: "u1", role: "user" },
+        { id: "m1", role: "bot" },
+        { id: "m2", role: "bot" },
+      ];
+      expect(firstReplyRow(element, messages, new Set(["u1"]))).toBe(visible);
+    } finally {
+      globalThis.CSS = origCss;
+    }
   });
 });
