@@ -74,13 +74,13 @@ export function createPullRequestResolver(
   const inFlight = new Map<string, Promise<PullRequestPreviewAnswer>>();
   const providerRateLimitedUntil = new Map<string, number>();
 
-  const remember = (key: string, answer: PullRequestPreviewAnswer, ttlMs: number) => {
-    cache.delete(key);
-    cache.set(key, { answer, expiresAt: now() + ttlMs });
-    while (cache.size > maxEntries) {
-      const oldest = cache.keys().next().value;
+  const remember = <V>(map: Map<string, V>, key: string, value: V) => {
+    map.delete(key);
+    map.set(key, value);
+    while (map.size > maxEntries) {
+      const oldest = map.keys().next().value;
       if (oldest === undefined) break;
-      cache.delete(oldest);
+      map.delete(oldest);
     }
   };
 
@@ -123,7 +123,10 @@ export function createPullRequestResolver(
       const limitedUntil = providerRateLimitedUntil.get(cooldownKey);
       if (limitedUntil !== undefined) {
         const remainingMs = limitedUntil - now();
-        if (remainingMs > 0) return { preview: null, retry: true, retryAfterMs: remainingMs };
+        if (remainingMs > 0) {
+          remember(providerRateLimitedUntil, cooldownKey, limitedUntil);
+          return { preview: null, retry: true, retryAfterMs: remainingMs };
+        }
         providerRateLimitedUntil.delete(cooldownKey);
       }
       const pending = inFlight.get(cacheKey);
@@ -145,13 +148,16 @@ export function createPullRequestResolver(
           if (result === BUSY) return { preview: null, retry: true };
           if (result.retry) {
             if (result.rateLimited) {
-              providerRateLimitedUntil.set(cooldownKey, now() + rateLimitTtlMs);
+              remember(providerRateLimitedUntil, cooldownKey, now() + rateLimitTtlMs);
               return { preview: null, retry: true, retryAfterMs: rateLimitTtlMs };
             }
             return { preview: null, retry: true };
           }
           const answer: PullRequestPreviewAnswer = { preview: result.preview };
-          remember(cacheKey, answer, result.preview ? foundTtlMs : missingTtlMs);
+          remember(cache, cacheKey, {
+            answer,
+            expiresAt: now() + (result.preview ? foundTtlMs : missingTtlMs),
+          });
           return answer;
         })
         .finally(() => {

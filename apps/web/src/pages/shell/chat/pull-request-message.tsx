@@ -127,7 +127,10 @@ function SolePullRequestView({
 }) {
   const entry = useMemo(() => toEntry(href), [href]);
   const query = useQuery(previewQueryOptions(scope, entry, paused));
-  const preview = paused || !entry ? null : (query.data?.preview ?? null);
+  const preview =
+    paused || !entry || query.isError || query.failureCount > 0
+      ? null
+      : (query.data?.preview ?? null);
   if (!preview || !entry) return fallback;
   if (side) {
     return (
@@ -165,7 +168,9 @@ function PullRequestCardsView({
   });
   if (paused) return null;
   const resolved = entries.flatMap((entry, index) => {
-    const preview = results[index]?.data?.preview;
+    const result = results[index];
+    const preview =
+      result && !result.isError && result.failureCount === 0 ? result.data?.preview : undefined;
     return preview ? [{ entry, preview }] : [];
   });
   if (resolved.length === 0) return null;

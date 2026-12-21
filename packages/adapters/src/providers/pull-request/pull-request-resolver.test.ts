@@ -274,4 +274,62 @@ describe("createPullRequestResolver", () => {
     });
     expect(fetchMock.mock.calls.length).toBe(callsBefore);
   });
+
+  it("bounds rate-limit cooldown entries by maxEntries while preserving recently checked active cooldowns", async () => {
+    let clock = 10_000;
+    let activeRev = "1";
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response("limited", { status: 429 }));
+    const resolver = createPullRequestResolver({
+      fetch: fetchMock,
+      resolveHostname: PUBLIC_DNS,
+      now: () => clock,
+      limits: { maxEntries: 2, rateLimitTtlMs: 30_000 },
+      resolveCredential: async () => ({ scope: `mcp:gh:${activeRev}` }),
+    });
+    const scope = { spaceId: "s1", userId: "u1" };
+
+    expect(await resolver.pullRequest(scope, PR_URL)).toEqual({
+      preview: null,
+      retry: true,
+      retryAfterMs: 30_000,
+    });
+    activeRev = "2";
+    expect(await resolver.pullRequest(scope, PR_URL)).toEqual({
+      preview: null,
+      retry: true,
+      retryAfterMs: 30_000,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Touch rev 1 while active so rev 2 becomes oldest.
+    clock += 5_000;
+    activeRev = "1";
+    expect(await resolver.pullRequest(scope, PR_URL)).toEqual({
+      preview: null,
+      retry: true,
+      retryAfterMs: 25_000,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Adding rev 3 evicts rev 2, keeping rev 1's active cooldown intact.
+    activeRev = "3";
+    expect(await resolver.pullRequest(scope, PR_URL)).toEqual({
+      preview: null,
+      retry: true,
+      retryAfterMs: 30_000,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    activeRev = "1";
+    expect(await resolver.pullRequest(scope, PR_URL)).toEqual({
+      preview: null,
+      retry: true,
+      retryAfterMs: 25_000,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    activeRev = "2";
+    await resolver.pullRequest(scope, PR_URL);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
 });

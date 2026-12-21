@@ -69,13 +69,8 @@ function isSafeRepoSegment(segment: string | undefined): segment is string {
 
 function parsePositiveIntegerSegment(segment: string | undefined): number | null {
   if (!segment || segment.length > MAX_PR_NUMBER_LENGTH) return null;
-  for (let i = 0; i < segment.length; i += 1) {
-    const code = segment.charCodeAt(i);
-    if (code < 48 || code > 57) return null;
-  }
   const value = Number(segment);
-  if (!Number.isSafeInteger(value) || value <= 0) return null;
-  return String(value) === segment ? value : null;
+  return Number.isSafeInteger(value) && value > 0 && String(value) === segment ? value : null;
 }
 
 function pathnameSegments(pathname: string): string[] {

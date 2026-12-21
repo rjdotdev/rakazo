@@ -412,3 +412,39 @@ it("scopes cached previews by user and Space so private metadata never crosses b
   expect(view.container.querySelector("[data-testid='pull-request-card']")).toBeNull();
   await view.cleanup();
 });
+
+it("falls back to plain link for both single and list views when refetch fails after a credential change", async () => {
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ preview: makePreview(80) })
+    .mockRejectedValue(Object.assign(new Error("unauthorized"), { status: 401 }));
+  const rpc = makeRpc(load);
+  const href = "https://github.com/acme/app/pull/80";
+  const entry = { href, canonicalUrl: href, id: "github:github.com:acme:app:80" };
+  const view = await mount(
+    <TranscriptPullRequestProvider rpc={rpc} meId="u1">
+      <SolePullRequestMessage
+        href={href}
+        side="start"
+        hoverActions={null}
+        fallback={<span data-testid="fb">fallback</span>}
+      />
+      <PullRequestCardList entries={[entry]} />
+    </TranscriptPullRequestProvider>,
+  );
+
+  await vi.waitFor(() => {
+    expect(view.container.querySelectorAll("[data-testid='pull-request-card']")).toHaveLength(2);
+  });
+  expect(load).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    await spaceChanged("integrations", view.client);
+  });
+  await vi.waitFor(() => {
+    expect(view.container.querySelectorAll("[data-testid='pull-request-card']")).toHaveLength(0);
+  });
+  expect(view.container.querySelector("[data-testid='fb']")).not.toBeNull();
+  expect(load).toHaveBeenCalledTimes(2);
+  await view.cleanup();
+});
