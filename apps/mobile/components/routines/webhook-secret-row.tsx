@@ -7,6 +7,7 @@ import { Alert, Modal, Platform, Text, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import { native, useMobileTokens } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
+import { beginWebhookKeyReplace } from "../../lib/routines/webhook-key-state";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsRow } from "../settings/settings-group";
 
@@ -19,7 +20,14 @@ export function WebhookSecretRow({ botId }: { botId: string }) {
   const focused = useRef(false);
   focused.current = useIsFocused();
   const saveSecret = useSave({
-    save: (secret: string, send) => send("bots/setWebhookSecret", { botId, secret }),
+    save: async (secret: string, send) => {
+      const finish = beginWebhookKeyReplace(botId);
+      try {
+        return await send("bots/setWebhookSecret", { botId, secret });
+      } finally {
+        finish();
+      }
+    },
     onSaved: () => {
       setDraft("");
       setOpen(false);

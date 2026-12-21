@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetI18nForTests } from "../../lib/i18n/i18n";
+import { beginWebhookKeyReplace } from "../../lib/routines/webhook-key-state";
 import { WebhookKeyButton } from "./routine-event-row";
 
 const state = vi.hoisted(() => ({
@@ -153,4 +154,24 @@ it("never shows a key that arrives after the person left the chat", async () => 
   act(() => root.render(<WebhookKeyButton botId="bot-1" title="Deploy check" color="gray" />));
   await act(async () => pending.resolve({ secret: "key-123" }));
   expect(state.alert).not.toHaveBeenCalled();
+});
+
+it("drops a pending reveal when the bot's secret is replaced and skips reveals while replacing", async () => {
+  const pending = deferred<{ secret: string }>();
+  state.rpc.mockReturnValueOnce(pending.promise);
+  await press();
+  await vi.waitFor(() => expect(state.rpc).toHaveBeenCalledTimes(1));
+
+  const finish = beginWebhookKeyReplace("bot-1");
+  await press();
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+
+  finish();
+  await act(async () => pending.resolve({ secret: "key-revoked" }));
+  expect(state.alert).not.toHaveBeenCalled();
+
+  state.rpc.mockResolvedValueOnce({ secret: "key-new" });
+  await press();
+  await vi.waitFor(() => expect(state.alert).toHaveBeenCalledTimes(1));
+  expect(state.alert.mock.calls[0]![1]).toContain("key-new");
 });

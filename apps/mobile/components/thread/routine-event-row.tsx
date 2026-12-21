@@ -15,6 +15,7 @@ import type { RoutineEventBlock } from "../../lib/messages/routine-event-label";
 import { routineEventLabel } from "../../lib/messages/routine-event-label";
 import { useThemedStyles } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
+import { isWebhookKeyReplacing, webhookKeyGeneration } from "../../lib/routines/webhook-key-state";
 import { NativeSymbol } from "../native/native-symbol";
 import { useIdentityConfirmation } from "../vault/confirm-identity";
 import type { MessageActionProps } from "./message-bubble";
@@ -76,14 +77,21 @@ export function WebhookKeyButton({
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const presetInfo = webhookPresetById(preset);
-  // A key or failure that arrives after the person left this chat is never shown over another one.
+  // A key or failure that arrives after leaving this chat or replacing the key is never shown.
   const focused = useRef(false);
   focused.current = useIsFocused();
+  const attemptGeneration = useRef(0);
+  const stale = () =>
+    !focused.current ||
+    isWebhookKeyReplacing(botId) ||
+    attemptGeneration.current !== webhookKeyGeneration(botId);
   const reveal = useSave({
-    save: (_input, send) =>
-      withIdentityConfirmation(() => send("bots/revealWebhookSecret", { botId })),
+    save: (_input, send) => {
+      attemptGeneration.current = webhookKeyGeneration(botId);
+      return withIdentityConfirmation(() => send("bots/revealWebhookSecret", { botId }));
+    },
     onSaved: ({ secret, url: publishedUrl }) => {
-      if (!focused.current) return;
+      if (stale()) return;
       const url = publishedUrl ?? botInboundUrl(currentApiBase(), botId, "webhook");
       const copy = (text: string) =>
         void bestEffort("copy webhook", Clipboard.setStringAsync(text));
@@ -98,7 +106,7 @@ export function WebhookKeyButton({
     },
     onFailed: (error) => {
       // Dismissing the confirmation prompt is the person's choice, not a failure.
-      if (!focused.current || isIdentityConfirmationRequired(error)) return;
+      if (isIdentityConfirmationRequired(error) || stale()) return;
       Alert.alert(
         errorCode(error) === "FORBIDDEN"
           ? t`Only the bot's creator can see its webhook key.`
@@ -113,7 +121,9 @@ export function WebhookKeyButton({
         accessibilityLabel={t`Show webhook key`}
         accessibilityState={{ busy: reveal.pending }}
         hitSlop={10}
-        onPress={() => reveal.run()}
+        onPress={() => {
+          if (!isWebhookKeyReplacing(botId)) reveal.run();
+        }}
       >
         <NativeSymbol ios="key" android="key-outline" size={13} color={color} />
       </Pressable>
