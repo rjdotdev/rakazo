@@ -106,7 +106,7 @@ export async function failedLatestRoutineRuns(
   actor: Pick<Actor, "spaceId" | "userId">,
   routineIds: readonly string[],
 ): Promise<Set<string>> {
-  if (routineIds.length === 0 || typeof prisma.$queryRaw !== "function") return new Set();
+  if (routineIds.length === 0) return new Set();
   const rows = await prisma.$queryRaw<Array<{ routineId: string; status: string }>>(Prisma.sql`
     SELECT DISTINCT ON (r."routineId") r."routineId", r.status
     FROM runs r

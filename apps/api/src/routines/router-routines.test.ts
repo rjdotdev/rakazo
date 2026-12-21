@@ -65,6 +65,7 @@ describe("routine live Codex model validation", () => {
               count: vi.fn(async () => 0),
             },
             run: { updateManyAndReturn: vi.fn(async () => []) },
+            $queryRaw: vi.fn(async () => []),
             userModelPreference: { findMany: vi.fn(async () => []) },
             userModelCredential: {
               findMany: vi.fn(async () => [
@@ -278,6 +279,7 @@ describe("routines.list", () => {
               { userId: "user-1", member: { user: { name: "Riley", email: "r@example.test" } } },
             ]),
           },
+          $queryRaw: vi.fn(async () => []),
         },
         jobs: { enqueue: vi.fn(async () => undefined) },
         env: { sandboxProvider: "fake" },
@@ -386,6 +388,7 @@ describe("routines.update", () => {
           botArchived ? null : { id: "bot-1", thread: { id: "thread-1" }, computer: null },
         ),
       },
+      $queryRaw: vi.fn(async () => []),
     };
     const handler = appHandler({
       connectors: {
@@ -1057,6 +1060,7 @@ describe("creator-only inbound event triggers", () => {
           count: vi.fn(async () => 0),
         },
         run: { updateManyAndReturn: vi.fn(async () => []) },
+        $queryRaw: vi.fn(async () => []),
       },
       env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
       events: { append: vi.fn(async () => undefined) },
@@ -1157,6 +1161,7 @@ describe("creator-only inbound event triggers", () => {
             routine: {
               findMany: vi.fn(async () => [legacyMemberRow]),
             },
+            $queryRaw: vi.fn(async () => []),
           },
           env: { sandboxProvider: "fake" },
         } as unknown as RouterDeps),

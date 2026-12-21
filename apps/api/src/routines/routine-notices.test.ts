@@ -68,6 +68,7 @@ function client(saved: Record<string, unknown> = routine) {
           ]),
         },
         userModelPreference: { findMany: vi.fn(async () => []) },
+        $queryRaw: vi.fn(async () => []),
       },
       env: { sandboxProvider: "fake" },
       events: { append: vi.fn(async () => undefined) },

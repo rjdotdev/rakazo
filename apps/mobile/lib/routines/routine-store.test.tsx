@@ -22,7 +22,23 @@ vi.mock("../api/api", () => ({
 }));
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("expo-router", () => ({ useFocusEffect: () => {}, useIsFocused: () => true }));
-vi.mock("../api/roster-signals", () => ({ useSpaceChanges: () => {} }));
+const spaceChanges = vi.hoisted(
+  () =>
+    new Map<
+      string,
+      { onChange: () => unknown; enabled: boolean; options?: { onForeground?: boolean } }
+    >(),
+);
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (
+    kind: string,
+    onChange: () => unknown,
+    enabled: boolean,
+    options?: { onForeground?: boolean },
+  ) => {
+    spaceChanges.set(kind, { onChange, enabled, options });
+  },
+}));
 
 const routine = { id: "routine-1", createdAt: "2026-10-01T00:00:00Z", scheduleDelayed: true };
 const key = rpcQuery("routines/list", { botId: "bot-1" }).queryKey;
@@ -52,6 +68,7 @@ beforeEach(async () => {
 afterEach(() => {
   act(() => root.unmount());
   queryClient.clear();
+  spaceChanges.clear();
   vi.unstubAllGlobals();
 });
 
@@ -110,6 +127,48 @@ it("distinguishes webhook key forbidden from routine save forbidden", async () =
   );
   expect(error).toBe(routineForbidden);
   expect(error).not.toBeInstanceOf(WebhookKeyForbiddenError);
+});
+
+it("refreshes lastRunFailed on run signals through fail, active retry, and success", async () => {
+  function FailedState() {
+    const { routines } = useBotRoutines("bot-1");
+    return createElement("span", null, routines?.[0]?.lastRunFailed ? "failed" : "ok");
+  }
+  await act(async () => root.render(createElement(FailedState)));
+  expect(spaceChanges.get("runs")).toMatchObject({
+    enabled: true,
+    options: { onForeground: false },
+  });
+  expect(spaceChanges.get("routines")).toMatchObject({ enabled: true });
+  const emitRun = () => spaceChanges.get("runs")!.onChange();
+
+  vi.mocked(rpc).mockClear();
+  const base = { ...routine, lastRunFailed: false } as Routine;
+  vi.mocked(rpc)
+    .mockResolvedValueOnce([{ ...base, lastRunFailed: true }])
+    .mockResolvedValueOnce([{ ...base, lastRunFailed: true }])
+    .mockResolvedValueOnce([{ ...base, lastRunFailed: false }]);
+
+  await act(async () => {
+    await emitRun();
+    await flush();
+  });
+  expect(container.textContent).toBe("failed");
+
+  // An active retry still reports the prior failure until it reaches a terminal state.
+  await act(async () => {
+    await emitRun();
+    await flush();
+  });
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(container.textContent).toBe("failed");
+
+  await act(async () => {
+    await emitRun();
+    await flush();
+  });
+  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(container.textContent).toBe("ok");
 });
 
 it("aborts the retry delay immediately when the query is cancelled", async () => {
