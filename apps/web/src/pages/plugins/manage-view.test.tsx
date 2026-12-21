@@ -207,3 +207,55 @@ it("disables Remove for other connected apps while another uninstall is pending"
   const removeButton = host.querySelector<HTMLButtonElement>('button[aria-label="Remove Postiz"]');
   expect(removeButton?.disabled).toBe(true);
 });
+
+it("asks before uninstalling a signed-in app from Your apps", async () => {
+  const item = {
+    connectorId: "composio",
+    slug: "postiz",
+    name: "Postiz",
+    logo: null,
+    connected: true,
+    noAuth: false,
+  } as ConnectionCatalogItem;
+  const uninstall = vi.fn();
+  const state = {
+    mcpError: null,
+    mcpQuery: { refetch: vi.fn() },
+    sources: [],
+    connections: [{ id: "a", connectorId: "composio", provider: "postiz", status: "connected" }],
+    pending: null,
+    refresh: vi.fn(),
+    uninstall,
+  } as unknown as PluginConnections;
+
+  await act(async () => {
+    root.render(
+      <ManageView
+        state={state}
+        tileContext={{ connections: state } as TileContext}
+        connectedItems={[item]}
+        connectorInstalls={[]}
+        standaloneServers={[]}
+        appCount={1}
+        sourceError={null}
+        confirmingSource={null}
+        onRemoveSource={vi.fn()}
+        installedSelection={vi.fn()}
+        pluginServers={() => []}
+        onOpenPlugin={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+  });
+
+  await act(async () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="Remove Postiz"]')?.click(),
+  );
+  expect(uninstall).not.toHaveBeenCalled();
+  await act(async () =>
+    [...host.querySelectorAll("button")]
+      .find((button) => button.textContent === "Remove 1 account")
+      ?.click(),
+  );
+  expect(uninstall).toHaveBeenCalledWith(item);
+});

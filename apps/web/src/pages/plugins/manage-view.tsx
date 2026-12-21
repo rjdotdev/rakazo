@@ -4,7 +4,7 @@ import { mcpServerNeedsSignIn } from "@rakazo/contracts";
 import { catalogItemAccounts, catalogItemKey, mcpPresetSite } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight, Trash2 } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { AgentAccessControl } from "../../components/integrations/agent-access";
 import type { PluginSelection } from "../../components/integrations/plugin-marketplace";
@@ -19,6 +19,7 @@ import {
   AvailabilityLabel,
 } from "../../components/integrations/space-availability";
 import { useMcpAccess } from "../integrations/use-mcp-access";
+import { InlineConfirm, uninstallConfirmCount } from "./inline-confirm";
 import type { TileContext } from "./parts";
 import { ConnectionStatus, ConnectorIcon, ViewTitle } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
@@ -301,6 +302,8 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
   const key = catalogItemKey(item);
   const shared = catalogItemAccounts(connections.connections, item).some((row) => row.organization);
   const uninstalling = connections.pending === `uninstall:${key}`;
+  const [confirming, setConfirming] = useState(false);
+  const confirmCount = shared ? 0 : uninstallConfirmCount(connections.connections, item);
   return (
     <div className={`group/app ${ROW_SHELL} ${ROW_HOVER} self-start`}>
       <button type="button" className={ROW_BUTTON} onClick={() => onOpenApp(item)}>
@@ -320,6 +323,13 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
         <span className="shrink-0 text-body-sm text-muted-foreground">
           <Trans>Removing…</Trans>
         </span>
+      ) : confirming && confirmCount && !connections.pending ? (
+        <InlineConfirm
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => connections.uninstall(item)}
+        >
+          <Plural value={confirmCount} one="Remove # account" other="Remove # accounts" />
+        </InlineConfirm>
       ) : (
         <>
           {!shared ? (
@@ -330,7 +340,7 @@ function ConnectedAppRow({ item, context }: { item: ConnectionCatalogItem; conte
               className="shrink-0 pointer-fine:pointer-events-none pointer-fine:opacity-0 pointer-fine:group-focus-within/app:pointer-events-auto pointer-fine:group-focus-within/app:opacity-100 pointer-fine:group-hover/app:pointer-events-auto pointer-fine:group-hover/app:opacity-100"
               aria-label={t`Remove ${item.name}`}
               disabled={Boolean(connections.pending)}
-              onClick={() => void connections.uninstall(item)}
+              onClick={() => (confirmCount ? setConfirming(true) : connections.uninstall(item))}
             >
               <Trash2 />
             </Button>
