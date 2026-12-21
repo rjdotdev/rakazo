@@ -376,6 +376,8 @@ export interface ManagedConnectorProvider
   readonly legacySignInLifetimeMs?: number;
   /** Snapshot before giving out a sign-in link that cannot identify its own remote account. */
   listAccountsBeforeSignIn?(slug: string, context: AdapterContext): Promise<string[]>;
+  /** Whether account identity lookup can verify an email address for `slug`. */
+  supportsAccountIdentityLookup?(slug: string): boolean;
   /** Prepare one owner-scoped identity lookup for a batch of account references. */
   prepareAccountIdentityLookup?(
     slug: string,

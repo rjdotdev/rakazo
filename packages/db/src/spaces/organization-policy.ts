@@ -1,4 +1,5 @@
 import type { OrganizationPolicy } from "@rakazo/contracts";
+import { CONNECTOR_DOMAIN_NOT_ALLOWED } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { recordAuditEventInTransaction } from "../account/audit-events.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
@@ -9,7 +10,7 @@ export class ConnectorDomainNotAllowedError extends ClientError {
     super(
       "FORBIDDEN",
       "Connected account domain is not allowed by your organization",
-      "CONNECTOR_DOMAIN_NOT_ALLOWED",
+      CONNECTOR_DOMAIN_NOT_ALLOWED,
     );
     this.name = "ConnectorDomainNotAllowedError";
   }
@@ -70,24 +71,31 @@ export async function organizationConnectorDomainPolicy(
   return organization;
 }
 
-/** Serialize domain-policy reads with manager updates until the transaction commits. */
+/** Hold the organization row FOR SHARE so manager policy/domain updates wait until commit. */
 export async function lockAndReadConnectorDomainPolicy(
   tx: Prisma.TransactionClient,
   scope: { spaceId: string; organizationId?: string },
 ): Promise<ConnectorDomainPolicy> {
-  const organizationId =
-    scope.organizationId ??
-    (
-      await tx.space.findUniqueOrThrow({
-        where: { id: scope.spaceId },
-        select: { organizationId: true },
-      })
-    ).organizationId;
-  await lockOrganizationMembers(tx, organizationId);
-  return tx.organization.findUniqueOrThrow({
-    where: { id: organizationId },
-    select: { restrictConnectorDomains: true, allowedDomains: true },
-  });
+  const [organization] = scope.organizationId
+    ? await tx.$queryRaw<ConnectorDomainPolicy[]>`
+        SELECT "restrictConnectorDomains", "allowedDomains"
+        FROM "organization"
+        WHERE id = ${scope.organizationId}
+        FOR SHARE`
+    : await tx.$queryRaw<ConnectorDomainPolicy[]>`
+        SELECT o."restrictConnectorDomains", o."allowedDomains"
+        FROM "organization" o
+        JOIN "spaces" s ON s."organizationId" = o.id
+        WHERE s.id = ${scope.spaceId}
+        FOR SHARE OF o`;
+  if (!organization) {
+    throw new Error(
+      scope.organizationId
+        ? `Organization ${scope.organizationId} not found`
+        : `Space ${scope.spaceId} not found`,
+    );
+  }
+  return organization;
 }
 
 export async function setOrganizationPolicy(

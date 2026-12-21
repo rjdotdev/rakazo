@@ -1,6 +1,7 @@
 import type { AdapterContext, ConnectorCatalogItem } from "@rakazo/adapter-kit";
 import {
   connectedContext,
+  connectorSupportsIdentityLookup,
   isLazyCatalogControlRoute,
   loadOrganizationReconnectCheck,
   planLiveConnectionSync,
@@ -58,7 +59,7 @@ async function reconcileConnections(
   connectedProviders: string[],
   reconnectRefs: string[],
   listConnectedRefs: () => Promise<string[] | undefined>,
-  hasAccountIdentityLookup: boolean,
+  supportsIdentityLookup: (provider: string) => boolean,
   recheckProvider?: (tx: Prisma.TransactionClient) => Promise<boolean>,
 ): Promise<void> {
   const connectedProviderKeys = new Set(
@@ -101,74 +102,76 @@ async function reconcileConnections(
   // One update per row so the credential event goes only to rows this call actually connected.
   const connectedIds: string[] = [];
   let changed = false;
-  const updates = [
-    ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
-      const row = rows.find((candidate) => candidate.id === id);
-      try {
-        if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
-      } catch (error) {
-        // A blocked app stays pending; completing the sign-in ends it and removes the account.
-        if (error instanceof ToolNotAllowedError) return;
-        throw error;
-      }
-      if (recheckProvider && !(await recheckProvider(tx))) return;
-      if (hasAccountIdentityLookup) {
-        const domainPolicy = await lockAndReadConnectorDomainPolicy(tx, {
-          spaceId: owner.spaceId,
-        });
-        if (isConnectorDomainRestricted(domainPolicy)) return;
-      }
-      const updated = await tx.connection.updateMany({
-        where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
-        data: { status: "connected" },
-      });
-      if (updated.count > 0) {
-        connectedIds.push(id);
-        changed = true;
-      }
-    }),
-    ...(sync.revokeIds.length > 0
-      ? [
-          async (tx: Prisma.TransactionClient) => {
-            const updated = await tx.connection.updateMany({
-              where: {
-                id: { in: sync.revokeIds },
-                spaceId: owner.spaceId,
-                userId: owner.userId,
-                status: "pending",
-              },
-              data: { status: "revoked" },
-            });
-            if (updated.count > 0) changed = true;
-          },
-        ]
-      : []),
-    // The provider reports these accounts dead, so the app offers to connect them again.
-    ...(reconnectRefs.length > 0
-      ? [
-          async (tx: Prisma.TransactionClient) => {
-            const updated = await tx.connection.updateMany({
-              where: {
-                spaceId: owner.spaceId,
-                userId: owner.userId,
-                connectorId,
-                status: "connected",
-                providerRef: { in: reconnectRefs },
-              },
-              data: { status: "error" },
-            });
-            if (updated.count > 0) changed = true;
-          },
-        ]
-      : []),
-  ];
+  const connectRows = sync.connectIds.map((id) => ({
+    id,
+    row: rows.find((candidate) => candidate.id === id),
+  }));
+  const needsDomainPolicy = connectRows.some(({ row }) =>
+    row ? supportsIdentityLookup(row.provider) : false,
+  );
   // Interactive rather than a batch: a batch cannot carry the request's database context.
-  if (updates.length > 0)
+  if (connectRows.length > 0 || sync.revokeIds.length > 0 || reconnectRefs.length > 0)
     await prisma.$transaction(async (tx) => {
-      // Every row before the Space policy, in the order a sign-in's begin takes them.
-      if (sync.connectIds.length > 0)
-        await tx.$queryRaw`SELECT id FROM connections WHERE id = ANY(${sync.connectIds}::text[]) ORDER BY id FOR UPDATE`;
-      for (const update of updates) await update(tx);
+      // Match run recovery's lock order: organization FOR SHARE before connection row locks,
+      // then Space policy inside allowConnectedTool.
+      const domainRestricted = needsDomainPolicy
+        ? isConnectorDomainRestricted(
+            await lockAndReadConnectorDomainPolicy(tx, { spaceId: owner.spaceId }),
+          )
+        : false;
+      const eligibleConnects = connectRows.filter(
+        ({ row }) => !(row && domainRestricted && supportsIdentityLookup(row.provider)),
+      );
+      if (eligibleConnects.length > 0) {
+        const eligibleIds = eligibleConnects.map(({ id }) => id);
+        await tx.$queryRaw`SELECT id FROM connections WHERE id = ANY(${eligibleIds}::text[]) ORDER BY id FOR UPDATE`;
+        const providerValid = recheckProvider ? await recheckProvider(tx) : true;
+        if (providerValid) {
+          for (const { id, row } of eligibleConnects) {
+            try {
+              if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
+            } catch (error) {
+              // A blocked app stays pending; completing the sign-in ends it and removes the account.
+              if (error instanceof ToolNotAllowedError) continue;
+              throw error;
+            }
+            const updated = await tx.connection.updateMany({
+              where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
+              data: { status: "connected" },
+            });
+            if (updated.count > 0) {
+              connectedIds.push(id);
+              changed = true;
+            }
+          }
+        }
+      }
+      if (sync.revokeIds.length > 0) {
+        const updated = await tx.connection.updateMany({
+          where: {
+            id: { in: sync.revokeIds },
+            spaceId: owner.spaceId,
+            userId: owner.userId,
+            status: "pending",
+          },
+          data: { status: "revoked" },
+        });
+        if (updated.count > 0) changed = true;
+      }
+      // The provider reports these accounts dead, so the app offers to connect them again.
+      if (reconnectRefs.length > 0) {
+        const updated = await tx.connection.updateMany({
+          where: {
+            spaceId: owner.spaceId,
+            userId: owner.userId,
+            connectorId,
+            status: "connected",
+            providerRef: { in: reconnectRefs },
+          },
+          data: { status: "error" },
+        });
+        if (updated.count > 0) changed = true;
+      }
     });
   for (const id of connectedIds) {
     await recordSecurityEvent(connectionCreatedEvent("connections.catalog", id, owner));
@@ -263,17 +266,15 @@ export function connectionsRoutes(ctx: RouterContext) {
                 if (nowConnected.length > 0 || reconnectRefs.length > 0) {
                   const prepared = await prepareManagedConnectorForTransaction(provider);
                   if (!prepared.provider) return items;
+                  const preparedProvider = prepared.provider;
                   await reconcileConnections(
                     deps,
                     context.actor,
                     provider.describe().id,
                     nowConnected,
                     reconnectRefs,
-                    async () => prepared.provider?.listConnectedRefs?.(adapterContext),
-                    Boolean(
-                      prepared.provider.prepareAccountIdentityLookup ||
-                        prepared.provider.connectedAccountIdentity,
-                    ),
+                    async () => preparedProvider.listConnectedRefs?.(adapterContext),
+                    (app) => connectorSupportsIdentityLookup(preparedProvider, app),
                     prepared.recheck,
                   ).catch((error) => {
                     getLogger().error(

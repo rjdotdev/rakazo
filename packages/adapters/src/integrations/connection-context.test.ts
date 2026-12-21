@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { composioSupportsAccountIdentityLookup } from "../providers/integration/composio/composio-account-identity.js";
 import { mergeConnectedPlugins } from "../providers/integration/composio/composio-connector.js";
 import {
   persistLivePluginConnections,
@@ -13,12 +14,16 @@ function fakeDb(
 ) {
   const tx = {
     connection: { updateMany },
-    space: { findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1" })) },
+    space: {
+      findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1", organization: policy })),
+    },
     organization: { findUniqueOrThrow: vi.fn(async () => policy) },
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async () => [policy]),
   };
   return {
     connection: { updateMany },
+    space: tx.space,
+    organization: tx.organization,
     $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
     tx,
   };
@@ -50,7 +55,7 @@ describe("run connection selection", () => {
     ).toEqual([rows[0]]);
   });
 
-  it("blocks pending activation and run recovery when connector domain restriction is active", async () => {
+  it("blocks pending Gmail activation while still recovering non-email apps under domain restriction", async () => {
     const rows = [
       {
         id: "gmail",
@@ -59,9 +64,66 @@ describe("run connection selection", () => {
         displayName: "Gmail",
         status: "pending",
       },
+      {
+        id: "slack",
+        connectorId: "composio",
+        provider: "slack",
+        displayName: "Slack",
+        status: "pending",
+      },
     ];
-    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const order: string[] = [];
+    const updateMany = vi.fn(async () => {
+      order.push("updateMany");
+      return { count: 1 };
+    });
     const db = fakeDb(updateMany, {
+      restrictConnectorDomains: true,
+      allowedDomains: ["acme.test"],
+    });
+    db.tx.$queryRaw.mockImplementation(async () => {
+      order.push("org-for-share");
+      return [{ restrictConnectorDomains: true, allowedDomains: ["acme.test"] }];
+    });
+
+    await expect(
+      persistLivePluginConnections(
+        db as unknown as PrismaClient,
+        { userId: "user", spaceId: "space" },
+        rows,
+        { slugs: ["gmail", "slack"] },
+      ),
+    ).resolves.toBe(true);
+
+    expect(order).toEqual(["org-for-share", "updateMany"]);
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ["slack"] } }),
+      }),
+    );
+    expect(rows.map((row) => [row.id, row.status])).toEqual([
+      ["gmail", "pending"],
+      ["slack", "connected"],
+    ]);
+    expect(
+      selectRunConnections(rows, ["gmail", "slack"], {
+        allowPendingRecovery: (row) => !composioSupportsAccountIdentityLookup(row.provider),
+      }).map((row) => row.id),
+    ).toEqual(["slack"]);
+  });
+
+  it("reads domain policy even when no pending Gmail row is ready to activate", async () => {
+    const rows = [
+      {
+        id: "gmail",
+        connectorId: "composio",
+        provider: "gmail",
+        displayName: "Gmail",
+        status: "pending",
+        updatedAt: new Date(),
+      },
+    ];
+    const db = fakeDb(vi.fn(), {
       restrictConnectorDomains: true,
       allowedDomains: ["acme.test"],
     });
@@ -71,14 +133,10 @@ describe("run connection selection", () => {
         db as unknown as PrismaClient,
         { userId: "user", spaceId: "space" },
         rows,
-        { slugs: ["gmail"] },
+        { slugs: [] },
       ),
     ).resolves.toBe(true);
-
-    expect(db.tx.$queryRaw).toHaveBeenCalled();
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(rows[0]?.status).toBe("pending");
-    expect(selectRunConnections(rows, ["gmail"], { allowPendingRecovery: false })).toEqual([]);
+    expect(db.connection.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not revoke a sign-in that began moments before the run", async () => {

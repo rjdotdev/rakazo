@@ -51,6 +51,7 @@ import {
   UNKNOWN_PROVIDER_MODEL,
 } from "../../models/model-selection.js";
 import { loadPurchaseRedactions } from "../../payments/purchase-service.js";
+import { composioSupportsAccountIdentityLookup } from "../../providers/integration/composio/composio-account-identity.js";
 import {
   mergeConnectedPlugins,
   needsLivePluginSync,
@@ -548,7 +549,11 @@ export async function connectRun(
   const connectedPlugins = selectRunConnections(
     storedConnections,
     connectedComposio.map((connection) => connection.provider),
-    { allowPendingRecovery: !domainRestricted },
+    {
+      allowPendingRecovery: domainRestricted
+        ? (row) => !composioSupportsAccountIdentityLookup(row.provider)
+        : true,
+    },
   );
   const context = {
     operationId: runId,

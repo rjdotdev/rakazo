@@ -4,6 +4,7 @@ import {
   connectionCleanupRetryAt,
   connectionOwnerWhere,
   connectionProviderWhere,
+  connectorSupportsIdentityLookup,
   dropLeftover,
   loadOrganizationReconnectCheck,
   prepareManagedConnectorForTransaction,
@@ -36,6 +37,7 @@ import {
   expireHostedSignIn,
   requireNoPendingSignIn,
 } from "./connection-flows.js";
+import type { AccountIdentityLookup } from "./connection-identity.js";
 import { findDuplicateAccount, lookupAccountIdentity } from "./connection-identity.js";
 import {
   connectionDto,
@@ -311,25 +313,23 @@ export async function completeConnection(
             return current;
           }
         }
-        let resolvedIdentity:
-          | { identity: string | undefined; identify: (ref: string) => Promise<string | undefined> }
-          | undefined;
-        const rejectDisallowedDomain = async (accountId: string) => {
+        let resolvedIdentity: AccountIdentityLookup | undefined;
+        const revokeWithCleanup = async (ref?: string | null) => {
           await tx.connection.update({
             where: { id: current.id },
-            data: { status: "revoked", providerRef: accountId },
+            data: { status: "revoked", ...(ref ? { providerRef: ref } : {}) },
           });
-          await deps.jobs.enqueueIn(
-            tx,
-            connectionCleanupJob({
-              ...owner,
-              connectorId: current.connectorId,
-              provider: current.provider,
-              ref: accountId,
-            }),
-          );
-          domainRefused = true;
-          return current;
+          if (ref) {
+            await deps.jobs.enqueueIn(
+              tx,
+              connectionCleanupJob({
+                ...owner,
+                connectorId: current.connectorId,
+                provider: current.provider,
+                ref,
+              }),
+            );
+          }
         };
         if (resolvedAccountId) {
           const domainPolicy = await organizationConnectorDomainPolicy(tx, {
@@ -352,7 +352,9 @@ export async function completeConnection(
             resolvedIdentity?.identity?.includes("@") &&
             !emailMatchesAllowedDomains(resolvedIdentity.identity, domainPolicy.allowedDomains)
           ) {
-            return rejectDisallowedDomain(resolvedAccountId);
+            await revokeWithCleanup(resolvedAccountId);
+            domainRefused = true;
+            return current;
           }
           const match = await findDuplicateAccount(
             tx,
@@ -364,19 +366,7 @@ export async function completeConnection(
           );
           if (match === "retry") return current;
           if (match) {
-            await tx.connection.update({
-              where: { id: current.id },
-              data: { status: "revoked", providerRef: resolvedAccountId },
-            });
-            await deps.jobs.enqueueIn(
-              tx,
-              connectionCleanupJob({
-                ...owner,
-                connectorId: current.connectorId,
-                provider: current.provider,
-                ref: resolvedAccountId,
-              }),
-            );
+            await revokeWithCleanup(resolvedAccountId);
             duplicateFound = true;
             return match;
           }
@@ -389,16 +379,19 @@ export async function completeConnection(
             organizationId,
           });
           if (isConnectorDomainRestricted(lockedPolicy)) {
-            const hasIdentityLookup = Boolean(
-              transactionConnector.prepareAccountIdentityLookup ||
-                transactionConnector.connectedAccountIdentity,
-            );
-            if (!resolvedIdentity && hasIdentityLookup) return current;
+            if (
+              !resolvedIdentity &&
+              connectorSupportsIdentityLookup(transactionConnector, current.provider)
+            ) {
+              return current;
+            }
             if (
               resolvedIdentity?.identity?.includes("@") &&
               !emailMatchesAllowedDomains(resolvedIdentity.identity, lockedPolicy.allowedDomains)
             ) {
-              return rejectDisallowedDomain(resolvedAccountId);
+              await revokeWithCleanup(resolvedAccountId);
+              domainRefused = true;
+              return current;
             }
           }
         }
@@ -410,20 +403,7 @@ export async function completeConnection(
           } catch (error) {
             if (!(error instanceof ToolNotAllowedError)) throw error;
             // The app was blocked mid sign-in: end the row and remove the account it authorized.
-            await tx.connection.update({
-              where: { id: current.id },
-              data: { status: "revoked", ...(providerRef ? { providerRef } : {}) },
-            });
-            if (providerRef)
-              await deps.jobs.enqueueIn(
-                tx,
-                connectionCleanupJob({
-                  ...owner,
-                  connectorId: current.connectorId,
-                  provider: current.provider,
-                  ref: providerRef,
-                }),
-              );
+            await revokeWithCleanup(providerRef);
             refused = true;
             return current;
           }

@@ -1109,7 +1109,9 @@ describe("connections.complete", () => {
     };
     const client = {
       connection,
-      $queryRaw: vi.fn(async () => [{ locked: true }]),
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
+        strings.join(" ").includes("FOR SHARE") ? [policy] : [{ locked: true }],
+      ),
       spacePolicy: { findUnique: async () => null },
       space: {
         findUnique: async () => null,
@@ -1307,7 +1309,7 @@ describe("connections.complete", () => {
     expect(jobs.enqueueIn).not.toHaveBeenCalled();
   });
 
-  it("prepares configured providers during catalog sync so domain restriction leaves pending sign-ins pending", async () => {
+  it("locks org FOR SHARE before rows, skips Space tool grants for deferred Gmail, and recovers non-email apps", async () => {
     const secrets = new EncryptedSecretStore("test-encryption-key");
     const stored = await secrets.put(
       JSON.stringify({ provider: "composio", apiKey: "fake-key" }),
@@ -1320,18 +1322,30 @@ describe("connections.complete", () => {
       },
       { recordId: "integration-provider:composio" },
     );
-    const row = {
-      id: "conn-1",
+    const gmailRow = {
+      id: "conn-gmail",
       provider: "gmail",
       displayName: "Gmail",
       status: "pending",
       createdAt: new Date(0),
     };
+    const slackRow = {
+      id: "conn-slack",
+      provider: "slack",
+      displayName: "Slack",
+      status: "pending",
+      createdAt: new Date(0),
+    };
+    const rows = [gmailRow, slackRow];
+    const queryOrder: string[] = [];
+    const executeRaw = vi.fn(async () => 1);
+    const auditCreateMany = vi.fn(async () => ({ count: 1 }));
     const connection = {
-      findMany: vi.fn(async () => [{ ...row }]),
-      updateMany: vi.fn(async () => {
-        row.status = "connected";
-        return { count: 1 };
+      findMany: vi.fn(async () => rows.map((row) => ({ ...row }))),
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const match = rows.find((row) => row.id === where.id);
+        if (match) match.status = "connected";
+        return { count: match ? 1 : 0 };
       }),
     };
     const tx = {
@@ -1339,16 +1353,27 @@ describe("connections.complete", () => {
       integrationProviderConfig: {
         findUnique: vi.fn(async () => ({ id: "composio", ciphertext: stored.ref })),
       },
-      spacePolicy: { findUnique: async () => null },
-      spaceMember: { findUnique: async () => ({ role: "member" }) },
-      space: { findUniqueOrThrow: async () => ({ organizationId: "org-1" }) },
-      organization: {
-        findUniqueOrThrow: async () => ({
-          restrictConnectorDomains: true,
-          allowedDomains: ["acme.test"],
-        }),
+      spacePolicy: {
+        findUnique: async () => ({ restrictTools: true, allowedTools: [] }),
       },
-      $queryRaw: async () => [],
+      spaceMember: { findUnique: async () => ({ role: "owner" }) },
+      space: { findUnique: async () => ({ organizationId: "org-1", name: "Acme" }) },
+      user: { findUnique: async () => ({ email: "user@acme.test" }) },
+      member: { findMany: async () => [] },
+      auditEvent: { createMany: auditCreateMany },
+      $executeRaw: executeRaw,
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+        const sql = strings.join(" ");
+        if (sql.includes("FOR SHARE")) {
+          queryOrder.push("org-for-share");
+          return [{ restrictConnectorDomains: true, allowedDomains: ["acme.test"] }];
+        }
+        if (sql.includes("FROM connections") && sql.includes("FOR UPDATE")) {
+          queryOrder.push("connections-for-update");
+          return [];
+        }
+        return [];
+      }),
     };
     const prisma = {
       ...tx,
@@ -1371,7 +1396,16 @@ describe("connections.complete", () => {
               connected: true,
               noAuth: false,
             },
+            {
+              connectorId: "composio",
+              slug: "slack",
+              name: "Slack",
+              logo: null,
+              connected: true,
+              noAuth: false,
+            },
           ]),
+          supportsAccountIdentityLookup: (slug: string) => slug.trim().toLowerCase() === "gmail",
           connectedAccountIdentity: vi.fn(async () => undefined),
         }) as unknown as ManagedConnectorProvider,
     );
@@ -1402,7 +1436,116 @@ describe("connections.complete", () => {
       },
     );
     await client.connections.catalog({ connectorId: "composio" });
-    expect(row.status).toBe("pending");
+    expect(queryOrder).toEqual(["org-for-share", "connections-for-update"]);
+    expect(gmailRow.status).toBe("pending");
+    expect(slackRow.status).toBe("connected");
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+    expect(auditCreateMany).toHaveBeenCalledTimes(1);
+    expect(auditCreateMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ metadata: { allowedToolAdded: "app:slack" } })],
+    });
+  });
+
+  it("does not grant Space tool access or audit when catalog skips a restricted Gmail sign-in", async () => {
+    const secrets = new EncryptedSecretStore("test-encryption-key");
+    const stored = await secrets.put(
+      JSON.stringify({ provider: "composio", apiKey: "fake-key" }),
+      {
+        operationId: "test",
+        traceId: "test",
+        spaceId: "workspace-1",
+        userId: "user-1",
+        signal: new AbortController().signal,
+      },
+      { recordId: "integration-provider:composio" },
+    );
+    const gmailRow = {
+      id: "conn-gmail",
+      provider: "gmail",
+      displayName: "Gmail",
+      status: "pending",
+      createdAt: new Date(0),
+    };
+    const executeRaw = vi.fn(async () => 1);
+    const auditCreateMany = vi.fn(async () => ({ count: 1 }));
+    const connection = {
+      findMany: vi.fn(async () => [{ ...gmailRow }]),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    };
+    const tx = {
+      connection,
+      integrationProviderConfig: {
+        findUnique: vi.fn(async () => ({ id: "composio", ciphertext: stored.ref })),
+      },
+      spacePolicy: {
+        findUnique: async () => ({ restrictTools: true, allowedTools: [] }),
+      },
+      spaceMember: { findUnique: async () => ({ role: "owner" }) },
+      space: { findUnique: async () => ({ organizationId: "org-1", name: "Acme" }) },
+      user: { findUnique: async () => ({ email: "user@acme.test" }) },
+      member: { findMany: async () => [] },
+      auditEvent: { createMany: auditCreateMany },
+      $executeRaw: executeRaw,
+      $queryRaw: vi.fn(async (strings: TemplateStringsArray) =>
+        strings.join(" ").includes("FOR SHARE")
+          ? [{ restrictConnectorDomains: true, allowedDomains: ["acme.test"] }]
+          : [],
+      ),
+    };
+    const prisma = {
+      ...tx,
+      $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    } as unknown as PrismaClient;
+    const settings = new IntegrationProviderSettings(
+      prisma,
+      secrets,
+      "test-identity-secret",
+      {},
+      () =>
+        ({
+          describe: () => ({ id: "composio" }),
+          catalog: vi.fn(async () => [
+            {
+              connectorId: "composio",
+              slug: "gmail",
+              name: "Gmail",
+              logo: null,
+              connected: true,
+              noAuth: false,
+            },
+          ]),
+          connectedAccountIdentity: vi.fn(async () => undefined),
+        }) as unknown as ManagedConnectorProvider,
+    );
+    const wrapper = settings.providers().find((p) => p.describe().id === "composio")!;
+    const client = createRouterClient(
+      createRouter({
+        prisma,
+        analytics: { capture: vi.fn(), flush: vi.fn() },
+        connectors: { managed: () => wrapper },
+        env: {
+          defaultProvider: "fake",
+          defaultModel: "fake-model",
+          webOrigin: "http://127.0.0.1:5173",
+          screenProxySecret: "fake-test-secret",
+          sandboxProvider: "fake",
+        },
+      } as unknown as RouterDeps),
+      {
+        context: {
+          actor: {
+            spaceId: "workspace-1",
+            userId: "user-1",
+            email: "user@acme.test",
+            isDeploymentOwner: true,
+          },
+        } as never,
+      },
+    );
+    await client.connections.catalog({ connectorId: "composio" });
+    expect(gmailRow.status).toBe("pending");
     expect(connection.updateMany).not.toHaveBeenCalled();
+    expect(executeRaw).not.toHaveBeenCalled();
+    expect(auditCreateMany).not.toHaveBeenCalled();
   });
 });

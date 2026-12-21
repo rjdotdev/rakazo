@@ -4,7 +4,7 @@ import { mapConcurrent } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
-type AccountIdentityLookup = {
+export type AccountIdentityLookup = {
   identity: string | undefined;
   identify: (ref: string) => Promise<string | undefined>;
 };

@@ -54,30 +54,23 @@ describe("organizationConnectorDomainPolicy", () => {
 });
 
 describe("lockAndReadConnectorDomainPolicy", () => {
-  it("acquires the organization members lock before reading domain policy for a space", async () => {
-    const calls: string[] = [];
+  it("locks and reads the organization row FOR SHARE in one query", async () => {
+    const expected = { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
     const tx = {
-      space: {
-        findUniqueOrThrow: vi.fn(async () => {
-          calls.push("space");
-          return { organizationId: "org-1" };
-        }),
-      },
-      $queryRaw: vi.fn(async () => {
-        calls.push("lock");
-        return [];
-      }),
-      organization: {
-        findUniqueOrThrow: vi.fn(async () => {
-          calls.push("organization");
-          return { restrictConnectorDomains: true, allowedDomains: ["acme.test"] };
-        }),
-      },
+      $queryRaw: vi.fn(async (_strings: TemplateStringsArray) => [expected]),
     };
-    const policy = await lockAndReadConnectorDomainPolicy(tx as never, { spaceId: "space-1" });
-    expect(policy).toEqual({ restrictConnectorDomains: true, allowedDomains: ["acme.test"] });
-    expect(isConnectorDomainRestricted(policy)).toBe(true);
-    expect(calls).toEqual(["space", "lock", "organization"]);
+
+    const bySpace = await lockAndReadConnectorDomainPolicy(tx as never, { spaceId: "space-1" });
+    expect(bySpace).toEqual(expected);
+    expect(isConnectorDomainRestricted(bySpace)).toBe(true);
+    expect(String(tx.$queryRaw.mock.calls[0]?.[0].join(" "))).toContain("FOR SHARE OF o");
+
+    const byOrg = await lockAndReadConnectorDomainPolicy(tx as never, {
+      spaceId: "space-1",
+      organizationId: "org-1",
+    });
+    expect(byOrg).toEqual(expected);
+    expect(String(tx.$queryRaw.mock.calls[1]?.[0].join(" "))).toContain("FOR SHARE");
   });
 });
 
