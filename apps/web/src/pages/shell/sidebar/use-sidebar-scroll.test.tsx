@@ -5,18 +5,24 @@ import { expect, it, vi } from "vitest";
 import { remountShellForSpace, useSpaceEpoch } from "../space-switch";
 import { useInboxNavigation } from "./use-sidebar-scroll";
 
-it("keeps the inbox filter and scroll position when opening a chat in another Space remounts the shell", async () => {
+it("keeps the inbox filter, unread view, and scroll position when opening a chat in another Space remounts the shell", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   const root = createRoot(container);
 
   function ShellPage() {
     const epoch = useSpaceEpoch();
-    const { scrollRef, filter, setFilter } = useInboxNavigation();
+    const { scrollRef, filter, setFilter, unreadOnly, setUnreadOnly } = useInboxNavigation();
     return (
       <div key={epoch} ref={scrollRef}>
-        <button type="button" onClick={() => setFilter("work")}>
-          {filter}
+        <button
+          type="button"
+          onClick={() => {
+            setFilter("work");
+            setUnreadOnly(true);
+          }}
+        >
+          {filter}:{String(unreadOnly)}
         </button>
       </div>
     );
@@ -33,7 +39,7 @@ it("keeps the inbox filter and scroll position when opening a chat in another Sp
     const remounted = container.firstElementChild!;
     expect(remounted).not.toBe(original);
     expect(remounted.scrollTop).toBe(640);
-    expect(remounted.textContent).toBe("work");
+    expect(remounted.textContent).toBe("work:true");
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

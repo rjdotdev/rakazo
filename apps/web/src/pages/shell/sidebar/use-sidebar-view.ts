@@ -11,14 +11,14 @@ import {
 import type { SnoozedChat } from "./snoozed-chats";
 import { countUnreadChats, sidebarGroupsForSpaces, unifiedSidebarGroups } from "./space-sidebar";
 import { useDesktopRecentBots } from "./use-desktop-recent-bots";
+import type { useInboxNavigation } from "./use-sidebar-scroll";
 
 /**
  * What the sidebar shows: whether it is collapsed, every space's chats grouped for the roster, the
  * snoozed ones, and the unread count on the Dock badge.
  */
 export function useSidebarView({
-  filter,
-  setFilter,
+  navigation,
   userId,
   isMobile,
   bootstrapMe,
@@ -30,8 +30,10 @@ export function useSidebarView({
   now,
   openSpaceChat,
 }: {
-  filter: string | null;
-  setFilter: (value: string | null) => void;
+  navigation: Pick<
+    ReturnType<typeof useInboxNavigation>,
+    "filter" | "setFilter" | "unreadOnly" | "setUnreadOnly"
+  >;
   userId: string | undefined;
   isMobile: boolean;
   bootstrapMe: Me | null | undefined;
@@ -43,6 +45,7 @@ export function useSidebarView({
   now: number;
   openSpaceChat: RefObject<(spaceId: string, path: string) => void>;
 }) {
+  const { filter, setFilter, unreadOnly, setUnreadOnly } = navigation;
   const { t } = useLingui();
   // Read while rendering, so returning to chats does not animate the sidebar shut.
   const [collapsed, setCollapsed] = useState(() => readBotsSidebarCollapsed(userId));
@@ -93,23 +96,32 @@ export function useSidebarView({
     )
       setFilter(null);
   }, [filter, spaces.length, inbox.options, setFilter]);
+  const effectiveUnreadOnly = !mini && unreadOnly;
   const sidebarGroups = useMemo(() => {
     const sections = sidebarGroupsForSpaces(
       inbox.spaces,
       mini ? "" : searchQuery,
       { pinned: t`Pinned`, unassigned: t`Unassigned` },
       now,
+      { unreadOnly: effectiveUnreadOnly },
     );
     if (!inbox.labels.size) return sections;
     return unifiedSidebarGroups<Space["bots"][number], Space["groups"][number]>(
       sections,
       inbox.spaces,
     );
-  }, [inbox, searchQuery, mini, t, now]);
-  // The Dock badge ignores the roster search box: a filter must not hide unread chats.
+  }, [inbox, searchQuery, mini, effectiveUnreadOnly, t, now]);
+  // The Dock badge ignores the roster search box and unread filter: filters must not hide unread chats.
   const unreadChatCount = useMemo(
     () => countUnreadChats(sidebarGroupsForSpaces(sidebarSpaces, "", undefined, now)),
     [sidebarSpaces, now],
+  );
+  const inboxUnreadCount = useMemo(
+    () =>
+      inbox.selected
+        ? countUnreadChats(sidebarGroupsForSpaces(inbox.spaces, "", undefined, now))
+        : unreadChatCount,
+    [inbox.selected, inbox.spaces, now, unreadChatCount],
   );
   useDesktopBadge(userId ? unreadChatCount : 0);
   useDesktopRecentBots(sidebarSpaces, userId, now, openSpaceChat);
@@ -130,5 +142,6 @@ export function useSidebarView({
     sidebarGroups,
     snoozed,
     inbox,
+    unread: { only: effectiveUnreadOnly, set: setUnreadOnly, count: inboxUnreadCount },
   };
 }

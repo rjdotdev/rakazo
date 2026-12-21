@@ -185,8 +185,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const pages = usePagesForChat();
   const openSpaceChatRef = useRef<(spaceId: string, path: string) => void>(() => {});
   const sidebar = useSidebarView({
-    filter: inbox.filter,
-    setFilter: inbox.setFilter,
+    navigation: inbox,
     userId,
     isMobile: isMobileSidebar,
     bootstrapMe,
@@ -756,6 +755,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
             searching={Boolean(search.query.trim())}
             inbox={sidebar.inbox}
             setFilter={inbox.setFilter}
+            unread={sidebar.unread}
             sidebarGroups={sidebar.sidebarGroups}
             collapsedSidebarSections={collapsedSidebarSections}
             bootstrapMe={bootstrapMe}

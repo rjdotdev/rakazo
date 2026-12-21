@@ -319,3 +319,66 @@ it("combines pins, orders other chats by activity and preserves guest warnings",
   expect(sections[2]?.bots.map((item) => item.id)).toEqual(["latest", "b", "a"]);
   expect(sections.some((section) => section.spaceId === "c" && section.hasGuests)).toBe(true);
 });
+
+describe("unread-only filter", () => {
+  const now = Date.parse("2026-11-07T12:00:00Z");
+  const updatedAt = "2026-11-07T00:00:00Z";
+  const row = (id: string, name: string, extra = {}) => ({
+    ...chat(id, name),
+    updatedAt,
+    ...extra,
+  });
+
+  it("keeps only unsnoozed unread bots, groups, and pinned tiles and drops empty sections/spaces", () => {
+    const spaces = [
+      {
+        ...space("s1", "Work"),
+        botSections: [
+          { id: "active", name: "Active" },
+          { id: "quiet", name: "Quiet" },
+        ],
+        bots: [
+          row("pin-read", "Pinned read", { pinned: true, unread: false }),
+          row("pin-unread", "Pinned unread", { pinned: true, unread: true }),
+          row("sec-unread", "Section unread", { sectionId: "active", unread: true }),
+          row("sec-read", "Section read", { sectionId: "quiet", unread: false }),
+          row("snoozed-unread", "Snoozed unread", {
+            unread: true,
+            snoozedUntil: "2026-11-08T09:00:00.000Z",
+          }),
+        ],
+        groups: [
+          row("g-unread", "Unread group", { unread: true }),
+          row("g-read", "Read group", { unread: false }),
+        ],
+      },
+      { ...space("s2", "Empty"), bots: [] },
+      { ...space("s3", "All read"), bots: [row("read-only", "Read only", { unread: false })] },
+    ];
+    const filtered = sidebarGroupsForSpaces(
+      spaces,
+      "",
+      { pinned: "Pinned", unassigned: "Unassigned" },
+      now,
+      { unreadOnly: true },
+    );
+    expect(filtered.map((group) => group.key)).toEqual([
+      "space:s1:pinned",
+      "space:s1:section:active",
+      "space:s1:unassigned",
+    ]);
+    expect(filtered.flatMap((group) => group.bots.map((item) => item.id))).toEqual([
+      "pin-unread",
+      "sec-unread",
+      "g-unread",
+    ]);
+    const allRead = spaces.map((s) => ({
+      ...s,
+      bots: s.bots.map((b) => ({ ...b, unread: false })),
+      groups: s.groups.map((g) => ({ ...g, unread: false })),
+    }));
+    const empty = sidebarGroupsForSpaces(allRead, "", undefined, now, { unreadOnly: true });
+    expect(empty).toEqual([]);
+    expect(unifiedSidebarGroups(empty, allRead)).toEqual([]);
+  });
+});

@@ -7,6 +7,7 @@ type SidebarChat = {
   pinned: boolean;
   sectionId: string | null;
   snoozedUntil?: string | null;
+  unread?: boolean;
 };
 
 type SidebarSpace<TBot extends SidebarChat, TGroup extends SidebarChat> = {
@@ -36,14 +37,17 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
   query: string,
   labels?: { pinned: string; unassigned: string },
   now = Date.now(),
+  options?: { unreadOnly?: boolean },
 ) {
   const needle = query.toLowerCase();
+  const unreadOnly = options?.unreadOnly === true;
   const showSpaceNames = spaces.length > 1;
   // Search still finds a snoozed chat; the list itself leaves it out until it wakes.
   const listed = (chat: SidebarChat) =>
-    needle
+    (!unreadOnly || Boolean(chat.unread)) &&
+    (needle
       ? `${chat.name} ${chat.preview ?? ""}`.toLowerCase().includes(needle)
-      : !chatSnoozed(chat, now);
+      : !chatSnoozed(chat, now));
   const groups = spaces.flatMap((space) => {
     const visibleBots = space.bots.filter(listed);
     const visibleGroups = space.groups.filter(listed);
@@ -63,7 +67,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     );
     // Keep destinations visible after their last bot is dragged out. Search
     // still hides empty lists, and spaces without sections keep their old layout.
-    if (!needle && space.botSections.length > 0 && grouped.length > 0) {
+    if (!needle && !unreadOnly && space.botSections.length > 0 && grouped.length > 0) {
       for (const section of space.botSections) {
         const key = `section:${section.id}`;
         if (!grouped.some((group) => group.key === key)) {
@@ -118,7 +122,7 @@ export function sidebarGroupsForSpaces<TBot extends SidebarChat, TGroup extends 
     });
     if (sections.length > 0) return sections;
     // Keep empty spaces selectable; chat clicks are the only switch control.
-    if (needle && (space.bots.length > 0 || space.groups.length > 0)) return [];
+    if (unreadOnly || (needle && (space.bots.length > 0 || space.groups.length > 0))) return [];
     // Saved sections stay listed under the placeholder so they can still be
     // renamed or deleted after their last chat leaves.
     const emptySections = needle
