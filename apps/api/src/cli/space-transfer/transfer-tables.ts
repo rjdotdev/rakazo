@@ -260,6 +260,12 @@ export const TABLE_PLANS: Readonly<Record<string, TablePlan>> = {
     secrets: [{ column: "ciphertext", recordId: rowId }],
   },
   messaging_identities: bySpace,
+  // A request lasts a day and its answers are already in the chat.
+  teammate_requests: { skip: TRANSIENT, ...leftWith(IN_SPACES) },
+  // A person's STOP follows their workspace's installation.
+  teammate_opt_outs: {
+    space: `(provider, "workspaceId") IN (SELECT i.provider, i."workspaceId" FROM messaging_installations i WHERE i."spaceId" = ANY($1))`,
+  },
   messaging_channels: { space: `"threadId" IN (${SPACE_THREADS})` },
   messaging_channel_members: {
     space: `"channelId" IN (SELECT mc.id FROM messaging_channels mc WHERE mc."threadId" IN (${SPACE_THREADS}))`,
