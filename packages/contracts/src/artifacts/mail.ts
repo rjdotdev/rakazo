@@ -17,6 +17,8 @@ export const MailMailboxSchema = z.object({
   botColor: z.string().optional(),
   botAvatarSet: z.string().optional(),
   unreadCount: z.number().int().nonnegative(),
+  /** False for a connected mailbox, which has no Rakazo labels. */
+  supportsLabels: z.boolean(),
 });
 export type MailMailboxDto = z.infer<typeof MailMailboxSchema>;
 
@@ -31,6 +33,8 @@ export type MailLabelDto = z.infer<typeof MailLabelSchema>;
 
 const MailAttachmentSchema = z.object({
   name: z.string(),
+  /** Set when the file can be opened with mail.attachment. */
+  id: z.string().optional(),
   artifactId: Id.optional(),
   mimeType: z.string().optional(),
   size: z.number().int().nonnegative().optional(),
@@ -49,7 +53,8 @@ const MailMessageSchema = z.object({
   subject: z.string(),
   text: z.string(),
   sent: z.boolean(),
-  verified: z.boolean(),
+  /** Absent when the mailbox does not check who sent a message. */
+  verified: z.boolean().optional(),
   readAt: z.string().nullable(),
   archivedAt: z.string().nullable(),
   receivedAt: z.string(),
@@ -104,6 +109,18 @@ export const GetMailThreadInput = z.object({
   threadId: Id,
 });
 export type GetMailThreadInput = z.infer<typeof GetMailThreadInput>;
+
+export const GetMailAttachmentInput = z.object({
+  mailboxId: Id,
+  messageId: Id,
+  attachmentId: Id,
+});
+
+export const GetMailAttachmentOutput = z.object({
+  name: z.string(),
+  mimeType: z.string(),
+  contentBase64: z.string(),
+});
 
 export const SetMailThreadStateInput = z
   .object({

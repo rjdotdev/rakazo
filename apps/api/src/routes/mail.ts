@@ -1,16 +1,19 @@
 import type { MailProvider } from "@rakazo/adapter-kit";
-import { BotMailProvider } from "@rakazo/adapters";
+import { BotMailProvider, ConnectedMailProvider } from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import type { RouterContext } from "./context.js";
 
 export function mailRoutes(ctx: RouterContext) {
   const { deps, mailEnabled } = ctx;
-  const provider: MailProvider = new BotMailProvider({
-    prisma: deps.prisma,
-    email: deps.botEmail,
-    inboundEmailDomain: deps.env?.inboundEmailDomain,
-  });
+  const provider: MailProvider = new ConnectedMailProvider(
+    new BotMailProvider({
+      prisma: deps.prisma,
+      email: deps.botEmail,
+      inboundEmailDomain: deps.env?.inboundEmailDomain,
+    }),
+    { prisma: deps.prisma, connectors: deps.connectors },
+  );
 
   const publishMailChange = (spaceId: string) =>
     deps.events.publishSpaceChange
@@ -46,6 +49,10 @@ export function mailRoutes(ctx: RouterContext) {
         const result = await provider.send(context.actor, input);
         await publishMailChange(context.actor.spaceId);
         return result;
+      }),
+      attachment: mailEnabled.mail.attachment.handler(({ context, input }) => {
+        if (!provider.getAttachment) throw new ClientError("NOT_FOUND", "File not found");
+        return provider.getAttachment(context.actor, input);
       }),
       labels: {
         list: mailEnabled.mail.labels.list.handler(({ context, input }) =>
