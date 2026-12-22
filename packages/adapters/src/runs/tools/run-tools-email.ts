@@ -11,6 +11,7 @@ import {
 } from "@rakazo/contracts";
 import { attachmentComputerPath, inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
+import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
 import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { z } from "zod";
@@ -369,7 +370,15 @@ export async function prepareEmailAttachments(
   // An approved replay keeps the stored request.
   if (request.nextApprovedTool === "send_email") return;
   const read = await readAttachments(ctx, request, attachments);
-  if ("error" in read) return { error: read.error };
+  if ("error" in read) {
+    // A replayed call may already have sent. Let the gate answer from its recorded effect.
+    const key = approvalEffectKey(run.id, request.name, request.args);
+    const recorded = await deps.prisma.externalEffect.findFirst({
+      where: { runId: run.id, idempotencyKey: { startsWith: key } },
+      select: { id: true },
+    });
+    return recorded ? undefined : { error: read.error };
+  }
   request.effectRequest = {
     ...request.args,
     attachedFiles: read.files.map((file) => file.sha256),

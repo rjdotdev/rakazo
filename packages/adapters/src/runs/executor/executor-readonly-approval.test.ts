@@ -304,14 +304,23 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte: Date } };
+        where: {
+          kind: string;
+          status: { in: string[] };
+          createdAt?: { gte: Date };
+          idempotencyKey?: { startsWith: string };
+        };
       }) =>
+        effects.find((effect) =>
+          effect.idempotencyKey.startsWith(where.idempotencyKey?.startsWith ?? "\0"),
+        ) ??
         effects.find(
           (effect) =>
             effect.kind === where.kind &&
             where.status.in.includes(effect.status) &&
             !(where.createdAt && createdAt.get(effect.id)! < where.createdAt.gte),
-        ) ?? null,
+        ) ??
+        null,
     ),
     findMany: vi.fn(
       async ({
@@ -7866,6 +7875,21 @@ describe("email attachments", () => {
     expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     expect(f.effects).toHaveLength(1);
     expect(f.results.at(-1)).toEqual({ error: expect.stringContaining("changed") });
+  });
+
+  it("answers a replayed send from its record after the file is gone", async () => {
+    let gone = false;
+    const f = send("ally@example.test", {
+      get text() {
+        if (gone) throw new Error("missing");
+        return "rows";
+      },
+    });
+    await f.run(true);
+    Object.assign(f.effects[0]!, { status: "completed", result: { sent: true } });
+    gone = true;
+    await f.run(true);
+    expect(f.results.at(-1)).toEqual({ sent: true });
   });
 
   it("does not ask to send the owner their own files", async () => {

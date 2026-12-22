@@ -1092,6 +1092,7 @@ describe("send_email attachments", () => {
             ? { id: "art1", name: "Invoice.pdf", mimeType: "application/pdf", hash: hash("v1") }
             : null,
       },
+      externalEffect: { findFirst: async () => null },
       botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
       botEmailMessage: { findUnique: async () => null, create },
       botEmailSend: {
