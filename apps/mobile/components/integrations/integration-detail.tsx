@@ -7,6 +7,7 @@ import { catalogItemKey, uninstallConfirmCount } from "@rakazo/core";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
 import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from "react-native";
+import { captureSessionScope } from "../../lib/api/verified-scope";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { ConnectionOwnerPicker } from "./connection-owner-picker";
@@ -60,9 +61,11 @@ export function IntegrationDetail({
   const uninstalling = pending === `uninstall:${key}`;
 
   function confirm(title: string, action: string, onPress: () => void) {
+    // The alert can outlive a Space or session switch, which must not act on these accounts.
+    const isCurrent = captureSessionScope();
     Alert.alert(title, undefined, [
       { text: t`Cancel`, style: "cancel" },
-      { text: action, style: "destructive", onPress },
+      { text: action, style: "destructive", onPress: () => isCurrent() && onPress() },
     ]);
   }
 

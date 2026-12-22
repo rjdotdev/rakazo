@@ -1640,6 +1640,13 @@ it.each([
   expect(revokes()).toHaveLength(0);
 
   await act(async () => button(label)?.click());
+  state.space = "space-b";
+  await answerAlert("destructive");
+  await settle();
+  expect(revokes()).toHaveLength(0);
+  state.space = "space-a";
+
+  await act(async () => button(label)?.click());
   expect(vi.mocked(Alert.alert).mock.lastCall?.[2]?.[1]?.text).toBe(confirmLabel);
   await answerAlert("destructive");
   await settle();
