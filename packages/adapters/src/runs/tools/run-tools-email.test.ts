@@ -1122,6 +1122,7 @@ describe("send_email attachments", () => {
       computer: { mode: "isolated", get: async () => ({}) },
       context: {},
       secrets: [],
+      state: { effects: { consumedIds: new Set<string>() } },
     };
     const attempt = async (to: string, attachments: string[]) => {
       const args = { to: [to], subject: "Files", text: "Here", attachments };

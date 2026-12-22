@@ -309,10 +309,13 @@ function fixture({
           status: { in: string[] };
           createdAt?: { gte: Date };
           idempotencyKey?: { startsWith: string };
+          id?: { notIn: string[] };
         };
       }) =>
-        effects.find((effect) =>
-          effect.idempotencyKey.startsWith(where.idempotencyKey?.startsWith ?? "\0"),
+        effects.find(
+          (effect) =>
+            effect.idempotencyKey.startsWith(where.idempotencyKey?.startsWith ?? "\0") &&
+            !where.id?.notIn.includes(effect.id),
         ) ??
         effects.find(
           (effect) =>
@@ -7888,8 +7891,18 @@ describe("email attachments", () => {
     await f.run(true);
     Object.assign(f.effects[0]!, { status: "completed", result: { sent: true } });
     gone = true;
+    const args = { to: ["ally@example.test"], subject: "Report", text: "Here" };
+    const call = { args: { ...args, attachments: ["report.csv"] } };
+    f.setCalls([
+      { ...call, executionId: "call-1" },
+      { ...call, executionId: "call-2" },
+    ]);
     await f.run(true);
-    expect(f.results.at(-1)).toEqual({ sent: true });
+    expect(f.results.slice(-2)).toEqual([
+      { sent: true },
+      { error: expect.stringContaining("unreadable") },
+    ]);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
   });
 
   it("does not ask to send the owner their own files", async () => {

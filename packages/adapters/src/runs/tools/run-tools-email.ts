@@ -374,7 +374,12 @@ export async function prepareEmailAttachments(
     // A replayed call may already have sent. Let the gate answer from its recorded effect.
     const key = approvalEffectKey(run.id, request.name, request.args);
     const recorded = await deps.prisma.externalEffect.findFirst({
-      where: { runId: run.id, idempotencyKey: { startsWith: key } },
+      where: {
+        runId: run.id,
+        idempotencyKey: { startsWith: key },
+        // One this attempt already used belongs to an earlier identical call.
+        id: { notIn: [...ctx.state.effects.consumedIds] },
+      },
       select: { id: true },
     });
     return recorded ? undefined : { error: read.error };
