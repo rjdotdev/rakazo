@@ -220,7 +220,6 @@ function replyBlockText(block: MessageBlock): string {
     case "image":
     case "file":
       return block.name || blocksToAgentHistoryText([block]);
-
     // Names and answers are outside content, and a quote would carry them in unchecked.
     case "teammate_replies":
     case "delivery":
