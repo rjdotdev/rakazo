@@ -66,34 +66,23 @@ export async function readRoutineScript(
   const replays = writtenBy
     ? runs.filter((run, i) => run.id !== writtenBy && scripts[i]?.writtenBy === writtenBy)
     : [];
-  // The writing run can be far older than the recent ones, so it is read by id.
+  // The writing run can be far older than the recent ones. Its start bounds the usage read.
   const writer = replays.length
     ? await prisma.run.findFirst({
         where: { id: writtenBy, routineId, spaceId, userId },
-        select: { id: true, createdAt: true, completedAt: true },
+        select: { id: true, createdAt: true },
       })
     : null;
-  const usage = replays.length
+  const oldest = writer ?? replays.at(-1);
+  const usage = oldest
     ? await prisma.usageRecord.groupBy({
         by: ["parentRunId"],
         where: {
           spaceId,
           userId,
+          createdAt: { gte: oldest.createdAt },
+          parentRunId: { in: [...replays, oldest].map((run) => run.id) },
           operationKind: { notIn: MEDIA_OPERATION_KINDS },
-          OR: [
-            {
-              parentRunId: { in: replays.map((run) => run.id) },
-              createdAt: { gte: replays.at(-1)!.createdAt },
-            },
-            ...(writer?.completedAt
-              ? [
-                  {
-                    parentRunId: writer.id,
-                    createdAt: { gte: writer.createdAt, lte: writer.completedAt },
-                  },
-                ]
-              : []),
-          ],
         },
         _sum: { totalTokens: true },
         _count: { _all: true, totalTokens: true },

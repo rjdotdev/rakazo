@@ -25,7 +25,7 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
     })),
   );
   // The writing run is older than the recent window.
-  const findFirst = vi.fn().mockResolvedValue({ id: "writer", createdAt: at, completedAt: at });
+  const findFirst = vi.fn().mockResolvedValue({ id: "writer", createdAt: at });
   const groupBy = vi.fn().mockResolvedValue(
     Object.entries(usage).map(([parentRunId, [calls, measured, tokens]]) => ({
       parentRunId,
