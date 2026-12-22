@@ -9,22 +9,22 @@ import { useSpaceQueries } from "../../lib/query/query";
 const STATES = {
   open: {
     Icon: GitPullRequest,
-    tone: "text-success",
+    fill: "bg-success-fill",
     label: <Trans context="pull request">Open</Trans>,
   },
   draft: {
     Icon: GitPullRequestDraft,
-    tone: "opacity-70",
+    fill: "bg-draft-fill",
     label: <Trans context="pull request">Draft</Trans>,
   },
   merged: {
     Icon: GitMerge,
-    tone: "",
+    fill: "bg-merged-fill",
     label: <Trans context="pull request">Merged</Trans>,
   },
   closed: {
     Icon: GitPullRequestClosed,
-    tone: "text-destructive",
+    fill: "bg-destructive-fill",
     label: <Trans context="pull request">Closed</Trans>,
   },
 };
@@ -50,7 +50,7 @@ function PullRequestCard({ url, children }: { url: string; children: ReactNode }
   });
   const { open, dialog } = useExternalLinkOpener();
   if (!data) return children;
-  const { Icon, tone, label } = STATES[data.state];
+  const { Icon, fill, label } = STATES[data.state];
   const openLink = (event: MouseEvent) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
@@ -63,34 +63,32 @@ function PullRequestCard({ url, children }: { url: string; children: ReactNode }
         target="_blank"
         rel="noreferrer noopener"
         data-testid="pull-request-card"
-        className="flex w-[min(22rem,70vw)] max-w-full flex-col gap-1.5 text-body text-inherit no-underline"
+        className="flex w-[min(22rem,70vw)] max-w-full flex-col gap-2 py-0.5 text-body text-inherit no-underline"
         onClick={openLink}
         onAuxClick={openLink}
       >
+        <span className="line-clamp-2 text-body-lg font-medium wrap-anywhere" dir="auto">
+          {data.title}
+        </span>
         <span className="flex min-w-0 items-center gap-2 text-body-sm">
-          <Icon aria-hidden="true" className={cn("size-4 shrink-0", tone)} strokeWidth={1.75} />
+          <Badge className={cn("text-white", fill)}>
+            <Icon aria-hidden="true" data-icon="inline-start" />
+            {label}
+          </Badge>
           <span className="min-w-0 truncate opacity-70" dir="ltr">
             {data.repository} #{data.number}
           </span>
-          <span className={cn("ms-auto shrink-0 font-medium", tone)}>{label}</span>
         </span>
-        <span className="line-clamp-2 font-medium wrap-anywhere" dir="auto">
-          {data.title}
-        </span>
-        <span className="flex min-w-0 items-center gap-2 text-caption">
+        <span className="flex min-w-0 items-center gap-2 text-caption opacity-70">
           <span className="shrink-0 font-medium" dir="ltr">
             {data.author}
           </span>
-          <span className="min-w-0 truncate font-mono opacity-70" dir="ltr">
-            {data.headBranch} → {data.baseBranch}
+          <span className="flex min-w-0 gap-1 font-mono" dir="ltr">
+            <span className="truncate">{data.headBranch}</span>
+            <span className="max-w-1/2 shrink-0 truncate">→ {data.baseBranch}</span>
           </span>
-          <span className="ms-auto flex shrink-0 gap-1 font-mono tabular-nums" dir="ltr">
-            <Badge variant="secondary" className="bg-success/10 font-mono text-success">
-              +{data.additions}
-            </Badge>
-            <Badge variant="secondary" className="bg-destructive/10 font-mono text-destructive">
-              −{data.deletions}
-            </Badge>
+          <span className="ms-auto shrink-0 ps-2 font-mono tabular-nums" dir="ltr">
+            +{data.additions} −{data.deletions}
           </span>
         </span>
       </a>

@@ -37,6 +37,9 @@ theme
   link-ink = light-dark(#0c64c1, #459ffe)
   favicon-plate = #ffffff  scheme=fixed
   success = light-dark(#007041, #3fa266)
+  success-fill = light-dark(#1a7f37, #238636)
+  merged-fill = light-dark(#8250df, #8957e5)
+  draft-fill = light-dark(#59636e, #656c76)
   warning = light-dark(#885a07, #db941e)
   status-working = light-dark(#0c64c1, #459ffe)
   unread = #006ceb  scheme=fixed

@@ -68,7 +68,7 @@ Rakazo 会在传入的 access token 快过期前刷新授权并重启进程，�
 
 用户也可以把个人工具网关作为 MCP 连接接入。内置的 **Executor** 选项使用浏览器登录，并提供此人在其 Executor 组织中配置的应用。[Composio Connect](https://docs.composio.dev/docs/composio-connect) 在 `https://connect.composio.dev/mcp` 提供另一种个人 MCP 连接。它支持兼容 MCP 客户端的浏览器登录，以及基于请求头的客户端使用的 consumer key。
 
-浏览和导入插件会通过 GitHub API 读取公开仓库，而 GitHub 对匿名调用方每个地址每小时只给很小的配额。如果插件预览开始失败，请在 API 上设置 `PLUGIN_GITHUB_TOKEN`。该令牌只会发送到 `api.github.com`。任何能浏览或导入插件的人都会触发使用该令牌的请求，因此只应使用不带任何 scope 的 classic 令牌，避免授予私有仓库或其他访问权限。
+浏览和导入插件会通过 GitHub API 读取公开仓库，而 GitHub 对匿名调用方每个地址每小时只给很小的配额。如果插件预览开始失败，请在 API 上设置 `PLUGIN_GITHUB_TOKEN`。该令牌只会发送到 `api.github.com`。设置后，仅包含公开 GitHub 拉取请求链接的聊天消息还会显示为卡片；私有仓库永远不会显示，未设置令牌时不会查询拉取请求。任何能浏览或导入插件的人都会触发使用该令牌的请求，因此只应使用不带任何 scope 的 classic 令牌，避免授予私有仓库或其他访问权限。
 
 当 Outlook 登录没有请求对应的 `.Shared` 权限时，对共享邮箱的调用会被拒绝；Composio 默认 Outlook 配置创建的连接曾被观察到缺少该权限。要让机器人读取或代发共享邮箱，请在 Composio 控制台创建 Outlook auth config，列出默认权限加上需要的 `.Shared` 变体（`Mail.Read.Shared`、`Mail.ReadWrite.Shared`、`Mail.Send.Shared`），并让新的 Outlook 连接使用该配置。该用户的账号还需要在 Exchange 中拥有邮箱的 Full Access，租户管理员可能需要同意 `.Shared` 权限。新配置只影响新连接，因此修改前已连接的人必须断开并重新连接 Outlook。
 

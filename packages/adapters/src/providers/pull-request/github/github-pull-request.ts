@@ -1,6 +1,7 @@
 import type { PullRequest } from "@rakazo/contracts";
 import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
+import { pluginSourceHeaders } from "../../../integrations/plugin-connectors.js";
 import type { ResolveHostname } from "../../../network/network-address.js";
 import { BUSY, concurrencyLimit } from "../../../web/favicon.js";
 import { fetchSafeHttpRequest } from "../../../web/web-ssrf.js";
@@ -15,29 +16,38 @@ const PayloadSchema = z.object({
   merged: z.boolean(),
   user: z.object({ login: z.string() }),
   head: z.object({ ref: z.string() }),
-  base: z.object({ ref: z.string() }),
+  base: z.object({ ref: z.string(), repo: z.object({ private: z.boolean() }) }),
   additions: z.number(),
   deletions: z.number(),
 });
 
 /**
- * Looks up the public pull request a link points at, anonymously. Null for any other link and
- * whenever it cannot be read; answers, misses included, are cached and shared while in flight.
+ * Looks up the public pull request a link points at. Off without `PLUGIN_GITHUB_TOKEN`; that token
+ * may reach private repositories, so only a public one is ever answered. Null for any other link
+ * and whenever it cannot be read; answers, misses included, are cached and shared while in flight.
  */
 export function createPullRequestLookup(
-  options: { fetch?: typeof globalThis.fetch; resolveHostname?: ResolveHostname } = {},
+  options: {
+    fetch?: typeof globalThis.fetch;
+    resolveHostname?: ResolveHostname;
+    token?: string;
+  } = {},
 ) {
   const cache = new Map<string, { answer: Promise<PullRequest | null>; expiresAt: number }>();
   const limit = concurrencyLimit(4, 32, 2_000);
 
   async function read(owner: string, repo: string, number: number): Promise<PullRequest | null> {
+    const url = `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`;
+    const authorization = pluginSourceHeaders(url, options.token);
+    if (!authorization) return null;
     const response = await fetchSafeHttpRequest(
-      `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
-      { method: "GET", headers: { accept: "application/vnd.github+json" } },
+      url,
+      { method: "GET", headers: { accept: "application/vnd.github+json", ...authorization } },
       { ...options, timeoutMs: 4_000, maxBytes: 256 * 1024, allowedPorts: [443] },
     );
     if (response.status !== 200 || response.truncated) return null;
     const data = PayloadSchema.parse(JSON.parse(new TextDecoder().decode(response.body)));
+    if (data.base.repo.private) return null;
     return {
       repository: `${owner}/${repo}`,
       number,

@@ -271,6 +271,8 @@ compatible MCP clients and a consumer key for header-based clients.
 Browsing and importing plugins reads public repositories through the GitHub API, which gives
 anonymous callers a small hourly quota per address. If plugin previews start to fail, set
 `PLUGIN_GITHUB_TOKEN` on the API. The token is sent only to `api.github.com`.
+Setting it also shows a chat message that is only a public GitHub pull request link as a card; private
+repositories never get one, and without the token no pull request lookup is made.
 Anyone who can browse or import plugins triggers requests using this token, so use only
 a classic token with no scopes to avoid granting private repo or other access.
 

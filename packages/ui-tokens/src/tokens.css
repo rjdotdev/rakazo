@@ -37,6 +37,9 @@
   --link: #4d9bff;
   --favicon-plate: #ffffff;
   --success: #00ba69;
+  --success-fill: #238636;
+  --merged-fill: #8957e5;
+  --draft-fill: #656c76;
   --warning: #e28600;
   --status-working: #4d9bff;
   --unread: #4d9bff;
@@ -93,6 +96,9 @@
   --link: #0b6dd3;
   --favicon-plate: #ffffff;
   --success: #00854a;
+  --success-fill: #1a7f37;
+  --merged-fill: #8250df;
+  --draft-fill: #59636e;
   --warning: #aa6300;
   --status-working: #0b6dd3;
   --unread: #0b6dd3;
