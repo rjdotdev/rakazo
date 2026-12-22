@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { SettingsScope, SpaceMemoryConfig } from "@rakazo/contracts";
+import type { Bot, SettingsScope, SpaceMemoryConfig } from "@rakazo/contracts";
 import {
   Button,
   Field,
@@ -21,6 +21,7 @@ import { Notice } from "../../components/Notice";
 import { SETTINGS_CONTENT_WIDTH } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { ImportMemory } from "./ImportMemory";
 import { SharedNotesSettings, SpaceSharedNotesPage } from "./SharedNotesSettings";
 
 type MemoryScope = "isolated" | "shared";
@@ -71,8 +72,10 @@ function ScopePicker({
 /** Settings › Memory: each Space's shared notes, then the optional external memory provider. */
 export function MemorySettingsOverlay({
   onBusyChange,
+  onOpenBot,
 }: {
   onBusyChange?: (busy: boolean) => void;
+  onOpenBot?: (bot: Bot) => void;
 }) {
   const [openSpace, setOpenSpace] = useState<{ id: string; name: string } | null>(null);
   const [providerBusy, setProviderBusy] = useState(false);
@@ -94,7 +97,10 @@ export function MemorySettingsOverlay({
               onBusyChange={setNotesBusy}
             />
           ) : (
-            <SharedNotesSettings onOpenSpace={setOpenSpace} />
+            <>
+              <SharedNotesSettings onOpenSpace={setOpenSpace} />
+              <ImportMemory onOpenBot={onOpenBot} />
+            </>
           )}
           {/* Keep the provider panel mounted while viewing shared memory so drafts and in-flight saves persist. */}
           <div className={openSpace ? "hidden" : undefined}>

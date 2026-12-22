@@ -599,7 +599,13 @@ export function SettingsOverlay({
                     />
                   ) : null}
                   {section === "memory" ? (
-                    <MemorySettingsOverlay onBusyChange={setMemoryBusy} />
+                    <MemorySettingsOverlay
+                      onBusyChange={setMemoryBusy}
+                      onOpenBot={(bot) => {
+                        onClose();
+                        onOpenBot?.(bot);
+                      }}
+                    />
                   ) : null}
                   {section === "voice" ? (
                     <VoiceSettingsOverlay
