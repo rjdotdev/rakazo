@@ -77,6 +77,7 @@ import type {
 import type {
   MessagingInboundEvent,
   MessagingInboundMessage,
+  MessagingMemberList,
   MessagingPlatformDescriptor,
   MessagingSendRequest,
   MessagingSendResult,
@@ -863,6 +864,12 @@ export interface MessagingSurface {
     request: MessagingSendRequest,
     context: AdapterContext,
   ): Promise<MessagingSendResult>;
+  /** A workspace's members, or undefined where the platform has no member directory. */
+  listMembers?(
+    provider: string,
+    workspaceId: string,
+    context: AdapterContext,
+  ): Promise<MessagingMemberList | undefined>;
   /** Resolve (or create) the 1:1 thread for a provider address. */
   openDirectThread(provider: string, address: string, context: AdapterContext): Promise<string>;
   /**

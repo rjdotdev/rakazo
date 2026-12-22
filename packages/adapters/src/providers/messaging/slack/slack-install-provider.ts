@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { MessagingInstallProvider } from "@rakazo/adapter-kit";
+import type { MessagingInstallProvider, MessagingMember } from "@rakazo/adapter-kit";
 import { MessagingInstallRefusedError } from "@rakazo/adapter-kit";
 import { readBoundedJsonResponse } from "@rakazo/core";
 import {
@@ -11,6 +11,23 @@ import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platform
 import { SLACK_MESSAGING_CAPABILITIES, slackOutbound } from "./slack-messaging.js";
 
 const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
+const MAX_MEMBER_PAGE_BYTES = 2 * 1024 * 1024;
+const MAX_MEMBER_PAGES = 10;
+type SlackUserPage = {
+  ok?: boolean;
+  members?: Array<{
+    id?: string;
+    name?: string;
+    real_name?: string;
+    profile?: { display_name?: string };
+    deleted?: boolean;
+    is_bot?: boolean;
+    is_restricted?: boolean;
+    is_ultra_restricted?: boolean;
+    is_stranger?: boolean;
+  }>;
+  response_metadata?: { next_cursor?: string };
+};
 /** What Slack answers for a code the person can get again by starting over. */
 const SLACK_REFUSED_CODES = new Set(["invalid_code", "code_already_used"]);
 
@@ -34,7 +51,7 @@ const SCOPES = [
 
 export class SlackInstallProvider implements MessagingInstallProvider {
   readonly provider = "slack";
-  readonly capabilities = SLACK_MESSAGING_CAPABILITIES;
+  readonly capabilities = { ...SLACK_MESSAGING_CAPABILITIES, memberDirectory: true };
   readonly outbound = slackOutbound;
   constructor(
     private readonly config: {
@@ -106,6 +123,43 @@ export class SlackInstallProvider implements MessagingInstallProvider {
         slackSigningSecret: this.config.signingSecret,
       }),
     );
+  }
+
+  async listMembers(credential: string, signal: AbortSignal) {
+    const members: MessagingMember[] = [];
+    let cursor = "";
+    for (let page = 0; page < MAX_MEMBER_PAGES; page += 1) {
+      const url = new URL("https://slack.com/api/users.list");
+      url.search = new URLSearchParams({ limit: "200", ...(cursor && { cursor }) }).toString();
+      const response = await this.fetcher(url.toString(), {
+        headers: { authorization: `Bearer ${credential}` },
+        signal,
+      });
+      const result = await readBoundedJsonResponse<SlackUserPage>(response, MAX_MEMBER_PAGE_BYTES);
+      if (!response.ok || !result.ok || !result.members)
+        throw new Error("Slack member listing failed");
+      for (const user of result.members) {
+        // Guests, Slack Connect people, apps and deactivated accounts are not teammates.
+        if (
+          !user.id ||
+          user.id === "USLACKBOT" ||
+          user.deleted ||
+          user.is_bot ||
+          user.is_restricted ||
+          user.is_ultra_restricted ||
+          user.is_stranger
+        )
+          continue;
+        members.push({
+          id: user.id,
+          name: user.profile?.display_name || user.real_name || user.name || user.id,
+          ...(user.name && { handle: user.name }),
+        });
+      }
+      cursor = result.response_metadata?.next_cursor ?? "";
+      if (!cursor) break;
+    }
+    return { members, truncated: Boolean(cursor) };
   }
 
   async parseWebhook(request: Request) {

@@ -1,5 +1,5 @@
 import type { MessagingSurface } from "./interfaces.js";
-import type { MessagingPlatformDescriptor } from "./messaging.js";
+import type { MessagingMemberList, MessagingPlatformDescriptor } from "./messaging.js";
 
 /** A verified external workspace belongs to exactly one Rakazo space. */
 export interface MessagingInstallation {
@@ -48,4 +48,6 @@ export interface MessagingInstallProvider extends MessagingPlatformDescriptor {
     request: Request,
   ): Promise<{ request: Request; workspaceId?: string; challenge?: string; uninstalled?: boolean }>;
   surface(credential: string): MessagingSurface;
+  /** Present with the `memberDirectory` capability. */
+  listMembers?(credential: string, signal: AbortSignal): Promise<MessagingMemberList>;
 }
