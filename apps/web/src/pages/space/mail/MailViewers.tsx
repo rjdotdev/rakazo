@@ -35,6 +35,7 @@ import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
+import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
 import { EmailBodyFrame } from "./EmailBodyFrame";
@@ -57,6 +58,11 @@ export function formatMailTimestamp(iso: string): string {
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
   });
+}
+
+/** An account saved under its own address shows it once. */
+export function mailboxLabel({ displayName, address }: MailMailboxDto): string {
+  return displayName === address ? address : `${displayName} (${address})`;
 }
 
 export function ThreadViewer({
@@ -119,6 +125,14 @@ export function ThreadViewer({
       toast.success(t`Reply sent`);
       onSent();
     },
+  });
+
+  const download = useSave({
+    save: (input: { mailboxId: string; messageId: string; attachmentId: string }, client) =>
+      client.mail.attachment(input),
+    failed: t`Couldn't open file`,
+    onSaved: (file) =>
+      downloadArtifactBytes(file.name, file.mimeType, decodeArtifactBase64(file.contentBase64)),
   });
 
   return (
@@ -247,7 +261,7 @@ export function ThreadViewer({
                       {message.fromAddress}
                     </span>
                   ) : null}
-                  {!message.sent && !message.verified ? (
+                  {!message.sent && message.verified === false ? (
                     <Badge variant="outline">
                       <Trans>Unverified</Trans>
                     </Badge>
@@ -269,12 +283,31 @@ export function ThreadViewer({
             <EmailBodyFrame text={message.text} title={message.subject || t`Email message`} />
             {message.attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {message.attachments.map((file, idx) => (
-                  <Badge key={`${file.name}-${idx}`} variant="outline">
-                    <Paperclip className="size-3 me-1" />
-                    {file.name}
-                  </Badge>
-                ))}
+                {message.attachments.map((file, idx) =>
+                  file.id ? (
+                    <Button
+                      key={file.id}
+                      variant="outline"
+                      size="xs"
+                      disabled={download.pending}
+                      onClick={() =>
+                        download.run({
+                          mailboxId: detail.mailboxId,
+                          messageId: message.id,
+                          attachmentId: file.id!,
+                        })
+                      }
+                    >
+                      <Paperclip data-icon="inline-start" />
+                      {file.name}
+                    </Button>
+                  ) : (
+                    <Badge key={`${file.name}-${idx}`} variant="outline">
+                      <Paperclip className="size-3 me-1" />
+                      {file.name}
+                    </Badge>
+                  ),
+                )}
               </div>
             ) : null}
           </article>
@@ -401,7 +434,7 @@ export function ComposeMailDialog({
                   onValueChange={setMailboxId}
                   options={mailboxes.map((m) => ({
                     value: m.id,
-                    label: `${m.displayName} (${m.address})`,
+                    label: mailboxLabel(m),
                   }))}
                 />
               </Field>

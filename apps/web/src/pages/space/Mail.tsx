@@ -67,7 +67,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { useAppRail } from "../shell/app-rail";
 import type { MailLayoutMode } from "./mail/MailThreadList";
 import { MailThreadList } from "./mail/MailThreadList";
-import { ComposeMailDialog, ThreadViewer } from "./mail/MailViewers";
+import { ComposeMailDialog, mailboxLabel, ThreadViewer } from "./mail/MailViewers";
 
 const MAIL_LAYOUT_STORAGE_KEY = "rakazo:mail:layout";
 const MAIL_SIDEBAR_STORAGE_KEY = "rakazo:mail:sidebar-collapsed";
@@ -140,7 +140,11 @@ export function MailPage() {
   };
 
   const userId = useQueryUserId();
-  const mailboxesQuery = useQuery(queries.mail.mailboxes.queryOptions());
+  // Mail changed in the provider's own app sends no signal, so coming back reads it again.
+  const mailboxesQuery = useQuery({
+    ...queries.mail.mailboxes.queryOptions(),
+    refetchOnWindowFocus: "always",
+  });
   const mailboxes = mailboxesQuery.data ?? [];
   const noMailboxes = mailboxesQuery.isSuccess && mailboxes.length === 0;
   const botsQuery = useQuery({
@@ -174,7 +178,7 @@ export function MailPage() {
     ...queries.mail.labels.list.queryOptions({
       input: { mailboxId: activeMailboxId ?? "" },
     }),
-    enabled: Boolean(activeMailboxId),
+    enabled: activeMailbox?.supportsLabels === true,
   });
   const labels = labelsQuery.data ?? [];
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels]);
@@ -189,6 +193,7 @@ export function MailPage() {
       },
     }),
     enabled: mailboxes.length > 0,
+    refetchOnWindowFocus: "always",
   });
 
   const threads = threadsQuery.data?.threads ?? [];
@@ -202,6 +207,7 @@ export function MailPage() {
       },
     }),
     enabled: Boolean(activeThreadMailboxId) && Boolean(selectedThreadId),
+    refetchOnWindowFocus: "always",
   });
 
   useEffect(
@@ -496,10 +502,7 @@ export function MailPage() {
                     setSelectedThreadId(null);
                     setFocusedIndex(0);
                   }}
-                  options={mailboxes.map((m) => ({
-                    value: m.id,
-                    label: `${m.displayName} (${m.address})`,
-                  }))}
+                  options={mailboxes.map((m) => ({ value: m.id, label: mailboxLabel(m) }))}
                 />
               </Field>
             </div>
@@ -508,7 +511,11 @@ export function MailPage() {
               <p className="truncate text-body-sm font-medium text-foreground">
                 {activeMailbox.displayName}
               </p>
-              <p className="truncate text-caption text-muted-foreground">{activeMailbox.address}</p>
+              {activeMailbox.displayName !== activeMailbox.address ? (
+                <p className="truncate text-caption text-muted-foreground">
+                  {activeMailbox.address}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -542,7 +549,7 @@ export function MailPage() {
               );
             })}
 
-            {activeMailbox ? (
+            {activeMailbox?.supportsLabels ? (
               <div className="pt-5">
                 <div className="flex items-center justify-between px-2.5 pb-1">
                   <SectionHeading variant="label">
@@ -646,7 +653,7 @@ export function MailPage() {
                 <MailIcon className="size-5" />
               </EmptyMedia>
               <EmptyTitle>
-                <Trans>No bot mailboxes yet</Trans>
+                <Trans>No mailboxes yet</Trans>
               </EmptyTitle>
               {emailAddressesQuery.isSuccess && emailAddressesQuery.data === null ? (
                 <EmptyDescription>
@@ -654,19 +661,20 @@ export function MailPage() {
                 </EmptyDescription>
               ) : null}
             </EmptyHeader>
-            {emailDomain && claimableBots.length > 0 ? (
-              <EmptyContent>
-                <Button onClick={() => setClaimingMailbox(true)}>
+            <EmptyContent>
+              <Link to="/app?integrations" className={buttonVariants()}>
+                <Trans>Connect Gmail or Outlook</Trans>
+              </Link>
+              {emailDomain && claimableBots.length > 0 ? (
+                <Button variant="secondary" onClick={() => setClaimingMailbox(true)}>
                   <Trans>Give a bot an email address</Trans>
                 </Button>
-              </EmptyContent>
-            ) : emailDomain && botsQuery.isSuccess && claimableBots.length === 0 ? (
-              <EmptyContent>
-                <Link to="/app/new" className={buttonVariants()}>
+              ) : emailDomain && botsQuery.isSuccess && claimableBots.length === 0 ? (
+                <Link to="/app/new" className={buttonVariants({ variant: "secondary" })}>
                   <Trans>Create a bot</Trans>
                 </Link>
-              </EmptyContent>
-            ) : null}
+              ) : null}
+            </EmptyContent>
           </Empty>
         </div>
       ) : (
