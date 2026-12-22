@@ -1,14 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import { catalogItemAccounts } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-
-/** How many accounts an uninstall removes, or 0 when none is signed in and it needs no confirmation. */
-export function uninstallConfirmCount(connections: Connection[], item: ConnectionCatalogItem) {
-  if (item.noAuth) return 0;
-  const accounts = catalogItemAccounts(connections, item).filter((row) => row.manageable !== false);
-  return accounts.some((row) => row.status === "connected") ? accounts.length : 0;
-}
 
 export function InlineConfirm({
   busy,

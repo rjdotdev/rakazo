@@ -7,6 +7,7 @@ import type { ReactNode } from "react";
 import { act, createElement, useEffect, useSyncExternalStore } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { Alert } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Integrations from "../../app/(settings)/integrations";
 import { ConnectorIcon } from "../../components/integrations/connector-icon";
@@ -281,6 +282,7 @@ beforeEach(() => {
       },
     );
   state.push.mockReset();
+  vi.mocked(Alert.alert).mockReset();
   state.marketplace
     .mockReset()
     .mockResolvedValue({ entries: [], unavailableRegistries: [], skippedEntries: 0 });
@@ -339,6 +341,11 @@ const appRow = (name = "Example app") =>
   );
 const button = (label: string) =>
   [...container.querySelectorAll("button")].find((entry) => entry.textContent === label);
+/** Presses a button of the last native alert, if one was shown. */
+async function answerAlert(style: "cancel" | "destructive") {
+  const buttons = vi.mocked(Alert.alert).mock.lastCall?.[2];
+  await act(async () => buttons?.find((entry) => entry.style === style)?.onPress?.());
+}
 async function typeLabel(value: string) {
   const input = container.querySelector("input")!;
   await act(async () => {
@@ -628,6 +635,7 @@ it.each(["Remove", "Uninstall"])(
     );
     const toolsCalls = state.rpc.mock.calls.filter(([proc]) => proc === "connections/tools").length;
     await act(async () => button(action)?.click());
+    await answerAlert("destructive");
     await settle();
     expect(container.textContent).toContain("Could not load integrations");
     expect(container.textContent).not.toContain("Could not revoke connection");
@@ -676,6 +684,7 @@ it.each(["Add another", "Remove", "Uninstall"])(
     });
     expect(button(action)).toBeDefined();
     await act(async () => button(action)?.click());
+    await answerAlert("destructive");
     await settle();
     expect(button("Back")).toBeDefined();
     expect(container.textContent).not.toContain("Could not load integrations");
@@ -776,6 +785,7 @@ it.each(["rename", "revoke", "uninstall", "connect"])(
       const label =
         action === "revoke" ? "Remove" : action === "uninstall" ? "Uninstall" : "Add another";
       await act(async () => button(label)?.click());
+      await answerAlert("destructive");
     }
     await settle();
     expect(state.rpc).toHaveBeenCalledWith(
@@ -1615,6 +1625,41 @@ it("does not tell onboarding about an app once the screen is left", async () => 
   expect(state.rpc).not.toHaveBeenCalledWith("onboarding/appConnected", expect.anything());
 });
 
+it.each([
+  ["Remove", "Remove", 1],
+  ["Uninstall", "Remove 2 accounts", 2],
+])("asks before %s revokes a signed-in account", async (label, confirmLabel, revoked) => {
+  cached([item], [account, { ...account, id: "account-b", status: "pending" }]);
+  await render();
+  await act(async () => appRow()?.click());
+  const revokes = () => state.rpc.mock.calls.filter(([proc]) => proc === "connections/revoke");
+
+  await act(async () => button(label)?.click());
+  await answerAlert("cancel");
+  await settle();
+  expect(revokes()).toHaveLength(0);
+
+  await act(async () => button(label)?.click());
+  expect(vi.mocked(Alert.alert).mock.lastCall?.[2]?.[1]?.text).toBe(confirmLabel);
+  await answerAlert("destructive");
+  await settle();
+  expect(revokes()).toHaveLength(revoked);
+});
+
+it("removes a pending account without asking", async () => {
+  cached([item], [{ ...account, status: "pending" }]);
+  await render();
+  await act(async () => appRow()?.click());
+  await act(async () => button("Remove")?.click());
+  await settle();
+  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(state.rpc).toHaveBeenCalledWith(
+    "connections/revoke",
+    { connectionId: account.id },
+    expect.anything(),
+  );
+});
+
 it("shows what a partial uninstall revoked without reading the lists again", async () => {
   const second = { ...account, id: "account-b", displayName: "Second" };
   cached([item], [account, second]);
@@ -1629,6 +1674,7 @@ it("shows what a partial uninstall revoked without reading the lists again", asy
     state.rpc.mock.calls.filter(([proc]) => proc === "connections/catalog").length;
   const before = reads();
   await act(async () => button("Uninstall")?.click());
+  await answerAlert("destructive");
   await settle();
   expect(container.textContent).toContain("Operation rejected");
   expect(listed()).toEqual([second, { ...account, status: "revoked" }]);
@@ -1646,6 +1692,7 @@ it("keeps an app open when its uninstall finishes on a later visit", async () =>
       : Promise.resolve(proc === "connections/catalog" ? [item] : []),
   );
   await act(async () => button("Uninstall")?.click());
+  await answerAlert("destructive");
   state.focused = false;
   await render();
   state.focused = true;

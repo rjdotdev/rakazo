@@ -1,7 +1,12 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { CapabilityInstall, ConnectionCatalogItem, McpServer } from "@rakazo/contracts";
 import { mcpServerNeedsSignIn } from "@rakazo/contracts";
-import { catalogItemAccounts, catalogItemKey, mcpPresetSite } from "@rakazo/core";
+import {
+  catalogItemAccounts,
+  catalogItemKey,
+  mcpPresetSite,
+  uninstallConfirmCount,
+} from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { ChevronRight, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
@@ -19,7 +24,7 @@ import {
   AvailabilityLabel,
 } from "../../components/integrations/space-availability";
 import { useMcpAccess } from "../integrations/use-mcp-access";
-import { InlineConfirm, uninstallConfirmCount } from "./inline-confirm";
+import { InlineConfirm } from "./inline-confirm";
 import type { TileContext } from "./parts";
 import { ConnectionStatus, ConnectorIcon, ViewTitle } from "./parts";
 import type { PluginConnections } from "./use-plugin-connections";
