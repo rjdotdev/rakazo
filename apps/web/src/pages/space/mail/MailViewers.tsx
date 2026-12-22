@@ -35,8 +35,10 @@ import type { RefObject } from "react";
 import { useEffect, useState } from "react";
 import { IconTooltip } from "../../../components/IconTooltip";
 import { WindowChrome } from "../../../components/WindowChrome";
+import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
+import { mailSendErrorText } from "../../../lib/query/user-error";
 import { EmailBodyFrame } from "./EmailBodyFrame";
 import { parseRecipientInput } from "./recipient-input";
 
@@ -57,6 +59,11 @@ export function formatMailTimestamp(iso: string): string {
     day: "numeric",
     ...(sameYear ? {} : { year: "numeric" }),
   });
+}
+
+/** An account saved under its own address shows it once. */
+export function mailboxLabel({ displayName, address }: MailMailboxDto): string {
+  return displayName === address ? address : `${displayName} (${address})`;
 }
 
 export function ThreadViewer({
@@ -91,15 +98,17 @@ export function ThreadViewer({
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const defaultReplyTarget = {
-    address: lastInbound?.fromAddress ?? latest?.to[0] ?? "",
+    to: lastInbound
+      ? (lastInbound.replyTo ?? [lastInbound.fromAddress])
+      : (latest?.to.slice(0, 1) ?? []),
     inReplyToMessageId: lastInbound?.id ?? latest?.id,
   };
   const [lockedTarget, setLockedTarget] = useState<{
-    address: string;
+    to: string[];
     inReplyToMessageId: string | undefined;
   } | null>(null);
   const activeReplyTarget = lockedTarget ?? defaultReplyTarget;
-  const replyToAddress = activeReplyTarget.address;
+  const replyToAddress = activeReplyTarget.to.join(", ");
   const isArchived = detail.messages.every((m) => m.archivedAt !== null);
   const hasUnread = detail.messages.some((m) => !m.sent && m.readAt === null);
   const currentLabelIds = new Set(detail.labels.map((l) => l.id));
@@ -108,17 +117,25 @@ export function ThreadViewer({
     save: (text: string, client) =>
       client.mail.send({
         mailboxId: detail.mailboxId,
-        to: [activeReplyTarget.address],
+        to: activeReplyTarget.to,
         text,
         inReplyToMessageId: activeReplyTarget.inReplyToMessageId,
       }),
-    failed: t`Couldn't send reply`,
+    onFailed: (cause) => toast.error(mailSendErrorText(cause, t`Couldn't send reply`)),
     onSaved: () => {
       setReplyText("");
       setLockedTarget(null);
       toast.success(t`Reply sent`);
       onSent();
     },
+  });
+
+  const download = useSave({
+    save: (input: { mailboxId: string; messageId: string; attachmentId: string }, client) =>
+      client.mail.attachment(input),
+    failed: t`Couldn't open file`,
+    onSaved: (file) =>
+      downloadArtifactBytes(file.name, file.mimeType, decodeArtifactBase64(file.contentBase64)),
   });
 
   return (
@@ -247,7 +264,7 @@ export function ThreadViewer({
                       {message.fromAddress}
                     </span>
                   ) : null}
-                  {!message.sent && !message.verified ? (
+                  {!message.sent && message.verified === false ? (
                     <Badge variant="outline">
                       <Trans>Unverified</Trans>
                     </Badge>
@@ -269,12 +286,31 @@ export function ThreadViewer({
             <EmailBodyFrame text={message.text} title={message.subject || t`Email message`} />
             {message.attachments.length > 0 ? (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {message.attachments.map((file, idx) => (
-                  <Badge key={`${file.name}-${idx}`} variant="outline">
-                    <Paperclip className="size-3 me-1" />
-                    {file.name}
-                  </Badge>
-                ))}
+                {message.attachments.map((file, idx) =>
+                  file.id ? (
+                    <Button
+                      key={file.id}
+                      variant="outline"
+                      size="xs"
+                      disabled={download.pending}
+                      onClick={() =>
+                        download.run({
+                          mailboxId: detail.mailboxId,
+                          messageId: message.id,
+                          attachmentId: file.id!,
+                        })
+                      }
+                    >
+                      <Paperclip data-icon="inline-start" />
+                      {file.name}
+                    </Button>
+                  ) : (
+                    <Badge key={`${file.name}-${idx}`} variant="outline">
+                      <Paperclip className="size-3 me-1" />
+                      {file.name}
+                    </Badge>
+                  ),
+                )}
               </div>
             ) : null}
           </article>
@@ -355,7 +391,7 @@ export function ComposeMailDialog({
       },
       client,
     ) => client.mail.send(input),
-    failed: t`Couldn't send email`,
+    onFailed: (cause) => toast.error(mailSendErrorText(cause, t`Couldn't send email`)),
     onSaved: () => {
       setToRaw("");
       setCcRaw("");
@@ -401,7 +437,7 @@ export function ComposeMailDialog({
                   onValueChange={setMailboxId}
                   options={mailboxes.map((m) => ({
                     value: m.id,
-                    label: `${m.displayName} (${m.address})`,
+                    label: mailboxLabel(m),
                   }))}
                 />
               </Field>

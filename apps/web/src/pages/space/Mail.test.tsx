@@ -126,6 +126,7 @@ beforeEach(() => {
       address: "bot@example.com",
       displayName: "Reports",
       unreadCount: 0,
+      supportsLabels: true,
     },
   ]);
   api.mail.labels.list.mockReset().mockResolvedValue([labelA, labelB]);

@@ -46,6 +46,8 @@ function setupRouter(deps: {
       ...deps,
       prisma: {
         space: { findUnique: async () => null },
+        connection: { findMany: async () => [] },
+        spacePolicy: { findUnique: async () => null },
         bot: { findFirst: vi.fn(async () => ({ ...bot, emailAddress: { name: "mybot" } })) },
         botEmailAddress: { findUnique: vi.fn(async () => ({ name: "mybot" })) },
         botEmailMessage: {

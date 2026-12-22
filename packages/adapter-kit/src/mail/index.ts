@@ -16,6 +16,7 @@ export type MailMailbox = {
   botColor?: string;
   botAvatarSet?: string;
   unreadCount: number;
+  supportsLabels: boolean;
 };
 
 export type MailLabel = {
@@ -28,6 +29,8 @@ export type MailLabel = {
 
 export type MailAttachment = {
   name: string;
+  /** Set when the mailbox can open the file through getAttachment. */
+  id?: string;
   artifactId?: string;
   mimeType?: string;
   size?: number;
@@ -43,10 +46,13 @@ export type MailMessage = {
   fromName: string;
   to: string[];
   cc: string[];
+  /** Where a reply goes, when that is not the sender. */
+  replyTo?: string[];
   subject: string;
   text: string;
   sent: boolean;
-  verified: boolean;
+  /** Absent when the mailbox does not check who sent a message. */
+  verified?: boolean;
   readAt: string | null;
   archivedAt: string | null;
   receivedAt: string;
@@ -108,6 +114,12 @@ export type MailThreadStateInput = {
   archived?: boolean;
 };
 
+export type MailAttachmentContent = {
+  name: string;
+  mimeType: string;
+  contentBase64: string;
+};
+
 export type MailListThreadsInput = {
   mailboxId?: string;
   folder: MailFolder;
@@ -144,6 +156,10 @@ export interface MailProvider {
     actor: MailActor,
     input: { mailboxId: string; threadId: string; labelIds: string[]; runId?: string },
   ): Promise<MailLabel[]>;
+  getAttachment?(
+    actor: MailActor,
+    input: { mailboxId: string; messageId: string; attachmentId: string },
+  ): Promise<MailAttachmentContent>;
   deleteMessages?(
     actor: MailActor,
     input: { mailboxId: string; messageIds: string[] },

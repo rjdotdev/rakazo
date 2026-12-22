@@ -513,6 +513,7 @@ export class BotMailProvider implements MailProvider {
         botColor: bot.color,
         botAvatarSet: bot.avatarSet,
         unreadCount: unreadByBot.get(bot.id) ?? 0,
+        supportsLabels: true,
       }));
   }
 

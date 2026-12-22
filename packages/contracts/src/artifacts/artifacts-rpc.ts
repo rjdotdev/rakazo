@@ -44,6 +44,8 @@ import { ImageMarksSchema } from "./image-markup.js";
 import {
   CreateMailLabelInput,
   DeleteMailLabelInput,
+  GetMailAttachmentInput,
+  GetMailAttachmentOutput,
   GetMailThreadInput,
   ListMailThreadsInput,
   ListMailThreadsOutput,
@@ -339,6 +341,7 @@ export const artifactsRpc = {
       .input(SetMailThreadStateInput)
       .output(z.object({ threadId: Id, updated: z.number().int().nonnegative() })),
     send: oc.input(SendMailInput).output(SendMailOutput),
+    attachment: oc.input(GetMailAttachmentInput).output(GetMailAttachmentOutput),
     labels: {
       list: oc.input(z.object({ mailboxId: Id })).output(z.array(MailLabelSchema)),
       create: oc.input(CreateMailLabelInput).output(MailLabelSchema),

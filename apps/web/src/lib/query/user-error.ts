@@ -6,6 +6,7 @@ export {
   authErrorText,
   credentialIssueText,
   errorText,
+  mailSendErrorText,
   voiceAccountErrorText,
 } from "@rakazo/i18n/user-error";
 

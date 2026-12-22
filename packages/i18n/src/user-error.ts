@@ -3,6 +3,7 @@ import {
   COMPUTER_RUNNING_ERROR,
   CONNECTOR_AUTH_UNAVAILABLE,
   isVoiceAccountErrorCode,
+  MAIL_UNREACHABLE,
   MCP_OAUTH_CLIENT_REQUIRED,
 } from "@rakazo/contracts";
 import type { CredentialField } from "@rakazo/core";
@@ -10,6 +11,8 @@ import {
   authErrorMessage,
   CALL_NOT_RINGING_ERROR,
   errorCode,
+  isServerUnreachable,
+  isUnreadableResponse,
   MAX_PASSWORD_LENGTH,
   MODEL_IMAGE_INPUT_ERROR,
   MODEL_IMAGE_INPUT_UNKNOWN,
@@ -38,6 +41,15 @@ export function errorText(error: unknown, fallback = t`Something went wrong. Try
     voiceAccountErrorText(error) ??
     userErrorMessage(error, { fallback, offline: t`Could not reach the server` })
   );
+}
+
+/** A send whose answer was lost may still have gone out, so it must not read as a plain failure. */
+export function mailSendErrorText(error: unknown, fallback: string): string {
+  const lost = isServerUnreachable(error) || isUnreadableResponse(error);
+  if (lost && errorCode(error) !== MAIL_UNREACHABLE) {
+    return t`The email may have been sent. Check your Sent folder before trying again.`;
+  }
+  return errorText(error, fallback);
 }
 
 /** Text for an error or `/api/voice` body whose code says the voice account needs attention. */

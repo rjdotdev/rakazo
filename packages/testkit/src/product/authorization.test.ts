@@ -879,6 +879,10 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["mail/thread", { mailboxId: "missing-bot", threadId: "missing-thread" }],
       ["mail/setThreadState", { mailboxId: "missing-bot", threadId: "missing-thread", read: true }],
       [
+        "mail/attachment",
+        { mailboxId: "missing-bot", messageId: "missing-message", attachmentId: "1" },
+      ],
+      [
         "mail/send",
         { mailboxId: "missing-bot", to: ["user@example.test"], subject: "Hi", text: "Hello" },
       ],

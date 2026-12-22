@@ -53,6 +53,7 @@ import type {
   WorkspaceExportLimits,
 } from "./computers.js";
 import type { ConnectorCatalogItem, ConnectorProvider, ConnectorTool } from "./connectors.js";
+import type { ConnectedApi } from "./integrations/connected-api.js";
 import type {
   MemoryCapabilities,
   MemoryCommitRequest,
@@ -95,7 +96,7 @@ import type {
   SecretPutOptions,
   SecretRecord,
 } from "./stores.js";
-import type { AdapterContext, AdapterDescriptor } from "./types.js";
+import type { AdapterContext, AdapterDescriptor, ConnectedConnector } from "./types.js";
 import type {
   RealtimeVoiceSession,
   RealtimeVoiceSessionRequest,
@@ -343,6 +344,14 @@ export interface ManagedConnectorProvider
   extends ConnectorProvider,
     Omit<ConnectionAuthProvider, "describe"> {
   calendarProvider?: ConnectedCalendarProvider;
+  /**
+   * Requests made as one of the caller's own connected accounts, without retries. Undefined when
+   * this connector cannot reach the app or the account is no longer signed in.
+   */
+  openApi?(
+    connection: ConnectedConnector,
+    context: AdapterContext,
+  ): Promise<ConnectedApi | undefined>;
   catalog(context: AdapterContext, query?: string): Promise<ConnectorCatalogItem[]>;
   /** The actions one app offers, to show people what connecting it gives bots. */
   listAppTools?(context: AdapterContext, externalId: string): Promise<ConnectorTool[]>;
