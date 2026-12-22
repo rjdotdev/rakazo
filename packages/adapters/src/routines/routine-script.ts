@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
-import { containsSecret } from "@rakazo/core";
+import type { RoutineHistory } from "@rakazo/contracts";
+import { ACTIVE_RUN_STATUSES, containsSecret, looksLikeCredential } from "@rakazo/core";
+import type { PrismaClient } from "@rakazo/db";
+import { runCodeModeActivity, SCRIPT_RETENTION_MS } from "@rakazo/db";
 import { z } from "zod";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
@@ -10,6 +13,60 @@ const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
 });
+
+function parseSavedScript(raw: string) {
+  try {
+    return savedScript.safeParse(JSON.parse(raw)).data;
+  } catch {
+    // An unreadable entry is a cache miss.
+    return undefined;
+  }
+}
+
+/** The script of the routine's latest scheduled run, for its owner to read. */
+export async function readRoutineScript(
+  prisma: PrismaClient,
+  { spaceId, userId }: { spaceId: string; userId: string },
+  { id: routineId, botId }: { id: string; botId: string },
+): Promise<RoutineHistory["script"]> {
+  if (!codeModeRuntime(botId)) return;
+  const run = await prisma.run.findFirst({
+    where: {
+      routineId,
+      botId,
+      spaceId,
+      userId,
+      thread: { userId, groupId: null },
+      trigger: "routine",
+      clientNonce: { startsWith: routineTimerNonce(routineId, "") },
+      // A run in progress has not replaced the script yet.
+      status: { notIn: [...ACTIVE_RUN_STATUSES] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      status: true,
+      createdAt: true,
+      startedAt: true,
+      task: { select: { createdAt: true, routineScript: true, codeModeActivity: true } },
+    },
+  });
+  if (run?.status !== "completed" || !run.task.routineScript) return;
+  const saved = parseSavedScript(run.task.routineScript);
+  if (!saved) return;
+  const activity =
+    run.task.createdAt.getTime() >= Date.now() - SCRIPT_RETENTION_MS
+      ? runCodeModeActivity(run.task.codeModeActivity, run.id)
+      : [];
+  const replay = activity.find((entry) => entry.replay);
+  return {
+    code: looksLikeCredential(saved.code) ? null : saved.code,
+    replay: replay && {
+      at: (run.startedAt ?? run.createdAt).toISOString(),
+      quiet: replay.outcome === "quiet",
+    },
+  };
+}
 
 export async function prepareRoutineScript(
   ctx: RunContext,
@@ -61,12 +118,8 @@ export async function prepareRoutineScript(
   const raw = previous?.status === "completed" && previous.task.routineScript;
   let code: string | undefined;
   if (raw) {
-    try {
-      const saved = savedScript.safeParse(JSON.parse(raw)).data;
-      if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) code = saved.code;
-    } catch {
-      // An unreadable entry is a cache miss.
-    }
+    const saved = parseSavedScript(raw);
+    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) code = saved.code;
   }
   return {
     code,

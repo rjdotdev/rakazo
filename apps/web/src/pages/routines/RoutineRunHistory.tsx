@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import type { RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
+import type { RoutineHistory, RoutineRun, RoutineRunCursor } from "@rakazo/contracts";
 import {
   formatRoutineRunAt,
   mergeRoutineRunPages,
@@ -31,50 +31,85 @@ export function RoutineRunHistory({ routineId }: { routineId: string }) {
   // A routine that has never run has no history to show.
   if (runs?.length === 0 && !history.isError) return null;
 
+  const script = history.data?.pages[0]?.script;
   return (
-    <section data-testid="routine-run-history" className="mt-10 text-body text-muted-foreground">
+    <>
+      {script ? <RoutineScript script={script} /> : null}
+      <section data-testid="routine-run-history" className="mt-10 text-body text-muted-foreground">
+        <SectionHeading>
+          <Trans>Run history</Trans>
+        </SectionHeading>
+        {history.isError ? (
+          <div className="mt-2">
+            <p role="alert" className="text-body text-destructive">
+              <Trans>Could not load run history</Trans>
+            </p>
+            {!history.isFetchNextPageError ? (
+              <Button
+                variant="text"
+                disabled={history.isFetching}
+                onClick={() => void history.refetch({ cancelRefetch: false })}
+                className="mt-1 font-normal"
+              >
+                <Trans>Try again</Trans>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {runs === null ? (
+          history.isPending ? (
+            <p className="mt-2 text-body">
+              <Spinner aria-label={t`Loading…`} />
+            </p>
+          ) : null
+        ) : (
+          <ul className="mt-2 divide-y divide-border">
+            {runs.map((run) => (
+              <RunRow key={run.id} run={run} />
+            ))}
+          </ul>
+        )}
+        {history.hasNextPage ? (
+          <Button
+            variant="text"
+            disabled={history.isFetching}
+            onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
+            className="mt-1 font-normal"
+          >
+            <Trans>Load older runs</Trans>
+          </Button>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+function RoutineScript({ script }: { script: NonNullable<RoutineHistory["script"]> }) {
+  const { i18n, t } = useLingui();
+  const { code, replay } = script;
+  const at = replay && new Date(replay.at).toLocaleString(i18n.locale || "en");
+  return (
+    <section data-testid="routine-script" className="mt-10 text-body text-muted-foreground">
       <SectionHeading>
-        <Trans>Run history</Trans>
+        <Trans>Script</Trans>
       </SectionHeading>
-      {history.isError ? (
-        <div className="mt-2">
-          <p role="alert" className="text-body text-destructive">
-            <Trans>Could not load run history</Trans>
-          </p>
-          {!history.isFetchNextPageError ? (
-            <Button
-              variant="text"
-              disabled={history.isFetching}
-              onClick={() => void history.refetch({ cancelRefetch: false })}
-              className="mt-1 font-normal"
-            >
-              <Trans>Try again</Trans>
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {runs === null ? (
-        history.isPending ? (
-          <p className="mt-2 text-body">
-            <Spinner aria-label={t`Loading…`} />
-          </p>
-        ) : null
+      {code === null ? (
+        <p className="mt-2">
+          <Trans>Source withheld for privacy.</Trans>
+        </p>
       ) : (
-        <ul className="mt-2 divide-y divide-border">
-          {runs.map((run) => (
-            <RunRow key={run.id} run={run} />
-          ))}
-        </ul>
-      )}
-      {history.hasNextPage ? (
-        <Button
-          variant="text"
-          disabled={history.isFetching}
-          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
-          className="mt-1 font-normal"
+        <pre
+          dir="ltr"
+          className="mt-2 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-body-sm text-foreground"
         >
-          <Trans>Load older runs</Trans>
-        </Button>
+          <code>{code}</code>
+        </pre>
+      )}
+      {replay ? (
+        <p className="mt-2 flex justify-between gap-3 text-body-sm">
+          <Trans>Last replayed {at}</Trans>
+          <span>{replay.quiet ? t`No reply` : runStatusLabel("completed")}</span>
+        </p>
       ) : null}
     </section>
   );

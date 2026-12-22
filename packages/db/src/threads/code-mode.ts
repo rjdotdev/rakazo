@@ -10,6 +10,12 @@ function parseCodeModeActivity(text: string | null) {
   return records.parse(JSON.parse(text));
 }
 
+export function runCodeModeActivity(text: string | null, runId: string): CodeModeActivity[] {
+  return parseCodeModeActivity(text)
+    .filter((record) => record.runId === runId)
+    .map(({ runId, ...entry }) => entry);
+}
+
 // One writer per run lease. Load previous attempts only on the first script.
 export function codeModeRecorder(
   prisma: PrismaClient,
@@ -62,7 +68,5 @@ export async function readCodeModeActivity(
     },
     select: { task: { select: { codeModeActivity: true } } },
   });
-  return parseCodeModeActivity(run?.task.codeModeActivity ?? null)
-    .filter((record) => record.runId === message.runId)
-    .map(({ runId, ...entry }) => entry);
+  return runCodeModeActivity(run?.task.codeModeActivity ?? null, message.runId);
 }
