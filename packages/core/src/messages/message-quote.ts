@@ -220,9 +220,9 @@ function replyBlockText(block: MessageBlock): string {
     case "image":
     case "file":
       return block.name || blocksToAgentHistoryText([block]);
-    // Teammate text is outside content, so a quote never repeats it.
+    // Teammate text is outside content, so a quote names who was asked and never repeats it.
     case "teammate_replies":
-      return blocksToAgentHistoryText([block]);
+      return block.replies.map((reply) => reply.name).join(", ");
     case "delivery":
       return "";
   }

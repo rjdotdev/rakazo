@@ -7,6 +7,7 @@ import type {
 import { teammateSummaryJob, teammateSummaryJobKey } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
+  ClientError,
   deadlineSignal,
   parseMessagingCommand,
   redactSecrets,
@@ -47,8 +48,11 @@ type Row = Prisma.TeammateRequestGetPayload<object>;
 type Reply = Extract<MessageBlock, { kind: "teammate_replies" }>["replies"][number];
 
 /** A refusal the requester is told, never a fault. */
-export class TeammateRefusal extends Error {
-  override readonly name = "TeammateRefusal";
+export class TeammateRefusal extends ClientError {
+  constructor(message: string) {
+    super("UNPROCESSABLE_CONTENT", message);
+    this.name = "TeammateRefusal";
+  }
 }
 
 const FIND_LIMIT = 50;
@@ -260,8 +264,10 @@ export class TeammateRequests {
     teammates: ReadonlyMap<string, Teammate>,
   ): Promise<void> {
     await this.deps.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT clock_timestamp() AS "now"
-        FROM pg_advisory_xact_lock(hashtextextended(${`teammates:${provider}:${workspaceId}`}, 0))`;
+      // The requester's daily limit spans workspaces; a recipient's spans requesters. Always in
+      // this order.
+      await lock(tx, `teammates:requester:${requester.userId}`);
+      await lock(tx, `teammates:${provider}:${workspaceId}`);
       const allowed = await this.workspaces(tx, requester);
       if (!allowed.some((row) => row.provider === provider && row.workspaceId === workspaceId))
         throw new TeammateRefusal("You can no longer message teammates in that workspace.");
@@ -438,28 +444,36 @@ export class TeammateRequests {
       const text = event.content.trim() || (event.attachments?.length ? "[sent a file]" : "");
       const stop = parseMessagingCommand(text) === "stop";
       if (stop) await this.optOut(event, sender);
-      const now = new Date();
-      const open = row.reply === null && !row.summarizedAt && row.expiresAt > now;
-      if (!open || !text) {
+      const stored = text ? await this.store(row, text) : false;
+      if (!stored) {
         if (!stop && row.reply === null)
           await this.notice(event, "That request has closed, so this was not passed on.");
         return true;
       }
-      await this.deps.prisma.$transaction(async (tx) => {
-        await tx.teammateRequest.updateMany({
-          where: { id: row.id, reply: null, summarizedAt: null, expiresAt: { gt: now } },
-          data: { reply: sliceWellFormed(text, TEAMMATE_LIMITS.replyMaxLength) },
-        });
-        const waiting = await tx.teammateRequest.count({
-          where: { requestId: row.requestId, status: { in: ["sending", "sent"] }, reply: null },
-        });
-        if (!waiting)
-          await this.deps.jobs.enqueueIn(
-            tx,
-            teammateSummaryJob(row.requestId, new Date(now.getTime() + SUMMARY_BACKUP_MS)),
-          );
-      });
       await this.summarizeIfComplete(row.requestId);
+      return true;
+    });
+  }
+
+  /** Keeps a recipient's first answer while the request is still open. */
+  private store(row: Row, text: string): Promise<boolean> {
+    return this.deps.prisma.$transaction(async (tx) => {
+      // One at a time with the other answers and the close, so the last one sees the rest.
+      await lock(tx, teammateSummaryJobKey(row.requestId));
+      const now = new Date();
+      const { count } = await tx.teammateRequest.updateMany({
+        where: { id: row.id, reply: null, summarizedAt: null, expiresAt: { gt: now } },
+        data: { reply: sliceWellFormed(text, TEAMMATE_LIMITS.replyMaxLength) },
+      });
+      if (!count) return false;
+      const waiting = await tx.teammateRequest.count({
+        where: { requestId: row.requestId, status: { in: ["sending", "sent"] }, reply: null },
+      });
+      if (!waiting)
+        await this.deps.jobs.enqueueIn(
+          tx,
+          teammateSummaryJob(row.requestId, new Date(now.getTime() + SUMMARY_BACKUP_MS)),
+        );
       return true;
     });
   }
@@ -539,31 +553,42 @@ export class TeammateRequests {
    * or at its deadline. Later replies are turned away.
    */
   async summarize(requestId: string): Promise<void> {
-    await runAsSystem("summarize teammate replies", () =>
-      withLease(
+    await runAsSystem("summarize teammate replies", async () => {
+      // Only a finished request takes the lease, so an early look never turns the last one away.
+      if (!(await this.close(requestId))) return;
+      await withLease(
         this.deps.prisma,
         teammateSummaryJobKey(requestId),
         { ttlMs: SUMMARY_LEASE_MS },
         () => this.post(requestId),
-      ),
-    );
+      );
+    });
+  }
+
+  /** Closes a request that is complete or past its deadline, so no later reply is accepted. */
+  private close(requestId: string): Promise<boolean> {
+    return this.deps.prisma.$transaction(async (tx) => {
+      await lock(tx, teammateSummaryJobKey(requestId));
+      const rows = await tx.teammateRequest.findMany({ where: { requestId } });
+      const first = rows[0];
+      if (!first || rows.some((row) => row.summarizedAt)) return false;
+      const waiting = rows.some(
+        (row) => (row.status === "sending" || row.status === "sent") && row.reply === null,
+      );
+      if (waiting && first.expiresAt > new Date()) return false;
+      // The epoch reads as expired on every process's clock.
+      await tx.teammateRequest.updateMany({
+        where: { requestId },
+        data: { expiresAt: new Date(0) },
+      });
+      return true;
+    });
   }
 
   private async post(requestId: string): Promise<void> {
-    let rows = await this.rows(requestId);
+    const rows = await this.rows(requestId);
     const first = rows[0];
     if (!first || rows.some((row) => row.summarizedAt)) return;
-    const waiting = rows.some(
-      (row) => (row.status === "sending" || row.status === "sent") && row.reply === null,
-    );
-    const now = new Date();
-    if (waiting && first.expiresAt > now) return;
-    // Closed before the replies are read, so none arrives that the summary leaves out.
-    await this.deps.prisma.teammateRequest.updateMany({
-      where: { requestId, expiresAt: { gt: now } },
-      data: { expiresAt: now },
-    });
-    rows = await this.rows(requestId);
     const replies = rows.map(teammateReply);
     const { userId, spaceId, botId, threadId, identityId } = first;
     const summary = replies.some((reply) => reply.state === "answered")
@@ -655,6 +680,12 @@ export class TeammateRequests {
 }
 
 const RECENT_REQUESTS = 3;
+
+/** Held until the transaction ends. */
+function lock(tx: Prisma.TransactionClient, key: string) {
+  return tx.$queryRaw`SELECT clock_timestamp() AS "now"
+    FROM pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+}
 
 function teammateReply(row: Row): Reply {
   const name = row.recipientName;

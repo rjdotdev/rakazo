@@ -270,6 +270,67 @@ postgres("messaging teammates (PostgreSQL)", () => {
     ]);
   });
 
+  it("summarizes at once when the last two answers arrive together", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const { requester, workspaceId, sam, lee } = await seed();
+      const { service, summarize } = harness();
+      await service.send(requester, randomUUID(), request(sam, lee));
+
+      await Promise.all([
+        service.reply(answer(workspaceId, sam, "Yes")),
+        service.reply(answer(workspaceId, lee, "No")),
+      ]);
+
+      expect(summarize).toHaveBeenCalledOnce();
+      expect(await summaries(requester.threadId)).toHaveLength(1);
+    }
+  });
+
+  it("holds the requester's daily limit across two workspaces at once", async () => {
+    const { requester, sam } = await seed();
+    const { service, sends } = harness();
+    const other = `T${randomUUID()}`;
+    await fixture(async () => {
+      await prisma().messagingInstallation.create({
+        data: {
+          provider: "slack",
+          workspaceId: other,
+          workspaceName: "Other",
+          spaceId: requester.spaceId,
+          userId: requester.userId,
+          botId: requester.botId,
+          ciphertext: "unused",
+        },
+      });
+      await prisma().teammateRequest.createMany({
+        data: Array.from(
+          { length: TEAMMATE_LIMITS.recipientsPerRequesterPerDay - 1 },
+          (_, index) => ({
+            requestId: randomUUID(),
+            provider: "slack",
+            workspaceId: other,
+            recipient: `${other}:earlier-${index}`,
+            recipientName: "Earlier",
+            spaceId: requester.spaceId,
+            userId: requester.userId,
+            botId: requester.botId,
+            threadId: requester.threadId,
+            message: "Earlier",
+            status: "sent",
+            expiresAt: new Date(),
+          }),
+        ),
+      });
+    });
+
+    await Promise.all([
+      service.send(requester, randomUUID(), request(sam)),
+      service.send(requester, randomUUID(), request({ id: `${other}:Sam`, name: "Sam" })),
+    ]);
+
+    expect(sends).toHaveLength(1);
+  });
+
   it("summarizes at the deadline, names who did not answer and closes to late replies", async () => {
     const { requester, workspaceId, sam, lee } = await seed();
     const { service, sends, jobs } = harness();
