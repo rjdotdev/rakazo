@@ -109,7 +109,7 @@ const APPROVAL_REQUIRED_BUILTIN_TOOLS = new Set<string>([
   "set_child_bot_model",
 ]);
 // Speaks as the owner to someone else, so no mode or rule sends it without them.
-const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message"]);
+const ASKS_IN_EVERY_MODE_BUILTIN_TOOLS = new Set(["send_mac_message", "message_teammates"]);
 const EXPLICIT_APPROVAL_BUILTIN_TOOLS = new Set([
   // Permanent: the owner sees the exact address before it is theirs for good.
   "claim_email_address",

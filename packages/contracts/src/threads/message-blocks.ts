@@ -500,6 +500,21 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     /** Links ownership transfers in one user-started group turn. */
     hop: z.number().int().positive().optional(),
   }),
+  /**
+   * What teammates answered. The replies and summary are other people's words and derived from
+   * them, so there is no `text` field: the model reads them only through read_teammate_replies.
+   */
+  z.object({
+    kind: z.literal("teammate_replies"),
+    summary: z.string().optional(),
+    replies: z.array(
+      z.object({
+        name: z.string(),
+        state: z.enum(["answered", "no_answer", "not_sent", "unconfirmed"]),
+        text: z.string().optional(),
+      }),
+    ),
+  }),
   z.object({
     /** A group-chat message delivered into a member bot's own thread. */
     kind: z.literal("channel_message"),

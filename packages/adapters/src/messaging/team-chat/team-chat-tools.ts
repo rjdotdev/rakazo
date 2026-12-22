@@ -564,7 +564,7 @@ async function broadcastStopped(
 }
 
 /** Claims the call's effect unless the gate already did, as it does for an approved call. */
-async function claimUnlessClaimed(call: ToolCall): Promise<unknown | undefined> {
+export async function claimUnlessClaimed(call: ToolCall): Promise<unknown | undefined> {
   if (!call.applied || call.claimedEffect) return undefined;
   return call.claimOrReturn("intended");
 }

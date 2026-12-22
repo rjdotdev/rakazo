@@ -342,6 +342,9 @@ function blockHistoryText(block: MessageBlock): string {
   }
   // Whether the person answered a tool's question, never what was asked or sent: the question
   // is the server's own text and the answer went to the server.
+  if (block.kind === "teammate_replies") {
+    return "[teammate replies were shown to the user; read_teammate_replies reads them]";
+  }
   if (block.kind === "tool_question") {
     const outcome = {
       pending: "waiting for the user",

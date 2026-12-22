@@ -167,6 +167,8 @@ export interface BackgroundJobPayloads {
   "dev-sandbox.template-delete": DevSandboxTemplateTarget;
   /** Backup for answering one inbound team-chat message, and the end of its routine routing. */
   "team_chat.engage": { externalMessageId: string };
+  /** Summarize one request's teammate replies: at its deadline, or as the backup of an early one. */
+  "teammates.summary": { requestId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
   "team_chat.ambient": { conversationId: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
@@ -440,6 +442,7 @@ const payloadSchemas = {
     connectionUserId: z.string().min(1).nullable(),
   }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
+  "teammates.summary": z.object({ requestId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "meeting.calendar-sync": z.object({
@@ -758,6 +761,19 @@ export function messagingReplyJob(runId: string, availableAt?: Date): Background
     payload: { runId },
     replaceKey: messagingReplyJobKey(runId),
     ...(availableAt ? { availableAt } : {}),
+  };
+}
+
+export function teammateSummaryJobKey(requestId: string): string {
+  return `teammates.summary:${requestId}`;
+}
+
+export function teammateSummaryJob(requestId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "teammates.summary",
+    payload: { requestId },
+    availableAt,
+    replaceKey: teammateSummaryJobKey(requestId),
   };
 }
 

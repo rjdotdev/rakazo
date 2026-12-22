@@ -62,6 +62,7 @@ function handlers(): BackgroundJobHandlers {
     "dev-sandbox.template-delete": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
+    "teammates.summary": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
     "meeting.calendar-sync": vi.fn(async () => undefined),
     "page.revise": vi.fn(async () => undefined),

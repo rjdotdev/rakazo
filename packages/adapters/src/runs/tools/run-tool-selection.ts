@@ -29,6 +29,7 @@ import {
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import { TEAMMATE_TOOL_NAMES } from "../../messaging/teammates/teammate-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
 import {
@@ -206,6 +207,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
+  ...TEAMMATE_TOOL_NAMES,
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -283,6 +285,8 @@ export function selectBuiltinToolsForRun(options: {
   /** The name of the deployment's credential proxy, when it has one. */
   credentialProxy?: string;
   messagingChannelRun: boolean;
+  /** The bot is the run user's own, in a chat workspace whose members they may message. */
+  teammateMessaging?: boolean;
   /** Hanging up is only offered to a turn the caller spoke on a live call. */
   voiceCall?: boolean;
   /** Built-in names this bot turned off. Unknown names are ignored. */
@@ -431,6 +435,9 @@ export function selectBuiltinToolsForRun(options: {
         !["search_history", "read_history"].includes(tool.name)) &&
       (!options.ownPromptOnly || OWN_PROMPT_ONLY_TOOLS.has(tool.name)) &&
       (options.meetingTranscriptsAvailable || tool.name !== READ_MEETING_TRANSCRIPT) &&
+      // Only in a turn the person started, in their own chat.
+      ((options.teammateMessaging && ownChatRun && PERSON_TRIGGERS.has(options.trigger ?? "")) ||
+        !TEAMMATE_TOOL_NAMES.has(tool.name)) &&
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&

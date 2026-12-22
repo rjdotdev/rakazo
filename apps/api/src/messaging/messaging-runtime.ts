@@ -8,7 +8,12 @@ import type {
   SecretStore,
 } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
-import type { MessagingDelivery, MessagingInstallations, TeamChat } from "@rakazo/adapters";
+import type {
+  MessagingDelivery,
+  MessagingInstallations,
+  TeamChat,
+  TeammateRequests,
+} from "@rakazo/adapters";
 import {
   applyMessagingOutboundStatus,
   createMessagingTeamChatHistory,
@@ -107,6 +112,7 @@ export async function startMessagingRuntime({
   messagingInstallations,
   delivery,
   teamChat,
+  teammates,
 }: {
   app: Hono;
   prisma: PrismaClient;
@@ -120,6 +126,7 @@ export async function startMessagingRuntime({
   messagingInstallations: MessagingInstallations | undefined;
   delivery: MessagingDelivery;
   teamChat: TeamChat;
+  teammates?: Pick<TeammateRequests, "reply">;
 }): Promise<{ stopReceiving: () => Promise<void>; stop: () => Promise<void> }> {
   // Shared with stop so a shutdown during retry delays does not restart polling.
   let messagingStopped = false;
@@ -199,6 +206,8 @@ export async function startMessagingRuntime({
       await applyMessagingOutboundStatus(prisma, event);
       return;
     }
+    // A teammate's answer is for whoever asked, so it never reaches the sender's own bot.
+    if (await teammates?.reply(event)) return;
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
       await handleTeamChatInbound(

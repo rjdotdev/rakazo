@@ -7,6 +7,7 @@ import { phoneAppUsageTool } from "../devices/tools/phone-app-usage.tool-definit
 import { macMessagesTools } from "../mac-messages/mac-messages.tool-definition.js";
 import { meetingTranscriptTool } from "../meetings/meeting-chat.tool-definition.js";
 import { teamChatTools } from "../messaging/team-chat/team-chat-tools.tool-definition.js";
+import { teammateTools } from "../messaging/teammates/teammate-tools.tool-definition.js";
 import { personalCalendarTools } from "../personal-calendar/personal-calendar.tool-definition.js";
 import { personalContactsTools } from "../personal-contacts/personal-contacts.tool-definition.js";
 import { personalLocationTools } from "../personal-location/personal-location.tool-definition.js";
@@ -46,6 +47,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...conversationTools,
   meetingTranscriptTool,
   ...teamChatTools,
+  ...teammateTools,
   routineItemsTool,
   ...serviceTools,
   connectCredentialProxyTool(),
