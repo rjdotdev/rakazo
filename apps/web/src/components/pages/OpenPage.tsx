@@ -34,6 +34,7 @@ import { PageAppButton } from "./PageAppButton";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
+import { PageVersionHistory } from "./PageVersionHistory";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
 import { usePageRoutineAction } from "./use-page-routine-action";
@@ -272,6 +273,16 @@ export default function OpenPage({
         data ? (
           <>
             <PageAppButton page={data} />
+            {data.owner && data.version > 1 ? (
+              <PageVersionHistory
+                pageId={shownId}
+                onSelect={(version) =>
+                  void navigate(pageReviewPath(shownId), {
+                    state: { returnToPrevious: true, revision: { version } },
+                  })
+                }
+              />
+            ) : null}
             <DropdownMenu>
               <DropdownMenuTrigger
                 aria-label={t`Pin page`}

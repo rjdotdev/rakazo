@@ -4,7 +4,7 @@ import { pageReviewPath } from "@rakazo/contracts";
 import type { PageReviewSections, PageSelection } from "@rakazo/core";
 import { followStream, pageReviewContent } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
-import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-web";
+import { Button, Dialog, DialogContent, DialogTitle, Spinner, toast } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -20,6 +20,7 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode, errorText } from "../../lib/query/user-error";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { PageNotice } from "./PageNotice";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
@@ -64,16 +65,14 @@ function ReviewPage({
   onClose,
 }: {
   pageId: string;
-  initialRevision?: { version: number; anchor: PageSectionAnchor };
+  initialRevision?: { version: number; anchor?: PageSectionAnchor };
   initialDraftId?: string;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
-  const [revision, setRevision] = useState<
-    { version: number; anchor: PageSectionAnchor } | undefined
-  >(initialRevision);
+  const [revision, setRevision] = useState(initialRevision);
   const version = revision?.version;
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
     false,
@@ -245,9 +244,12 @@ function ReviewControls({
   return (
     <>
       {page.version !== page.currentVersion ? (
-        <Button variant="floating" size="lg" onClick={() => onVersion()}>
-          <Trans>Back to latest</Trans>
-        </Button>
+        <>
+          <Button variant="floating" size="lg" onClick={() => onVersion()}>
+            <Trans>Back to latest</Trans>
+          </Button>
+          {page.owner ? <RestoreVersion page={page} onRestored={() => onVersion()} /> : null}
+        </>
       ) : null}
       <PageCommentsPopover
         selection={selection}
@@ -263,6 +265,50 @@ function ReviewControls({
           setOpen(false);
           onDraft(id);
         }}
+      />
+    </>
+  );
+}
+
+function RestoreVersion({ page, onRestored }: { page: PageReview; onRestored: () => void }) {
+  const { t, i18n } = useLingui();
+  const queries = useSpaceQueries();
+  const [confirming, setConfirming] = useState(false);
+  const restore = useSave({
+    save: (version: number, rpc) => rpc.pages.restoreVersion({ pageId: page.id, version }),
+    stale: [
+      queries.pageReviews.get.key(),
+      queries.pageReviews.comments.key(),
+      queries.pages.get.key(),
+    ],
+    onSaved: ({ savedAt }) => {
+      const time = i18n.date(savedAt, { dateStyle: "medium", timeStyle: "short" });
+      toast.success(t`Restored the ${time} version`);
+      onRestored();
+    },
+  });
+  return (
+    <>
+      <Button
+        size="lg"
+        className="rounded-full"
+        onClick={() => {
+          restore.reset();
+          setConfirming(true);
+        }}
+      >
+        <Trans>Restore</Trans>
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onCancel={() => setConfirming(false)}
+        busy={restore.pending}
+        variant="default"
+        title={<Trans>Restore this version?</Trans>}
+        description={<Trans>Newer versions stay in version history.</Trans>}
+        error={restore.error ? errorText(restore.error) : null}
+        confirmLabel={<Trans>Restore</Trans>}
+        onConfirm={() => restore.run(page.version)}
       />
     </>
   );

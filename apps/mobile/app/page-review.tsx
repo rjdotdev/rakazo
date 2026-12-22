@@ -18,12 +18,14 @@ import { SettingsGroup, SettingsRow } from "../components/settings/settings-grou
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
+import type { ScreenHeaderAction } from "../lib/navigation/screen-header";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageStateSaver } from "../lib/pages/page-state";
+import { usePageVersionHistory } from "../lib/pages/page-version-history";
 import { pageActionAllowed, pageDocument, pageMessage, takePageComment } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
 import { targetRpcQuery, useSave } from "../lib/query/query";
@@ -39,7 +41,7 @@ function Review({ pageId }: { pageId: string }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const theme = useResolvedAppearance();
-  const [revision, setRevision] = useState<{ version: number; anchor: PageSectionAnchor }>();
+  const [revision, setRevision] = useState<{ version: number; anchor?: PageSectionAnchor }>();
   const version = revision?.version;
   const { tappedAt, touchHandlers } = usePageTap();
   const [comment, setComment] = useState(() => takePageComment(pageId));
@@ -88,8 +90,8 @@ function Review({ pageId }: { pageId: string }) {
         pageDocument(apiBase, { ...shown!, pageId }, theme, runtimeError, {
           review: !draftId,
           commentLabel: !draftId && page?.version === page?.currentVersion ? t`Comment` : undefined,
-          reviewAnchor: revision?.anchor.section,
-          reviewAnchorOccurrence: revision?.anchor.sectionOccurrence,
+          reviewAnchor: revision?.anchor?.section,
+          reviewAnchorOccurrence: revision?.anchor?.sectionOccurrence,
           state: savedState.current,
           lists: true,
         }),
@@ -120,33 +122,44 @@ function Review({ pageId }: { pageId: string }) {
     setDraftId(undefined);
     setShowComments(true);
   };
+  const history = usePageVersionHistory({
+    page: draftId ? undefined : page,
+    onSelect: (version) => {
+      setShowComments(false);
+      setRevision({ version });
+    },
+    onRestored: () => setRevision(undefined),
+  });
+  const headerAction: ScreenHeaderAction | null = !page
+    ? revision
+      ? { label: t`Back to latest`, onPress: backToLatest, prominence: "secondary" }
+      : null
+    : draftId
+      ? draft.isError
+        ? {
+            label: t`Back to comments`,
+            onPress: backToComments,
+            disabled: publish.pending,
+          }
+        : {
+            label: t`Publish revision`,
+            busy: publish.pending,
+            disabled: !document.data,
+            onPress: () => publish.run(draftId),
+          }
+      : {
+          label: showComments ? t`View page` : t`Comments`,
+          prominence: "secondary",
+          onPress: () => {
+            setComment(undefined);
+            setShowComments(!showComments);
+          },
+        };
   useScreenHeader({
     title: draftId ? t`Draft revision` : showComments ? t`Comments` : page?.title,
-    action: !page
-      ? revision
-        ? { label: t`Back to latest`, onPress: backToLatest, prominence: "secondary" }
-        : null
-      : draftId
-        ? draft.isError
-          ? {
-              label: t`Back to comments`,
-              onPress: backToComments,
-              disabled: publish.pending,
-            }
-          : {
-              label: t`Publish revision`,
-              busy: publish.pending,
-              disabled: !document.data,
-              onPress: () => publish.run(draftId),
-            }
-        : {
-            label: showComments ? t`View page` : t`Comments`,
-            prominence: "secondary",
-            onPress: () => {
-              setComment(undefined);
-              setShowComments(!showComments);
-            },
-          },
+    ...(history.menu
+      ? { actions: headerAction ? [history.menu, headerAction] : [history.menu] }
+      : { action: headerAction }),
   });
   if (!page || (draftId && draft.isError)) {
     const error = review.error ?? draft.error;
@@ -195,10 +208,30 @@ function Review({ pageId }: { pageId: string }) {
             {t`Your changes aren't saved. Check your connection.`}
           </Text>
         ) : null}
-        {page.version !== page.currentVersion && !draftId ? (
+        {history.notice ? (
           <Text
+            accessibilityLiveRegion="polite"
             style={[styles.banner, { color: tokens.mutedForeground }]}
-          >{t`Revision ${ph({ version: page.version })}`}</Text>
+          >
+            {history.notice}
+          </Text>
+        ) : null}
+        {page.version !== page.currentVersion && !draftId ? (
+          <>
+            <Text
+              style={[styles.banner, { color: tokens.mutedForeground }]}
+            >{t`Revision ${ph({ version: page.version })}`}</Text>
+            {page.owner ? (
+              <SettingsGroup>
+                <SettingsRow
+                  title={t`Restore`}
+                  disabled={history.restoring}
+                  onPress={history.confirmRestore}
+                />
+                <SettingsRow title={t`Back to latest`} onPress={backToLatest} />
+              </SettingsGroup>
+            ) : null}
+          </>
         ) : null}
         {document.data && shown !== undefined ? (
           <SandboxedHtmlPreview
