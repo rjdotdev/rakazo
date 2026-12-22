@@ -7,5 +7,6 @@ export const TEAMMATE_LIMITS = {
   receivedPerRecipientPerDay: 3,
   messageMaxLength: 2_000,
   replyMaxLength: 2_000,
+  forwardMaxLength: 4_000,
   expiryMs: 24 * 60 * 60_000,
 } as const;

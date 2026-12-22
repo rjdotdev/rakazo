@@ -9,8 +9,10 @@ import {
   FIND_TEAMMATES,
   findTeammatesArgs,
   MESSAGE_TEAMMATES,
+  preparedShareArgs,
   preparedTeammatesArgs,
   READ_TEAMMATE_REPLIES,
+  SHARE_TEAMMATE_REPLY,
 } from "./teammate-tools.tool-definition.js";
 
 /** Who is asking, from the run alone, never from arguments. */
@@ -59,19 +61,25 @@ export async function prepareTeammateCall(
     nextApprovedTool?: string | null;
   },
 ): Promise<
-  { refused: [string, string] } | Awaited<ReturnType<TeammateRequests["prepare"]>> | undefined
+  | { refused: [string, string] }
+  | Awaited<ReturnType<TeammateRequests["prepare" | "prepareShare"]>>
+  | undefined
 > {
   const { name, args, executionId, nextApprovedTool } = call;
   if (isSubagentToolExecution(executionId) || !ctx.tools.offered.some((t) => t.name === name))
     return { refused: ["teammates_unavailable", UNAVAILABLE.error] };
   const service = ctx.deps.teammates;
-  if (name !== MESSAGE_TEAMMATES || nextApprovedTool === name || !service) return;
+  const sends = name === MESSAGE_TEAMMATES || name === SHARE_TEAMMATE_REPLY;
+  if (!sends || nextApprovedTool === name || !service) return;
   try {
+    const requester = await teammateRequester(ctx);
+    if (name === SHARE_TEAMMATE_REPLY) return await service.prepareShare(requester, args);
     return await service.prepare(
-      await teammateRequester(ctx),
+      requester,
       args,
       ctx.secrets,
       ctx.context.signal,
+      ctx.run.sourceMessageId,
     );
   } catch (error) {
     if (!(error instanceof TeammateRefusal)) throw error;
@@ -101,6 +109,22 @@ export const teammateTools: ToolHandlers = {
         await teammateRequester(ctx),
         `${ctx.run.id}:${call.effectKey}`,
         request.data,
+        ctx.context.signal,
+      ),
+    );
+  },
+  [SHARE_TEAMMATE_REPLY]: async (ctx, call) => {
+    const service = ctx.deps.teammates;
+    if (!service) return call.finish(UNAVAILABLE);
+    const prior = await claimUnlessClaimed(call);
+    if (prior !== undefined) return prior;
+    const approved = preparedShareArgs.safeParse(call.args);
+    if (!approved.success) return call.finish(UNAVAILABLE);
+    return answered(ctx, call, async () =>
+      service.share(
+        await teammateRequester(ctx),
+        approved.data,
+        `${ctx.run.id}:${call.effectKey}`,
         ctx.context.signal,
       ),
     );

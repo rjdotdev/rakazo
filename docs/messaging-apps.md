@@ -83,6 +83,10 @@ answered, or after 24 hours.
 Only full, active members can be messaged: not guests, Slack Connect people or apps. A request
 reaches at most 10 people; you can message 30 a day, and one person receives at most 3 a day.
 
+You can also ask it to forward a message from your chat (the one you reply to, or its last answer)
+to teammates, or to share one teammate's reply in a channel the bot is in. The approval card shows
+the exact text and where it goes.
+
 ## Telegram
 
 Choose **Open Telegram** in **Settings → Messaging** to open the bot directly in one tap, or open

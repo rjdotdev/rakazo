@@ -8,7 +8,11 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
 import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { createTeammateSummarizer } from "./teammate-summary.js";
-import { MESSAGE_TEAMMATES, READ_TEAMMATE_REPLIES } from "./teammate-tools.tool-definition.js";
+import {
+  MESSAGE_TEAMMATES,
+  READ_TEAMMATE_REPLIES,
+  SHARE_TEAMMATE_REPLY,
+} from "./teammate-tools.tool-definition.js";
 
 describe("teammate replies as outside content", () => {
   it("summarizes with no tools and no history", async () => {
@@ -68,5 +72,6 @@ describe("who may message teammates", () => {
   it("asks every time, in every mode, with no standing rule", () => {
     expect(toolAsksInEveryMode(MESSAGE_TEAMMATES)).toBe(true);
     expect(toolRequiresExplicitApproval(MESSAGE_TEAMMATES)).toBe(true);
+    expect(toolAsksInEveryMode(SHARE_TEAMMATE_REPLY)).toBe(true);
   });
 });

@@ -126,6 +126,7 @@ export const BUILTIN_TOOL_NAMES = [
   "find_teammates",
   "message_teammates",
   "read_teammate_replies",
+  "share_teammate_reply",
   "skill_read",
   "skill_create",
   "skill_update",

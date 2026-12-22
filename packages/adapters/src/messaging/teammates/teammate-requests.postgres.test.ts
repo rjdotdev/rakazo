@@ -360,6 +360,88 @@ postgres("messaging teammates (PostgreSQL)", () => {
     expect(sends.at(-1)?.body).toContain("has closed");
   });
 
+  it("forwards the exact text of the replied-to message, or the latest answer", async () => {
+    const { requester, sam } = await seed();
+    const { service } = harness();
+    const say = (seq: number, role: "bot" | "user", text: string, replyToMessageId?: string) =>
+      fixture(() =>
+        prisma().message.create({
+          data: {
+            threadId: requester.threadId,
+            seq,
+            role,
+            replyToMessageId,
+            blocks: [{ kind: "text", text }],
+          },
+        }),
+      );
+    const plan = await say(1, "bot", "The plan");
+    await say(2, "bot", "A later answer");
+    const ask = await say(3, "user", "Forward that to Sam", plan.id);
+    const prepared = (forward: "quoted" | "latest") =>
+      service.prepare(
+        requester,
+        { recipients: [sam.id], message: "FYI", forward },
+        [],
+        undefined,
+        ask.id,
+      );
+
+    expect((await prepared("quoted")).args.text).toContain("Forwarded message:\nThe plan\n");
+    expect((await prepared("latest")).args.text).toContain("Forwarded message:\nA later answer\n");
+  });
+
+  it("shares a reply only as approved, to a channel of this bot", async () => {
+    const { requester, workspaceId, sam, lee } = await seed();
+    const { service, sends } = harness();
+    await service.send(requester, randomUUID(), request(sam, lee));
+    await service.reply(answer(workspaceId, sam, "Yes"));
+    await fixture(() =>
+      prisma().externalConversation.create({
+        data: {
+          provider: "slack",
+          workspaceId,
+          externalKey: "i:C1",
+          conversationId: "slack~i:C1:123.4",
+          displayName: "#general",
+          spaceId: requester.spaceId,
+          botId: requester.botId,
+          userId: requester.userId,
+        },
+      }),
+    );
+    const share = (input: Record<string, string>) => service.prepareShare(requester, input);
+    await expect(share({ teammate: "Lee", channel: "general" })).rejects.toThrow("No recent reply");
+    await expect(share({ teammate: "Sam", channel: "random" })).rejects.toThrow(
+      "No single channel",
+    );
+
+    const prepared = await share({ teammate: "sam", channel: "General" });
+    expect(prepared.summary.lines).toEqual([
+      "Reply from: Sam, sent to you in a direct message",
+      "To: #general",
+      "",
+      "Sam replied to Priya:\n> Yes",
+    ]);
+    const stranger = { ...requester, threadId: "another-chat" };
+    await expect(service.share(stranger, prepared.args, "e1")).rejects.toThrow("no longer");
+    await expect(
+      service.share(requester, { ...prepared.args, text: "changed" }, "e2"),
+    ).rejects.toThrow("no longer");
+    const before = sends.length;
+    expect(await service.share(requester, prepared.args, "e3")).toEqual({
+      shared: true,
+      channel: "general",
+    });
+    expect(sends.slice(before)).toEqual([
+      {
+        threadId: "slack~i:C1",
+        body: prepared.args.text,
+        idempotencyKey: "teammates-share:e3",
+      },
+    ]);
+  });
+
   it("stops for good after STOP, in the thread or beside it", async () => {
     const { requester, workspaceId, sam, lee } = await seed();
     const { service } = harness();

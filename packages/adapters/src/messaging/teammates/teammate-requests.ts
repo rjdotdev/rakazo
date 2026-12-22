@@ -21,6 +21,7 @@ import {
   LeaseHeldError,
   normalizeMessagingLinkCode,
   runAsSystem,
+  storedMessageBlocks,
   withLease,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -30,7 +31,7 @@ import { MESSAGING_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
 import { splitOutboundBody } from "../messaging-platforms.js";
 import { TEAMMATE_LIMITS } from "./teammate-limits.js";
 import type { SummarizeReplies } from "./teammate-summary.js";
-import { messageTeammatesArgs } from "./teammate-tools.tool-definition.js";
+import { messageTeammatesArgs, shareTeammateReplyArgs } from "./teammate-tools.tool-definition.js";
 
 /** The person asking, their own bot, and the chat they asked in. */
 export type TeammateRequester = {
@@ -161,12 +162,51 @@ export class TeammateRequests {
     });
   }
 
+  /** The text of a message in the requester's chat, as it would be forwarded. */
+  private async forwarded(
+    requester: TeammateRequester,
+    which: "quoted" | "latest",
+    sourceMessageId: string | null | undefined,
+  ): Promise<string> {
+    const { threadId } = requester;
+    const source = sourceMessageId
+      ? await this.deps.prisma.message.findFirst({
+          where: { id: sourceMessageId, threadId },
+          select: { seq: true, replyToMessageId: true },
+        })
+      : null;
+    const message =
+      which === "quoted"
+        ? source?.replyToMessageId &&
+          (await this.deps.prisma.message.findFirst({
+            where: { id: source.replyToMessageId, threadId },
+          }))
+        : await this.deps.prisma.message.findFirst({
+            where: { threadId, role: "bot", ...(source && { seq: { lt: source.seq } }) },
+            orderBy: { seq: "desc" },
+          });
+    const blocks = message ? storedMessageBlocks(message) : [];
+    const text = blocks
+      .flatMap((block) => (block.kind === "text" ? [block.text] : []))
+      .join("\n\n")
+      .trim();
+    if (!text) throw new TeammateRefusal("There is no message text to forward.");
+    if (blocks.some((block) => block.kind === "file" || block.kind === "image"))
+      throw new TeammateRefusal("A message with files cannot be forwarded.");
+    if (text.length > TEAMMATE_LIMITS.forwardMaxLength)
+      throw new TeammateRefusal(
+        `That message is longer than ${TEAMMATE_LIMITS.forwardMaxLength} characters, too long to forward.`,
+      );
+    return text;
+  }
+
   /** The exact request an approval binds, and the card that shows it. */
   async prepare(
     requester: TeammateRequester,
     input: Record<string, unknown>,
     secrets: readonly string[],
     signal?: AbortSignal,
+    sourceMessageId?: string | null,
   ) {
     return runAsSystem("prepare a teammate message", async () => {
       const parsed = messageTeammatesArgs.safeParse(input);
@@ -174,7 +214,10 @@ export class TeammateRequests {
         throw new TeammateRefusal(
           `Send recipients (at most ${TEAMMATE_LIMITS.recipientsPerRequest} ids from find_teammates) and a message of at most ${TEAMMATE_LIMITS.messageMaxLength} characters.`,
         );
-      const { message } = parsed.data;
+      const { forward } = parsed.data;
+      const message = forward
+        ? `${parsed.data.message}\n\nForwarded message:\n${await this.forwarded(requester, forward, sourceMessageId)}`
+        : parsed.data.message;
       if (redactSecrets(message, secrets) !== message)
         throw new TeammateRefusal("A message to teammates cannot contain credentials.");
       const { teammates } = await this.directory(requester, signal);
@@ -385,11 +428,8 @@ export class TeammateRequests {
       ));
     } catch (error) {
       getLogger().warn("teammate message not confirmed", { error });
-      // A refusal or a rate limit posted nothing; anything else may have.
-      const refused =
-        error instanceof MessagingSendError && (error.permanent || error.retryAfterMs !== null);
       await record(
-        refused
+        refusedBySend(error)
           ? { status: "failed", reason: "the chat app refused the message" }
           : { status: "unknown" },
       );
@@ -424,6 +464,129 @@ export class TeammateRequests {
         .map((row) => ({ name: row.recipientName, reason: row.reason })),
       unconfirmed: named("unknown"),
     };
+  }
+
+  /** Channels of a workspace this bot has been in, the only places a reply can be shared to. */
+  private async channels(requester: TeammateRequester, { provider, workspaceId }: Workspace) {
+    const { botId, spaceId } = requester;
+    const rows = await this.deps.prisma.externalConversation.findMany({
+      where: { botId, spaceId, provider, workspaceId, displayName: { not: null } },
+      select: { id: true, displayName: true, conversationId: true },
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      name: sanitizeMessagingLabel(row.displayName!).replace(/^#/, ""),
+      // The channel itself, not the thread its latest message was in.
+      threadId: row.conversationId.split(":").slice(0, 2).join(":"),
+    }));
+  }
+
+  /** One answer to the requester, and the post that would share it. */
+  private async shared(requester: TeammateRequester, where: { id: string }) {
+    const { userId, botId, threadId } = requester;
+    const reply = await this.deps.prisma.teammateRequest.findFirst({
+      where: { ...where, userId, botId, threadId, reply: { not: null } },
+    });
+    const workspace =
+      reply &&
+      (await this.workspaces(this.deps.prisma, requester)).find(
+        (row) => row.provider === reply.provider && row.workspaceId === reply.workspaceId,
+      );
+    if (!reply || !workspace) throw new TeammateRefusal("That reply can no longer be shared.");
+    const user = await this.deps.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { name: true },
+    });
+    const quoted = reply.reply!.replaceAll("\n", "\n> ");
+    return {
+      reply,
+      workspace,
+      text: `${reply.recipientName} replied to ${sanitizeMessagingLabel(user.name)}:\n> ${quoted}`,
+    };
+  }
+
+  /** The exact post an approval binds: whose reply, which channel and the text. */
+  async prepareShare(requester: TeammateRequester, input: Record<string, unknown>) {
+    return runAsSystem("prepare a teammate reply share", async () => {
+      const parsed = shareTeammateReplyArgs.safeParse(input);
+      if (!parsed.success) throw new TeammateRefusal("Name the teammate and the channel.");
+      const { userId, botId, threadId } = requester;
+      const wanted = parsed.data.teammate.toLocaleLowerCase();
+      const answered = (
+        await this.deps.prisma.teammateRequest.findMany({
+          where: { userId, botId, threadId, reply: { not: null } },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: TEAMMATE_LIMITS.recipientsPerRequest * RECENT_REQUESTS,
+        })
+      ).filter((row) => row.recipientName.toLocaleLowerCase() === wanted);
+      const [latest] = answered;
+      if (!latest) throw new TeammateRefusal("No recent reply from a teammate by that name.");
+      if (
+        answered.some(
+          (row) => row.requestId === latest.requestId && row.recipient !== latest.recipient,
+        )
+      )
+        throw new TeammateRefusal("Two teammates by that name replied, so neither can be chosen.");
+      const { reply, workspace, text } = await this.shared(requester, { id: latest.id });
+      const name = parsed.data.channel.replace(/^#/, "").toLocaleLowerCase();
+      const [channel, ...others] = (await this.channels(requester, workspace)).filter(
+        (row) => row.name.toLocaleLowerCase() === name,
+      );
+      if (!channel || others.length)
+        throw new TeammateRefusal(
+          "No single channel by that name. read_teammate_replies lists the channels to share to.",
+        );
+      return {
+        args: {
+          replyId: reply.id,
+          conversationId: channel.id,
+          teammate: reply.recipientName,
+          channel: channel.name,
+          text,
+        },
+        summary: {
+          title: "Share a private reply in a channel",
+          lines: [
+            `Reply from: ${reply.recipientName}, sent to you in a direct message`,
+            `To: #${channel.name}`,
+            "",
+            text,
+          ],
+        },
+      };
+    });
+  }
+
+  /** Posts an approved share, if the reply and the channel are still the requester's to use. */
+  async share(
+    requester: TeammateRequester,
+    approved: { replyId: string; conversationId: string; text: string },
+    effectKey: string,
+    signal?: AbortSignal,
+  ) {
+    return runAsSystem("share a teammate reply", async () => {
+      const { workspace, text } = await this.shared(requester, { id: approved.replyId });
+      const channel = (await this.channels(requester, workspace)).find(
+        (row) => row.id === approved.conversationId,
+      );
+      if (!channel || text !== approved.text)
+        throw new TeammateRefusal("That reply can no longer be shared there.");
+      try {
+        await this.deps.messaging.sendToThread(
+          {
+            threadId: channel.threadId,
+            body: text,
+            idempotencyKey: `teammates-share:${effectKey}`,
+          },
+          this.context(requester, signal),
+        );
+      } catch (error) {
+        getLogger().warn("teammate reply share not confirmed", { error });
+        if (refusedBySend(error)) throw new TeammateRefusal("The chat app refused the post.");
+        return { error: "Could not confirm the post. Check the channel before trying again." };
+      }
+      return { shared: true, channel: channel.name };
+    });
   }
 
   /**
@@ -665,7 +828,11 @@ export class TeammateRequests {
         take: TEAMMATE_LIMITS.recipientsPerRequest * RECENT_REQUESTS,
       });
       const requests = [...new Set(rows.map((row) => row.requestId))].slice(0, RECENT_REQUESTS);
+      const channels = new Set<string>();
+      for (const workspace of await this.workspaces(this.deps.prisma, requester))
+        for (const { name } of await this.channels(requester, workspace)) channels.add(name);
       return {
+        channels: [...channels],
         requests: requests.map((requestId) => {
           const own = rows.filter((row) => row.requestId === requestId);
           return {
@@ -680,6 +847,11 @@ export class TeammateRequests {
 }
 
 const RECENT_REQUESTS = 3;
+
+/** A refusal or a rate limit posted nothing; any other failure may have. */
+function refusedBySend(error: unknown): boolean {
+  return error instanceof MessagingSendError && (error.permanent || error.retryAfterMs !== null);
+}
 
 /** Held until the transaction ends. */
 function lock(tx: Prisma.TransactionClient, key: string) {
