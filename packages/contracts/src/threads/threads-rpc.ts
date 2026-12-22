@@ -19,6 +19,7 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
+import { PullRequestSchema } from "./pull-request.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
@@ -415,6 +416,10 @@ export const threadsRpc = {
       // The longest origin: a scheme, a 253-character host name and a port.
       .input(z.object({ origin: z.string().max("https://".length + 253 + ":65535".length) }))
       .output(z.object({ icon: z.string().nullable(), retry: z.boolean().optional() })),
+    /** The public pull request a link points at, or null for any other or unreadable link. */
+    pullRequest: oc
+      .input(z.object({ url: z.string().max(2048) }))
+      .output(PullRequestSchema.nullable()),
   },
   externalConversations: {
     updatePolicy: oc

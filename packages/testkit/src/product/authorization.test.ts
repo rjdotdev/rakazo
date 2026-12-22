@@ -1069,6 +1069,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["spacePolicy/get"],
       ["spacePolicy/save"],
       ["links/favicon"],
+      ["links/pullRequest"],
       ["runs/list"],
       ["paymentWallet/status"],
       ["paymentWallet/connect"],

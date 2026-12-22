@@ -32,6 +32,7 @@ import { AskCard } from "../../../components/messages/AskCard";
 import { ChatBubble } from "../../../components/messages/ChatBubble";
 import { CloudAgentCard } from "../../../components/messages/CloudAgentCard";
 import { OutgoingDraftCard } from "../../../components/messages/OutgoingDraftCard";
+import { PullRequestLink } from "../../../components/messages/PullRequestLink";
 import { SubagentCard } from "../../../components/messages/SubagentCard";
 import {
   LIVE_TOOL_STEP_WINDOW,
@@ -401,13 +402,15 @@ export const MessageView = memo(function MessageView({
                       key={i}
                       data-quote-message-id={block.kind === "text" ? quoteMessageId : undefined}
                     >
-                      <ChatMarkdown
-                        streaming={block.kind === "progress"}
-                        renderMention={renderMention}
-                        onOpenPage={openPage}
-                      >
-                        {block.text}
-                      </ChatMarkdown>
+                      <PullRequestLink text={block.kind === "text" ? block.text : undefined}>
+                        <ChatMarkdown
+                          streaming={block.kind === "progress"}
+                          renderMention={renderMention}
+                          onOpenPage={openPage}
+                        >
+                          {block.text}
+                        </ChatMarkdown>
+                      </PullRequestLink>
                     </div>
                   );
                 }
@@ -773,7 +776,9 @@ export const MessageView = memo(function MessageView({
                   className={pointPanel ? "point-bubble" : undefined}
                 >
                   {i === firstTextIndex ? quoteWells : null}
-                  <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  <PullRequestLink text={block.text}>
+                    <LinkifiedText onOpenPage={openPage}>{block.text}</LinkifiedText>
+                  </PullRequestLink>
                 </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}
               </div>
@@ -787,9 +792,11 @@ export const MessageView = memo(function MessageView({
               >
                 <ChatBubble speaker="bot">
                   <div data-quote-message-id={quoteMessageId}>
-                    <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
-                      {block.text}
-                    </ChatMarkdown>
+                    <PullRequestLink text={block.text}>
+                      <ChatMarkdown renderMention={renderMention} onOpenPage={openPage}>
+                        {block.text}
+                      </ChatMarkdown>
+                    </PullRequestLink>
                   </div>
                 </ChatBubble>
                 {i === hoverAnchorIndex ? hoverActions : null}

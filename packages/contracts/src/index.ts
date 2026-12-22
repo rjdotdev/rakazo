@@ -130,6 +130,7 @@ export * from "./threads/external-conversations.js";
 export * from "./threads/history.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/point-sources.js";
+export * from "./threads/pull-request.js";
 export * from "./threads/reactions.js";
 export * from "./threads/search.js";
 export * from "./threads/thread.js";

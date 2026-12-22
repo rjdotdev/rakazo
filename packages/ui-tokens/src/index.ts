@@ -53,6 +53,10 @@ export type ColorTokens = {
   /** Backing behind a link's site icon. White in both themes so dark logos stay visible on any bubble. */
   faviconPlate: string;
   success: string;
+  /** Solid status badge fills that carry white text: open, merged, draft. */
+  successFill: string;
+  mergedFill: string;
+  draftFill: string;
   warning: string;
   statusWorking: string;
   /** Unread dot. The one blue in the inbox, in both themes. */
@@ -109,6 +113,9 @@ export const darkTokens = {
   link: "#459FFE",
   faviconPlate: "#FFFFFF",
   success: "#3FA266",
+  successFill: "#238636",
+  mergedFill: "#8957E5",
+  draftFill: "#656C76",
   warning: "#DB941E",
   statusWorking: "#459FFE",
   unread: "#006CEB",
@@ -161,6 +168,9 @@ export const lightTokens = {
   link: "#0C64C1",
   faviconPlate: "#FFFFFF",
   success: "#007041",
+  successFill: "#1A7F37",
+  mergedFill: "#8250DF",
+  draftFill: "#59636E",
   warning: "#885A07",
   statusWorking: "#0C64C1",
   unread: "#006CEB",

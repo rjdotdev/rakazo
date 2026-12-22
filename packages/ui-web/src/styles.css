@@ -80,6 +80,9 @@
   --color-link: var(--link);
   --color-favicon-plate: var(--favicon-plate);
   --color-success: var(--success);
+  --color-success-fill: var(--success-fill);
+  --color-merged-fill: var(--merged-fill);
+  --color-draft-fill: var(--draft-fill);
   --color-warning: var(--warning);
   --color-status-working: var(--status-working);
   --color-unread: var(--unread);
