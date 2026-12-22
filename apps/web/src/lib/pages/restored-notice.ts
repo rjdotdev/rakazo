@@ -25,8 +25,11 @@ export const restoredNotice = {
   },
 };
 
-export const useRestoredNotice = () =>
-  useSyncExternalStore(restoredNotice.subscribe, restoredNotice.get);
+/** When the version restored onto this page was saved; null when there is nothing to say. */
+export const useRestoredAt = (pageId: string | null) =>
+  useSyncExternalStore(restoredNotice.subscribe, () =>
+    restored && restored.pageId === pageId ? restored.savedAt : null,
+  );
 
 /**
  * Takes a new message's restore of the open page from its card; the person's next message clears

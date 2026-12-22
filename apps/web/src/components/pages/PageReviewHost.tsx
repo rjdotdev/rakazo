@@ -191,8 +191,10 @@ function ReviewPage({
               }}
               onDraft={setDraftId}
               onRestored={(savedAt) => {
-                restoredNotice.set({ pageId, savedAt });
-                if (fromOpenPage) return onClose();
+                if (fromOpenPage) {
+                  restoredNotice.set({ pageId, savedAt });
+                  return onClose();
+                }
                 const time = pageVersionTime(savedAt, i18n.locale);
                 toast.success(t`Restored the ${time} version`);
                 setRevision(undefined);
