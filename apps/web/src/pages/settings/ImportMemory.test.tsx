@@ -10,17 +10,20 @@ import { expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ list: vi.fn(), send: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => {
   const client = { bots: { list: api.list }, threads: { send: api.send } };
+  // Settings binds this page to the default Space; the shell shows another one.
+  const fallback = { bots: { list: async () => [] } };
   return {
-    rpc: client,
+    rpc: fallback,
     rpcForSpace: () => client,
-    createSpaceRpc: () => client,
-    selectedSpaceId: () => null,
+    createSpaceRpc: () => fallback,
+    selectedSpaceId: () => "space-shown",
   };
 });
 
+import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 import { ImportMemory } from "./ImportMemory";
 
-it("sends the reply to a bot as notes, and refuses one that does not fit", async () => {
+it("sends the reply to a bot in the shown Space as notes, and refuses one that does not fit", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   i18n.activate("en");
   const bot = { id: "bot-1", name: "Ada" };
@@ -32,7 +35,9 @@ it("sends the reply to a bot as notes, and refuses one that does not fit", async
   await act(async () => {
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <ImportMemory onOpenBot={onOpenBot} />
+        <SpaceRpcProvider spaceId={null}>
+          <ImportMemory onOpenBot={onOpenBot} />
+        </SpaceRpcProvider>
       </QueryClientProvider>,
     );
   });
