@@ -9,6 +9,7 @@ import type {
   MailThreadStateInput,
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
+import { MAIL_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedConnections, createRowId } from "@rakazo/db";
@@ -101,7 +102,7 @@ export class ConnectedMailProvider implements MailProvider {
       throw new ClientError(
         "SERVICE_UNAVAILABLE",
         "The mail service couldn't be reached. Try again.",
-        undefined,
+        MAIL_UNREACHABLE,
         { cause: error },
       );
     }

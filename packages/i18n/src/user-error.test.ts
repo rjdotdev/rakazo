@@ -78,5 +78,9 @@ describe("mailSendErrorText", () => {
       "may have been sent",
     );
     expect(mailSendErrorText(refused, "Couldn't send")).toBe("Reconnect this account.");
+    const gateway = Object.assign(new Error("x"), { code: "SERVICE_UNAVAILABLE", status: 503 });
+    const beforeSending = Object.assign(new Error("x"), { code: "MAIL_UNREACHABLE", status: 503 });
+    expect(mailSendErrorText(gateway, "Couldn't send")).toContain("may have been sent");
+    expect(mailSendErrorText(beforeSending, "Couldn't send")).not.toContain("may have been sent");
   });
 });

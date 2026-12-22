@@ -3,6 +3,7 @@ import {
   COMPUTER_RUNNING_ERROR,
   CONNECTOR_AUTH_UNAVAILABLE,
   isVoiceAccountErrorCode,
+  MAIL_UNREACHABLE,
   MCP_OAUTH_CLIENT_REQUIRED,
 } from "@rakazo/contracts";
 import type { CredentialField } from "@rakazo/core";
@@ -45,8 +46,7 @@ export function errorText(error: unknown, fallback = t`Something went wrong. Try
 /** A send whose answer was lost may still have gone out, so it must not read as a plain failure. */
 export function mailSendErrorText(error: unknown, fallback: string): string {
   const lost = isServerUnreachable(error) || isUnreadableResponse(error);
-  // The server's own "mail service unreachable" is an answer: nothing was sent.
-  if (lost && errorCode(error) !== "SERVICE_UNAVAILABLE") {
+  if (lost && errorCode(error) !== MAIL_UNREACHABLE) {
     return t`The email may have been sent. Check your Sent folder before trying again.`;
   }
   return errorText(error, fallback);

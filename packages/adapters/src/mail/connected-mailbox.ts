@@ -9,7 +9,7 @@ import type {
   MailThreadStateInput,
   MailThreadSummary,
 } from "@rakazo/adapter-kit";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, MAIL_UNREACHABLE } from "@rakazo/contracts";
 import { ClientError, ResponseTooLargeError } from "@rakazo/core";
 import { inboundEmailBodyText } from "../email/inbound-email-text.js";
 
@@ -46,7 +46,7 @@ function refusal(status: number): ClientError {
   if (status === 429) {
     return new ClientError("TOO_MANY_REQUESTS", "The mail service is busy. Try again shortly.");
   }
-  return new ClientError("SERVICE_UNAVAILABLE", UNREACHABLE);
+  return new ClientError("SERVICE_UNAVAILABLE", UNREACHABLE, MAIL_UNREACHABLE);
 }
 
 const succeeded = (status: number) => status >= 200 && status < 300;
@@ -59,7 +59,7 @@ export async function mailRequest(api: ConnectedApi, request: ConnectedApiReques
     if (error instanceof ResponseTooLargeError) {
       throw new ClientError("UNPROCESSABLE_CONTENT", TOO_LARGE);
     }
-    throw new ClientError("SERVICE_UNAVAILABLE", UNREACHABLE, undefined, { cause: error });
+    throw new ClientError("SERVICE_UNAVAILABLE", UNREACHABLE, MAIL_UNREACHABLE, { cause: error });
   }
   if (!succeeded(response.status)) throw refusal(response.status);
   return response.data;

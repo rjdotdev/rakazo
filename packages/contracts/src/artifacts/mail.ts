@@ -112,6 +112,9 @@ export const GetMailThreadInput = z.object({
 });
 export type GetMailThreadInput = z.infer<typeof GetMailThreadInput>;
 
+/** The mail service did not answer before anything was sent; a bare 503 does not say that. */
+export const MAIL_UNREACHABLE = "MAIL_UNREACHABLE";
+
 export const GetMailAttachmentInput = z.object({
   mailboxId: Id,
   messageId: Id,

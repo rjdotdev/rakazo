@@ -23,8 +23,8 @@ const BASE = "/v1.0/me";
 const IMMUTABLE_IDS = { Prefer: 'IdType="ImmutableId"' };
 /** Messages one listing groups into conversations. */
 const LIST_PAGE = "100";
-const PARALLEL_WRITES = 4;
-const PARALLEL_READS = 5;
+/** Graph serves four requests at once for one app and mailbox. */
+const PARALLEL_REQUESTS = 4;
 const FILE_ATTACHMENT = "#microsoft.graph.fileAttachment";
 
 const address = z.object({
@@ -245,7 +245,7 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
         .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
         .slice(0, limit);
       // A folder holds only its part of a conversation, so each one is read across folders.
-      const whole = await mapConcurrent(found, PARALLEL_READS, async (summary) => {
+      const whole = await mapConcurrent(found, PARALLEL_REQUESTS, async (summary) => {
         try {
           return summaries(
             await conversation(summary.id, { $select: `${SELECT},bodyPreview` }, folders),
@@ -303,7 +303,7 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
         targets: GraphMessage[],
         write: (message: GraphMessage) => Promise<unknown>,
       ) => {
-        const failures = await mapConcurrent(targets, PARALLEL_WRITES, (message) =>
+        const failures = await mapConcurrent(targets, PARALLEL_REQUESTS, (message) =>
           write(message).then(
             () => undefined,
             (error: unknown) => error,
