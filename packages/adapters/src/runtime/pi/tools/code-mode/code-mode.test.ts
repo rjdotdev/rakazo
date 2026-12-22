@@ -111,6 +111,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     await script(first)!.execute("initial", { code, save: true });
     expect(state.routineScript).toBeDefined();
     expect(state.routineScript).not.toContain("Yesterday");
+    expect(JSON.parse(state.routineScript!)).toMatchObject({ replayed: false });
     const today = hostFor(async () => ({ subject: "Today" }));
     vi.stubEnv("CODE_MODE_BOT_IDS", "other");
     expect(await prepareRoutineScript(ctx, today.request, ctx.task.prompt)).toBeUndefined();
@@ -162,6 +163,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
     expect(state.routineScript).toBeDefined();
+    expect(JSON.parse(state.routineScript!)).toMatchObject({ replayed: true });
     expect(today.request.routineScript?.code).toBeUndefined();
   });
   it("ends a successful quiet replay without a model request and saves it again", async () => {

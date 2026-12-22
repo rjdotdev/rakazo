@@ -3,7 +3,7 @@ import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import type { RoutineHistory } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, containsSecret, looksLikeCredential } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { runCodeModeActivity, SCRIPT_RETENTION_MS } from "@rakazo/db";
+import { MEDIA_OPERATION_KINDS } from "@rakazo/db";
 import { z } from "zod";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { codeModeRuntime } from "../runtime/pi/tools/code-mode/code-mode.js";
@@ -12,6 +12,8 @@ import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescin
 const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
+  // Absent on scripts saved before replays were marked.
+  replayed: z.boolean().optional(),
 });
 
 function parseSavedScript(raw: string) {
@@ -23,14 +25,16 @@ function parseSavedScript(raw: string) {
   }
 }
 
-/** The script of the routine's latest scheduled run, for its owner to read. */
+const COMPARED_RUNS = 100;
+
+/** The script of the routine's latest scheduled run, and what replaying it saved, for its owner. */
 export async function readRoutineScript(
   prisma: PrismaClient,
   { spaceId, userId }: { spaceId: string; userId: string },
   { id: routineId, botId }: { id: string; botId: string },
 ): Promise<RoutineHistory["script"]> {
   if (!codeModeRuntime(botId)) return;
-  const run = await prisma.run.findFirst({
+  const runs = await prisma.run.findMany({
     where: {
       routineId,
       botId,
@@ -43,28 +47,71 @@ export async function readRoutineScript(
       status: { notIn: [...ACTIVE_RUN_STATUSES] },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: COMPARED_RUNS,
     select: {
       id: true,
       status: true,
       createdAt: true,
       startedAt: true,
-      task: { select: { createdAt: true, routineScript: true, codeModeActivity: true } },
+      task: { select: { routineScript: true } },
     },
   });
-  if (run?.status !== "completed" || !run.task.routineScript) return;
-  const saved = parseSavedScript(run.task.routineScript);
-  if (!saved) return;
-  const activity =
-    run.task.createdAt.getTime() >= Date.now() - SCRIPT_RETENTION_MS
-      ? runCodeModeActivity(run.task.codeModeActivity, run.id)
-      : [];
-  const replay = activity.find((entry) => entry.replay);
+  const scripts = runs.map(({ status, task }) =>
+    status === "completed" && task.routineScript ? parseSavedScript(task.routineScript) : undefined,
+  );
+  const [latest] = scripts;
+  const [latestRun] = runs;
+  if (!latest || !latestRun) return;
+  // Compare one script setup only. Runs saved before the marker existed are left out.
+  const compared = runs.flatMap((run, i) => {
+    const { key, replayed } = scripts[i] ?? {};
+    return key === latest.key && replayed !== undefined ? [{ ...run, replayed }] : [];
+  });
+  const usage = compared.length
+    ? await prisma.usageRecord.groupBy({
+        by: ["parentRunId"],
+        where: {
+          spaceId,
+          userId,
+          createdAt: { gte: compared.at(-1)!.createdAt },
+          parentRunId: { in: compared.map((run) => run.id) },
+          operationKind: { notIn: MEDIA_OPERATION_KINDS },
+        },
+        _sum: { totalTokens: true },
+        _count: { _all: true, totalTokens: true },
+      })
+    : [];
+  // Null marks a run with any unmeasured call.
+  const totals = new Map(
+    usage.map((row) => [
+      row.parentRunId,
+      row._count.totalTokens === row._count._all ? row._sum.totalTokens : null,
+    ]),
+  );
+  const average = (replayed: boolean) => {
+    const measured = compared.flatMap((run) => {
+      if (run.replayed !== replayed) return [];
+      // A replay can finish without any model call. A run that wrote the script cannot.
+      const total = totals.has(run.id) ? totals.get(run.id) : replayed ? 0 : null;
+      return total == null ? [] : [total];
+    });
+    if (!measured.length) return;
+    return Math.round(measured.reduce((sum, total) => sum + total, 0) / measured.length);
+  };
+  const writing = average(false);
+  const replaying = average(true);
   return {
-    code: looksLikeCredential(saved.code) ? null : saved.code,
-    replay: replay && {
-      at: (run.startedAt ?? run.createdAt).toISOString(),
-      quiet: replay.outcome === "quiet",
-    },
+    code: looksLikeCredential(latest.code) ? null : latest.code,
+    replay: latest.replayed
+      ? {
+          at: (latestRun.startedAt ?? latestRun.createdAt).toISOString(),
+          quiet: !totals.has(latestRun.id),
+        }
+      : undefined,
+    tokens:
+      writing && replaying !== undefined
+        ? { writing, replaying, percent: Math.round((replaying / writing - 1) * 100) }
+        : undefined,
   };
 }
 
@@ -125,7 +172,7 @@ export async function prepareRoutineScript(
     code,
     save(source) {
       if (!containsSecret(source, ctx.secrets))
-        ctx.state.routineScript = JSON.stringify({ key, code: source });
+        ctx.state.routineScript = JSON.stringify({ key, code: source, replayed: source === code });
     },
   };
 }
