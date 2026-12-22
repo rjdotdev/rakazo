@@ -291,7 +291,13 @@ export function LinkCards({ links, numbered = false }: { links: LinkCard[]; numb
   );
 }
 
-const SERIES = ["var(--rk-c1)", "var(--rk-c2)", "var(--rk-c3)", "var(--rk-c4)", "var(--rk-c5)"];
+export const SERIES = [
+  "var(--rk-c1)",
+  "var(--rk-c2)",
+  "var(--rk-c3)",
+  "var(--rk-c4)",
+  "var(--rk-c5)",
+];
 
 export function Legend({
   names,

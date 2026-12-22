@@ -736,6 +736,10 @@ async function sharedPageVersion(prisma: PrismaClient, token: string) {
   return version ? { page, version } : null;
 }
 
+export async function isSharedPage(prisma: PrismaClient, token: string): Promise<boolean> {
+  return (await sharedPageVersion(prisma, token)) !== null;
+}
+
 export async function readSharedPage(
   prisma: PrismaClient,
   token: string,

@@ -38,6 +38,19 @@ add it in [Integrations](./integrations.md#add-your-own-tools) and choose which 
 use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
 and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
+## Maps in pages
+
+A [page](./pages.md) can show places on a street map. The server draws each picture with
+[Apple Maps Web Snapshots](https://developer.apple.com/documentation/snapshots). Set
+`APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID` and `APPLE_MAPS_PRIVATE_KEY` (the `.p8` contents, with `\n`
+for each line break) on the API and restart it. The key needs MapKit JS enabled. Without all three,
+pages list the places instead.
+
+Each view of a map spends your Apple quota (25,000 unique requests a day per Developer membership
+on the free tier). The server limits requests for each reader and shared link, and keeps no
+pictures. Apple's Developer Program License Agreement governs your use of the service and its map
+data; read it before turning maps on.
+
 ## Self-hosted memory
 
 Supermemory, Honcho and Hindsight can run on your own network. In **Settings → Memory**, open **Advanced**, choose **Self-hosted**

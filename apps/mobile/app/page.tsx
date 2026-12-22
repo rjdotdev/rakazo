@@ -11,6 +11,8 @@ import {
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
+  pageMapAnswer,
+  pageMapRequest,
   pageReplyText,
   pageRoutineActionRequest,
   pageSelectionRequest,
@@ -49,6 +51,7 @@ import { HEADER_CONTROL_SIZE } from "../lib/native/native-controls";
 import { askPageBot } from "../lib/pages/page-ask";
 import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
+import { readPageMap } from "../lib/pages/page-map";
 import { usePageRoutineAction } from "../lib/pages/page-routine-action";
 import { createPageSourceReader } from "../lib/pages/page-source";
 import { usePageStateSaver } from "../lib/pages/page-state";
@@ -243,6 +246,14 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
         const push = (result: Parameters<typeof pageSourceAnswer>[1]) =>
           answer(pageSourceAnswer(source.id, result));
         void sources.current(source.id, push).then(push);
+        return;
+      }
+      const map = pageMapRequest(message);
+      if (map && page) {
+        void readPageMap(page, map.view).then(
+          (picture) => answer(pageMapAnswer(map.id, picture)),
+          () => answer(pageMapAnswer(map.id, null)),
+        );
         return;
       }
       const ask = pageAskRequest(message);

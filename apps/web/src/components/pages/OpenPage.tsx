@@ -15,6 +15,7 @@ import { Pin } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
+import { usePageMap } from "../../lib/pages/page-map";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
 import {
@@ -80,6 +81,7 @@ export default function OpenPage({
     pageAskChat(page.data) !== null;
   const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
   const lists = usePageLists(rpc, pageId === null ? undefined : page.data);
+  const drawMap = usePageMap(rpc, pageId === null ? undefined : page.data);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
   const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
@@ -252,6 +254,7 @@ export default function OpenPage({
       onRunRoutine={pageId && canRunRoutine ? routineAction.prepare : undefined}
       routineVersion={routineVersion}
       onSource={readSource}
+      onMap={drawMap}
       lists={lists}
       onComment={
         data && pageId

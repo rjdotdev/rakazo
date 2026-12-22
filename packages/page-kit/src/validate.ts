@@ -1,6 +1,11 @@
 /// <reference path="./sucrase-parser.d.ts" />
 import type { PageAbility } from "@rakazo/contracts";
-import { PAGE_ABILITIES, PAGE_SOURCE_MAX_BYTES, pageSourceBytes } from "@rakazo/contracts";
+import {
+  PAGE_ABILITIES,
+  PAGE_MAP_MAX_LATITUDE,
+  PAGE_SOURCE_MAX_BYTES,
+  pageSourceBytes,
+} from "@rakazo/contracts";
 // Sucrase's own parser, pinned with it, so the check reads the same tokens the compiler does.
 import { parse } from "sucrase/dist/parser/index.js";
 import { IdentifierRole } from "sucrase/dist/parser/tokenizer/index.js";
@@ -112,12 +117,30 @@ export function checkPageSource(source: string): PageSourceCheck {
   const blocked = new Set<string>();
   let tag = "";
   const icons: { name: string; line: number; tag: string }[] = [];
+  const mapProblems: string[] = [];
+  /** A number literal at `at`, with its sign; NaN for anything computed. */
+  const raw = (at: number) => source.slice(tokens[at]?.start, tokens[at]?.end);
+  const literal = (at: number) =>
+    raw(at) === "-" ? -Number(raw(at + 1)) : Number(raw(at) || Number.NaN);
+  const checkCoordinate = (name: "lat" | "lng", at: number, line: number) => {
+    const limit = name === "lat" ? PAGE_MAP_MAX_LATITUDE : 180;
+    const value = literal(at);
+    if (Math.abs(value) > limit)
+      mapProblems.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
+  };
   tokens.forEach((token, index) => {
     const text = source.slice(token.start, token.end);
     const line = lineOf(token.start);
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
+    if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
+      checkCoordinate(text, index + 2, line);
+    } else if (tag === "Map" && text === "center" && raw(index + 3) === "[") {
+      // center={[lat, lng]}
+      checkCoordinate("lat", index + 4, line);
+      checkCoordinate("lng", index + (raw(index + 4) === "-" ? 7 : 6), line);
+    }
     if (
       token.type === TokenType.string &&
       /^[a-z]/.test(tag) &&
@@ -219,6 +242,7 @@ export function checkPageSource(source: string): PageSourceCheck {
     if (!icon.name || isPageIcon(icon.name) || declared.has(icon.tag)) continue;
     warnings.push(`line ${icon.line}: ${unknownIconMessage(icon.name)}`);
   }
+  if (tags.has("Map")) errors.push(...mapProblems);
   for (const [name, line] of tags) {
     if (GIVEN.has(name) || declared.has(name)) continue;
     errors.push(
