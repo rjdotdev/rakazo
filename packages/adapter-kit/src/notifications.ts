@@ -40,6 +40,7 @@ export interface TransactionalEmail {
   text: string;
   html?: string;
   headers?: Record<string, string>;
+  attachments?: Array<{ filename: string; contentType: string; content: Uint8Array }>;
 }
 
 export type IncomingCallNotification = {

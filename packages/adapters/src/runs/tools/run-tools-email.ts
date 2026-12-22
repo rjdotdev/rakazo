@@ -1,10 +1,15 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_COUNT,
+  attachmentSizeLabel,
   BOT_EMAIL_NAME_TAKEN,
   BotEmailNameSchema,
   BotEmailRecipientSchema,
 } from "@rakazo/contracts";
-import { attachmentComputerPath, redactSecrets } from "@rakazo/core";
+import { attachmentComputerPath, inferAttachmentMimeType, redactSecrets } from "@rakazo/core";
 import { emailHtmlFromMarkdown } from "@rakazo/core/email-markdown";
 import { claimBotEmailName, storedEmailAttachments } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -22,6 +27,8 @@ import {
 import type { RunContext } from "../assembly/run-context.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import type { ToolRequest } from "./run-tool-request.js";
+import { readWorkspaceFile, saveWorkspaceFile } from "./run-tools-files.js";
 
 /** Longest a read_email call waits for mail to arrive, well inside a run's lease renewal. */
 export const READ_EMAIL_MAX_WAIT_SECONDS = 120;
@@ -268,8 +275,100 @@ const SendEmailSchema = z
     text: z.string().trim().min(1).max(BOT_EMAIL_SEND_TEXT_MAX_CHARS),
     markdown: z.boolean().optional(),
     inReplyTo: z.string().trim().min(1).max(100).optional(),
+    attachments: z.array(z.string().min(1).max(1_000)).max(ATTACHMENT_MAX_COUNT).optional(),
+    /** Set on a stored approval request; only the recorded effect's copy is trusted. */
+    attachedFiles: z.unknown().optional(),
   })
   .strict();
+
+/** What the attached files held when the email was prepared, stored with its effect. */
+const PreparedFiles = z.object({ attachedFiles: z.array(z.string()) });
+
+type AttachedFile = {
+  path: string;
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  sha256: string;
+  artifactId: string | undefined;
+};
+
+async function readAttachments(
+  ctx: RunContext,
+  call: Pick<ToolCall, "name">,
+  paths: string[],
+): Promise<{ files: AttachedFile[] } | { error: string }> {
+  const { deps, run } = ctx;
+  const limit = Math.min(ATTACHMENT_MAX_BYTES, deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
+  const files: AttachedFile[] = [];
+  let total = 0;
+  for (const filePath of paths) {
+    const read = await readWorkspaceFile(ctx, call, filePath);
+    if ("error" in read) {
+      return { error: redactSecrets(`${filePath}: ${read.error}. Nothing was sent.`, ctx.secrets) };
+    }
+    total += read.bytes.byteLength;
+    if (total > limit) {
+      return {
+        error: `Attachments are over the ${attachmentSizeLabel(limit)} total limit. Nothing was sent.`,
+      };
+    }
+    const sha256 = createHash("sha256").update(read.bytes).digest("hex");
+    // A received or chat file sits under its artifact id, so it goes out under its own name.
+    const artifact = await deps.prisma.artifact.findFirst({
+      where: {
+        id: path.posix.basename(filePath, path.posix.extname(filePath)),
+        spaceId: run.spaceId,
+        userId: run.userId,
+      },
+      select: { id: true, name: true, mimeType: true, hash: true },
+    });
+    const known =
+      artifact && filePath.endsWith(attachmentComputerPath(artifact.id, artifact.mimeType))
+        ? artifact
+        : undefined;
+    files.push({
+      path: filePath,
+      name: redactSecrets(known?.name ?? path.posix.basename(filePath), ctx.secrets),
+      mimeType: known?.mimeType ?? inferAttachmentMimeType(filePath)!,
+      bytes: read.bytes,
+      sha256,
+      artifactId: known?.hash === sha256 ? known.id : undefined,
+    });
+  }
+  return { files };
+}
+
+/**
+ * Before the gate: files for anyone but the owner always ask, since their contents are not
+ * redacted, and the approval covers what the files hold now.
+ */
+export async function prepareEmailAttachments(ctx: RunContext, request: ToolRequest) {
+  const parsed = SendEmailSchema.safeParse(request.args);
+  const { deps, bot, run } = ctx;
+  // The handler refuses anything skipped here.
+  if (!parsed.success || !parsed.data.attachments?.length || run.userId !== bot.userId) return;
+  const { to, cc = [], attachments } = parsed.data;
+  const user = await deps.prisma.user.findUnique({
+    where: { id: run.userId },
+    select: { email: true },
+  });
+  const owner = BotEmailRecipientSchema.safeParse(user?.email).data;
+  request.filesLeaveOwner = [...to, ...cc].some((address) => address !== owner);
+  // An approved replay keeps the stored request.
+  if (request.nextApprovedTool === "send_email") return;
+  const read = await readAttachments(ctx, request, attachments);
+  if ("error" in read) return { error: read.error };
+  request.effectRequest = {
+    ...request.args,
+    attachedFiles: read.files.map((file) => file.sha256),
+  };
+  request.cardArgs = {
+    ...request.args,
+    attachments: read.files.map((file) => file.name),
+    attachedFiles: undefined,
+  };
+}
 
 /** Email from the bot's own address; replies come back to its inbox. */
 async function sendEmail(ctx: RunContext, call: ToolCall) {
@@ -324,6 +423,17 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
   }
   const subject = input.subject ? redactSecrets(input.subject, ctx.secrets) : undefined;
 
+  const read = input.attachments?.length
+    ? await readAttachments(ctx, call, input.attachments)
+    : { files: [] };
+  if ("error" in read) return call.finish({ error: read.error });
+  const prepared = PreparedFiles.safeParse(call.applied?.effect.request).data?.attachedFiles;
+  if (read.files.some((file, index) => prepared?.[index] !== file.sha256)) {
+    return call.finish({
+      error: "An attached file changed after this email was prepared. Nothing was sent.",
+    });
+  }
+
   const outcome = await sendBotEmailCore(
     { prisma: deps.prisma, email: deps.email, inboundEmailDomain: domain },
     {
@@ -334,6 +444,23 @@ async function sendEmail(ctx: RunContext, call: ToolCall) {
       subject,
       text,
       html,
+      attachments: read.files.map((file) => ({
+        filename: file.name,
+        contentType: file.mimeType,
+        content: file.bytes,
+        keep: async () =>
+          file.artifactId ??
+          (
+            await saveWorkspaceFile(
+              ctx,
+              call,
+              file.path,
+              file.bytes,
+              { botId: bot.id },
+              { name: file.name },
+            )
+          ).artifactId,
+      })),
       inReplyToMessageId: input.inReplyTo,
       idempotencyKey: call.effectKey,
       secrets: ctx.secrets,

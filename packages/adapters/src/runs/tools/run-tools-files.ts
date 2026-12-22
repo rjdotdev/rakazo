@@ -712,7 +712,7 @@ const COMPUTER_UNREACHABLE = "the computer could not be reached to read the file
 
 export async function readWorkspaceFile(
   ctx: RunContext,
-  call: ToolCall,
+  call: Pick<ToolCall, "name">,
   filePath: string,
 ): Promise<{ error: string } | { bytes: Uint8Array }> {
   const { deps, bot, context } = ctx;

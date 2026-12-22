@@ -29,6 +29,22 @@ describe("SmtpEmailProvider", () => {
     });
   });
 
+  it("hands files to the transport", async () => {
+    const sendMail = vi.fn(async () => ({ messageId: "message-1" }));
+    const provider = new SmtpEmailProvider(
+      { url: "smtps://smtp.example.test:465", from: "hello@example.test" },
+      { transport: { sendMail } as never },
+    );
+    const file = { filename: "a.txt", contentType: "text/plain", content: Buffer.from("hi") };
+    await provider.send({
+      to: "ada@example.test",
+      subject: "Files",
+      text: "Hi",
+      attachments: [file],
+    });
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({ attachments: [file] }));
+  });
+
   it("sends the configured reply-to address", async () => {
     const sendMail = vi.fn(async () => ({ messageId: "message-1" }));
     const provider = new SmtpEmailProvider(

@@ -119,6 +119,15 @@ describe("ResendEmailProvider", () => {
     expect(body).not.toHaveProperty("replyTo");
   });
 
+  it("sends files as base64", async () => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ id: "email-1" }));
+    const file = { filename: "a.txt", contentType: "text/plain", content: Buffer.from("hi") };
+    await provider(request).send({ ...message, attachments: [file] });
+    expect(JSON.parse(request.mock.calls[0]![1]!.body as string).attachments).toEqual([
+      { filename: "a.txt", content_type: "text/plain", content: "aGk=" },
+    ]);
+  });
+
   it("gives separate deliveries different keys", async () => {
     const request = vi
       .fn<typeof fetch>()

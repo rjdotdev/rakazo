@@ -123,6 +123,12 @@ export const memoryTools: ConnectorTool[] = [
           description: "Render Markdown in text. No images.",
         },
         inReplyTo: { type: "string", description: "The id of an email in your inbox to answer." },
+        attachments: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Paths of files on your computer to attach. To forward an email, attach its files and quote its text. Files sent to anyone but your owner need their approval.",
+        },
       },
       required: ["to", "text"],
     },
