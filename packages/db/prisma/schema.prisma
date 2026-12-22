@@ -1830,8 +1830,6 @@ model Run {
   messagingMirroredAt  DateTime?
   routineReplyMessageId String?
   routineReplyIdentityId String?
-  /// Snapshot of Routine.definitionRevision when this run was queued; null for legacy rows.
-  routineDefinitionRevision Int?
   createdAt            DateTime          @default(now())
   updatedAt            DateTime          @updatedAt
   attempts             Attempt[]
@@ -2140,8 +2138,6 @@ model Routine {
   thinkingLevel  String?
   watch          Json?
   watchState     Json?
-  /// Bumped atomically by a database trigger when executable definition fields change.
-  definitionRevision Int   @default(0)
   lastRunAt      DateTime?
   nextRunAt      DateTime?
   endsAt         DateTime?

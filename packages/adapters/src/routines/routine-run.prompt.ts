@@ -1,3 +1,7 @@
+export function routineContinuationNote(finishedAt: Date): string {
+  return `This routine last finished at ${finishedAt.toISOString()}. Continue from that result, already in the conversation, without repeating finished work.`;
+}
+
 export function routineRunInstruction(
   name: string | undefined,
   alongsideChat: boolean,
