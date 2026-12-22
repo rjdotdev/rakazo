@@ -12,6 +12,7 @@ const { organizations, wrote, toast, copy } = vi.hoisted(() => ({
     list: vi.fn(),
     integrations: vi.fn(),
     rename: vi.fn(),
+    setPolicy: vi.fn(),
     vault: { settings: vi.fn(), revokeSession: vi.fn() },
     members: { list: vi.fn(), setRole: vi.fn(), remove: vi.fn() },
     invitations: { createMany: vi.fn(), cancel: vi.fn() },
@@ -32,6 +33,7 @@ vi.mock("../../lib/query/rpc", async (original) => {
       },
       members: organizations.members,
       invitations: organizations.invitations,
+      setPolicy: organizations.setPolicy,
       rename: (input: unknown) => {
         wrote.push(spaceId);
         return organizations.rename(input);
@@ -84,6 +86,29 @@ vi.mock("@rakazo/ui-web", () => {
     AlertDialogHeader: Box,
     AlertDialogTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
     Badge: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
+    Switch: ({
+      checked,
+      disabled,
+      onCheckedChange,
+      id,
+      "aria-label": ariaLabel,
+    }: {
+      checked?: boolean;
+      disabled?: boolean;
+      onCheckedChange?: (next: boolean) => void;
+      id?: string;
+      "aria-label"?: string;
+    }) => (
+      <button
+        type="button"
+        role="switch"
+        id={id}
+        aria-label={ariaLabel}
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onCheckedChange?.(!checked)}
+      />
+    ),
     CopyTextFallback: () => null,
     DropdownMenu: Box,
     DropdownMenuContent: Box,
@@ -463,6 +488,48 @@ describe("organization members", () => {
     expect(organizations.members.remove).toHaveBeenCalledWith({
       organizationId: "org-work",
       userId: "user-Bob Stone",
+    });
+  });
+
+  it("toggles the Allow invite links policy switch", async () => {
+    const base = organization(2, "admin");
+    organizations.list.mockResolvedValue({
+      ...base,
+      organizations: [
+        {
+          ...base.organizations[0]!,
+          policy: {
+            allowGuests: true,
+            allowInviteLinks: true,
+            allowPersonalMcp: true,
+            allowCustomApis: true,
+            allowPersonalPlugins: true,
+            allowPersonalModels: true,
+            allowNeverAsk: true,
+            allowPermanentApprovals: true,
+          },
+        },
+      ],
+    });
+    organizations.setPolicy.mockResolvedValue({ ok: true });
+    await render();
+    await act(async () => button("Policies")?.click());
+    await act(flush);
+
+    const label = [...container.querySelectorAll("label")].find(
+      (entry) => entry.textContent === "Allow invite links",
+    );
+    expect(label).toBeTruthy();
+    const toggle = label?.htmlFor
+      ? container.querySelector<HTMLButtonElement>(`#${CSS.escape(label.htmlFor)}`)
+      : null;
+    expect(toggle?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => toggle?.click());
+    await act(flush);
+    expect(organizations.setPolicy).toHaveBeenCalledWith({
+      organizationId: "org-work",
+      key: "allowInviteLinks",
+      allowed: false,
     });
   });
 

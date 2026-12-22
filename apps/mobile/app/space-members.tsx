@@ -3,6 +3,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SpaceMember } from "@rakazo/contracts";
 import { accountDisplay, spaceInvitee } from "@rakazo/core";
+import { inviteLinksDisabledMessage } from "@rakazo/i18n/organization-policy";
 import { spaceSharingConfirmation } from "@rakazo/i18n/space-sharing";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
@@ -26,7 +27,7 @@ import {
   useResolvedAppearance,
   useThemedStyles,
 } from "../lib/native/native";
-import { targetRpcQuery, useSave } from "../lib/query/query";
+import { queryClient, targetRpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { settingsTarget } from "../lib/query/settings-target";
 import { useBackToSettings } from "../lib/settings/back-to-settings";
@@ -82,6 +83,7 @@ export default function SpaceMembersScreen() {
     onSaved: async (link, ask) => {
       if (ask.kind === "email") setEmail(null);
       if (!link || link.emailed) return;
+      if (queryClient.getQueryData(membersRead.queryKey)?.allowInviteLinks === false) return;
       // iOS shares a URL as a link; Android only takes text.
       await Share.share(Platform.OS === "ios" ? { url: link.url } : { message: link.url }).catch(
         (err: unknown) =>
@@ -159,12 +161,14 @@ export default function SpaceMembersScreen() {
   }
 
   const canManage = members?.canManage === true;
+  const inviteLinksDisabled = members?.allowInviteLinks === false;
   const addable = members?.addable ?? [];
   const invitee = members && email !== null ? spaceInvitee(members, email) : null;
 
   function inviteByEmail() {
     if (!invitee || email === null || pending) return;
     if (invitee.kind === "outside") {
+      if (inviteLinksDisabled) return;
       change.run({ kind: "email", email: email.trim() });
       return;
     }
@@ -196,7 +200,10 @@ export default function SpaceMembersScreen() {
         {error ? <LoadFailure message={error} onRetry={() => void membersQuery.refetch()} /> : null}
         {!members && !error ? <ActivityIndicator /> : null}
         {members ? (
-          <SettingsGroup accessibilityLabel={t`Members`}>
+          <SettingsGroup
+            accessibilityLabel={t`Members`}
+            footer={canManage && inviteLinksDisabled ? inviteLinksDisabledMessage() : undefined}
+          >
             {members.enrollOrganizationMembers !== undefined ? (
               <SettingsSwitch
                 label={t`Automatically add organization members`}
@@ -254,10 +261,21 @@ export default function SpaceMembersScreen() {
                   ...addable.map((person) => ({
                     id: person.userId,
                     title: accountDisplay(person, person.email).label,
+                    attributes: { disabled: pending },
                   })),
-                  { id: EMAIL_ACTION, title: t`Invite by email`, image: "envelope" as const },
-                  { id: LINK_ACTION, title: t`Share invite link`, image: "link" as const },
-                ].map((action) => ({ ...action, attributes: { disabled: pending } }))}
+                  {
+                    id: EMAIL_ACTION,
+                    title: t`Invite by email`,
+                    image: "envelope" as const,
+                    attributes: { disabled: pending || inviteLinksDisabled },
+                  },
+                  {
+                    id: LINK_ACTION,
+                    title: t`Share invite link`,
+                    image: "link" as const,
+                    attributes: { disabled: pending || inviteLinksDisabled },
+                  },
+                ]}
                 onPressAction={({ nativeEvent }) =>
                   nativeEvent.event === EMAIL_ACTION
                     ? setEmail("")
@@ -299,8 +317,8 @@ export default function SpaceMembersScreen() {
               key="send"
               title={t`Invite`}
               tinted
-              disabled={pending || !invitee}
-              dimmed={!invitee}
+              disabled={pending || !invitee || (invitee.kind === "outside" && inviteLinksDisabled)}
+              dimmed={!invitee || (invitee.kind === "outside" && inviteLinksDisabled)}
               accessibilityRole="button"
               onPress={inviteByEmail}
             />

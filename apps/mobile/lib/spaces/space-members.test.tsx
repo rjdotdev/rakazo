@@ -502,3 +502,37 @@ it("tags guests, and says before inviting someone by email that they are outside
     pinned,
   );
 });
+
+it("does not open share sheet if invite links are disabled before a pending create finishes", async () => {
+  let allowInviteLinks = true;
+  const creating = deferred<{ url: string; expiresAt: string }>();
+  rpc.mockImplementation(async (procedure: string) => {
+    if (procedure === "spaces/members/list")
+      return {
+        spaceName: "Home",
+        organizationName: "Example",
+        members: [owner, member],
+        openInvites: 0,
+        canManage: true,
+        allowInviteLinks,
+      };
+    if (procedure === "spaces/invites/create") return creating.promise;
+    return { ok: true };
+  });
+  await act(async () => root.render(createElement(SpaceMembersScreen)));
+  await act(flush);
+
+  await act(async () => buttonNamed("Share invite link")?.click());
+  allowInviteLinks = false;
+  await act(async () =>
+    creating.resolve({
+      url: "https://rakazo.example/invite/token-disabled",
+      expiresAt: "2026-10-29T00:00:00Z",
+    }),
+  );
+  await act(flush);
+
+  expect(share).not.toHaveBeenCalled();
+  expect(buttonNamed("Share invite link")?.disabled).toBe(true);
+  expect(host.textContent).toContain("Invite links are disabled by organization policy.");
+});

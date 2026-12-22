@@ -121,6 +121,7 @@ export async function listSpaceMembers(
   }>;
   canManage: boolean;
   openInvites: number;
+  allowInviteLinks?: boolean;
   addable?: Array<{ userId: string; name: string; email: string; image: string | null }>;
   organizationName?: string;
   enrollOrganizationMembers?: boolean;
@@ -136,7 +137,7 @@ export async function listSpaceMembers(
           organizationId: true,
           isDefault: true,
           enrollOrganizationMembers: true,
-          organization: { select: { name: true } },
+          organization: { select: { name: true, allowInviteLinks: true } },
         },
       },
       member: {
@@ -175,6 +176,7 @@ export async function listSpaceMembers(
     members,
     canManage,
     openInvites,
+    allowInviteLinks: self.space.organization.allowInviteLinks,
     addable: others,
     organizationName: self.space.organization.name,
     enrollOrganizationMembers:
