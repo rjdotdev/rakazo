@@ -46,6 +46,8 @@ export type MailMessage = {
   fromName: string;
   to: string[];
   cc: string[];
+  /** Where a reply goes, when that is not the sender. */
+  replyTo?: string[];
   subject: string;
   text: string;
   sent: boolean;

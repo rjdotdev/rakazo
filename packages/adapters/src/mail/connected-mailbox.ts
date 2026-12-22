@@ -11,7 +11,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { ClientError, ResponseTooLargeError } from "@rakazo/core";
-import { inboundEmailBodyText } from "../../../email/inbound-email-text.js";
+import { inboundEmailBodyText } from "../email/inbound-email-text.js";
 
 /** Conversations one listing reads. */
 export const CONNECTED_THREAD_LIMIT = 25;

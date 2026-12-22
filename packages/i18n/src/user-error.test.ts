@@ -1,7 +1,7 @@
 import { CONNECTOR_AUTH_UNAVAILABLE, MCP_OAUTH_CLIENT_REQUIRED } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
-import { authErrorText, errorText } from "./user-error.js";
+import { authErrorText, errorText, mailSendErrorText } from "./user-error.js";
 
 describe("authErrorText", () => {
   it("asks for a valid email when the server rejects its format", () => {
@@ -63,4 +63,20 @@ it("asks for an OAuth client ID when the server cannot register one", () => {
     code: MCP_OAUTH_CLIENT_REQUIRED,
   });
   expect(errorText(error, "Could not sign in")).toBe("Needs an OAuth client ID");
+});
+
+describe("mailSendErrorText", () => {
+  it("warns that a lost send may have gone out, and passes a server answer through", () => {
+    const timeout = Object.assign(new Error("Request timed out"), { name: "TimeoutError" });
+    const refused = Object.assign(new Error("Reconnect this account."), {
+      code: "FORBIDDEN",
+      status: 403,
+    });
+
+    expect(mailSendErrorText(timeout, "Couldn't send")).toContain("may have been sent");
+    expect(mailSendErrorText(new TypeError("Failed to fetch"), "Couldn't send")).toContain(
+      "may have been sent",
+    );
+    expect(mailSendErrorText(refused, "Couldn't send")).toBe("Reconnect this account.");
+  });
 });

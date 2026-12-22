@@ -1,17 +1,20 @@
 import { useLingui } from "@lingui/react/macro";
 import { useState } from "react";
-import { Alert, StyleSheet, TextInput } from "react-native";
-import { errorText } from "../../lib/api/user-error";
+import { Alert, StyleSheet, Text, TextInput } from "react-native";
+import { mailSendErrorText } from "../../lib/api/user-error";
+import { MAIL_SEND_TIMEOUT_MS } from "../../lib/mail/reply";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { useSave } from "../../lib/query/query";
 import { FormModalSheet } from "../native/form-modal-sheet";
 
 export function ComposeMail({
   mailboxId,
+  address,
   stale,
   onClose,
 }: {
   mailboxId: string;
+  address: string;
   stale: readonly (readonly unknown[])[];
   onClose: () => void;
 }) {
@@ -23,16 +26,15 @@ export function ComposeMail({
   const recipients = to.split(/[,;\s]+/).filter(Boolean);
   const send = useSave({
     save: async (_: undefined, request) => {
-      await request("mail/send", {
-        mailboxId,
-        to: recipients,
-        subject: subject.trim(),
-        text: text.trim(),
-      });
+      await request(
+        "mail/send",
+        { mailboxId, to: recipients, subject: subject.trim(), text: text.trim() },
+        { timeoutMs: MAIL_SEND_TIMEOUT_MS },
+      );
     },
     stale,
     onSaved: onClose,
-    onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Couldn't send email`)),
+    onFailed: (cause) => Alert.alert(t`Mail`, mailSendErrorText(cause, t`Couldn't send email`)),
   });
 
   return (
@@ -44,6 +46,7 @@ export function ComposeMail({
       onClose={onClose}
       onConfirm={() => send.run(undefined)}
     >
+      <Text style={styles.from}>{`${t`From:`} ${address}`}</Text>
       <TextInput
         style={styles.input}
         value={to}
@@ -84,6 +87,7 @@ function createStyles() {
       color: native.label,
       fontSize: 16,
     },
+    from: { fontSize: 14, color: native.secondaryLabel },
     body: { minHeight: 180, textAlignVertical: "top" },
   });
 }

@@ -50,6 +50,8 @@ const MailMessageSchema = z.object({
   fromName: z.string(),
   to: z.array(z.string()),
   cc: z.array(z.string()),
+  /** Where a reply goes, when that is not the sender. */
+  replyTo: z.array(z.string()).optional(),
   subject: z.string(),
   text: z.string(),
   sent: z.boolean(),

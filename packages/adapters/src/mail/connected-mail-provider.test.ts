@@ -7,7 +7,7 @@ import type {
 import { ResponseTooLargeError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it } from "vitest";
-import { connectedApiUrl } from "../../../integrations/connected-api.js";
+import { connectedApiUrl } from "../integrations/connected-api.js";
 import { ConnectedMailProvider } from "./connected-mail-provider.js";
 
 const owner = { spaceId: "space-1", userId: "owner" };
@@ -192,6 +192,18 @@ describe("connected Gmail", () => {
     expect(raw).toContain("Subject: Re: Plans");
   });
 
+  it("gives a reply the address the sender asked for", async () => {
+    const payload = {
+      ...gmailMessage.payload,
+      headers: [...gmailHeaders, { name: "Reply-To", value: "Support <support@example.test>" }],
+    };
+    const { provider } = setup(() => ({ messages: [{ ...gmailMessage, payload }] }));
+
+    const detail = await provider.getThread(owner, "gmail-1", "t1");
+
+    expect(detail?.messages[0]?.replyTo).toEqual(["support@example.test"]);
+  });
+
   it("refuses a file over the size cap before fetching it", async () => {
     const { provider, calls } = setup(gmailAnswer);
 
@@ -263,6 +275,33 @@ describe("sending from a connected mailbox", () => {
       "/v1.0/me/messages/draft-1",
       "/v1.0/me/messages/draft-1/send",
     ]);
+  });
+});
+
+describe("connected Outlook", () => {
+  const message = (id: string, folder: string, isRead: boolean, at: string) => ({
+    id,
+    conversationId: "c1",
+    parentFolderId: folder,
+    isRead,
+    receivedDateTime: at,
+  });
+  const sent = message("s1", "sent", true, "2026-01-01T00:00:00Z");
+  const reply = message("r1", "inbox", false, "2026-01-02T00:00:00Z");
+
+  it("summarizes a listed conversation from every folder, not only the one listed", async () => {
+    const { provider } = setup(({ path, query }) => {
+      const folder = /\/mailFolders\/(\w+)$/.exec(path)?.[1];
+      if (folder) return { id: { sentitems: "sent" }[folder] ?? folder };
+      return { value: query?.$filter ? [sent, reply] : [sent] };
+    });
+
+    const [thread] = await provider.listThreads(owner, {
+      mailboxId: "outlook-1",
+      folder: "sent",
+    });
+
+    expect(thread).toMatchObject({ unread: true, messageCount: 2, lastMessageId: "r1" });
   });
 });
 

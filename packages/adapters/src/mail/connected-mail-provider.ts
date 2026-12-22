@@ -13,9 +13,9 @@ import { ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { allowedConnections, createRowId } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { connectedContext } from "../../../integrations/connection-context.js";
-import { gmailMailbox } from "../gmail/gmail-mailbox.js";
-import { outlookMailbox } from "../outlook/outlook-mailbox.js";
+import { connectedContext } from "../integrations/connection-context.js";
+import { gmailMailbox } from "../providers/mail/gmail/gmail-mailbox.js";
+import { outlookMailbox } from "../providers/mail/outlook/outlook-mailbox.js";
 import type { ConnectedMailbox } from "./connected-mailbox.js";
 import { CONNECTED_THREAD_LIMIT } from "./connected-mailbox.js";
 

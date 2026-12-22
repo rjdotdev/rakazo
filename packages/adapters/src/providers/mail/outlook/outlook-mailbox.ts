@@ -8,7 +8,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ClientError, mapConcurrent } from "@rakazo/core";
 import { z } from "zod";
-import type { ConnectedListInput, ConnectedMailbox } from "../connected/connected-mailbox.js";
+import type { ConnectedListInput, ConnectedMailbox } from "../../../mail/connected-mailbox.js";
 import {
   ATTACHMENT_RESPONSE_MAX_BYTES,
   bodyText,
@@ -16,7 +16,7 @@ import {
   mailRequest,
   requireAttachmentSize,
   snippetOf,
-} from "../connected/connected-mailbox.js";
+} from "../../../mail/connected-mailbox.js";
 
 const BASE = "/v1.0/me";
 /** Keeps a message's id when it moves between folders. */
@@ -24,6 +24,7 @@ const IMMUTABLE_IDS = { Prefer: 'IdType="ImmutableId"' };
 /** Messages one listing groups into conversations. */
 const LIST_PAGE = "100";
 const PARALLEL_WRITES = 4;
+const PARALLEL_READS = 5;
 const FILE_ATTACHMENT = "#microsoft.graph.fileAttachment";
 
 const address = z.object({
@@ -40,6 +41,7 @@ const MessageSchema = z.object({
   from: address.nullish(),
   toRecipients: z.array(address).default([]),
   ccRecipients: z.array(address).default([]),
+  replyTo: z.array(address).default([]),
   receivedDateTime: z.string(),
   isRead: z.boolean().default(true),
   isDraft: z.boolean().default(false),
@@ -66,7 +68,7 @@ const PageSchema = z.object({
 });
 
 const SELECT =
-  "id,conversationId,internetMessageId,subject,from,toRecipients,ccRecipients,receivedDateTime,isRead,isDraft,hasAttachments,parentFolderId";
+  "id,conversationId,internetMessageId,subject,from,toRecipients,ccRecipients,replyTo,receivedDateTime,isRead,isDraft,hasAttachments,parentFolderId";
 
 const segment = encodeURIComponent;
 const addresses = (list: GraphMessage["toRecipients"]) =>
@@ -177,6 +179,7 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
       fromName: message.from?.emailAddress.name ?? "",
       to: addresses(message.toRecipients),
       cc: addresses(message.ccRecipients),
+      ...(message.replyTo.length ? { replyTo: addresses(message.replyTo) } : {}),
       subject: message.subject ?? "",
       text: await bodyText(
         html ? undefined : message.body?.content,
@@ -236,11 +239,29 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
             }),
       ]);
       const listed = PageSchema.parse(data).value.filter(
-        (message) => message.parentFolderId !== folders.deleted,
+        (message) => !message.isDraft && message.parentFolderId !== folders.deleted,
       );
-      return summaries(listed, folders)
+      const found = summaries(listed, folders)
         .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
         .slice(0, limit);
+      // A folder holds only its part of a conversation, so each one is read across folders.
+      const whole = await mapConcurrent(found, PARALLEL_READS, async (summary) => {
+        try {
+          return summaries(
+            await conversation(summary.id, { $select: `${SELECT},bodyPreview` }, folders),
+            folders,
+          )[0];
+        } catch (error) {
+          // Too long to read in one request: the listed part still shows.
+          if (error instanceof ClientError && error.kind === "UNPROCESSABLE_CONTENT")
+            return summary;
+          throw error;
+        }
+      });
+      return whole
+        .filter((item) => item !== undefined)
+        .filter((item) => search || folder !== "archived" || item.archived)
+        .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
     },
 
     async getThread(threadId: string) {
@@ -277,9 +298,23 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
       const messages = all.slice(0, through + 1);
       const received = messages.filter((message) => message.parentFolderId !== folders.sent);
       let updated = 0;
+      // Every started write finishes before a failure returns, so what changed can be announced.
+      const writeAll = async (
+        targets: GraphMessage[],
+        write: (message: GraphMessage) => Promise<unknown>,
+      ) => {
+        const failures = await mapConcurrent(targets, PARALLEL_WRITES, (message) =>
+          write(message).then(
+            () => undefined,
+            (error: unknown) => error,
+          ),
+        );
+        const failure = failures.find((error) => error !== undefined);
+        if (failure) throw failure;
+      };
       if (input.read !== undefined) {
         const targets = received.filter((message) => message.isRead !== input.read);
-        await mapConcurrent(targets, PARALLEL_WRITES, (message) =>
+        await writeAll(targets, (message) =>
           request({
             method: "PATCH",
             path: `/messages/${segment(message.id)}`,
@@ -292,7 +327,7 @@ export function outlookMailbox(api: ConnectedApi, mailboxId: string): ConnectedM
         // Only mail in the inbox is filed away, and only archived mail comes back.
         const from = input.archived ? await folderId("inbox") : folders.archive;
         const targets = received.filter((message) => message.parentFolderId === from);
-        await mapConcurrent(targets, PARALLEL_WRITES, (message) =>
+        await writeAll(targets, (message) =>
           request({
             method: "POST",
             path: `/messages/${segment(message.id)}/move`,

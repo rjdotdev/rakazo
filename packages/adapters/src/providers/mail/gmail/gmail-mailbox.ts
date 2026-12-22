@@ -7,8 +7,9 @@ import type {
   MailThreadSummary,
 } from "@rakazo/adapter-kit";
 import { ClientError, mapConcurrent } from "@rakazo/core";
+import nodemailer from "nodemailer";
 import { z } from "zod";
-import type { ConnectedListInput, ConnectedMailbox } from "../connected/connected-mailbox.js";
+import type { ConnectedListInput, ConnectedMailbox } from "../../../mail/connected-mailbox.js";
 import {
   ATTACHMENT_RESPONSE_MAX_BYTES,
   bodyText,
@@ -16,7 +17,7 @@ import {
   mailRequest,
   requireAttachmentSize,
   snippetOf,
-} from "../connected/connected-mailbox.js";
+} from "../../../mail/connected-mailbox.js";
 
 const BASE = "/gmail/v1/users/me";
 const PARALLEL_READS = 5;
@@ -87,6 +88,7 @@ async function mimeHeaders(part: Part | undefined) {
     from: addresses("From")[0],
     to: addresses("To").map((entry) => entry.address!),
     cc: addresses("Cc").map((entry) => entry.address!),
+    replyTo: addresses("Reply-To").map((entry) => entry.address!),
     subject: decodeWords(header(part, "Subject")),
   };
 }
@@ -186,6 +188,7 @@ export function gmailMailbox(api: ConnectedApi, mailboxId: string): ConnectedMai
       fromName: headers.from?.name ?? "",
       to: headers.to,
       cc: headers.cc,
+      ...(headers.replyTo.length ? { replyTo: headers.replyTo } : {}),
       subject: headers.subject,
       text: await bodyText(
         await partText(message.id, bodyPart("text/plain")),
@@ -225,13 +228,12 @@ export function gmailMailbox(api: ConnectedApi, mailboxId: string): ConnectedMai
     if (!first || !latest) return undefined;
     const headers = await Promise.all(messages.map((message) => mimeHeaders(message.payload)));
     const from = headers.at(-1)?.from;
-    const { htmlTextWithOmissions } = await import("../../web/keyless-http/keyless-http-web.js");
     return {
       id: threadId,
       mailboxId,
       subject: headers[0]!.subject,
       // Gmail's snippet is HTML-escaped.
-      snippet: snippetOf((await htmlTextWithOmissions(latest.snippet, "script")).originalText),
+      snippet: snippetOf(await bodyText(undefined, latest.snippet)),
       fromAddress: from?.address ?? "",
       fromName: from?.name ?? "",
       participants: [
@@ -341,7 +343,6 @@ export function gmailMailbox(api: ConnectedApi, mailboxId: string): ConnectedMai
         ...(parent ? [parent] : []),
       ];
       const from = await address();
-      const { default: nodemailer } = await import("nodemailer");
       const built = await nodemailer
         .createTransport({ streamTransport: true, buffer: true, newline: "windows" })
         .sendMail({

@@ -41,14 +41,20 @@ export function mailRoutes(ctx: RouterContext) {
         return detail;
       }),
       setThreadState: mailEnabled.mail.setThreadState.handler(async ({ context, input }) => {
-        const result = await provider.setThreadState(context.actor, input);
-        await publishMailChange(context.actor.spaceId);
-        return result;
+        // A failure can follow a change the provider already made, so it is announced either way.
+        try {
+          return await provider.setThreadState(context.actor, input);
+        } finally {
+          await publishMailChange(context.actor.spaceId);
+        }
       }),
       send: mailEnabled.mail.send.handler(async ({ context, input }) => {
-        const result = await provider.send(context.actor, input);
-        await publishMailChange(context.actor.spaceId);
-        return result;
+        // A failure can follow a change the provider already made, so it is announced either way.
+        try {
+          return await provider.send(context.actor, input);
+        } finally {
+          await publishMailChange(context.actor.spaceId);
+        }
       }),
       attachment: mailEnabled.mail.attachment.handler(({ context, input }) => {
         if (!provider.getAttachment) throw new ClientError("NOT_FOUND", "File not found");

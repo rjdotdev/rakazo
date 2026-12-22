@@ -38,6 +38,7 @@ import { WindowChrome } from "../../../components/WindowChrome";
 import { decodeArtifactBase64, downloadArtifactBytes } from "../../../lib/pages/artifact-open";
 import { desktopBridge } from "../../../lib/platform/desktop";
 import { useSave } from "../../../lib/query/query";
+import { mailSendErrorText } from "../../../lib/query/user-error";
 import { EmailBodyFrame } from "./EmailBodyFrame";
 import { parseRecipientInput } from "./recipient-input";
 
@@ -97,15 +98,17 @@ export function ThreadViewer({
   const latest = detail.messages.at(-1);
   const lastInbound = [...detail.messages].reverse().find((m) => !m.sent);
   const defaultReplyTarget = {
-    address: lastInbound?.fromAddress ?? latest?.to[0] ?? "",
+    to: lastInbound
+      ? (lastInbound.replyTo ?? [lastInbound.fromAddress])
+      : (latest?.to.slice(0, 1) ?? []),
     inReplyToMessageId: lastInbound?.id ?? latest?.id,
   };
   const [lockedTarget, setLockedTarget] = useState<{
-    address: string;
+    to: string[];
     inReplyToMessageId: string | undefined;
   } | null>(null);
   const activeReplyTarget = lockedTarget ?? defaultReplyTarget;
-  const replyToAddress = activeReplyTarget.address;
+  const replyToAddress = activeReplyTarget.to.join(", ");
   const isArchived = detail.messages.every((m) => m.archivedAt !== null);
   const hasUnread = detail.messages.some((m) => !m.sent && m.readAt === null);
   const currentLabelIds = new Set(detail.labels.map((l) => l.id));
@@ -114,11 +117,11 @@ export function ThreadViewer({
     save: (text: string, client) =>
       client.mail.send({
         mailboxId: detail.mailboxId,
-        to: [activeReplyTarget.address],
+        to: activeReplyTarget.to,
         text,
         inReplyToMessageId: activeReplyTarget.inReplyToMessageId,
       }),
-    failed: t`Couldn't send reply`,
+    onFailed: (cause) => toast.error(mailSendErrorText(cause, t`Couldn't send reply`)),
     onSaved: () => {
       setReplyText("");
       setLockedTarget(null);
@@ -388,7 +391,7 @@ export function ComposeMailDialog({
       },
       client,
     ) => client.mail.send(input),
-    failed: t`Couldn't send email`,
+    onFailed: (cause) => toast.error(mailSendErrorText(cause, t`Couldn't send email`)),
     onSaved: () => {
       setToRaw("");
       setCcRaw("");

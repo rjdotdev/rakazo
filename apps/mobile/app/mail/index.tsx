@@ -23,10 +23,11 @@ import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
-import { errorText } from "../../lib/api/user-error";
+import { errorText, mailSendErrorText } from "../../lib/api/user-error";
+import { ARTIFACT_DOWNLOAD_TIMEOUT_MS } from "../../lib/artifacts/artifacts";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { shareMailAttachment } from "../../lib/mail/attachment";
-import { afterReplySent } from "../../lib/mail/reply";
+import { afterReplySent, MAIL_SEND_TIMEOUT_MS } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
 import { iosAtLeast } from "../../lib/native/native-controls";
@@ -107,6 +108,8 @@ export default function MailScreen() {
     return mailboxes[0]?.id ?? null;
   }, [mailboxes, selectedMailboxId]);
 
+  const activeMailbox = mailboxes.find((m) => m.id === activeMailboxId);
+
   const threadsRead = rpcQuery("mail/threads", {
     ...(activeMailboxId ? { mailboxId: activeMailboxId } : {}),
     folder,
@@ -136,11 +139,13 @@ export default function MailScreen() {
   );
 
   const openFile = useSave({
-    save: async (input: { mailboxId: string; messageId: string; attachmentId: string }, send) => {
-      await shareMailAttachment(
-        (await send("mail/attachment", input)) as Parameters<typeof shareMailAttachment>[0],
-      );
-    },
+    save: (input: { mailboxId: string; messageId: string; attachmentId: string }, send) =>
+      send("mail/attachment", input, { timeoutMs: ARTIFACT_DOWNLOAD_TIMEOUT_MS }),
+    // Runs only while this screen and session are still shown, so a late file never opens.
+    onSaved: (file) =>
+      shareMailAttachment(file).catch((cause) =>
+        Alert.alert(t`Mail`, errorText(cause, t`Couldn't open file`)),
+      ),
     onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Couldn't open file`)),
   });
 
@@ -166,11 +171,11 @@ export default function MailScreen() {
       input: { mailboxId: string; to: string[]; text: string; inReplyToMessageId?: string },
       send,
     ) => {
-      await send("mail/send", input);
+      await send("mail/send", input, { timeoutMs: MAIL_SEND_TIMEOUT_MS });
     },
     stale: [threadsRead.queryKey, threadDetailRead.queryKey],
     onSaved: () => setDraft((current) => afterReplySent(current, draft)),
-    onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Could not send reply`)),
+    onFailed: (cause) => Alert.alert(t`Mail`, mailSendErrorText(cause, t`Could not send reply`)),
   });
 
   const folderLabels: Record<MailFolderView, string> = {
@@ -395,7 +400,10 @@ export default function MailScreen() {
   // Thread reader view
   if (selectedThread) {
     const lastInbound = detail ? [...detail.messages].reverse().find((m) => !m.sent) : undefined;
-    const replyTo = lastInbound?.fromAddress ?? latest?.to[0] ?? "";
+    const recipients = lastInbound
+      ? (lastInbound.replyTo ?? [lastInbound.fromAddress])
+      : (latest?.to.slice(0, 1) ?? []);
+    const replyTo = recipients.join(", ");
 
     return (
       <KeyboardAvoidingView behavior="padding" style={[styles.screen, sideInsets]}>
@@ -469,7 +477,7 @@ export default function MailScreen() {
                     if (!trimmed) return;
                     sendReply.run({
                       mailboxId: detail.mailboxId,
-                      to: [replyTo],
+                      to: recipients,
                       text: trimmed,
                       inReplyToMessageId: lastInbound?.id ?? latest?.id,
                     });
@@ -493,9 +501,10 @@ export default function MailScreen() {
   return (
     <View style={[styles.screen, sideInsets]}>
       {readerHeaderBack}
-      {composing && activeMailboxId ? (
+      {composing && activeMailbox ? (
         <ComposeMail
-          mailboxId={activeMailboxId}
+          mailboxId={activeMailbox.id}
+          address={activeMailbox.address}
           onClose={() => setComposing(false)}
           stale={[threadsRead.queryKey]}
         />
