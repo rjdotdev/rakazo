@@ -46,7 +46,7 @@
     "./search": "./src/search.ts",
     "./thinking-level": "./src/thinking-level.ts",
     "./space-sharing": "./src/space-sharing.ts",
-    "./teammate-replies": "./src/teammate-replies.ts",
+    "./teammate-replies": "./src/chat/teammate-replies.ts",
     "./user-error": "./src/user-error.ts",
     "./vault": "./src/vault.ts",
     "./workspace-apps": "./src/workspace-apps.ts",
