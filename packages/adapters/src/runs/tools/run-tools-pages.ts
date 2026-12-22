@@ -704,7 +704,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
     }
   }
-  const block: MessageBlock = { kind: "page", ...saved };
+  const block: MessageBlock = {
+    kind: "page",
+    ...saved,
+    ...(restored ? { restoredFrom: restored.createdAt.toISOString() } : {}),
+  };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a

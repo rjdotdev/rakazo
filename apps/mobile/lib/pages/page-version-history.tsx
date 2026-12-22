@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { PageReview } from "@rakazo/contracts";
+import { pageVersionTime } from "@rakazo/core";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { HeaderMoreMenuFallback } from "../../components/native/header-filter-menu";
@@ -29,8 +30,7 @@ export function usePageVersionHistory({
     targetRpcQuery(ACCOUNT_SETTINGS, "pages/versions", { pageId, before }),
     { enabled: listed },
   );
-  const time = (iso: string) =>
-    new Date(iso).toLocaleString(dateLocale, { dateStyle: "medium", timeStyle: "short" });
+  const time = (iso: string) => pageVersionTime(iso, dateLocale);
   const restore = useSave({
     target: ACCOUNT_SETTINGS,
     save: (version: number, send) => send("pages/restoreVersion", { pageId, version }),

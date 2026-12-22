@@ -26,6 +26,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { RestoredPill } from "../../../components/pages/RestoredPill";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
@@ -740,6 +741,7 @@ const ComposerBody = memo(function Composer({
           </Button>
         </fieldset>
       ) : null}
+      <RestoredPill pageId={openPageId} />
       <PendingAttachmentChips
         attachments={pendingAttachments}
         onRemove={(attachment) => {
@@ -935,11 +937,13 @@ const ComposerBody = memo(function Composer({
               }}
               disabled={disabled}
               placeholder={
-                showComposerPlaceholder
-                  ? activeName
-                    ? t`Message ${activeName}`
-                    : t`Message…`
-                  : undefined
+                !showComposerPlaceholder
+                  ? undefined
+                  : docked && openPageId
+                    ? t`Ask about this page`
+                    : activeName
+                      ? t`Message ${activeName}`
+                      : t`Message…`
               }
               aria-label={activeName ? t`Message ${activeName}` : t`Message`}
               role="combobox"

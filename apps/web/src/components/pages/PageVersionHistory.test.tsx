@@ -14,7 +14,7 @@ vi.mock("../../lib/query/query", () => ({
         infiniteOptions: () => ({
           queryKey: ["pages", "versions"],
           queryFn: async () => ({
-            items: [{ version: 2, title: "Golf day", createdAt: "2026-12-22T09:41:00.000Z" }],
+            items: [{ version: 2, title: "Golf day", createdAt: "2026-10-01T09:41:00.000Z" }],
             nextCursor: null,
           }),
           initialPageParam: null,
@@ -50,7 +50,7 @@ describe("PageVersionHistory", () => {
     });
     const row = [...document.querySelectorAll("li button")][0] as HTMLButtonElement;
     expect(row.textContent).toContain("Golf day");
-    expect(row.textContent).toContain("Dec 22, 2026");
+    expect(row.textContent).toContain("Oct 1, 2026");
     await act(async () => row.click());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(2);
     await act(async () => root.unmount());

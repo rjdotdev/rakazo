@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { pageVersionTime } from "@rakazo/core";
 import { Button, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { History } from "lucide-react";
@@ -57,7 +58,7 @@ export function PageVersionHistory({
                   }}
                 >
                   <span className="block text-body text-foreground">
-                    {i18n.date(item.createdAt, { dateStyle: "medium", timeStyle: "short" })}
+                    {pageVersionTime(item.createdAt, i18n.locale)}
                   </span>
                   <span className="block truncate text-body-sm text-muted-foreground">
                     {item.title}

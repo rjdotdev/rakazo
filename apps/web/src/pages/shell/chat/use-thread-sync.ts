@@ -38,6 +38,7 @@ import {
   transcriptIsNearEnd,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
+import { noteRestore } from "../../../lib/pages/restored-notice";
 import { markOnce } from "../../../lib/platform/performance";
 import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";
@@ -597,6 +598,7 @@ export function useThreadSync({
         if (event.type === "thread.message.created") {
           const blocks = (event.payload.blocks as Array<{ kind?: string }>) ?? [];
           relistPagesForBlocks(queries, queryClient, blocks);
+          noteRestore(event.payload);
           if (blocks.some((block) => block.kind === "child_bot")) {
             void sidebarRefresh.invalidate().catch(() => undefined);
           }
@@ -719,6 +721,7 @@ export function useThreadSync({
             queryClient,
             (event.payload.blocks as Array<{ kind?: string }>) ?? [],
           );
+          noteRestore(event.payload);
         }
         if (
           event.type === "run.started" ||

@@ -48,8 +48,23 @@ test("the owner opens an earlier version of a page and restores it", async ({ pa
 
   await page.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore" }).click();
-  await expect(page.getByText(/^Restored the .+ version$/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Back to latest" })).toBeHidden();
+  // Back on the open page, whose composer says what happened until the next message.
+  const restored = view.getByRole("status").filter({ hasText: /^Restored the .+ version$/ });
+  await expect(restored).toBeVisible();
   await expect(shown().getByText("Golf at ten")).toBeVisible();
+  await expect(composer).toHaveAttribute("placeholder", "Ask about this page");
   await captureScreenshot(page, testInfo, "page-version-restored");
+
+  await send({ pageId, source: source("Swim at ten") }, "Swapped.");
+  await expect(restored).toBeHidden();
+  // The bot restoring from the same composer says so there too.
+  await send({ pageId, restore: 1 }, "Back.");
+  await expect(restored).toBeVisible();
+  await expect(shown().getByText("Golf at ten")).toBeVisible();
+  await captureScreenshot(page, testInfo, "page-version-bot-restored");
+
+  await view.getByRole("button", { name: "Close page" }).click();
+  await card.last().getByRole("button", { name: "Open Saturday plan" }).click();
+  await expect(shown().getByText("Golf at ten")).toBeVisible();
+  await expect(restored).toBeHidden();
 });

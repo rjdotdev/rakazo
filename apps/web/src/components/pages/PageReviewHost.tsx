@@ -2,7 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { PageReview, PageSectionAnchor } from "@rakazo/contracts";
 import { pageReviewPath } from "@rakazo/contracts";
 import type { PageReviewSections, PageSelection } from "@rakazo/core";
-import { followStream, pageReviewContent } from "@rakazo/core";
+import { followStream, pageReviewContent, pageVersionTime } from "@rakazo/core";
 import { unavailablePageReviewText } from "@rakazo/i18n/page-review";
 import { Button, Dialog, DialogContent, DialogTitle, Spinner, toast } from "@rakazo/ui-web";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -16,6 +16,7 @@ import {
   usePageLists,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
+import { restoredNotice } from "../../lib/pages/restored-notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
@@ -51,6 +52,7 @@ export default function PageReviewHost() {
       pageId={pageId}
       initialRevision={state?.revision}
       initialDraftId={state?.draftId}
+      fromOpenPage={state?.fromOpenPage === true}
       onClose={onClose}
     />
   ) : (
@@ -62,14 +64,17 @@ function ReviewPage({
   pageId,
   initialRevision,
   initialDraftId,
+  fromOpenPage,
   onClose,
 }: {
   pageId: string;
   initialRevision?: { version: number; anchor?: PageSectionAnchor };
   initialDraftId?: string;
+  /** The page is open underneath, with a composer that can say what happened. */
+  fromOpenPage: boolean;
   onClose: () => void;
 }) {
-  const { t } = useLingui();
+  const { t, i18n } = useLingui();
   const queries = useSpaceQueries();
   const compact = useMedia("(pointer: coarse)");
   const [revision, setRevision] = useState(initialRevision);
@@ -185,6 +190,13 @@ function ReviewPage({
                 setRevision(version !== undefined && anchor ? { version, anchor } : undefined);
               }}
               onDraft={setDraftId}
+              onRestored={(savedAt) => {
+                restoredNotice.set({ pageId, savedAt });
+                if (fromOpenPage) return onClose();
+                const time = pageVersionTime(savedAt, i18n.locale);
+                toast.success(t`Restored the ${time} version`);
+                setRevision(undefined);
+              }}
             />
           )
         ) : null
@@ -232,6 +244,7 @@ function ReviewControls({
   sections,
   onVersion,
   onDraft,
+  onRestored,
 }: {
   page: PageReview;
   open: boolean;
@@ -240,6 +253,7 @@ function ReviewControls({
   sections: PageSectionAnchor[];
   onVersion: (next?: number, anchor?: PageSectionAnchor) => void;
   onDraft: (id: string) => void;
+  onRestored: (savedAt: string) => void;
 }) {
   return (
     <>
@@ -248,7 +262,7 @@ function ReviewControls({
           <Button variant="floating" size="lg" onClick={() => onVersion()}>
             <Trans>Back to latest</Trans>
           </Button>
-          {page.owner ? <RestoreVersion page={page} onRestored={() => onVersion()} /> : null}
+          {page.owner ? <RestoreVersion page={page} onRestored={onRestored} /> : null}
         </>
       ) : null}
       <PageCommentsPopover
@@ -270,8 +284,13 @@ function ReviewControls({
   );
 }
 
-function RestoreVersion({ page, onRestored }: { page: PageReview; onRestored: () => void }) {
-  const { t, i18n } = useLingui();
+function RestoreVersion({
+  page,
+  onRestored,
+}: {
+  page: PageReview;
+  onRestored: (savedAt: string) => void;
+}) {
   const queries = useSpaceQueries();
   const [confirming, setConfirming] = useState(false);
   const restore = useSave({
@@ -281,11 +300,7 @@ function RestoreVersion({ page, onRestored }: { page: PageReview; onRestored: ()
       queries.pageReviews.comments.key(),
       queries.pages.get.key(),
     ],
-    onSaved: ({ savedAt }) => {
-      const time = i18n.date(savedAt, { dateStyle: "medium", timeStyle: "short" });
-      toast.success(t`Restored the ${time} version`);
-      onRestored();
-    },
+    onSaved: ({ savedAt }) => onRestored(savedAt),
   });
   return (
     <>

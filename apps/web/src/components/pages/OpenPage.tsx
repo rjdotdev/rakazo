@@ -27,6 +27,7 @@ import {
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
+import { restoredNotice } from "../../lib/pages/restored-notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
@@ -87,6 +88,10 @@ export default function OpenPage({
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
+  // What was said about a restore ends with the page it was about.
+  useEffect(() => {
+    if (restoredNotice.get()?.pageId !== pageId) restoredNotice.set(null);
+  }, [pageId]);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -278,7 +283,7 @@ export default function OpenPage({
                 pageId={shownId}
                 onSelect={(version) =>
                   void navigate(pageReviewPath(shownId), {
-                    state: { returnToPrevious: true, revision: { version } },
+                    state: { returnToPrevious: true, fromOpenPage: true, revision: { version } },
                   })
                 }
               />
@@ -366,7 +371,11 @@ export default function OpenPage({
                   return;
                 }
                 void navigate(pageReviewPath(shownId), {
-                  state: { returnToPrevious: true, revision: { version, anchor } },
+                  state: {
+                    returnToPrevious: true,
+                    fromOpenPage: true,
+                    revision: { version, anchor },
+                  },
                 });
               }}
               onDraft={(draftId) => {
