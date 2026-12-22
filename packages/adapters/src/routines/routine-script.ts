@@ -12,8 +12,8 @@ import { routineTimerNonce, routineTimerScheduledFor } from "./routine-coalescin
 const savedScript = z.strictObject({
   key: z.string(),
   code: z.string().min(1).max(16000),
-  // Absent on scripts saved before replays were marked.
-  replayed: z.boolean().optional(),
+  // The run that wrote this script; absent on scripts saved before it was recorded.
+  writtenBy: z.string().optional(),
 });
 
 function parseSavedScript(raw: string) {
@@ -25,7 +25,7 @@ function parseSavedScript(raw: string) {
   }
 }
 
-const COMPARED_RUNS = 100;
+const RECENT_RUNS = 20;
 
 /** The script of the routine's latest scheduled run, and what replaying it saved, for its owner. */
 export async function readRoutineScript(
@@ -47,7 +47,7 @@ export async function readRoutineScript(
       status: { notIn: [...ACTIVE_RUN_STATUSES] },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: COMPARED_RUNS,
+    take: RECENT_RUNS,
     select: {
       id: true,
       status: true,
@@ -62,20 +62,38 @@ export async function readRoutineScript(
   const [latest] = scripts;
   const [latestRun] = runs;
   if (!latest || !latestRun) return;
-  // Compare one script setup only. Runs saved before the marker existed are left out.
-  const compared = runs.flatMap((run, i) => {
-    const { key, replayed } = scripts[i] ?? {};
-    return key === latest.key && replayed !== undefined ? [{ ...run, replayed }] : [];
-  });
-  const usage = compared.length
+  const { writtenBy } = latest;
+  const replays = writtenBy
+    ? runs.filter((run, i) => run.id !== writtenBy && scripts[i]?.writtenBy === writtenBy)
+    : [];
+  // The writing run can be far older than the recent ones, so it is read by id.
+  const writer = replays.length
+    ? await prisma.run.findFirst({
+        where: { id: writtenBy, routineId, spaceId, userId },
+        select: { id: true, createdAt: true, completedAt: true },
+      })
+    : null;
+  const usage = replays.length
     ? await prisma.usageRecord.groupBy({
         by: ["parentRunId"],
         where: {
           spaceId,
           userId,
-          createdAt: { gte: compared.at(-1)!.createdAt },
-          parentRunId: { in: compared.map((run) => run.id) },
           operationKind: { notIn: MEDIA_OPERATION_KINDS },
+          OR: [
+            {
+              parentRunId: { in: replays.map((run) => run.id) },
+              createdAt: { gte: replays.at(-1)!.createdAt },
+            },
+            ...(writer?.completedAt
+              ? [
+                  {
+                    parentRunId: writer.id,
+                    createdAt: { gte: writer.createdAt, lte: writer.completedAt },
+                  },
+                ]
+              : []),
+          ],
         },
         _sum: { totalTokens: true },
         _count: { _all: true, totalTokens: true },
@@ -88,26 +106,24 @@ export async function readRoutineScript(
       row._count.totalTokens === row._count._all ? row._sum.totalTokens : null,
     ]),
   );
-  const average = (replayed: boolean) => {
-    const measured = compared.flatMap((run) => {
-      if (run.replayed !== replayed) return [];
-      // A replay can finish without any model call. A run that wrote the script cannot.
-      const total = totals.has(run.id) ? totals.get(run.id) : replayed ? 0 : null;
-      return total == null ? [] : [total];
-    });
-    if (!measured.length) return;
-    return Math.round(measured.reduce((sum, total) => sum + total, 0) / measured.length);
-  };
-  const writing = average(false);
-  const replaying = average(true);
+  // A replay can finish without any model call.
+  const measured = replays.flatMap((run) => {
+    const total = totals.has(run.id) ? totals.get(run.id) : 0;
+    return total == null ? [] : [total];
+  });
+  const writing = writer && totals.get(writer.id);
+  const replaying = measured.length
+    ? Math.round(measured.reduce((sum, total) => sum + total, 0) / measured.length)
+    : undefined;
   return {
     code: looksLikeCredential(latest.code) ? null : latest.code,
-    replay: latest.replayed
-      ? {
-          at: (latestRun.startedAt ?? latestRun.createdAt).toISOString(),
-          quiet: !totals.has(latestRun.id),
-        }
-      : undefined,
+    replay:
+      replays[0]?.id === latestRun.id
+        ? {
+            at: (latestRun.startedAt ?? latestRun.createdAt).toISOString(),
+            quiet: !totals.has(latestRun.id),
+          }
+        : undefined,
     tokens:
       writing && replaying !== undefined
         ? { writing, replaying, percent: Math.round((replaying / writing - 1) * 100) }
@@ -164,15 +180,19 @@ export async function prepareRoutineScript(
   });
   const raw = previous?.status === "completed" && previous.task.routineScript;
   let code: string | undefined;
+  let writtenBy: string | undefined;
   if (raw) {
     const saved = parseSavedScript(raw);
-    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets)) code = saved.code;
+    if (saved?.key === key && !containsSecret(saved.code, ctx.secrets))
+      ({ code, writtenBy } = saved);
   }
   return {
     code,
     save(source) {
-      if (!containsSecret(source, ctx.secrets))
-        ctx.state.routineScript = JSON.stringify({ key, code: source, replayed: source === code });
+      if (containsSecret(source, ctx.secrets)) return;
+      // A replay keeps its writer; any other save is a new script, even with the same text.
+      const writer = source === code ? writtenBy : run.id;
+      ctx.state.routineScript = JSON.stringify({ key, code: source, writtenBy: writer });
     },
   };
 }
