@@ -1,6 +1,7 @@
 import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
+import { CONNECTION_LABEL_MAX_LENGTH, CONNECTOR_DOMAIN_NOT_ALLOWED } from "@rakazo/contracts";
 import { abortableDelay } from "../primitives/async.js";
+import { errorCode } from "../primitives/user-error.js";
 import { sliceWellFormed } from "../primitives/utf8.js";
 
 export type ConnectionOwnerChoice = "me" | "organization";
@@ -172,6 +173,7 @@ export async function waitForConnection<Row extends { status: string }>(
       row = await complete({ connectionId });
     } catch (error) {
       if (isNotFound(error)) return { status: "aborted" };
+      if (isTerminalConnectionError(error)) throw error;
     }
     if (stopped()) return { status: "aborted" };
     if (row?.status === "connected") return { status: "connected", row };
@@ -207,7 +209,7 @@ export async function waitForSignIn<Row extends { status: string }>(
   });
   if (prompt.status !== "pending") return prompt;
   options.onSlow();
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const settle = (result: { status: "connected"; row: Row } | { status: "aborted" }) => {
       stop();
       options.signal.removeEventListener("abort", onAbort);
@@ -227,8 +229,13 @@ export async function waitForSignIn<Row extends { status: string }>(
           reading = false;
           if (result.status !== "pending") settle(result);
         },
-        // Only an abort rejects, and the abort listener settles that.
-        () => {},
+        (error) => {
+          reading = false;
+          if (options.signal.aborted) return;
+          stop();
+          options.signal.removeEventListener("abort", onAbort);
+          reject(error);
+        },
       );
     };
     const stop = options.whenBack(read);
@@ -240,7 +247,11 @@ export async function waitForSignIn<Row extends { status: string }>(
 
 /** The server's NOT_FOUND code, not any 404 a proxy or an older server might send. */
 function isNotFound(error: unknown) {
-  return (error as { code?: unknown } | null)?.code === "NOT_FOUND";
+  return errorCode(error) === "NOT_FOUND";
+}
+
+function isTerminalConnectionError(error: unknown) {
+  return errorCode(error) === CONNECTOR_DOMAIN_NOT_ALLOWED;
 }
 
 type DeviceFlowPollResult =

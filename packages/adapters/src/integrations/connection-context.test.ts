@@ -1,11 +1,33 @@
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { composioSupportsAccountIdentityLookup } from "../providers/integration/composio/composio-account-identity.js";
 import { mergeConnectedPlugins } from "../providers/integration/composio/composio-connector.js";
 import {
   persistLivePluginConnections,
   selectRunConnections,
   withAllowedConnections,
 } from "./connection-context.js";
+
+function fakeDb(
+  updateMany: ReturnType<typeof vi.fn>,
+  policy = { restrictConnectorDomains: false, allowedDomains: [] as string[] },
+) {
+  const tx = {
+    connection: { updateMany },
+    space: {
+      findUniqueOrThrow: vi.fn(async () => ({ organizationId: "org-1", organization: policy })),
+    },
+    organization: { findUniqueOrThrow: vi.fn(async () => policy) },
+    $queryRaw: vi.fn(async () => [policy]),
+  };
+  return {
+    connection: { updateMany },
+    space: tx.space,
+    organization: tx.organization,
+    $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)),
+    tx,
+  };
+}
 
 describe("run connection selection", () => {
   it("uses synchronized account statuses in the current run", async () => {
@@ -15,14 +37,14 @@ describe("run connection selection", () => {
       { id: "slack-old", provider: "slack", status: "revoked" },
       { id: "gmail-duplicate", provider: "gmail", status: "pending" },
     ].map((row) => ({ ...row, connectorId: "composio", displayName: row.provider }));
-    const prisma = {
-      connection: { updateMany: vi.fn().mockResolvedValue({ count: 2 }) },
-    } as unknown as PrismaClient;
+    const prisma = fakeDb(vi.fn().mockResolvedValue({ count: 2 })) as unknown as PrismaClient;
     const liveSlugs = ["gmail", "slack"];
 
-    await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
-      slugs: liveSlugs,
-    });
+    await expect(
+      persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
+        slugs: liveSlugs,
+      }),
+    ).resolves.toBe(false);
 
     expect(rows.map((row) => row.status)).toEqual(["connected", "revoked", "revoked", "revoked"]);
     expect(
@@ -31,6 +53,90 @@ describe("run connection selection", () => {
         mergeConnectedPlugins(rows, liveSlugs).map((row) => row.provider),
       ),
     ).toEqual([rows[0]]);
+  });
+
+  it("blocks pending Gmail activation while still recovering non-email apps under domain restriction", async () => {
+    const rows = [
+      {
+        id: "gmail",
+        connectorId: "composio",
+        provider: "gmail",
+        displayName: "Gmail",
+        status: "pending",
+      },
+      {
+        id: "slack",
+        connectorId: "composio",
+        provider: "slack",
+        displayName: "Slack",
+        status: "pending",
+      },
+    ];
+    const order: string[] = [];
+    const updateMany = vi.fn(async () => {
+      order.push("updateMany");
+      return { count: 1 };
+    });
+    const db = fakeDb(updateMany, {
+      restrictConnectorDomains: true,
+      allowedDomains: ["acme.test"],
+    });
+    db.tx.$queryRaw.mockImplementation(async () => {
+      order.push("org-for-share");
+      return [{ restrictConnectorDomains: true, allowedDomains: ["acme.test"] }];
+    });
+
+    await expect(
+      persistLivePluginConnections(
+        db as unknown as PrismaClient,
+        { userId: "user", spaceId: "space" },
+        rows,
+        { slugs: ["gmail", "slack"] },
+      ),
+    ).resolves.toBe(true);
+
+    expect(order).toEqual(["org-for-share", "updateMany"]);
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: { in: ["slack"] } }),
+      }),
+    );
+    expect(rows.map((row) => [row.id, row.status])).toEqual([
+      ["gmail", "pending"],
+      ["slack", "connected"],
+    ]);
+    expect(
+      selectRunConnections(rows, ["gmail", "slack"], {
+        allowPendingRecovery: (row) => !composioSupportsAccountIdentityLookup(row.provider),
+      }).map((row) => row.id),
+    ).toEqual(["slack"]);
+  });
+
+  it("reads domain policy even when no pending Gmail row is ready to activate", async () => {
+    const rows = [
+      {
+        id: "gmail",
+        connectorId: "composio",
+        provider: "gmail",
+        displayName: "Gmail",
+        status: "pending",
+        updatedAt: new Date(),
+      },
+    ];
+    const db = fakeDb(vi.fn(), {
+      restrictConnectorDomains: true,
+      allowedDomains: ["acme.test"],
+    });
+
+    await expect(
+      persistLivePluginConnections(
+        db as unknown as PrismaClient,
+        { userId: "user", spaceId: "space" },
+        rows,
+        { slugs: [] },
+      ),
+    ).resolves.toBe(true);
+    expect(db.connection.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not revoke a sign-in that began moments before the run", async () => {
@@ -44,9 +150,7 @@ describe("run connection selection", () => {
         updatedAt: new Date(),
       },
     ];
-    const prisma = {
-      connection: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-    } as unknown as PrismaClient;
+    const prisma = fakeDb(vi.fn().mockResolvedValue({ count: 0 })) as unknown as PrismaClient;
 
     await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
       slugs: [],
@@ -66,9 +170,9 @@ describe("run connection selection", () => {
         status: "revoked",
       },
     ];
-    const prisma = {
-      connection: { updateMany: vi.fn().mockRejectedValue(new Error("database unavailable")) },
-    } as unknown as PrismaClient;
+    const prisma = fakeDb(
+      vi.fn().mockRejectedValue(new Error("database unavailable")),
+    ) as unknown as PrismaClient;
     await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
       slugs: ["slack"],
     });
@@ -119,9 +223,7 @@ describe("run connection selection", () => {
       providerRef: "ca_current",
     };
     const rows = [oldAccount, currentAccount];
-    const prisma = {
-      connection: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-    } as unknown as PrismaClient;
+    const prisma = fakeDb(vi.fn().mockResolvedValue({ count: 0 })) as unknown as PrismaClient;
 
     await persistLivePluginConnections(prisma, { userId: "user", spaceId: "space" }, rows, {
       slugs: ["gmail"],

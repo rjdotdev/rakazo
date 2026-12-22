@@ -2,6 +2,7 @@ import { ph, t } from "@lingui/core/macro";
 import {
   COMPUTER_RUNNING_ERROR,
   CONNECTOR_AUTH_UNAVAILABLE,
+  CONNECTOR_DOMAIN_NOT_ALLOWED,
   isVoiceAccountErrorCode,
   MCP_OAUTH_CLIENT_REQUIRED,
 } from "@rakazo/contracts";
@@ -32,6 +33,8 @@ export function errorText(error: unknown, fallback = t`Something went wrong. Try
     return t`This call is no longer ringing.`;
   if (errorCode(error) === CONNECTOR_AUTH_UNAVAILABLE)
     return t`This app needs its own sign-in setup to connect.`;
+  if (errorCode(error) === CONNECTOR_DOMAIN_NOT_ALLOWED)
+    return t`Connected account domain is not allowed by your organization.`;
   if (errorCode(error) === MCP_OAUTH_CLIENT_REQUIRED) return t`Needs an OAuth client ID`;
   if (errorCode(error) === COMPUTER_RUNNING_ERROR) return t`Stop the computer first.`;
   return (

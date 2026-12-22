@@ -3,12 +3,16 @@ import { accountIdentityFromResponse } from "../../../integrations/account-ident
 import type { ComposioClient } from "./composio-connector.js";
 import { isStaleConnectedAccountError, sanitizeIntegrationError } from "./composio-errors.js";
 
+export function composioSupportsAccountIdentityLookup(slug: string): boolean {
+  return slug.trim().toLowerCase() === "gmail";
+}
+
 export function composioAccountIdentity(
   activeRefs: (context: AdapterContext, slug: string) => Promise<string[]>,
   tools: () => Promise<Pick<NonNullable<ComposioClient["tools"]>, "proxyExecute"> | undefined>,
 ) {
   return async (slug: string, context: AdapterContext) => {
-    if (slug.trim().toLowerCase() !== "gmail") return async () => undefined;
+    if (!composioSupportsAccountIdentityLookup(slug)) return async () => undefined;
     const refs = await activeRefs(context, slug).catch((error: unknown) => {
       context.signal.throwIfAborted();
       throw new Error(sanitizeIntegrationError(error));

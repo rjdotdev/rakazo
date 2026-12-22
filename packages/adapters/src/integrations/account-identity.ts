@@ -1,3 +1,18 @@
+import type { ManagedConnectorProvider } from "@rakazo/adapter-kit";
+
+export function connectorSupportsIdentityLookup(
+  connector: Pick<
+    ManagedConnectorProvider,
+    "supportsAccountIdentityLookup" | "prepareAccountIdentityLookup" | "connectedAccountIdentity"
+  >,
+  slug: string,
+): boolean {
+  if (!connector.prepareAccountIdentityLookup && !connector.connectedAccountIdentity) return false;
+  return connector.supportsAccountIdentityLookup
+    ? connector.supportsAccountIdentityLookup(slug)
+    : true;
+}
+
 export function accountIdentityFromResponse(
   status: number,
   identity?: unknown,

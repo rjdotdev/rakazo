@@ -51,6 +51,7 @@ import {
   UNKNOWN_PROVIDER_MODEL,
 } from "../../models/model-selection.js";
 import { loadPurchaseRedactions } from "../../payments/purchase-service.js";
+import { composioSupportsAccountIdentityLookup } from "../../providers/integration/composio/composio-account-identity.js";
 import {
   mergeConnectedPlugins,
   needsLivePluginSync,
@@ -532,20 +533,27 @@ export async function connectRun(
   bindRunShutdown(hold, deps.shutdownSignal);
   const composioRows = personalComposioConnections(storedConnections);
   let liveSlugs: string[] = [];
+  let domainRestricted = false;
   if (needsLivePluginSync(composioRows)) {
     const listing = await loadLivePlugins(deps.listConnectedPlugins, run.userId);
     if (listing.ok) {
       liveSlugs = listing.slugs;
-      await bestEffort(
-        "save live plugin connections",
-        persistLivePluginConnections(deps.prisma, run, composioRows, listing),
-      );
+      domainRestricted =
+        (await bestEffort(
+          "save live plugin connections",
+          persistLivePluginConnections(deps.prisma, run, composioRows, listing),
+        )) ?? true;
     }
   }
   const connectedComposio = mergeConnectedPlugins(composioRows, liveSlugs);
   const connectedPlugins = selectRunConnections(
     storedConnections,
     connectedComposio.map((connection) => connection.provider),
+    {
+      allowPendingRecovery: domainRestricted
+        ? (row) => !composioSupportsAccountIdentityLookup(row.provider)
+        : true,
+    },
   );
   const context = {
     operationId: runId,

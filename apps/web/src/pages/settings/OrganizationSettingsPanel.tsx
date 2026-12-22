@@ -176,6 +176,7 @@ function OrganizationSettings({
     return (
       <PolicySettings
         policy={organization.policy}
+        allowedDomains={organization.allowedDomains}
         organizationId={organization.id}
         onBack={() => onPageChange("main")}
       />
@@ -350,10 +351,12 @@ export function DeleteOrganizationDialog({
 function PolicySettings({
   organizationId,
   policy,
+  allowedDomains,
   onBack,
 }: {
   organizationId: string;
   policy: OrganizationPolicy;
+  allowedDomains?: readonly string[];
   onBack: () => void;
 }) {
   const { t } = useLingui();
@@ -368,15 +371,18 @@ function PolicySettings({
     <div className="space-y-6">
       <SettingsPageHeader title={t`Policies`} onBack={onBack} />
       <SettingsGroup>
-        {organizationPolicyRows(policy).map(({ key, label, allowed }) => (
-          <SettingsSwitchRow
-            key={key}
-            label={label}
-            checked={allowed}
-            disabled={save.pending}
-            onCheckedChange={(next) => save.run({ key, allowed: next })}
-          />
-        ))}
+        {organizationPolicyRows(policy, allowedDomains).map(
+          ({ key, label, description, allowed, disabled }) => (
+            <SettingsSwitchRow
+              key={key}
+              label={label}
+              description={description}
+              checked={allowed}
+              disabled={save.pending || disabled}
+              onCheckedChange={(next) => save.run({ key, allowed: next })}
+            />
+          ),
+        )}
       </SettingsGroup>
       {save.error ? (
         <Notice tone="error">{errorText(save.error, t`Could not update policy`)}</Notice>

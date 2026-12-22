@@ -446,8 +446,12 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     return available.length === 1 ? available[0] : undefined;
   }
 
+  supportsAccountIdentityLookup(slug: string) {
+    return slug.trim().toLowerCase() === "gmail";
+  }
+
   async connectedAccountIdentity(slug: string, ref: string, context: AdapterContext) {
-    if (slug.trim().toLowerCase() !== "gmail") return undefined;
+    if (!this.supportsAccountIdentityLookup(slug)) return undefined;
     const endpoint = Buffer.from("https://gmail.googleapis.com/gmail/v1/users/me/profile").toString(
       "base64url",
     );

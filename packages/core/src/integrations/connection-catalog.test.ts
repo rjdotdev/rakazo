@@ -1,5 +1,9 @@
 import type { Connection, ConnectionCatalogItem } from "@rakazo/contracts";
-import { CONNECTION_LABEL_MAX_LENGTH, ConnectionLabelSchema } from "@rakazo/contracts";
+import {
+  CONNECTION_LABEL_MAX_LENGTH,
+  CONNECTOR_DOMAIN_NOT_ALLOWED,
+  ConnectionLabelSchema,
+} from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import {
   catalogItemAccounts,
@@ -174,6 +178,16 @@ describe("waitForConnection", () => {
     expect(complete).toHaveBeenCalledTimes(1);
   });
 
+  it("propagates connector domain refusal on the first poll without retrying", async () => {
+    const denied = Object.assign(
+      new Error("Connected account domain is not allowed by your organization"),
+      { status: 403, code: CONNECTOR_DOMAIN_NOT_ALLOWED },
+    );
+    const complete = vi.fn().mockRejectedValue(denied);
+    await expect(waitForConnection("denied", complete, options())).rejects.toBe(denied);
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps polling through a transient failure", async () => {
     const complete = vi
       .fn()
@@ -256,6 +270,40 @@ describe("waitForSignIn", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("propagates connector domain refusal on slow return instead of hanging", async () => {
+    const denied = Object.assign(
+      new Error("Connected account domain is not allowed by your organization"),
+      { status: 403, code: CONNECTOR_DOMAIN_NOT_ALLOWED },
+    );
+    let back = () => {};
+    let returned = false;
+    const stop = vi.fn();
+    const complete = vi.fn(async () => {
+      if (!returned) return account("slow", "pending");
+      throw denied;
+    });
+    vi.useFakeTimers();
+    try {
+      const result = waitForSignIn("slow", complete, {
+        signal: new AbortController().signal,
+        onSlow: () => {},
+        whenBack: (read) => {
+          back = read;
+          return stop;
+        },
+      });
+      await vi.runAllTimersAsync();
+      returned = true;
+      const rejected = expect(result).rejects.toBe(denied);
+      back();
+      await vi.runAllTimersAsync();
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it("stops watching a slow sign-in once a newer attempt takes its place", async () => {

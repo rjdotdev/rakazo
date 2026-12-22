@@ -19,7 +19,10 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
 import { isLazyCatalogControlRoute } from "../../../tools/lazy-tool-catalog.js";
 import { connectedCalendarProvider } from "./calendar.js";
-import { composioAccountIdentity } from "./composio-account-identity.js";
+import {
+  composioAccountIdentity,
+  composioSupportsAccountIdentityLookup,
+} from "./composio-account-identity.js";
 import {
   callUsesToolkit,
   composioAccountTools,
@@ -798,11 +801,10 @@ export class ComposioConnector implements ComposioProvider {
     }
   }
 
+  readonly supportsAccountIdentityLookup = composioSupportsAccountIdentityLookup;
   readonly prepareAccountIdentityLookup = composioAccountIdentity(
     (context, slug) =>
-      this.accountIds(composioOwner(context), [slug], ["ACTIVE"], {
-        signal: context.signal,
-      }),
+      this.accountIds(composioOwner(context), [slug], ["ACTIVE"], { signal: context.signal }),
     async () => (await this.sdk()).tools,
   );
 

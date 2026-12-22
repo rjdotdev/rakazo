@@ -187,17 +187,20 @@ export default function OrganizationSettings() {
         </SettingsGroup>
         {current.policy && canManageOrganizationMembers(current) ? (
           <SettingsGroup label={t`Policies`}>
-            {organizationPolicyRows(current.policy).map(({ key, label, allowed }) => (
-              <SettingsSwitch
-                key={key}
-                label={label}
-                value={allowed}
-                disabled={pending}
-                onChange={(next) =>
-                  policySave.run({ organizationId: current.id, key, allowed: next })
-                }
-              />
-            ))}
+            {organizationPolicyRows(current.policy, current.allowedDomains).map(
+              ({ key, label, description, allowed, disabled }) => (
+                <SettingsSwitch
+                  key={key}
+                  label={label}
+                  detail={description}
+                  value={allowed}
+                  disabled={pending || disabled}
+                  onChange={(next) =>
+                    policySave.run({ organizationId: current.id, key, allowed: next })
+                  }
+                />
+              ),
+            )}
           </SettingsGroup>
         ) : null}
         {canDelete ? (
