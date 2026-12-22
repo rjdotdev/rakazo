@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ComposeMail } from "../../components/mail/compose-mail";
 import { HeaderFilterMenuFallback } from "../../components/native/header-filter-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { EmptyState } from "../../components/ui/empty-state";
@@ -24,6 +25,7 @@ import { LoadingIndicator } from "../../components/ui/loading-indicator";
 import { useSpaceChanges } from "../../lib/api/roster-signals";
 import { errorText } from "../../lib/api/user-error";
 import { useSideInsets } from "../../lib/layout/side-insets";
+import { shareMailAttachment } from "../../lib/mail/attachment";
 import { afterReplySent } from "../../lib/mail/reply";
 import { presentMessageActionSheet } from "../../lib/messages/message-action-sheet";
 import { native, useResolvedAppearance, useThemedStyles } from "../../lib/native/native";
@@ -66,6 +68,7 @@ export default function MailScreen() {
   const [draft, setDraft] = useState({ text: "" });
   const replyText = draft.text;
   const [refreshing, setRefreshing] = useState(false);
+  const [composing, setComposing] = useState(false);
 
   const mailboxesRead = rpcQuery("mail/mailboxes");
   const mailboxesQuery = useScreenQuery(mailboxesRead);
@@ -132,6 +135,15 @@ export default function MailScreen() {
     focused,
   );
 
+  const openFile = useSave({
+    save: async (input: { mailboxId: string; messageId: string; attachmentId: string }, send) => {
+      await shareMailAttachment(
+        (await send("mail/attachment", input)) as Parameters<typeof shareMailAttachment>[0],
+      );
+    },
+    onFailed: (cause) => Alert.alert(t`Mail`, errorText(cause, t`Couldn't open file`)),
+  });
+
   const setThreadState = useSave({
     save: async (
       input: {
@@ -185,6 +197,7 @@ export default function MailScreen() {
         selected: folder === id,
       }),
     );
+    items.push({ id: "compose", label: t`New email`, selected: false });
     if (mailboxes.length > 1) {
       for (const mailbox of mailboxes) {
         items.push({
@@ -226,7 +239,9 @@ export default function MailScreen() {
                 : "line.3.horizontal.decrease.circle.fill",
             items: filterMenuItems,
             onSelect: (id) => {
-              if (id.startsWith("folder:")) {
+              if (id === "compose") {
+                setComposing(true);
+              } else if (id.startsWith("folder:")) {
                 const next = id.slice("folder:".length) as MailFolderView;
                 if (MAIL_FOLDERS.includes(next)) setFolder(next);
               } else if (id.startsWith("mailbox:")) {
@@ -323,7 +338,6 @@ export default function MailScreen() {
       emailDomain && claimableBots.length > 0
         ? {
             label: t`Give a bot an email address`,
-            prominence: "primary" as const,
             onPress: () => {
               if (claimableBots.length === 1) {
                 router.push({
@@ -348,21 +362,33 @@ export default function MailScreen() {
         : emailDomain && botsQuery.isSuccess && claimableBots.length === 0
           ? {
               label: t`Create a bot`,
-              prominence: "primary" as const,
               onPress: () => router.push("/new-bot"),
             }
           : undefined;
     return (
       <EmptyState
-        title={t`No bot mailboxes yet`}
+        title={t`No mailboxes yet`}
         message={
           emailAddressesQuery.isSuccess && emailAddressesQuery.data === null
             ? t`Bot email addresses aren't enabled on this server.`
             : undefined
         }
-        action={emptyAction}
+        action={{
+          label: t`Connect Gmail or Outlook`,
+          prominence: "primary",
+          onPress: () => router.push("/integrations"),
+        }}
         style={[styles.screen, sideInsets]}
-      />
+      >
+        {emptyAction ? (
+          <NativeActionButton
+            fill={false}
+            label={emptyAction.label}
+            prominence="secondary"
+            onPress={emptyAction.onPress}
+          />
+        ) : null}
+      </EmptyState>
     );
   }
 
@@ -404,6 +430,24 @@ export default function MailScreen() {
                     {`${t`To:`} ${message.to.join(", ")}`}
                   </Text>
                   <Text style={styles.bodyText}>{message.text}</Text>
+                  {message.attachments.map((file, index) => (
+                    <Pressable
+                      key={file.id ?? `${file.name}-${index}`}
+                      accessibilityRole="button"
+                      disabled={!file.id || openFile.pending}
+                      onPress={() =>
+                        openFile.run({
+                          mailboxId: detail.mailboxId,
+                          messageId: message.id,
+                          attachmentId: file.id!,
+                        })
+                      }
+                    >
+                      <Text style={styles.attachment} numberOfLines={1}>
+                        {file.name}
+                      </Text>
+                    </Pressable>
+                  ))}
                 </View>
               ))}
             </ScrollView>
@@ -449,6 +493,13 @@ export default function MailScreen() {
   return (
     <View style={[styles.screen, sideInsets]}>
       {readerHeaderBack}
+      {composing && activeMailboxId ? (
+        <ComposeMail
+          mailboxId={activeMailboxId}
+          onClose={() => setComposing(false)}
+          stale={[threadsRead.queryKey]}
+        />
+      ) : null}
       {threadsQuery.isPending && !threadsQuery.data ? (
         <View style={styles.center}>
           <LoadingIndicator />
@@ -541,6 +592,7 @@ function createStyles() {
     },
     recipients: { fontSize: 12, color: native.secondaryLabel },
     bodyText: { fontSize: 15, lineHeight: 21, color: native.label },
+    attachment: { fontSize: 14, color: native.label, textDecorationLine: "underline" },
     replyBar: {
       flexDirection: "row",
       alignItems: "flex-end",
