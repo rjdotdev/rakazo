@@ -58,7 +58,7 @@ import { approvalRuleTools } from "./run-tools-approval-rules.js";
 import { collectionTools } from "./run-tools-collections.js";
 import { computerTools, pageBrowserTool } from "./run-tools-computer.js";
 import { devSandboxTools } from "./run-tools-dev-sandbox.js";
-import { emailTools } from "./run-tools-email.js";
+import { emailTools, prepareEmailAttachments } from "./run-tools-email.js";
 import { feedbackTools } from "./run-tools-feedback.js";
 import { fileTools } from "./run-tools-files.js";
 import { fleetTools } from "./run-tools-fleet.js";
@@ -405,7 +405,8 @@ async function dispatchTool(
   ) {
     return { sent: false, next: EMAIL_ADDRESS_SETUP };
   }
-  const refused = await prepareToolRequest(ctx, request);
+  const refused =
+    (await prepareToolRequest(ctx, request)) ?? (await prepareEmailAttachments(ctx, request));
   if (refused) return refuse(refused, request.name);
   if (await credentialProxySignUpHeld(ctx, request)) {
     request.heldForApproval = true;

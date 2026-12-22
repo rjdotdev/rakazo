@@ -339,11 +339,22 @@ async function readAttachments(
   return { files };
 }
 
+export type EmailFilesGate = {
+  /** The email carries files to someone other than the owner, who approves it in every mode. */
+  filesLeaveOwner?: boolean;
+  /** What the approval card shows instead of the call's arguments. */
+  cardArgs?: Record<string, unknown>;
+};
+
 /**
  * Before the gate: files for anyone but the owner always ask, since their contents are not
  * redacted, and the approval covers what the files hold now.
  */
-export async function prepareEmailAttachments(ctx: RunContext, request: ToolRequest) {
+export async function prepareEmailAttachments(
+  ctx: RunContext,
+  request: ToolRequest & EmailFilesGate,
+) {
+  if (request.name !== "send_email") return;
   const parsed = SendEmailSchema.safeParse(request.args);
   const { deps, bot, run } = ctx;
   // The handler refuses anything skipped here.

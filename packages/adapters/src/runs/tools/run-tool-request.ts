@@ -86,7 +86,6 @@ import {
   prepareApprovalRuleSuggestion,
   SUGGEST_APPROVAL_RULE,
 } from "./run-tools-approval-rules.js";
-import { prepareEmailAttachments } from "./run-tools-email.js";
 import { currentModelNames } from "./run-tools-fleet.js";
 import { holdSharedPageSave } from "./run-tools-pages.js";
 import { preparePlaceCall } from "./run-tools-phone-calls.js";
@@ -115,10 +114,6 @@ export interface ToolRequest {
   settingsChange: boolean;
   /** Outside text may have asked for it, so a saved Always allow rule does not skip its approval. */
   ignoresAllowRules: boolean;
-  /** This email carries files to someone other than the owner, who approves it in every mode. */
-  filesLeaveOwner?: boolean;
-  /** What the approval card shows instead of args. */
-  cardArgs?: Record<string, unknown>;
   /** This page tool call completes a purchase, which a person approves each time. */
   purchase: PurchaseApproval | undefined;
   /** This page tool call types a saved card into a checkout, which a person approves each time. */
@@ -642,10 +637,6 @@ export async function prepareToolRequest(
     const prepared = await preparePlaceCall(ctx, args);
     if ("error" in prepared) return prepared;
     ({ args, summary: request.fleetSummary } = prepared);
-  }
-  if (name === "send_email") {
-    const refused = await prepareEmailAttachments(ctx, request);
-    if (refused) return refused;
   }
   if (name === "update_preferences") request.settingsChange = true;
   // The card shows the rule as it would be saved; an approved replay writes exactly that.

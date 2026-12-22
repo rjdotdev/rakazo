@@ -91,6 +91,7 @@ import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import type { EmailFilesGate } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -148,7 +149,7 @@ type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
  */
 export async function gateToolCall(
   ctx: RunContext,
-  request: ToolRequest,
+  request: ToolRequest & EmailFilesGate,
   observer: AgentToolExecutionObserver | undefined,
 ): Promise<GateOutcome> {
   const { deps, run, runId, context } = ctx;
