@@ -1,5 +1,7 @@
 import type {
   AdapterContext,
+  ConnectedApi,
+  ConnectedConnector,
   ConnectorCall,
   ConnectorCatalogItem,
   ConnectorEvent,
@@ -11,6 +13,7 @@ import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { getLogger } from "@rakazo/logging";
 import { catalogToolPrefix } from "../../../approvals/approval-effect.js";
 import { accountIdentityFromResponse } from "../../../integrations/account-identity.js";
+import { connectedApiUrl } from "../../../integrations/connected-api.js";
 import {
   approvedAccounts,
   connectorAccountRoute,
@@ -473,6 +476,37 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     }
   }
 
+  async openApi(
+    connection: ConnectedConnector,
+    context: AdapterContext,
+  ): Promise<ConnectedApi | undefined> {
+    const accountId = connection.providerRef?.trim();
+    // The proxy's docs do not settle which Outlook hosts and request headers it passes on.
+    if (!accountId || connection.externalId !== "gmail") return undefined;
+    const query = new URLSearchParams({
+      external_user_id: this.externalUserId(context),
+      account_id: accountId,
+    });
+    return async (request) => {
+      const url = connectedApiUrl(connection.externalId, request);
+      for (const [name, value] of Object.entries(request.query ?? {})) {
+        url.searchParams.set(name, value);
+      }
+      try {
+        const data = await this.request(
+          `/v1/connect/${encodeURIComponent(this.config.projectId)}/proxy/${Buffer.from(url.href).toString("base64url")}?${query}`,
+          { method: request.method, body: request.body ? JSON.stringify(request.body) : undefined },
+          context.signal,
+          request.maxBytes,
+        );
+        return { status: 200, data };
+      } catch (error) {
+        if (error instanceof PipedreamHttpError) return { status: error.status, data: null };
+        throw error;
+      }
+    };
+  }
+
   async connectionReady(context: AdapterContext, externalId: string): Promise<boolean> {
     const accounts = await this.accounts(context, externalId);
     return accounts.some(
@@ -609,6 +643,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
     path: string,
     init: RequestInit = {},
     signal?: AbortSignal,
+    maxBytes?: number,
   ): Promise<T> {
     const token = await this.token();
     const requestAbort = combineSignals(signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS));
@@ -623,7 +658,7 @@ export class PipedreamConnector implements ManagedConnectorProvider {
       signal: requestAbort,
     });
     if (response.status === 401) this.accessToken = undefined;
-    const body = await readPipedreamBody(response, requestAbort);
+    const body = await readPipedreamBody(response, requestAbort, maxBytes);
     if (!response.ok) {
       throw new PipedreamHttpError(
         response.status,
@@ -679,9 +714,13 @@ export class PipedreamConnector implements ManagedConnectorProvider {
   }
 }
 
-async function readPipedreamBody(response: Response, signal: AbortSignal): Promise<string> {
+async function readPipedreamBody(
+  response: Response,
+  signal: AbortSignal,
+  maxBytes = MAX_PIPEDREAM_RESPONSE_BYTES,
+): Promise<string> {
   const bytes = await readResponseWithin(response, {
-    maxBytes: MAX_PIPEDREAM_RESPONSE_BYTES,
+    maxBytes,
     tooLargeMessage: "Pipedream response is too large.",
     signal,
   });

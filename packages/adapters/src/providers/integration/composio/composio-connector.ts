@@ -55,6 +55,7 @@ import {
 } from "./composio-file-inputs.js";
 import { COMPOSIO_CONNECTOR_CAPABILITIES, ComposioReads } from "./composio-reads.js";
 import { asConnectorTools } from "./composio-tool-mapping.js";
+import { composioConnectedApi, composioSignedInTools } from "./connected-api.js";
 
 export type { PluginConnectionRow } from "./composio-connection-state.js";
 export {
@@ -287,17 +288,12 @@ export class ComposioConnector implements ComposioProvider {
     this.directoryCache =
       options.client || options.apiKey ? createToolkitDirectoryCache() : composioToolkitDirectory;
   }
-  readonly calendarProvider = connectedCalendarProvider(async (connection, accountId, context) => {
-    const active = await this.accountIds(
-      composioOwner({ ...context, organizationId: connection.organizationId }),
-      [connection.externalId],
-      ["ACTIVE"],
-      {
-        signal: context.signal,
-      },
-    );
-    return active.includes(accountId) ? (await this.sdk()).tools : undefined;
-  });
+  private readonly signedInTools = composioSignedInTools(
+    (...args) => this.accountIds(...args),
+    async () => (await this.sdk()).tools,
+  );
+  readonly calendarProvider = connectedCalendarProvider(this.signedInTools);
+  readonly openApi = composioConnectedApi(this.signedInTools);
   private readonly catalogSessions = new Map<string, string>();
   private readonly executeSessions = new Map<string, { sessionId: string; key: string }>();
 

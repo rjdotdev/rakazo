@@ -15,6 +15,7 @@ export * from "./decisions.js";
 export * from "./dev-sandboxes/jobs.js";
 export * from "./email-errors.js";
 export * from "./ingress.js";
+export * from "./integrations/connected-api.js";
 export * from "./interfaces.js";
 export * from "./jobs/phone-calls.js";
 export * from "./mail/index.js";
