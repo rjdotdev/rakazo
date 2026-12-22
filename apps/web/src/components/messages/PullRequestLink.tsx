@@ -46,6 +46,7 @@ function PullRequestCard({ url, children }: { url: string; children: ReactNode }
     ...queries.links.pullRequest.queryOptions({ input: { url } }),
     staleTime: 5 * 60_000,
     refetchOnMount: true,
+    refetchOnWindowFocus: true,
   });
   const { open, dialog } = useExternalLinkOpener();
   if (!data) return children;
@@ -62,7 +63,7 @@ function PullRequestCard({ url, children }: { url: string; children: ReactNode }
         target="_blank"
         rel="noreferrer noopener"
         data-testid="pull-request-card"
-        className="flex w-[min(22rem,70vw)] flex-col gap-1.5 text-body text-inherit no-underline"
+        className="flex w-[min(22rem,70vw)] max-w-full flex-col gap-1.5 text-body text-inherit no-underline"
         onClick={openLink}
         onAuxClick={openLink}
       >
