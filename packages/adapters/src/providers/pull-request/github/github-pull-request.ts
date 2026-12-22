@@ -1,140 +1,79 @@
-import type { PullRequestPreview, PullRequestRef } from "@rakazo/contracts";
-import { GITHUB_PULL_REQUEST_HOST, parsePullRequestUrl } from "@rakazo/contracts";
+import type { PullRequest } from "@rakazo/contracts";
+import { bestEffort } from "@rakazo/logging";
 import * as z from "zod";
 import type { ResolveHostname } from "../../../network/network-address.js";
+import { BUSY, concurrencyLimit } from "../../../web/favicon.js";
 import { fetchSafeHttpRequest } from "../../../web/web-ssrf.js";
 
-const GITHUB_API_ORIGIN = "https://api.github.com";
-const GITHUB_API_VERSION = "2022-11-28";
-const GITHUB_API_PORTS = [443] as const;
-const MAX_RESPONSE_BYTES = 256 * 1024;
-const FETCH_TIMEOUT_MS = 4_000;
+const CACHE_MS = 5 * 60 * 1000;
+const MAX_CACHED = 500;
 
-export type PullRequestScope = {
-  spaceId: string;
-  userId: string;
-};
-
-export type PullRequestCredential = {
-  /** Cache-safe identifier for the credential source (never the secret itself). */
-  scope: string;
-  token?: string;
-};
-
-export type PullRequestFetchResult = {
-  preview: PullRequestPreview | null;
-  retry?: true;
-  rateLimited?: true;
-};
-
-type PullRequestProviderContext = {
-  fetch?: typeof globalThis.fetch;
-  resolveHostname?: ResolveHostname;
-  signal?: AbortSignal;
-  token?: string;
-};
-
-/**
- * Provider-neutral contract for resolving compact pull request card metadata.
- * Add new Git hosts under `packages/adapters/src/providers/pull-request/<id>/`.
- */
-export interface PullRequestProvider {
-  readonly id: string;
-  parseUrl(input: string): PullRequestRef | null;
-  fetchPreview(
-    ref: PullRequestRef,
-    context: PullRequestProviderContext,
-  ): Promise<PullRequestFetchResult>;
-}
-
-const GitHubPullRequestPayloadSchema = z.object({
-  html_url: z.url().optional(),
-  title: z.string().min(1),
+const PayloadSchema = z.object({
+  title: z.string(),
   state: z.enum(["open", "closed"]),
   draft: z.boolean().optional(),
-  merged: z.boolean().optional(),
-  merged_at: z.string().nullable().optional(),
-  user: z
-    .object({ login: z.string().min(1) })
-    .nullable()
-    .optional(),
-  head: z.object({ ref: z.string().min(1) }),
-  base: z.object({ ref: z.string().min(1) }),
-  additions: z.number().int().nonnegative(),
-  deletions: z.number().int().nonnegative(),
+  merged: z.boolean(),
+  user: z.object({ login: z.string() }),
+  head: z.object({ ref: z.string() }),
+  base: z.object({ ref: z.string() }),
+  additions: z.number(),
+  deletions: z.number(),
 });
 
-function githubApiUrl(ref: PullRequestRef): string {
-  return `${GITHUB_API_ORIGIN}/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}`;
-}
+/**
+ * Looks up the public pull request a link points at, anonymously. Null for any other link and
+ * whenever it cannot be read; answers, misses included, are cached and shared while in flight.
+ */
+export function createPullRequestLookup(
+  options: { fetch?: typeof globalThis.fetch; resolveHostname?: ResolveHostname } = {},
+) {
+  const cache = new Map<string, { answer: Promise<PullRequest | null>; expiresAt: number }>();
+  const limit = concurrencyLimit(4, 32, 2_000);
 
-function isRateLimited(status: number, headers: Headers): boolean {
-  return status === 429 || (status === 403 && headers.get("x-ratelimit-remaining") === "0");
-}
-
-function resolveStatus(payload: z.infer<typeof GitHubPullRequestPayloadSchema>) {
-  if (payload.merged === true || payload.merged_at) return "merged" as const;
-  if (payload.state === "closed") return "closed" as const;
-  if (payload.draft === true) return "draft" as const;
-  return "open" as const;
-}
-
-export const githubPullRequestProvider: PullRequestProvider = {
-  id: "github",
-  parseUrl(input) {
-    return parsePullRequestUrl(input, [GITHUB_PULL_REQUEST_HOST]);
-  },
-  async fetchPreview(ref, context) {
-    if (ref.provider !== "github") return { preview: null };
-    const headers: Record<string, string> = {
-      accept: "application/vnd.github+json",
-      "x-github-api-version": GITHUB_API_VERSION,
-      ...(context.token ? { authorization: `Bearer ${context.token}` } : {}),
-    };
+  async function read(owner: string, repo: string, number: number): Promise<PullRequest | null> {
     const response = await fetchSafeHttpRequest(
-      githubApiUrl(ref),
-      { method: "GET", headers },
-      {
-        fetch: context.fetch,
-        resolveHostname: context.resolveHostname,
-        signal: context.signal,
-        timeoutMs: FETCH_TIMEOUT_MS,
-        maxBytes: MAX_RESPONSE_BYTES,
-        allowedPorts: GITHUB_API_PORTS,
-      },
+      `https://api.github.com/repos/${owner}/${repo}/pulls/${number}`,
+      { method: "GET", headers: { accept: "application/vnd.github+json" } },
+      { ...options, timeoutMs: 4_000, maxBytes: 256 * 1024, allowedPorts: [443] },
     );
-    if (isRateLimited(response.status, response.headers)) {
-      return { preview: null, retry: true, rateLimited: true };
-    }
-    if (response.status >= 500) {
-      return { preview: null, retry: true };
-    }
-    if (response.status !== 200 || response.truncated) {
-      return { preview: null };
-    }
-    let raw: unknown;
-    try {
-      raw = JSON.parse(new TextDecoder().decode(response.body));
-    } catch {
-      return { preview: null };
-    }
-    const parsed = GitHubPullRequestPayloadSchema.safeParse(raw);
-    if (!parsed.success) return { preview: null };
-    const data = parsed.data;
+    if (response.status !== 200 || response.truncated) return null;
+    const data = PayloadSchema.parse(JSON.parse(new TextDecoder().decode(response.body)));
     return {
-      preview: {
-        provider: "github",
-        url: ref.url,
-        repository: ref.repository,
-        number: ref.number,
-        title: data.title.slice(0, 512),
-        status: resolveStatus(data),
-        author: (data.user?.login ?? "unknown").slice(0, 128),
-        headBranch: data.head.ref.slice(0, 256),
-        baseBranch: data.base.ref.slice(0, 256),
-        additions: data.additions,
-        deletions: data.deletions,
-      },
+      repository: `${owner}/${repo}`,
+      number,
+      title: data.title,
+      state: data.merged ? "merged" : data.state === "open" && data.draft ? "draft" : data.state,
+      author: data.user.login,
+      headBranch: data.head.ref,
+      baseBranch: data.base.ref,
+      additions: data.additions,
+      deletions: data.deletions,
     };
-  },
-};
+  }
+
+  return (link: string): Promise<PullRequest | null> => {
+    // Only a link already in canonical form: URL parsing would otherwise drop or encode text.
+    const url = URL.canParse(link) ? new URL(link) : undefined;
+    if (url?.href !== link || !link.startsWith("https://github.com/")) return Promise.resolve(null);
+    const [, owner, repo, kind, id, ...rest] = url.pathname.split("/");
+    const number = Number(id);
+    if (!owner || !repo || kind !== "pull" || rest.length > 0) return Promise.resolve(null);
+    if (!Number.isSafeInteger(number) || number < 1 || String(number) !== id) {
+      return Promise.resolve(null);
+    }
+    const key = `${owner}/${repo}/${number}`.toLowerCase();
+    const cached = cache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.answer;
+    const answer = limit(() =>
+      bestEffort("look up a pull request", read(owner, repo, number)),
+    ).then((result) => {
+      if (result !== BUSY) return result ?? null;
+      cache.delete(key);
+      return null;
+    });
+    cache.delete(key);
+    cache.set(key, { answer, expiresAt: Date.now() + CACHE_MS });
+    if (cache.size > MAX_CACHED) cache.delete(cache.keys().next().value!);
+    return answer;
+  };
+}

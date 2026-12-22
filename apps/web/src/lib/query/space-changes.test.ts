@@ -98,38 +98,6 @@ it("marks the MCP server list and Space access stale after a capabilities signal
   expect(client.getQueryState(tools)?.isInvalidated).toBe(false);
 });
 
-it("cancels and invalidates active PR preview queries on capabilities signals", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const previewKey = [
-    ["user:user-1", "space:space-1", "links", "pullRequest"],
-    { input: { id: "github:github.com:acme:app:42" }, scope: "1" },
-  ];
-  let aborted = false;
-  const first = deferred<string>();
-  const queryFn = vi
-    .fn()
-    .mockImplementationOnce(({ signal }: { signal: AbortSignal }) => {
-      signal.addEventListener("abort", () => {
-        aborted = true;
-      });
-      return first.promise;
-    })
-    .mockResolvedValue("fresh");
-  const observer = new QueryObserver(client, { queryKey: previewKey, queryFn });
-  const unsubscribe = observer.subscribe(() => undefined);
-  try {
-    await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
-    const changed = spaceChanged("capabilities", client);
-    first.resolve("stale");
-    await changed;
-    await vi.waitFor(() => expect(client.getQueryData(previewKey)).toBe("fresh"));
-    expect(aborted).toBe(true);
-  } finally {
-    unsubscribe();
-    client.clear();
-  }
-});
-
 it("marks the vault and the credential provider reads stale after a vault signal", async () => {
   const client = new QueryClient();
   const vault = key("vault", "list");

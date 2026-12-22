@@ -66,7 +66,6 @@ import { MarkdownTable, MarkdownTableSourceContext } from "./markdown-table";
 import { isMermaidFence, mermaidSvgImage } from "./mermaid";
 import { useMermaidSvg } from "./mermaid.web";
 import { PAGE_ICON } from "./page-icon";
-import { MarkdownParagraph } from "./pull-request.web";
 import { majorityDirection } from "./text-direction";
 
 function preserveSkippedTableText() {
@@ -723,7 +722,6 @@ export function PageIcon({ className }: { className?: string }) {
 }
 
 const components: Components = {
-  p: MarkdownParagraph,
   a: MarkdownAnchor,
   img({ node: _node, src, alt, title }) {
     return (
@@ -980,7 +978,6 @@ export type { ChatMarkdownProps, LinkFavicons } from "./markdown";
 export {
   LinkFaviconsContext,
   markRemoteImageLoaded,
-  plainTextLinkParts,
   RemoteImagesContext,
   remoteImageRenders,
   useLinkFavicon,
@@ -988,5 +985,3 @@ export {
 export type { MarkdownCopy } from "./markdown-copy";
 export { defaultMarkdownCopy, MarkdownCopyProvider } from "./markdown-copy";
 export { MarkdownLinkPromptProvider } from "./markdown-link-prompt";
-export type { PullRequestLinkEntry, PullRequestPreviews } from "./pull-request";
-export { extractUniquePullRequestEntries, PullRequestPreviewsContext } from "./pull-request";

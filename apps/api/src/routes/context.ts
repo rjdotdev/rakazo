@@ -17,11 +17,9 @@ import {
   connectedModelSeesImages,
   connectionServesModel,
   createFaviconResolver,
-  createPullRequestResolver,
   decisionModelCatalog,
   deploymentModelRole,
   deploymentPaysForReview,
-  extractMcpBearerToken,
   findConnectedModelCredential,
   hasHostedModelCredits,
   hasReadyModelCredential,
@@ -64,7 +62,7 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { ClientError, MCP_SOURCE_PRESETS } from "@rakazo/core";
+import { ClientError } from "@rakazo/core";
 import {
   createGroupRepos,
   createRepos,
@@ -73,75 +71,9 @@ import {
   runAsTenant,
   SpacePausedError,
   spacePaused,
-  usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
-
-const GITHUB_MCP_PRESET_URL = MCP_SOURCE_PRESETS.find((preset) => preset.id === "github")?.url;
-const GITHUB_MCP_HOST = GITHUB_MCP_PRESET_URL
-  ? new URL(GITHUB_MCP_PRESET_URL).hostname.toLowerCase()
-  : undefined;
-
-/** Resolves the actor's own usable personal GitHub MCP credential for PR link previews. */
-export async function resolvePullRequestCredential(
-  deps: Pick<RouterDeps, "prisma" | "secrets">,
-  scope: { spaceId: string; userId: string },
-  ref: { provider: string },
-): Promise<{ scope: string; token?: string }> {
-  if (ref.provider !== "github" || !GITHUB_MCP_HOST) return { scope: "anon" };
-  const servers = await deps.prisma.mcpServer.findMany({
-    where: {
-      spaceId: scope.spaceId,
-      userId: scope.userId,
-      organizationId: null,
-      secretId: { not: null },
-      endpoint: { not: null },
-      AND: [await usableMcpServerIn(deps.prisma, scope)],
-    },
-    orderBy: { updatedAt: "desc" },
-    select: { id: true, endpoint: true, secretId: true, revision: true },
-  });
-  for (const server of servers) {
-    if (!server.endpoint) continue;
-    let parsed: URL;
-    try {
-      parsed = new URL(server.endpoint);
-    } catch {
-      continue;
-    }
-    if (
-      parsed.protocol !== "https:" ||
-      parsed.port ||
-      parsed.username ||
-      parsed.password ||
-      parsed.hostname.toLowerCase() !== GITHUB_MCP_HOST
-    ) {
-      continue;
-    }
-    if (!server.secretId) continue;
-    const secretRow = await deps.prisma.secret.findFirst({
-      where: {
-        id: server.secretId,
-        spaceId: scope.spaceId,
-        userId: scope.userId,
-      },
-      select: { id: true, ciphertext: true },
-    });
-    if (!secretRow) continue;
-    let token: string | undefined;
-    try {
-      token = extractMcpBearerToken(
-        JSON.parse(await deps.secrets.load(secretRow.ciphertext, secretRow.id)),
-      );
-    } catch {
-      continue;
-    }
-    if (token) return { scope: `mcp:${server.id}:${server.revision}`, token };
-  }
-  return { scope: "anon" };
-}
-
 import { createAgentImportServices } from "../bots/agent-import-services.js";
 import { createAgentSkillsService } from "../bots/agent-skills.js";
 import { createBotRemoval } from "../bots/bot-removal.js";
@@ -222,11 +154,6 @@ export function createRouterContext(deps: RouterDeps) {
     codexCatalog,
   );
   const favicons = deps.favicons ?? createFaviconResolver();
-  const pullRequests =
-    deps.pullRequests ??
-    createPullRequestResolver({
-      resolveCredential: (scope, ref) => resolvePullRequestCredential(deps, scope, ref),
-    });
   const refreshExpiredCredential =
     deps.refreshExpiredModelCredential ??
     ((scope: { userId: string; spaceId: string }, secretId: string, provider: string) =>
@@ -862,7 +789,6 @@ export function createRouterContext(deps: RouterDeps) {
     codexCatalog,
     connectModelCredential,
     favicons,
-    pullRequests,
     refreshExpiredCredential,
     botModelValidation,
     removeBot,

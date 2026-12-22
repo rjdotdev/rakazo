@@ -18,10 +18,7 @@ import {
   ExternalConversationPolicySchema,
   UpdateExternalConversationPolicyInput,
 } from "./external-conversations.js";
-import {
-  PULL_REQUEST_URL_MAX_LENGTH,
-  PullRequestPreviewAnswerSchema,
-} from "./pull-request-card.js";
+import { PullRequestSchema } from "./pull-request.js";
 import { MessageReactionSchema } from "./reactions.js";
 import { SEARCH_QUERY_MAX_LENGTH, SearchQueryOutputSchema } from "./search.js";
 import { ChatAlertSchema, ThreadMessagePageSchema, ThreadSnapshotSchema } from "./thread.js";
@@ -412,13 +409,10 @@ export const threadsRpc = {
       // The longest origin: a scheme, a 253-character host name and a port.
       .input(z.object({ origin: z.string().max("https://".length + 253 + ":65535".length) }))
       .output(z.object({ icon: z.string().nullable(), retry: z.boolean().optional() })),
-    /**
-     * Compact preview metadata for a pull request URL, resolved and cached on the server within
-     * the caller's Space and user scope. Returns `preview: null` when unsupported or unavailable.
-     */
+    /** The public pull request a link points at, or null for any other or unreadable link. */
     pullRequest: oc
-      .input(z.object({ url: z.string().min(1).max(PULL_REQUEST_URL_MAX_LENGTH) }))
-      .output(PullRequestPreviewAnswerSchema),
+      .input(z.object({ url: z.string().max(2048) }))
+      .output(PullRequestSchema.nullable()),
   },
   externalConversations: {
     updatePolicy: oc

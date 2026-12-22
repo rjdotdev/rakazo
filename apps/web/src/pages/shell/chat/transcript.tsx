@@ -31,7 +31,6 @@ import { Button, Spinner } from "@rakazo/ui-web";
 import { ArrowDown, Reply } from "lucide-react";
 import type { CSSProperties, RefObject } from "react";
 import {
-  createElement,
   Fragment,
   memo,
   startTransition,
@@ -71,7 +70,6 @@ import type { GalleryImage } from "./image-gallery";
 import { galleryImageKey, ImageGalleryProvider } from "./image-gallery";
 import { MessageReactionChips } from "./message-reaction-chips";
 import { MessageView } from "./message-view";
-import { TranscriptPullRequestProvider } from "./pull-request-message";
 import { QuoteSelectionButton } from "./quote-selection-button";
 import { useReplyAnnouncement } from "./use-reply-announcement";
 import { useReplySwipe } from "./use-reply-swipe";
@@ -692,7 +690,7 @@ export const Transcript = memo(function Transcript({
     heldAt.current = null;
   }
 
-  const content = (
+  return (
     <div className="relative flex min-h-0 flex-1">
       <ImageGalleryProvider images={galleryImages}>
         <div
@@ -985,7 +983,6 @@ export const Transcript = memo(function Transcript({
       </Button>
     </div>
   );
-  return createElement(TranscriptPullRequestProvider, { rpc, meId }, content);
 });
 
 function isHeld(element: HTMLElement, heldAt: number | null): boolean {

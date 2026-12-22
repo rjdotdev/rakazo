@@ -23,15 +23,11 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
     ["bots", "templateShares"],
   ],
   capabilities: [],
-  integrationInventory: [
-    ["organizations", "integrations"],
-    ["links", "pullRequest"],
-  ],
+  integrationInventory: [["organizations", "integrations"]],
   integrations: [
     ["connections", "catalog"],
     ["connections", "list"],
     ["connections", "tools"],
-    ["links", "pullRequest"],
   ],
   memory: [
     ["memory", "providerConfig"],
@@ -202,18 +198,8 @@ export async function spaceChanged(kind: ReadChangeKind, client = queryClient): 
     ? refreshOnboardingChecklist(client)
     : undefined;
   // Every open chat reads the Space's limits, so a capabilities change lets a read in flight finish.
-  if (kind === "capabilities") {
-    const pullRequestFilters: QueryFilters = {
-      predicate: ({ queryKey: [path] }) =>
-        Array.isArray(path) && path.slice(-2).join(".") === "links.pullRequest",
-    };
-    await Promise.all([
-      refreshQueriesAfterInFlight(client, filters),
-      refreshQueriesAfterSignal(client, pullRequestFilters),
-    ]);
-  } else {
-    await refreshQueriesAfterSignal(client, filters);
-  }
+  if (kind === "capabilities") await refreshQueriesAfterInFlight(client, filters);
+  else await refreshQueriesAfterSignal(client, filters);
   await checklistRefresh;
   if (kind === "preferences") preferencesChanges.dispatchEvent(new Event("change"));
 }
