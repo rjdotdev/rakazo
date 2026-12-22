@@ -126,6 +126,10 @@ export class SmtpEmailProvider implements TransactionalEmailProvider {
             html: message.html,
             replyTo: message.replyTo ?? this.config.replyTo,
             headers: message.headers,
+            attachments: message.attachments?.map((file) => ({
+              ...file,
+              content: Buffer.from(file.content),
+            })),
           });
         } catch (error) {
           const refused = signal.aborted ? undefined : refusedRecipientCode(error);

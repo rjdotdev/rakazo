@@ -91,6 +91,7 @@ import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
 import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import type { EmailFilesGate } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
 import {
@@ -148,7 +149,7 @@ type GateOutcome = { result: unknown; replayed?: true } | { call: ToolCall };
  */
 export async function gateToolCall(
   ctx: RunContext,
-  request: ToolRequest,
+  request: ToolRequest & EmailFilesGate,
   observer: AgentToolExecutionObserver | undefined,
 ): Promise<GateOutcome> {
   const { deps, run, runId, context } = ctx;
@@ -373,7 +374,8 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval;
+  const sendsFilesOut = request.filesLeaveOwner === true;
+  const mandatoryInAnyRun = paying || unattendedWatch || explicitApproval || sendsFilesOut;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = routineWrittenAfterOutside || request.ignoresAllowRules;
@@ -454,7 +456,7 @@ export async function gateToolCall(
         // A suggested rule changes what the owner approves, so it waits for them even in Never ask.
         mode: name === SUGGEST_APPROVAL_RULE && mode === "never" ? "ask" : mode,
         mandatory: mandatoryInAnyRun,
-        everyMode: toolAsksInEveryMode(name),
+        everyMode: toolAsksInEveryMode(name) || sendsFilesOut,
         steerable:
           mode === "never" &&
           (outsideScreenshot ||
@@ -734,7 +736,8 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
-    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot || sendsFilesOut,
+    args: request.cardArgs,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -963,7 +966,9 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
       buildApprovalAskBlock(
         applied!.effect.id,
         name,
-        name === "update_bot" && "previousInstructions" in args ? { ...args, botId: bot.id } : args,
+        name === "update_bot" && "previousInstructions" in args
+          ? { ...args, botId: bot.id }
+          : (card.args ?? args),
         ctx.secrets,
         {
           ...card,

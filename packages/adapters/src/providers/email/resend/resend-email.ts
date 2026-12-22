@@ -63,15 +63,25 @@ export class ResendEmailProvider implements TransactionalEmailProvider {
   }
 
   private async deliver(message: TransactionalEmail): Promise<void> {
-    const signal = AbortSignal.timeout(this.timeoutMs);
+    // Files take longer to upload than a short message.
+    const signal = AbortSignal.timeout(this.timeoutMs * (message.attachments?.length ? 6 : 1));
     // Reuse only within this delivery: a later sign-in request must get a new email.
     const idempotencyKey = randomUUID();
-    const { from, replyTo, cc, ...rest } = message;
+    const { from, replyTo, cc, attachments, ...rest } = message;
     const reply = replyTo ?? this.config.replyTo;
     const body = JSON.stringify({
       from: from ?? this.config.from,
       ...(reply ? { reply_to: reply } : {}),
       ...(cc?.length ? { cc } : {}),
+      ...(attachments?.length
+        ? {
+            attachments: attachments.map((file) => ({
+              filename: file.filename,
+              content_type: file.contentType,
+              content: Buffer.from(file.content).toString("base64"),
+            })),
+          }
+        : {}),
       ...rest,
     });
     let retryable = true;

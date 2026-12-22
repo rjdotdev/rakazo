@@ -11,6 +11,7 @@ import type {
   MailThreadDetail,
   MailThreadStateInput,
   MailThreadSummary,
+  TransactionalEmail,
   TransactionalEmailProvider,
 } from "@rakazo/adapter-kit";
 import { BotEmailRecipientSchema } from "@rakazo/contracts";
@@ -225,6 +226,10 @@ export async function sendBotEmailCore(
     text: string;
     /** An HTML alternative to text, already redacted by the caller. */
     html?: string;
+    /** Files to send; keep saves one as an artifact for the sent message. */
+    attachments?: Array<
+      NonNullable<TransactionalEmail["attachments"]>[number] & { keep: () => Promise<string> }
+    >;
     inReplyToMessageId?: string;
     idempotencyKey?: string;
     secrets?: readonly string[];
@@ -361,6 +366,17 @@ export async function sendBotEmailCore(
   const replyTo = makeReplyToAddress(emailAddr.name, threadId, domain);
   const now = new Date();
 
+  const files = input.attachments ?? [];
+  const kept = [];
+  for (const file of files) {
+    kept.push({
+      name: file.filename,
+      mimeType: file.contentType,
+      size: file.content.byteLength,
+      artifactId: await file.keep(),
+    });
+  }
+
   // Saved before it goes: a retry after a crash finds it and never sends the email twice.
   const row = await deps.prisma.botEmailMessage.create({
     data: {
@@ -380,6 +396,7 @@ export async function sendBotEmailCore(
       cc,
       subject,
       text: input.text,
+      ...(kept.length ? { attachments: kept } : {}),
     },
     select: { id: true, threadId: true, messageId: true },
   });
@@ -400,6 +417,7 @@ export async function sendBotEmailCore(
       text: input.text,
       ...(input.html ? { html: input.html } : {}),
       headers,
+      ...(files.length ? { attachments: files.map(({ keep: _keep, ...file }) => file) } : {}),
     });
   } catch (error) {
     await bestEffort(

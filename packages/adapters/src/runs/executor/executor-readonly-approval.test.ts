@@ -155,6 +155,7 @@ function fixture({
   declaredReads,
   browser,
   artifacts,
+  computerFile,
   spendingLimit = null,
   memoryProvider,
   deploymentLabs,
@@ -184,6 +185,8 @@ function fixture({
   /** A page browser on a graphical computer, so browser_act and computer_act are offered. */
   browser?: BrowserProvider;
   artifacts?: ArtifactStore;
+  /** What every file on the bot's computer holds; the fixture has none by default. */
+  computerFile?: { text: string };
   /** The user's spending limit for payments. */
   spendingLimit?: SpendingLimit | null;
 
@@ -301,14 +304,26 @@ function fixture({
       async ({
         where,
       }: {
-        where: { kind: string; status: { in: string[] }; createdAt?: { gte: Date } };
+        where: {
+          kind: string;
+          status: { in: string[] };
+          createdAt?: { gte: Date };
+          idempotencyKey?: { startsWith: string };
+          id?: { notIn: string[] };
+        };
       }) =>
+        effects.find(
+          (effect) =>
+            effect.idempotencyKey.startsWith(where.idempotencyKey?.startsWith ?? "\0") &&
+            !where.id?.notIn.includes(effect.id),
+        ) ??
         effects.find(
           (effect) =>
             effect.kind === where.kind &&
             where.status.in.includes(effect.status) &&
             !(where.createdAt && createdAt.get(effect.id)! < where.createdAt.gte),
-        ) ?? null,
+        ) ??
+        null,
     ),
     findMany: vi.fn(
       async ({
@@ -830,7 +845,12 @@ function fixture({
           new Set(actions.filter((action) => declaredReads?.includes(action))),
         execute,
       },
-      sandbox: { describe: () => ({ capabilities: { graphical: Boolean(browser) } }) },
+      sandbox: {
+        describe: () => ({ capabilities: { graphical: Boolean(browser) } }),
+        ...(computerFile
+          ? { readFile: async () => new TextEncoder().encode(computerFile.text) }
+          : {}),
+      },
       browser,
       artifacts,
       memory: {
@@ -7808,5 +7828,87 @@ describe("suggest_approval_rule", () => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true, trigger });
     await f.run();
     expect(f.offeredTools()).not.toContain("suggest_approval_rule");
+  });
+});
+
+describe("email attachments", () => {
+  const send = (to: string, computerFile = { text: "rows" }) => {
+    const f = fixture({
+      name: "send_email",
+      builtin: true,
+      inbox: true,
+      skipApprovals: true,
+      rules: [{ effect: "always_allow", matchKind: "tool", matchValue: "send_email" }],
+      artifacts: {} as ArtifactStore,
+      computerFile,
+    });
+    f.prisma.user.findUnique.mockResolvedValue({ email: "owner@example.test" } as never);
+    Object.assign(f.prisma, { artifact: { findFirst: async () => null } });
+    const args = { to: [to], subject: "Report", text: "Here", attachments: ["report.csv"] };
+    f.setCalls([{ args, executionId: "call-1" }]);
+    return f;
+  };
+
+  it("asks once before files leave the owner, under Never ask and Always allow", async () => {
+    const f = send("ally@example.test");
+    await f.run(true);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(askDetail(f)).toContain("Attachments: report.csv");
+    expect(f.pauseRunForInput).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({
+            actions: [
+              expect.objectContaining({ id: "allow" }),
+              expect.objectContaining({ id: "deny" }),
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("sends nothing on resume when an approved file was swapped", async () => {
+    const file = { text: "rows" };
+    const f = send("ally@example.test", file);
+    await f.run(true);
+    f.effects[0]!.status = "approved";
+    file.text = "other rows";
+    await f.run(true);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+    expect(f.effects).toHaveLength(1);
+    expect(f.results.at(-1)).toEqual({ error: expect.stringContaining("changed") });
+  });
+
+  it("answers a replayed send from its record after the file is gone", async () => {
+    let gone = false;
+    const f = send("ally@example.test", {
+      get text() {
+        if (gone) throw new Error("missing");
+        return "rows";
+      },
+    });
+    await f.run(true);
+    Object.assign(f.effects[0]!, { status: "completed", result: { sent: true } });
+    gone = true;
+    const args = { to: ["ally@example.test"], subject: "Report", text: "Here" };
+    const call = { args: { ...args, attachments: ["report.csv"] } };
+    f.setCalls([
+      { ...call, executionId: "call-1" },
+      { ...call, executionId: "call-2" },
+    ]);
+    await f.run(true);
+    expect(f.results.slice(-2)).toEqual([
+      { sent: true },
+      { error: expect.stringContaining("unreadable") },
+    ]);
+    expect(f.pauseRunForInput).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask to send the owner their own files", async () => {
+    const f = send("owner@example.test");
+    await f.run(true);
+    expect(f.effects).toHaveLength(1);
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   toolRequiresApproval,
   toolRequiresExplicitApproval,
@@ -5,8 +6,10 @@ import {
 } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
 import { botEmailInstruction } from "../assembly/run-instructions.prompt.js";
+import type { ToolRequest } from "./run-tool-request.js";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
-import { emailTools } from "./run-tools-email.js";
+import type { EmailFilesGate } from "./run-tools-email.js";
+import { emailTools, prepareEmailAttachments } from "./run-tools-email.js";
 
 type Row = {
   id: string;
@@ -1071,5 +1074,107 @@ describe("send_email", () => {
     expect(toolRequiresApproval("send_email", false)).toBe(true);
     expect(toolRequiresExplicitApproval("send_email")).toBe(false);
     expect(toolResultTaintsRun("send_email")).toBe(false);
+  });
+});
+
+describe("send_email attachments", () => {
+  function sendRun(files: Record<string, string>) {
+    const send = vi.fn(async (_message: unknown) => undefined);
+    const create = vi.fn(async ({ data }: { data: Record<string, unknown> }) => data);
+    const owner = { email: "owner@example.test", emailVerified: true, botEmailDailyLimit: 10 };
+    const prisma = {
+      user: {
+        findUnique: async () => ({ ...owner, botEmailAllowedRecipients: ["ally@example.test"] }),
+      },
+      artifact: {
+        findFirst: async ({ where }: { where: { id: string } }) =>
+          where.id === "art1"
+            ? { id: "art1", name: "Invoice.pdf", mimeType: "application/pdf", hash: hash("v1") }
+            : null,
+      },
+      externalEffect: { findFirst: async () => null },
+      botEmailAddress: { findUnique: async () => ({ name: "scout" }) },
+      botEmailMessage: { findUnique: async () => null, create },
+      botEmailSend: {
+        deleteMany: async () => ({}),
+        aggregate: async () => ({ _sum: {} }),
+        create: async () => ({ id: "send-1" }),
+      },
+      $queryRaw: async () => [],
+      $transaction: async (work: (tx: unknown) => unknown) => work(prisma),
+    };
+    const ctx = {
+      deps: {
+        prisma,
+        email: { send },
+        inboundEmailDomain: "bots.test",
+        artifacts: {},
+        sandbox: {
+          readFile: async (_computer: unknown, filePath: string) => {
+            const content = Object.entries(files).find(([name]) => filePath.endsWith(name))?.[1];
+            if (content === undefined) throw new Error("missing");
+            return new TextEncoder().encode(content);
+          },
+        },
+      },
+      bot: { id: "bot-1", userId: "owner-1", spaceId: "space-1", name: "Scout" },
+      run: { userId: "owner-1", spaceId: "space-1" },
+      computer: { mode: "isolated", get: async () => ({}) },
+      context: {},
+      secrets: [],
+      state: { effects: { consumedIds: new Set<string>() } },
+    };
+    const attempt = async (to: string, attachments: string[]) => {
+      const args = { to: [to], subject: "Files", text: "Here", attachments };
+      const request = { name: "send_email", args, effectRequest: args } as unknown as ToolRequest &
+        EmailFilesGate;
+      const refused = await prepareEmailAttachments(ctx as never, request);
+      const deliver = () =>
+        emailTools.send_email!(
+          ctx as never,
+          {
+            name: "send_email",
+            args,
+            applied: { effect: { request: request.effectRequest } },
+            finish: async (result: unknown) => result,
+          } as never,
+        ) as Promise<Record<string, unknown>>;
+      return { refused, request, deliver };
+    };
+    return { attempt, send, create };
+  }
+  const hash = (content: string) => createHash("sha256").update(content).digest("hex");
+
+  it("sends a received file under its own name and keeps it with the sent mail", async () => {
+    const run = sendRun({ "attachments/art1.pdf": "v1" });
+    const external = await run.attempt("ally@example.test", ["attachments/art1.pdf"]);
+    const own = await run.attempt("owner@example.test", ["attachments/art1.pdf"]);
+
+    expect(external.request.filesLeaveOwner).toBe(true);
+    expect(external.request.cardArgs?.attachments).toEqual(["Invoice.pdf"]);
+    expect(own.request.filesLeaveOwner).toBe(false);
+    await expect(external.deliver()).resolves.toMatchObject({ sent: true });
+    expect(run.send.mock.calls[0]![0]).toMatchObject({
+      attachments: [{ filename: "Invoice.pdf", contentType: "application/pdf" }],
+    });
+    expect(run.create.mock.calls[0]![0].data.attachments).toEqual([
+      { name: "Invoice.pdf", mimeType: "application/pdf", size: 2, artifactId: "art1" },
+    ]);
+  });
+
+  it("sends nothing when a file changed, is unreadable, or the total is too large", async () => {
+    const files = { "a.txt": "v1", "big.txt": "x".repeat(6 * 1024 * 1024) };
+    const run = sendRun(files);
+    const changed = await run.attempt("ally@example.test", ["a.txt"]);
+    files["a.txt"] = "swapped";
+
+    await expect(changed.deliver()).resolves.toMatchObject({
+      error: expect.stringContaining("changed"),
+    });
+    const missing = await run.attempt("ally@example.test", ["a.txt", "gone.txt"]);
+    expect(missing.refused?.error).toContain("gone.txt");
+    const large = await run.attempt("ally@example.test", ["big.txt", "big.txt"]);
+    expect(large.refused?.error).toContain("total limit");
+    expect(run.send).not.toHaveBeenCalled();
   });
 });

@@ -69,6 +69,8 @@ function redactReceipt(receipt: AskReceipt, secrets: string[]): AskReceipt {
 export type ApprovalCardOptions = {
   reviewReason?: string;
   summary?: FleetCardSummary;
+  /** Shown on the card instead of the call's arguments. */
+  args?: Record<string, unknown>;
   batch?: ToolBatch;
   /** The approval asks every time, so the card never offers Always allow. */
   onceOnly?: boolean;
