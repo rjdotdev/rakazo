@@ -1,5 +1,7 @@
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
+import { isBackgroundInputBlock } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { storedMessageBlocks } from "@rakazo/db";
 import type { RunRecords } from "../runs/assembly/run-assembly-records.js";
 import { isUserProgressClientNonce } from "../runs/lifecycle/user-progress.js";
 import { routineContinuationNote } from "./routine-run.prompt.js";
@@ -45,6 +47,8 @@ export async function loadRoutineContinuationNote(
   if (prompt.slice(0, routinePromptLength ?? prompt.length) !== turn.instructions) return;
   const reply = turn.messages.find((m) => m.runId === last.id && m.role === "bot");
   if (!reply || isUserProgressClientNonce(reply.clientNonce)) return;
+  // A card waiting on the user is not the run's result.
+  if (storedMessageBlocks(reply).some(isBackgroundInputBlock)) return;
   if (!turn.history.some((entry) => entry.id === reply.id)) return;
   return routineContinuationNote(last.completedAt!);
 }
