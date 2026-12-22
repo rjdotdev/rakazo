@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 import { botEmailInstruction } from "../assembly/run-instructions.prompt.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { selectBuiltinToolsForRun } from "./run-tool-selection.js";
+import type { EmailFilesGate } from "./run-tools-email.js";
 import { emailTools, prepareEmailAttachments } from "./run-tools-email.js";
 
 type Row = {
@@ -1123,7 +1124,8 @@ describe("send_email attachments", () => {
     };
     const attempt = async (to: string, attachments: string[]) => {
       const args = { to: [to], subject: "Files", text: "Here", attachments };
-      const request = { name: "send_email", args, effectRequest: args } as unknown as ToolRequest;
+      const request = { name: "send_email", args, effectRequest: args } as unknown as ToolRequest &
+        EmailFilesGate;
       const refused = await prepareEmailAttachments(ctx as never, request);
       const deliver = () =>
         emailTools.send_email!(
