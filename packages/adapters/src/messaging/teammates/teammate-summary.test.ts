@@ -5,9 +5,11 @@ import {
   toolResultTaintsRun,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { RunContext } from "../../runs/assembly/run-context.js";
 import { selectBuiltinToolsForRun } from "../../runs/tools/run-tool-selection.js";
 import { createTeammateSummarizer } from "./teammate-summary.js";
+import { prepareTeammateCall } from "./teammate-tools.js";
 import {
   MESSAGE_TEAMMATES,
   READ_TEAMMATE_REPLIES,
@@ -73,5 +75,35 @@ describe("who may message teammates", () => {
     expect(toolAsksInEveryMode(MESSAGE_TEAMMATES)).toBe(true);
     expect(toolRequiresExplicitApproval(MESSAGE_TEAMMATES)).toBe(true);
     expect(toolAsksInEveryMode(SHARE_TEAMMATE_REPLY)).toBe(true);
+  });
+});
+
+describe("forwarding mid-run", () => {
+  it("reads the message the person last added, not the one that started the run", async () => {
+    const prepare = vi.fn(async () => ({ args: {}, summary: { title: "", lines: [] } }));
+    const steered = { messageId: "follow-up" };
+    const ctx = {
+      runId: "run",
+      run: {
+        userId: "user",
+        spaceId: "space",
+        botId: "bot",
+        trigger: "user",
+        sourceMessageId: "first",
+      },
+      thread: { id: "thread" },
+      source: {},
+      secrets: [],
+      context: { signal: new AbortController().signal },
+      tools: { offered: [{ name: MESSAGE_TEAMMATES }] },
+      deps: {
+        teammates: { prepare },
+        prisma: { steeringMessage: { findFirst: async () => steered } },
+      },
+    } as unknown as RunContext;
+
+    await prepareTeammateCall(ctx, { name: MESSAGE_TEAMMATES, args: {}, executionId: "call" });
+
+    expect(prepare.mock.calls[0]?.at(-1)).toBe("follow-up");
   });
 });

@@ -48,6 +48,16 @@ async function answered(ctx: RunContext, call: ToolCall, work: () => Promise<unk
   }
 }
 
+/** The message the run is answering now: what the person last added mid-run, else its source. */
+async function requestMessageId(ctx: RunContext) {
+  const steered = await ctx.deps.prisma.steeringMessage.findFirst({
+    where: { runId: ctx.runId, claimedAt: { not: null }, originTrigger: null },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { messageId: true },
+  });
+  return steered?.messageId ?? ctx.run.sourceMessageId;
+}
+
 /**
  * Checks a teammate tool call before it runs. A new message is resolved to the names and exact
  * text the approval card shows and binds; an approved replay keeps what was approved.
@@ -79,7 +89,7 @@ export async function prepareTeammateCall(
       args,
       ctx.secrets,
       ctx.context.signal,
-      ctx.run.sourceMessageId,
+      await requestMessageId(ctx),
     );
   } catch (error) {
     if (!(error instanceof TeammateRefusal)) throw error;
