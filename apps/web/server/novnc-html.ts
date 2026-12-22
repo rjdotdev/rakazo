@@ -69,6 +69,15 @@ export function rewrittenNovncHeaders(headers: IncomingHttpHeaders): IncomingHtt
 }
 
 let stockClipboardModule: string | undefined;
+let exitMatcherScript: string | undefined;
+
+function computerExitMatcherScript() {
+  exitMatcherScript ??= readFileSync(
+    new URL("../../../packages/core/src/computers/computer-exit-matcher.js", import.meta.url),
+    "utf8",
+  ).replace(/^export /gm, "");
+  return exitMatcherScript;
+}
 
 function stockClipboard() {
   const bridge = readFileSync(
@@ -167,31 +176,60 @@ export function injectNovncStorageShim(
       window.ReactNativeWebView?.postMessage(JSON.stringify({ rakazoScreen }));
     } catch {}
   };
-  // Only signal activity. Neither keystrokes nor coordinates leave the screen.
+  // Only signal activity or the selected exit chord. Raw keystrokes never leave the screen.
+  let nextPulse = 0;
+  const pulseInput = () => {
+    if (${viewOnly} || Date.now() < nextPulse) return;
+    nextPulse = Date.now() + 5000;
+    report("input");
+  };
+  ${computerExitMatcherScript()}
+  let exitMatcher = null;
+  const EXIT_SHORTCUTS = new Set(COMPUTER_EXIT_SHORTCUTS);
+  const postExit = (event) => {
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    try { window.parent.postMessage({ rakazoScreen: "exit" }, "*"); } catch {}
+  };
+  window.addEventListener("keydown", (event) => {
+    if (exitMatcher?.handleKeyDown(event, Date.now())) {
+      postExit(event);
+      return;
+    }
+    pulseInput();
+  }, true);
+  window.addEventListener("keyup", (event) => {
+    exitMatcher?.handleKeyUp(event, Date.now());
+  }, true);
+  window.addEventListener("blur", () => {
+    exitMatcher?.reset();
+  });
   if (!${viewOnly}) {
-    let nextPulse = 0;
-    const input = () => {
-      if (Date.now() < nextPulse) return;
-      nextPulse = Date.now() + 5000;
-      report("input");
-    };
-    for (const event of ["keydown", "pointerdown", "wheel"]) window.addEventListener(event, input, true);
+    for (const event of ["pointerdown", "wheel"]) window.addEventListener(event, pulseInput, true);
   }
-  // A reconnected screen takes the keyboard back when the app asks; nothing else is accepted.
+  // A reconnected screen takes the keyboard back or updates the exit chord when the app asks.
   window.addEventListener("message", (event) => {
     const data = event.data;
     if (
       event.source !== window.parent ||
       !data ||
       typeof data !== "object" ||
-      Object.keys(data).length !== 1 ||
-      data.rakazoScreenFocus !== true
+      Object.keys(data).length !== 1
     )
       return;
-    const canvas = canvasOf();
-    try {
-      canvas?.focus();
-    } catch {}
+    if (data.rakazoScreenFocus === true) {
+      const canvas = canvasOf();
+      try {
+        canvas?.focus();
+      } catch {}
+      return;
+    }
+    if ("rakazoScreenExitShortcut" in data) {
+      const next = data.rakazoScreenExitShortcut;
+      if (next === null || EXIT_SHORTCUTS.has(next)) {
+        exitMatcher = next ? createComputerExitMatcher(next) : null;
+      }
+    }
   });
   // The mobile app types through window.rakazoComputerKeyboard and treats its presence as "ready".
   // Rakazo's own embed page installs that bridge itself, in the same run that builds the canvas; a

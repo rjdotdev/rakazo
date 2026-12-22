@@ -43,9 +43,50 @@
     if (data?.status === "error") report("failed");
   });
   session.addHandle("onError", () => report("failed"));
+  /* rakazo:exit-matcher */
+  let exitMatcher = null;
+  const EXIT_SHORTCUTS = new Set(COMPUTER_EXIT_SHORTCUTS);
+  const postExit = (event) => {
+    event.preventDefault?.();
+    event.stopImmediatePropagation?.();
+    report("exit");
+  };
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (exitMatcher?.handleKeyDown(event, Date.now())) postExit(event);
+    },
+    true,
+  );
+  window.addEventListener(
+    "keyup",
+    (event) => {
+      exitMatcher?.handleKeyUp(event, Date.now());
+    },
+    true,
+  );
+  window.addEventListener("blur", () => {
+    exitMatcher?.reset();
+  });
   window.addEventListener("message", (event) => {
-    if (event.source === window.parent && event.data?.rakazoScreenFocus) {
+    const data = event.data;
+    if (
+      event.source !== window.parent ||
+      !data ||
+      typeof data !== "object" ||
+      Object.keys(data).length !== 1
+    ) {
+      return;
+    }
+    if (data.rakazoScreenFocus === true) {
       document.getElementById("session")?.focus();
+      return;
+    }
+    if ("rakazoScreenExitShortcut" in data) {
+      const next = data.rakazoScreenExitShortcut;
+      if (next === null || EXIT_SHORTCUTS.has(next)) {
+        exitMatcher = next ? createComputerExitMatcher(next) : null;
+      }
     }
   });
   window.addEventListener("pagehide", () => session.stop());

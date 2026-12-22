@@ -1,5 +1,13 @@
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import type {
+  ComputerExitKeyEvent,
+  ComputerExitShortcut,
+} from "@rakazo/core/computer-exit-matcher";
+import {
+  createComputerExitMatcher,
+  DOUBLE_TAP_EXIT_WINDOW_MS,
+} from "@rakazo/core/computer-exit-matcher";
+import { describe, expect, it, vi } from "vitest";
 import {
   collectNovncHtml,
   injectNovncStorageShim,
@@ -566,5 +574,178 @@ describe("noVNC frame state report", () => {
     p.listeners.DOMContentLoaded?.();
     p.mutate();
     expect(p.posted).toEqual([{ rakazoScreen: "loading" }]);
+  });
+
+  type ExitStep =
+    | { type: "down" | "up"; at: number; event: ComputerExitKeyEvent }
+    | { type: "blur"; at: number };
+
+  const down = (at: number, key: string, extra: Partial<ComputerExitKeyEvent> = {}): ExitStep => ({
+    type: "down",
+    at,
+    event: { key, ...extra },
+  });
+  const up = (at: number, key: string, extra: Partial<ComputerExitKeyEvent> = {}): ExitStep => ({
+    type: "up",
+    at,
+    event: { key, ...extra },
+  });
+  const W = DOUBLE_TAP_EXIT_WINDOW_MS;
+  const EXIT_VECTORS: readonly {
+    name: string;
+    shortcut: ComputerExitShortcut;
+    steps: ExitStep[];
+    exits: number;
+  }[] = [
+    {
+      name: "double-tap Alt within window and resets after match",
+      shortcut: "double_alt",
+      steps: [
+        down(0, "Alt", { altKey: true }),
+        up(60, "Alt"),
+        down(W, "Alt", { altKey: true }),
+        up(W + 50, "Alt"),
+        down(W + 100, "Alt", { altKey: true }),
+        up(W + 140, "Alt"),
+        down(W * 2 + 101, "Alt", { altKey: true }),
+      ],
+      exits: 1,
+    },
+    {
+      name: "rejects long hold followed by quick tap",
+      shortcut: "double_ctrl",
+      steps: [
+        down(0, "Control", { ctrlKey: true }),
+        up(W + 1, "Control"),
+        down(W + 40, "Control", { ctrlKey: true }),
+      ],
+      exits: 0,
+    },
+    {
+      name: "cancels on auto-repeat through the next down",
+      shortcut: "double_ctrl",
+      steps: [
+        down(0, "Control", { ctrlKey: true }),
+        down(100, "Control", { ctrlKey: true, repeat: true }),
+        up(120, "Control"),
+        down(180, "Control", { ctrlKey: true }),
+      ],
+      exits: 0,
+    },
+    {
+      name: "rejects wrong modifier and extra modifier",
+      shortcut: "double_alt",
+      steps: [
+        down(0, "Control", { ctrlKey: true }),
+        up(40, "Control"),
+        down(100, "Control", { ctrlKey: true }),
+        down(200, "Alt", { altKey: true, shiftKey: true }),
+        up(240, "Alt", { shiftKey: true }),
+        down(280, "Alt", { altKey: true }),
+      ],
+      exits: 0,
+    },
+    {
+      name: "cancels on intervening key during hold or between taps",
+      shortcut: "double_alt",
+      steps: [
+        down(0, "Alt", { altKey: true }),
+        down(40, "Tab", { altKey: true }),
+        up(80, "Tab"),
+        up(100, "Alt"),
+        down(180, "Alt", { altKey: true }),
+        up(220, "Alt"),
+        down(260, "a"),
+        down(300, "Alt", { altKey: true }),
+      ],
+      exits: 0,
+    },
+    {
+      name: "cancels on IME composition and blur",
+      shortcut: "double_ctrl",
+      steps: [
+        down(0, "Control", { ctrlKey: true }),
+        up(40, "Control"),
+        down(100, "Control", { ctrlKey: true, keyCode: 229 }),
+        down(150, "Control", { ctrlKey: true }),
+        up(190, "Control"),
+        down(220, "Control", { ctrlKey: true, isComposing: true }),
+        down(250, "Control", { ctrlKey: true }),
+        up(290, "Control"),
+        { type: "blur", at: 310 },
+        down(340, "Control", { ctrlKey: true }),
+      ],
+      exits: 0,
+    },
+    {
+      name: "matches only clean Shift+Escape when selected",
+      shortcut: "shift_escape",
+      steps: [
+        down(0, "Escape"),
+        down(10, "Escape", { shiftKey: true, ctrlKey: true }),
+        down(20, "Escape", { shiftKey: true, repeat: true }),
+        down(30, "Escape", { shiftKey: true, isComposing: true }),
+        down(40, "Escape", { shiftKey: true, defaultPrevented: true }),
+        down(50, "Escape", { shiftKey: true }),
+      ],
+      exits: 1,
+    },
+  ];
+
+  it("matches exit vectors consistently in the shared matcher and noVNC bridge", () => {
+    const p = page({ nativeApp: true });
+    const message = p.windowListeners.message!;
+    // Reject untrusted sources, invalid values, and multi-key payloads.
+    message({ source: {}, data: { rakazoScreenExitShortcut: "shift_escape" } });
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "escape" } });
+    message({ source: p.parent, data: { rakazoScreenExitShortcut: "shift_escape", extra: 1 } });
+    p.windowListeners.keydown?.({ key: "Escape", shiftKey: true });
+    expect(p.posted.some((m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit")).toBe(
+      false,
+    );
+
+    const nowSpy = vi.spyOn(Date, "now");
+    try {
+      for (const vector of EXIT_VECTORS) {
+        const matcher = createComputerExitMatcher(vector.shortcut);
+        let matcherExits = 0;
+        for (const step of vector.steps) {
+          if (step.type === "down" && matcher.handleKeyDown(step.event, step.at)) {
+            matcherExits += 1;
+          } else if (step.type === "up") {
+            matcher.handleKeyUp(step.event, step.at);
+          } else if (step.type === "blur") {
+            matcher.reset();
+          }
+        }
+        expect(matcherExits, `matcher: ${vector.name}`).toBe(vector.exits);
+
+        const exitsBefore = p.posted.filter(
+          (m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit",
+        ).length;
+        const prevented: string[] = [];
+        message({ source: p.parent, data: { rakazoScreenExitShortcut: vector.shortcut } });
+        for (const step of vector.steps) {
+          nowSpy.mockReturnValue(step.at);
+          if (step.type === "blur") {
+            p.windowListeners.blur?.({});
+          } else {
+            p.windowListeners[step.type === "down" ? "keydown" : "keyup"]?.({
+              ...step.event,
+              preventDefault: () => prevented.push(step.event.key),
+              stopImmediatePropagation: () => undefined,
+            });
+          }
+        }
+        const exitsAfter = p.posted.filter(
+          (m) => (m as { rakazoScreen?: string }).rakazoScreen === "exit",
+        ).length;
+        expect(exitsAfter - exitsBefore, `noVNC: ${vector.name}`).toBe(vector.exits);
+        expect(prevented.length, `prevented: ${vector.name}`).toBe(vector.exits);
+      }
+      expect(p.nativePosted.some((m) => String(m).includes("exit"))).toBe(false);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

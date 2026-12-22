@@ -17,6 +17,9 @@ vi.mock("@rakazo/ui-web", () => ({
   }: ComponentProps<"button"> & { variant?: string; size?: string }) => (
     <button type="button" {...props} />
   ),
+  Kbd: (props: ComponentProps<"kbd">) => <kbd {...props} />,
+  KbdGroup: (props: ComponentProps<"kbd">) => <kbd {...props} />,
+  OptionSelect: () => null,
 }));
 vi.mock("../../../components/computers/SaveScreenshotButton", () => ({
   SaveScreenshotButton: ({ botId }: { botId: string }) => (
@@ -34,6 +37,7 @@ vi.mock("../../../components/teach/TeachRecordingChrome", () => ({
   TeachStopButton: () => null,
 }));
 
+import { computerExitShortcutPreference } from "../../../lib/preferences/computer-exit-shortcut-pref";
 import { ComputerOverlay } from "./computer-overlay";
 
 let container: HTMLDivElement;
@@ -161,4 +165,29 @@ it("offers to save a screenshot of a running computer, whatever its frame is doi
 it("offers no screenshot of the user's own machine, which has no screen in the app", async () => {
   await render("running", vi.fn(), { ownMachine: true });
   expect(container.querySelector('[data-testid="save-screenshot"]')).toBeNull();
+});
+
+it("shows the active exit shortcut hint on the control bar and updates with preference", async () => {
+  const hint = () => container.querySelector('[data-testid="computer-exit-shortcut-hint"]');
+  const close = () => container.querySelector<HTMLButtonElement>("[data-computer-close]");
+  try {
+    await act(async () => {
+      computerExitShortcutPreference.set("shift_escape");
+    });
+    await render("running");
+    expect(hint()?.textContent).toContain("Exit");
+    expect(hint()?.textContent).toContain("Shift");
+    expect(hint()?.textContent).toContain("Esc");
+    expect(close()?.getAttribute("title")).toBe("Close computer (Shift+Escape)");
+
+    await act(async () => {
+      computerExitShortcutPreference.set("double_ctrl");
+    });
+    expect(hint()?.textContent).toContain("Ctrl");
+    expect(close()?.getAttribute("title")).toBe("Close computer (Double-tap Control)");
+  } finally {
+    await act(async () => {
+      computerExitShortcutPreference.set(null);
+    });
+  }
 });

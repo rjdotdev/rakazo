@@ -65,6 +65,8 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => ({
   ),
   ToggleGroup: (await importOriginal<typeof UiWeb>()).ToggleGroup,
   ToggleGroupItem: (await importOriginal<typeof UiWeb>()).ToggleGroupItem,
+  Kbd: (await importOriginal<typeof UiWeb>()).Kbd,
+  KbdGroup: (await importOriginal<typeof UiWeb>()).KbdGroup,
   OptionSelect: (await importOriginal<typeof UiWeb>()).OptionSelect,
   cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
 }));

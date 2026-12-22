@@ -624,6 +624,7 @@ export function useComputerState({
     setComputerError,
     computerErrorFromScreen,
     setComputerErrorFromScreen,
+    screenFrame,
     setScreenFrame,
     // A fresh single-use sign-in may change only the URL fragment, which would not reload the frame.
     screenFrameKey: screen.singleUseSignIn

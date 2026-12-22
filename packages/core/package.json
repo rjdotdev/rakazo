@@ -295,6 +295,11 @@
       "development": "./src/messages/email-markdown.ts",
       "default": "./src/messages/email-markdown.ts"
     },
+    "./computer-exit-matcher": {
+      "types": "./src/computers/computer-exit-matcher.d.ts",
+      "development": "./src/computers/computer-exit-matcher.js",
+      "default": "./src/computers/computer-exit-matcher.js"
+    },
     "./screen-reconnect": {
       "types": "./src/computers/screen-reconnect.ts",
       "development": "./src/computers/screen-reconnect.ts",

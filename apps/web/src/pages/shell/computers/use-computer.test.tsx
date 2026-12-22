@@ -797,6 +797,243 @@ it("closes the computer view on Escape, but not on the Escape that ends an IME c
   expect(dismissReply).toHaveBeenCalledOnce();
 });
 
+it("exits the computer view on the selected exit chord without swallowing non-selected chords", async () => {
+  const { computerExitShortcutPreference } = await import(
+    "../../../lib/preferences/computer-exit-shortcut-pref"
+  );
+  function Controls() {
+    state = useComputerState({
+      rpc: {} as never,
+      panel: null,
+      activeId: undefined,
+      activeBotId: { current: undefined },
+    });
+    useComputerControls({
+      rpc: {} as never,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [],
+      botsRef: { current: [] },
+      activeBotId: { current: undefined },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  const dispatch = async (type: "keydown" | "keyup", init: KeyboardEventInit) => {
+    const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+    await act(async () => {
+      document.dispatchEvent(event);
+    });
+    return event;
+  };
+  try {
+    await act(async () => {
+      computerExitShortcutPreference.set("double_ctrl");
+      root.render(<Controls />);
+    });
+    await act(async () => state.setComputerOpen(true));
+
+    // Shift+Escape is ignored when double_ctrl is selected.
+    const ignoredShiftEsc = await dispatch("keydown", { key: "Escape", shiftKey: true });
+    expect(ignoredShiftEsc.defaultPrevented).toBe(false);
+    expect(state.computerOpen).toBe(true);
+
+    // Normal keys are never swallowed.
+    const normalKey = await dispatch("keydown", { key: "a" });
+    expect(normalKey.defaultPrevented).toBe(false);
+    expect(state.computerOpen).toBe(true);
+
+    // Double-tap Control closes fullscreen.
+    await dispatch("keydown", { key: "Control", ctrlKey: true });
+    await dispatch("keyup", { key: "Control" });
+    const exitCtrl = await dispatch("keydown", { key: "Control", ctrlKey: true });
+    expect(exitCtrl.defaultPrevented).toBe(true);
+    expect(state.computerOpen).toBe(false);
+
+    // Switching to Shift+Escape matches Shift+Escape and ignores double-tap Control.
+    await act(async () => {
+      computerExitShortcutPreference.set("shift_escape");
+      state.setComputerOpen(true);
+    });
+    await dispatch("keydown", { key: "Control", ctrlKey: true });
+    await dispatch("keyup", { key: "Control" });
+    const ignoredCtrl = await dispatch("keydown", { key: "Control", ctrlKey: true });
+    expect(ignoredCtrl.defaultPrevented).toBe(false);
+    expect(state.computerOpen).toBe(true);
+
+    const exitShiftEsc = await dispatch("keydown", { key: "Escape", shiftKey: true });
+    expect(exitShiftEsc.defaultPrevented).toBe(true);
+    expect(state.computerOpen).toBe(false);
+  } finally {
+    await act(async () => {
+      computerExitShortcutPreference.set(null);
+    });
+  }
+});
+
+it("syncs the selected exit shortcut to the screen frame and exits only on messages from that frame", async () => {
+  const { computerExitShortcutPreference } = await import(
+    "../../../lib/preferences/computer-exit-shortcut-pref"
+  );
+  const posted: unknown[] = [];
+  const frameWindow = { postMessage: (data: unknown) => posted.push(data) } as unknown as Window;
+  const frame = document.createElement("iframe");
+  Object.defineProperty(frame, "contentWindow", { value: frameWindow });
+  function Controls() {
+    state = useComputerState({
+      rpc: {} as never,
+      panel: null,
+      activeId: undefined,
+      activeBotId: { current: undefined },
+    });
+    useComputerControls({
+      rpc: {} as never,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [],
+      botsRef: { current: [] },
+      activeBotId: { current: undefined },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return null;
+  }
+  try {
+    await act(async () => {
+      computerExitShortcutPreference.set("double_alt");
+      root.render(<Controls />);
+    });
+    await act(async () => {
+      state.setScreenFrame(frame);
+      state.setComputerOpen(true);
+    });
+    expect(posted.at(-1)).toEqual({ rakazoScreenExitShortcut: "double_alt" });
+
+    await act(async () => {
+      computerExitShortcutPreference.set("shift_escape");
+    });
+    expect(posted.at(-1)).toEqual({ rakazoScreenExitShortcut: "shift_escape" });
+
+    // Ignore exit messages from unrelated windows.
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { rakazoScreen: "exit" },
+          source: {} as Window,
+        }),
+      );
+    });
+    expect(state.computerOpen).toBe(true);
+
+    // Exit cleanly when the active screen frame posts exit.
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { rakazoScreen: "exit" },
+          source: frameWindow,
+        }),
+      );
+    });
+    expect(state.computerOpen).toBe(false);
+    expect(posted.at(-1)).toEqual({ rakazoScreenExitShortcut: null });
+  } finally {
+    await act(async () => {
+      computerExitShortcutPreference.set(null);
+    });
+  }
+});
+
+it("lets Shift+Escape exit fullscreen while TeachCaptureOverlay is mounted", async () => {
+  const { computerExitShortcutPreference } = await import(
+    "../../../lib/preferences/computer-exit-shortcut-pref"
+  );
+  const { TeachCaptureOverlay } = await import("../../../components/teach/TeachCaptureOverlay");
+  const skill = {
+    id: "skill-1",
+    botId: "bot-1",
+    name: "Demo",
+    goal: "Demo",
+    status: "recording",
+    playbook: {
+      whenToUse: "",
+      inputs: [],
+      steps: [],
+      howToCheck: "",
+      whatToReturn: "",
+      approvalBoundaries: "",
+      failureHandling: "",
+    },
+    recording: { events: [], snapshots: [] },
+    startedAt: "2026-01-01T00:00:00.000Z",
+    expiresAt: "2026-01-01T00:10:00.000Z",
+    stoppedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  } as never;
+  function ControlsWithTeach() {
+    state = useComputerState({
+      rpc: {} as never,
+      panel: null,
+      activeId: undefined,
+      activeBotId: { current: undefined },
+    });
+    useComputerControls({
+      rpc: {} as never,
+      state,
+      panel: null,
+      active: undefined,
+      bots: [],
+      botsRef: { current: [] },
+      activeBotId: { current: undefined },
+      activeGroupId: { current: undefined },
+      runStatus: undefined,
+      sandboxProvider: undefined,
+      refreshThread: vi.fn(),
+      refreshGroupThread: vi.fn(),
+      onUpgrade: vi.fn(),
+      onSendError: vi.fn(),
+    });
+    return <TeachCaptureOverlay botId="bot-1" skill={skill} enabled={state.computerOpen} />;
+  }
+  try {
+    await act(async () => {
+      computerExitShortcutPreference.set("shift_escape");
+      root.render(<ControlsWithTeach />);
+    });
+    await act(async () => {
+      state.setComputerOpen(true);
+    });
+    await act(async () => {
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Escape",
+          shiftKey: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(state.computerOpen).toBe(false);
+  } finally {
+    await act(async () => {
+      computerExitShortcutPreference.set(null);
+    });
+  }
+});
+
 it("reads a running computer's screen for the bot panel without keeping it awake or waking it", async () => {
   const rpc = {
     computer: {

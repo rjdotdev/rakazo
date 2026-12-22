@@ -64,6 +64,10 @@ import {
   deviceChatPreferences,
   useChatPreferences,
 } from "../../lib/preferences/chat-preferences";
+import {
+  computerExitShortcutPreference,
+  resolveComputerExitShortcut,
+} from "../../lib/preferences/computer-exit-shortcut-pref";
 import { remoteImagesPreference } from "../../lib/preferences/remote-images-preference";
 import { useQueryUserId, useSave, useSpaceQueries } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -71,8 +75,10 @@ import { authErrorText } from "../../lib/query/user-error";
 import { useOrganizations } from "../../lib/spaces/organizations";
 import { AvatarPackPicker } from "../shell/bots/avatar-pack-picker";
 import { CustomAvatarsOption } from "../shell/bots/custom-avatars-option";
+import { isApplePlatform } from "../shell/shell-shortcuts";
 import { AppearancePicker } from "./AppearancePicker";
 import { AppIconPicker } from "./AppIconPicker";
+import { ComputerExitShortcutPicker } from "./ComputerExitShortcut";
 import { ServerAdminRow } from "./ServerAdminRow";
 
 export type SettingsGeneralProps = {
@@ -151,6 +157,10 @@ export function GeneralSettingsPanels({
   const showToolActivity = toolActivityPreference.use();
   const enterToSend = composerEnterToSendPreference.use();
   const loadRemoteImages = remoteImagesPreference.use();
+  const savedComputerExitShortcut = computerExitShortcutPreference.use();
+  const apple = isApplePlatform();
+  const computerExitShortcut = resolveComputerExitShortcut(savedComputerExitShortcut, apple);
+  const exitShortcutId = useId();
   const timezoneId = useId();
   const showPassword = Boolean(
     accountSecurity?.hasPassword && accountSecurity.passwordChangeEnabled !== false,
@@ -478,6 +488,21 @@ export function GeneralSettingsPanels({
             onCheckedChange={(openLinksWithoutPrompt) => chatSave.run({ openLinksWithoutPrompt })}
           />
         ) : null}
+      </SettingsGroup>
+
+      <SettingsGroup title={<Trans>Input</Trans>}>
+        <SettingsRow
+          label={<Trans>Exit fullscreen computer</Trans>}
+          labelFor={exitShortcutId}
+          control={
+            <ComputerExitShortcutPicker
+              id={exitShortcutId}
+              apple={apple}
+              value={computerExitShortcut}
+              onChange={(next) => computerExitShortcutPreference.set(next)}
+            />
+          }
+        />
       </SettingsGroup>
 
       {desktopBridge() && me?.chatPreferences?.notificationSounds !== undefined ? (

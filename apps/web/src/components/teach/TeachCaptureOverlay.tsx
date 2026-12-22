@@ -1,7 +1,13 @@
 import type { TaughtSkill } from "@rakazo/contracts";
 import { DEFAULT_COMPUTER_SCREEN, mapTeachPointer, teachCaptureKey } from "@rakazo/core";
+import { isShiftEscapeExitChord } from "@rakazo/core/computer-exit-matcher";
 import { useEffect, useRef } from "react";
+import {
+  computerExitShortcutPreference,
+  resolveComputerExitShortcut,
+} from "../../lib/preferences/computer-exit-shortcut-pref";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
+import { isApplePlatform } from "../../pages/shell/shell-shortcuts";
 import { enqueueTeachComputerInput } from "./teach-computer-input-chain";
 
 // An Escape inside one of these belongs to that popup, not to the demo.
@@ -167,6 +173,13 @@ export function TeachCaptureOverlay({
         event.target instanceof HTMLElement &&
         event.target.closest(POPUP_SELECTOR)
       ) {
+        return;
+      }
+      const exitShortcut = resolveComputerExitShortcut(
+        computerExitShortcutPreference.get(),
+        isApplePlatform(),
+      );
+      if (isShiftEscapeExitChord(event, exitShortcut)) {
         return;
       }
       const key = teachCaptureKey(event.key, event);
