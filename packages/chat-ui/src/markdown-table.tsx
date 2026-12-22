@@ -145,12 +145,7 @@ export const TableCard = memo(function TableCard({
     const blob = new Blob([`\uFEFF${tableToCsv(columns, sortedRows)}`], {
       type: "text/csv;charset=utf-8",
     });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "table.csv";
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+    downloadBlob("table.csv", blob);
   };
 
   const tableView = (
@@ -442,7 +437,16 @@ function SortIndicator({ direction }: { direction: TableSortDirection | null }) 
   );
 }
 
-function DownloadIcon() {
+export function downloadBlob(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1_000);
+}
+
+export function DownloadIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path

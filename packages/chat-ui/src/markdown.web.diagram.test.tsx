@@ -50,6 +50,9 @@ afterEach(async () => {
   });
   container.remove();
   delete document.documentElement.dataset.theme;
+  Reflect.deleteProperty(navigator, "clipboard");
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
@@ -157,5 +160,66 @@ describe("web markdown diagrams", () => {
       expect.objectContaining({ darkMode: false }),
     );
     expect(container.querySelector('[data-testid="chat-diagram"] img')).not.toBeNull();
+  });
+
+  function stubPng() {
+    const canvases: HTMLCanvasElement[] = [];
+    HTMLImageElement.prototype.decode = async () => {};
+    vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(5_000);
+    vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(5_000);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      scale: vi.fn(),
+      fillRect: vi.fn(),
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function (
+      this: HTMLCanvasElement,
+      done,
+    ) {
+      canvases.push(this);
+      done(new Blob(["png"]));
+    });
+    return canvases;
+  }
+
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+
+  it("writes the PNG inside the click, within canvas limits, and recovers from a refusal", async () => {
+    const canvases = stubPng();
+    const items: Array<Record<string, Promise<Blob>>> = [];
+    const write = vi.fn().mockRejectedValueOnce(new Error("denied")).mockResolvedValue(undefined);
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(item: Record<string, Promise<Blob>>) {
+          items.push(item);
+        }
+      },
+    );
+    Object.defineProperty(navigator, "clipboard", { value: { write }, configurable: true });
+    await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
+
+    act(() => button("Copy image")?.click());
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => await flush());
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("Could not export PNG.");
+
+    await act(async () => button("Copy image")?.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Copied")?.disabled).toBe(false);
+    await expect(items[1]?.["image/png"]).resolves.toBeInstanceOf(Blob);
+    expect([canvases[0]?.width, canvases[0]?.height]).toEqual([4_096, 4_096]);
+  });
+
+  it("downloads the PNG, and offers no image copy without ClipboardItem", async () => {
+    stubPng();
+    URL.createObjectURL = vi.fn(() => "blob:diagram");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await render(`\`\`\`mermaid\n${freshDiagram()}\n\`\`\``);
+
+    expect(button("Copy image")).toBeNull();
+    await act(async () => button("Download PNG")?.click());
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("diagram.png");
   });
 });

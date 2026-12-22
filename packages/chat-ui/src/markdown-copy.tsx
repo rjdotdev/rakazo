@@ -10,6 +10,9 @@ export type MarkdownCopy = {
   copied: string;
   copyCode: string;
   copyDiagramSource: string;
+  copyDiagramImage: string;
+  downloadDiagramPng: string;
+  diagramPngFailed: string;
   /** Scrollable regions and the expanded dialog's title. */
   table: string;
   markdownTable: string;
@@ -30,6 +33,9 @@ export const defaultMarkdownCopy: MarkdownCopy = {
   copied: "Copied",
   copyCode: "Copy code",
   copyDiagramSource: "Copy diagram source",
+  copyDiagramImage: "Copy image",
+  downloadDiagramPng: "Download PNG",
+  diagramPngFailed: "Could not export PNG.",
   table: "Table",
   markdownTable: "Markdown table",
   noRows: "No rows",

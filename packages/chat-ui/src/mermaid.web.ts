@@ -113,6 +113,37 @@ function readAppearance(): ResolvedAppearance {
   return document.documentElement.dataset.theme === "light" ? "light" : "dark";
 }
 
+const PNG_PADDING = 24;
+const PNG_MAX_SIDE = 8_192;
+const PNG_MAX_PIXELS = 16_777_216;
+
+/** Draws a diagram image on the card colour, at least 2x unless that exceeds canvas limits. */
+export async function mermaidPng(image: HTMLImageElement): Promise<Blob> {
+  await image.decode();
+  const width = image.naturalWidth + PNG_PADDING * 2;
+  const height = image.naturalHeight + PNG_PADDING * 2;
+  const scale = Math.min(
+    Math.max(2, window.devicePixelRatio),
+    PNG_MAX_SIDE / Math.max(width, height),
+    Math.sqrt(PNG_MAX_PIXELS / (width * height)),
+  );
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.floor(width * scale);
+  canvas.height = Math.floor(height * scale);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("Canvas is unavailable");
+  context.scale(scale, scale);
+  context.fillStyle = webTokensForAppearance(readAppearance()).card;
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, PNG_PADDING, PNG_PADDING, image.naturalWidth, image.naturalHeight);
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => (blob ? resolve(blob) : reject(new Error("PNG export failed"))),
+      "image/png",
+    );
+  });
+}
+
 function subscribeAppearance(onChange: () => void) {
   const observer = new MutationObserver(onChange);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });

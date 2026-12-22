@@ -59,6 +59,7 @@ import {
   useLinkFavicon,
 } from "./markdown";
 import { useMarkdownCopy } from "./markdown-copy";
+import { DiagramActions } from "./markdown-diagram-actions.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
 import { chatMathSyntax, rehypeDisplayMath } from "./markdown-math";
 import { MarkdownMath } from "./markdown-math.web";
@@ -201,6 +202,7 @@ function mermaidFenceSource(node: MarkdownHast | undefined): string | undefined 
 function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactNode }) {
   const copy = useMarkdownCopy();
   const svg = useMermaidSvg(source);
+  const imageRef = useRef<HTMLImageElement>(null);
   const readSource = useCallback(() => source, [source]);
   const image = svg ? mermaidSvgImage(svg) : undefined;
   // Rendering, or source Mermaid cannot draw: the code block keeps the content readable.
@@ -210,6 +212,7 @@ function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactN
       <figure className="rk-chat-markdown-diagram" data-testid="chat-diagram">
         {/* An image, not inline SVG: nothing in a diagram can script or style the page. */}
         <img
+          ref={imageRef}
           src={image.src}
           width={image.width}
           height={image.height}
@@ -217,7 +220,9 @@ function MermaidDiagram({ source, fallback }: { source: string; fallback: ReactN
           style={{ "--rk-diagram-width": `${image.width}px` } as CSSProperties}
         />
       </figure>
-      <CopyButton read={readSource} label={copy.copyDiagramSource} />
+      <DiagramActions imageRef={imageRef}>
+        <CopyButton read={readSource} label={copy.copyDiagramSource} />
+      </DiagramActions>
     </div>
   );
 }
