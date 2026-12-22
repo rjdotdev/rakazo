@@ -73,9 +73,11 @@ function ScopePicker({
 export function MemorySettingsOverlay({
   onBusyChange,
   onOpenBot,
+  openSpaceId,
 }: {
   onBusyChange?: (busy: boolean) => void;
   onOpenBot?: (bot: Bot) => void;
+  openSpaceId?: string | null;
 }) {
   const [openSpace, setOpenSpace] = useState<{ id: string; name: string } | null>(null);
   const [providerBusy, setProviderBusy] = useState(false);
@@ -99,7 +101,7 @@ export function MemorySettingsOverlay({
           ) : (
             <>
               <SharedNotesSettings onOpenSpace={setOpenSpace} />
-              <ImportMemory onOpenBot={onOpenBot} />
+              <ImportMemory spaceId={openSpaceId} onOpenBot={onOpenBot} />
             </>
           )}
           {/* Keep the provider panel mounted while viewing shared memory so drafts and in-flight saves persist. */}

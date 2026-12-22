@@ -20,14 +20,19 @@ import { useId, useRef, useState } from "react";
 import { CopyButton } from "../../components/CopyButton";
 import { SettingsGroup, SettingsListRow } from "../../components/settings/SettingsRows";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
-import { selectedSpaceId } from "../../lib/query/rpc";
 import { SpaceRpcProvider } from "../../lib/query/space-rpc";
 
 /** Brings another assistant's notes in as an ordinary message that a bot saves to memory. */
-export function ImportMemory(props: { onOpenBot?: (bot: Bot) => void }) {
-  // Settings binds Memory to the default Space; bots are the shown Space's.
+export function ImportMemory({
+  spaceId,
+  ...props
+}: {
+  /** The Space this window shows. Settings itself binds Memory to the default one. */
+  spaceId?: string | null;
+  onOpenBot?: (bot: Bot) => void;
+}) {
   return (
-    <SpaceRpcProvider spaceId={selectedSpaceId()}>
+    <SpaceRpcProvider spaceId={spaceId}>
       <ImportMemoryRow {...props} />
     </SpaceRpcProvider>
   );

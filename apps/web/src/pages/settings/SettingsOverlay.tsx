@@ -34,7 +34,7 @@ import { desktopBridge } from "../../lib/platform/desktop";
 import { useQueryUserId } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
 import { selectedSpaceId } from "../../lib/query/rpc";
-import { SpaceRpcProvider } from "../../lib/query/space-rpc";
+import { SpaceRpcProvider, useBoundSpaceId } from "../../lib/query/space-rpc";
 import { useEventListener } from "../../lib/use-event-listener";
 import { ModelSettingsOverlay } from "../model-settings/ModelSettingsOverlay";
 import type { SettingsSpace } from "../shell/create-delete-dialogs";
@@ -134,6 +134,8 @@ export function SettingsOverlay({
   shellRpc: RpcClient;
 }) {
   const { t, i18n } = useLingui();
+  // The shell's Space, read above the provider below that rebinds it.
+  const openSpaceId = useBoundSpaceId();
   const panelRef = useRef<HTMLDivElement>(null);
   // State, not a ref: the overflow watcher must follow the nav when it remounts.
   const [nav, setNav] = useState<HTMLElement | null>(null);
@@ -600,6 +602,7 @@ export function SettingsOverlay({
                   ) : null}
                   {section === "memory" ? (
                     <MemorySettingsOverlay
+                      openSpaceId={openSpaceId}
                       onBusyChange={setMemoryBusy}
                       onOpenBot={(bot) => {
                         onClose();

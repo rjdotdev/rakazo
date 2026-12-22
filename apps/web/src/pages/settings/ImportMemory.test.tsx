@@ -10,13 +10,13 @@ import { expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({ list: vi.fn(), send: vi.fn() }));
 vi.mock("../../lib/query/rpc", () => {
   const client = { bots: { list: api.list }, threads: { send: api.send } };
-  // Settings binds this page to the default Space; the shell shows another one.
+  // Settings binds this page to the default Space, and another tab selected a third one.
   const fallback = { bots: { list: async () => [] } };
   return {
     rpc: fallback,
-    rpcForSpace: () => client,
+    rpcForSpace: (id: string) => (id === "space-shown" ? client : fallback),
     createSpaceRpc: () => fallback,
-    selectedSpaceId: () => "space-shown",
+    selectedSpaceId: () => "space-other-tab",
   };
 });
 
@@ -36,7 +36,7 @@ it("sends the reply to a bot in the shown Space as notes, and refuses one that d
     root.render(
       <QueryClientProvider client={new QueryClient()}>
         <SpaceRpcProvider spaceId={null}>
-          <ImportMemory onOpenBot={onOpenBot} />
+          <ImportMemory spaceId="space-shown" onOpenBot={onOpenBot} />
         </SpaceRpcProvider>
       </QueryClientProvider>,
     );
