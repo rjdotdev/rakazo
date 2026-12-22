@@ -1,8 +1,13 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createAppleMapSnapshot } from "./apple-map-snapshot.js";
+import { createAppleMapSnapshot, mapSnapshotFromEnv } from "./apple-map-snapshot.js";
 
 describe("Apple map snapshot", () => {
+  it("stays off, without stopping the server, when the key is malformed", () => {
+    const env = { APPLE_MAPS_TEAM_ID: "T", APPLE_MAPS_KEY_ID: "K", APPLE_MAPS_PRIVATE_KEY: "bad" };
+    expect(mapSnapshotFromEnv(env)).toBeUndefined();
+  });
+
   it("signs the exact path it sends, with the signature last", async () => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     let requested = "";

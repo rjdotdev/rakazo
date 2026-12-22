@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { pageViewerCode } from "../../../../packages/page-kit/src/compile";
-import { buildPageRuntime } from "../../../../packages/page-kit/src/runtime-build";
+import { pageViewerCode } from "@rakazo/page-kit/compile";
+import { buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 
 let runtime = "";
 test.beforeAll(async () => {

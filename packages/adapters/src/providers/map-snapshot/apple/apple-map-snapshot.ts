@@ -1,6 +1,7 @@
 import { createPrivateKey, sign } from "node:crypto";
 import type { MapSnapshotProvider } from "@rakazo/adapter-kit";
 import type { PageMapView } from "@rakazo/contracts";
+import { getLogger } from "@rakazo/logging";
 
 const ORIGIN = "https://snapshot.apple-mapkit.com";
 
@@ -45,5 +46,11 @@ export function mapSnapshotFromEnv(
   const keyId = env.APPLE_MAPS_KEY_ID?.trim();
   const privateKey = env.APPLE_MAPS_PRIVATE_KEY?.trim();
   if (!teamId || !keyId || !privateKey) return undefined;
-  return createAppleMapSnapshot({ teamId, keyId, privateKey });
+  try {
+    return createAppleMapSnapshot({ teamId, keyId, privateKey });
+  } catch {
+    // An optional feature must not stop the server. The error is dropped: it can quote the key.
+    getLogger().warn("Maps are off; APPLE_MAPS_PRIVATE_KEY is not a valid private key.");
+    return undefined;
+  }
 }
