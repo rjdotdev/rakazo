@@ -280,6 +280,100 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
     ).toMatchObject({ blocks: fixture.message.blocks });
   }
 
+  async function waitingWebApproval(kind = "web_fetch", trigger = "user") {
+    const effectId = randomUUID();
+    const fixture = await waitingCard(
+      {
+        kind: "ask",
+        text: "Open the website?",
+        status: "pending",
+        approvalEffectId: effectId,
+        actions: [
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ],
+      },
+      threadId,
+      botId,
+      trigger,
+    );
+    await system.externalEffect.create({
+      data: {
+        id: effectId,
+        runId: fixture.run.id,
+        spaceId: actor.spaceId,
+        kind,
+        status: "intended",
+        idempotencyKey: effectId,
+        request: { url: "https://example.test" },
+      },
+    });
+    return { ...fixture, effectId };
+  }
+
+  function sendApprovalCommand(
+    text: string,
+    replyToMessageId?: string,
+    clientNonce = randomUUID(),
+  ) {
+    return runAsTenant(actor, () =>
+      sendThreadMessage(
+        { prisma, sandbox: {} as never, events: { notify } as never, jobs: { enqueue } as never },
+        actor,
+        privateTarget(),
+        { text, replyToMessageId, clientNonce, allowApprovalCommands: true },
+      ),
+    );
+  }
+
+  it.each([
+    ["/approve", "approved"],
+    ["/deny", "denied"],
+  ])(
+    "settles one quoted approval with %s and replays the same receipt",
+    async (command, status) => {
+      const { run, message, effectId } = await waitingWebApproval();
+      const nonce = randomUUID();
+      const receipt = await sendApprovalCommand(command, message.id, nonce);
+      expect(receipt.runId).toBe(run.id);
+      await expect(sendApprovalCommand(command, message.id, nonce)).resolves.toEqual(receipt);
+      await expect(sendApprovalCommand(command, message.id)).rejects.toMatchObject({
+        kind: "CONFLICT",
+      });
+      expect(
+        await system.externalEffect.findUniqueOrThrow({ where: { id: effectId } }),
+      ).toMatchObject({
+        status,
+      });
+      expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(1);
+      expect(await system.run.count({ where: { threadId } })).toBe(1);
+    },
+  );
+
+  it("leaves approvals pending when the command is unquoted, ambiguous, or click-only", async () => {
+    const eligible = await waitingWebApproval();
+    await expect(sendApprovalCommand("/approve")).rejects.toMatchObject({ kind: "CONFLICT" });
+    const other = await waitingWebApproval("send_email");
+    await expect(sendApprovalCommand("/approve", eligible.message.id)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    await system.run.update({ where: { id: eligible.run.id }, data: { status: "cancelled" } });
+    await expect(sendApprovalCommand("/approve", eligible.message.id)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    await expect(sendApprovalCommand("/approve", other.message.id)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    await expectPending(other);
+    expect(await system.message.count({ where: { threadId, role: "user" } })).toBe(0);
+    await system.run.update({ where: { id: other.run.id }, data: { status: "cancelled" } });
+    const unattended = await waitingWebApproval("web_fetch", "routine");
+    await expect(sendApprovalCommand("/approve", unattended.message.id)).rejects.toMatchObject({
+      kind: "CONFLICT",
+    });
+    await expectPending(unattended);
+  });
+
   it.each(["created", "user"])(
     "only replays a saved question when continuing the same turn (%s)",
     async (trigger) => {

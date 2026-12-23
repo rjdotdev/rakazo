@@ -29,7 +29,6 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
-import { recordSecurityEvent } from "../account/security-events.js";
 import {
   currentBatchStandingApproval,
   saveStandingApprovals,
@@ -52,6 +51,7 @@ import {
   retireIntroTurnCheckpoint,
 } from "../runs/run-turn-checkpoint.js";
 import { publishSpaceChange } from "../spaces/space-changes.js";
+import { commandCanAnswerApproval, recordRunApprovalDecision } from "./approval-command.js";
 import { notifyCommittedEvent, notifyRealtime } from "./event-stream.js";
 import type { FinalizeRunResult } from "./events.js";
 import { appendEventInTransaction, transientRunEventsWhere } from "./events.js";
@@ -142,6 +142,8 @@ function resumePrompt(
 
 export interface AnswerRunInput {
   approvalEffectId?: string;
+  /** Server-only: a composer command, not a card-button answer. */
+  approvalCommand?: true;
   /** A composer message already accepted in this transaction, never client-supplied. */
   answerMessageId?: string;
   spaceId: string;
@@ -276,6 +278,7 @@ async function commitAnswerRunInput(
   const { entry: pendingAskEntry, ask: pendingAsk } = found;
   const approvalAsk = isApprovalAskBlock(pendingAsk);
   const secretAsk = isSecretAskBlock(pendingAsk);
+  if (input.approvalCommand && (!approvalAsk || secretAsk)) return null;
   const callId = callIdFromClientNonce(input.clientNonce);
   // Another client may have answered the previous question while this answer was in flight.
   if (callId && (approvalAsk || secretAsk)) return null;
@@ -358,6 +361,12 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
+    if (
+      input.approvalCommand &&
+      (!commandCanAnswerApproval(run, message, approvalEffect, input) ||
+        (await findPendingAsk(tx, input))?.messageId !== message.id)
+    )
+      return null;
     if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
       editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
       if (!editedDraft) return null;
@@ -647,19 +656,7 @@ export async function answerRunInput(
       : await commit();
 
   if (!committed) return false;
-  if (committed.approval) {
-    await recordSecurityEvent({
-      type: "approval.decided",
-      userId: input.answeredByUserId,
-      spaceId: input.spaceId,
-      metadata: {
-        decision: committed.approval.decision,
-        effectKind: committed.approval.effectKind,
-        effectId: committed.approval.effectId,
-        runId: input.runId,
-      },
-    });
-  }
+  await recordRunApprovalDecision(input, committed.approval);
   await notifyRealtime(realtime, committed.threadId, committed.seq);
   if (committed.approval?.effectKind === "send_email" && committed.approval.decision === "always")
     await publishSpaceChange(realtime, input.spaceId, "mail");
@@ -876,7 +873,15 @@ export async function eligibleWaitingTextAnswer(
 export async function answerWaitingRunWithTextInTransaction(
   tx: Prisma.TransactionClient,
   input: Parameters<typeof eligibleWaitingTextAnswer>[1],
-): Promise<{ threadId: string; seq: number } | null> {
+  approvalCommand?: "allow" | "deny",
+) {
+  if (approvalCommand && input.replyToMessageId)
+    return commitAnswerRunInput(tx, {
+      ...input,
+      messageId: input.replyToMessageId,
+      answer: approvalCommand,
+      approvalCommand: true,
+    });
   const messageId = await eligibleWaitingTextAnswer(tx, input);
   return messageId
     ? commitAnswerRunInput(tx, { ...input, messageId, answer: input.answer.trim() })

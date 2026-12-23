@@ -71,6 +71,11 @@ import {
   sendResult,
   sendRunClientNonce,
 } from "./send-receipt.js";
+import {
+  botComposerAnswers,
+  readComposerApprovalCommand,
+  recordComposerApproval,
+} from "./thread-approval-command.js";
 import type { ImageAdmissionRun } from "./thread-image-admission.js";
 import { assertThreadImageInput, sendAttachmentBlocks } from "./thread-image-admission.js";
 import type { ThreadTarget } from "./thread-target.js";
@@ -241,6 +246,7 @@ export async function sendThreadMessage(
   target: ThreadTarget,
   input: {
     text?: string;
+    allowApprovalCommands?: true;
     meetingTranscript?: string;
     artifactIds?: string[];
     imageHandling?: "confirm" | "file";
@@ -278,6 +284,7 @@ export async function sendThreadMessage(
   // Live events carry the call id so a spoken turn joins the call card on first
   // paint; without it the bubble shows loose until a refetch reads the nonce.
   const callId = callIdFromClientNonce(input.clientNonce);
+  const approvalCommand = readComposerApprovalCommand(input, target.kind, callId);
   const requestedReplyQuote = input.replyQuote?.trim() || undefined;
   if (requestedReplyQuote && !input.replyToMessageId) {
     throw new ORPCError("BAD_REQUEST", { message: "replyQuote requires replyToMessageId." });
@@ -485,31 +492,18 @@ export async function sendThreadMessage(
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
-        const answered: typeof activeRuns = [];
-        const targetedRunId = targetedQuestionRun(activeRuns);
-        // Someone else's question stays on its card; this message starts the sender's own run.
-        for (const run of activeRuns.filter(
-          (run) =>
-            !input.meetingTranscript &&
-            !stopping &&
-            run.status === "waiting_input" &&
-            run.userId === actor.userId,
-        )) {
-          if (targetedRunId && run.id !== targetedRunId) continue;
-          if (
-            await answerWaitingRunWithTextInTransaction(tx, {
-              ...composerAnswerInput(message),
-              runId: run.id,
-            })
-          )
-            answered.push({ ...run, status: "queued" });
-          else
-            await retireWaitingQuestionInTransaction(tx, {
-              ...composerAnswerInput(message),
-              botId: target.botId,
-              runId: run.id,
-            });
-        }
+        const { answered, approval } = await botComposerAnswers(
+          tx,
+          activeRuns,
+          composerAnswerInput(message),
+          {
+            botId: target.botId,
+            userId: actor.userId,
+            targetedRunId: targetedQuestionRun(activeRuns),
+            skip: Boolean(input.meetingTranscript) || stopping,
+            approvalCommand,
+          },
+        );
         if (answered.length) {
           const primary = answered[0];
           if (!primary) throw new IsolationError();
@@ -547,7 +541,7 @@ export async function sendThreadMessage(
               replyPreview,
             },
           });
-          return { message, runs: answered, routineRuns, eventSeq: event.seq };
+          return { message, runs: answered, routineRuns, eventSeq: event.seq, approval };
         }
         const holdingRuns = stopping
           ? activeRuns
@@ -969,6 +963,8 @@ export async function sendThreadMessage(
     await finishThreadStop(deps, actor, target, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
+  if ("approval" in committed && committed.approval)
+    await recordComposerApproval(actor, committed.approval);
   await deps.events.notify(target.threadId, committed.eventSeq);
   if (committed.runs.length > 0 || committed.routineRuns.length > 0)
     await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
