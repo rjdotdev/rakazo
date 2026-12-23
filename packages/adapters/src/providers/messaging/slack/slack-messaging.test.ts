@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
 import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
 import { slackChannelNames } from "./slack-messaging.js";
@@ -30,6 +30,7 @@ const slackResults: Record<string, () => Record<string, unknown>> = {
     permalink: "https://test.slack.com/archives/CTEST/p1700000000000002",
   }),
   "chat.delete": () => ({ ok: true }),
+  "assistant.threads.setStatus": () => ({ ok: true }),
 };
 
 function slackResponse(method: string): SlackResponse {
@@ -178,6 +179,46 @@ describe("Slack receipt", () => {
       await surface.shutdown();
     }
   });
+});
+
+describe("Slack working status", () => {
+  const surface = createSlackSurface();
+  const thread = "slack:CTEST:1700000000.000001";
+  const statusRequests = () =>
+    slack.requests.filter((request) => request.method === "assistant.threads.setStatus");
+
+  beforeEach(() => {
+    slack.requests.length = 0;
+    slack.results = {};
+  });
+  afterAll(() => surface.shutdown());
+
+  it("shows a status in the thread and clears it", async () => {
+    await surface.setWorkingStatus(thread, "is reading", context);
+    await surface.setWorkingStatus(thread, "", context);
+
+    const target = { token: "xoxb-fake", channel_id: "CTEST", thread_ts: "1700000000.000001" };
+    expect(statusRequests().map((request) => request.params)).toEqual([
+      { ...target, status: "is reading" },
+      { ...target, status: "" },
+    ]);
+  });
+
+  it("asks nothing of Slack for a direct message outside a thread", async () => {
+    await expect(surface.setWorkingStatus("slack:DTEST:", "is reading", context)).resolves.toBe(
+      false,
+    );
+    expect(statusRequests()).toEqual([]);
+  });
+
+  it.each(["missing_scope", "not_allowed_token_type"])(
+    "goes without a status when Slack answers %s",
+    async (error) => {
+      slack.results = { "assistant.threads.setStatus": { ok: false, error } };
+      await expect(surface.setWorkingStatus(thread, "is reading", context)).resolves.toBe(false);
+      expect(statusRequests()).toHaveLength(1);
+    },
+  );
 });
 
 describe("Slack channel names", () => {

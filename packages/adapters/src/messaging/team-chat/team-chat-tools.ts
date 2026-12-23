@@ -106,7 +106,7 @@ async function loadTeamChatScope(
 }
 
 /** A message someone wrote to the bot, not one it only overheard or another bot's. */
-function addressedToBot(waking: WakingMessage | null): waking is WakingMessage {
+export function addressedToBot(waking: WakingMessage | null): waking is WakingMessage {
   return Boolean(waking && waking.kind !== "ambient" && !waking.senderIsBot);
 }
 
@@ -142,7 +142,8 @@ async function teamChatRunScope(
   return scope && surface ? { ...scope, surface } : null;
 }
 
-async function runScope(ctx: RunContext) {
+/** The team-chat conversation a run answers in; null for any other run. */
+export async function runScope(ctx: RunContext) {
   const thread = await ctx.deps.prisma.thread.findUnique({
     where: { id: ctx.source.conversationThreadId ?? ctx.thread.id },
     select: { externalConversationId: true },
@@ -150,7 +151,7 @@ async function runScope(ctx: RunContext) {
   return thread && teamChatRunScope(ctx.deps, ctx.run, thread);
 }
 
-function adapterContext(ctx: RunContext, operation: string): AdapterContext {
+export function adapterContext(ctx: RunContext, operation: string): AdapterContext {
   return {
     operationId: `${ctx.run.id}:${operation}`,
     traceId: ctx.run.id,

@@ -191,7 +191,13 @@ async function runTurn(
     platforms: () => [
       {
         provider: "team",
-        capabilities: { direct: true, groups: true, receipt: null, broadcastReply: true },
+        capabilities: {
+          direct: true,
+          groups: true,
+          receipt: null,
+          broadcastReply: true,
+          workingStatus: true,
+        },
         // Parts of at most 10 characters, so a longer reply splits.
         outbound: { split: (body: string) => body.match(/.{1,10}/g) ?? [] },
       },
@@ -201,6 +207,7 @@ async function runTurn(
       teamChatSendsLeft -= 1;
       return { handle: "2.001" };
     }),
+    setWorkingStatus: vi.fn(async (_threadId: string, _status: string) => true),
   };
   let failMessage = options.failMessageOnce;
   const prisma = {
@@ -2397,6 +2404,28 @@ describe("a stray NO_RESPONSE on runs that must reply", () => {
     expect(teamChatSurface.sendToThread).toHaveBeenCalledTimes(posts);
     expect(savedText(finalizeRun)).toBe("");
     expect(streamedSentinel(append)).toBe(false);
+  });
+
+  it.each([
+    ["completes", {}],
+    ["fails", { runtimeFailure: true }],
+    ["is cancelled", { runtimeCancel: true }],
+  ])("shows its step in the team chat thread until the run %s", async (_label, ending) => {
+    const { teamChatSurface } = await runTurn("", false, undefined, [], "fyi", {
+      trigger: "messaging",
+      directChat: true,
+      teamChat: {},
+      runtimeEvents: [
+        { type: "tool", name: "web_search", args: { query: "secret" }, executionId: "call-1" },
+      ],
+      ...ending,
+    });
+    await vi.waitFor(() =>
+      expect(teamChatSurface.setWorkingStatus.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+        ["team:C1:1.001", "is searching the web"],
+        ["team:C1:1.001", ""],
+      ]),
+    );
   });
 
   it("ends silently on the sentinel when an attempt before a restart shared the answer", async () => {

@@ -873,6 +873,11 @@ export interface MessagingSurface {
    */
   acknowledge(threadId: string, handle: string, context: AdapterContext): Promise<void>;
   /**
+   * Shows `status` in a thread as what the bot is doing, or clears it when empty. False when the
+   * thread or the platform has no place to show one.
+   */
+  setWorkingStatus?(threadId: string, status: string, context: AdapterContext): Promise<boolean>;
+  /**
    * Up to `limit` messages posted in a thread before the `before` handle,
    * oldest first, normalized like inbound events. Absent when no platform can.
    */

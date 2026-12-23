@@ -20,6 +20,7 @@ import {
   resolveBotWorkspacePath,
 } from "../../computers/screens/computer-support.js";
 import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js";
+import { askingBotStatus } from "../../messaging/team-chat/team-chat-status.js";
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -391,6 +392,8 @@ export const messagingTools: ToolHandlers = {
       },
     );
     if (!sent.ok) return call.finish({ error: sent.error });
+    if (!args.intent || args.intent === "request" || args.intent === "question")
+      ctx.state.workingStatus?.show(askingBotStatus(sent.name));
     return call.finish({
       ok: true,
       botId: sent.botId,
