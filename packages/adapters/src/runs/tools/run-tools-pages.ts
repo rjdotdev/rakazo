@@ -276,10 +276,11 @@ export async function holdSharedPageSave(
   )
     return undefined;
   const newTitle = restored ? restored.title : parsedTitle?.data;
-  // A restore can swap the picture behind a name the source keeps.
+  // A restore can add, drop or swap a picture while the source stays the same.
   const shownImages = restored && page.versions[0] ? pageVersionImages(page.versions[0]) : {};
-  const swapped = Object.entries(restored ? pageVersionImages(restored) : {}).filter(
-    ([name, id]) => shownImages[name] !== undefined && shownImages[name] !== id,
+  const restoredImages = restored ? pageVersionImages(restored) : {};
+  const changedPictures = Object.keys({ ...shownImages, ...restoredImages }).filter(
+    (name) => shownImages[name] !== restoredImages[name],
   );
   const lines = [
     ...(restored ? [`Restore version ${restored.version}`] : []),
@@ -292,7 +293,7 @@ export async function holdSharedPageSave(
       : []),
     ...(await listAccessLines(ctx, current, proposed.source)),
     ...changedLines(current, proposed.source),
-    ...swapped.map(([name]) => `Image ${name}: the picture from that version`),
+    ...changedPictures.map((name) => `Image ${name}: as in that version`),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
     ).map(([name, source]) => `+ Image ${name}: ${source.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")}`),

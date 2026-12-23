@@ -449,20 +449,23 @@ describe("saving a shared page", () => {
       title: "Plan",
       visibility: "people",
       currentVersion: 2,
-      versions: [{ source: source("Plan"), images: { photo: "image-new" } }],
+      versions: [{ source: source("Plan"), images: { photo: "image-new", chart: "image-chart" } }],
     } as never);
     vi.mocked(prisma.pageVersion.findFirst).mockResolvedValue({
       version: 1,
       title: "Plan",
       source: source("Golf"),
-      images: { photo: "image-old" },
+      images: { map: "image-map", photo: "image-old" },
     } as never);
     expect(await holdSharedPageSave(ctx, held as never)).toBeUndefined();
     expect(held.fleetSummary?.lines).toEqual(
       expect.arrayContaining([
         "Restore version 1",
         expect.stringContaining("Golf"),
-        "Image photo: the picture from that version",
+        // Swapped, added and dropped.
+        "Image photo: as in that version",
+        "Image map: as in that version",
+        "Image chart: as in that version",
       ]),
     );
     expect(held.args).toMatchObject({ restore: 1, approvedVersion: 2 });
