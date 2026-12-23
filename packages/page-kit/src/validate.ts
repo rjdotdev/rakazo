@@ -87,6 +87,8 @@ const DECLARATION_ROLES: ReadonlySet<IdentifierRole | null> = new Set([
   IdentifierRole.ImportDeclaration,
 ]);
 
+const VALUE_ENDS = new Set([TokenType.comma, TokenType.braceR, TokenType.bracketR]);
+
 /**
  * Catches mistakes before the user sees the page, with line numbers the bot can act on. It is
  * not a security boundary: page code runs only inside the sandboxed viewer, which is the boundary.
@@ -123,26 +125,29 @@ export function checkPageSource(source: string): PageSourceCheck {
     if (Math.abs(value) > limit)
       mapProblems.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
   };
+  /** The number written whole after a token; NaN for anything computed. */
+  const literal = (after: number) => {
+    let end = after + 1;
+    while (end < tokens.length - 1 && !VALUE_ENDS.has(tokens[end]!.type)) end += 1;
+    return Number(source.slice(tokens[after]!.end, tokens[end]!.start));
+  };
   tokens.forEach((token, index) => {
     const text = source.slice(token.start, token.end);
     const line = lineOf(token.start);
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
-    // parseFloat reads a written number, sign and all, and is NaN for anything computed.
     if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
-      checkCoordinate(text, Number.parseFloat(source.slice(tokens[index + 1]!.end)), line);
+      checkCoordinate(text, literal(index + 1), line);
     } else if (
       tag === "PlaceMap" &&
       text === "center" &&
       tokens[index + 3]?.type === TokenType.bracketL
     ) {
-      const values = source
-        .slice(tokens[index + 3]!.end)
-        .split(",", 2)
-        .map(Number.parseFloat);
-      checkCoordinate("lat", values[0]!, line);
-      checkCoordinate("lng", values[1]!, line);
+      checkCoordinate("lat", literal(index + 3), line);
+      let comma = index + 4;
+      while (comma < tokens.length - 1 && !VALUE_ENDS.has(tokens[comma]!.type)) comma += 1;
+      checkCoordinate("lng", literal(comma), line);
     }
     if (
       token.type === TokenType.string &&

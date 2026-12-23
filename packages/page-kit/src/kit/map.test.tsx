@@ -88,9 +88,38 @@ describe("page map", () => {
 
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click());
     expect(posted.at(-1)!.view.zoom).toBe(zoom! + 1);
+    // A failed redraw of the same middle keeps the picture.
+    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
+    expect(host.querySelector("img")).not.toBeNull();
   });
 
-  it("rejects coordinates a page writes out of range", () => {
+  it("lists the places when a redraw elsewhere fails, or none can hold them all", () => {
+    const at = (...lngs: number[]) =>
+      act(() =>
+        root.render(
+          <PlaceMap markers={lngs.map((lng) => ({ lat: 0, lng, label: `At ${lng}` }))} />,
+        ),
+      );
+    at(0);
+    draw();
+    at(40);
+    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.textContent).toContain("At 40");
+
+    at(0);
+    draw();
+    at(0, 120);
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.textContent).toContain("At 120");
+  });
+
+  it("rejects coordinates a page writes out of range, not ones it computes", () => {
+    expect(
+      checkPageSource(
+        `export default () => <Page title="T"><PlaceMap center={[90 / 2, 360 - 300]} markers={[{ lat: 90 / 2, lng: 200 - 90 }]} /></Page>;`,
+      ),
+    ).toMatchObject({ ok: true });
     const check = checkPageSource(
       `export default () => <Page title="T"><PlaceMap center={[0, -200]} markers={[{ lat: 91, lng: 0 }]} /></Page>;`,
     );

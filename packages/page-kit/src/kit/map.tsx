@@ -66,11 +66,14 @@ function frame(points: LatLng[], width: number, height: number, center?: LatLng,
   const at = project(middle);
   const reach = (span: number, room: number) =>
     Math.log2(Math.max(room - 96, 48) / (2 * span * 256));
-  const fit = Math.min(
-    16,
-    reach(Math.max(0, ...spots.map((spot) => Math.abs(wrap(spot.x - at.x)))), width),
-    reach(Math.max(0, ...spots.map((spot) => Math.abs(spot.y - at.y))), height),
-  );
+  const dx = Math.max(0, ...spots.map((spot) => Math.abs(wrap(spot.x - at.x))));
+  const dy = Math.max(0, ...spots.map((spot) => Math.abs(spot.y - at.y)));
+  // Too spread out for any picture: the list shows every place instead.
+  const widest = 256 * 2 ** PAGE_MAP_MIN_ZOOM;
+  if (!Number.isFinite(zoom) && (2 * dx * widest > width || 2 * dy * widest > height)) {
+    return undefined;
+  }
+  const fit = Math.min(16, reach(dx, width), reach(dy, height));
   const level = Number.isFinite(zoom) ? Math.round(zoom!) : Math.floor(fit);
   return {
     lat: middle[0],
@@ -79,7 +82,10 @@ function frame(points: LatLng[], width: number, height: number, center?: LatLng,
   };
 }
 
-/** The host's picture of a view. The last one stays up until the next arrives. */
+/**
+ * The host's picture of a view. The last one stays up until the next arrives, or if a redraw of
+ * the same middle fails.
+ */
 function usePicture(view: PageMapView | undefined) {
   const [shown, setShown] = useState<PageMapPicture & { view: PageMapView }>();
   const key = view && JSON.stringify(view);
@@ -91,14 +97,19 @@ function usePicture(view: PageMapView | undefined) {
     function answer(event: MessageEvent) {
       const data = hostMessage(event);
       if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
-      if (typeof data.image !== "string") return;
+      if (typeof data.image !== "string") {
+        setShown((last) =>
+          last?.view.lat === asked.lat && last.view.lng === asked.lng ? last : undefined,
+        );
+        return;
+      }
       setShown({ view: asked, image: data.image, attribution: String(data.attribution) });
     }
     window.addEventListener("message", answer);
     window.parent?.postMessage({ type: "rakazo-page:map", id, view: asked }, "*");
     return () => window.removeEventListener("message", answer);
   }, [key]);
-  return shown;
+  return key ? shown : undefined;
 }
 
 /**
