@@ -789,6 +789,7 @@ function peerReply(
     requested: boolean;
     intent?: string;
     status?: string;
+    answer?: string;
     replies?: Reply[];
   },
 ) {
@@ -821,7 +822,7 @@ function peerReply(
         kind: "bot_message_received",
         fromBotId: "bot-2",
         fromBotName: "Helper",
-        text: "Three flights found.",
+        text: input.answer ?? "Three flights found.",
         intent: input.intent ?? "result",
         hop: 1,
       },
@@ -2345,6 +2346,64 @@ describe("deliverRun for team chat", () => {
       undefined,
     ]);
   });
+
+  it.each([
+    ["the teammate's words", "I asked  *Helper*:\n\n> Three flights found.", "I asked  *Helper*:"],
+    ["only part of them", "I asked Helper:\n\n> Three flights", null],
+    [
+      "them with another link",
+      "I asked Helper:\n\n> [Three flights found.](https://example.test/other)",
+      null,
+    ],
+    ["them after only white space", "  \n> Three flights found.", null],
+    [
+      "a reference link defined before it",
+      "I asked [Helper][h].\n\n[1]: https://example.test/f\n\n> See [flights][1].\n\n[h]: https://example.test/h",
+      "I asked [Helper](https://example.test/h).",
+      "See [flights][1].\n\n[1]: https://example.test/f",
+    ],
+    [
+      "a reference link defined after it",
+      "I asked [Helper][1].\n\n> See [flights][1].\n\n[1]: https://example.test/f",
+      "I asked [Helper](https://example.test/f).",
+      "See [flights][1].\n\n[1]: https://example.test/f",
+    ],
+    [
+      "them after links too long to write inline",
+      `${"[Helper][1] ".repeat(20)}\n\n> Three flights found.\n\n[1]: https://example.test/${"f".repeat(1_000)}`,
+      null,
+    ],
+    [
+      "a reference link with no definition",
+      "I asked Helper:\n\n> See [flights][1].",
+      null,
+      "See [flights][1].\n\n[1]: https://example.test/f",
+    ],
+  ])(
+    "shows a closing quote of %s as a card where it can",
+    async (_label, body, intro, answer?: string) => {
+      const t = setup();
+      t.messaging.platforms = () =>
+        PLATFORMS.map((platform) => ({
+          ...platform,
+          outbound: slackOutbound,
+          capabilities: { ...platform.capabilities, senderIdentity: true, quoteCards: true },
+        }));
+      Object.assign(t.world.bots.get("bot-2")!, { color: "#FF781C" });
+      peerReply(t.world, { requested: true, answer, replies: [text("m-1", body)] });
+      expect(await t.delivery.showsQuoteCards("run-1")).toBe(true);
+      await t.delivery.record(dm, [
+        { idempotencyKey: "msg:m-1", kind: "dm", identityId: "mi-1", body, sourceMessageId: "m-1" },
+      ]);
+      const words = answer ? "See [flights](https://example.test/f)." : "Three flights found.";
+      const quote = { author: { name: "Helper" }, color: "#FF781C", text: words };
+      expect(requests(t).map((request) => [request.body, request.quote])).toEqual([
+        intro ? [intro, quote] : [body, undefined],
+      ]);
+      t.world.identities = [];
+      expect(await t.delivery.showsQuoteCards("run-1")).toBe(false);
+    },
+  );
 
   it.each([false, true])(
     "delivers product cards to a team thread with trailing text: %s",

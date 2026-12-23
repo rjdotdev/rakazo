@@ -19,13 +19,23 @@ export interface MessagingCapabilities {
   deleteOwnMessage?: boolean;
   /** Posts under the name and picture of the bot that wrote the message. */
   senderIdentity?: boolean;
+  /** Shows a quoted bot's words as a card under the message. */
+  quoteCards?: boolean;
 }
 
 /** The bot a message is posted as. */
-export interface MessagingSender {
+interface MessagingSender {
   name: string;
   /** A picture the platform can fetch without signing in; anything but HTTPS is ignored. */
   avatarUrl?: string;
+}
+
+/** Another bot's words, in Markdown, that a message ends by quoting. */
+export interface MessagingQuote {
+  author: MessagingSender;
+  /** The author's color as `#RRGGBB`. */
+  color?: string;
+  text: string;
 }
 
 /**
@@ -69,6 +79,8 @@ export interface MessagingSendRequest {
   broadcastToChannel?: boolean;
   /** Who the message is posted as, on platforms with `senderIdentity`. */
   sender?: MessagingSender;
+  /** Shown under the body, on platforms with `quoteCards`. */
+  quote?: MessagingQuote;
 }
 
 /** An outbound file, already read from the artifact store. */

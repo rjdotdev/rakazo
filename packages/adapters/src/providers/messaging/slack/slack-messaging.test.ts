@@ -484,6 +484,23 @@ describe("Slack thread broadcasts, links and deletes", () => {
       }
     }));
 
+  it("shows a quoted bot's answer as a card in its color", () =>
+    withSurface(async (surface) => {
+      const quote = { author: sender, color: "#FF781C", text: "**Two** redlines left." };
+      await surface.sendToThread({ ...reply, quote }, context);
+      const { markdown_text, attachments } = requests("chat.postMessage")[0]!.params;
+      expect(markdown_text).toBe("hi");
+      expect(JSON.parse(attachments!)).toEqual([
+        {
+          color: "#FF781C",
+          author_name: "Renewals Bot",
+          author_icon: sender.avatarUrl,
+          text: "*Two* redlines left.",
+          mrkdwn_in: ["text"],
+        },
+      ]);
+    }));
+
   it("resolves mentions and emoji in a broadcast as in any reply, and shares only that post", () =>
     withSurface(async (surface) => {
       // A message from alice teaches the adapter her user id.

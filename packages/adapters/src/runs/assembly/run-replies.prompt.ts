@@ -51,6 +51,10 @@ export function runPromotesMidTurnNarration(trigger: string): boolean {
   );
 }
 
+/** For a relayed answer that reaches a chat app showing the quote as a card. */
+export const QUOTE_RELAYED_ANSWER_GUIDANCE =
+  "End your reply with the other bot's answer quoted word for word in a Markdown block quote.";
+
 export const TICKET_SILENT_REPLY_GUIDANCE =
   "Ticket work is reported on the board, not in chat. Put updates and results in ticket_comment and keep the ticket status current with ticket_update. Use the existing ask or approval mechanism when user input is needed. Leave the final reply empty.";
 

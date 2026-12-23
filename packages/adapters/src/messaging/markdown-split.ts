@@ -73,7 +73,7 @@ function paragraph(...children: Node[]): Node {
  * is parsed alone, without a definition that landed in another part. Footnotes have no inline
  * form and no platform shows them as footnotes, so their markers and text stay as written.
  */
-function inlineReferences(root: Node): Node {
+export function inlineReferences(root: Node): Node {
   const definitions = new Map<string, Node>();
   const collect = (node: Node) => {
     if (node.type === "definition" && node.identifier && !definitions.has(node.identifier))
