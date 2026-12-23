@@ -250,7 +250,11 @@ export async function holdSharedPageSave(
       title: true,
       visibility: true,
       currentVersion: true,
-      versions: { orderBy: { version: "desc" }, take: 1, select: { source: true } },
+      versions: {
+        orderBy: { version: "desc" },
+        take: 1,
+        select: { id: true, source: true, images: true },
+      },
     },
   });
   if (!page || !["link", "people"].includes(page.visibility)) return undefined;
@@ -272,6 +276,11 @@ export async function holdSharedPageSave(
   )
     return undefined;
   const newTitle = restored ? restored.title : parsedTitle?.data;
+  // A restore can swap the picture behind a name the source keeps.
+  const shownImages = restored && page.versions[0] ? pageVersionImages(page.versions[0]) : {};
+  const swapped = Object.entries(restored ? pageVersionImages(restored) : {}).filter(
+    ([name, id]) => shownImages[name] !== undefined && shownImages[name] !== id,
+  );
   const lines = [
     ...(restored ? [`Restore version ${restored.version}`] : []),
     // The title as it would be stored.
@@ -283,6 +292,7 @@ export async function holdSharedPageSave(
       : []),
     ...(await listAccessLines(ctx, current, proposed.source)),
     ...changedLines(current, proposed.source),
+    ...swapped.map(([name]) => `Image ${name}: the picture from that version`),
     ...Object.entries(
       await pageImageSourceLabels(ctx, pageImagesNamedIn(sources, proposed.source)),
     ).map(([name, source]) => `+ Image ${name}: ${source.replace(/[\p{Cc}\u2028\u2029]+/gu, " ")}`),

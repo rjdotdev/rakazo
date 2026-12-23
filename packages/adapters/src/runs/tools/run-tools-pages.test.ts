@@ -443,9 +443,27 @@ describe("saving a shared page", () => {
   it("holds a restore of a shared page, and points to the page when it is too long", async () => {
     const shared = { currentVersion: 2, visibility: "people" as const };
     const held = request({ pageId: "page-1", restore: 1 });
-    expect(await holdSharedPageSave(context({}, shared), held as never)).toBeUndefined();
+    const ctx = context({}, shared) as RunContext;
+    const { prisma } = ctx.deps;
+    vi.mocked(prisma.page.findFirst).mockResolvedValue({
+      title: "Plan",
+      visibility: "people",
+      currentVersion: 2,
+      versions: [{ source: source("Plan"), images: { photo: "image-new" } }],
+    } as never);
+    vi.mocked(prisma.pageVersion.findFirst).mockResolvedValue({
+      version: 1,
+      title: "Plan",
+      source: source("Golf"),
+      images: { photo: "image-old" },
+    } as never);
+    expect(await holdSharedPageSave(ctx, held as never)).toBeUndefined();
     expect(held.fleetSummary?.lines).toEqual(
-      expect.arrayContaining(["Restore version 1", expect.stringContaining("Golf")]),
+      expect.arrayContaining([
+        "Restore version 1",
+        expect.stringContaining("Golf"),
+        "Image photo: the picture from that version",
+      ]),
     );
     expect(held.args).toMatchObject({ restore: 1, approvedVersion: 2 });
 
