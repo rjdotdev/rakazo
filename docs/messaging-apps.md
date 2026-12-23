@@ -66,6 +66,10 @@ workspace or linked its DMs. It answers anyone else in the workspace, including 
 apps, the way it answers a group chat. When a bot answering in a Slack channel needs approval, it
 posts a link in the thread where its owner can approve or decline.
 
+In a channel, a full member of the workspace who asks the bot directly can have it look up other full
+members by name or title, to mention the right person and see whether they are away, their status and
+their time zone. Guests and Slack Connect people cannot. It never reads out an email or phone number.
+
 A [routine](./routines.md) can also start from a **Slack message**.
 
 ### Ask teammates

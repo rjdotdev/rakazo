@@ -4,7 +4,12 @@ import type {
   MessagingPlatformDescriptor,
   MessagingSurface,
 } from "@rakazo/adapter-kit";
-import { BOT_MESSAGE_MAX_HOPS, deadlineSignal, redactSecrets } from "@rakazo/core";
+import {
+  BOT_MESSAGE_MAX_HOPS,
+  deadlineSignal,
+  redactSecrets,
+  sanitizeMessagingLabel,
+} from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RunContext } from "../../runs/assembly/run-context.js";
@@ -18,6 +23,8 @@ import {
   broadcastTeamChatReplyArgs,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  LOOKUP_TEAM_CHAT_MEMBER,
+  lookupTeamChatMemberArgs,
   teamChatMessageArgs,
 } from "./team-chat-tools.tool-definition.js";
 
@@ -113,7 +120,9 @@ function addressedToBot(waking: WakingMessage | null): waking is WakingMessage {
 /** Which team-chat tools a run is offered: each needs its platform's support. */
 export async function teamChatRunCapabilities(
   ...args: Parameters<typeof teamChatRunScope>
-): Promise<{ broadcastReply: boolean; messageLinks: boolean; deleteOwnMessage: boolean }> {
+): Promise<
+  Record<"broadcastReply" | "messageLinks" | "deleteOwnMessage" | "memberDirectory", boolean>
+> {
   const scope = await teamChatRunScope(...args);
   return {
     broadcastReply: Boolean(
@@ -123,6 +132,7 @@ export async function teamChatRunCapabilities(
     ),
     messageLinks: Boolean(scope?.capabilities.messageLinks),
     deleteOwnMessage: Boolean(scope?.capabilities.deleteOwnMessage),
+    memberDirectory: Boolean(scope?.capabilities.memberDirectory && addressedToBot(scope.waking)),
   };
 }
 
@@ -710,6 +720,41 @@ async function deleteMessage(ctx: RunContext, call: ToolCall) {
   );
 }
 
+async function lookupMember(ctx: RunContext, call: ToolCall) {
+  const input = lookupTeamChatMemberArgs.safeParse(call.args);
+  if (!input.success) return call.finish({ error: "query must be a name, title or id." });
+  const scope = await runScope(ctx);
+  const lookup = scope?.surface.lookupMembers?.bind(scope.surface);
+  if (!scope?.capabilities.memberDirectory || !lookup) return call.finish(LOOKUP_REFUSED);
+  // As for a delete, a turn that answers a batch speaks for no one person.
+  if (!addressedToBot(scope.waking) || scope.waking.batchContext)
+    return call.finish(LOOKUP_REFUSED);
+  if (ctx.context.signal.aborted) return call.finish(CANCELLED);
+  try {
+    const found = await lookup(
+      scope.conversation.conversationId,
+      input.data.query,
+      scope.waking.senderId,
+      adapterContext(ctx, LOOKUP_TEAM_CHAT_MEMBER),
+    );
+    if (!found) return call.finish(LOOKUP_REFUSED);
+    const members = found.members.map((member) => ({
+      ...member,
+      displayName: sanitizeMessagingLabel(member.displayName),
+      realName: member.realName && sanitizeMessagingLabel(member.realName),
+    }));
+    return call.finish({ ok: true, members, truncated: found.truncated });
+  } catch (error) {
+    getLogger().warn("team chat member lookup failed", { error });
+    return call.finish({ error: "The chat app could not look people up. Try again later." });
+  }
+}
+
+const LOOKUP_REFUSED = {
+  error:
+    "People can be looked up only when a full member of this chat's workspace asks you directly.",
+};
+
 /**
  * The bot's creator or an owner of its Space, asking outside a chat with other people. The run
  * kind alone is not enough: any Space member can start an app run on the linked thread.
@@ -730,4 +775,5 @@ export const teamChatTools: ToolHandlers = {
   [BROADCAST_TEAM_CHAT_REPLY]: broadcastReply,
   [GET_TEAM_CHAT_MESSAGE_LINK]: messageLink,
   [DELETE_TEAM_CHAT_MESSAGE]: deleteMessage,
+  [LOOKUP_TEAM_CHAT_MEMBER]: lookupMember,
 };

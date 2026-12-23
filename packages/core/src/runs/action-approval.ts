@@ -63,6 +63,7 @@ const OUTSIDE_RUN_SAFE_BUILTIN_TOOLS = new Set([
   "user_computer_list",
   "list_fleet",
   "list_secrets",
+  "lookup_team_chat_member",
   "message_user",
   "purchase_status",
   "read_email",

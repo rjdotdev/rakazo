@@ -8,6 +8,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  LOOKUP_TEAM_CHAT_MEMBER,
 } from "./team-chat-tools.tool-definition.js";
 
 type Row = Record<string, unknown>;
@@ -210,6 +211,12 @@ const surface = {
     failing("link");
     return `https://chat.example/${threadId}/${handle}`;
   },
+  lookupMembers: async (threadId: string, query: string, requesterId: string) => ({
+    members: [
+      { userId: "U7", displayName: `${threadId}\n${query} for ${requesterId}`, presence: "away" },
+    ],
+    truncated: false,
+  }),
   deleteMessage: async (threadId: string, handle: string) => {
     failing("delete");
     deleted.push([threadId, handle]);
@@ -302,7 +309,12 @@ beforeEach(() => {
   runLookups = 0;
   originLookups = 0;
   failAfter = {};
-  capabilities = { broadcastReply: true, messageLinks: true, deleteOwnMessage: true };
+  capabilities = {
+    broadcastReply: true,
+    messageLinks: true,
+    deleteOwnMessage: true,
+    memberDirectory: true,
+  };
   sends = [];
   deleted = [];
   externalMessages = [
@@ -539,6 +551,24 @@ describe(GET_TEAM_CHAT_MESSAGE_LINK, () => {
     expect(await call(GET_TEAM_CHAT_MESSAGE_LINK, { message_id: messageId })).toEqual({
       error: "No such message in this conversation.",
     });
+  });
+});
+
+describe(LOOKUP_TEAM_CHAT_MEMBER, () => {
+  it("looks people up only for a person who addressed the bot, where there is a directory", async () => {
+    expect(await call(LOOKUP_TEAM_CHAT_MEMBER, { query: " sam " })).toEqual({
+      ok: true,
+      members: [{ userId: "U7", displayName: "slack:C1 sam for U1", presence: "away" }],
+      truncated: false,
+    });
+    const addressed = { kind: "mention", batchContext: null };
+    for (const overheard of [{ kind: "ambient" }, { batchContext: "U1 and U2 asked" }]) {
+      Object.assign(externalMessages[0]!, addressed, overheard);
+      expect(await call(LOOKUP_TEAM_CHAT_MEMBER, { query: "sam" })).toHaveProperty("error");
+    }
+    Object.assign(externalMessages[0]!, addressed);
+    capabilities.memberDirectory = false;
+    expect(await call(LOOKUP_TEAM_CHAT_MEMBER, { query: "sam" })).toHaveProperty("error");
   });
 });
 

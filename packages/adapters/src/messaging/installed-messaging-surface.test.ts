@@ -71,6 +71,12 @@ function fixture(fallback?: MessagingSurface) {
       `https://example.test/${threadId}/${handle}`,
   );
   const deletes = vi.fn(async (_credential: string, _threadId: string, _handle: string) => true);
+  const lookups = vi.fn(
+    async (_credential: string, _threadId: string, _query: string, _requesterId: string) => ({
+      members: [],
+      truncated: false,
+    }),
+  );
   const surfaces = vi.fn((credential: string) => {
     let sink: ((event: MessagingInboundEvent) => Promise<void>) | undefined;
     return {
@@ -94,6 +100,8 @@ function fixture(fallback?: MessagingSurface) {
       acknowledge: (threadId, handle) => receipts(credential, threadId, handle),
       getMessageLink: (threadId, handle) => links(credential, threadId, handle),
       deleteMessage: (threadId, handle) => deletes(credential, threadId, handle),
+      lookupMembers: (threadId, query, requesterId) =>
+        lookups(credential, threadId, query, requesterId),
       openDirectThread: async (_provider, address) => `slack:D-${address}`,
       fetchThreadHistory: async () => [inbound],
       shutdown: vi.fn(async () => undefined),
@@ -120,6 +128,7 @@ function fixture(fallback?: MessagingSurface) {
     receipts,
     links,
     deletes,
+    lookups,
   };
 }
 const webhook = (team = "Ta") =>
@@ -225,6 +234,15 @@ describe("installed messaging isolation", () => {
       expect(f[calls]).toHaveBeenCalledTimes(2);
     },
   );
+
+  it("looks people up only in the conversation's own workspace", async () => {
+    const f = fixture();
+    await f.messaging.lookupMembers("slack~a:C1", "sam", "Ta:U1", context);
+    await expect(f.messaging.lookupMembers("slack~b:C1", "sam", "Tb:U1", context)).rejects.toThrow(
+      "Messaging workspace unavailable",
+    );
+    expect(f.lookups.mock.calls).toEqual([["token-a", "slack:C1", "sam", "U1"]]);
+  });
 
   it("rejects cross-space sends and unscoped Slack threads before constructing an adapter", async () => {
     const f = fixture();

@@ -228,6 +228,18 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     return (await this.fallback?.fetchThreadHistory?.(threadId, options, context)) ?? [];
   }
 
+  async lookupMembers(
+    threadId: string,
+    query: string,
+    requesterId: string,
+    context: AdapterContext,
+  ) {
+    const resolved = await this.resolveProviderSurface(providerOfThreadId(threadId));
+    if (resolved.kind === "paused") return undefined;
+    const surface = resolved.kind === "managed" ? resolved.surface : this.fallback;
+    return surface?.lookupMembers?.(threadId, query, requesterId, context);
+  }
+
   async canSendDirect(
     provider: string,
     target: { address: string; lastInboundAt: Date | null },
