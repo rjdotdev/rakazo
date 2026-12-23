@@ -142,11 +142,9 @@ export const RoutineHistorySchema = z.object({
   script: z
     .object({
       code: z.string().nullable(),
-      replay: z.object({ at: z.string(), quiet: z.boolean() }).optional(),
-      /** Average measured tokens per run; `percent` is replaying against writing. */
-      tokens: z
-        .object({ writing: z.number(), replaying: z.number(), percent: z.number() })
-        .optional(),
+      replayedAt: z.string().optional(),
+      /** Average measured tokens per run. */
+      tokens: z.object({ writing: z.number(), replaying: z.number() }).optional(),
     })
     .optional(),
 });

@@ -30,9 +30,8 @@ import {
   withoutMessageTrigger,
 } from "../../lib/routines/routine-draft";
 import { PanelHeader } from "../shell/panel-header";
-import { RoutineRunHistory } from "./RoutineRunHistory";
+import { RoutineRunHistory, RoutineScript } from "./RoutineRunHistory";
 import { RoutineSchedule } from "./RoutineSchedule";
-import { RoutineScript } from "./RoutineScript";
 import { RoutineOwnerNote } from "./routine-editor/access-note";
 import { AddTriggerMenu } from "./routine-editor/add-trigger-menu";
 import { RoutineModelSettings } from "./routine-editor/model-settings";
@@ -447,7 +446,7 @@ export function RoutineEditor({
         </p>
       ) : null}
 
-      {editing ? <RoutineScript key={`script-${editing.id}`} routineId={editing.id} /> : null}
+      {editing ? <RoutineScript routineId={editing.id} /> : null}
       {editing ? <RoutineRunHistory key={editing.id} routineId={editing.id} /> : null}
       {identityDialog}
       <ConfirmDialog

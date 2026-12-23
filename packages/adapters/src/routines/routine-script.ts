@@ -27,7 +27,7 @@ function parseSavedScript(raw: string) {
 
 const RECENT_RUNS = 20;
 
-/** The script of the routine's latest scheduled run, and what replaying it saved, for its owner. */
+/** The script of the routine's latest scheduled run and its token comparison, for its owner. */
 export async function readRoutineScript(
   prisma: PrismaClient,
   { spaceId, userId }: { spaceId: string; userId: string },
@@ -73,15 +73,14 @@ export async function readRoutineScript(
         select: { id: true, createdAt: true },
       })
     : null;
-  const oldest = writer ?? replays.at(-1);
-  const usage = oldest
+  const usage = writer
     ? await prisma.usageRecord.groupBy({
         by: ["parentRunId"],
         where: {
           spaceId,
           userId,
-          createdAt: { gte: oldest.createdAt },
-          parentRunId: { in: [...replays, oldest].map((run) => run.id) },
+          createdAt: { gte: writer.createdAt },
+          parentRunId: { in: [writer, ...replays].map((run) => run.id) },
           operationKind: { notIn: MEDIA_OPERATION_KINDS },
         },
         _sum: { totalTokens: true },
@@ -101,21 +100,20 @@ export async function readRoutineScript(
     return total == null ? [] : [total];
   });
   const writing = writer && totals.get(writer.id);
-  const replaying = measured.length
-    ? Math.round(measured.reduce((sum, total) => sum + total, 0) / measured.length)
-    : undefined;
   return {
     code: looksLikeCredential(latest.code) ? null : latest.code,
-    replay:
-      replays[0]?.id === latestRun.id
-        ? {
-            at: (latestRun.startedAt ?? latestRun.createdAt).toISOString(),
-            quiet: !totals.has(latestRun.id),
-          }
+    replayedAt:
+      replays[0] === latestRun
+        ? (latestRun.startedAt ?? latestRun.createdAt).toISOString()
         : undefined,
     tokens:
-      writing && replaying !== undefined
-        ? { writing, replaying, percent: Math.round((replaying / writing - 1) * 100) }
+      writing && measured.length
+        ? {
+            writing,
+            replaying: Math.round(
+              measured.reduce((sum, total) => sum + total, 0) / measured.length,
+            ),
+          }
         : undefined,
   };
 }

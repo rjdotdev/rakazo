@@ -1,85 +1,56 @@
 import { useLingui } from "@lingui/react/macro";
-import { runStatusLabel } from "@rakazo/i18n/activity";
+import { tokenDifferenceLabel } from "@rakazo/i18n/activity";
 import { Platform, Text, View } from "react-native";
 import { useDateLocale } from "../../lib/i18n/i18n";
-import { native, useMobileTokens } from "../../lib/native/native";
+import { useMobileTokens } from "../../lib/native/native";
 import { useRoutineRuns } from "../../lib/routines/routine-runs";
-import { SettingsLabel } from "../settings/settings-group";
+import { SettingsGroup } from "../settings/settings-group";
 
 export function RoutineScript({ routineId }: { routineId: string }) {
   const { t } = useLingui();
-  const tokens = useMobileTokens();
+  const colors = useMobileTokens();
   const dateLocale = useDateLocale();
   const { script } = useRoutineRuns(routineId);
   if (!script) return null;
-  const { code, replay, tokens: usage } = script;
-  const percent = usage ? Math.abs(usage.percent) : 0;
-  const at = replay && new Date(replay.at).toLocaleString(dateLocale);
+  const { code, replayedAt, tokens } = script;
+  const at = replayedAt && new Date(replayedAt).toLocaleString(dateLocale);
   return (
-    <View style={{ gap: 7 }}>
-      <SettingsLabel>{t`Script`}</SettingsLabel>
-      <Text
-        selectable
-        style={{
-          color: tokens.foreground,
-          fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
-          fontSize: 13,
-          lineHeight: 19,
-          borderRadius: 16,
-          borderCurve: "continuous",
-          overflow: "hidden",
-          backgroundColor: native.groupedCell,
-          padding: 16,
-        }}
-      >
-        {code ?? t`Source withheld for privacy.`}
-      </Text>
-      {replay ? (
-        <View style={{ flexDirection: "row", gap: 12, paddingHorizontal: 16 }}>
-          <Text style={{ flex: 1, color: tokens.mutedForeground, fontSize: 13 }}>
-            {t`Last replayed ${at}`}
-          </Text>
-          <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
-            {replay.quiet ? t`No reply` : runStatusLabel("completed")}
-          </Text>
-        </View>
-      ) : null}
-      {usage ? (
-        <View
+    <>
+      <SettingsGroup label={t`Script`} footer={at ? t`Last replayed ${at}` : undefined}>
+        <Text
+          key="code"
+          selectable
           style={{
-            gap: 10,
-            borderRadius: 16,
-            borderCurve: "continuous",
-            backgroundColor: native.groupedCell,
+            color: colors.foreground,
+            fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+            fontSize: 13,
+            lineHeight: 19,
             padding: 16,
           }}
         >
-          <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>{t`Tokens per run`}</Text>
+          {code ?? t`Source withheld for privacy.`}
+        </Text>
+      </SettingsGroup>
+      {tokens ? (
+        <SettingsGroup label={t`Tokens per run`} footer={tokenDifferenceLabel(tokens)}>
           {[
-            { label: t`Writing script`, value: usage.writing },
-            { label: t`Replaying script`, value: usage.replaying },
+            { label: t`Writing script`, value: tokens.writing },
+            { label: t`Replaying script`, value: tokens.replaying },
           ].map(({ label, value }) => (
-            <View key={label} style={{ gap: 6 }}>
-              <Text style={{ color: tokens.foreground, fontSize: 15 }}>{label}</Text>
+            <View key={label} style={{ gap: 6, padding: 16 }}>
+              <Text style={{ color: colors.foreground, fontSize: 15 }}>{label}</Text>
               <View
                 style={{
                   height: 6,
                   borderRadius: 3,
-                  width: `${(value / Math.max(usage.writing, usage.replaying)) * 100}%`,
-                  backgroundColor: tokens.foreground,
+                  width: `${(value / Math.max(tokens.writing, tokens.replaying)) * 100}%`,
+                  backgroundColor: colors.foreground,
                 }}
               />
             </View>
           ))}
-          <Text style={{ color: tokens.foreground, fontSize: 15 }}>
-            {usage.percent < 0
-              ? t`${percent}% fewer tokens`
-              : usage.percent > 0
-                ? t`${percent}% more tokens`
-                : t`Same token use`}
-          </Text>
-        </View>
+        </SettingsGroup>
       ) : null}
-    </View>
+    </>
   );
 }

@@ -17,14 +17,13 @@ function read(saved: Saved[], usage: Record<string, [number, number, number]> = 
   vi.stubEnv("CODE_MODE_BOT_IDS", "");
   const findMany = vi.fn().mockResolvedValue(
     saved.map(({ status = "completed", code = "return 1", writtenBy }, i) => ({
-      id: `run-${i}`,
+      id: i === 5 ? "writer" : `run-${i}`,
       status,
       createdAt: at,
       startedAt: at,
       task: { routineScript: JSON.stringify({ key: "key", code, writtenBy }) },
     })),
   );
-  // The writing run is older than the recent window.
   const findFirst = vi.fn().mockResolvedValue({ id: "writer", createdAt: at });
   const groupBy = vi.fn().mockResolvedValue(
     Object.entries(usage).map(([parentRunId, [calls, measured, tokens]]) => ({
@@ -46,7 +45,7 @@ describe("reading a routine's saved script", () => {
     const { findMany, result } = read([{ writtenBy: "writer" }]);
     expect(await result()).toEqual({
       code: "return 1",
-      replay: { at: at.toISOString(), quiet: true },
+      replayedAt: at.toISOString(),
     });
     expect(findMany.mock.calls[0]![0].where).toMatchObject({
       ...owner,
@@ -62,21 +61,18 @@ describe("reading a routine's saved script", () => {
         { writtenBy: "writer" }, // unmeasured
         { writtenBy: "other" },
         {}, // saved before the writer was recorded
+        { writtenBy: "writer" }, // the writing run itself, when it is still recent
       ],
       { writer: [2, 2, 100], "run-0": [1, 1, 300], "run-2": [2, 1, 50], "run-3": [1, 1, 9000] },
     );
-    expect((await result())?.tokens).toEqual({ writing: 100, replaying: 150, percent: 50 });
+    expect((await result())?.tokens).toEqual({ writing: 100, replaying: 150 });
     expect(findFirst.mock.calls[0]![0].where).toMatchObject({ id: "writer", ...owner });
-  });
-
-  it("does not count the writing run as its own replay", async () => {
-    const { result } = read([{ writtenBy: "run-0" }], { "run-0": [1, 1, 100] });
-    expect(await result()).toEqual({ code: "return 1" });
   });
 
   it("withholds a credential and drops a script the latest run did not keep", async () => {
     const code = `const token = "ghp_${"a1B2".repeat(10)}"`;
-    expect((await read([{ code }]).result())?.code).toBeNull();
+    // A writing run is not a replay of itself.
+    expect(await read([{ code, writtenBy: "run-0" }]).result()).toEqual({ code: null });
     expect(await read([{ status: "failed" }, {}]).result()).toBeUndefined();
   });
 
