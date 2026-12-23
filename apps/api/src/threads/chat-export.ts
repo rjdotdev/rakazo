@@ -160,6 +160,16 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
     `📞 ${oneLine(block.toLabel)}: ${oneLine(block.goal)}`,
     block.outcome ?? "",
   ],
+  teammate_replies: (block) => [
+    block.summary ?? "",
+    block.replies
+      .map((reply) =>
+        reply.state === "answered"
+          ? `- **${oneLine(reply.name)}**: ${oneLine(reply.text ?? "")}`
+          : `- ${oneLine(reply.name)} ✕`,
+      )
+      .join("\n"),
+  ],
   mcp_approval: (block) => [titled("🔌", block.name, block.status)],
   app_connect: (block) => [titled("🔌", block.name, block.status)],
   connect: (block) => [titled("🔌", block.name, block.status)],

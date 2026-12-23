@@ -11,6 +11,11 @@ export interface MessagingCapabilities {
    * sending only replies to customer-initiated turns.
    */
   replyOnly?: boolean;
+  /**
+   * Lists workspace members so they can be sent a direct message. Only platforms whose direct
+   * messages have reply threads should declare it: a reply is matched to its request by thread.
+   */
+  memberDirectory?: boolean;
   /** Shows a reply inside a thread in its parent channel too. */
   broadcastReply?: boolean;
   /** Resolves a link that opens one message of a conversation. */
@@ -46,6 +51,20 @@ export interface MessagingPlatformDescriptor {
   capabilities: MessagingCapabilities;
   /** The line people message to reach this deployment (a phone number), when it has one. */
   address?: string;
+}
+
+/** A full, active person of a connected workspace; never a guest, outsider or app. */
+export interface MessagingMember {
+  /** The platform's own user id within the workspace. */
+  id: string;
+  name: string;
+  handle?: string;
+}
+
+export interface MessagingMemberList {
+  members: MessagingMember[];
+  /** The workspace holds more people than one listing reads. */
+  truncated: boolean;
 }
 
 /** Send into an existing conversation, addressed by its opaque thread id. */

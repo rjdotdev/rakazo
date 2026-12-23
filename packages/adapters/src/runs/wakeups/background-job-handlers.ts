@@ -68,6 +68,7 @@ import type { MemoryProviderResolver } from "../../memory/memory-provider-factor
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
+import type { TeammateRequests } from "../../messaging/teammates/teammate-requests.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
@@ -135,6 +136,7 @@ export function createBackgroundJobHandlers(deps: {
   deploymentModelConfigured?: boolean;
   messagingDelivery?: MessagingDelivery;
   teamChat?: TeamChat;
+  teammates?: Pick<TeammateRequests, "summarize">;
   connectors?: Pick<ConnectorRegistry, "managed">;
   cloudAgent?: CloudAgentConnection | null;
   userCloudAgents?: UserCloudAgents;
@@ -375,6 +377,15 @@ export function createBackgroundJobHandlers(deps: {
           )?.externalConversation ?? null,
       );
       await deps.teamChat?.engageJob(externalMessageId);
+    },
+    "teammates.summary": async ({ requestId }) => {
+      await holdForSpaceOf(() =>
+        deps.prisma.teammateRequest.findFirst({
+          where: { requestId },
+          select: { spaceId: true },
+        }),
+      );
+      await deps.teammates?.summarize(requestId);
     },
     "team_chat.ambient": async ({ conversationId }) => {
       await holdForSpaceOf(() =>

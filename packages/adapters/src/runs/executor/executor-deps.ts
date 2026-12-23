@@ -36,10 +36,13 @@ import type { RemoteTransportDependencies } from "../../mcp/remote-mcp.js";
 import type { MeetingCalendarService } from "../../meetings/calendar/calendar-service.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
+import type { TeammateRequests } from "../../messaging/teammates/teammate-requests.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import type { TicketChangeNotifier } from "../../tasks/ticket-changes.js";
 export interface ExecutorDeps {
+  /** Messaging teammates in a connected chat workspace; absent without chat apps. */
+  teammates?: TeammateRequests;
   meetingCalendar?: Pick<MeetingCalendarService, "sync" | "prepareCalendarCleanup">;
   /** The present moment the agent is told; evals move it to a follow-up's due time. */
   now?: () => Date;

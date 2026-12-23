@@ -24,6 +24,7 @@ import {
 } from "../../meetings/meeting-chat.tool-definition.js";
 import { teamChatTools } from "../../messaging/team-chat/team-chat-tools.js";
 import { BROADCAST_TEAM_CHAT_REPLY } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
+import { teammateTools } from "../../messaging/teammates/teammate-tools.js";
 import { IMAGE_RETURNING_COMPUTER_TOOLS } from "../../models/model-vision.js";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { personalCalendarTools } from "../../personal-calendar/personal-calendar.tool-definition.js";
@@ -112,6 +113,7 @@ const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(collectionTools),
   ...Object.entries(messagingTools),
   ...Object.entries(teamChatTools),
+  ...Object.entries(teammateTools),
   ...Object.entries(phoneCallTools),
   ...Object.entries(secretTools),
   ...Object.entries(credentialProxyTools),

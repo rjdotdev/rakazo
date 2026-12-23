@@ -131,3 +131,30 @@ it.each([
   await expect(failure).rejects.toThrow();
   await expect(failure).rejects.not.toBeInstanceOf(MessagingInstallRefusedError);
 });
+it("lists only full, active members of the workspace across pages", async () => {
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        members: [
+          { id: "U1", name: "sam", real_name: "Sam" },
+          { id: "U2", is_restricted: true },
+          { id: "U3", is_ultra_restricted: true },
+          { id: "U4", is_stranger: true },
+        ],
+        response_metadata: { next_cursor: "next" },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        members: [{ id: "U5", is_bot: true }, { id: "U6", deleted: true }, { id: "USLACKBOT" }],
+      }),
+    );
+  const provider = new SlackInstallProvider(config, fetcher);
+  expect(await provider.listMembers("fake-token", new AbortController().signal)).toEqual({
+    members: [{ id: "U1", name: "Sam", handle: "sam" }],
+    truncated: false,
+  });
+});

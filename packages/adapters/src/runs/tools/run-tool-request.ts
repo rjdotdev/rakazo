@@ -38,13 +38,16 @@ import {
   phoneAppUsageArgs,
 } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { sanitizeConnectorError } from "../../integrations/connector-safety.js";
+import { prepareTeammateCall } from "../../messaging/teammates/teammate-tools.js";
+import { TEAMMATE_TOOL_NAMES } from "../../messaging/teammates/teammate-tools.tool-definition.js";
 import { paidRequestEffect, restorePaidRequest } from "../../payments/paid-request.js";
-import type { PurchaseApproval, UncheckedPress } from "../../payments/purchase-gate.js";
+import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import {
   detectPurchase,
   PURCHASE_CHECKED_TOOLS,
   purchaseApprovalOf,
   purchaseCardSummary,
+  uncheckedPress,
 } from "../../payments/purchase-gate.js";
 import {
   routineComputerFingerprint,
@@ -633,6 +636,14 @@ export async function prepareToolRequest(
       }
     }
   }
+  if (TEAMMATE_TOOL_NAMES.has(name)) {
+    const prepared = await prepareTeammateCall(ctx, { name, args, executionId, nextApprovedTool });
+    if (prepared && "refused" in prepared) return refusal(...prepared.refused);
+    if (prepared) {
+      ({ args, summary: request.fleetSummary } = prepared);
+      request.effectRequest = args;
+    }
+  }
   if (name === "place_call" && nextApprovedTool !== name) {
     const prepared = await preparePlaceCall(ctx, args);
     if ("error" in prepared) return prepared;
@@ -815,32 +826,6 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
   request.fleetSummary = prepared.summary;
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
-}
-
-/** What the model is told when a press could not be checked for a payment, so nothing was pressed. */
-function uncheckedPress(why: UncheckedPress): { error: string } {
-  switch (why) {
-    case "opened":
-      return refusal(
-        "purchase_page_opened",
-        "This presses on a page the same call opens, which couldn't be checked first, so nothing was pressed. Open the page first, then press in a separate call.",
-      );
-    case "dialog":
-      return refusal(
-        "purchase_dialog_unchecked",
-        "A confirmation dialog is open and couldn't be checked for a payment, so nothing was pressed. Press Escape to cancel it, or stop and ask the user.",
-      );
-    case "dialog-batch":
-      return refusal(
-        "purchase_dialog_batch",
-        "A dialog is open on the page, so nothing was pressed. Answer it with a single press in its own call, then continue.",
-      );
-    case "unreadable":
-      return refusal(
-        "purchase_page_unreadable",
-        "The page couldn't be read, so nothing was pressed. Reload the page or take a screenshot and try once more; if it still can't be read, stop and tell the user.",
-      );
-  }
 }
 
 /**

@@ -857,6 +857,13 @@ export async function selectRunTools(
       cloudAgentCleanupEnabled,
       paymentWalletEnabled,
       messagingChannelRun: nonOwnerChatRun,
+      teammateMessaging: await deps.teammates?.available({
+        userId: run.userId,
+        spaceId: run.spaceId,
+        botId: bot.id,
+        threadId: conversationThread.id,
+        identityId: null,
+      }),
       voiceCall,
       // Every member already got a message that names nobody, so a handoff only repeats it.
       disabledBuiltinTools: groupReplyOptional

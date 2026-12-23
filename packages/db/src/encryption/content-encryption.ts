@@ -165,6 +165,13 @@ export const ENCRYPTED_MODELS: Record<string, ModelSpec> = {
     space: { column: "spaceId" },
     ownerRelation: "thread",
   },
+  /** What was asked and what each teammate answered. */
+  TeammateRequest: {
+    table: "teammate_requests",
+    fields: { message: {}, reply: {} },
+    space: { column: "spaceId" },
+    ownerRelation: "user",
+  },
   MessagingOutbound: {
     table: "messaging_outbound",
     fields: { body: {} },

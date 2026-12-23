@@ -534,7 +534,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       token: env.sandboxOptions.hostComputerToken,
     });
   const phoneCalls = await apiPhoneCalls({ ...foundation, jobs, notifications, env });
-  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions } =
+  const { runtime, executor, jobHandlers, messagingDelivery, teamChat, teammates, pageRevisions } =
     createRunRuntime(runtimeEnv, connectors, {
       billingEnabled: modelCreditsEnabled,
       phoneCalls: phoneCalls.service,
@@ -898,6 +898,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
           messagingInstallations,
           delivery: messagingDelivery,
           teamChat,
+          teammates,
         })
       : undefined;
 

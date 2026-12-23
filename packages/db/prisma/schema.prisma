@@ -175,6 +175,7 @@ model User {
   @@map("user")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  teammateRequests TeammateRequest[]
 }
 
 /// A row with no answers means the user skipped the survey.
@@ -1116,6 +1117,7 @@ model Space {
   @@map("spaces")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  teammateRequests TeammateRequest[]
 }
 
 /// Limits a Space's owners set for everyone in it. No row means none apply.
@@ -1508,6 +1510,7 @@ model Bot {
   @@map("bots")
   messagingInstallations MessagingInstallation[]
   messagingInstallSessions MessagingInstallSession[]
+  teammateRequests TeammateRequest[]
 }
 
 model BotMember {
@@ -1628,6 +1631,7 @@ model Thread {
   routines                    Routine[]
   phoneCalls                  PhoneCall[]
 
+  teammateRequests TeammateRequest[]
   @@index([spaceId])
   @@index([spaceId, userId])
   @@index([sideChatOfMessageId])
@@ -3453,6 +3457,58 @@ model MessagingChannelMember {
   @@unique([channelId, address])
   @@index([identityId])
   @@map("messaging_channel_members")
+}
+
+/// One recipient of a request to message teammates. `requestId` groups a request's recipients.
+model TeammateRequest {
+  id            String    @id @default(cuid())
+  requestId     String
+  provider      String
+  workspaceId   String
+  /// The recipient as inbound messages from the workspace name them: `<workspaceId>:<userId>`.
+  recipient     String
+  recipientName String
+  spaceId       String
+  space         Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  botId         String
+  bot           Bot       @relation(fields: [botId], references: [id], onDelete: Cascade)
+  /// The requester's chat, where the replies are summarized.
+  threadId      String
+  thread        Thread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  /// The requester's chat app, when they asked from it: the summary goes there too.
+  identityId    String?
+  message       String
+  /// sending (claimed, outcome not recorded), sent, unknown, failed or refused.
+  status        String
+  reason        String?
+  /// The platform's handle of the sent message; only a reply in its thread counts.
+  handle        String?
+  reply         String?
+  expiresAt     DateTime
+  summarizedAt  DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@unique([requestId, recipient])
+  @@index([provider, workspaceId, recipient, createdAt])
+  @@index([userId, createdAt])
+  @@index([spaceId])
+  @@index([botId])
+  @@index([threadId])
+  @@map("teammate_requests")
+}
+
+/// A person who replied STOP. It outlives every request, bot and installation.
+model TeammateOptOut {
+  provider    String
+  workspaceId String
+  address     String
+  createdAt   DateTime @default(now())
+
+  @@id([provider, workspaceId, address])
+  @@map("teammate_opt_outs")
 }
 
 model MessagingLinkCode {

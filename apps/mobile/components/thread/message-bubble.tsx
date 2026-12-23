@@ -55,6 +55,7 @@ import {
   SettledApprovalRow,
 } from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
+import { TeammateRepliesCard } from "../cards/teammate-replies-card";
 import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
@@ -140,6 +141,7 @@ function isOwnCardBlock(block: MessageBlock): boolean {
     block.kind === "products" ||
     block.kind === "app" ||
     block.kind === "feedback_receipt" ||
+    block.kind === "teammate_replies" ||
     block.kind === "tool_question"
   );
 }
@@ -165,6 +167,14 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
     if (first.kind === "feedback_receipt")
       return (
         <FeedbackReceiptCard key={first.reportId} block={first} actionProps={props.actionProps} />
+      );
+    if (first.kind === "teammate_replies")
+      return (
+        <TeammateRepliesCard
+          key={`teammates-${index}`}
+          block={first}
+          actionProps={props.actionProps}
+        />
       );
     if (first.kind === "tool_question")
       return (

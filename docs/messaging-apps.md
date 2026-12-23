@@ -68,6 +68,25 @@ posts a link in the thread where its owner can approve or decline.
 
 A [routine](./routines.md) can also start from a **Slack message**.
 
+### Ask teammates
+
+In your own bot's chat, ask it to put a question to people in your Slack workspace ("Ask Sam and
+Ana whether Thursday works"). This needs a workspace connected from **Settings → Messaging** that
+you connected or linked your DMs to. You approve the recipients and the exact text every time, in
+every approval mode.
+
+Each person gets a direct message from the Slack app and answers **in its thread**; their first
+reply is passed back. They need no Rakazo account. Replying **STOP** there stops further requests
+from that workspace. The replies and a short summary appear in your chat when everyone has
+answered, or after 24 hours.
+
+Only full, active members can be messaged: not guests, Slack Connect people or apps. A request
+reaches at most 10 people; you can message 30 a day, and one person receives at most 3 a day.
+
+You can also ask it to forward a message from your chat (the one you reply to, or its last answer)
+to teammates, or to share one teammate's reply in a channel the bot is in. The approval card shows
+the exact text and where it goes.
+
 ## Telegram
 
 Choose **Open Telegram** in **Settings → Messaging** to open the bot directly in one tap, or open

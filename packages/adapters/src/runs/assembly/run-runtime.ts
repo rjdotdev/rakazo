@@ -55,6 +55,8 @@ import { createMessagingContextLoader } from "../../messaging/messaging-context.
 import { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import { TeamChat } from "../../messaging/team-chat/team-chat.js";
 import { ModelTeamChatEngagementJudge } from "../../messaging/team-chat/team-chat-judge.js";
+import { TeammateRequests } from "../../messaging/teammates/teammate-requests.js";
+import { createTeammateSummarizer } from "../../messaging/teammates/teammate-summary.js";
 import { modelCreditUsageLookup } from "../../model-credits/routing.js";
 import { createModelCreditReconciler } from "../../models/credits/model-credit-reconciler.js";
 import {
@@ -370,8 +372,25 @@ export function createRunRuntime(
         }),
       })
     : undefined;
+  // The model resolver is the executor's, which exists only once it is built.
+  const teammates =
+    messaging && messagingDelivery
+      ? new TeammateRequests({
+          prisma: deps.prisma,
+          messaging,
+          jobs: deps.jobs,
+          events: deps.events,
+          delivery: messagingDelivery,
+          summarize: createTeammateSummarizer({
+            prisma: deps.prisma,
+            runtime,
+            resolveModel: (scope) => executor.resolveModel(scope),
+          }),
+        })
+      : undefined;
   const executor = createRunExecutor({
     ...executorDeps,
+    teammates,
     runtime,
     browserEgress: browserEgressRouteIssuer(
       deps.prisma,
@@ -463,6 +482,7 @@ export function createRunRuntime(
     deploymentModelConfigured: env.deploymentModelConfigured,
     messagingDelivery,
     teamChat,
+    teammates,
     connectors: connectors.stack.connector,
     cloudAgent: deps.cloudAgent,
     userCloudAgents: connectors.userCloudAgents,
@@ -476,7 +496,15 @@ export function createRunRuntime(
       meetingCalendar && (({ connectionId }) => meetingCalendar.sync(connectionId)),
     taskCallbackRootKey: taskCallbackRootKey(env.encryptionKey),
   });
-  return { runtime, executor, jobHandlers, messagingDelivery, teamChat, pageRevisions };
+  return {
+    runtime,
+    executor,
+    jobHandlers,
+    messagingDelivery,
+    teamChat,
+    teammates,
+    pageRevisions,
+  };
 }
 
 type JobReconcilerDeps = Parameters<typeof createJobReconciler>[0];

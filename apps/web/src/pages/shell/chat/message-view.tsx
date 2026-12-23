@@ -74,6 +74,7 @@ import {
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
 import { RoutineEventRow } from "./routine-event-row";
+import { TeammateRepliesCard } from "./teammate-replies-card";
 
 const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
@@ -664,6 +665,9 @@ export const MessageView = memo(function MessageView({
                 </div>
               </BuiCard>
             );
+          }
+          if (block.kind === "teammate_replies") {
+            return <TeammateRepliesCard key={i} block={block} />;
           }
           if (block.kind === "import_setup") {
             return (
