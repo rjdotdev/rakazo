@@ -16,7 +16,7 @@ const picture = `data:image/svg+xml,${encodeURIComponent(
 
 async function openMap(page: Page, lang: string) {
   const source = `export default function Trip() {
-    return <Page title="Saturday" lang="${lang}"><Map markers={[
+    return <Page title="Saturday" lang="${lang}"><PlaceMap markers={[
       { lat: 33.7205, lng: -116.405, label: "Cahuilla Hills Park", category: "Hike", detail: "7:30 AM" },
       { lat: 33.719, lng: -116.388, label: "Shadow Mountain Golf Club", category: "Golf" },
     ]} /></Page>;

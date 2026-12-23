@@ -79,7 +79,7 @@ export const PAGE_KIT_COMPONENTS = [
   "WeekView",
   "DayView",
   "Icon",
-  "Map",
+  "PlaceMap",
 ] as const;
 
 export type PageKitComponentName = (typeof PAGE_KIT_COMPONENTS)[number];

@@ -54,7 +54,7 @@ const SHAPED: { [K in PageKitComponentName]?: { [P in keyof Props<K>]?: readonly
   ProsCons: { pros: ["text", "items", "bullets"], cons: ["text", "items", "bullets"] },
   LinkCards: { links: ["title", "href", "site", "date", "icon"] },
   Legend: { names: [], comparison: [] },
-  Map: {
+  PlaceMap: {
     markers: ["lat", "lng", "label", "number", "category", "detail"],
     routes: ["points"],
     center: [],

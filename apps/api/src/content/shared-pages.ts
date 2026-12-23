@@ -5,7 +5,7 @@ import type { PrismaClient } from "@rakazo/db";
 import type { Context, Hono } from "hono";
 import { throttleKey, windowCounter } from "../http/window-counter.js";
 import { drawPageMap } from "./page-map.js";
-import { isSharedPage, readSharedPage, readSharedPageImage } from "./pages.js";
+import { readSharedPage, readSharedPageImage, sharedPageVersion } from "./pages.js";
 
 const MINUTE_MS = 60_000;
 const READS_PER_IP_PER_MINUTE = 120;
@@ -40,7 +40,7 @@ export function mountSharedPages(
     const view = PageMapViewSchema.safeParse(c.req.query());
     if (!view.success) return c.json({ error: "Bad request" }, 400, HEADERS);
     const token = c.req.param("token");
-    if (!(await isSharedPage(deps.prisma, token))) {
+    if (!(await sharedPageVersion(deps.prisma, token))) {
       return c.json({ error: "Not found" }, 404, HEADERS);
     }
     if (pageMaps(token) > MAPS_PER_PAGE_PER_DAY) return tooMany();

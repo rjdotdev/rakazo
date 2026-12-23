@@ -12,7 +12,6 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { DownloadPdfButton } from "../components/pages/DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "../components/pages/PageDrawing";
 import { PageNotice } from "../components/pages/PageNotice";
-import { usePageMap } from "../lib/pages/page-map";
 import { usePageStateSaver } from "../lib/pages/page-state";
 import {
   askPageBot,
@@ -98,7 +97,6 @@ function PageApp({
     !printOnly && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
   const readSource = usePageSourceReader(rpc, printOnly ? undefined : data);
   const lists = usePageLists(rpc, data);
-  const drawMap = usePageMap(rpc, data);
   const viewer = usePageDocument(
     useReviewedPageContent(pageId, data),
     "card",
@@ -155,14 +153,7 @@ function PageApp({
           {!notice && drawing.drawn ? <DownloadPdfButton className="shrink-0" /> : null}
         </header>
         <div className="min-h-0 flex-1 print:overflow-visible">
-          {notice ?? (
-            <PageDrawing
-              drawing={drawing}
-              title={data?.title ?? ""}
-              onMap={drawMap}
-              lists={lists}
-            />
-          )}
+          {notice ?? <PageDrawing drawing={drawing} title={data?.title ?? ""} lists={lists} />}
         </div>
       </main>
     );
@@ -173,7 +164,6 @@ function PageApp({
           drawing={drawing}
           title={data?.title ?? ""}
           onSource={readSource}
-          onMap={drawMap}
           lists={lists}
           onSaveState={savedState ? readerState.save : undefined}
           onAsk={

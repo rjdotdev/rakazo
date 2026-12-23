@@ -1,5 +1,5 @@
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
-import type { PageMapPicture, PageMapView, PageSectionAnchor, PageState } from "@rakazo/contracts";
+import type { PageSectionAnchor, PageState } from "@rakazo/contracts";
 import type { PageLists, PageSelection } from "@rakazo/core";
 import {
   pageAskAnswer,
@@ -7,8 +7,6 @@ import {
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
-  pageMapAnswer,
-  pageMapRequest,
   pageReviewSections,
   pageRoutineActionRequest,
   pageSelectionRequest,
@@ -40,7 +38,6 @@ export function PageFrame({
   onAsk,
   onRunRoutine,
   onSource,
-  onMap,
   lists,
   onComment,
   onSections,
@@ -66,8 +63,6 @@ export function PageFrame({
     id: string,
     push: (result: { value?: unknown; asOf?: unknown; error?: unknown }) => void,
   ) => Promise<{ value?: unknown; asOf?: unknown; error?: unknown }>;
-  /** Draws a map's picture; without it, or in a preview, maps stay lists. */
-  onMap?: (view: PageMapView) => Promise<PageMapPicture>;
   /** Reads the page's lists as the person viewing, and changes them from an interactive frame. */
   lists?: PageLists;
   onComment?: (selection: PageSelection) => void;
@@ -127,14 +122,6 @@ export function PageFrame({
         );
         return;
       }
-      const map = interactive && onMap ? pageMapRequest(data) : null;
-      if (map) {
-        void onMap?.(map.view).then(
-          (picture) => answer(pageMapAnswer(map.id, picture)),
-          () => answer(pageMapAnswer(map.id, null)),
-        );
-        return;
-      }
       const { gesture } = message;
       const fresh =
         interactive && focused && typeof gesture === "string" && gesture !== usedGesture.current;
@@ -177,7 +164,6 @@ export function PageFrame({
       lists,
       onAsk,
       onHeight,
-      onMap,
       onReply,
       onRunRoutine,
       onSaveState,

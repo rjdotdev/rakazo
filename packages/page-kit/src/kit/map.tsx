@@ -12,7 +12,7 @@ import { useWidth } from "./dataviz/shared.js";
 import { hostMessage } from "./host-messages.js";
 import { objectItems } from "./items.js";
 import { documentLanguage, PageLanguage, useWords } from "./labels.js";
-import { Legend, SERIES } from "./text.js";
+import { Legend } from "./text.js";
 import { useTheme } from "./theme.js";
 
 type LatLng = [number, number];
@@ -33,18 +33,13 @@ type MapProps = {
   routes?: { points: LatLng[] }[];
 };
 
-// Unique to this document, so an answer meant for the page before a reload draws nothing here.
-const DOCUMENT_KEY = Math.random().toString(36).slice(2, 10);
-let requests = 0;
-
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-const valid = (lat: unknown, lng: unknown) =>
-  typeof lat === "number" &&
-  typeof lng === "number" &&
-  Math.abs(lat) <= PAGE_MAP_MAX_LATITUDE &&
-  Math.abs(lng) <= 180;
 const isPoint = (point: unknown): point is LatLng =>
-  Array.isArray(point) && valid(point[0], point[1]);
+  Array.isArray(point) &&
+  typeof point[0] === "number" &&
+  typeof point[1] === "number" &&
+  Math.abs(point[0]) <= PAGE_MAP_MAX_LATITUDE &&
+  Math.abs(point[1]) <= 180;
 
 /** Web Mercator, with the whole world from 0 to 1. */
 function project([lat, lng]: LatLng) {
@@ -91,8 +86,8 @@ function usePicture(view: PageMapView | undefined) {
   useEffect(() => {
     if (!key) return;
     const asked = JSON.parse(key) as PageMapView;
-    requests += 1;
-    const id = `map-${DOCUMENT_KEY}-${requests}`;
+    // Random, so an answer meant for the page before a reload draws nothing here.
+    const id = Math.random().toString(36).slice(2);
     function answer(event: MessageEvent) {
       const data = hostMessage(event);
       if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
@@ -110,14 +105,14 @@ function usePicture(view: PageMapView | undefined) {
  * Places on a street map. The sandbox loads nothing, so the host sends one picture per view and
  * the pins are drawn over it. Without a picture the places are a list.
  */
-function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }: MapProps) {
+export function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }: MapProps) {
   const words = useWords();
   const lang = useContext(PageLanguage) ?? documentLanguage();
   const theme = useTheme().kind;
   const { ref, width } = useWidth(0);
-  const [steps, setSteps] = useState(0);
+  const [zoomed, setZoomed] = useState<number>();
   const [open, setOpen] = useState<number>();
-  const places = objectItems(markers).filter((place) => valid(place.lat, place.lng));
+  const places = objectItems(markers).filter((place) => isPoint([place.lat, place.lng]));
   const lines = objectItems(routes).map((route) =>
     (Array.isArray(route.points) ? route.points : []).filter(isPoint),
   );
@@ -127,27 +122,24 @@ function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }
   if (width > 0) {
     // In steps, so dragging a window edge does not ask for a picture per pixel.
     const across = clamp(Math.ceil(width / 40) * 40, 200, PAGE_MAP_MAX_SIDE);
-    const tall = Number.isFinite(height) ? clamp(height, 160, PAGE_MAP_MAX_SIDE) : 360;
+    const tall = clamp(Number(height) || 360, 160, PAGE_MAP_MAX_SIDE);
     const down = clamp(Math.round((tall * across) / width), 50, PAGE_MAP_MAX_SIDE);
     const points = [...places.map((place): LatLng => [place.lat, place.lng]), ...lines.flat()];
     const framed = frame(points, across, down, isPoint(center) ? center : undefined, zoom);
     if (framed) {
-      const level = clamp(framed.zoom + steps, PAGE_MAP_MIN_ZOOM, PAGE_MAP_MAX_ZOOM);
-      view = { ...framed, zoom: level, width: across, height: down, theme, lang };
+      view = { ...framed, zoom: zoomed ?? framed.zoom, width: across, height: down, theme, lang };
     }
   }
   const shown = usePicture(view);
 
   const named = places.map((place, index) => {
-    const group = categories.indexOf(place.category ?? "");
-    const tone = Math.max(0, group) % SERIES.length;
+    // The legend's colours, in its order.
+    const tone = (Math.max(0, categories.indexOf(place.category ?? "")) % 5) + 1;
     return {
       ...place,
       number: Number.isFinite(place.number) ? place.number! : index + 1,
       name: String(place.label || `${place.lat}, ${place.lng}`),
-      about: [place.category, place.detail].filter(Boolean),
-      color: SERIES[tone],
-      ink: `var(--rk-on-c${tone + 1})`,
+      tone,
     };
   });
 
@@ -164,9 +156,7 @@ function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }
 
   function zoomBy(step: number) {
     if (!view) return;
-    const level = view.zoom + step;
-    if (level < PAGE_MAP_MIN_ZOOM || level > PAGE_MAP_MAX_ZOOM) return;
-    setSteps((current) => current + step);
+    setZoomed(clamp(view.zoom + step, PAGE_MAP_MIN_ZOOM, PAGE_MAP_MAX_ZOOM));
     setOpen(undefined);
   }
 
@@ -206,8 +196,13 @@ function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }
                   <button
                     type="button"
                     className="rk-map-pin"
-                    style={{ background: place.color, color: place.ink }}
-                    aria-label={[place.number, place.name, ...place.about].join(", ")}
+                    style={{
+                      background: `var(--rk-c${place.tone})`,
+                      color: `var(--rk-on-c${place.tone})`,
+                    }}
+                    aria-label={[place.number, place.name, place.category, place.detail]
+                      .filter(Boolean)
+                      .join(", ")}
                     aria-expanded={open === index}
                     onClick={(event) => {
                       // Safari does not focus a clicked button, and leaving it closes the popup.
@@ -231,13 +226,10 @@ function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }
                       data-below={at.y < 22 || undefined}
                     >
                       <b>{place.name}</b>
-                      {place.about.length ? (
-                        <span>
-                          {place.about.map((part, at) => (
-                            <i key={at}>{part}</i>
-                          ))}
-                        </span>
-                      ) : null}
+                      <div>
+                        <span>{place.category}</span>
+                        <span>{place.detail}</span>
+                      </div>
                     </div>
                   ) : null}
                   {place.label ? (
@@ -274,22 +266,6 @@ function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }
   );
 }
 
-const NativeMap = globalThis.Map;
-
-/**
- * A page's code gets this in place of JavaScript's own `Map`, so `new Map()` has to keep
- * working there.
- */
-export function PageMap(props: MapProps) {
-  if (new.target) return new NativeMap(props as never) as never;
-  return <PlaceMap {...props} />;
-}
-PageMap.prototype = NativeMap.prototype;
-// Static methods such as `Map.groupBy` come along.
-Object.setPrototypeOf(PageMap, NativeMap);
-
-export { PageMap as Map };
-
 export const MAP_CSS = `
 .rk-map{display:flex;flex-direction:column;gap:.5rem;min-width:0}
 .rk-map figure{margin:0;break-inside:avoid}
@@ -307,8 +283,7 @@ export const MAP_CSS = `
 .rk-map-label{top:20px;padding:2px 8px;pointer-events:none}
 .rk-map-popup{bottom:22px;z-index:1;display:flex;flex-direction:column;padding:8px 12px;text-align:start;font-size:.8125rem}
 .rk-map-popup[data-below]{bottom:auto;top:20px}
-.rk-map-popup span{display:flex;flex-wrap:wrap;column-gap:.5rem;color:var(--rk-secondary);font-style:normal}
-.rk-map-popup i{font-style:inherit}
+.rk-map-popup div{display:flex;flex-wrap:wrap;column-gap:.5rem;color:var(--rk-secondary)}
 .rk-map-place[data-open] .rk-map-label{display:none}
 .rk-map-place[data-open] .rk-map-pin{border-color:var(--foreground)}
 .rk-map-label::before,.rk-map-popup::before{content:"";position:absolute;left:calc(var(--lean) - 4px);border:4px solid transparent}

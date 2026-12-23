@@ -115,14 +115,10 @@ addEventListener("message", (event) => {
     preview.contentWindow.postMessage(answer, "*");
     return;
   }
-  // A map's picture: only an embedded image and its credit.
+  // A map's picture and its credit; the page's policy loads only an embedded image.
   if (event.data?.type === "rakazo-page:map-answer") {
-    const answer = { type: event.data.type, id: String(event.data.id) };
-    if (typeof event.data.image === "string" && event.data.image.startsWith("data:image/")) {
-      answer.image = event.data.image;
-      answer.attribution = String(event.data.attribution);
-    }
-    preview.contentWindow.postMessage(answer, "*");
+    const { type, id, image, attribution } = event.data;
+    preview.contentWindow.postMessage({ type, id: String(id), image, attribution }, "*");
     return;
   }
   // Records of a list the page declares, or why a change was refused.

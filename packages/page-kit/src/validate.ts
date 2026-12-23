@@ -118,13 +118,8 @@ export function checkPageSource(source: string): PageSourceCheck {
   let tag = "";
   const icons: { name: string; line: number; tag: string }[] = [];
   const mapProblems: string[] = [];
-  /** A number literal at `at`, with its sign; NaN for anything computed. */
-  const raw = (at: number) => source.slice(tokens[at]?.start, tokens[at]?.end);
-  const literal = (at: number) =>
-    raw(at) === "-" ? -Number(raw(at + 1)) : Number(raw(at) || Number.NaN);
-  const checkCoordinate = (name: "lat" | "lng", at: number, line: number) => {
+  const checkCoordinate = (name: "lat" | "lng", value: number, line: number) => {
     const limit = name === "lat" ? PAGE_MAP_MAX_LATITUDE : 180;
-    const value = literal(at);
     if (Math.abs(value) > limit)
       mapProblems.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
   };
@@ -134,12 +129,20 @@ export function checkPageSource(source: string): PageSourceCheck {
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
+    // parseFloat reads a written number, sign and all, and is NaN for anything computed.
     if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
-      checkCoordinate(text, index + 2, line);
-    } else if (tag === "Map" && text === "center" && raw(index + 3) === "[") {
-      // center={[lat, lng]}
-      checkCoordinate("lat", index + 4, line);
-      checkCoordinate("lng", index + (raw(index + 4) === "-" ? 7 : 6), line);
+      checkCoordinate(text, Number.parseFloat(source.slice(tokens[index + 1]!.end)), line);
+    } else if (
+      tag === "PlaceMap" &&
+      text === "center" &&
+      tokens[index + 3]?.type === TokenType.bracketL
+    ) {
+      const values = source
+        .slice(tokens[index + 3]!.end)
+        .split(",", 2)
+        .map(Number.parseFloat);
+      checkCoordinate("lat", values[0]!, line);
+      checkCoordinate("lng", values[1]!, line);
     }
     if (
       token.type === TokenType.string &&
@@ -242,7 +245,7 @@ export function checkPageSource(source: string): PageSourceCheck {
     if (!icon.name || isPageIcon(icon.name) || declared.has(icon.tag)) continue;
     warnings.push(`line ${icon.line}: ${unknownIconMessage(icon.name)}`);
   }
-  if (tags.has("Map")) errors.push(...mapProblems);
+  if (tags.has("PlaceMap")) errors.push(...mapProblems);
   for (const [name, line] of tags) {
     if (GIVEN.has(name) || declared.has(name)) continue;
     errors.push(

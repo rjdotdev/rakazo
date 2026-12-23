@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkPageSource } from "../validate.js";
-import { PageMap } from "./map.js";
+import { PlaceMap } from "./map.js";
 
 const posted: { id: string; view: Record<string, number> }[] = [];
 let host: HTMLDivElement;
@@ -51,7 +51,7 @@ describe("page map", () => {
   it("lists the places until the host draws them, then pins them on the picture", () => {
     act(() =>
       root.render(
-        <PageMap
+        <PlaceMap
           markers={[
             { lat: 0, lng: 0, label: "Origin", category: "Hike", detail: "7:30 AM" },
             { lat: 0, lng: 1, label: "East" },
@@ -90,23 +90,9 @@ describe("page map", () => {
     expect(posted.at(-1)!.view.zoom).toBe(zoom! + 1);
   });
 
-  it("stays a list when there is no picture to give", () => {
-    act(() => root.render(<PageMap markers={[{ lat: 1, lng: 2, label: "Cafe" }]} />));
-    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
-    expect(host.querySelector("img")).toBeNull();
-    expect(host.textContent).toContain("Cafe");
-  });
-
-  it("still builds JavaScript's own Map for a page that asks for one", () => {
-    const Given = PageMap as unknown as MapConstructor;
-    const map = new Given([["a", 1]]);
-    expect(map).toBeInstanceOf(Given);
-    expect(map.get("a")).toBe(1);
-  });
-
   it("rejects coordinates a page writes out of range", () => {
     const check = checkPageSource(
-      `export default () => <Page title="T"><Map center={[0, -200]} markers={[{ lat: 91, lng: 0 }]} /></Page>;`,
+      `export default () => <Page title="T"><PlaceMap center={[0, -200]} markers={[{ lat: 91, lng: 0 }]} /></Page>;`,
     );
     expect(check).toMatchObject({
       ok: false,

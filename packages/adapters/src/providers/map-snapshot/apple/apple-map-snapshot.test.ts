@@ -1,6 +1,6 @@
 import { generateKeyPairSync, verify } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createAppleMapSnapshot, mapSnapshotFromEnv } from "./apple-map-snapshot.js";
+import { mapSnapshotFromEnv } from "./apple-map-snapshot.js";
 
 describe("Apple map snapshot", () => {
   it("stays off, without stopping the server, when the key is malformed", () => {
@@ -11,12 +11,12 @@ describe("Apple map snapshot", () => {
   it("signs the exact path it sends, with the signature last", async () => {
     const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     let requested = "";
-    const provider = createAppleMapSnapshot(
+    const provider = mapSnapshotFromEnv(
       {
-        teamId: "TEAM",
-        keyId: "KEY",
+        APPLE_MAPS_TEAM_ID: "TEAM",
+        APPLE_MAPS_KEY_ID: "KEY",
         // As an operator writes it on one line of an env file.
-        privateKey: privateKey
+        APPLE_MAPS_PRIVATE_KEY: privateKey
           .export({ type: "pkcs8", format: "pem" })
           .toString()
           .replaceAll("\n", "\\n"),
@@ -25,7 +25,7 @@ describe("Apple map snapshot", () => {
         requested = String(url);
         return new Response(new Uint8Array([1]));
       },
-    );
+    )!;
     await provider.snapshot(
       { lat: 37.33, lng: -122, zoom: 12, width: 640, height: 360, theme: "dark" },
       new AbortController().signal,

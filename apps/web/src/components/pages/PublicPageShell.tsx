@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { PageLists } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
 import { Check, Link } from "lucide-react";
-import type { ComponentProps } from "react";
 import { useState } from "react";
 import { useCopyText } from "../../lib/copy-text";
 import { DownloadPdfButton } from "./DownloadPdfButton";
@@ -15,11 +15,11 @@ const ACTION =
 export function PublicPageShell({
   title,
   document,
-  onMap,
+  lists,
 }: {
   title: string;
   document: string | null;
-  onMap?: ComponentProps<typeof PageFrame>["onMap"];
+  lists?: PageLists;
 }) {
   const { t } = useLingui();
   const [copied, copy, copyFailed] = useCopyText();
@@ -77,7 +77,7 @@ export function PublicPageShell({
               title={title}
               interactive
               onHeight={setHeight}
-              onMap={onMap}
+              lists={lists}
             />
           ) : null}
         </div>

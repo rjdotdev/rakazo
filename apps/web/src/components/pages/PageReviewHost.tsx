@@ -9,7 +9,6 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { pageHeader } from "../../lib/pages/page-header";
-import { usePageMap } from "../../lib/pages/page-map";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import {
   useMedia,
@@ -98,9 +97,7 @@ function ReviewPage({
     reported: anchors,
   });
   const readerState = draftId ? undefined : page?.readerState;
-  const rpc = useSpaceRpc();
-  const lists = usePageLists(rpc, shown && { id: pageId, version: shown.version });
-  const drawMap = usePageMap(rpc, shown && { id: pageId });
+  const lists = usePageLists(useSpaceRpc(), shown && { id: pageId, version: shown.version });
   const preview = usePageDocument(
     useReviewedPageContent(pageId, shown),
     "card",
@@ -139,7 +136,6 @@ function ReviewPage({
       }}
       title={page?.title ?? ""}
       document={preview.document}
-      onMap={drawMap}
       lists={lists}
       onSaveState={readerState ? stateSaver.save : undefined}
       onComment={

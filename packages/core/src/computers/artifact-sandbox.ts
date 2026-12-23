@@ -1,10 +1,4 @@
-import type {
-  MessageBlock,
-  PageMapPicture,
-  PageMapView,
-  PageSectionAnchor,
-  PageState,
-} from "@rakazo/contracts";
+import type { MessageBlock, PageSectionAnchor, PageState } from "@rakazo/contracts";
 import {
   PAGE_ASK_MAX_LENGTH,
   PAGE_LIVE_RESULT_MAX_BYTES,
@@ -13,7 +7,6 @@ import {
   PAGE_SOURCE_ID_MAX_LENGTH,
   PAGE_STATE_MAX_BYTES,
   PAGE_STATE_MAX_KEYS,
-  PageMapViewSchema,
   PageSection,
   PageSectionOccurrence,
   PageStateSchema,
@@ -211,20 +204,6 @@ export function pageSourceRequest(data: unknown): { id: string } | null {
   const { type, id } = data as { type?: unknown; id?: unknown };
   if (type !== "rakazo-page:source-fetch" || typeof id !== "string") return null;
   return id.length > 0 && id.length <= PAGE_SOURCE_ID_MAX_LENGTH ? { id } : null;
-}
-
-/** A map's request for its picture; null unless every number is within bounds. */
-export function pageMapRequest(data: unknown): { id: string; view: PageMapView } | null {
-  if (!data || typeof data !== "object") return null;
-  const { type, id, view } = data as { type?: unknown; id?: unknown; view?: unknown };
-  if (type !== "rakazo-page:map" || typeof id !== "string" || !id || id.length > 64) return null;
-  const parsed = PageMapViewSchema.safeParse(view);
-  return parsed.success ? { id, view: parsed.data } : null;
-}
-
-/** The picture a map asked for, or nothing when there is none to give. */
-export function pageMapAnswer(id: string, picture: PageMapPicture | null) {
-  return { type: "rakazo-page:map-answer", id, ...picture };
 }
 
 /**

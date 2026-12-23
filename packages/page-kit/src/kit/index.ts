@@ -69,7 +69,7 @@ for (const name of [
   "CalendarHeatmap",
   "Venn",
   "Matrix2x2",
-  "Map",
+  "PlaceMap",
 ] as const) {
   layout.FIGURES.add(kit[name]);
 }

@@ -40,7 +40,6 @@ export function PageView({
   onRunRoutine,
   routineVersion,
   onSource,
-  onMap,
   lists,
   onComment,
   onSections,
@@ -66,7 +65,6 @@ export function PageView({
   onRunRoutine?: (id: string) => void;
   /** Reads one of the page's live sources as the person viewing it. */
   onSource?: ComponentProps<typeof PageDrawing>["onSource"];
-  onMap?: ComponentProps<typeof PageDrawing>["onMap"];
   /** Reads and changes the page's lists as the person viewing it. */
   lists?: ComponentProps<typeof PageDrawing>["lists"];
   onComment?: (selection: PageSelection) => void;
@@ -220,7 +218,6 @@ export function PageView({
                   onRunRoutine={onRunRoutine}
                   routineVersion={routineVersion}
                   onSource={onSource}
-                  onMap={onMap}
                   lists={lists}
                   onComment={onComment}
                   onSections={onSections}
