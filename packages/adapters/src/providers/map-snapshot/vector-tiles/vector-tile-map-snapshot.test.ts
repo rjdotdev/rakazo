@@ -30,12 +30,13 @@ function halfWater() {
   return tile.finish();
 }
 
-function source(tile: Uint8Array = halfWater()) {
+function source(tile: Uint8Array = halfWater(), scheme?: string) {
   const requested: string[] = [];
   const provider = mapSnapshotFromEnv({ MAP_TILES_URL: "https://tiles.test/map" }, async (url) => {
     requested.push(String(url));
     if (!String(url).endsWith("/map")) return new Response(new Uint8Array(tile));
     return Response.json({
+      scheme,
       tiles: [`https://tiles.test/${requested.length}/{z}/{x}/{y}`],
       attribution: '<a href="https://x.test">&copy; Test Tiles</a> <script>alert(1)</script>',
     });
@@ -81,8 +82,10 @@ describe("vector tile map snapshot", () => {
     expect(requested.filter((url) => url.endsWith("/map"))).toHaveLength(2);
   });
 
-  it("refuses a tile over the size limit", async () => {
-    const { provider, signal } = source(new Uint8Array(4 * 1024 * 1024 + 1));
-    await expect(provider.snapshot(view, signal)).rejects.toThrow("too large");
+  it("refuses a tile over the size limit, and rows numbered from the south", async () => {
+    const big = source(new Uint8Array(4 * 1024 * 1024 + 1));
+    await expect(big.provider.snapshot(view, big.signal)).rejects.toThrow("too large");
+    const tms = source(halfWater(), "tms");
+    await expect(tms.provider.snapshot(view, tms.signal)).rejects.toThrow("XYZ");
   });
 });

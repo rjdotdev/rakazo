@@ -43,7 +43,7 @@ and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) A
 A [page](./pages.md) can show places on a street map. The server draws each picture from vector
 tiles, so readers never contact the tile server and no account is needed. Set `MAP_TILES_URL` on the
 API to a [TileJSON](https://github.com/mapbox/tilejson-spec) URL whose tiles use the
-[OpenMapTiles schema](https://openmaptiles.org/schema/), then restart it. Without it, pages list the
+[OpenMapTiles schema](https://openmaptiles.org/schema/) and are numbered XYZ, then restart it. Without it, pages list the
 places instead.
 
 [OpenFreeMap](https://openfreemap.org/) is one free public source:

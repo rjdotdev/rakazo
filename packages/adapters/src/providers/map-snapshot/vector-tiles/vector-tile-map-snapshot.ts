@@ -37,7 +37,8 @@ export function mapSnapshotFromEnv(
 
   async function readSource(signal: AbortSignal) {
     const json = new TextDecoder().decode(await read(url!, MAX_SOURCE_BYTES, signal));
-    const { tiles, maxzoom, attribution } = JSON.parse(json);
+    const { tiles, maxzoom, attribution, scheme } = JSON.parse(json);
+    if (scheme === "tms") throw new Error("Map tiles must be numbered XYZ, not TMS");
     const { JSDOM } = await import("jsdom");
     // TileJSON credits are HTML; the page shows their text only.
     const credit = JSDOM.fragment(String(attribution ?? "")).textContent?.trim();
