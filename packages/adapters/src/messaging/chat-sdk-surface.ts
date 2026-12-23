@@ -122,6 +122,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
+  /** Shows or, when empty, clears a status, for platforms with `workingStatus`; false when it cannot. */
+  setWorkingStatus?: (threadId: string, status: string) => Promise<boolean>;
   /**
    * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
    * allowlist checks). Returning false permanently suppresses the send.
@@ -437,6 +439,16 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     // The Chat SDK adapter API takes no abort signal, so the underlying
     // request cannot be cancelled — but the caller's wait is still bounded.
     await raceWithSignal(sends[receipt](), context.signal);
+  }
+
+  async setWorkingStatus(threadId: string, status: string, context: AdapterContext) {
+    const mounted = this.byProvider.get(providerOfThreadId(threadId));
+    const setWorkingStatus = mounted?.platform.setWorkingStatus;
+    if (!mounted?.platform.capabilities.workingStatus || !setWorkingStatus) return false;
+    await this.ensureInitialized();
+    context.signal.throwIfAborted();
+    // Not raced with the signal: a write still in flight could land after the one that clears it.
+    return setWorkingStatus(toAdapterThreadId(mounted, threadId), status);
   }
 
   async getMessageLink(

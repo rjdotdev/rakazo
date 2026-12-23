@@ -27,6 +27,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  workingStatus: true,
 };
 
 /**
@@ -128,6 +129,20 @@ export const slackMessaging = defineMessagingPlatform({
             throw error;
           });
         return httpsUrl(result?.permalink);
+      },
+      setWorkingStatus: async (threadId, status) => {
+        const slack = slackClient();
+        const { channel, threadTs } = slack.decodeThreadId(threadId);
+        // A top-level direct message has no thread for the status to sit in.
+        if (!threadTs) return false;
+        try {
+          await slack.setAssistantStatus(channel, threadTs, status);
+          return true;
+        } catch (error) {
+          // Slack refused it, as it does for a token without the scope: the reply needs no status.
+          if (slackPlatformError(error)) return false;
+          throw error;
+        }
       },
     };
   },

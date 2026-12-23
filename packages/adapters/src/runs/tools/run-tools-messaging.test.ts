@@ -100,6 +100,20 @@ function context(servoComputerId: string) {
   return { ctx, listFiles, findMany };
 }
 
+describe("the working status while messaging another bot", () => {
+  it.each([
+    [undefined, [["is asking Servo"]]],
+    ["question", [["is asking Servo"]]],
+    ["fyi", []],
+  ])("for intent %s shows %j", async (intent, shown) => {
+    const { ctx } = context("computer-team");
+    const show = vi.fn();
+    ctx.state.workingStatus = { show, clear: async () => undefined };
+    await messagingTools.message_bot!(ctx, callWith("message_bot", { intent }));
+    expect(show.mock.calls).toEqual(shown);
+  });
+});
+
 describe("sending files to another bot", () => {
   beforeEach(() => vi.clearAllMocks());
 

@@ -2,6 +2,7 @@ import { humanizeToolName, isBackgroundRunTrigger } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { isToolPauseResult } from "../../approvals/approval-effect.js";
 import { returnBotMessageOutcome } from "../../messaging/bot-messages.js";
+import { toolWorkingStatus } from "../../messaging/team-chat/team-chat-status.js";
 import { clearRoutineBackoff } from "../../routines/routine-backoff.js";
 import { connectorStepNames } from "../../runtime/pi/tools/tool-activity.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -77,6 +78,11 @@ function showToolStep(ctx: RunContext, event: RuntimeEvent<"tool">) {
 export async function onToolCalled(ctx: RunContext, event: RuntimeEvent<"tool">): Promise<boolean> {
   const { deps, run, runId, bot, thread } = ctx;
   const { reply } = ctx.state;
+  // A message to another bot shows that bot's name, once it is found.
+  if (event.name !== "message_bot")
+    ctx.state.workingStatus?.show(
+      toolWorkingStatus(event.name, ctx.tools.connector.has(event.name)),
+    );
   // Preserve event ordering when the throttle still holds recent narration: the
   // client must see that text before the tool call it describes.
   await flushProgress(ctx);

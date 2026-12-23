@@ -7,6 +7,7 @@ import {
 } from "@rakazo/core";
 import { RunHistoryWriteError, recordUsage, runLeaseTopic } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { teamChatWorkingStatus } from "../../messaging/team-chat/team-chat-status.js";
 import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { withRuntimeCleanup } from "../../runtime/runtime-stream.js";
 import { snapshotReply } from "../assembly/reply-snapshot.js";
@@ -58,6 +59,7 @@ export async function consumeRunEvents(
   const { deps, run, runId, bot } = ctx;
   const { reply } = ctx.state;
   const heldTurn: HeldSilentTurn = { active: true, separator: "", text: "" };
+  if (!holdsTransientProgress(ctx)) ctx.state.workingStatus = teamChatWorkingStatus(ctx);
   let thinking = false;
   let thinkingSecretsCount = ctx.secrets.length;
   let thinkingRedactor = createStreamingRedactor(ctx.secrets);
@@ -221,6 +223,8 @@ export async function consumeRunEvents(
     return false;
   } finally {
     watching = false;
+    // Not waited for: a slow chat app must not hold up the reply.
+    void ctx.state.workingStatus?.clear();
     await watch.stop();
     // Run completion clears thinking too; never let this replace the turn's own outcome.
     await publishThinking(false).catch(() => {});

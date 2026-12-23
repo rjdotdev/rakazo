@@ -52,6 +52,7 @@ import type { UnchangedVisualStreak } from "../../computers/screens/computer-too
 import type { selectRunConnections } from "../../integrations/connection-context.js";
 import type { RunMediaSources } from "../../media/media-sources.js";
 import type { loadBotMessageContext } from "../../messaging/bot-messages.js";
+import type { WorkingStatus } from "../../messaging/team-chat/team-chat-status.js";
 import { routineItemNotes } from "../../routines/items/routine-items.tool-definition.js";
 import { namedAgentTools } from "../../runtime/pi/tools/pi-runtime-tools.js";
 import type { inferScript } from "../../runtime/scripted-runtime.js";
@@ -281,6 +282,8 @@ export interface RunState {
   vaultUses: Set<string>;
   /** The run shared its answer to a team chat channel, so it may end without another reply. */
   teamChatBroadcastSent?: boolean;
+  /** What the team chat thread this run answers in shows it doing. */
+  workingStatus?: WorkingStatus;
   /** What this attempt opened with the credential proxy, made on first use. */
   credentialProxy?: {
     /** Each credential's session read, served until `until`, and the session's end as last read. */

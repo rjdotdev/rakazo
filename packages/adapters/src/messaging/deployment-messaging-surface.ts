@@ -214,6 +214,14 @@ export class DeploymentMessagingSurface implements MessagingSurface {
     await this.fallback?.acknowledge(threadId, handle, context);
   }
 
+  async setWorkingStatus(threadId: string, status: string, context: AdapterContext) {
+    const resolved = await this.resolveProviderSurface(providerOfThreadId(threadId));
+    if (resolved.kind === "paused") return false;
+    if (resolved.kind === "managed")
+      return resolved.surface.setWorkingStatus(threadId, status, context);
+    return (await this.fallback?.setWorkingStatus?.(threadId, status, context)) ?? false;
+  }
+
   async fetchThreadHistory(
     threadId: string,
     options: { before: string; limit: number },
