@@ -18,14 +18,12 @@ import { SettingsGroup, SettingsRow } from "../components/settings/settings-grou
 import { currentApiBase } from "../lib/api/api";
 import { errorText } from "../lib/api/user-error";
 import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
-import type { ScreenHeaderAction } from "../lib/navigation/screen-header";
-import { useScreenHeader } from "../lib/navigation/screen-header";
 import { usePageLists } from "../lib/pages/page-lists";
 import { PageLoadFailure } from "../lib/pages/page-load-failure";
 import { PageReviewComments } from "../lib/pages/page-review-comments";
 import { usePageReviewSignals } from "../lib/pages/page-review-reads";
 import { usePageStateSaver } from "../lib/pages/page-state";
-import { usePageVersionHistory } from "../lib/pages/page-version-history";
+import { useHistoryHeader, usePageVersionHistory } from "../lib/pages/page-version-history";
 import { pageActionAllowed, pageDocument, pageMessage, takePageComment } from "../lib/pages/pages";
 import { usePageTap } from "../lib/pages/use-page-tap";
 import { targetRpcQuery, useSave } from "../lib/query/query";
@@ -130,36 +128,33 @@ function Review({ pageId }: { pageId: string }) {
     },
     onRestored: () => setRevision(undefined),
   });
-  const headerAction: ScreenHeaderAction | null = !page
-    ? revision
-      ? { label: t`Back to latest`, onPress: backToLatest, prominence: "secondary" }
-      : null
-    : draftId
-      ? draft.isError
-        ? {
-            label: t`Back to comments`,
-            onPress: backToComments,
-            disabled: publish.pending,
-          }
-        : {
-            label: t`Publish revision`,
-            busy: publish.pending,
-            disabled: !document.data,
-            onPress: () => publish.run(draftId),
-          }
-      : {
-          label: showComments ? t`View page` : t`Comments`,
-          prominence: "secondary",
-          onPress: () => {
-            setComment(undefined);
-            setShowComments(!showComments);
-          },
-        };
-  useScreenHeader({
+  useHistoryHeader(history.menu, {
     title: draftId ? t`Draft revision` : showComments ? t`Comments` : page?.title,
-    ...(history.menu
-      ? { actions: headerAction ? [history.menu, headerAction] : [history.menu] }
-      : { action: headerAction }),
+    action: !page
+      ? revision
+        ? { label: t`Back to latest`, onPress: backToLatest, prominence: "secondary" }
+        : null
+      : draftId
+        ? draft.isError
+          ? {
+              label: t`Back to comments`,
+              onPress: backToComments,
+              disabled: publish.pending,
+            }
+          : {
+              label: t`Publish revision`,
+              busy: publish.pending,
+              disabled: !document.data,
+              onPress: () => publish.run(draftId),
+            }
+        : {
+            label: showComments ? t`View page` : t`Comments`,
+            prominence: "secondary",
+            onPress: () => {
+              setComment(undefined);
+              setShowComments(!showComments);
+            },
+          },
   });
   if (!page || (draftId && draft.isError)) {
     const error = review.error ?? draft.error;

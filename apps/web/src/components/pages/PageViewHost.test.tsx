@@ -12,6 +12,7 @@ import { PageNotice } from "./PageNotice";
 import { PageViewHost } from "./PageViewHost";
 
 vi.mock("../../lib/query/query", () => ({
+  queryClient: { setQueryData: vi.fn() },
   useSave: () => ({ pending: false, error: null, run: vi.fn() }),
   useSpaceQueries: () => ({
     pins: {

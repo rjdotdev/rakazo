@@ -38,7 +38,7 @@ import {
   transcriptIsNearEnd,
 } from "../../../lib/chat/transcript-scroll";
 import { relistPagesForBlocks } from "../../../lib/pages/page-actions";
-import { noteRestore } from "../../../lib/pages/restored-notice";
+import { noteRestore } from "../../../lib/pages/pages";
 import { markOnce } from "../../../lib/platform/performance";
 import { endReply } from "../../../lib/platform/reply-timing";
 import type { SpaceQueries } from "../../../lib/query/query";

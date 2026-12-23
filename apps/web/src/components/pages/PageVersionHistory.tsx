@@ -27,7 +27,6 @@ export function PageVersionHistory({
       getNextPageParam: (page) => page.nextCursor,
     }),
     enabled: open,
-    refetchOnMount: "always",
   });
   return (
     <Popover open={open} onOpenChange={setOpen}>

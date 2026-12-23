@@ -21,13 +21,13 @@ import {
   askPageBot,
   PAGE_PARAM,
   pageAskChat,
+  setRestored,
   useMedia,
   usePageDocument,
   usePageLists,
   usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
-import { restoredNotice } from "../../lib/pages/restored-notice";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
@@ -90,7 +90,7 @@ export default function OpenPage({
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
   // What was said about a restore ends with the page it was about.
   useEffect(() => {
-    if (restoredNotice.get()?.pageId !== pageId) restoredNotice.set(null);
+    setRestored((current) => (current?.pageId === pageId ? current : null));
   }, [pageId]);
   const viewer = usePageDocument(
     content,
@@ -283,7 +283,7 @@ export default function OpenPage({
                 pageId={shownId}
                 onSelect={(version) =>
                   void navigate(pageReviewPath(shownId), {
-                    state: { returnToPrevious: true, fromOpenPage: true, revision: { version } },
+                    state: { returnToPrevious: true, revision: { version } },
                   })
                 }
               />
@@ -371,11 +371,7 @@ export default function OpenPage({
                   return;
                 }
                 void navigate(pageReviewPath(shownId), {
-                  state: {
-                    returnToPrevious: true,
-                    fromOpenPage: true,
-                    revision: { version, anchor },
-                  },
+                  state: { returnToPrevious: true, revision: { version, anchor } },
                 });
               }}
               onDraft={(draftId) => {

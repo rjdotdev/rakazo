@@ -80,8 +80,6 @@ export async function restorePageVersion(
       if (!chosen) throw new IsolationError();
       const { createdAt, images, ...copy } = chosen;
       const savedAt = createdAt.toISOString();
-      // A repeated restore of what is already shown saves nothing.
-      if (version === page.currentVersion) return { version, savedAt };
       if (page.visibility === "link" && connectsToCollections(copy.source))
         throw new PageListsLinkError();
       const next = page.currentVersion + 1;

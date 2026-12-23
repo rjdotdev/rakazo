@@ -26,7 +26,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { RestoredPill } from "../../../components/pages/RestoredPill";
 import { useCallSession } from "../../../lib/calls/call-session";
 import { attachmentPickerAccept } from "../../../lib/composer/attachment-picker-accept";
 import { appendOfferText, useComposerOffers } from "../../../lib/composer/cart-composer";
@@ -47,8 +46,7 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { usePageSession } from "../../../lib/pages/pages";
-import { useRestoredAt } from "../../../lib/pages/restored-notice";
+import { usePageSession, useRestoredAt } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { ComposerReplyPreview } from "../chat/chat-context";
@@ -66,6 +64,7 @@ import {
   handleComposerEscape,
   MentionPicker,
   PendingAttachmentChips,
+  RestoredPill,
   SlashPicker,
 } from "./composer-parts";
 import type { QuoteActions } from "./composer-quotes";

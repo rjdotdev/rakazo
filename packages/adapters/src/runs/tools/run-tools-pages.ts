@@ -261,9 +261,7 @@ export async function holdSharedPageSave(
     ? await savedVersion(ctx, String(args.pageId), args.restore)
     : undefined;
   if (restored === null) return undefined;
-  const proposed = restored
-    ? { ok: true as const, source: restored.source }
-    : proposedSource(current, args);
+  const proposed = proposedSource(restored?.source ?? current, args);
   if (!proposed.ok) return undefined;
   const check = checkPageSource(proposed.source);
   const sources = imagesGiven(args) ? parsePageImageSources(args.images) : {};
@@ -346,17 +344,16 @@ async function savePage(ctx: RunContext, call: ToolCall) {
     };
   if (args.list === true) return listPages(ctx, args);
   const pageId = argumentGiven(args.pageId) ? String(args.pageId) : undefined;
+  const hasSource = argumentGiven(args.source);
   const restore = argumentGiven(args.restore) ? args.restore : undefined;
   const hasEdits = editsGiven(args);
   const hasImages = imagesGiven(args);
   if (
     restore !== undefined &&
-    (!pageId || argumentGiven(args.source) || hasEdits || hasImages || argumentGiven(args.title))
+    (!pageId || hasSource || hasEdits || hasImages || argumentGiven(args.title))
   )
     return { error: "restore takes only a pageId, pin and icon." };
-  const hasSource = argumentGiven(args.source) || restore !== undefined;
-  if (argumentGiven(args.source) && hasEdits)
-    return { error: "Send either source or edits, not both." };
+  if (hasSource && hasEdits) return { error: "Send either source or edits, not both." };
   const sources: PageImageSources | string = hasImages ? parsePageImageSources(args.images) : {};
   if (typeof sources === "string") return { error: sources, unchanged: true };
   let title: string | undefined;
@@ -458,7 +455,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       return {
         pageId: page.id,
         version: saved.version,
-        currentVersion: page.currentVersion,
         title: saved.title,
         source: saved.source,
       };
@@ -514,9 +510,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
         ? "people"
         : "link"
       : undefined;
-  const proposed = restored
-    ? { ok: true as const, source: restored.source }
-    : proposedSource(current, args);
+  const proposed = proposedSource(restored?.source ?? current, args);
   if (!proposed.ok) return { error: proposed.error, unchanged: true };
   const { source } = proposed;
   const check = checkPageSource(source);
@@ -704,11 +698,8 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       await bestEffort("signal sidebar pins", deps.events.publishSpaceChange(run.spaceId, "pins"));
     }
   }
-  const block: MessageBlock = {
-    kind: "page",
-    ...saved,
-    ...(restored ? { restoredFrom: restored.createdAt.toISOString() } : {}),
-  };
+  const restoredFrom = restored?.createdAt.toISOString();
+  const block: MessageBlock = { kind: "page", ...saved, restoredFrom };
   const linkText = saved.title.replace(/[\\[\]]/g, "\\$&");
   try {
     // A routine speaks only through its final reply, which may be silence, so refreshing a
@@ -725,9 +716,6 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   }
   const result = {
     ...saved,
-    ...(restored
-      ? { restoredFrom: { version: restored.version, savedAt: restored.createdAt.toISOString() } }
-      : {}),
     ...pageSharingHint(page?.visibility),
     mention: `Mention it in your reply as [${linkText}](page:${saved.pageId})`,
   };

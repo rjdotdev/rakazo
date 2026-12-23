@@ -6,9 +6,19 @@ import { Alert } from "react-native";
 import { HeaderMoreMenuFallback } from "../../components/native/header-filter-menu";
 import { errorText } from "../api/user-error";
 import { useDateLocale } from "../i18n/i18n";
+import type { ScreenHeaderAction, ScreenHeaderMenu } from "../navigation/screen-header";
+import { useScreenHeader } from "../navigation/screen-header";
 import { targetRpcQuery, useSave } from "../query/query";
 import { useScreenQuery } from "../query/screen-query";
 import { ACCOUNT_SETTINGS } from "../query/settings-target";
+
+/** The review screen's header: the version menu, when there is one, beside its usual action. */
+export function useHistoryHeader(
+  menu: ScreenHeaderMenu | null,
+  { title, action }: { title?: string; action: ScreenHeaderAction | null },
+) {
+  useScreenHeader(menu ? { title, actions: action ? [menu, action] : [menu] } : { title, action });
+}
 
 /** The owner's earlier versions as a native header menu, and restoring the one on screen. */
 export function usePageVersionHistory({
@@ -34,11 +44,7 @@ export function usePageVersionHistory({
   const restore = useSave({
     target: ACCOUNT_SETTINGS,
     save: (version: number, send) => send("pages/restoreVersion", { pageId, version }),
-    // Every version read of this page, the latest included.
-    stale: [
-      targetRpcQuery(ACCOUNT_SETTINGS, "pageReviews/get", { pageId }).queryKey,
-      targetRpcQuery(ACCOUNT_SETTINGS, "pages/versions", { pageId }).queryKey,
-    ],
+    stale: [targetRpcQuery(ACCOUNT_SETTINGS, "pageReviews/get", { pageId }).queryKey],
     onSaved: ({ version, savedAt }) => {
       const saved = time(savedAt);
       setRestored({ version, text: t`Restored the ${saved} version` });
@@ -57,22 +63,23 @@ export function usePageVersionHistory({
     ...(next ? [{ id: "older", label: t`Show more` }] : []),
     ...(before ? [{ id: "newest", label: t`Newest versions` }] : []),
   ];
+  const menu =
+    listed && items.length
+      ? {
+          kind: "menu" as const,
+          label: t`Version history`,
+          symbol: "clock.arrow.circlepath" as const,
+          items,
+          onSelect: (id: string) => {
+            if (id === "older") setBefore(next ?? undefined);
+            else if (id === "newest") setBefore(undefined);
+            else onSelect(Number(id));
+          },
+          Fallback: HeaderMoreMenuFallback,
+        }
+      : null;
   return {
-    menu:
-      listed && items.length
-        ? {
-            kind: "menu" as const,
-            label: t`Version history`,
-            symbol: "clock.arrow.circlepath" as const,
-            items,
-            onSelect: (id: string) => {
-              if (id === "older") setBefore(next ?? undefined);
-              else if (id === "newest") setBefore(undefined);
-              else onSelect(Number(id));
-            },
-            Fallback: HeaderMoreMenuFallback,
-          }
-        : null,
+    menu,
     /** Shown until the page moves on from the restored version. */
     notice: restored && page?.version === restored.version ? restored.text : null,
     restoring: restore.pending,

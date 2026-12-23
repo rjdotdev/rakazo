@@ -1859,7 +1859,7 @@ describePages("pages", () => {
     // The bot restores through its own save, keeping the dropped picture.
     await save({ pageId, restore: 2 });
     await save({ pageId, restore: 1 });
-    expect(await lastResult(bot.id)).toMatchObject({ version: 5, restoredFrom: { version: 1 } });
+    expect(await lastResult(bot.id)).toMatchObject({ version: 5 });
     expect((await stored(5)).images).toEqual(first.images);
 
     // Hold the page row until the restore, then a bot save, both wait to write.
