@@ -68,6 +68,7 @@ import type { MemoryProviderResolver } from "../../memory/memory-provider-factor
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
 import type { TeamChat } from "../../messaging/team-chat/team-chat.js";
+import { fireFollowUp } from "../../messaging/team-chat/team-chat-follow-ups.js";
 import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
@@ -205,6 +206,13 @@ export function createBackgroundJobHandlers(deps: {
     runAsSystem("find the Space a background job acts for", async () =>
       holdWhilePaused((await find())?.spaceId),
     );
+  const externalMessageSpace = (externalMessageId: string) => async () =>
+    (
+      await deps.prisma.externalMessage.findUnique({
+        where: { id: externalMessageId },
+        select: { externalConversation: { select: { spaceId: true } } },
+      })
+    )?.externalConversation ?? null;
   const runSpace = (runId: string) => () =>
     deps.prisma.run.findUnique({ where: { id: runId }, select: { spaceId: true } });
   const updatedComputer = async ({ updateId }: { updateId: string }) =>
@@ -365,16 +373,12 @@ export function createBackgroundJobHandlers(deps: {
       await delivery?.deliverRun(runId, { progress: true });
     },
     "team_chat.engage": async ({ externalMessageId }) => {
-      await holdForSpaceOf(
-        async () =>
-          (
-            await deps.prisma.externalMessage.findUnique({
-              where: { id: externalMessageId },
-              select: { externalConversation: { select: { spaceId: true } } },
-            })
-          )?.externalConversation ?? null,
-      );
+      await holdForSpaceOf(externalMessageSpace(externalMessageId));
       await deps.teamChat?.engageJob(externalMessageId);
+    },
+    "team_chat.follow_up": async ({ externalMessageId }) => {
+      await holdForSpaceOf(externalMessageSpace(externalMessageId));
+      if (deps.teamChat) await fireFollowUp(deps, deps.teamChat, externalMessageId);
     },
     "team_chat.ambient": async ({ conversationId }) => {
       await holdForSpaceOf(() =>

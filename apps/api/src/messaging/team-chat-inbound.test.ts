@@ -45,6 +45,7 @@ function setup(options: { recordedDeferred?: boolean; paused?: boolean } = {}) {
   const bridge = {
     providerId: "slack",
     paused: vi.fn(async () => options.paused ?? false),
+    stopFollowUp: vi.fn(async (_event: MessagingInboundMessage) => {}),
     receive: vi.fn(async (_message: TeamChatInboundMessage, receive?: { defer?: boolean }) => ({
       ...target,
       deferred: options.recordedDeferred ?? Boolean(receive?.defer),
@@ -78,6 +79,7 @@ describe("TeamChat routine routing", () => {
     await chat.handle(empty);
 
     expect(chat.inbound).toHaveBeenCalledWith(empty);
+    expect(chat.bridge.stopFollowUp).toHaveBeenCalledWith(empty);
     expect(chat.bridge.receive).not.toHaveBeenCalled();
   });
 
@@ -176,6 +178,7 @@ describe("TeamChat routine routing", () => {
 
     await expect(chat.handle(event())).resolves.toBeUndefined();
 
+    expect(chat.bridge.stopFollowUp).toHaveBeenCalledOnce();
     expect(chat.bridge.receive).not.toHaveBeenCalled();
     expect(routing.wake).not.toHaveBeenCalled();
     expect(chat.teamChat.routeToAgent).not.toHaveBeenCalled();

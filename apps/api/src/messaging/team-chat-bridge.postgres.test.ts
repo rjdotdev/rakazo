@@ -7,10 +7,12 @@ import type {
   MessagingSurface,
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
-import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
+import { teamChatEngageJobKey, teamChatFollowUpJobKey } from "@rakazo/adapter-kit";
 import {
+  fireFollowUp,
   GraphileJobPublisher,
   MessagingDelivery,
+  scheduleFollowUp,
   TeamChat,
   teamChatMirrorLeaseKey,
 } from "@rakazo/adapters";
@@ -389,6 +391,44 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     await Promise.all([delivery().deliverRun(runId!), delivery().deliverRun(runId!)]);
     expect(sent).toEqual([{ threadId: "slack:C-1:1700.1", body: "Release looks good." }]);
     expect((await row(received.externalMessageId)).status).toBe("delivered");
+  });
+
+  it("schedules a follow-up from a run, and posts no nudge once a person replies while it is written", async () => {
+    const thread = { replyThreadId: "1750.1" };
+    const said = { ...thread, conversationKey: `channel:follow-up-${randomUUID()}` };
+    const received = await runAsSystem("teamchat ask", () => bridge().receive(message(said)));
+    const asked = await row(received.externalMessageId);
+    const key = { externalConversationId: asked.externalConversationId, ...thread };
+    const schedule = (settled = true) =>
+      scheduleFollowUp({ prisma: system, jobs }, key, {
+        question: "Did Bob reply?",
+        dueAt: new Date(Date.now() + 300_000),
+        answering: { since: asked.createdAt, messageIds: [] },
+        settle: async () => settled,
+      });
+    await expect(schedule(false)).rejects.toThrow("already settled");
+    expect(await system.externalMessage.count({ where: { ...key, status: "scheduled" } })).toBe(0);
+    expect(await schedule()).toBe(true);
+    const followUp = await system.externalMessage.findFirstOrThrow({
+      where: { ...key, status: "scheduled" },
+    });
+    expect(await job(teamChatFollowUpJobKey(followUp.id))).toBeDefined();
+
+    await fireFollowUp({ prisma: system }, teamChat(), followUp.id);
+    const { runId } = await row(followUp.id);
+    await runAsSystem("teamchat answer", () =>
+      bridge().receive(message({ ...said, kind: "ambient", content: "Here you go" })),
+    );
+    await reply(received.threadId, runId!, "Any news, Bob?");
+    await system.run.update({ where: { id: runId! }, data: { status: "completed" } });
+    const { delivery, sent } = replies();
+    await delivery().deliverRun(runId!);
+
+    expect(sent).toEqual([]);
+    expect((await row(followUp.id)).status).toBe("cancelled");
+    expect(await job(teamChatFollowUpJobKey(followUp.id))).toBeUndefined();
+    // The person who replied is newer than the message this run answers.
+    expect(await schedule()).toBe(false);
   });
 
   it("relays a delegated reply once, past the previous release's marker and its deferred drop", async () => {

@@ -21,6 +21,7 @@ import {
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  TEAM_CHAT_FOLLOW_UP_SENDER_ID,
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -32,6 +33,7 @@ import {
 } from "../../webhooks/inbound-delivery.js";
 import { unavailableFileLine } from "../intake/settle-inbound.js";
 import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
+import { followUpPrompt } from "./team-chat-follow-ups.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
@@ -260,7 +262,8 @@ export class TeamChat {
       lease?: HeldLease;
     } = {},
   ): Promise<void> {
-    if (message.threadMessageId) return;
+    // A follow-up is the bot's own note, not something said in the chat.
+    if (message.threadMessageId || message.senderId === TEAM_CHAT_FOLLOW_UP_SENDER_ID) return;
     const conversation = message.externalConversation;
     if (!conversation.thread) throw new Error("Team chat conversation has no Rakazo thread");
     const stored = files ?? (await this.storedFiles(message));
@@ -811,6 +814,8 @@ export class TeamChat {
     batch: { prompt: string; messageIds: string[] } | undefined,
   ): Promise<string> {
     const conversation = message.externalConversation;
+    if (message.senderId === TEAM_CHAT_FOLLOW_UP_SENDER_ID)
+      return followUpPrompt(this.deps.prisma, message, said);
     if (!batch) return teamChatPrompt(conversation.provider, message.senderName, said(message));
     if (batch.messageIds.length === 0) return batch.prompt;
     const rows = await this.deps.prisma.externalMessage.findMany({
@@ -867,7 +872,7 @@ export class TeamChat {
   }
 
   /** A workspace that removed the bot gets no more answers; the static workspace always does. */
-  private async available(conversation: { conversationId: string }): Promise<boolean> {
+  async available(conversation: { conversationId: string }): Promise<boolean> {
     const installationId = /^[^~:]+~([^:]+):/.exec(conversation.conversationId)?.[1];
     if (!installationId) return true;
     return (await this.deps.isInstallationActive?.(installationId)) ?? false;

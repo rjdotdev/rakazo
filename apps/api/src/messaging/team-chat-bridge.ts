@@ -1,12 +1,14 @@
 import type {
   JobPublisher,
   MessagingInboundAttachment,
+  MessagingInboundMessage,
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
   mentionEditFileKey,
+  stopFollowUpIn,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
@@ -46,7 +48,7 @@ export interface TeamChatBridgeDeps {
     TeamChat,
     "mirrorTranscript" | "startAgentRun" | "scheduleAmbientIn" | "storedFiles"
   >;
-  jobs: Pick<JobPublisher, "enqueueIn">;
+  jobs: Pick<JobPublisher, "enqueueIn" | "cancelIn">;
   fetchThreadHistory?: (message: TeamChatInboundMessage) => Promise<TeamChatInboundMessage[]>;
   storeAttachment?: InboundAttachmentStore;
   /** Transcribes the voice notes of live messages; thread history is never transcribed. */
@@ -109,6 +111,29 @@ export class TeamChatBridge {
       select: { spaceId: true },
     });
     return Boolean(bot && (await spacePaused(this.deps.prisma, bot.spaceId)));
+  }
+
+  /** A person wrote in a thread, in a message that is not recorded: its follow-up still stops. */
+  async stopFollowUp(event: MessagingInboundMessage): Promise<void> {
+    const { workspaceId, conversationKey: externalKey, replyThreadId } = event;
+    if (event.senderIsBot || !workspaceId || !externalKey || !replyThreadId) return;
+    const conversation = await this.deps.prisma.externalConversation.findUnique({
+      where: {
+        provider_workspaceId_externalKey: {
+          provider: this.deps.providerId,
+          workspaceId,
+          externalKey,
+        },
+      },
+      select: { id: true },
+    });
+    if (!conversation) return;
+    await this.deps.prisma.$transaction((tx) =>
+      stopFollowUpIn(tx, this.deps.jobs, {
+        externalConversationId: conversation.id,
+        replyThreadId,
+      }),
+    );
   }
 
   async receive(
@@ -346,6 +371,11 @@ export class TeamChatBridge {
           })
         : undefined;
       return this.deps.prisma.$transaction(async (tx) => {
+        if (!message.senderIsBot && message.replyThreadId)
+          await stopFollowUpIn(tx, this.deps.jobs, {
+            externalConversationId: conversation.id,
+            replyThreadId: message.replyThreadId,
+          });
         const live = {
           kind: message.kind,
           status,

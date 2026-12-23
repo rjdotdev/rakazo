@@ -6,18 +6,22 @@ import type {
 } from "@rakazo/adapter-kit";
 import { BOT_MESSAGE_MAX_HOPS, deadlineSignal, redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { TEAM_CHAT_FOLLOW_UP_SENDER_ID, teamChatBatchMessageIds } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RunContext } from "../../runs/assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "../../runs/tools/run-tool-gate.js";
 import { MessagingSendError } from "../chat-sdk-surface.js";
 import { MESSAGING_SEND_TIMEOUT_MS } from "../messaging-platform-descriptor.js";
 import { splitOutboundBody } from "../messaging-platforms.js";
+import { scheduleFollowUp } from "./team-chat-follow-ups.js";
 import { resolveMessagingThreadId } from "./team-chat-messaging.js";
 import {
   BROADCAST_TEAM_CHAT_REPLY,
   broadcastTeamChatReplyArgs,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  SCHEDULE_TEAM_CHAT_FOLLOWUP,
+  scheduleTeamChatFollowUpArgs,
   teamChatMessageArgs,
 } from "./team-chat-tools.tool-definition.js";
 
@@ -64,6 +68,7 @@ type WakingMessage = ReceivedMessage & {
   senderId: string;
   senderIsBot: boolean;
   batchContext: string | null;
+  createdAt: Date;
 };
 
 type TeamChatScope = {
@@ -100,6 +105,7 @@ async function loadTeamChatScope(
       senderId: true,
       senderIsBot: true,
       batchContext: true,
+      createdAt: true,
     },
   });
   return { conversation, waking, capabilities: platform.capabilities, outbound: platform.outbound };
@@ -110,10 +116,20 @@ function addressedToBot(waking: WakingMessage | null): waking is WakingMessage {
   return Boolean(waking && waking.kind !== "ambient" && !waking.senderIsBot);
 }
 
+/** A person's message in a thread, addressed or overheard; bots never keep each other nudging. */
+function followUpThread(waking: WakingMessage | null): string | null {
+  return waking && !waking.senderIsBot ? waking.replyThreadId : null;
+}
+
 /** Which team-chat tools a run is offered: each needs its platform's support. */
 export async function teamChatRunCapabilities(
   ...args: Parameters<typeof teamChatRunScope>
-): Promise<{ broadcastReply: boolean; messageLinks: boolean; deleteOwnMessage: boolean }> {
+): Promise<{
+  broadcastReply: boolean;
+  messageLinks: boolean;
+  deleteOwnMessage: boolean;
+  followUp: boolean;
+}> {
   const scope = await teamChatRunScope(...args);
   return {
     broadcastReply: Boolean(
@@ -123,6 +139,7 @@ export async function teamChatRunCapabilities(
     ),
     messageLinks: Boolean(scope?.capabilities.messageLinks),
     deleteOwnMessage: Boolean(scope?.capabilities.deleteOwnMessage),
+    followUp: Boolean(scope && followUpThread(scope.waking)),
   };
 }
 
@@ -587,7 +604,10 @@ async function linkTarget(
     return received(
       waking ??
         (await ctx.deps.prisma.externalMessage.findFirst({
-          where: { externalConversationId: conversation.id },
+          where: {
+            externalConversationId: conversation.id,
+            senderId: { not: TEAM_CHAT_FOLLOW_UP_SENDER_ID },
+          },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           select,
         })),
@@ -724,10 +744,45 @@ async function deletesAnyPost(ctx: RunContext): Promise<boolean> {
   return member?.role === "owner";
 }
 
+async function followUp(ctx: RunContext, call: ToolCall) {
+  const input = scheduleTeamChatFollowUpArgs.safeParse(call.args);
+  if (!input.success)
+    return call.finish({
+      error: "delay_minutes must be a whole number from 5 to 1440, with a question.",
+    });
+  const scope = await runScope(ctx);
+  const waking = scope?.waking ?? null;
+  const replyThreadId = followUpThread(waking);
+  if (!scope || !waking || !replyThreadId)
+    return call.finish({
+      error: "Only a run answering a person in a team chat thread can follow up there.",
+    });
+  const dueAt = new Date(Date.now() + input.data.delay_minutes * 60_000);
+  const result = { ok: true, follow_up_at: dueAt.toISOString() };
+  const scheduled = await scheduleFollowUp(
+    ctx.deps,
+    { externalConversationId: scope.conversation.id, replyThreadId },
+    {
+      question: redactSecrets(input.data.question, ctx.secrets),
+      dueAt,
+      answering: {
+        since: waking.createdAt,
+        messageIds: teamChatBatchMessageIds(waking.batchContext) ?? [],
+      },
+      settle: (tx) => call.persistEffectResult(result, tx),
+    },
+  );
+  if (scheduled) return result;
+  return call.finish({
+    error: "Not scheduled: someone has written in this thread since the message you are answering.",
+  });
+}
+
 const NOT_YOURS = "Only the person this post was written for or the bot's owner can delete it.";
 
 export const teamChatTools: ToolHandlers = {
   [BROADCAST_TEAM_CHAT_REPLY]: broadcastReply,
   [GET_TEAM_CHAT_MESSAGE_LINK]: messageLink,
   [DELETE_TEAM_CHAT_MESSAGE]: deleteMessage,
+  [SCHEDULE_TEAM_CHAT_FOLLOWUP]: followUp,
 };

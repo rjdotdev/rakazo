@@ -74,6 +74,7 @@ export const BUILTIN_TOOL_NAMES = [
   "broadcast_team_chat_reply",
   "get_team_chat_message_link",
   "delete_team_chat_message",
+  "schedule_team_chat_followup",
   "list_calendars",
   "list_calendar_events",
   "create_calendar_event",
