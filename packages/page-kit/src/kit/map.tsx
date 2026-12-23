@@ -301,5 +301,5 @@ export const MAP_CSS = `
 .rk-map-zoom button{width:32px;height:32px;border:0;background:none;color:inherit;font:500 1.125rem/1 var(--rk-font);cursor:pointer}
 .rk-map-zoom button+button{border-top:1px solid var(--rk-hairline)}
 .rk-map button:focus-visible{outline:2px solid var(--rk-accent);outline-offset:2px}
-@media print{.rk-map-zoom{display:none}}
+@media print{.rk-map-zoom{display:none}.rk-map figure{max-width:700px}}
 `;
