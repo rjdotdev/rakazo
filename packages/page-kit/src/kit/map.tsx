@@ -79,10 +79,7 @@ function frame(points: LatLng[], width: number, height: number, center?: LatLng,
   };
 }
 
-/**
- * The host's picture of a view. The last one stays up until the next arrives, or if a redraw of
- * the same middle fails.
- */
+/** The host's picture of a view. The last one stays up until the next arrives or fails. */
 function usePicture(view: PageMapView | undefined) {
   const [shown, setShown] = useState<PageMapPicture & { view: PageMapView }>();
   const key = view && JSON.stringify(view);
@@ -94,12 +91,8 @@ function usePicture(view: PageMapView | undefined) {
     function answer(event: MessageEvent) {
       const data = hostMessage(event);
       if (data?.type !== "rakazo-page:map-answer" || data.id !== id) return;
-      if (typeof data.image !== "string") {
-        setShown((last) =>
-          last?.view.lat === asked.lat && last.view.lng === asked.lng ? last : undefined,
-        );
-        return;
-      }
+      // An old picture could leave new places off it, so a failure brings the list back.
+      if (typeof data.image !== "string") return setShown(undefined);
       setShown({ view: asked, image: data.image, attribution: String(data.attribution) });
     }
     window.addEventListener("message", answer);

@@ -119,11 +119,11 @@ export function checkPageSource(source: string): PageSourceCheck {
   const blocked = new Set<string>();
   let tag = "";
   const icons: { name: string; line: number; tag: string }[] = [];
-  const mapProblems: string[] = [];
+  let inPlaceMap = false;
   const checkCoordinate = (name: "lat" | "lng", value: number, line: number) => {
     const limit = name === "lat" ? PAGE_MAP_MAX_LATITUDE : 180;
     if (Math.abs(value) > limit)
-      mapProblems.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
+      errors.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
   };
   const valueEnd = (after: number) => {
     let end = after + 1;
@@ -139,15 +139,17 @@ export function checkPageSource(source: string): PageSourceCheck {
     const iconOf =
       token.type === TokenType.string ? iconTarget(tokens, index, source, tag) : undefined;
     if (iconOf !== undefined) icons.push({ name: text.slice(1, -1), line, tag: iconOf });
-    if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
-      checkCoordinate(text, literal(index + 1), line);
-    } else if (
-      tag === "PlaceMap" &&
-      text === "center" &&
-      tokens[index + 3]?.type === TokenType.bracketL
-    ) {
-      checkCoordinate("lat", literal(index + 3), line);
-      checkCoordinate("lng", literal(valueEnd(index + 3)), line);
+    // Only coordinates written inside a PlaceMap tag are a map's.
+    if (token.type === TokenType.jsxTagEnd) inPlaceMap = false;
+    if (inPlaceMap) {
+      if ((text === "lat" || text === "lng") && tokens[index + 1]?.type === TokenType.colon) {
+        checkCoordinate(text, literal(index + 1), line);
+      } else if (text === "center" && tokens[index + 3]?.type === TokenType.bracketL) {
+        const lat = literal(index + 3);
+        checkCoordinate("lat", lat, line);
+        // Only after a written latitude is the next comma known to be the array's own.
+        if (!Number.isNaN(lat)) checkCoordinate("lng", literal(valueEnd(index + 3)), line);
+      }
     }
     if (
       token.type === TokenType.string &&
@@ -183,6 +185,7 @@ export function checkPageSource(source: string): PageSourceCheck {
         tokens[index + 1]?.type === TokenType.jsxName ? tokens[index + 1] : undefined;
       const name = nameToken ? source.slice(nameToken.start, nameToken.end) : "";
       tag = name;
+      inPlaceMap = name === "PlaceMap";
       // A lowercase first letter makes an element, and HTML reads its name in any case.
       const element = /^[a-z]/.test(name) ? name.toLowerCase() : "";
       if (BLOCKED_ELEMENTS.has(element) && !blocked.has(element)) {
@@ -250,7 +253,6 @@ export function checkPageSource(source: string): PageSourceCheck {
     if (!icon.name || isPageIcon(icon.name) || declared.has(icon.tag)) continue;
     warnings.push(`line ${icon.line}: ${unknownIconMessage(icon.name)}`);
   }
-  if (tags.has("PlaceMap")) errors.push(...mapProblems);
   for (const [name, line] of tags) {
     if (GIVEN.has(name) || declared.has(name)) continue;
     errors.push(

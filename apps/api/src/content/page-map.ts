@@ -1,9 +1,11 @@
 import type { MapSnapshotProvider } from "@rakazo/adapter-kit";
 import type { PageMapPicture, PageMapView } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import { ClientError, concurrencySlots, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 const TIMEOUT_MS = 10_000;
+/** Each draw holds its tiles and pixels in memory, so only a few run at once. */
+const withDrawSlot = concurrencySlots(3);
 
 /** One picture from the configured map source. Nothing is stored. */
 export async function drawPageMap(
@@ -13,7 +15,10 @@ export async function drawPageMap(
   const unavailable = new ClientError("SERVICE_UNAVAILABLE", "The map is unavailable");
   if (!provider) throw unavailable;
   try {
-    const { png, attribution } = await provider.snapshot(view, deadlineSignal(TIMEOUT_MS));
+    // Waiting for a turn counts against the same deadline as drawing.
+    const signal = deadlineSignal(TIMEOUT_MS);
+    const draw = () => provider.snapshot(view, signal);
+    const { png, attribution } = await withDrawSlot(draw, signal);
     return {
       image: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
       attribution,
