@@ -435,6 +435,7 @@ describe("messagingPlatformsFromEnv", () => {
       messageLinks: true,
       deleteOwnMessage: true,
       senderIdentity: true,
+      quoteCards: true,
     });
     expect(capabilities.whatsapp).toEqual({
       direct: true,

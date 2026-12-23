@@ -67,6 +67,7 @@ import {
   VOICE_CALL_RESULT_INSTRUCTION,
   voiceCallInstruction,
 } from "./run-instructions.prompt.js";
+import { QUOTE_RELAYED_ANSWER_GUIDANCE } from "./run-replies.prompt.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
 
 export async function createRunContext(
@@ -457,6 +458,12 @@ export async function buildTurnPrompt(
           }),
         )
       : undefined;
+  const quotesAnswer = parts.records.peerMessage?.repliesToRequest
+    ? bestEffort(
+        "check for quote cards where the run replies",
+        deps.messagingDelivery?.showsQuoteCards(run.id),
+      )
+    : undefined;
   const [replyContextRow, userTimeZone, routine, sharedSpaceNote, subagents] = await Promise.all([
     loadReplyContext(deps.prisma, thread.id, run.sourceMessageId),
     deps.prisma.user
@@ -530,6 +537,7 @@ export async function buildTurnPrompt(
       : previous
         ? conversationReplyPrompt(previous.content, basePrompt)
         : basePrompt,
+    (await quotesAnswer) ? QUOTE_RELAYED_ANSWER_GUIDANCE : undefined,
     takeoverResume?.promptNote,
     approvalContinuation,
     // A hang-up turn is read, not heard: no spoken-reply constraint.

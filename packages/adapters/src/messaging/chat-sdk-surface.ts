@@ -12,7 +12,6 @@ import type {
   MessagingOutboundStatus,
   MessagingPlatformDescriptor,
   MessagingReceipt,
-  MessagingSender,
   MessagingSendRequest,
   MessagingSendResult,
   MessagingSurface,
@@ -121,8 +120,11 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * `broadcastReply`. `threadId` is the adapter's own.
    */
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
-  /** Runs `post` so its messages go out as `sender`, for platforms with `senderIdentity`. */
-  postAs?: <T>(sender: MessagingSender, post: () => Promise<T>) => Promise<T>;
+  /** Runs `post` so its messages carry the sender and quote, where the platform shows them. */
+  postAs?: <T>(
+    presentation: Pick<MessagingSendRequest, "sender" | "quote">,
+    post: () => Promise<T>,
+  ) => Promise<T>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
   /**
@@ -398,7 +400,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
                 .post(
                   attachment ? attachmentMessage(outbound?.photo, request.body, attachment) : text,
                 );
-      const sent = await (request.sender && postAs ? postAs(request.sender, post) : post());
+      const sent = await (postAs ? postAs(request, post) : post());
       const handle = "id" in sent && typeof sent.id === "string" ? sent.id : "";
       const transport =
         "transport" in sent && typeof sent.transport === "string" ? sent.transport : undefined;

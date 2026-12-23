@@ -23,6 +23,7 @@ import type * as ModelVisionModule from "../../models/model-vision.js";
 import {
   GROUP_UNADDRESSED_REPLY_GUIDANCE,
   messagesModeReplyGuidance,
+  QUOTE_RELAYED_ANSWER_GUIDANCE,
   replyGuidanceForOfferedTools,
 } from "../assembly/run-replies.prompt.js";
 import { PEER_NOTHING_NEW_REPLY } from "../assembly/silent-reply.js";
@@ -107,6 +108,8 @@ async function runTurn(
     repliesToRequest?: boolean;
     /** Whether a request match is confirmed rather than an inconclusive receipt lookup. */
     confirmedRequestReply?: boolean;
+    /** The run's reply reaches a chat app that shows quotes as cards. */
+    quoteCards?: boolean;
     /** The run is in the bot's own chat, where a delegated request's answer can stay quiet. */
     ownThread?: boolean;
     /**
@@ -430,6 +433,7 @@ async function runTurn(
   const jobs = { enqueue: vi.fn(async (_job: BackgroundJob) => undefined) };
   const messagingDelivery = {
     deliverRun: vi.fn(async (_runId: string, _options?: { progress?: boolean }) => undefined),
+    showsQuoteCards: vi.fn(async () => options.quoteCards ?? false),
   };
   vision.seesImages = options.graphical ?? false;
   const executor = createRunExecutor(
@@ -692,7 +696,7 @@ describe("quiet teammate updates", () => {
     finalizeRun.mock.calls[0]![0].blocks;
   const update = (
     intent: "fyi" | "status" | "result",
-    options: { ownThread?: boolean; repliesToRequest?: boolean } = {},
+    options: { ownThread?: boolean; repliesToRequest?: boolean; quoteCards?: boolean } = {},
   ) =>
     runTurn("Noted: the deploy is out.", true, undefined, [], intent, {
       trigger: "bot_message",
@@ -735,6 +739,20 @@ describe("quiet teammate updates", () => {
     expect(finalizeRun.mock.calls[0]![0].markUnread).toBe(false);
     expect(notifyRun).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [true, true, true],
+    [true, false, false],
+    [false, true, false],
+  ])(
+    "asks for a quote only of a requested answer (%s) that quote cards show (%s)",
+    async (repliesToRequest, quoteCards, asked) => {
+      const { runtimeRun } = await update("result", { repliesToRequest, quoteCards });
+      expect(runtimeRun.mock.calls[0]![0].prompt.includes(QUOTE_RELAYED_ANSWER_GUIDANCE)).toBe(
+        asked,
+      );
+    },
+  );
 
   it("shows a result for the bot's own request", async () => {
     vi.mocked(peerUpdateEndsQuietly).mockClear();

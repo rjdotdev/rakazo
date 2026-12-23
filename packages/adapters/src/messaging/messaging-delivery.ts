@@ -21,7 +21,6 @@ import {
   CrossSpaceCommunicationBlockedError,
   createThreadMessageInTransaction,
   crossSpaceCommunicationAllowed,
-  isPrivateBot,
   JsonColumnMismatchError,
   readJsonColumn,
   readMessageBlocks,
@@ -42,6 +41,7 @@ import {
   OwnerChatMovedError,
 } from "../threads/linked-chat-thread.js";
 import { loadBotMessageContext } from "./bot-messages.js";
+import { linkedIdentity } from "./messaging-context.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
@@ -245,6 +245,23 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     });
   }
 
+  /** Whether a delegated run's answer reaches a chat app that shows a closing quote as a card. */
+  async showsQuoteCards(runId: string): Promise<boolean> {
+    const run = await this.deps.prisma.run.findUnique({
+      where: { id: runId },
+      include: {
+        bot: { select: { conversationMode: true } },
+        thread: {
+          select: { memberUserId: true, externalConversation: { select: { provider: true } } },
+        },
+      },
+    });
+    const destination =
+      run && (run.thread.externalConversation ?? (await linkedIdentity(this.deps.prisma, run)));
+    if (!destination) return false;
+    return (await this.resolvePlatform(destination.provider))?.capabilities.quoteCards === true;
+  }
+
   /**
    * A 1:1 messaging run's messages, and a delegated run's, go to the bot's linked chat. One row
    * per platform-sized part, then one per image or file, so a retry re-sends only the parts that
@@ -269,15 +286,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     onlyAsks = false,
     unsolicited = false,
   ): Promise<OutboundLane | undefined> {
-    // The linked DM is one person's chat: the owner's for a shared chat, the member's for their
-    // private chat. Another member's run on this bot, such as a reply to their message_bot, stays
-    // in the app instead of reaching that person's chat app.
-    const member = run.thread.memberUserId;
-    if (!member && isPrivateBot(run.bot)) return undefined;
-    const identity = await this.deps.prisma.messagingIdentity.findUnique({
-      where: { botId_userId: { botId: run.botId, userId: member ?? run.userId } },
-    });
-    if (!identity || identity.userId !== run.userId) return undefined;
+    const identity = await linkedIdentity(this.deps.prisma, run);
+    if (!identity) return undefined;
     if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;

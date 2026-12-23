@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { replaceBareMentions } from "@chat-adapter/shared";
-import type { SlackAdapter } from "@chat-adapter/slack";
+import type { SlackAdapter, SlackFormatConverter } from "@chat-adapter/slack";
 import type {
   MessagingCapabilities,
   MessagingInboundMessage,
   MessagingOutbound,
-  MessagingSender,
+  MessagingQuote,
+  MessagingSendRequest,
 } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
 import type { Adapter } from "chat";
@@ -30,6 +31,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   messageLinks: true,
   deleteOwnMessage: true,
   senderIdentity: true,
+  quoteCards: true,
 };
 
 /** How long a workspace that refused a sender's name is posted to without one. */
@@ -67,21 +69,23 @@ export const slackMessaging = defineMessagingPlatform({
     let loaded: SlackAdapter | undefined;
     // Set while a post should also show in the channel; the adapter has no option for it.
     const broadcastReply = new AsyncLocalStorage<boolean>();
-    // The bot a post goes out as; the adapter has no option for it either.
-    const postingAs = new AsyncLocalStorage<MessagingSender>();
+    // The bot a post goes out as and the one it quotes; the adapter has no option for them either.
+    const postingAs = new AsyncLocalStorage<Pick<MessagingSendRequest, "sender" | "quote">>();
     let senderRefusedUntil = 0;
     const adapter = lazyChatAdapter("slack", async () => {
-      const { createSlackAdapter } = await import("@chat-adapter/slack");
+      const { createSlackAdapter, SlackFormatConverter } = await import("@chat-adapter/slack");
       const slack = createSlackAdapter(config);
       // The adapter posts through this client, whichever workspace token it resolves.
       const { chat } = (slack as unknown as { _client: Pick<SlackAdapter["client"], "chat"> })
         ._client;
       const postMessage = chat.postMessage.bind(chat);
       chat.postMessage = (async (args: Parameters<typeof postMessage>[0]) => {
-        const plain = broadcastReply.getStore()
-          ? ({ ...args, reply_broadcast: true } as typeof args)
-          : args;
-        const sender = postingAs.getStore();
+        const { sender, quote } = postingAs.getStore() ?? {};
+        const plain = {
+          ...args,
+          ...(broadcastReply.getStore() ? { reply_broadcast: true } : {}),
+          ...(quote ? { attachments: [quoteCard(quote, new SlackFormatConverter())] } : {}),
+        } as typeof args;
         if (!sender || Date.now() < senderRefusedUntil) return postMessage(plain);
         const icon = httpsUrl(sender.avatarUrl);
         try {
@@ -139,7 +143,7 @@ export const slackMessaging = defineMessagingPlatform({
       isPermanentSendError: (error) =>
         error instanceof SlackRequestError ||
         SLACK_PERMANENT_ERRORS.has(slackPlatformError(error) ?? ""),
-      postAs: (sender, post) => postingAs.run(sender, post),
+      postAs: (presentation, post) => postingAs.run(presentation, post),
       postBroadcast: async (threadId, message) => {
         const slack = slackClient();
         if (!slack.decodeThreadId(threadId).threadTs)
@@ -238,6 +242,18 @@ const SLACK_MISSING_MESSAGE_ERRORS = new Set([
   "channel_not_found",
   "thread_not_found",
 ]);
+
+/** A quoted bot's answer as an attachment, whose text takes Slack's own formatting, not Markdown. */
+function quoteCard({ author, color, text }: MessagingQuote, format: SlackFormatConverter) {
+  const icon = httpsUrl(author.avatarUrl);
+  return {
+    ...(color ? { color } : {}),
+    author_name: author.name,
+    ...(icon ? { author_icon: icon } : {}),
+    text: format.toResponseUrlText({ markdown: text }),
+    mrkdwn_in: ["text"],
+  };
+}
 
 function httpsUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
