@@ -904,6 +904,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["pages/ask"],
       ["pages/routineAction"],
       ["pages/readSource"],
+      ["pages/map"],
       ["pages/followSource"],
       ["pages/readCollection"],
       ["pages/writeCollection"],
