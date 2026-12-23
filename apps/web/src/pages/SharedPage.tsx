@@ -66,7 +66,6 @@ function SharedPageBody() {
     queryFn: () => readSharedPageImage(token!, imageId),
   }));
   const viewer = usePageDocument(content);
-  // Stable, so a re-render does not rebuild the frame's message handler.
   const lists = useMemo(
     () => createPageLists({ draw: (view) => readSharedPageMap(token!, view) }),
     [token],

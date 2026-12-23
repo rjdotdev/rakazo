@@ -17,10 +17,9 @@ function serve(visibility: "link" | "private") {
   } as unknown as PrismaClient;
   let drawn = 0;
   const mapSnapshots: MapSnapshotProvider = {
-    attribution: "Fake Maps",
     snapshot: async () => {
       drawn += 1;
-      return new Uint8Array([1]);
+      return { png: new Uint8Array([1]), attribution: "Fake Maps" };
     },
   };
   const app = new Hono();

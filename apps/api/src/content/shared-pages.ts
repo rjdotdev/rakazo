@@ -10,7 +10,7 @@ import { readSharedPage, readSharedPageImage, sharedPageVersion } from "./pages.
 const MINUTE_MS = 60_000;
 const READS_PER_IP_PER_MINUTE = 120;
 const IMAGE_READS_PER_IP_PER_MINUTE = 480;
-/** Each map picture spends the server's map quota, so a link is held to a daily share of it. */
+/** Each map picture costs the server drawing and tile requests, so a link has a daily limit. */
 const MAPS_PER_IP_PER_MINUTE = 30;
 const MAPS_PER_PAGE_PER_DAY = 500;
 

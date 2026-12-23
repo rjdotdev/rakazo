@@ -5,7 +5,7 @@ import { getLogger } from "@rakazo/logging";
 
 const TIMEOUT_MS = 10_000;
 
-/** One picture from the configured map service. Nothing is stored: map data is not ours to keep. */
+/** One picture from the configured map source. Nothing is stored. */
 export async function drawPageMap(
   provider: MapSnapshotProvider | undefined,
   view: PageMapView,
@@ -13,10 +13,10 @@ export async function drawPageMap(
   const unavailable = new ClientError("SERVICE_UNAVAILABLE", "The map is unavailable");
   if (!provider) throw unavailable;
   try {
-    const png = await provider.snapshot(view, deadlineSignal(TIMEOUT_MS));
+    const { png, attribution } = await provider.snapshot(view, deadlineSignal(TIMEOUT_MS));
     return {
       image: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
-      attribution: provider.attribution,
+      attribution,
     };
   } catch (error) {
     getLogger().warn("map snapshot failed", {

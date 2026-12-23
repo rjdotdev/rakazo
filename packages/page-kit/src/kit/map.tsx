@@ -4,14 +4,16 @@ import {
   PAGE_MAP_MAX_SIDE,
   PAGE_MAP_MAX_ZOOM,
   PAGE_MAP_MIN_ZOOM,
+  webMercator,
+  worldWidth,
 } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Rows } from "./data.js";
 import { useWidth } from "./dataviz/shared.js";
 import { hostMessage } from "./host-messages.js";
 import { objectItems } from "./items.js";
-import { documentLanguage, PageLanguage, useWords } from "./labels.js";
+import { useWords } from "./labels.js";
 import { Legend } from "./text.js";
 import { useTheme } from "./theme.js";
 
@@ -41,18 +43,13 @@ const isPoint = (point: unknown): point is LatLng =>
   Math.abs(point[0]) <= PAGE_MAP_MAX_LATITUDE &&
   Math.abs(point[1]) <= 180;
 
-/** Web Mercator, with the whole world from 0 to 1. */
-function project([lat, lng]: LatLng) {
-  const sin = Math.sin((lat * Math.PI) / 180);
-  return { x: (lng + 180) / 360, y: 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI) };
-}
 /** The short way round, so places either side of the date line stay neighbours. */
 const wrap = (dx: number) => dx - Math.round(dx);
 
 /** The asked view, or the one that holds every point. */
 function frame(points: LatLng[], width: number, height: number, center?: LatLng, zoom?: number) {
   let middle = center;
-  const spots = points.map(project);
+  const spots = points.map(webMercator);
   const first = spots[0];
   if (!middle && first) {
     const xs = spots.map((spot) => first.x + wrap(spot.x - first.x));
@@ -63,13 +60,13 @@ function frame(points: LatLng[], width: number, height: number, center?: LatLng,
     middle = [lat, wrap(x - 0.5) * 360];
   }
   if (!middle) return undefined;
-  const at = project(middle);
+  const at = webMercator(middle);
   const reach = (span: number, room: number) =>
-    Math.log2(Math.max(room - 96, 48) / (2 * span * 256));
+    Math.log2(Math.max(room - 96, 48) / (2 * span * worldWidth(0)));
   const dx = Math.max(0, ...spots.map((spot) => Math.abs(wrap(spot.x - at.x))));
   const dy = Math.max(0, ...spots.map((spot) => Math.abs(spot.y - at.y)));
   // Too spread out for any picture: the list shows every place instead.
-  const widest = 256 * 2 ** PAGE_MAP_MIN_ZOOM;
+  const widest = worldWidth(PAGE_MAP_MIN_ZOOM);
   if (!Number.isFinite(zoom) && (2 * dx * widest > width || 2 * dy * widest > height)) {
     return undefined;
   }
@@ -118,7 +115,6 @@ function usePicture(view: PageMapView | undefined) {
  */
 export function PlaceMap({ center, zoom, height = 360, markers, legend = true, routes }: MapProps) {
   const words = useWords();
-  const lang = useContext(PageLanguage) ?? documentLanguage();
   const theme = useTheme().kind;
   const { ref, width } = useWidth(0);
   const [zoomed, setZoomed] = useState<number>();
@@ -138,7 +134,7 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
     const points = [...places.map((place): LatLng => [place.lat, place.lng]), ...lines.flat()];
     const framed = frame(points, across, down, isPoint(center) ? center : undefined, zoom);
     if (framed) {
-      view = { ...framed, zoom: zoomed ?? framed.zoom, width: across, height: down, theme, lang };
+      view = { ...framed, zoom: zoomed ?? framed.zoom, width: across, height: down, theme };
     }
   }
   const shown = usePicture(view);
@@ -156,9 +152,9 @@ export function PlaceMap({ center, zoom, height = 360, markers, legend = true, r
 
   /** Where a coordinate falls on the picture, in percent. */
   function onPicture(point: LatLng, of: PageMapView) {
-    const at = project(point);
-    const middle = project([of.lat, of.lng]);
-    const world = 256 * 2 ** of.zoom;
+    const at = webMercator(point);
+    const middle = webMercator([of.lat, of.lng]);
+    const world = worldWidth(of.zoom);
     return {
       x: 50 + (wrap(at.x - middle.x) * world * 100) / of.width,
       y: 50 + ((at.y - middle.y) * world * 100) / of.height,

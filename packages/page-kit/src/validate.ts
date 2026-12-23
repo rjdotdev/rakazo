@@ -125,12 +125,14 @@ export function checkPageSource(source: string): PageSourceCheck {
     if (Math.abs(value) > limit)
       mapProblems.push(`line ${line}: ${name} ${value} must be between -${limit} and ${limit}.`);
   };
-  /** The number written whole after a token; NaN for anything computed. */
-  const literal = (after: number) => {
+  const valueEnd = (after: number) => {
     let end = after + 1;
     while (end < tokens.length - 1 && !VALUE_ENDS.has(tokens[end]!.type)) end += 1;
-    return Number(source.slice(tokens[after]!.end, tokens[end]!.start));
+    return end;
   };
+  /** The number written whole after a token; NaN for anything computed. */
+  const literal = (after: number) =>
+    Number(source.slice(tokens[after]!.end, tokens[valueEnd(after)]!.start));
   tokens.forEach((token, index) => {
     const text = source.slice(token.start, token.end);
     const line = lineOf(token.start);
@@ -145,9 +147,7 @@ export function checkPageSource(source: string): PageSourceCheck {
       tokens[index + 3]?.type === TokenType.bracketL
     ) {
       checkCoordinate("lat", literal(index + 3), line);
-      let comma = index + 4;
-      while (comma < tokens.length - 1 && !VALUE_ENDS.has(tokens[comma]!.type)) comma += 1;
-      checkCoordinate("lng", literal(comma), line);
+      checkCoordinate("lng", literal(valueEnd(index + 3)), line);
     }
     if (
       token.type === TokenType.string &&

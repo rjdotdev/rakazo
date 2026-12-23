@@ -40,16 +40,21 @@ and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) A
 
 ## Maps in pages
 
-A [page](./pages.md) can show places on a street map. The server draws each picture with
-[Apple Maps Web Snapshots](https://developer.apple.com/documentation/snapshots). Set
-`APPLE_MAPS_TEAM_ID`, `APPLE_MAPS_KEY_ID` and `APPLE_MAPS_PRIVATE_KEY` (the `.p8` contents, with `\n`
-for each line break) on the API and restart it. The key needs MapKit JS enabled. Without all three,
-pages list the places instead.
+A [page](./pages.md) can show places on a street map. The server draws each picture from vector
+tiles, so readers never contact the tile server and no account is needed. Set `MAP_TILES_URL` on the
+API to a [TileJSON](https://github.com/mapbox/tilejson-spec) URL whose tiles use the
+[OpenMapTiles schema](https://openmaptiles.org/schema/), then restart it. Without it, pages list the
+places instead.
 
-Each view of a map spends your Apple quota (25,000 unique requests a day per Developer membership
-on the free tier). The server limits requests for each reader and shared link, and keeps no
-pictures. Apple's Developer Program License Agreement governs your use of the service and its map
-data; read it before turning maps on.
+[OpenFreeMap](https://openfreemap.org/) is one free public source:
+
+```
+MAP_TILES_URL=https://tiles.openfreemap.org/planet
+```
+
+It has no key or uptime guarantee; read its [terms](https://openfreemap.org/tos/), or serve tiles
+yourself. The credit under each map is the source's TileJSON `attribution`. Names are drawn only in
+their Latin form. The server keeps no tiles or pictures.
 
 ## Self-hosted memory
 
