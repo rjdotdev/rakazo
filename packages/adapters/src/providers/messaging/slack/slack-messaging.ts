@@ -17,6 +17,7 @@ import {
   MESSAGING_SEND_TIMEOUT_MS,
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
+import { slackMemberLookup } from "./slack-members.js";
 
 /** What Slack supports, for both the deployment's own bot and workspace installs. */
 export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
@@ -26,6 +27,7 @@ export const SLACK_MESSAGING_CAPABILITIES: MessagingCapabilities = {
   broadcastReply: true,
   messageLinks: true,
   deleteOwnMessage: true,
+  memberDirectory: true,
 };
 
 /**
@@ -128,6 +130,7 @@ export const slackMessaging = defineMessagingPlatform({
           });
         return httpsUrl(result?.permalink);
       },
+      lookupMembers: slackMemberLookup(env.slackBotToken),
     };
   },
 });

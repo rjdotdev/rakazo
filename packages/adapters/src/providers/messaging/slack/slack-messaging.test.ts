@@ -5,6 +5,7 @@ import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
+import { slackMemberLookup } from "./slack-members.js";
 import { slackChannelNames } from "./slack-messaging.js";
 
 type SlackRequest = { method: string; params: Record<string, string> };
@@ -229,6 +230,100 @@ describe("Slack channel names", () => {
       fetchChannelInfo: async (id) => ({ id, metadata: {}, name: "#mpdm-a--b-1", isDM: true }),
     });
     await expect(names("slack:GMPIM:1.1")).resolves.toBeNull();
+  });
+});
+
+describe("Slack member lookup", () => {
+  it("answers only a full member of the workspace", async () => {
+    const people = [
+      { id: "UMEMBER", team_id: "T1" },
+      { id: "UGUEST", team_id: "T1", is_restricted: true },
+      { id: "UEXTERNAL", team_id: "T2", is_stranger: false },
+    ];
+    const lookup = slackMemberLookup("xoxb-fake", async (input) => {
+      const id = new URL(String(input)).searchParams.get("user");
+      const user = people.find((person) => person.id === id);
+      return Response.json({ ok: true, team_id: "T1", members: people, user, presence: "away" });
+    });
+    expect(await lookup("u", "UGUEST", context.signal)).toBeUndefined();
+    expect(await lookup("u", "UEXTERNAL", context.signal)).toBeUndefined();
+    const found = await lookup("u", "UMEMBER", context.signal);
+    expect(found?.members.map((member) => member.userId)).toEqual(["UMEMBER"]);
+  });
+
+  it("finds members, reads their status fresh, and lists names once until they expire", async () => {
+    let clock = Date.parse("2026-01-05T12:00:00Z");
+    const profile = {
+      display_name: "Sam",
+      title: "Renewals lead",
+      email: "sam@example.test",
+      status_text: "Out of office",
+      status_emoji: ":palm_tree:",
+      status_expiration: clock / 1000 + 60,
+    };
+    const members = [
+      {
+        id: "U1",
+        team_id: "T1",
+        real_name: "Samantha Lee",
+        tz: "Asia/Kolkata",
+        tz_offset: 19_800,
+        profile,
+      },
+      { id: "U2", real_name: "Ana Lee", is_restricted: true },
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: `U3${index}`,
+        team_id: "T1",
+        name: "robin",
+      })),
+    ];
+    const failing = new Set(["users.list"]);
+    const calls: string[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      const method = url.pathname.replace("/api/", "");
+      calls.push(method);
+      const user = members.find(({ id }) => id === url.searchParams.get("user"));
+      return Response.json({
+        ok: !failing.has(method),
+        team_id: "T1",
+        members,
+        user,
+        presence: "away",
+      });
+    });
+    const lookup = slackMemberLookup("xoxb-fake", fetcher, () => clock);
+    const find = async (query: string) => (await lookup(query, "U1", context.signal))!;
+
+    await expect(find("sam")).rejects.toThrow("users.list failed");
+    failing.clear();
+    const sam = {
+      userId: "U1",
+      displayName: "Sam",
+      realName: "Samantha Lee",
+      title: "Renewals lead",
+      presence: "away",
+      tz: "Asia/Kolkata",
+      tzOffset: 5.5,
+    };
+    const away = {
+      statusText: "Out of office",
+      statusEmoji: ":palm_tree:",
+      statusExpiration: "2026-01-05T12:01:00.000Z",
+    };
+    const [byName, byTitle] = await Promise.all([find("LEE sam"), find("renewals")]);
+    expect(byName).toEqual({ members: [{ ...sam, ...away }], truncated: false });
+    expect(byTitle).toEqual(byName);
+    const robins = await find("robin");
+    expect([robins.members.length, robins.truncated]).toEqual([5, true]);
+
+    clock += 60_000;
+    failing.add("users.getPresence");
+    expect((await find("u1")).members).toEqual([{ ...sam, presence: undefined }]);
+    expect(calls.filter((method) => method === "users.list")).toHaveLength(2);
+    clock += 10 * 60_000;
+    await find("sam");
+    expect(calls.filter((method) => method === "users.list")).toHaveLength(3);
   });
 });
 

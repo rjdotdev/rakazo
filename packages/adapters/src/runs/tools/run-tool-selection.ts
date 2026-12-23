@@ -28,6 +28,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  LOOKUP_TEAM_CHAT_MEMBER,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { TEAMMATE_TOOL_NAMES } from "../../messaging/teammates/teammate-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
@@ -73,6 +74,7 @@ export const READ_ONLY_AGENT_TOOLS = new Set([
   "read_history",
   READ_MEETING_TRANSCRIPT,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  LOOKUP_TEAM_CHAT_MEMBER,
   READ_USAGE,
   ROUTINE_ITEMS_TOOL,
   "read_email",
@@ -256,6 +258,7 @@ export function selectBuiltinToolsForRun(options: {
     broadcastReply?: boolean;
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
+    memberDirectory?: boolean;
   };
   nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
@@ -441,6 +444,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
+      (options.teamChatCapabilities?.memberDirectory || tool.name !== LOOKUP_TEAM_CHAT_MEMBER) &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&

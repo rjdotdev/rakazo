@@ -433,6 +433,7 @@ describe("messagingPlatformsFromEnv", () => {
       broadcastReply: true,
       messageLinks: true,
       deleteOwnMessage: true,
+      memberDirectory: true,
     });
     expect(capabilities.whatsapp).toEqual({
       direct: true,

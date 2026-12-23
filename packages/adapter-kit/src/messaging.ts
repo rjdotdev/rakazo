@@ -1,3 +1,5 @@
+import type { AdapterContext } from "./types.js";
+
 export type MessagingReceipt = "typing" | "reaction";
 
 export interface MessagingCapabilities {
@@ -12,8 +14,9 @@ export interface MessagingCapabilities {
    */
   replyOnly?: boolean;
   /**
-   * Lists workspace members so they can be sent a direct message. Only platforms whose direct
-   * messages have reply threads should declare it: a reply is matched to its request by thread.
+   * Lists workspace members so they can be looked up or sent a direct message. Only platforms
+   * whose direct messages have reply threads should declare it: a reply is matched to its request
+   * by thread.
    */
   memberDirectory?: boolean;
   /** Shows a reply inside a thread in its parent channel too. */
@@ -66,6 +69,41 @@ export interface MessagingMemberList {
   /** The workspace holds more people than one listing reads. */
   truncated: boolean;
 }
+
+/** What helps someone decide whether and how to reach a member; never contact details. */
+export interface MessagingMemberProfile {
+  /** The platform's own user id, as a mention writes it. */
+  userId: string;
+  displayName: string;
+  realName?: string;
+  title?: string;
+  /** Absent when the platform could not say. */
+  presence?: "active" | "away";
+  /** The status they set, such as being out of office; absent once it expired. */
+  statusText?: string;
+  statusEmoji?: string;
+  /** ISO time the status ends. */
+  statusExpiration?: string;
+  /** IANA time zone. */
+  tz?: string;
+  tzLabel?: string;
+  /** Hours from UTC now, such as 5.5. */
+  tzOffset?: number;
+}
+
+export interface MessagingMemberMatches {
+  members: MessagingMemberProfile[];
+  /** Others may match too: there were more than one lookup returns, or than one listing reads. */
+  truncated: boolean;
+}
+
+export type MessagingMemberLookup = (
+  threadId: string,
+  query: string,
+  /** Who asks; only a full member of the workspace is answered. */
+  requesterId: string,
+  context: AdapterContext,
+) => Promise<MessagingMemberMatches | undefined>;
 
 /** Send into an existing conversation, addressed by its opaque thread id. */
 export interface MessagingSendRequest {

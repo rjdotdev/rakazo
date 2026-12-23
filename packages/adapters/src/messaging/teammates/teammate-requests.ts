@@ -91,7 +91,8 @@ export class TeammateRequests {
       where: { spaceId, userId },
       select: { id: true },
     });
-    if (!bot || !member) return [];
+    // Only workspace installs can be listed here; the deployment's own bot has none.
+    if (!bot || !member || !this.deps.messaging.listMembers) return [];
     const rows = await db.messagingInstallation.findMany({
       where: { spaceId, OR: [{ userId }, { identities: { some: { userId } } }] },
       select: { provider: true, workspaceId: true },

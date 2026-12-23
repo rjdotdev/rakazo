@@ -154,6 +154,24 @@ export class InstalledMessagingSurface implements MessagingSurface {
     return this.provider.listMembers?.(installation!.credential, context.signal);
   }
 
+  async lookupMembers(
+    threadId: string,
+    query: string,
+    requesterId: string,
+    context: AdapterContext,
+  ) {
+    const scoped = await this.resolve(threadId, context);
+    if (!scoped) return this.fallback?.lookupMembers?.(threadId, query, requesterId, context);
+    return this.withSurface(scoped.installation, async (surface) =>
+      surface.lookupMembers?.(
+        scoped.threadId,
+        query,
+        unScopeHandle(scoped.installation, requesterId),
+        context,
+      ),
+    );
+  }
+
   async openDirectThread(provider: string, address: string, context: AdapterContext) {
     if (provider !== this.provider.provider) {
       if (!this.fallback) throw new Error("Messaging provider unavailable");

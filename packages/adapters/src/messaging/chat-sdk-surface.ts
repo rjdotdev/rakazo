@@ -7,6 +7,7 @@ import type {
   MessagingInboundAttachment,
   MessagingInboundEvent,
   MessagingInboundMessage,
+  MessagingMemberMatches,
   MessagingOutbound,
   MessagingOutboundAttachment,
   MessagingOutboundStatus,
@@ -122,6 +123,15 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
   postBroadcast?: (threadId: string, message: string | PostableMarkdown) => Promise<{ id: string }>;
   /** A link that opens a message, for platforms with `messageLinks`; null when none is found. */
   getMessageLink?: (threadId: string, handle: string) => Promise<string | null>;
+  /**
+   * Members of the mounted workspace matching a query, for platforms with `memberDirectory`;
+   * undefined unless the requester is a full member of it.
+   */
+  lookupMembers?: (
+    query: string,
+    requesterId: string,
+    signal: AbortSignal,
+  ) => Promise<MessagingMemberMatches | undefined>;
   /**
    * Send-time eligibility check for a direct recipient (re-run on retries, e.g. market or pilot
    * allowlist checks). Returning false permanently suppresses the send.
@@ -453,6 +463,16 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     } catch (error) {
       throw sendError(mounted.platform, error);
     }
+  }
+
+  async lookupMembers(
+    threadId: string,
+    query: string,
+    requesterId: string,
+    context: AdapterContext,
+  ): Promise<MessagingMemberMatches | undefined> {
+    const lookup = this.byProvider.get(providerOfThreadId(threadId))?.platform.lookupMembers;
+    return lookup && raceWithSignal(lookup(query, requesterId, context.signal), context.signal);
   }
 
   async deleteMessage(threadId: string, handle: string, context: AdapterContext): Promise<boolean> {
