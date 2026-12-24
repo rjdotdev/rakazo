@@ -49,10 +49,10 @@ export function servePageApp(frameDocument: (id: number) => string | null) {
 }
 
 export function isPageScreenPermission(permission: string, requestingUrl: string) {
-  if (requestingUrl.startsWith(`${FRAME_ORIGIN}/`)) {
-    return permission === "fullscreen" || permission === "pointerLock";
-  }
-  return permission === "pointerLock" && requestingUrl === SHELL_URL;
+  return (
+    (permission === "fullscreen" || permission === "pointerLock") &&
+    requestingUrl.startsWith(`${FRAME_ORIGIN}/`)
+  );
 }
 
 type WindowState = { bounds?: Rectangle; onTop?: boolean };

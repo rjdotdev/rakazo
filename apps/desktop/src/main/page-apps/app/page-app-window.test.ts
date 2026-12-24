@@ -36,13 +36,12 @@ describe("pageAppMenu", () => {
     expect(shape(pageAppMenu(input, "darwin"))[0]).toContain("hideOthers");
   });
 
-  it("grants fullscreen to the page's frame and pointer lock to it or the shell", () => {
+  it("grants fullscreen and pointer lock to the page's frame only", () => {
     const frame = "rakazo-page-app://frame/1";
     expect(isPageScreenPermission("fullscreen", frame)).toBe(true);
     expect(isPageScreenPermission("pointerLock", frame)).toBe(true);
     const shell = "rakazo-page-app://shell/page-app-shell.html";
-    expect(isPageScreenPermission("pointerLock", shell)).toBe(true);
-    expect(isPageScreenPermission("fullscreen", shell)).toBe(false);
+    expect(isPageScreenPermission("pointerLock", shell)).toBe(false);
     expect(isPageScreenPermission("media", frame)).toBe(false);
   });
 });

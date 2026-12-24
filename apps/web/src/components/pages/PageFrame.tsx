@@ -20,6 +20,11 @@ import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 
+/** For actions that go on in the app, which a fullscreen page covers. */
+function leaveFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+}
+
 /**
  * A page document in the sandboxed viewer. Only an `interactive` frame acts for its page (copy,
  * open a link, offer a reply), and only right after the person used that frame: the viewer
@@ -141,12 +146,14 @@ export function PageFrame({
       const selection = pageSelectionRequest(data);
       if (selection && onComment) {
         usedGesture.current = gesture;
+        leaveFullscreen();
         onComment(selection);
         return;
       }
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
+        leaveFullscreen();
         onRunRoutine(routineId);
         return;
       }
@@ -155,6 +162,7 @@ export function PageFrame({
       const reply = !copy && !url && message.type === "rakazo-page:reply" && onReply;
       if (!copy && !url && !reply) return;
       usedGesture.current = gesture;
+      if (!copy) leaveFullscreen();
       if (copy) void writeClipboard(copy.text).then((ok) => answer(pageCopyResult(copy.id, ok)));
       else if (url) open(url);
       else if (reply) reply(message.text);
