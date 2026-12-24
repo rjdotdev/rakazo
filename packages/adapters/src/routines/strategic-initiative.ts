@@ -1,16 +1,27 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
-import { ACTIVE_RUN_STATUSES, computerUsingRuns, ONCE_ROUTINE_CRON } from "@rakazo/core";
+import type { ConnectorTool, JobPublisher } from "@rakazo/adapter-kit";
+import {
+  ACTIVE_RUN_STATUSES,
+  computerUsingRuns,
+  connectorToolApprovalIdentity,
+  connectorToolRequiresApproval,
+  ONCE_ROUTINE_CRON,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
   memberHasModelAccess,
+  othersCanViewBot,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  usableMcpServerIn,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { connectedContextFor } from "../integrations/connection-context.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
+import { refusal } from "../runs/turn/tool-refusal.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
-import { initiativePrompt } from "./strategic-initiative.prompt.js";
+import { isLazyCatalogControlRoute } from "../tools/lazy-tool-catalog.js";
+import { CHECK_IN_TOOL_REFUSAL, initiativePrompt } from "./strategic-initiative.prompt.js";
 
 const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
@@ -20,7 +31,11 @@ const STALE_SCRATCHPAD_ITEM_MS = 12 * 60 * 60 * 1000;
 const PARK_SCRATCHPAD_ITEM_MS = 14 * STRATEGIC_INITIATIVE_INTERVAL_MS;
 const MAX_ITEMS_IN_PROMPT = 5;
 const MAX_STALE_ITEMS_SCANNED = 50;
-const STRATEGIC_INITIATIVE_SAFE_TOOL_NAMES = new Set(["ask_user"]);
+/** A check-in looks around briefly; it never works through a backlog. */
+export const STRATEGIC_INITIATIVE_LIMITS = {
+  contextBudgetTokens: 128_000,
+  wrapUpAfterToolCalls: 20,
+};
 
 type StrategicBot = {
   id: string;
@@ -33,6 +48,7 @@ type StrategicBot = {
     notes: string;
     updatedAt: Date;
   }>;
+  hasConnectedTools: boolean;
 };
 
 /** A follow-up covers its item until it fires and for a day after, like a check-in. */
@@ -103,6 +119,53 @@ export async function parkForgottenOpenWork(deps: {
   }
 }
 
+function staleScratchpadItems(now: Date): Prisma.ScratchpadItemWhereInput {
+  return {
+    memberUserId: null,
+    status: "open",
+    updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
+  };
+}
+
+/**
+ * Narrows the sweep to bots near a connected app or MCP server. A connection names its member
+ * without a relation, so hasConnectedTools decides what each bot may really use.
+ */
+const NEAR_CONNECTED_TOOLS: Prisma.BotWhereInput[] = [
+  { mcpServers: { some: { server: { enabled: true } } } },
+  { space: { connections: { some: { status: "connected" } } } },
+  { space: { organization: { connections: { some: { status: "connected" } } } } },
+  { space: { organization: { mcpServers: { some: { enabled: true, allBots: true } } } } },
+  {
+    space: {
+      memberships: {
+        some: { member: { user: { mcpServers: { some: { enabled: true, allBots: true } } } } },
+      },
+    },
+  },
+];
+
+async function hasConnectedTools(
+  prisma: PrismaClient,
+  bot: { id: string; spaceId: string; userId: string; access: string },
+): Promise<boolean> {
+  // The check-in reads with its owner's connections and posts where everyone who sees the bot reads.
+  if (await othersCanViewBot(prisma, bot)) return false;
+  const scope = { spaceId: bot.spaceId, userId: bot.userId };
+  const { connectedConnections } = await connectedContextFor(prisma, scope);
+  if (connectedConnections?.length) return true;
+  const server = await prisma.mcpServer.findFirst({
+    where: {
+      AND: [
+        await usableMcpServerIn(prisma, scope),
+        { OR: [{ allBots: true }, { assignments: { some: { botId: bot.id, ...scope } } }] },
+      ],
+    },
+    select: { id: true },
+  });
+  return server !== null;
+}
+
 function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
   return {
     archivedAt: null,
@@ -112,13 +175,14 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
     // A check-in posts in the shared chat: a private bot has none to post in, and a member's
     // private notes never reach it.
     conversationMode: "shared",
-    scratchpadItems: {
-      some: {
-        memberUserId: null,
-        status: "open",
-        updatedAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
+    OR: [
+      { scratchpadItems: { some: staleScratchpadItems(now) } },
+      // A new bot is still being set up; it waits as long as an open item does.
+      {
+        createdAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
+        OR: NEAR_CONNECTED_TOOLS,
       },
-    },
+    ],
     runs: {
       none: {
         OR: [
@@ -180,7 +244,8 @@ export function createStrategicInitiativeReconciler(deps: {
 }
 
 /**
- * Daily strategic sweep: stale open scratchpad work gets one proactive check.
+ * Daily strategic sweep: a bot with stale open scratchpad work or connected tools gets one
+ * proactive check.
  *
  * The run is a routine-trigger turn so it may choose `NO_RESPONSE` when there is
  * nothing high-signal to report, instead of posting routine noise.
@@ -202,14 +267,11 @@ export async function reconcileStrategicInitiatives(deps: {
         id: true,
         spaceId: true,
         userId: true,
+        access: true,
         name: true,
         thread: { select: { id: true } },
         scratchpadItems: {
-          where: {
-            memberUserId: null,
-            status: "open",
-            updatedAt: { lte: new Date(deps.now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
-          },
+          where: staleScratchpadItems(deps.now),
           select: { title: true, notes: true, updatedAt: true },
           orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
           take: MAX_STALE_ITEMS_SCANNED,
@@ -223,20 +285,24 @@ export async function reconcileStrategicInitiatives(deps: {
     if (bots.length === 0) break;
     cursor = bots[bots.length - 1]!.id;
     for (const bot of bots) {
-      // The free checks first, so a bot with nothing to plan costs no queries.
       if (!bot.thread) continue;
       const scratchpadItems = bot.scratchpadItems
         .filter((item) => !bot.routines.some((routine) => item.notes.includes(routine.id)))
         .slice(0, MAX_ITEMS_IN_PROMPT);
-      if (scratchpadItems.length === 0) continue;
       const membership = await deps.prisma.spaceMember.findUnique({
         where: { spaceId_userId: { spaceId: bot.spaceId, userId: bot.userId } },
         select: { id: true },
       });
       if (!membership) continue;
+      const connected = await hasConnectedTools(deps.prisma, bot);
+      if (scratchpadItems.length === 0 && !connected) continue;
       // The bot's person pays: a guest's run is decided by their own plan, not the space's.
       if (deps.billingEnabled && !(await memberHasModelAccess(deps.prisma, bot))) continue;
-      const runId = await queueStrategicInitiativeRun(deps, { ...bot, scratchpadItems }, deps.now);
+      const runId = await queueStrategicInitiativeRun(
+        deps,
+        { ...bot, scratchpadItems, hasConnectedTools: connected },
+        deps.now,
+      );
       if (!runId) continue;
       queued += 1;
       await wakeRun(deps.jobs, runId);
@@ -254,21 +320,35 @@ export function isStrategicInitiativeRun(input: {
   return Boolean(nonce?.startsWith(`${STRATEGIC_INITIATIVE_NONCE_PREFIX}:`));
 }
 
-/** Strategic sweeps are read-mostly and user-facing: no autonomous side effects. */
-export function filterStrategicInitiativeTools<T extends { name: string }>(
+export const checkInRefusal = () =>
+  refusal("daily_check_in_tool_not_allowed", CHECK_IN_TOOL_REFUSAL);
+
+type StrategicTool = Pick<ConnectorTool, "name"> & Partial<ConnectorTool>;
+
+/** Strategic sweeps are read-only and user-facing: no autonomous side effects. */
+export function filterStrategicInitiativeTools<T extends StrategicTool>(
   tools: readonly T[],
   input: { trigger: string; clientNonce: string | null | undefined },
 ): T[] {
   if (!isStrategicInitiativeRun(input)) return [...tools];
-  return tools.filter((tool) => strategicInitiativeToolAllowed(tool.name, input));
+  return tools.filter((tool) => strategicInitiativeToolAllowed(tool, input));
 }
 
-/** Enforced at dispatch too: model tool declarations are not an authorization boundary. */
+/**
+ * Enforced at dispatch too: model tool declarations are not an authorization boundary. Beside
+ * ask_user, only a connected tool that declares itself read-only and needs no approval passes.
+ * A catalog or batch wrapper passes here because its effect is that of the tools it names, which
+ * gateToolCall holds to the same rule once they are known.
+ */
 export function strategicInitiativeToolAllowed(
-  name: string,
+  tool: StrategicTool,
   run: { trigger: string; clientNonce?: string | null },
 ): boolean {
-  return !isStrategicInitiativeRun(run) || STRATEGIC_INITIATIVE_SAFE_TOOL_NAMES.has(name);
+  if (!isStrategicInitiativeRun(run) || tool.name === "ask_user") return true;
+  if (!tool.route || tool.explicitApproval || tool.readOnly === false) return false;
+  if (tool.toolDiscovery || tool.batch || isLazyCatalogControlRoute(tool.route)) return true;
+  const { name } = connectorToolApprovalIdentity(tool.name, tool.route);
+  return tool.readOnly === true && !connectorToolRequiresApproval(name, true, tool.readOnlyVetted);
 }
 
 function strategicInitiativeNonce(botId: string, now: Date): string {
@@ -291,6 +371,10 @@ async function queueStrategicInitiativeRun(
         where: {
           id: bot.id,
           ...strategicBotEligibility(now),
+          // Work closed since the read leaves a bot without connected tools nothing to check.
+          ...(bot.hasConnectedTools
+            ? {}
+            : { scratchpadItems: { some: staleScratchpadItems(now) } }),
           space: {
             deletingAt: null,
             pausedAt: null,

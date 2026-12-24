@@ -13,6 +13,7 @@ import { mcpAppViewArguments, mcpAppViewResult } from "../../mcp/mcp-app.js";
 import { addMcpServerFromTool, removeMcpServerFromTool } from "../../mcp/mcp-server-tool.js";
 import { serviceCallFromTool } from "../../payments/paid-service-tools.js";
 import { collectLogIds } from "../../providers/integration/composio/composio-connector.js";
+import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { storeMcpAppHtml } from "../../storage/thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -49,8 +50,11 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
     let result: unknown = { error: `unknown tool ${name}` };
-    // Background work posts no cards, so it does not fetch the app either.
-    const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
+    // Background work and check-ins post no cards, so they do not fetch the app either.
+    const withApp =
+      Boolean(deps.artifacts) &&
+      !isBackgroundRunTrigger(run.trigger) &&
+      !isStrategicInitiativeRun(run);
     // An app the Space's owner stopped allowing since the run started is gone for this call.
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(

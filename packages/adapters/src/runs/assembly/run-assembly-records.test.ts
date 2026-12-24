@@ -43,6 +43,41 @@ describe("connecting a run", () => {
       process.off("unhandledRejection", unhandled);
     }
   });
+
+  it("gives a daily check-in connected tools only while nobody else can open its bot", async () => {
+    const calendar = { name: "calendar_list" };
+    const discovered = async (others: Array<{ userId: string; role: string }>) => {
+      const hold = {
+        deps: {
+          events: { append: async () => undefined },
+          connector: { discoverTools: async () => [calendar] },
+          prisma: {
+            spaceMember: {
+              findMany: async () => others.map((row) => ({ ...row, botMembers: [] })),
+            },
+          },
+        },
+        run: {
+          spaceId: "space-1",
+          userId: "user-1",
+          trigger: "routine",
+          clientNonce: "strategic-initiative:bot-1:1",
+        },
+        runId: "run-1",
+        lease: { valid: true },
+        abort: { controller: null },
+      } as unknown as ConnectRunInput[1];
+      const records = {
+        bot: { id: "bot-1", spaceId: "space-1", userId: "user-1", access: "selected" },
+        thread: { id: "thread-1" },
+        storedConnections: [],
+      } as unknown as ConnectRunInput[2]["records"];
+      const services = { executorDeps: {} } as unknown as ConnectRunInput[0];
+      return (await connectRun(services, hold, { records })).discoveredPromise;
+    };
+    expect(await discovered([{ userId: "user-2", role: "member" }])).toEqual([calendar]);
+    expect(await discovered([{ userId: "user-2", role: "owner" }])).toEqual([]);
+  });
 });
 
 describe("where a routine tracks items", () => {

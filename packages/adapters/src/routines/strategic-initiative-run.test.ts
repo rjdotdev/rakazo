@@ -1,9 +1,14 @@
-import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import type { AgentRuntimeEvent, ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
+import type { ActionApprovalRule } from "@rakazo/core";
 import { describe, expect, it, vi } from "vitest";
+import { createApprovedEffectReplayQueue } from "../approvals/approval-effect.js";
 import type { RunContext } from "../runs/assembly/run-context.js";
 import { completeRun } from "../runs/lifecycle/run-complete.js";
 import { createReplyState } from "../runs/lifecycle/run-progress.js";
+import { applyTool } from "../runs/tools/run-tools.js";
 import { consumeRunEvents } from "../runs/turn/run-turn.js";
+import { CATALOG_EXECUTE } from "../tools/lazy-tool-catalog.js";
+import { CHECK_IN_TOOL_REFUSAL } from "./strategic-initiative.prompt.js";
 
 async function context(
   options: {
@@ -149,6 +154,149 @@ describe("daily check-in routine execution", () => {
     await expect(
       consumeRunEvents(ctx, events({ type: "takeover", reason: "injected" })),
     ).rejects.toThrow("Daily check-ins cannot start a computer or helper.");
+  });
+});
+
+describe("daily check-in dispatch", () => {
+  const connectorId = "mcp";
+  const wrapper = (toolName: string, fields: Partial<ConnectorTool> = {}) => ({
+    name: "run_tool",
+    description: "",
+    inputSchema: {},
+    route: { connectorId, toolName },
+    ...fields,
+  });
+  const inner = (toolName: string, readOnly?: boolean) => ({
+    name: `mcp__work__${toolName}`,
+    description: "",
+    inputSchema: {},
+    readOnly,
+    route: { connectorId, resourceId: "server-1", toolName },
+  });
+  const catalog = wrapper(CATALOG_EXECUTE);
+  const batch = wrapper("MULTI_EXECUTE", {
+    batch: { items: "tools", action: "tool_slug", arguments: "arguments" },
+  });
+
+  /** Whether the call got past every check, to where its effect is recorded. */
+  async function dispatch(
+    tool: ConnectorTool,
+    options: {
+      args?: Record<string, unknown>;
+      resolved?: ConnectorTool;
+      rules?: ActionApprovalRule[];
+      /** The mode is Auto, with a verdict already stored for the call. */
+      reviewed?: "ask" | "pass";
+      tainted?: boolean;
+    } = {},
+  ) {
+    const ctx = {
+      deps: {
+        prisma: {
+          attempt: { count: async () => 1 },
+          externalEffect: {
+            findUnique: async () => {
+              // Reached only by a call that passed the read check.
+              if (!options.reviewed) throw new Error("reached the effect");
+              return {
+                id: "effect-1",
+                runId: "run-1",
+                spaceId: "space-1",
+                status: "intended",
+                reviewDecision: options.reviewed,
+              };
+            },
+            findMany: async () => [],
+            updateMany: async () => {
+              throw new Error("claimed the effect");
+            },
+          },
+        },
+        events: { append: async () => undefined },
+        autoReview: {},
+        connector: {
+          resolveCall: async (call: ConnectorCall) =>
+            options.resolved && {
+              tool: options.resolved,
+              call: { ...call, tool: options.resolved.name, route: options.resolved.route },
+            },
+          declaredReads: async () => new Set(["CALENDAR_EVENTS"]),
+        },
+      },
+      run: {
+        id: "run-1",
+        userId: "user-1",
+        spaceId: "space-1",
+        trigger: "routine",
+        clientNonce: "strategic-initiative:bot-1:1",
+      },
+      runId: "run-1",
+      bot: { id: "bot-1", name: "Scout" },
+      thread: { id: "thread-1" },
+      source: { ownerStartedRun: true },
+      computer: {},
+      context: { signal: new AbortController().signal },
+      secrets: [],
+      state: {
+        tainted: options.tainted ?? false,
+        reply: {},
+        effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
+      },
+      trust: {
+        searchResultUrls: new Set(),
+        loadApprovalRules: async () => options.rules ?? [],
+        // Never ask lets every other run write without a card.
+        loadAutoReviewPreference: async () => ({
+          enabled: Boolean(options.reviewed),
+          skipApprovals: !options.reviewed,
+        }),
+        loadTrustedConnectors: async () => new Set(),
+        receivedOutsideMessage: async () => false,
+      },
+      tools: {
+        offered: [tool],
+        disabled: new Set(),
+        builtins: [],
+        connectedPlugins: [],
+        approvedReplays: createApprovedEffectReplayQueue([]),
+        connector: new Map([[tool.name, tool]]),
+      },
+    };
+    return applyTool(ctx as never, tool.name, options.args ?? {}, "call-1").catch(
+      (error: Error) => error.message,
+    );
+  }
+  const refused = { error: CHECK_IN_TOOL_REFUSAL };
+  const actions = (...slugs: string[]) => ({
+    args: { tools: slugs.map((tool_slug) => ({ tool_slug, arguments: {} })) },
+  });
+
+  it("runs declared reads, directly or through a wrapper", async () => {
+    expect(await dispatch(inner("list_events", true))).toBe("reached the effect");
+    expect(await dispatch(catalog, { resolved: inner("list_events", true) })).toBe(
+      "reached the effect",
+    );
+    expect(await dispatch(batch, actions("CALENDAR_EVENTS"))).toBe("reached the effect");
+  });
+
+  it("refuses a wrapped call that is not a declared read, even in Never ask", async () => {
+    expect(await dispatch(catalog, { resolved: inner("send_message", false) })).toEqual(refused);
+    expect(await dispatch(catalog, { resolved: inner("list_events") })).toEqual(refused);
+    expect(await dispatch(batch, actions("CALENDAR_EVENTS", "GMAIL_SEND_EMAIL"))).toEqual(refused);
+    expect(await dispatch(batch)).toEqual(refused);
+  });
+
+  it("goes on without a call that would post an approval card", async () => {
+    const tool = inner("list_events", true);
+    const search = wrapper("SEARCH_TOOLS", { toolDiscovery: true });
+    const asks = (name: string): ActionApprovalRule[] => [
+      { effect: "require_approval", matchKind: "tool", matchValue: name },
+    ];
+    expect(await dispatch(tool, { rules: asks(tool.name), reviewed: "ask" })).toEqual(refused);
+    expect(await dispatch(search, { rules: asks(search.name), reviewed: "ask" })).toEqual(refused);
+    // Another connection's result is in the run, so the approval model checks this read.
+    expect(await dispatch(tool, { tainted: true, reviewed: "ask" })).toEqual(refused);
+    expect(await dispatch(tool, { tainted: true, reviewed: "pass" })).toBe("claimed the effect");
   });
 });
 

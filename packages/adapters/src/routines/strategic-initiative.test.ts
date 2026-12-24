@@ -1,9 +1,10 @@
-import type { JobPublisher } from "@rakazo/adapter-kit";
+import type { ConnectorTool, JobPublisher } from "@rakazo/adapter-kit";
 import { flush } from "@rakazo/core/test-async";
 import type * as Db from "@rakazo/db";
 import type { PrismaClient } from "@rakazo/db";
 import { memberHasModelAccess } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
+import { CATALOG_EXECUTE } from "../tools/lazy-tool-catalog.js";
 import {
   createStrategicInitiativeReconciler,
   filterStrategicInitiativeTools,
@@ -12,6 +13,7 @@ import {
   reconcileStrategicInitiatives,
   strategicInitiativeToolAllowed,
 } from "./strategic-initiative.js";
+import { initiativePrompt } from "./strategic-initiative.prompt.js";
 
 vi.mock("@rakazo/db", async (importOriginal) => ({
   ...(await importOriginal<typeof Db>()),
@@ -46,6 +48,7 @@ function strategicPrisma(options: {
   uniqueOnCreate?: boolean;
   eligible?: boolean;
   member?: boolean;
+  connected?: "app" | "mcp";
 }) {
   const tasks: Array<{ prompt: string }> = [];
   const runs: Array<{ id: string; clientNonce: string; trigger: string }> = [];
@@ -86,6 +89,29 @@ function strategicPrisma(options: {
     },
     spaceMember: {
       findUnique: vi.fn(async () => (options.member === false ? null : { id: "member-1" })),
+      findMany: vi.fn(async () => []),
+    },
+    space: { findFirst: vi.fn(async () => null) },
+    spacePolicy: { findUnique: vi.fn(async () => null) },
+    connection: {
+      findMany: vi.fn(async () =>
+        options.connected === "app"
+          ? [
+              {
+                id: "connection-1",
+                connectorId: "composio",
+                provider: "gmail",
+                displayName: "Gmail",
+                providerRef: null,
+                organizationId: null,
+                status: "connected",
+              },
+            ]
+          : [],
+      ),
+    },
+    mcpServer: {
+      findFirst: vi.fn(async () => (options.connected === "mcp" ? { id: "server-1" } : null)),
     },
     scratchpadItem: { updateMany: vi.fn(async () => ({ count: 2 })) },
     $queryRaw: vi.fn(async () => [{ id: "thread-1" }]),
@@ -135,6 +161,34 @@ describe("reconcileStrategicInitiatives", () => {
       payload: { runId: runs[0]?.id },
       replaceKey: `run:${runs[0]?.id}`,
     });
+  });
+
+  it.each(["app", "mcp"] as const)(
+    "checks in for a bot with a connected %s and no stale items",
+    async (connected) => {
+      const { prisma, tasks } = strategicPrisma({
+        connected,
+        bots: [{ ...candidate, scratchpadItems: [] }],
+      });
+      expect(
+        await reconcileStrategicInitiatives({
+          prisma,
+          jobs: publisher().jobs,
+          now: new Date(),
+          pageSize: 10,
+        }),
+      ).toBe(1);
+      expect(tasks[0]?.prompt).toContain("connected tools");
+    },
+  );
+
+  it("skips a bot with neither stale items nor connected tools of its own", async () => {
+    const { prisma } = strategicPrisma({ bots: [{ ...candidate, scratchpadItems: [] }] });
+    const { jobs, enqueue } = publisher();
+    expect(
+      await reconcileStrategicInitiatives({ prisma, jobs, now: new Date(), pageSize: 10 }),
+    ).toBe(0);
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it("leaves items to a pending or just-fired follow-up", async () => {
@@ -336,19 +390,43 @@ describe("strategic initiative tool guard", () => {
     ).toBe(false);
   });
 
-  it("keeps only safe user-facing tools for strategic initiative runs", () => {
-    const tools = [
-      { name: "ask_user" },
-      { name: "message_user" },
-      { name: "computer_shell" },
-      { name: "gmail_send" },
-    ];
-    expect(
-      filterStrategicInitiativeTools(tools, {
-        trigger: "routine",
-        clientNonce: "strategic-initiative:bot-1:123",
-      }).map((tool) => tool.name),
-    ).toEqual(["ask_user"]);
+  const mcp = (toolName: string, fields: Partial<ConnectorTool> = {}) => ({
+    name: `mcp__work__${toolName}`,
+    route: { connectorId: "mcp", resourceId: "server-1", toolName },
+    ...fields,
+  });
+  const batch = { items: "tools", action: "tool_slug", arguments: "arguments" };
+  const wrapper = (toolName: string) => ({
+    name: `connectors${toolName}`,
+    route: { connectorId: "mcp", toolName },
+  });
+
+  it.each([
+    ["ask_user", { name: "ask_user" }],
+    ["a declared read", mcp("list_events", { readOnly: true })],
+    [
+      "a vetted read whose name names none",
+      mcp("calendar_events", { readOnly: true, readOnlyVetted: true }),
+    ],
+    ["tool discovery", mcp("SEARCH_TOOLS", { toolDiscovery: true })],
+    ["a batch, judged by its actions at dispatch", mcp("MULTI_EXECUTE", { batch })],
+    ["a catalog wrapper, judged by its tool at dispatch", wrapper(CATALOG_EXECUTE)],
+  ])("offers and dispatches %s", (_label, tool) => {
+    expect(filterStrategicInitiativeTools([tool], checkIn)).toEqual([tool]);
+    expect(strategicInitiativeToolAllowed(tool, checkIn)).toBe(true);
+  });
+
+  it.each([
+    ["a tool without read-only metadata", mcp("list_events")],
+    ["a declared write", mcp("list_events", { readOnly: false })],
+    ["a write that claims to be read-only", mcp("send_message", { readOnly: true })],
+    ["an unvetted read whose name names none", mcp("calendar_events", { readOnly: true })],
+    ["a tool that always asks", mcp("get_item", { readOnly: true, explicitApproval: true })],
+    ["a batch declared as a write", mcp("MULTI_EXECUTE", { batch, readOnly: false })],
+    ["a read-only built-in", { name: "read_file", readOnly: true }],
+  ])("neither offers nor dispatches %s", (_label, tool) => {
+    expect(filterStrategicInitiativeTools([tool], checkIn)).toEqual([]);
+    expect(strategicInitiativeToolAllowed(tool, checkIn)).toBe(false);
   });
 
   it("does not filter regular runs", () => {
@@ -361,6 +439,8 @@ describe("strategic initiative tool guard", () => {
     ).toEqual(["ask_user", "computer_shell"]);
   });
 });
+
+const checkIn = { trigger: "routine", clientNonce: "strategic-initiative:bot-1:1" };
 
 const candidate = {
   id: "bot-1",
@@ -437,6 +517,20 @@ it("escapes scratchpad data and keeps instructions outside its wrapper", async (
   expect(tasks[0]?.prompt?.match(/<\/scratchpad_items>/g)).toHaveLength(1);
 });
 
+it.each([
+  { items: true, connected: false },
+  { items: false, connected: true },
+  { items: true, connected: true },
+])("asks about only what the bot has: %j", ({ items, connected }) => {
+  const prompt = initiativePrompt({
+    scratchpadItems: items ? [{ title: "Book venue", notes: "" }] : [],
+    hasConnectedTools: connected,
+  });
+  expect(prompt.includes("<scratchpad_items>\n1. Book venue\n</scratchpad_items>")).toBe(items);
+  expect(prompt.includes("connected tools")).toBe(connected);
+  expect(prompt).toContain("exactly NO_RESPONSE");
+});
+
 it("names only the tool a check-in has and keeps the exact silence sentinel", async () => {
   const { prisma, tasks } = strategicPrisma({ bots: [candidate] });
   const { jobs } = publisher();
@@ -458,12 +552,7 @@ it.each([
   "catalog_execute",
   "message_user",
 ])("denies %s at the shared dispatch boundary", (name) => {
-  expect(
-    strategicInitiativeToolAllowed(name, {
-      trigger: "routine",
-      clientNonce: "strategic-initiative:bot-1:1",
-    }),
-  ).toBe(false);
+  expect(strategicInitiativeToolAllowed({ name }, checkIn)).toBe(false);
 });
 
 it("walks past a page of ineligible owners instead of starving later bots", async () => {

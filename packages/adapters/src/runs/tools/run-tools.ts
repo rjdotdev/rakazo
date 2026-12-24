@@ -34,7 +34,10 @@ import {
   runRoutineItemsTool,
 } from "../../routines/items/routine-items.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
-import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiative.js";
+import {
+  checkInRefusal,
+  strategicInitiativeToolAllowed,
+} from "../../routines/strategic-initiative.js";
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -309,13 +312,8 @@ async function dispatchTool(
     return refused;
   };
   const refuse = logRefusal;
-  if (!strategicInitiativeToolAllowed(name, ctx.run)) {
-    return refuse(
-      refusal(
-        "daily_check_in_tool_not_allowed",
-        "Daily check-ins can only ask the user. Put any reminder in your final reply.",
-      ),
-    );
+  if (!strategicInitiativeToolAllowed(ctx.tools.connector.get(name) ?? { name }, ctx.run)) {
+    return refuse(checkInRefusal());
   }
   if (ctx.state.handedOff) {
     return refuse(
