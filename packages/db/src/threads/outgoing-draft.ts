@@ -31,21 +31,16 @@ function fieldValues(draft: OutgoingDraft, values: OutgoingDraftValues) {
 
 const sameList = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
-/** The Bcc and signature the person chose, or undefined when the answer hid something shown. */
-function answeredExtras(draft: OutgoingDraft, answer: z.infer<typeof OutgoingDraftAnswer>) {
-  if (
-    Boolean(draft.bcc) !== Boolean(answer.bcc) ||
-    !sameList(
+/** Whether the answer names all the card showed, which an app that hid some of it cannot do. */
+function repeatsCard(draft: OutgoingDraft, answer: z.infer<typeof OutgoingDraftAnswer>) {
+  return (
+    Boolean(draft.bcc) === Boolean(answer.bcc) &&
+    sameList(
       draft.files?.map(({ hash }) => hash),
       answer.files,
-    ) ||
-    (answer.signature === false && !draft.signature)
-  )
-    return undefined;
-  return {
-    ...(answer.bcc ? { bcc: answer.bcc } : {}),
-    ...(answer.signature === false ? { signature: false } : {}),
-  };
+    ) &&
+    (answer.signature !== false || draft.signature === true)
+  );
 }
 
 export function editOutgoingDraft(
@@ -62,11 +57,10 @@ export function editOutgoingDraft(
   const submitted = OutgoingDraftAnswer.safeParse(decoded).data;
   const answered = submitted?.outgoingDraft;
   if (!answered || answered.kind !== draft.values.kind) return undefined;
-  const extras = answeredExtras(draft, submitted);
-  if (!extras) return undefined;
+  if (!repeatsCard(draft, submitted)) return undefined;
+  const { bcc, signature } = submitted;
   // The card edits a post's words, never which post it answers.
   const values = answered.kind === "post" ? { ...draft.values, body: answered.body } : answered;
-  const shown = { values, ...(Object.keys(extras).length ? { extras } : {}) };
   const fields = fieldValues(draft, draft.values);
   const edited = fieldValues(draft, values);
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {
@@ -90,13 +84,13 @@ export function editOutgoingDraft(
       })
     )
       return undefined;
-    const { bcc, signature } = draft.keys;
-    if (bcc && draft.bcc && !sameList(original[bcc], draft.bcc)) return undefined;
+    const { bcc: bccKey, signature: signatureKey } = draft.keys;
+    if (bccKey && !sameList(original[bccKey], draft.bcc)) return undefined;
     const updated: Record<string, unknown> = {
       ...original,
       ...edited,
-      ...(bcc && extras.bcc ? { [bcc]: extras.bcc } : {}),
-      ...(signature && extras.signature === false ? { [signature]: false } : {}),
+      ...(bccKey ? { [bccKey]: bcc } : {}),
+      ...(signatureKey && signature === false ? { [signatureKey]: false } : {}),
     };
     if (toKey && toWasArray) updated[toKey] = [edited[toKey]];
     if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
@@ -108,13 +102,13 @@ export function editOutgoingDraft(
   if (!Array.isArray(effect.request)) {
     const args = readJsonColumn(JsonObject, effect.request, column, "reject");
     const request = edit(args);
-    return request ? { ...shown, request } : undefined;
+    return request ? { values, bcc, request } : undefined;
   }
   const bound = BoundRequest.safeParse(effect.request);
   if (bound.success) {
     const [marker, tag, payload] = bound.data;
     const args = edit(payload.args);
-    return args ? { ...shown, request: [marker, tag, { ...payload, args }] } : undefined;
+    return args ? { values, bcc, request: [marker, tag, { ...payload, args }] } : undefined;
   }
   const [marker, tool, wrapper, ...route] = readJsonColumn(
     CatalogRequest,
@@ -124,6 +118,6 @@ export function editOutgoingDraft(
   );
   const args = edit(wrapper.arguments);
   return args
-    ? { ...shown, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
+    ? { values, bcc, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
     : undefined;
 }

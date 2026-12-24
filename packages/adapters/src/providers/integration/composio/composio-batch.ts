@@ -7,13 +7,9 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     source: "Gmail",
     keys: { to: "recipient_email", subject: "subject", body: "body" },
     defaults: { user_id: "me", is_html: false, cc: [], bcc: [] },
-    preservedKeys: ["thread_id"],
+    preservedKeys: ["thread_id", "include_signature"],
     recipientAlias: "to",
-    extras: {
-      bcc: "bcc",
-      files: { key: "attachment", from: "computer" },
-      signature: "include_signature",
-    },
+    extras: { bcc: "bcc", files: "attachment", signature: "include_signature" },
   },
   OUTLOOK_SEND_EMAIL: {
     kind: "email",
@@ -21,7 +17,7 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     keys: { to: "to_email", subject: "subject", body: "body" },
     defaults: { user_id: "me", is_html: false, cc_emails: [], bcc_emails: [], attachment: [] },
     recipientAlias: "to",
-    extras: { bcc: "bcc_emails", files: { key: "attachment", from: "computer" } },
+    extras: { bcc: "bcc_emails", files: "attachment" },
   },
   SLACK_SEND_MESSAGE: {
     kind: "message",
@@ -36,16 +32,6 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     postLink: "https://x.com/i/web/status/",
   },
 };
-
-// Only the SDK uploads a file from the bot's computer, so over MCP a file keeps the full card.
-const mcpOutgoingDrafts = Object.fromEntries(
-  Object.entries(outgoingDrafts).map(([name, draft]) => [
-    name,
-    draft.kind === "post" || !draft.extras
-      ? draft
-      : { ...draft, extras: { ...draft.extras, files: undefined } },
-  ]),
-);
 
 const COMPOSIO_BATCH: ToolBatch = {
   items: "tools",
@@ -79,11 +65,7 @@ export function composioMcpToolFields(
     (url?.origin === "https://connect.composio.dev" && url.pathname === "/mcp") ||
     (url?.origin === "https://app.composio.dev" &&
       /^\/tool_router\/v3\/trs_[a-zA-Z0-9_-]+\/mcp$/.test(url.pathname));
-  const batch = composioToolBatch(name);
   return knownEndpoint
-    ? {
-        batch: batch && { ...batch, outgoingDrafts: mcpOutgoingDrafts },
-        outgoingDraft: composioOutgoingDraft(name) && mcpOutgoingDrafts[name],
-      }
-    : { batch };
+    ? { batch: composioSessionToolBatch(name), outgoingDraft: composioOutgoingDraft(name) }
+    : { batch: composioToolBatch(name) };
 }

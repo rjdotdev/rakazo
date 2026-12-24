@@ -3,7 +3,6 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   outgoingDraftExtras,
   outgoingDraftPresentation,
-  outgoingDraftRows,
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
@@ -49,7 +48,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input : undefined,
   );
   const open = status === "pending";
-  const rows = outgoingDraftRows(block, draft, extras, status);
+  const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
@@ -119,15 +118,15 @@ export function OutgoingDraftCard({
             onChange={(to) => setValues({ ...values, to })}
           />
         )}
-        {rows.bcc === undefined ? null : (
+        {bcc || (open && draft.bcc) ? (
           <AddressRow
             label={t`Bcc`}
             open={open}
             isEmail
-            value={rows.bcc}
+            value={bcc}
             onChange={(bcc) => setExtras({ ...extras, bcc })}
           />
-        )}
+        ) : null}
         <div className={isEmail ? "mt-3" : "mt-1"}>
           {open ? (
             <Textarea
@@ -144,20 +143,18 @@ export function OutgoingDraftCard({
             </p>
           )}
         </div>
-        {rows.signature ? (
+        {open && extras.signature ? (
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 text-body-sm text-muted-foreground">
             <Trans>Your Gmail signature will be added</Trans>
-            {open ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="-me-2 text-muted-foreground"
-                onClick={() => setExtras({ ...extras, signature: false })}
-              >
-                <Trans>Remove signature</Trans>
-              </Button>
-            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-me-2 text-muted-foreground"
+              onClick={() => setExtras({ ...extras, signature: false })}
+            >
+              <Trans>Remove signature</Trans>
+            </Button>
           </div>
         ) : null}
         {draft.files ? (

@@ -3,7 +3,6 @@ import type { MessageBlock } from "@rakazo/contracts";
 import {
   outgoingDraftExtras,
   outgoingDraftPresentation,
-  outgoingDraftRows,
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
@@ -51,7 +50,7 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input?.answer : undefined,
   );
   const open = status === "pending";
-  const rows = outgoingDraftRows(block, draft, extras, status);
+  const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
@@ -121,16 +120,16 @@ export function OutgoingDraftCard({
           onChange={(to) => setValues({ ...values, to })}
         />
       )}
-      {rows.bcc === undefined ? null : (
+      {bcc || (open && draft.bcc) ? (
         <AddressRow
           label={t`Bcc`}
           open={open}
           editable={editable}
           isEmail
-          value={rows.bcc}
+          value={bcc}
           onChange={(bcc) => setExtras({ ...extras, bcc })}
         />
-      )}
+      ) : null}
       {open ? (
         <TextInput
           accessibilityLabel={t`Message`}
@@ -145,21 +144,19 @@ export function OutgoingDraftCard({
       ) : (
         <Text style={body}>{shown.body}</Text>
       )}
-      {rows.signature ? (
+      {open && extras.signature ? (
         <View style={styles.signature}>
           <Text style={[caption, styles.signatureLabel]}>
             {t`Your Gmail signature will be added`}
           </Text>
-          {open ? (
-            <NativeActionButton
-              label={t`Remove signature`}
-              prominence="quiet"
-              size="compact"
-              fill={false}
-              disabled={!editable}
-              onPress={() => setExtras({ ...extras, signature: false })}
-            />
-          ) : null}
+          <NativeActionButton
+            label={t`Remove signature`}
+            prominence="quiet"
+            size="compact"
+            fill={false}
+            disabled={!editable}
+            onPress={() => setExtras({ ...extras, signature: false })}
+          />
         </View>
       ) : null}
       {draft.files?.map((file, index) => (

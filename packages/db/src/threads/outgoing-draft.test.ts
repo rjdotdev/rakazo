@@ -205,7 +205,7 @@ describe("editOutgoingDraft", () => {
     it("stores the edited or emptied Bcc and leaves a kept signature as it was", () => {
       expect(edit(send({ bcc: "a@example.test; b@example.test", signature: true })!)).toEqual({
         values,
-        extras: { bcc: ["a@example.test", "b@example.test"] },
+        bcc: ["a@example.test", "b@example.test"],
         request: { ...edited, bcc: ["a@example.test", "b@example.test"], attachment: "q4.pdf" },
       });
       expect(edit(send({ bcc: " ", signature: true })!)?.request).toMatchObject({ bcc: [] });
@@ -237,7 +237,7 @@ describe("editOutgoingDraft", () => {
     });
 
     it("sends a draft with only a signature from an app that predates it", () => {
-      const signed = { ...draft, keys: full.keys, signature: true };
+      const signed = { ...draft, keys: full.keys, signature: true } satisfies OutgoingDraft;
       expect(
         editOutgoingDraft({ id: "effect", request: args }, signed, outgoingDraftAnswer(values)),
       ).toEqual({ values, request: edited });

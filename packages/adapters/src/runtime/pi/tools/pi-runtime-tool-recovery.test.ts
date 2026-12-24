@@ -200,6 +200,22 @@ describe("recovering shortened connector results", () => {
     expect(executeTool).toHaveBeenCalledTimes(1);
   });
 
+  it("hands back all of a long email that an error returns", async () => {
+    const approved = { body: `${"A long paragraph. ".repeat(800)}final line` };
+    const tools = toAgentTools(
+      [connector],
+      hostFor(async () => ({ error: "Not sent.", approved })),
+    );
+    const result = await tools
+      .find((tool) => tool.name === connector.name)!
+      .execute("original", {});
+    expect(firstText(result.content)).toContain("Not sent.");
+    const id = /read_tool_result, id "([^"]+)"/.exec(firstText(result.content))?.[1];
+    const read = tools.find((tool) => tool.name === READ_TOOL_RESULT)!;
+    const page = await read.execute("read", { id, offset: 14_300 });
+    expect(JSON.parse(firstText(page.content)).text).toContain("final line");
+  });
+
   it("rejects a result ID from another attempt of the same run", async () => {
     const executeTool = vi.fn(async () => ({ body: "A long comment. ".repeat(2_000) }));
     const source = toAgentTools([connector], hostFor(executeTool));

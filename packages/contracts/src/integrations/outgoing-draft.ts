@@ -35,7 +35,6 @@ export type OutgoingDraftValues = z.infer<typeof OutgoingDraftValues>;
 
 const DraftBcc = z.array(z.email().max(254)).max(100);
 const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
-const DRAFT_FILE_LIMIT = 20;
 
 /** A file as it was when the card was made; the hash pins the contents the person approves. */
 export const OutgoingDraftFile = z.object({
@@ -63,9 +62,9 @@ export const OutgoingDraft = z.object({
   }),
   // These stay beside `values`, a strict object that older apps would reject with a new key.
   bcc: DraftBcc.optional(),
-  files: z.array(OutgoingDraftFile).min(1).max(DRAFT_FILE_LIMIT).optional(),
-  /** The mailbox's signature will be added; false once the person removed it. */
-  signature: z.boolean().optional(),
+  files: z.array(OutgoingDraftFile).max(20).optional(),
+  /** The mailbox's signature will be added. */
+  signature: z.literal(true).optional(),
   // The post a reply answers, so the person can read it before approving a public reply.
   replyLink: z
     .url({ protocol: /^https$/ })
@@ -120,28 +119,13 @@ export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
 export const OutgoingDraftAnswer = z.strictObject({
   outgoingDraft: OutgoingDraftValues,
   bcc: DraftBcc.optional(),
-  files: z.array(DraftFileHash).max(DRAFT_FILE_LIMIT).optional(),
+  files: z.array(DraftFileHash).optional(),
   signature: z.literal(false).optional(),
 });
 
 /** What a person can change on an email besides its text. */
 export function outgoingDraftExtras(draft: OutgoingDraft) {
   return { bcc: draft.bcc?.join(", ") ?? "", signature: draft.signature === true };
-}
-
-/** The rows a card shows for them; no row when there is nothing to show. */
-export function outgoingDraftRows(
-  card: { status?: "pending" | "answered" },
-  draft: OutgoingDraft,
-  edited: ReturnType<typeof outgoingDraftExtras>,
-  status: ReturnType<typeof outgoingDraftPresentation>["status"],
-) {
-  const { bcc } = card.status === "answered" ? outgoingDraftExtras(draft) : edited;
-  return {
-    bcc: bcc || (status === "pending" && draft.bcc) ? bcc : undefined,
-    // Once the draft is settled, nothing more will be added.
-    signature: edited.signature && (status === "pending" || status === "inactive"),
-  };
 }
 
 /** The answer Send submits, or undefined while a field is not valid. */

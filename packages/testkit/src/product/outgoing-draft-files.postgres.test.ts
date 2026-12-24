@@ -10,16 +10,11 @@ import {
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import {
-  answerRunInput,
-  pauseRunForInput,
-  reopenOutgoingDraft,
-  runAsSystem,
-  runAsTenant,
-} from "@rakazo/db";
+import { answerRunInput, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
+import type { ModelEmulatorRequest, ModelEmulatorStep } from "../model-emulator.js";
 import { startModelEmulator } from "../model-emulator.js";
 import { asSystem } from "../system-db.js";
 
@@ -27,14 +22,14 @@ const databaseAvailable = process.env.VERIFY_DATABASE === "1" && Boolean(process
 const origin = "http://127.0.0.1:5173";
 const SEND = "GMAIL_SEND_EMAIL";
 const BATCH = "COMPOSIO_MULTI_EXECUTE_TOOL";
-const FILE = "reports/q4.pdf";
+const FILES = ["reports/notes.txt", "reports/q4.pdf"];
 const bytes = (text: string) => new TextEncoder().encode(text);
 const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
 
 const sendSchema = {
   type: "object",
   properties: {
-    attachment: { anyOf: [{ type: "object", file_uploadable: true }, { type: "null" }] },
+    attachment: { type: "array", items: { type: "object", file_uploadable: true } },
     include_signature: { type: "boolean", default: true },
   },
 };
@@ -48,8 +43,11 @@ class MailClient extends FakeComposioClient {
       inputParameters: sendSchema,
     }),
   } as unknown as NonNullable<ComposioConnector["client"]>["tools"];
+  /** Holds an upload open, like a worker that dies while it sends. */
+  uploading: ((file: File) => Promise<void>) | undefined;
   readonly files = {
     upload: async ({ file }: { file: File }) => {
+      await this.uploading?.(file);
       this.uploads.push(await file.text());
       return { name: file.name, mimetype: file.type, s3key: `uploads/${this.uploads.length}` };
     },
@@ -82,47 +80,83 @@ class MailClient extends FakeComposioClient {
   }
 }
 
+const lastResult = (request: ModelEmulatorRequest) =>
+  String(request.messages.findLast((message) => message.role === "tool")?.content);
+const ends = (result: RegExp): ModelEmulatorStep => ({
+  expect: (request) => expect(lastResult(request)).toMatch(result),
+  response: { type: "text", text: "Done." },
+});
+const sendsEmail: ModelEmulatorStep = {
+  expect() {},
+  response: {
+    type: "tool",
+    id: "send",
+    name: BATCH,
+    arguments: {
+      tools: [
+        {
+          tool_slug: SEND,
+          arguments: {
+            recipient_email: "sam@example.test",
+            subject: "Q4 report",
+            body: "Attached.",
+            bcc: ["archive@example.test"],
+            attachment: FILES,
+          },
+        },
+      ],
+    },
+  },
+};
+/** The bot does what the error says: the same call, with the arguments it handed back. */
+const callsAgain: ModelEmulatorStep = {
+  expect(request) {
+    const result = JSON.parse(lastResult(request));
+    expect(result.error).toMatch(/changed.*nothing was sent.*Call the tool again/);
+  },
+  response: (request) => ({
+    type: "tool",
+    id: "again",
+    name: BATCH,
+    arguments: JSON.parse(lastResult(request)).approved,
+  }),
+};
+
+/** The bot hands the whole job to a background helper, which works through `steps`. */
+function byHelper(steps: ModelEmulatorStep[]): ModelEmulatorStep[] {
+  let delegated = false;
+  const isBot = (request: ModelEmulatorRequest) =>
+    request.tools?.some((tool) => tool.function.name === "run_subagent");
+  const step: ModelEmulatorStep = {
+    expect: (request) => (isBot(request) ? undefined : steps[0]!.expect(request)),
+    response(request) {
+      if (!isBot(request)) {
+        const { response } = steps.shift()!;
+        return typeof response === "function" ? response(request) : response;
+      }
+      if (delegated) return { type: "text", text: "Started." };
+      delegated = true;
+      return {
+        type: "tool",
+        id: "delegate",
+        name: "run_subagent",
+        arguments: { name: "helper", task: "Email Sam the Q4 report." },
+      };
+    },
+  };
+  return Array.from({ length: steps.length + 4 }, () => step);
+}
+
 describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   const cleanups: Array<() => Promise<unknown>> = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  async function draftedEmail(lastResult: RegExp) {
+  async function draftedEmail(steps: ModelEmulatorStep[]) {
     const model = await startModelEmulator({
       apiKey: "offline-draft-key",
-      steps: [
-        {
-          expect() {},
-          response: {
-            type: "tool",
-            id: "send",
-            name: BATCH,
-            arguments: {
-              tools: [
-                {
-                  tool_slug: SEND,
-                  arguments: {
-                    recipient_email: "sam@example.test",
-                    subject: "Q4 report",
-                    body: "Attached.",
-                    bcc: ["archive@example.test"],
-                    attachment: FILE,
-                  },
-                },
-              ],
-            },
-          },
-        },
-        {
-          expect(request) {
-            const result = request.messages.findLast((message) => message.role === "tool");
-            expect(result?.tool_call_id).toBe("send");
-            expect(String(result?.content)).toMatch(lastResult);
-          },
-          response: { type: "text", text: "Done." },
-        },
-      ],
+      steps,
     });
     cleanups.push(() => model.close());
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-draft-files-"));
@@ -146,7 +180,8 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     cleanups.push(() => handles.stop());
     const db = asSystem(handles.prisma);
     const disk = { content: "first version" as string | undefined };
-    const readFile = vi.spyOn(handles.sandbox, "readFile").mockImplementation(async (_box, at) => {
+    vi.spyOn(handles.sandbox, "readFile").mockImplementation(async (_box, at) => {
+      if (at.endsWith("notes.txt")) return bytes("notes");
       if (!at.endsWith("q4.pdf") || disk.content === undefined) throw new Error("not found");
       return bytes(disk.content);
     });
@@ -212,10 +247,11 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
         matchValue: SEND,
       },
     });
-    const { runId } = await rpc<{ runId: string }>("threads/send", {
-      botId: bot.id,
-      text: "Email Sam the Q4 report.",
-    });
+    await rpc("threads/send", { botId: bot.id, text: "Email Sam the Q4 report." });
+    const waiting = () =>
+      db.run.findFirst({ where: { spaceId: actor.spaceId, status: "waiting_input" } });
+    await expect.poll(waiting, { timeout: 15_000, interval: 50 }).not.toBeNull();
+    const { id: runId } = (await waiting())!;
     const runIs = (status: string) =>
       expect
         .poll(
@@ -238,13 +274,15 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
         ),
       );
     };
-    const effect = () =>
-      db.externalEffect.findFirstOrThrow({
-        where: { runId, kind: { not: "runtime_checkpoint" } },
-      });
+    const effects = async () =>
+      (
+        await db.externalEffect.findMany({
+          where: { runId, kind: { not: "runtime_checkpoint" } },
+          orderBy: { createdAt: "asc" },
+        })
+      ).map(({ status }) => status);
     const answer = (messageId: string, value: string) =>
       rpc("threads/answer", { botId: bot.id, runId, messageId, answer: value });
-    await runIs("waiting_input");
     const [card] = await cards();
     return {
       actor,
@@ -253,31 +291,35 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       cards,
       db,
       disk,
-      effect,
+      effects,
       handles,
       mail,
       model,
-      readFile,
       runId,
       runIs,
     };
   }
 
+  // Text that looks like a credential, which a connector error would have redacted.
+  const body = "Edited. Door token=1234";
   const editedAnswer = (draft: OutgoingDraft) =>
     outgoingDraftSubmission(
       draft,
-      { kind: "email", to: "taylor@example.test", subject: "Q4 report", body: "Edited." },
+      { kind: "email", to: "taylor@example.test", subject: "Q4 report", body },
       { bcc: "books@example.test, legal@example.test", signature: false },
     )!;
   const unedited = (draft: OutgoingDraft) =>
     outgoingDraftSubmission(draft, draft.values, outgoingDraftExtras(draft))!;
 
-  it("waits on a new card with the edits kept, then sends once", async () => {
-    const mail = await draftedEmail(/logId/);
-    const { answer, card, cards, disk, effect, runIs } = mail;
+  it("sends nothing, then sends the approved email once from a new card", async () => {
+    const mail = await draftedEmail([sendsEmail, callsAgain, ends(/logId/)]);
+    const { answer, card, cards, disk, effects, runIs } = mail;
     expect(card.draft).toMatchObject({
       bcc: ["archive@example.test"],
-      files: [{ name: "q4.pdf", size: 13, hash: hashOf("first version") }],
+      files: [
+        { name: "notes.txt", size: 5, hash: hashOf("notes") },
+        { name: "q4.pdf", size: 13, hash: hashOf("first version") },
+      ],
       signature: true,
     });
     // An app that hides the Bcc and the file cannot name them, so nothing is sent.
@@ -301,155 +343,109 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     await expect.poll(async () => (await cards()).length, { timeout: 15_000 }).toBe(2);
     await runIs("waiting_input");
     expect(mail.mail.sent).toEqual([]);
-    expect(mail.mail.uploads).toEqual([]);
-    const [old, next] = await cards();
-    expect(old!.block).toMatchObject({ status: "answered", expired: true });
-    expect(old!.draft).toMatchObject({
+    expect(mail.mail.uploads).toEqual(["notes"]);
+    await expect(effects()).resolves.toEqual(["completed", "intended"]);
+    const next = (await cards())[1]!;
+    expect(next.block.approvalEffectId).not.toBe(card.block.approvalEffectId);
+    expect(next.draft).toMatchObject({
+      values: { to: "taylor@example.test", subject: "Q4 report", body },
       bcc: ["books@example.test", "legal@example.test"],
-      signature: false,
+      files: [{ hash: hashOf("notes") }, { hash: hashOf("second version") }],
     });
-    expect(next!.block).toMatchObject({
-      status: "pending",
-      approvalEffectId: card.block.approvalEffectId,
-      detail: expect.stringContaining("file changed"),
-    });
-    expect(next!.draft).toMatchObject({
-      values: { to: "taylor@example.test", body: "Edited." },
-      bcc: ["books@example.test", "legal@example.test"],
-      files: [{ hash: hashOf("second version") }],
-    });
-    expect(next!.draft.signature).toBeUndefined();
-    await expect(effect()).resolves.toMatchObject({ status: "intended" });
+    expect(next.draft.signature).toBeUndefined();
 
-    // Send again on the old card, with the hash of the file nobody has now.
-    await expect(answer(old!.id, editedAnswer(card.draft))).rejects.toThrow();
-    // The new card does not take the old card's file either.
-    await expect(answer(next!.id, editedAnswer(card.draft))).rejects.toThrow();
-
+    // The new card does not take the old card's file.
+    await expect(answer(next.id, editedAnswer(card.draft))).rejects.toThrow();
     const twice = await Promise.allSettled([
-      answer(next!.id, unedited(next!.draft)),
-      answer(next!.id, unedited(next!.draft)),
+      answer(next.id, unedited(next.draft)),
+      answer(next.id, unedited(next.draft)),
     ]);
     expect(twice.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
     await runIs("completed");
     mail.model.assertComplete();
-    expect(mail.mail.uploads).toEqual(["second version"]);
+    expect(mail.mail.uploads).toEqual(["notes", "notes", "second version"]);
     expect(mail.mail.sent).toEqual([
       {
         recipient_email: "taylor@example.test",
         subject: "Q4 report",
-        body: "Edited.",
+        body,
         bcc: ["books@example.test", "legal@example.test"],
         include_signature: false,
-        attachment: { name: "q4.pdf", mimetype: "application/pdf", s3key: "uploads/1" },
+        attachment: [
+          { name: "notes.txt", mimetype: "text/plain", s3key: "uploads/2" },
+          { name: "q4.pdf", mimetype: "application/pdf", s3key: "uploads/3" },
+        ],
       },
     ]);
-    // One read for each card and one for each Send: the checked bytes are the uploaded bytes.
-    expect(mail.readFile.mock.calls.filter(([, at]) => at.endsWith("q4.pdf"))).toHaveLength(3);
-    await expect(effect()).resolves.toMatchObject({ status: "completed" });
-    expect(await cards()).toHaveLength(2);
+    await expect(effects()).resolves.toEqual(["completed", "completed"]);
   }, 60_000);
 
-  it.each(["discarded", "expired"] as const)(
-    "never asks again once the new card is %s",
-    async (end) => {
-      const mail = await draftedEmail(end === "expired" ? /Nobody answered/ : /denied/);
-      mail.disk.content = "second version";
-      await mail.answer(mail.card.id, editedAnswer(mail.card.draft));
-      await expect.poll(async () => (await mail.cards()).length, { timeout: 15_000 }).toBe(2);
-      await mail.runIs("waiting_input");
-      const next = (await mail.cards())[1]!;
-      if (end === "discarded") await mail.answer(next.id, "deny");
-      else
-        await runAsSystem("expiry fixture", async () => {
-          await answerRunInput(mail.handles.prisma, {
-            spaceId: mail.actor.spaceId,
-            threadId: next.threadId,
-            runId: mail.runId,
-            messageId: next.id,
-            answeredByUserId: mail.actor.userId,
-            answer: "deny",
-            expired: true,
-          });
-          await mail.handles.executor.continueRun(mail.runId, "expiry-worker");
-        });
-      await mail.runIs("completed");
-      mail.model.assertComplete();
-      expect(await mail.cards()).toHaveLength(2);
-      expect(mail.mail.sent).toEqual([]);
-      await expect(mail.effect()).resolves.toMatchObject({ status: "denied" });
-    },
-    60_000,
-  );
-
-  it("picks up after a worker dies between the approval and the new card", async () => {
-    const mail = await draftedEmail(/logId/);
-    const { db, runId } = mail;
+  it("gives the same call a card of its own when nothing was edited", async () => {
+    const mail = await draftedEmail([sendsEmail, callsAgain, ends(/logId/)]);
     mail.disk.content = "second version";
-    const dead = deferred<Uint8Array>();
-    const reading = deferred<void>();
-    mail.readFile.mockImplementationOnce(() => {
-      reading.resolve();
-      return dead.promise;
-    });
-    await mail.answer(mail.card.id, editedAnswer(mail.card.draft));
-    await reading.promise;
-    // Dying inside the pause that posts the new card undoes the reopened draft with it.
-    const { id: effectId } = await mail.effect();
-    const run = await db.run.findUniqueOrThrow({ where: { id: runId } });
-    const attempt = await db.attempt.findFirstOrThrow({ where: { runId, status: "running" } });
-    const target = {
-      spaceId: run.spaceId,
-      threadId: run.threadId!,
-      botId: run.botId,
-      runId,
-    };
-    await expect(
-      runAsSystem("dying worker fixture", () =>
-        pauseRunForInput(mail.handles.prisma, {
-          ...target,
-          attemptId: attempt.id,
-          leaseOwner: run.leaseOwner!,
-          leaseFence: run.leaseFence,
-          blocks: [],
-          onPaused: async (tx) => {
-            await reopenOutgoingDraft(tx, { ...target, effectId, messageId: mail.card.id });
-            throw new Error("worker died");
-          },
-        }),
-      ),
-    ).rejects.toThrow("worker died");
-    await expect(mail.effect()).resolves.toMatchObject({ status: "approved" });
-    expect(await mail.cards()).toHaveLength(1);
-    expect((await mail.cards())[0]!.block).not.toHaveProperty("expired");
-    await db.run.update({
-      where: { id: runId },
-      data: { status: "queued", leaseOwner: null, leaseExpiresAt: null },
-    });
-    await runAsSystem("worker fixture", () =>
-      mail.handles.executor.continueRun(runId, "next-worker"),
-    );
+    await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await expect.poll(async () => (await mail.cards()).length, { timeout: 15_000 }).toBe(2);
     await mail.runIs("waiting_input");
-    // The first worker comes back with the read it was waiting for; its lease is gone.
-    dead.resolve(bytes("first version"));
-    await mail.handles.awaitIdle?.();
-    expect(await mail.cards()).toHaveLength(2);
     expect(mail.mail.sent).toEqual([]);
-    await expect(mail.effect()).resolves.toMatchObject({ status: "intended" });
     const next = (await mail.cards())[1]!;
     await mail.answer(next.id, unedited(next.draft));
     await mail.runIs("completed");
-    expect(mail.mail.uploads).toEqual(["second version"]);
+    mail.model.assertComplete();
     expect(mail.mail.sent).toHaveLength(1);
   }, 60_000);
 
-  it("sends nothing and tells the bot when the file is gone", async () => {
-    const mail = await draftedEmail(/not found on your computer/);
+  it("checks the file of an email a background helper drafted", async () => {
+    const steps = [sendsEmail, callsAgain, ends(/logId/)];
+    const mail = await draftedEmail(byHelper(steps));
+    mail.disk.content = "second version";
+    await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await expect.poll(async () => (await mail.cards()).length, { timeout: 15_000 }).toBe(2);
+    await mail.runIs("waiting_input");
+    expect(mail.mail.sent).toEqual([]);
+    const next = (await mail.cards())[1]!;
+    await mail.answer(next.id, unedited(next.draft));
+    await mail.runIs("completed");
+    expect(steps).toEqual([]);
+    expect(mail.mail.uploads).toEqual(["notes", "notes", "second version"]);
+    expect(mail.mail.sent).toHaveLength(1);
+  }, 60_000);
+
+  it("sends nothing when the file is gone", async () => {
+    const mail = await draftedEmail([
+      sendsEmail,
+      callsAgain,
+      ends(/q4\.pdf was not found on your computer/),
+    ]);
     mail.disk.content = undefined;
     await mail.answer(mail.card.id, unedited(mail.card.draft));
     await mail.runIs("completed");
     mail.model.assertComplete();
     expect(mail.mail.sent).toEqual([]);
     expect(await mail.cards()).toHaveLength(1);
+  }, 60_000);
+
+  it("never replays a send whose worker died", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(/outcome is unknown/)]);
+    const sending = deferred<void>();
+    const dead = deferred<void>();
+    mail.mail.uploading = () => {
+      sending.resolve();
+      return dead.promise;
+    };
+    await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await sending.promise;
+    await mail.db.run.update({
+      where: { id: mail.runId },
+      data: { status: "queued", leaseOwner: null, leaseExpiresAt: null },
+    });
+    await runAsSystem("worker fixture", () =>
+      mail.handles.executor.continueRun(mail.runId, "next-worker"),
+    );
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    dead.reject(new Error("worker died"));
+    expect(mail.mail.sent).toEqual([]);
+    expect(await mail.cards()).toHaveLength(1);
+    await expect(mail.effects()).resolves.toEqual(["uncertain"]);
   }, 60_000);
 });

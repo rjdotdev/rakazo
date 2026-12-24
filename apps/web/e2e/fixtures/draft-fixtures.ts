@@ -40,22 +40,6 @@ const fullEmailDraftAsk: DraftAsk = {
   },
 };
 
-// What replaces it when a file changed after Send: the edits stay, the signature stays removed.
-const changedFileDraftAsk: DraftAsk = {
-  ...fullEmailDraftAsk,
-  approvalEffectId: "changed-draft-effect",
-  detail:
-    "An attached file changed, so this email was not sent. Check the new file and send again.",
-  outgoingDraft: {
-    ...fullEmailDraftAsk.outgoingDraft!,
-    files: [
-      { name: "friday-report.pdf", size: 251_904, hash: "c".repeat(64) },
-      { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
-    ],
-    signature: undefined,
-  },
-};
-
 // A public reply: the card edits its words, never which post it answers.
 const postDraftAsk: MessageBlock = {
   kind: "ask",
@@ -87,14 +71,8 @@ export const draftScenarios = (
     messages: [bot([postDraftAsk], { runId: "post-run" })],
   },
   {
-    id: "email-drafts",
-    label: "Email drafts",
-    messages: [
-      bot([fullEmailDraftAsk], { runId: "full-draft-run" }),
-      bot([{ ...fullEmailDraftAsk, status: "answered", answer: "allow", expired: true }], {
-        runId: "old-draft-run",
-      }),
-      bot([changedFileDraftAsk], { runId: "changed-draft-run" }),
-    ],
+    id: "email-draft",
+    label: "Email draft",
+    messages: [bot([fullEmailDraftAsk], { runId: "full-draft-run" })],
   },
 ];

@@ -45,8 +45,8 @@ export type OutgoingDraftDescriptor = {
       extras?: {
         /** A plain list of addresses. */
         bcc?: string;
-        /** One file or a list: paths on the bot's computer, or contents inside the arguments. */
-        files?: { key: string; from: "computer" | "arguments" };
+        /** One path or a list of paths on the bot's computer. */
+        files?: string;
         /** A switch that adds the mailbox's own signature. */
         signature?: string;
       };

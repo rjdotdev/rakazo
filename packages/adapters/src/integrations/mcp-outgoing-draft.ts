@@ -149,9 +149,6 @@ export function mcpOutgoingDraft(
     const preservedKeys = EMAIL_PRESERVED_KEYS.filter((key) => Object.hasOwn(props, key));
     const extras = {
       ...(isStringListSchema(props.bcc) ? { bcc: "bcc" } : {}),
-      ...(isGmailHost && Object.hasOwn(props, "attachments")
-        ? { files: { key: "attachments", from: "arguments" as const } }
-        : {}),
       ...(isGmailHost && Object.hasOwn(props, "includeSignature")
         ? { signature: "includeSignature" }
         : {}),

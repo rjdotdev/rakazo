@@ -593,9 +593,7 @@ function toAgentTool(
                 );
                 const agentResult = isAgentToolExecutionResult(result);
                 const recovery =
-                  supportsResultRecovery(tool) &&
-                  !isInternalTermination(result) &&
-                  toolResultError(agentResult ? result : { details: result }) === undefined
+                  supportsResultRecovery(tool) && !isInternalTermination(result)
                     ? host.toolResultRecovery
                     : undefined;
                 const handling = host.scriptExecution

@@ -652,7 +652,7 @@ export class ComposioConnector implements ComposioProvider {
     ]);
     return [
       ...personal.map((tool) =>
-        tool.name === COMPOSIO_MULTI_EXECUTE_TOOL && tool.batch
+        tool.batch
           ? { ...tool, batch: { ...tool.batch, inputSchema: this.actionInputSchema } }
           : tool,
       ),
