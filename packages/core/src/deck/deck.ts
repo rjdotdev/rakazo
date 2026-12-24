@@ -114,8 +114,13 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
     ) => {
       const { bold = false, bulleted = false, align = "top", color } = options;
       const fit = fitText(texts, box, sizes, { bold, bulleted });
-      if ("over" in fit) {
-        problem(part, `cut about ${fit.over}% of its text or split the slide`);
+      if ("most" in fit) {
+        problem(
+          part,
+          fit.lines > fit.most
+            ? `it takes ${fit.lines} lines and ${fit.most} fit, counting every wrapped line, so shorten it or split the slide`
+            : "one word is wider than its box, so shorten that word",
+        );
         return;
       }
       shapes.push({ kind: "text", ...box, ...fit, bold, bulleted, align, color });

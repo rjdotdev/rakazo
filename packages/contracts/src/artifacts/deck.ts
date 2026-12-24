@@ -9,7 +9,7 @@ export const line = (max: number) =>
   z
     .string()
     .max(max)
-    .overwrite((text) => text.replace(/[\p{Cc}\p{Cs}\s]+/gu, " ").trim());
+    .overwrite((text) => text.replace(/[\p{Cc}\p{Cs}\s\uFFFE\uFFFF]+/gu, " ").trim());
 const title = line(200).min(1);
 const bullets = z.array(line(500).min(1)).min(1).max(10);
 

@@ -30,7 +30,9 @@ describe("placeDeck", () => {
       );
       if (problems.length) {
         expect(problems).toEqual([
-          expect.stringMatching(/^Slide 2: the bullets does not fit; cut about \d+%/),
+          expect.stringMatching(
+            /^Slide 2: the bullets does not fit; it takes \d+ lines and 15 fit/,
+          ),
         ]);
         break;
       }
@@ -51,7 +53,9 @@ describe("placeDeck", () => {
   });
 
   it("refuses a single word wider than its box", () => {
-    expect(place(bullets("x".repeat(200), 1)).problems).toHaveLength(1);
+    expect(place(bullets("x".repeat(200), 1)).problems).toEqual([
+      expect.stringContaining("one word is wider than its box"),
+    ]);
     expect(
       place({
         layout: "table",
