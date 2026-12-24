@@ -66,6 +66,9 @@ workspace or linked its DMs. It answers anyone else in the workspace, including 
 apps, the way it answers a group chat. When a bot answering in a Slack channel needs approval, it
 posts a link in the thread where its owner can approve or decline.
 
+A bot can follow up in a Slack thread that stays quiet: ask it to check back after five minutes to a
+day. Each thread has one follow-up at a time, and any person's message in the thread cancels it.
+
 A [routine](./routines.md) can also start from a **Slack message**.
 
 ## Telegram

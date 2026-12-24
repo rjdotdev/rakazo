@@ -28,6 +28,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  SCHEDULE_TEAM_CHAT_FOLLOWUP,
 } from "../../messaging/team-chat/team-chat-tools.tool-definition.js";
 import { filterImageReturningComputerTools } from "../../models/model-vision.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
@@ -174,6 +175,7 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
   "generate_video",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
+  SCHEDULE_TEAM_CHAT_FOLLOWUP,
 ]);
 
 const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
@@ -194,6 +196,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "feedback",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
+  SCHEDULE_TEAM_CHAT_FOLLOWUP,
 ]);
 
 /** Cross-owner agent connections only exist for chat-linked bots, in turns that can talk. */
@@ -239,6 +242,7 @@ export function selectBuiltinToolsForRun(options: {
     broadcastReply?: boolean;
     messageLinks?: boolean;
     deleteOwnMessage?: boolean;
+    followUp?: boolean;
   };
   nativeMemoryEnabled?: boolean;
   routineItemsEnabled?: boolean;
@@ -421,6 +425,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
+      (options.teamChatCapabilities?.followUp || tool.name !== SCHEDULE_TEAM_CHAT_FOLLOWUP) &&
       (!options.messagingChannelRun ||
         (!SCHEDULE_TOOL_NAMES.has(tool.name) &&
           !SKILL_TOOL_NAMES.has(tool.name) &&

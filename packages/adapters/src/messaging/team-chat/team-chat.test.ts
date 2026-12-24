@@ -7,7 +7,12 @@ import {
   teamChatEngageJobKey,
 } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import { promptTextForAttachments, teamChatAmbientPrompt, teamChatPrompt } from "@rakazo/core";
+import {
+  promptTextForAttachments,
+  teamChatAmbientPrompt,
+  teamChatFollowUpPrompt,
+  teamChatPrompt,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
 import { SendClaimLostError, SpaceDeletionInProgressError } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -22,6 +27,7 @@ import {
   teamChatMirrorLeaseKey,
 } from "./team-chat.js";
 import { teamChatAttachmentNonce } from "./team-chat-files.js";
+import { fireFollowUp, scheduleFollowUp } from "./team-chat-follow-ups.js";
 import type { TeamChatEngagementDecision, TeamChatEngagementInput } from "./team-chat-judge.js";
 
 const DEBOUNCE_MS = 10_000;
@@ -40,6 +46,7 @@ interface ExternalMessageRow {
   senderIsBot: boolean;
   content: string;
   voiceTranscripts: Prisma.JsonValue | null;
+  replyThreadId: string | null;
   status: string;
   engagementReason: string | null;
   judgedAt: Date | null;
@@ -77,6 +84,8 @@ function matches(row: object, where: Where = {}): boolean {
     const operator = condition as Where;
     if ("in" in operator) return (operator.in as unknown[]).includes(value);
     if ("lt" in operator) return (value as Date).getTime() < (operator.lt as Date).getTime();
+    if ("gt" in operator) return (value as Date).getTime() > (operator.gt as Date).getTime();
+    if ("notIn" in operator) return !(operator.notIn as unknown[]).includes(value);
     if ("not" in operator) return !equal(value, operator.not);
     return value !== null && typeof value === "object" && matches(value, operator);
   });
@@ -122,6 +131,7 @@ function setup(
     botId: "bot-1",
     userId: "owner-1",
     thread: { id: "thread-1" },
+    bot: { archivedAt: null },
     teamChatAmbientEnabled: null as boolean | null,
     teamChatRules: null as string | null,
     automatedSenderPolicies: {} as unknown,
@@ -174,6 +184,10 @@ function setup(
     externalMessage: {
       findUnique: async ({ where }: FindArgs) =>
         query([...externalMessages.values()].map(withRelations), { where })[0] ?? null,
+      findUniqueOrThrow: async ({ where }: FindArgs) =>
+        query([...externalMessages.values()].map(withRelations), { where })[0]!,
+      create: async ({ data }: { data: Partial<ExternalMessageRow> }) =>
+        record({ createdAt: new Date(), ...data }),
       findFirst: async (args: FindArgs) =>
         query([...externalMessages.values()].map(withRelations), args)[0] ?? null,
       findMany: async (args: FindArgs) =>
@@ -326,6 +340,7 @@ function setup(
       senderIsBot: false,
       content: `Message ${recorded}`,
       voiceTranscripts: null,
+      replyThreadId: null,
       status: "received",
       engagementReason: null,
       judgedAt: null,
@@ -345,6 +360,7 @@ function setup(
   };
 
   return {
+    prisma: prisma as unknown as PrismaClient,
     teamChat,
     tables,
     sendTransaction,
@@ -1374,6 +1390,48 @@ describe("TeamChat.ambientJob", () => {
     expect(chat.decide).not.toHaveBeenCalled();
     expect(chat.row(message.id)?.status).toBe("ignored");
     expect(chat.sendUserMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("team-chat follow-ups", () => {
+  it("keeps one follow-up per thread and wakes the bot with it and the thread after silence", async () => {
+    const chat = setup();
+    const asked = chat.record({ status: "delivered", replyThreadId: "1.1", content: "Ask Bob" });
+    const schedule = (question: string) =>
+      scheduleFollowUp(
+        { prisma: chat.prisma, jobs: chat.publisher },
+        { externalConversationId: chat.conversation.id, replyThreadId: "1.1" },
+        {
+          question,
+          dueAt: new Date(),
+          answering: { since: asked.createdAt, messageIds: [] },
+          settle: async () => true,
+        },
+      );
+    const due = () =>
+      [...chat.jobs.values()].flatMap((job) =>
+        job.name === "team_chat.follow_up" ? [job.payload.externalMessageId] : [],
+      );
+
+    await schedule("Did Bob reply?");
+    const [replaced] = due();
+    await schedule("Has Bob sent the numbers?");
+    const [current, ...others] = due();
+    expect(others).toEqual([]);
+    await fireFollowUp(chat, chat.teamChat, replaced!);
+    await fireFollowUp(chat, chat.teamChat, current!);
+
+    expect(chat.row(replaced!)?.status).toBe("cancelled");
+    expect(chat.row(current!)?.status).toBe("running");
+    expect(chat.runSends().map(({ prompt }) => prompt)).toEqual([
+      teamChatFollowUpPrompt({
+        provider: "slack",
+        channelName: "launch",
+        question: "Has Bob sent the numbers?",
+        messages: [{ senderName: "Ada", content: "Ask Bob" }],
+      }),
+    ]);
+    expect(chat.transcripts()).toEqual([]);
   });
 });
 

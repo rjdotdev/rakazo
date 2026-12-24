@@ -4,6 +4,7 @@ import { z } from "zod";
 export const BROADCAST_TEAM_CHAT_REPLY = "broadcast_team_chat_reply";
 export const GET_TEAM_CHAT_MESSAGE_LINK = "get_team_chat_message_link";
 export const DELETE_TEAM_CHAT_MESSAGE = "delete_team_chat_message";
+export const SCHEDULE_TEAM_CHAT_FOLLOWUP = "schedule_team_chat_followup";
 
 /** Bounds one reply; each platform splits it into the parts it accepts. */
 const BROADCAST_MAX_LENGTH = 12_000;
@@ -14,6 +15,11 @@ export const broadcastTeamChatReplyArgs = z.object({
 
 export const teamChatMessageArgs = z.object({
   message_id: z.string().trim().min(1).max(128).optional(),
+});
+
+export const scheduleTeamChatFollowUpArgs = z.object({
+  delay_minutes: z.number().int().min(5).max(1440),
+  question: z.string().trim().min(1).max(500).describe("What you are waiting on, and from whom."),
 });
 
 const broadcastTeamChatReplyTool: ConnectorTool = {
@@ -38,8 +44,16 @@ const deleteTeamChatMessageTool: ConnectorTool = {
   inputSchema: z.toJSONSchema(teamChatMessageArgs, { io: "input" }),
 };
 
+const scheduleTeamChatFollowUpTool: ConnectorTool = {
+  name: SCHEDULE_TEAM_CHAT_FOLLOWUP,
+  description:
+    "Wake you to follow up in this thread if no person writes in it before the delay ends. Any person's message cancels it. Replaces this thread's earlier follow-up.",
+  inputSchema: z.toJSONSchema(scheduleTeamChatFollowUpArgs, { io: "input" }),
+};
+
 export const teamChatTools = [
   broadcastTeamChatReplyTool,
   getTeamChatMessageLinkTool,
   deleteTeamChatMessageTool,
+  scheduleTeamChatFollowUpTool,
 ];

@@ -5,7 +5,7 @@ import type {
   SandboxProvider,
   TeamChatInboundMessage,
 } from "@rakazo/adapter-kit";
-import { teamChatEngageJobKey } from "@rakazo/adapter-kit";
+import { teamChatEngageJobKey, teamChatFollowUpJob } from "@rakazo/adapter-kit";
 import {
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
@@ -18,7 +18,12 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { promptTextForAttachments, userTurnMessageForRun } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult } from "@rakazo/db";
-import { LeaseLostError, SendClaimLostError, withLease } from "@rakazo/db";
+import {
+  LeaseLostError,
+  SendClaimLostError,
+  TEAM_CHAT_FOLLOW_UP_SENDER_ID,
+  withLease,
+} from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../../packages/adapters/src/storage/thread-artifacts.js";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
@@ -465,6 +470,38 @@ const pdf = {
 };
 
 describe("TeamChatBridge.receive", () => {
+  it.each(["scheduled", "running"])(
+    "stops a %s follow-up when a person replies in its thread without mentioning the bot",
+    async (status) => {
+      const chat = setup();
+      const thread = { kind: "ambient", replyThreadId: "1.1" } as const;
+      await chat.bridge.receive(inbound(thread));
+      const followUp = await chat.prisma.externalMessage.create({
+        data: {
+          id: "follow-up-1",
+          externalConversationId: "conversation-1",
+          providerEventId: "follow-up:1",
+          senderId: TEAM_CHAT_FOLLOW_UP_SENDER_ID,
+          senderIsBot: true,
+          replyThreadId: "1.1",
+          status,
+        },
+      });
+      const job = teamChatFollowUpJob(followUp.id, new Date());
+      chat.jobs.set(job.replaceKey!, job);
+
+      await chat.bridge.receive(inbound({ ...thread, eventId: "Ev-2", senderIsBot: true }));
+      await chat.bridge.receive(
+        inbound({ kind: "ambient", eventId: "Ev-3", replyThreadId: "2.1" }),
+      );
+      expect(chat.row(followUp.id)?.status).toBe(status);
+
+      await chat.bridge.receive(inbound({ ...thread, eventId: "Ev-4" }));
+      expect(chat.row(followUp.id)?.status).toBe("cancelled");
+      expect(chat.jobs.has(job.replaceKey!)).toBe(false);
+    },
+  );
+
   it("records a mention, mirrors it and starts its run in the process that receives it", async () => {
     const chat = setup();
 

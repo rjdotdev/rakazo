@@ -24,11 +24,13 @@ export function createTeamChatInboundHandler(
 ) {
   return async (bridge: TeamChatBridge, event: Parameters<typeof wakeMessageRoutines>[2]) => {
     if (await bridge.paused()) {
+      await bridge.stopFollowUp(event);
       getLogger().info("messaging inbound dropped", { reason: "space paused" });
       return;
     }
     const mapped = toTeamChatInbound(event);
     if (!mapped) {
+      await bridge.stopFollowUp(event);
       await inbound(event);
       return;
     }

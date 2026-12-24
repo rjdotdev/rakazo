@@ -189,6 +189,11 @@ export {
   mentionEditFileKey,
   teamChatAttachmentNonce,
 } from "./messaging/team-chat/team-chat-files.js";
+export {
+  fireFollowUp,
+  scheduleFollowUp,
+  stopFollowUpIn,
+} from "./messaging/team-chat/team-chat-follow-ups.js";
 export * from "./messaging/team-chat/team-chat-judge.js";
 export { renderTeamChatEngagementPrompt } from "./messaging/team-chat/team-chat-judge.prompt.js";
 export * from "./messaging/team-chat/team-chat-messaging.js";

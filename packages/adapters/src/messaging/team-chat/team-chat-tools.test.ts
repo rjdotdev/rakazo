@@ -8,6 +8,7 @@ import {
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
   GET_TEAM_CHAT_MESSAGE_LINK,
+  SCHEDULE_TEAM_CHAT_FOLLOWUP,
 } from "./team-chat-tools.tool-definition.js";
 
 type Row = Record<string, unknown>;
@@ -497,6 +498,20 @@ describe(BROADCAST_TEAM_CHAT_REPLY, () => {
     capabilities.broadcastReply = false;
     expect(await call(BROADCAST_TEAM_CHAT_REPLY, { message: "Shipped" })).toHaveProperty("error");
     expect(sends).toEqual([]);
+  });
+});
+
+describe(SCHEDULE_TEAM_CHAT_FOLLOWUP, () => {
+  it.each([
+    ["a delay under five minutes", 4, {}],
+    ["a delay over a day", 1441, {}],
+    ["another bot's message", 5, { senderIsBot: true }],
+    ["a message outside a thread", 5, { replyThreadId: null }],
+  ])("refuses %s", async (_label, delay_minutes, waking) => {
+    Object.assign(externalMessages[0]!, waking);
+    expect(
+      await call(SCHEDULE_TEAM_CHAT_FOLLOWUP, { delay_minutes, question: "Any news?" }),
+    ).toHaveProperty("error");
   });
 });
 

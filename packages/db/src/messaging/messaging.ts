@@ -442,6 +442,12 @@ export async function redeemMessagingLinkCode(
   }
 }
 
+/**
+ * Sender of the external message that holds a bot's own follow-up. No provider id looks like it,
+ * so it never passes for a person or another app.
+ */
+export const TEAM_CHAT_FOLLOW_UP_SENDER_ID = "rakazo:follow-up";
+
 /** Run nonce of a team-chat message: `teamchat:<provider>:<provider event id>`. */
 export function teamChatRunClientNonce(provider: string, providerEventId: string): string {
   return `teamchat:${provider}:${providerEventId}`;
@@ -451,7 +457,7 @@ export function teamChatRunClientNonce(provider: string, providerEventId: string
  * The other messages a team-chat run answers alongside its waking one, or null when the batch
  * predates recording them.
  */
-function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
+export function teamChatBatchMessageIds(batchContext: string | null): string[] | null {
   if (!batchContext) return [];
   try {
     const ids = (JSON.parse(batchContext) as { messageIds?: unknown } | null)?.messageIds;

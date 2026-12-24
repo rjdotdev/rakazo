@@ -6,6 +6,7 @@ import { visibleBotWhere } from "../bots/bot-access.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { Prisma as PrismaNamespace } from "../database/client.js";
 import { IsolationError } from "../database/scope.js";
+import { TEAM_CHAT_FOLLOW_UP_SENDER_ID } from "../messaging/messaging.js";
 import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
 import { readStateFor, unreadFor } from "../threads/thread-reads.js";
@@ -75,6 +76,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
                 SELECT "externalConversationId", "senderId", "senderName", "createdAt"
                 FROM external_messages
                 WHERE "externalConversationId" = c.id AND "senderIsBot"
+                  AND "senderId" <> ${TEAM_CHAT_FOLLOW_UP_SENDER_ID}
                 ORDER BY "createdAt" DESC
                 LIMIT 100
               ) e

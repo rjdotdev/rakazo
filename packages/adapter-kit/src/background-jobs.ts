@@ -170,6 +170,8 @@ export interface BackgroundJobPayloads {
   "team_chat.engage": { externalMessageId: string };
   /** Decide whether a conversation's unanswered team-chat messages need the bot. */
   "team_chat.ambient": { conversationId: string };
+  /** Follow up in a team-chat thread that stayed quiet; the message holds what to follow up on. */
+  "team_chat.follow_up": { externalMessageId: string };
   /** Reconcile durable remote-agent intent; scope is loaded from the database. */
   "cloud_agent.poll": { agentId: string };
   "meeting.calendar-sync": { connectionId: string };
@@ -446,6 +448,7 @@ const payloadSchemas = {
   }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
+  "team_chat.follow_up": z.object({ externalMessageId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
   "meeting.calendar-sync": z.object({
     connectionId: z.string().min(1),
@@ -791,6 +794,17 @@ export function teamChatAmbientJob(conversationId: string, availableAt: Date): B
     availableAt,
     replaceKey: `team_chat.ambient:${conversationId}`,
     queueName: `team_chat.ambient:${conversationId}`,
+  };
+}
+
+export const teamChatFollowUpJobKey = (id: string) => `team_chat.follow_up:${id}`;
+
+export function teamChatFollowUpJob(externalMessageId: string, availableAt: Date): BackgroundJob {
+  return {
+    name: "team_chat.follow_up",
+    payload: { externalMessageId },
+    availableAt,
+    replaceKey: teamChatFollowUpJobKey(externalMessageId),
   };
 }
 
