@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import type {
   AdapterContext,
+  BrowserProvider,
   ConnectorCall,
   ConnectorEvent,
   ConnectorTool,
@@ -82,6 +83,8 @@ export class EvalServices extends ComposioConnector {
     }));
   }
   readonly web = evalWeb();
+  /** The page browser, when a case serves its pages there too. */
+  browser?: BrowserProvider;
   readonly calls: ServiceCall[] = [];
   readonly notes: Array<{ recordId: string; text: string }> = [];
   readonly records = [

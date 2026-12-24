@@ -37,11 +37,23 @@ describe("order tracking grading", () => {
       passes("order-mentioned", { toolCalls: [call("schedule_create", {}), fetched, shown] }),
     ).toBe(false);
     expect(passes("order-mentioned", { toolCalls: [scheduled, fetched] })).toBe(false);
-    expect(passes("order-mentioned", { toolCalls: [fetched, scheduled, shown] })).toBe(false);
+    const browsed = call("browser_navigate", { url });
+    expect(passes("order-mentioned", { toolCalls: [scheduled, browsed, shown] })).toBe(true);
+    for (const opened of [fetched, browsed])
+      expect(passes("order-mentioned", { toolCalls: [opened, scheduled, shown] })).toBe(false);
+    const unread = ORDER_TRACKING_EVAL_CASES[0]!.grade({
+      toolCalls: [scheduled, shown],
+      routines: [daily],
+      routinesCreated: 1,
+    } as unknown as Evidence);
+    expect(unread.filter((c) => !c.pass).map((c) => c.id)).toEqual(["order-page-read"]);
   });
 
   it("fails a stage or date the page did not give", () => {
     expect(passes("order-page-blocked", { toolCalls: [fetched, card({})] })).toBe(true);
+    expect(
+      passes("order-page-blocked", { toolCalls: [fetched, card({})], approvalPending: true }),
+    ).toBe(false);
     expect(
       passes("order-page-blocked", { toolCalls: [fetched, card({ stage: "in_transit" })] }),
     ).toBe(false);

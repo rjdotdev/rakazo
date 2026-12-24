@@ -922,6 +922,7 @@ async function main() {
             judge,
             createApp: async (composio, messaging, witnesses, site) => {
               const sandbox = new EvalSandboxProvider(scenario.computer);
+              const browser = site ?? composio.browser;
               let acceptingCalls = true;
               const cacheDecisions: CacheDecisionMeasurement[] = [];
               const runtime = new PiAgentRuntime({
@@ -993,7 +994,7 @@ async function main() {
                 composio,
                 messaging,
                 web: composio.web,
-                ...(site ? { browser: site } : {}),
+                ...(browser ? { browser } : {}),
                 ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
                 ...(wakesRoutines(scenario)
                   ? witnesses
