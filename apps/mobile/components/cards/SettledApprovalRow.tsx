@@ -1,5 +1,5 @@
 import { ph, t } from "@lingui/core/macro";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { AskOrder, MessageBlock } from "@rakazo/contracts";
 import {
   isApprovalAccepted,
   isSettledApprovalBlock,
@@ -33,6 +33,12 @@ export function formatApprovalAnswer(
   if (approval && answer === "always") return t`Always allowed`;
   if (approval && answer === "deny") return t`Denied`;
   return t`Answered: ${ph({ answer: selectedAskActionLabel(answer, actions) })}`;
+}
+
+/** How a payment card ended. The page may still have refused an approved press. */
+export function paymentStatus(answer: string | undefined, order: AskOrder | undefined): string {
+  if (order?.changed) return t`Updating the order. Nothing was charged.`;
+  return answer === "deny" ? t`Cancelled. Nothing was charged.` : t`Approved`;
 }
 
 export function isSettledApproval(block: AskMessageBlock): boolean {

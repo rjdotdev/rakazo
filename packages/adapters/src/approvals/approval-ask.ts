@@ -1,5 +1,5 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type { AskOrder, AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -40,6 +40,7 @@ export type FleetCardSummary = {
   lines: string[];
   onceOnly?: boolean;
   receipt?: AskReceipt;
+  order?: AskOrder;
   /** The routine preview's values, with secrets already redacted. */
   routineUpdate?: RoutineUpdateApproval;
 };
@@ -170,6 +171,7 @@ function approvalAskBlock(
       ...(options.summary.receipt
         ? { receipt: redactReceipt(options.summary.receipt, secrets) }
         : {}),
+      ...(options.summary.order ? { order: options.summary.order } : {}),
       status: "pending",
       actions:
         onceOnly || options.summary.onceOnly

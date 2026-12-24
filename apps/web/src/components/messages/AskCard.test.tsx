@@ -14,7 +14,7 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ConversationAsksPage from "../../pages/ConversationAsksPage";
 
 const favicon = vi.hoisted(() => ({ icon: null as string | null, asked: [] as string[] }));
@@ -31,6 +31,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 const { rpc, spaceRpc } = vi.hoisted(() => {
   const client = () => ({
     bots: { update: vi.fn(async () => ({})), restoreInstructions: vi.fn(async () => ({})) },
+    vault: { list: vi.fn(async (): Promise<unknown[]> => []) },
   });
   return { rpc: client(), spaceRpc: client() };
 });
@@ -1350,6 +1351,123 @@ it("draws a payment's order as a receipt in place of the text detail", async () 
     [...container.querySelectorAll('[data-testid="ask-receipt"] li')].map((row) => row.textContent),
   ).toEqual(["Total$20.00"]);
   expect(container.textContent).toContain("Read from the page, not checked");
+});
+
+describe("a payment card with a saved card and address", () => {
+  const savedAt = "2026-12-01T00:00:00.000Z";
+  const item = (name: string, title: string, type: "card" | "contact", more: object) => ({
+    name,
+    title,
+    updatedAt: savedAt,
+    auth: { type },
+    policy: "allow",
+    allBots: true,
+    ...more,
+  });
+  const card = (last4: string, expYear = 2090) => ({
+    preview: { card: { brand: "Visa", last4, expMonth: 8, expYear } },
+  });
+  const block: AskBlock = {
+    kind: "ask",
+    approvalEffectId: "effect-1",
+    text: "Pay with Everyday on shop.example.test?",
+    receipt: { items: [], amount: "$20.00", amountSource: "page" },
+    order: {
+      botId: "bot-1",
+      site: "shop.example.test",
+      card: { name: "visa", title: "Everyday" },
+      shipTo: { name: "home", title: "Home", onPage: false },
+    },
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  };
+  const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
+  async function show(shown = block, canAnswer = true) {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AskCard
+            block={shown}
+            canAnswer={canAnswer}
+            canDismiss
+            onAnswer={onAnswer}
+            onDismiss={async () => undefined}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => flush());
+  }
+  const menu = (label: string) =>
+    container.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+  const options = async (label: string) => {
+    await act(async () => menu(label)!.click());
+    return [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+  };
+  const pick = async (label: string, option: string) => {
+    const found = (await options(label)).find((entry) => entry.textContent === option);
+    await act(async () => found!.click());
+  };
+
+  beforeEach(() => {
+    onAnswer.mockClear();
+    rpc.vault.list
+      .mockReset()
+      .mockResolvedValue([
+        item("visa", "Everyday", "card", card("4242")),
+        item("spare", "Spare", "card", card("1111")),
+        item("old", "Old", "card", card("2222", 2020)),
+        item("blocked", "Blocked", "card", { ...card("3333"), policy: "off" }),
+        item("others", "Others", "card", { ...card("4444"), allBots: false, botIds: ["bot-2"] }),
+        item("home", "Home", "contact", { preview: { contact: { line1: "1 First Street" } } }),
+        item("office", "Office", "contact", { preview: { contact: { line1: "9 Work Road" } } }),
+        item("phone", "Phone", "contact", { preview: { contact: { phone: "5550100" } } }),
+      ]);
+  });
+
+  it("pays with another saved card, offering only those its bot can pay with", async () => {
+    await show();
+    expect(container.textContent).toContain("Pay on shop.example.test?");
+    expect(container.textContent).toContain("Address not found on the page");
+    expect(button("Cancel")).toBeDefined();
+    expect((await options("Pay with")).map((entry) => entry.textContent)).toEqual([
+      "Everyday · Visa ·· 4242",
+      "Spare · Visa ·· 1111",
+    ]);
+    await act(async () => menu("Pay with")!.click());
+    await pick("Pay with", "Spare · Visa ·· 1111");
+    await act(async () => button("Pay $20.00")!.click());
+    const picked = { order: { card: { name: "spare", savedAt } } };
+    expect(onAnswer.mock.calls).toEqual([[JSON.stringify(picked)]]);
+    expect(container.textContent).toContain("Spare");
+    expect(container.textContent).toContain("Approved");
+  });
+
+  it("sends another address back to the bot instead of paying", async () => {
+    await show();
+    await pick("Ship to", "Office · 9 Work Road");
+    expect(button("Pay $20.00")).toBeUndefined();
+    await act(async () => button("Update order")!.click());
+    expect(onAnswer.mock.calls).toEqual([[JSON.stringify({ order: { shipTo: "office" } })]]);
+    expect(container.textContent).toContain("Nothing was charged.");
+  });
+
+  it("answers as before when nothing is changed", async () => {
+    await show({ ...block, order: { ...block.order!, shipTo: undefined } });
+    expect(menu("Ship to")).toBeNull();
+    await act(async () => button("Pay $20.00")!.click());
+    expect(onAnswer.mock.calls).toEqual([["allow"]]);
+  });
+
+  it("reads no saved items for someone who cannot answer", async () => {
+    await show(block, false);
+    expect(container.textContent).toContain("Everyday");
+    expect(menu("Pay with")).toBeNull();
+    expect(rpc.vault.list).not.toHaveBeenCalled();
+  });
 });
 
 it("leaves plain questions to the composer", async () => {

@@ -17,7 +17,9 @@ type Helper = {
     x: number,
     y: number,
     frame?: boolean,
+    typed?: boolean,
   ) => { purchase: Purchase; inFrame: boolean; scroll: number[] };
+  showsLines: (lines: string[]) => boolean;
   purchaseOfNode: (node: Element, frame?: boolean) => Purchase;
 };
 
@@ -685,6 +687,22 @@ describe("a click on the screen", () => {
     expect(helper.purchaseAt(5, 5).purchase).toBeNull();
     expect(helper.purchaseOfNode(win.document.getElementById("inner")!)).not.toBeNull();
     expect(helper.purchaseOfNode(win.document.getElementById("back")!)).toBeNull();
+  });
+
+  it("reads a disabled pay button only when a card is typed before it", () => {
+    const { helper, win } = screenPage(checkout, (w) => w.document.getElementById("pay"));
+    win.document.getElementById("pay")!.setAttribute("disabled", "");
+    expect(helper.purchaseAt(5, 5).purchase).toBeNull();
+    expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
+  });
+
+  it("finds an address in the page's text or fields only when every line is there", () => {
+    const { helper } = page(`<p>Ship to: 1 First Street, Springfield</p>
+      <input aria-label="ZIP" value="10001"><input type="password" value="77777">`);
+    expect(helper.showsLines(["1 first  street", "10001"])).toBe(true);
+    expect(helper.showsLines(["1 First Street", "10002"])).toBe(false);
+    expect(helper.showsLines(["First Str"])).toBe(false);
+    expect(helper.showsLines(["77777"])).toBe(false);
   });
 
   it("follows a label to the control it presses", () => {

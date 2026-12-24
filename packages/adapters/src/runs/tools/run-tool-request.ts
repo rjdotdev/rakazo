@@ -727,7 +727,12 @@ export async function prepareToolRequest(
           "The page changed since the user approved this purchase, so nothing was pressed. Look at the screen and try again.",
         );
     }
-    const detected = approved ?? (await detectPurchase(ctx, name, rest));
+    const shipTo =
+      name === "browser_act" && !approved && argumentGiven(rest.shipTo)
+        ? await savedAddress(ctx, String(rest.shipTo).trim())
+        : undefined;
+    if (shipTo && "error" in shipTo) return shipTo;
+    const detected = approved ?? (await detectPurchase(ctx, name, rest, shipTo?.address));
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
     const purchase = detected;
@@ -757,6 +762,33 @@ export async function prepareToolRequest(
           ? cardUseSummary(request.cardUse, purchase)
           : purchaseCardSummary(purchase);
       }
+    }
+    if (request.fleetSummary && (request.cardUse || (purchase && shipTo))) {
+      const { cardUse, fleetSummary } = request;
+      request.fleetSummary = {
+        ...fleetSummary,
+        lines: [
+          ...fleetSummary.lines,
+          ...(purchase && shipTo
+            ? [
+                `Ship to: ${shipTo.title}${purchase.addressShown ? "" : " (address not found on the page)"}`,
+              ]
+            : []),
+        ],
+        order: {
+          botId: ctx.bot.id,
+          site: purchase?.site ?? new URL(cardUse!.site).host,
+          ...(cardUse && { card: { name: cardUse.card, title: cardUse.title } }),
+          ...(purchase &&
+            shipTo && {
+              shipTo: {
+                name: shipTo.name,
+                title: shipTo.title,
+                onPage: purchase.addressShown === true,
+              },
+            }),
+        },
+      };
     }
     if (
       purchase ||
@@ -788,6 +820,18 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
   request.fleetSummary = prepared.summary;
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
+}
+
+/** The saved contact an order ships to, with the lines its checkout page should show. */
+async function savedAddress(ctx: RunContext, name: string) {
+  const [item] = await listVaultItems(ctx.deps.prisma, ctx.deps.secretStore, ctx.run, name);
+  const { line1, postalCode } = item?.preview?.contact ?? {};
+  if (!item || !line1)
+    return refusal(
+      "contact_not_found",
+      "shipTo names no saved contact with an address. Check list_secrets.",
+    );
+  return { name, title: item.title, address: [line1, ...(postalCode ? [postalCode] : [])] };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

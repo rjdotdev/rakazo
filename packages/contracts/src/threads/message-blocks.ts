@@ -2,6 +2,7 @@ import * as z from "zod";
 import { PAGE_TITLE_MAX_LENGTH } from "../artifacts/pages.js";
 import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import {
+  BotSecretName,
   botSecretDestinationSchema,
   LoginFieldLabels,
   OneTimeCodeTarget,
@@ -121,6 +122,44 @@ export const AskReceipt = z.object({
 });
 export type AskReceipt = z.infer<typeof AskReceipt>;
 
+const SavedItemChoice = z.object({ name: BotSecretName, title: z.string() });
+/**
+ * What the person may change on a payment card before paying: the saved card and address, only by
+ * name and title, since others in a shared Space read the message too.
+ */
+export const AskOrder = z.object({
+  botId: Id,
+  site: z.string(),
+  card: SavedItemChoice.optional(),
+  /** `onPage`: the checkout page shows this contact's address. */
+  shipTo: SavedItemChoice.extend({ onPage: z.boolean() }).optional(),
+  /** Answered with another address, so nothing was paid and the bot updates the checkout. */
+  changed: z.literal(true).optional(),
+});
+export type AskOrder = z.infer<typeof AskOrder>;
+
+const OrderAnswer = z.strictObject({
+  order: z.strictObject({
+    /** `savedAt`: when the card the person was shown was last saved. */
+    card: z.strictObject({ name: BotSecretName, savedAt: z.string() }).optional(),
+    shipTo: BotSecretName.optional(),
+  }),
+});
+export type OrderPick = z.infer<typeof OrderAnswer>["order"];
+
+export function orderAnswer(order: OrderPick): string {
+  return JSON.stringify({ order });
+}
+
+/** Another card or address picked on a payment card, or nothing for any other answer. */
+export function orderPickOf(answer: string): OrderPick | undefined {
+  try {
+    return OrderAnswer.safeParse(JSON.parse(answer)).data?.order;
+  } catch {
+    return undefined;
+  }
+}
+
 // In display order, with the potentially long instructions last.
 export const RoutineApprovalField = z.enum([
   "active",
@@ -188,6 +227,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     routineUpdate: RoutineUpdateApproval.optional(),
     /** On a payment card, the order as the page shows it, drawn as a receipt in place of `detail`. */
     receipt: AskReceipt.optional(),
+    order: AskOrder.optional(),
     input: z.enum(["text", "secret"]).optional(),
     /** Why the secret is needed; drives field label on the masked card. */
     purpose: SecretAskPurpose.optional(),

@@ -1014,6 +1014,18 @@ class PageBrowser:
         if self._purchases:
             self._purchases.close()
 
+    def wait_enabled(self, ref: str) -> None:
+        """Give a pay button the page enables once the card is typed a moment to do so."""
+        deadline = time.monotonic() + ACTION_WAIT_SECONDS
+        while time.monotonic() < deadline:
+            try:
+                self.control(ref, check_disabled=True)
+                return
+            except Settled as error:
+                if str(error) != DISABLED:
+                    return
+            time.sleep(POLL_SECONDS)
+
     def click_purchase(self, ref: str, node: Node) -> tuple[str, dict[str, Any] | None]:
         """The top page's host, the site the user sees, and what a click on ref would buy, or None.
         A page that cannot be read answers the unreadable purchase, which refuses the press."""
@@ -1066,9 +1078,13 @@ class PageBrowser:
         if not isinstance(actions, list) or len(actions) > 24:
             raise RuntimeError("Expected up to 24 actions")
         site = self.purchases().site()
+        address = args.get("address")
         steps: list[int] = []
         first: dict[str, Any] | None = None
         for index, step in enumerate(actions):
+            if isinstance(step, dict) and step.get("kind") == "fill_card":
+                # A pay button the page keeps disabled until the card is typed is pressed enabled.
+                self.purchases().card_typed = True
             if not isinstance(step, dict) or step.get("kind") != "click" or not isinstance(step.get("ref"), str):
                 continue
             try:
@@ -1089,7 +1105,8 @@ class PageBrowser:
         purchase = {"steps": steps, "label": first.get("label", ""), "amount": first.get("amount", ""),
                     "amountFrom": first.get("amountFrom", "page"), "reason": first.get("reason"),
                     **({"total": first["total"]} if first and first.get("total") else {}),
-                    **({"items": first["items"]} if first and first.get("items") else {})} if first else None
+                    **({"items": first["items"]} if first and first.get("items") else {}),
+                    **({"addressShown": self.purchases().shows_lines(address)} if address else {})} if first else None
         return {"ok": True, "url": "", "title": "", **self.purchases().where(), "site": site, "purchase": purchase}
 
     # -- commands ---------------------------------------------------------------------------------
@@ -1281,6 +1298,8 @@ class PageBrowser:
         try:
             for step in actions:
                 kind, ref = step["kind"], step.get("ref")
+                if step.get("approved") is True:
+                    self.wait_enabled(ref)  # type: ignore[arg-type]
                 node = self.control(ref, check_disabled=kind in ("fill", "type")) if ref is not None else None
                 typed = kind == "type" or (kind == "fill" and not (node and native_options(node)))
                 uncertain = True
@@ -2351,13 +2370,21 @@ PURCHASE_HELPERS = r"""
     },
     // What a click at a spot of this page (in viewport coordinates) would press: the purchase it completes, or
     // `inFrame` when the spot is inside a frame, whose own page must be asked.
-    purchaseAt(x, y, frame = false) {
+    // `typed`: a card is typed before the click, so a control disabled until then counts too.
+    purchaseAt(x, y, frame = false, typed = false) {
       if (!(x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight)) return { offscreen: true };
       const hit = elementAtPoint(x, y);
       const inFrame = Boolean(hit) && FRAMES.includes(hit.tagName.toLowerCase());
       const control = hit && !inFrame ? pressedControl(hit) : null;
-      return { purchase: control && !control.matches(":disabled") ? purchaseOf(control, frame) : null,
+      return { purchase: control && (typed || !control.matches(":disabled")) ? purchaseOf(control, frame) : null,
         inFrame, scroll: [window.pageXOffset, window.pageYOffset], frames: hasFrames() };
+    },
+    // Whether the page's text or fields show every one of these lines, whatever their case and punctuation.
+    showsLines(lines) {
+      const plain = (text) => ` ${tidy(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+      const fields = deepInputs().filter((el) => el.type !== "password" && seen(el)).map((el) => el.value);
+      const page = plain([document.body?.innerText || "", ...fields].join(" "));
+      return lines.every((line) => plain(line).trim() !== "" && page.includes(plain(line)));
     },
     // The same for a node the browser found at a spot inside a frame of this process.
     purchaseOfNode(node, frame = false) {
@@ -2424,6 +2451,8 @@ def check_deadline(deadline: float) -> None:
 class Purchases:
     """The tab's purchase checks, in page_secrets' isolated world of each frame."""
 
+    card_typed = False
+
     def __init__(self, port: int, target: str) -> None:
         self.client = page_secrets.connect(port)
         try:
@@ -2443,6 +2472,13 @@ class Purchases:
         found = page_secrets.eval_json(self.client, self.session,
                                        "({url: location.href, title: (document.title || '').slice(0, 200)})")
         return {key: str(found.get(key) or "") for key in ("url", "title")} if isinstance(found, dict) else {}
+
+    def shows_lines(self, lines: Any) -> bool:
+        """Whether the top page shows every one of these address lines."""
+        try:
+            return self.ask(self.session, None, f"showsLines({json.dumps(lines)})") is True
+        except Exception:  # noqa: BLE001
+            return False
 
     def site(self) -> str:
         """The top page's host. Each check starts here, in the world of the document the tab shows now: an
@@ -2532,7 +2568,8 @@ class Purchases:
         check_deadline(deadline)
         client = self.client
         try:
-            found = self.asked_with_frames(session, world, f"purchaseAt({json.dumps(x)}, {json.dumps(y)}, %s)")
+            call = f"purchaseAt({json.dumps(x)}, {json.dumps(y)}, %s" + (", true)" if self.card_typed else ")")
+            found = self.asked_with_frames(session, world, call)
         except Exception:  # noqa: BLE001
             return "unknown", None
         if not found:

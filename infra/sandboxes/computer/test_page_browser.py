@@ -565,6 +565,9 @@ class FakePurchases:
     def where(self):
         return {"url": "https://shop.example.test/pay", "title": "Pay"}
 
+    def shows_lines(self, lines):
+        return lines == ["1 First Street", "10001"]
+
     def click(self, box, scrolled):
         # A box below a 713-pixel viewport is out of view, and once scrolled to, what the page shows decides.
         if box.get("ref") in FakePurchases.offscreen or box.get("y", 0) >= 713:
@@ -572,7 +575,8 @@ class FakePurchases:
                 raise helper.Offscreen()
             if box.get("y", 0) >= 713:
                 return FakePurchases.shows
-        return box.get("pay")
+        # A button disabled until a card is typed pays only for a call that types one first.
+        return None if box.get("disabled") and not getattr(self, "card_typed", False) else box.get("pay")
 
     def signals(self, enter, deadline=float("inf"), frames=True):
         return FakePurchases.shows
@@ -747,6 +751,40 @@ class PurchaseTest(unittest.TestCase):
         # A page that lists none sends none, as before.
         browser = pays(FakeAgentBrowser(), "e7", {**PAY, "items": []})
         self.assertNotIn("items", page(browser).purchase_check({"actions": [{"kind": "click", "ref": "e7"}]})["purchase"])
+
+    def test_purchase_check_reads_a_disabled_pay_button_only_after_a_card_is_typed(self):
+        click, card = {"kind": "click", "ref": "e8"}, {"kind": "fill_card", "ref": "e2"}
+        for actions, steps in (([click], None), ([click, card], None), ([card, click], [1])):
+            browser = pays(FakeAgentBrowser())
+            browser.boxes["e8"]["disabled"] = True
+            with self.subTest(actions=actions):
+                purchase = page(browser).purchase_check({"actions": actions})["purchase"]
+                self.assertEqual(purchase and purchase["steps"], steps)
+
+    def test_an_approved_click_waits_for_its_button_to_become_enabled(self):
+        step = {"kind": "click", "ref": "e8", "approved": True, "site": "shop.example.test",
+                "label": "Pay $5", "amount": "$5"}
+        browser = pays(FakeAgentBrowser())
+        browser.disabled.add("e8")
+        with patch.object(helper.time, "sleep", side_effect=lambda _: browser.disabled.clear()), \
+                patch.object(helper, "QUIET_SECONDS", 0.0):
+            self.assertTrue(page(browser).act([step])["ok"])
+        self.assertEqual(browser.actions(), [["click", "@e8"]])
+        # What the page then shows must still be what the user saw.
+        browser = pays(FakeAgentBrowser(), "e8", {**PAY, "amount": "$9"})
+        browser.disabled.add("e8")
+        with patch.object(helper.time, "sleep", side_effect=lambda _: browser.disabled.clear()), \
+                patch.object(helper, "QUIET_SECONDS", 0.0):
+            self.assertEqual(page(browser).act([step])["error"], helper.PURCHASE_CHANGED)
+        self.assertEqual(browser.actions(), [])
+
+    def test_purchase_check_says_whether_the_page_shows_the_address(self):
+        for lines, shown in ((["1 First Street", "10001"], True), (["9 Work Road"], False)):
+            result = page(pays(FakeAgentBrowser())).purchase_check(
+                {"actions": [{"kind": "click", "ref": "e8"}], "address": lines})
+            self.assertIs(result["purchase"]["addressShown"], shown)
+        result = page(pays(FakeAgentBrowser())).purchase_check({"actions": [{"kind": "click", "ref": "e8"}]})
+        self.assertNotIn("addressShown", result["purchase"])
 
     def test_one_card_approves_one_purchase_click_of_a_batch(self):
         browser = pays(pays(FakeAgentBrowser(), "e7"), "e8")
@@ -1011,6 +1049,11 @@ class DesktopPurchaseTest(unittest.TestCase):
             self.assertEqual(found.click({"x": 0, "y": 1, "width": 10, "height": 10}, False), shows)
         with patch.object(secrets, "payment_frames", return_value=[]):
             self.assertIsNone(found.click({"x": 0, "y": 1, "width": 10, "height": 10}, False))
+
+    def test_the_page_is_told_when_a_card_is_typed_before_the_click(self):
+        found, asked = self.purchases({"purchaseAt(5.0, 6.0, false, true)": {"purchase": PAY, "frames": False}})
+        found.card_typed = True
+        self.assertEqual(found.click({"x": 0, "y": 1, "width": 10, "height": 10}, False), PAY)
 
     def test_a_spot_that_cannot_be_looked_into_asks_by_what_any_frame_shows(self):
         shows = {**PAY, "reason": "payment_page"}

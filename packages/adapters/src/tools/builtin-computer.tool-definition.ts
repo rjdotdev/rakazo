@@ -234,6 +234,11 @@ export const computerTools: ConnectorTool[] = [
             required: ["kind"],
           },
         },
+        shipTo: {
+          type: "string",
+          description:
+            "On the call that pays, the saved contact the order ships to. Omit when nothing ships.",
+        },
       },
       required: ["actions"],
     },

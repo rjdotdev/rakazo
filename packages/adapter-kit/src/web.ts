@@ -219,6 +219,8 @@ export interface BrowserPurchase {
   total?: string;
   /** The order lines the page lists above its total, as page text; none when it lists none or is older. */
   items?: BrowserPurchaseItem[];
+  /** Whether the page shows every line of the `address` asked about; older computers omit it. */
+  addressShown?: boolean;
 }
 
 /** An order line as the checkout page shows it, such as an item with its quantity, or delivery. */
@@ -239,6 +241,8 @@ export interface BrowserPurchaseCheckRequest {
   points?: Array<{ x: number; y: number }>;
   /** A click whose spot cannot be told (the page may have changed under it): the page decides. */
   unplaced?: boolean;
+  /** Address lines to look for on the page. */
+  address?: string[];
   signal?: AbortSignal;
 }
 
@@ -264,6 +268,7 @@ export type PageBrowserCommand =
       enter?: boolean;
       points?: BrowserPurchaseCheckRequest["points"];
       unplaced?: boolean;
+      address?: string[];
     }
   | {
       command: "hydrate_session";

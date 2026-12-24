@@ -515,7 +515,11 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
           savedLogins: logins.map((login) => redactSecrets(login.name, ctx.secrets)),
         });
     }
-    return browserResultForModel(result);
+    // The person may have picked another card than the call named.
+    const typedCard = vaultCardUseOf(args.cardApproval)?.card;
+    return browserResultForModel(
+      typedCard && result && typeof result === "object" ? { ...result, card: typedCard } : result,
+    );
   }, call.finish);
 }
 

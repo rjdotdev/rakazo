@@ -2,7 +2,7 @@ import type { AgentToolExecutionResult } from "@rakazo/adapter-kit";
 import { ModelOutputError } from "@rakazo/adapter-kit";
 import { FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
 import { APPROVED_ACTION_NOT_RUN_ERROR } from "@rakazo/core";
-import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
+import { APPROVAL_EXPIRED_RESULT, ORDER_CHANGED } from "@rakazo/db";
 import { argumentGiven } from "../bots/update-bot-patch.js";
 
 export type ApprovalPausedToolResult = AgentToolExecutionResult & { terminate: true };
@@ -453,6 +453,16 @@ function isExpiredResult(result: unknown): boolean {
   );
 }
 
+/** The person picked another address on a payment card instead of refusing the payment. */
+function isOrderChange(result: unknown): boolean {
+  return (
+    typeof result === "object" &&
+    result !== null &&
+    "code" in result &&
+    result.code === ORDER_CHANGED
+  );
+}
+
 export function resolveDuplicateEffectGate(
   effect: { status: string; result?: unknown },
   toolName: string,
@@ -466,7 +476,9 @@ export function resolveDuplicateEffectGate(
       // An expired card says nobody answered rather than that someone said no.
       result: isExpiredResult(effect.result)
         ? APPROVAL_EXPIRED_RESULT
-        : { error: DENIED_ACTION_ERROR },
+        : isOrderChange(effect.result)
+          ? effect.result
+          : { error: DENIED_ACTION_ERROR },
     };
   }
   if (effect.status === "executing") {

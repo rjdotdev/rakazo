@@ -157,6 +157,7 @@ vi.mock("../../components/native/native-action-button", async () => {
 vi.mock("../../components/vault/vault-tile", () => ({
   VaultTile: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock("../../components/cards/order-rows", () => ({ OrderRows: () => null }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 
 vi.mock("../../components/vault/vault-item-editor", async () => {

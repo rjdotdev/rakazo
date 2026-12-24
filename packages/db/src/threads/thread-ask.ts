@@ -64,6 +64,8 @@ import {
   readMessageBlocks,
 } from "./message-blocks.js";
 import { createThreadMessageInTransaction, loadMessageAuthor } from "./messages.js";
+import type { OrderChange } from "./order-change.js";
+import { orderAnswerOf, orderBlockChange, orderEffectChange } from "./order-change.js";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 import { createPendingSteeringRun, releaseUnreadHandovers } from "./thread-steering.js";
 
@@ -134,6 +136,8 @@ export interface AnswerRunInput {
   remember?: false;
   /** Turns down a pending secret request; only the run's user can, and nothing is stored. */
   dismiss?: boolean;
+  /** Another saved card or address the person picked on a payment card, already looked up. */
+  order?: OrderChange;
   /** Ends an approval card nobody answered in time, as a deny the run is told expired. */
   expired?: boolean;
 }
@@ -303,6 +307,12 @@ async function commitAnswerRunInput(
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
   let approvalAnswer = input.answer;
+  const { order } = input;
+  if (order) {
+    const answer = approvalAsk && orderAnswerOf(pendingAsk, order);
+    if (!answer) return null;
+    approvalAnswer = answer;
+  }
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
       const edited = JSON.parse(input.answer);
@@ -485,6 +495,7 @@ async function commitAnswerRunInput(
           : {}),
         ...(editedDraft ? { request: editedDraft.request as Prisma.InputJsonValue } : {}),
         ...(expired ? { result: APPROVAL_EXPIRED_RESULT } : {}),
+        ...(order && orderEffectChange(approvalEffect!, order)),
       },
     });
     // The run's waiting_input -> queued claim above already serializes answers to this card.
@@ -581,6 +592,7 @@ async function commitAnswerRunInput(
           ...(editedDraft && pendingAsk.outgoingDraft
             ? { outgoingDraft: { ...pendingAsk.outgoingDraft, values: editedDraft.values } }
             : {}),
+          ...(order && orderBlockChange(pendingAsk, order)),
           ...(editedInstructions !== undefined && pendingAsk.instructionUpdate
             ? {
                 instructionUpdate: { ...pendingAsk.instructionUpdate, after: editedInstructions },

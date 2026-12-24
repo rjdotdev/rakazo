@@ -1,0 +1,76 @@
+import type { MessageBlock } from "@rakazo/contracts";
+import { z } from "zod";
+import type { Prisma } from "../database/client.js";
+import { JsonObject, readJsonColumn } from "../database/json-column.js";
+
+/** What the person picked on a payment card, looked up among their own saved items. */
+export type OrderChange = {
+  card?: { name: string; title: string; savedAt: string };
+  shipTo?: { name: string; title: string };
+};
+
+type Ask = Extract<MessageBlock, { kind: "ask" }>;
+
+export const ORDER_CHANGED = "order_changed";
+
+const CardPayment = z.looseObject({ actions: z.array(JsonObject), cardApproval: JsonObject });
+
+/**
+ * How the picked order answers its card, or nothing when the card offered no such choice. Another
+ * address can change shipping and tax, so the total on that card is never paid.
+ */
+export function orderAnswerOf(ask: Ask, { card, shipTo }: OrderChange) {
+  if ((card && !ask.order?.card) || (shipTo && !ask.order?.shipTo)) return undefined;
+  return shipTo ? "deny" : "allow";
+}
+
+/** Another address sends the bot back to the checkout; another card replaces the one it named. */
+export function orderEffectChange(
+  effect: { id: string; request: unknown },
+  { card, shipTo }: OrderChange,
+): { result?: Prisma.InputJsonObject; request?: Prisma.InputJsonObject } {
+  if (shipTo)
+    return {
+      result: {
+        code: ORDER_CHANGED,
+        error: `Nothing was paid. The user wants this order shipped to their saved contact ${shipTo.name}${
+          card ? ` and paid with their saved card ${card.name}` : ""
+        }. Update the checkout, then pay again; that asks them with the new total.`,
+      },
+    };
+  if (!card) return {};
+  const request = readJsonColumn(
+    CardPayment,
+    effect.request,
+    { table: "external_effects", column: "request", id: effect.id },
+    "reject",
+  );
+  const { name, title, savedAt } = card;
+  return {
+    request: {
+      ...request,
+      actions: request.actions.map((step) =>
+        step.kind === "fill_card" && step.card ? { ...step, card: name } : step,
+      ),
+      cardApproval: { ...request.cardApproval, card: name, title, savedAt },
+    } as Prisma.InputJsonObject,
+  };
+}
+
+/** The answered card with what was picked, by name and title only. */
+export function orderBlockChange(ask: Ask, { card, shipTo }: OrderChange): Partial<Ask> {
+  const { order, text } = ask;
+  if (!order) return {};
+  return {
+    order: {
+      ...order,
+      ...(card && { card: { name: card.name, title: card.title } }),
+      ...(shipTo && {
+        shipTo: { name: shipTo.name, title: shipTo.title, onPage: false },
+        changed: true as const,
+      }),
+    },
+    // Apps that don't draw the order read the card's name in the title.
+    ...(card && order.card && { text: text.replace(order.card.title, () => card.title) }),
+  };
+}

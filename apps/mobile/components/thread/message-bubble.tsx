@@ -49,10 +49,12 @@ import { FeedbackReceiptCard } from "../cards/feedback-receipt-card";
 import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { OutgoingDraftCard } from "../cards/OutgoingDraftCard";
+import { OrderRows } from "../cards/order-rows";
 import { RoutineApprovalDetail } from "../cards/routine-approval-detail";
 import {
   formatApprovalAnswer,
   isSettledApproval,
+  paymentStatus,
   SettledApprovalRow,
 } from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
@@ -582,6 +584,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     onAnswer={(answer) => onAnswer(message, answer)}
                   />
                 ) : null}
+                {askBlock.order && (answered || !canAnswer || !onAnswer) ? (
+                  <OrderRows order={askBlock.order} />
+                ) : null}
                 {hideAnswerStatus ? null : answered ? (
                   <Text
                     {...actionProps}
@@ -601,11 +606,13 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                         ? askBlock.answer === "deny"
                           ? t`Dismissed`
                           : t`Allowed once`
-                        : formatApprovalAnswer(
-                            askBlock.answer,
-                            askBlock.actions,
-                            isApprovalAskBlock(askBlock),
-                          )}
+                        : askBlock.receipt
+                          ? paymentStatus(askBlock.answer, askBlock.order)
+                          : formatApprovalAnswer(
+                              askBlock.answer,
+                              askBlock.actions,
+                              isApprovalAskBlock(askBlock),
+                            )}
                   </Text>
                 ) : question && canAnswer ? null : canAnswer && onAnswer ? (
                   <AskActions
@@ -615,6 +622,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     instructions={askBlock.instructionUpdate?.after}
                     routineUpdate={Boolean(askBlock.routineUpdate)}
                     emailEnvelope={Boolean(askBlock.emailEnvelope)}
+                    receipt={askBlock.receipt}
+                    order={askBlock.order}
                     accessibilityActions={actionProps.accessibilityActions}
                     onAccessibilityAction={actionProps.onAccessibilityAction}
                     onAnswer={(answer) => onAnswer(message, answer)}

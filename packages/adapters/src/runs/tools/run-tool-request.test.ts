@@ -805,6 +805,61 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(await typed(LOGIN_CODE_FIELD)).toContain(codeTyped);
     });
 
+    it.each([true, false])("offers the card and address, on the page: %s", async (shown) => {
+      const { db, ctx, request } = await setup();
+      await storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope: owner,
+        destination: { name: "home", origin: "", auth: { type: "contact" } },
+        plaintext: '{"name":"Sam","line1":"1 First Street","postalCode":"10001"}',
+      });
+      const purchaseCheck = vi.fn(async () => ({
+        purchase: {
+          steps: [1],
+          site: "shop.example.test",
+          label: "Pay",
+          amount: "$20.00",
+          ...(shown && { addressShown: true }),
+        },
+      }));
+      const paying = {
+        ...ctx(),
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const actions = [
+        { kind: "fill_card", card: "visa", site: "https://shop.example.test", field: "number" },
+        { kind: "click", ref: "e2" },
+      ];
+      const asked = request({ actions, shipTo: "home" });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      expect(purchaseCheck).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ address: ["1 First Street", "10001"] }),
+        expect.anything(),
+      );
+      const block = buildApprovalAskBlock("effect-1", "browser_act", asked.args, [], {
+        summary: asked.fleetSummary,
+      });
+      expect(block).toMatchObject({
+        order: {
+          botId: "bot-1",
+          site: "shop.example.test",
+          card: { name: "visa", title: "Visa ·· 4242" },
+          shipTo: { name: "home", onPage: shown },
+        },
+      });
+      // What an app that does not draw the order shows.
+      expect((block as { detail: string }).detail.includes("address not found on the page")).toBe(
+        !shown,
+      );
+      expect(JSON.stringify(block)).not.toContain("First Street");
+      expect(
+        await prepareToolRequest(paying as never, request({ actions, shipTo: "visa" })),
+      ).toMatchObject({ error: expect.stringContaining("no saved contact") });
+    });
+
     it("leaves the card for a saved card as it was", async () => {
       const { ctx, request } = await setup();
       const paying = request({
@@ -822,6 +877,11 @@ describe("prepareToolRequest: a saved login that asks first", () => {
         onceOnly: true,
         title: "Pay with Visa ·· 4242 on shop.example.test?",
         lines: [],
+        order: {
+          botId: "bot-1",
+          site: "shop.example.test",
+          card: { name: "visa", title: "Visa ·· 4242" },
+        },
       });
     });
   });

@@ -1,5 +1,5 @@
 import { approvalEffectKey } from "@rakazo/core/node/approval-effect-key";
-import { APPROVAL_EXPIRED_RESULT } from "@rakazo/db";
+import { APPROVAL_EXPIRED_RESULT, ORDER_CHANGED } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   approvalPausedToolResult,
@@ -353,6 +353,14 @@ describe("resolveDuplicateEffectGate", () => {
         error:
           "The user denied this action. Do not retry or rephrase it; tell the user and ask what they want instead.",
       },
+    });
+  });
+
+  it("tells the bot the order was changed rather than denied", () => {
+    const result = { code: ORDER_CHANGED, error: "Nothing was paid. Ship to office." };
+    expect(resolveDuplicateEffectGate({ status: "denied", result }, "browser_act")).toEqual({
+      action: "return",
+      result,
     });
   });
 
