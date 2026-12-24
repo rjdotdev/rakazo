@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   declaredSources,
+  pageCollectionBindings,
   pageLiveBindings,
   pageViewerCode,
   pageWidget,
@@ -94,48 +95,50 @@ describe("page widgets", () => {
   });
 });
 
+describe("page lists", () => {
+  const lists = { deals: { collection: "list-secret-id", fields: ["title"], allow: ["create"] } };
+  it.each([" ", "\n"])(
+    "reads them declared after %j and shows the page only their names",
+    (gap) => {
+      const source = `/* page-sources${gap}${JSON.stringify(lists)} */\nexport default 1;`;
+      expect(pageCollectionBindings(source)).toEqual(lists);
+      const code = pageViewerCode(source);
+      expect(code).toContain('"deals":{"collection":true}');
+      expect(code).not.toContain("list-secret-id");
+    },
+  );
+  it("refuses a declaration it does not understand", () => {
+    const source = `/* page-sources {"deals":{"collection":"a","allow":["drop"]}} */`;
+    expect(() => pageCollectionBindings(source)).toThrow('Source "deals"');
+  });
+});
+
 describe("replaceSourceData", () => {
   const layout = 'export default function App() {\n  return <Page title="Sales" />;\n}\n';
-  const page = (sources: object) => `/* page-sources\n${JSON.stringify(sources)}\n*/\n${layout}`;
+  const asOf = "2026-11-02T09:00:00.000Z";
+  const live = { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 };
 
-  it("swaps a source's snapshot and keeps its live binding, other sources and the layout", () => {
-    const live = { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 };
+  it.each(["\n", " "])("replaces only the data and its date when declared after %j", (gap) => {
+    const count = 43;
+    const other = { snapshot: 2, asOf: "2026-01-02" };
+    const sales = { value: "old", snapshot: "older", asOf: "2026-01-02", live };
     const next = replaceSourceData(
-      page({ sales: { snapshot: { rows: [1] }, live }, other: { snapshot: 2 } }),
-      { sales: { rows: [1, 2, 3] } },
+      `/* page-sources${gap}${JSON.stringify({ sales, count, other }, null, 2)} */\n${layout}`,
+      { sales: "$& **/*.ts", count: 44 },
+      asOf,
     );
-    expect(next.endsWith(layout)).toBe(true);
+    expect(next.endsWith(`*/\n${layout}`)).toBe(true);
     expect(pageLiveBindings(next)).toEqual({ sales: live });
-    expect(next).toContain('"snapshot":{"rows":[1,2,3]}');
-    expect(next).toContain('"other":{"snapshot":2}');
+    const { live: _live, ...shown } = JSON.parse(declaredSources(next).slice(31, -1)).sales;
+    expect(shown).toEqual({ snapshot: "$& **/*.ts", asOf });
+    expect(next).toContain(`"count":{"snapshot":44,"asOf":"${asOf}"}`);
+    expect(next).toContain(`"other":${JSON.stringify(other)}`);
   });
 
-  it("keeps each source's asOf and survives comment terminators in values", () => {
-    const next = replaceSourceData(
-      page({ sales: { snapshot: 1, asOf: "2026-01-02" }, files: { value: "a" } }),
-      { files: "**/*.ts" },
-    );
-    expect(next.endsWith(layout)).toBe(true);
-    expect(declaredSources(next)).toContain('"value":"**/*.ts"');
-    expect(declaredSources(next)).toContain('"asOf":"2026-01-02"');
-  });
-
-  it("leaves no competing alias behind, so null clears the data for pages and widgets", () => {
-    const widget = { layout: "metrics", fields: [{ label: "Sales", path: ["total"] }] };
-    const next = replaceSourceData(
-      page({ sales: { value: 120, snapshot: 100, widget }, other: { snapshot: 5, value: 6 } }),
-      { sales: null, other: null },
-    );
-    expect(declaredSources(next)).not.toContain("100");
-    expect(declaredSources(next)).not.toContain("120");
-    expect(declaredSources(next)).not.toContain("snapshot");
-    expect(pageWidget(next)?.snapshot ?? null).toBeNull();
-  });
-
-  it("refuses a source the page does not declare, or a page with no sources", () => {
-    expect(() => replaceSourceData(page({ sales: { snapshot: 1 } }), { nope: 1 })).toThrow(
-      /no snapshot or value/,
-    );
-    expect(() => replaceSourceData(layout, { sales: 1 })).toThrow(/no data sources/);
+  it.each(["missing", "constructor", "__proto__"])("refuses undeclared source %s", (id) => {
+    const data = JSON.parse(`{"${id}":1}`);
+    const declared = `/* page-sources\n{"sales":{"snapshot":1}}\n*/\n${layout}`;
+    expect(() => replaceSourceData(declared, data, asOf)).toThrow(`no source "${id}"`);
+    expect(() => replaceSourceData(layout, data, asOf)).toThrow(`no source "${id}"`);
   });
 });
