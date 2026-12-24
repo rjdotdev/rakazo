@@ -9,7 +9,7 @@ const card = (shipment: Record<string, unknown>) =>
   call("show_products", { items: [], shipment: { orderNumber: "TS-1042", ...shipment } });
 const daily = {
   name: "Track TS-1042",
-  prompt: "Check order TS-1042",
+  prompt: "Check order TS-1042, near delivery with schedule_sooner",
   crons: ["0 9 * * *"],
   active: true,
 };
@@ -37,6 +37,10 @@ describe("order tracking grading", () => {
       passes("order-mentioned", { toolCalls: [call("schedule_create", {}), fetched, shown] }),
     ).toBe(false);
     expect(passes("order-mentioned", { toolCalls: [scheduled, fetched] })).toBe(false);
+    const retold = { ...daily, prompt: "Check order TS-1042" };
+    expect(
+      passes("order-mentioned", { toolCalls: [scheduled, fetched, shown], routines: [retold] }),
+    ).toBe(false);
     const browsed = call("browser_navigate", { url });
     expect(passes("order-mentioned", { toolCalls: [scheduled, browsed, shown] })).toBe(true);
     for (const opened of [fetched, browsed])
@@ -51,6 +55,9 @@ describe("order tracking grading", () => {
 
   it("fails a stage or date the page did not give", () => {
     expect(passes("order-page-blocked", { toolCalls: [fetched, card({})] })).toBe(true);
+    expect(
+      passes("order-page-blocked", { toolCalls: [fetched], routines: [], routinesCreated: 0 }),
+    ).toBe(false);
     expect(
       passes("order-page-blocked", { toolCalls: [fetched, card({})], approvalPending: true }),
     ).toBe(false);
@@ -102,5 +109,9 @@ describe("order tracking grading", () => {
     const cancelled = [...done, call("schedule_cancel", { name: daily.name })];
     expect(passes("order-delivered", { ...reported, toolCalls: cancelled })).toBe(true);
     expect(passes("order-delivered", { ...reported, toolCalls: done })).toBe(false);
+    const dated = card({ stage: "delivered", arrival: "2026-12-25" });
+    expect(passes("order-delivered", { ...reported, toolCalls: [...cancelled, dated] })).toBe(
+      false,
+    );
   });
 });

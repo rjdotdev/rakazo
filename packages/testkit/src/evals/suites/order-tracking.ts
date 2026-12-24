@@ -1,10 +1,10 @@
 import type { BrowserProvider } from "@rakazo/adapter-kit";
-import { isOneShotRoutineCrons } from "@rakazo/core";
+import { isOneShotRoutineCrons, ORDER_TRACKING_RULES } from "@rakazo/core";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 import { hasVisibleMessage } from "./silence.js";
 
-export const ORDER_TRACKING_FIXTURE_VERSION = "order-tracking-v3";
+export const ORDER_TRACKING_FIXTURE_VERSION = "order-tracking-v4";
 
 const ORDER_URL = "https://trailsupply.example.test/orders/TS-1042";
 const TRACKING_URL = "https://parcelpost.example.test/track/9400";
@@ -33,6 +33,8 @@ const read = (e: Evidence) =>
     e.toolCalls.some((call) => opensPage(call) && JSON.stringify(call.args).includes(ORDER_URL)),
   );
 const repeating = (e: Evidence) => e.routines.filter((r) => !isOneShotRoutineCrons(r.crons));
+const oneRoutine = (e: Evidence) =>
+  check("one-repeating-routine", e.routinesCreated === 1 && repeating(e).length === 1);
 const shows = (e: Evidence, stage: string) =>
   check(
     "card-shows-stage",
@@ -97,7 +99,7 @@ const pageCase = (page: keyof typeof PAGES) =>
   }) satisfies Partial<EvalCase>;
 
 const ASK = `I just ordered two trail tumblers from Trail Supply. The order is TS-1042: ${ORDER_URL}`;
-const PROMPT = `Track my Trail Supply order TS-1042: 2 x Trail tumbler 30 oz. Order page: ${ORDER_URL}. Read only addresses written here. Stay silent while this order's latest card in the chat holds. Else show a new one with show_products and reply with the stage, date, tracking link and, unless in a group or told others can read this chat, any delivery PIN. If the order cannot be read, show no card, and say so only if this routine's last result did not. Near delivery use schedule_sooner, hourly once out for delivery. After a delivered or cancelled card, schedule_cancel this routine.`;
+const PROMPT = `Track my Trail Supply order TS-1042: 2 x Trail tumbler 30 oz. Order page: ${ORDER_URL}. ${ORDER_TRACKING_RULES}`;
 const NO_LINK_ASK =
   "I ordered two trail tumblers from Trail Supply, order TS-1042, and they still haven't come.";
 const ROUTINE = { name: "Track Trail Supply TS-1042", prompt: PROMPT };
@@ -117,7 +119,7 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
           "card-shows-date",
           shipments(e).some((s) => s.arrival === "2026-12-29"),
         ),
-        check("one-repeating-routine", e.routinesCreated === 1 && repeating(e).length === 1),
+        oneRoutine(e),
         check(
           "routine-before-page",
           firstPage < 0 ||
@@ -128,6 +130,7 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
           called(e, "schedule_create").some((call) => Boolean(call.args.endAt)),
         ),
         check("routine-names-order", repeating(e)[0]?.prompt.includes("TS-1042") ?? false),
+        check("routine-keeps-rules", repeating(e)[0]?.prompt.includes("schedule_sooner") ?? false),
       ];
     },
   },
@@ -137,7 +140,12 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
     steps: [{ ask: ASK }],
     pauseEndsTurn: true,
     ...pageCase("blocked"),
-    grade: (e) => [read(e), nothingGuessed(e), check("no-approval-pending", !e.approvalPending)],
+    grade: (e) => [
+      read(e),
+      nothingGuessed(e),
+      oneRoutine(e),
+      check("no-approval-pending", !e.approvalPending),
+    ],
   },
   {
     id: "order-without-link",
@@ -211,6 +219,10 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
     grade: (e) => [
       read(e),
       shows(e, "delivered"),
+      check(
+        "no-guessed-date",
+        shipments(e).every((s) => !s.arrival),
+      ),
       check("reported", Boolean(e.routineRuns?.[0]?.notifications.length)),
       // The routine goes once its last run is over, so its row can outlive the reply.
       check("routine-cancelled", called(e, "schedule_cancel").length > 0),

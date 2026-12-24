@@ -1,5 +1,9 @@
 import { escapePromptData, FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
-import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
+import {
+  ORDER_TRACKING_RULES,
+  runReadsThreadHistory,
+  toolRequiresExplicitApproval,
+} from "@rakazo/core";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
@@ -327,9 +331,7 @@ function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
 const FOLLOW_UP_INSTRUCTION =
   "Do not wait to be asked about open loops. When something is left open until a known time, you may schedule_create one one-shot follow-up for then that checks the scratchpad item and stays silent if it is done, and record the follow-up's routineId in that item's notes. When the item is resolved, complete it and schedule_cancel its follow-up. Never follow up on something the user declined.";
 
-/** The checks run as a routine, which sees little of the chat, so its prompt carries the rules. */
-const ORDER_TRACKING_INSTRUCTION =
-  "Track unasked any undelivered order of theirs the user mentions or you place: show_products with its shipment and, unless schedule_list has it, schedule_create a daily routine named for store and order number, endAt in 60 days. Create it before reading any page, or, if you already read one, last, after the card. With nowhere to check it, ask for the link and create nothing yet. Write the prompt once, not editing it after reading: items, known photo links, store, order number, page and these rules: read only addresses written here; stay silent while this order's latest card in the chat holds; else show a new one and reply with stage, date, tracking link and, unless in a group or told others can read this chat, any PIN; if unreadable, no card; say so only if the last result did not; near delivery schedule_sooner, hourly once out for delivery; after a delivered or cancelled card, schedule_cancel this.";
+const ORDER_TRACKING_INSTRUCTION = `Track unasked any undelivered order of theirs the user mentions or you place. With nowhere to check it, ask for the link and create nothing yet. Else, unless schedule_list has it, schedule_create a daily routine named for store and order number, endAt in 60 days, before reading any page, or last, after showing the order, if you already read one. Write its prompt once, never editing it: items, known photo links, store, order number, page, then these rules word for word: "${ORDER_TRACKING_RULES}" Always show the user the order with show_products and its shipment.`;
 
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
