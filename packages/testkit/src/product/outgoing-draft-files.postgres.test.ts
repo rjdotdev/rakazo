@@ -37,11 +37,12 @@ const sendSchema = {
 /** A mailbox reached the way a real session reaches it, through the batch tool. */
 class MailClient extends FakeComposioClient {
   readonly uploads: string[] = [];
+  lookingUp: (() => Promise<void>) | undefined;
   readonly tools = {
-    getRawComposioToolBySlug: async () => ({
-      toolkit: { slug: "gmail" },
-      inputParameters: sendSchema,
-    }),
+    getRawComposioToolBySlug: async () => {
+      await this.lookingUp?.();
+      return { toolkit: { slug: "gmail" }, inputParameters: sendSchema };
+    },
   } as unknown as NonNullable<ComposioConnector["client"]>["tools"];
   /** Holds an upload open, like a worker that dies while it sends. */
   uploading: ((file: File) => Promise<void>) | undefined;
@@ -235,7 +236,17 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
         matchValue: SEND,
       },
     });
-    await rpc("threads/send", { botId: bot.id, text: "Email Sam the Q4 report." });
+    const brief = await rpc<{ id: string }>("artifacts/create", {
+      botId: bot.id,
+      name: "brief.txt",
+      mimeType: "text/plain",
+      contentBase64: Buffer.from("brief").toString("base64"),
+    });
+    await rpc("threads/send", {
+      botId: bot.id,
+      text: "Email Sam the Q4 report.",
+      artifactIds: [brief.id],
+    });
     const waiting = () =>
       db.run.findFirst({ where: { spaceId: actor.spaceId, status: "waiting_input" } });
     await expect.poll(waiting, { timeout: 15_000, interval: 50 }).not.toBeNull();
@@ -290,11 +301,11 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   }
 
   const body = "Edited.";
-  const editedAnswer = (draft: OutgoingDraft) =>
+  const editedAnswer = (draft: OutgoingDraft, signature = false) =>
     outgoingDraftSubmission(
       draft,
       { kind: "email", to: "taylor@example.test", subject: "Q4 report", body },
-      { bcc: "books@example.test, legal@example.test", signature: false },
+      { bcc: "books@example.test, legal@example.test", signature },
     )!;
   const unedited = (draft: OutgoingDraft) =>
     outgoingDraftSubmission(draft, draft.values, outgoingDraftExtras(draft))!;
@@ -385,6 +396,33 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(await cards()).toHaveLength(3);
   }, 60_000);
 
+  it.each(["looking up the mail tool", "copying a chat file to the computer"])(
+    "still sends the edited email once when %s fails after Send",
+    async (failing) => {
+      const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
+      const failBeforeClaim = async () => {
+        if ((await mail.effects()).includes("approved")) throw new Error("503 service unavailable");
+      };
+      if (failing.startsWith("looking")) mail.mail.lookingUp = failBeforeClaim;
+      else {
+        const { sandbox } = mail.handles;
+        const writeFile = sandbox.writeFile.bind(sandbox);
+        vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
+          await failBeforeClaim();
+          return writeFile(...input);
+        });
+      }
+      // The kept signature is what the lookup is for.
+      await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      expect(await mail.cards()).toHaveLength(1);
+      expect(mail.mail.sent).toMatchObject([{ body, recipient_email: "taylor@example.test" }]);
+      await expect(mail.effects()).resolves.toEqual(["completed"]);
+    },
+    60_000,
+  );
+
   it("sends nothing and does not ask again once the new card is discarded", async () => {
     const mail = await draftedEmail([sendsEmail, ends(/denied/)]);
     mail.disk.content = "second version";
@@ -402,6 +440,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     mail.disk.content = "second version";
     await mail.answer(mail.card.id, unedited(mail.card.draft));
     const next = await newCard(mail);
+    expect(next.draft.signature).toBe(true);
     await mail.answer(next.id, unedited(next.draft));
     await mail.runIs("completed");
     expect(steps).toEqual([]);

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ComputerFile, ConnectorTool } from "@rakazo/adapter-kit";
-import type { OutgoingDraftFile } from "@rakazo/contracts";
+import type { OutgoingDraft, OutgoingDraftFile } from "@rakazo/contracts";
 import { isRecord, markHiddenCharacters } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
@@ -19,7 +19,8 @@ const FILE_CHANGED =
  * Adds to a draft's card what the call's arguments do not say: each attached file as it is now,
  * and a signature the mail tool adds. Files left out here keep the email on the full approval
  * card. Returns the call's error when a file could not be read, or that an approved email's files
- * are no longer the ones its card showed, which `card` then says.
+ * are no longer the ones its card showed, which `card` then says. A failure here would leave an
+ * approved email open for a later card to send, so then only stopping the run may throw.
  */
 export async function readDraftFacts(
   ctx: RunContext,
@@ -31,8 +32,8 @@ export async function readDraftFacts(
   const approved = call.applied?.effect.status === "approved";
   if (!approved && !(needsApproval && call.applied?.effect.status === "intended")) return undefined;
   if (!card.allowOutgoingDraft) return undefined;
-  const shown = approved ? await shownFiles(ctx, call) : undefined;
-  if (approved && !shown) return undefined;
+  const shown = approved ? await shownDraft(ctx, call) : undefined;
+  if (approved && !shown?.files) return undefined;
   const target = outgoingDraftTarget(card, call.args);
   if (!target || target.descriptor.kind === "post" || !target.descriptor.extras) return undefined;
   const { args, batch } = target;
@@ -41,26 +42,27 @@ export async function readDraftFacts(
     // The bot asked for it, or the tool's own schema says it is added unless turned off.
     const added =
       args[signatureKey] ??
-      onByDefault(
-        batch
-          ? await card.batch?.inputSchema?.(batch.operation, ctx.context.signal)
-          : tool?.inputSchema,
-        signatureKey,
-      );
+      (shown
+        ? shown.signature
+        : onByDefault(
+            batch
+              ? await card.batch?.inputSchema?.(batch.operation, ctx.context.signal)
+              : tool?.inputSchema,
+            signatureKey,
+          ));
     if (added) card.draftFacts = { signature: true };
   }
   const attached = filesKey ? args[filesKey] : undefined;
   const paths = Array.isArray(attached) ? attached : attached == null ? [] : [attached];
-  // Nothing uploads a file from the bot's computer over MCP.
-  if (!paths.length || call.connectorCall.route?.connectorId === "mcp") return undefined;
+  // Only Composio's own connector uploads a file from the bot's computer.
+  if (!paths.length || call.connectorCall.route?.connectorId !== "composio") return undefined;
   if (!paths.every(isComputerPath)) return undefined;
-  // A computer that fails to start keeps its own retry, so only a failed read is an answer.
-  if (ctx.computer.available !== false) await ctx.computer.get("tool", call.name);
   const read = connectorFileReader(ctx, call);
   const files: OutgoingDraftFile[] = [];
   try {
     for (const path of paths) files.push(draftFile(await read(path)));
   } catch (error) {
+    // A computer that fails to start stops the run, which then tries again.
     ctx.context.signal.throwIfAborted();
     // The upload reads it again and stops the send.
     if (approved) return undefined;
@@ -68,7 +70,7 @@ export async function readDraftFacts(
   }
   card.draftFacts = { ...card.draftFacts, files };
   const hashes = (list: OutgoingDraftFile[]) => list.map(({ hash }) => hash).join();
-  if (!shown || hashes(files) === hashes(shown)) return undefined;
+  if (!shown?.files || hashes(files) === hashes(shown.files)) return undefined;
   card.reviewReason = FILE_CHANGED;
   return "changed";
 }
@@ -88,11 +90,11 @@ export async function takeBackApproval(
  */
 export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   const read = connectorFileReader(ctx, call);
-  let shown: ReturnType<typeof shownFiles> | undefined;
+  let shown: ReturnType<typeof shownDraft> | undefined;
   let next = 0;
   return async (path: string): Promise<ComputerFile> => {
-    shown ??= shownFiles(ctx, call);
-    const files = await shown;
+    shown ??= shownDraft(ctx, call);
+    const files = (await shown)?.files;
     if (!files) return read(path);
     const expected = files[next++];
     const file = await bestEffort("read an approved email file", read(path));
@@ -101,7 +103,10 @@ export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   };
 }
 
-async function shownFiles(ctx: RunContext, call: ToolCall) {
+async function shownDraft(
+  ctx: RunContext,
+  call: ToolCall,
+): Promise<Pick<OutgoingDraft, "files" | "signature"> | undefined> {
   const messages = await ctx.deps.prisma.message.findMany({
     where: { runId: ctx.runId, role: "bot" },
     orderBy: { seq: "desc" },
@@ -109,10 +114,10 @@ async function shownFiles(ctx: RunContext, call: ToolCall) {
   });
   for (const block of messages.flatMap(storedMessageBlocks)) {
     if (block.kind === "ask" && block.approvalEffectId === call.applied?.effect.id)
-      return block.outgoingDraft?.files;
+      return block.outgoingDraft;
   }
   // Approved on a card that cannot be found: no file matches an empty list, so nothing is sent.
-  return call.applied?.effect.status === "approved" ? [] : undefined;
+  return call.applied?.effect.status === "approved" ? { files: [] } : undefined;
 }
 
 /** A schema that states no default leaves it unknown, and the card then says nothing. */

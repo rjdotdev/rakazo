@@ -97,13 +97,13 @@ describe("draft card facts", () => {
     expect(draft).not.toHaveProperty("signature");
   });
 
-  it("keeps the full card for a file over MCP, which cannot upload it", async () => {
+  it.each(["mcp", "installed"])("keeps the full card for a file over %s", async (connectorId) => {
     const { outgoingDraft } = composioMcpToolFields(
       "GMAIL_SEND_EMAIL",
       "https://connect.composio.dev/mcp",
     );
     const draft = async (args: object) =>
-      (await card({ ...email, ...args }, outgoingDraft, {}, "mcp")).draft;
+      (await card({ ...email, ...args }, outgoingDraft, {}, connectorId)).draft;
     expect(await draft({})).toBeDefined();
     expect(await draft({ attachment: "a.pdf" })).toBeUndefined();
   });
