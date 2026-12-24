@@ -172,7 +172,14 @@ function strategicBotEligibility(now: Date): Prisma.BotWhereInput {
     // A check-in posts in the shared chat: a private bot has none to post in, and a member's
     // private notes never reach it.
     conversationMode: "shared",
-    OR: [{ scratchpadItems: { some: staleScratchpadItems(now) } }, ...NEAR_CONNECTED_TOOLS],
+    OR: [
+      { scratchpadItems: { some: staleScratchpadItems(now) } },
+      // A new bot is still being set up; it waits as long as an open item does.
+      {
+        createdAt: { lte: new Date(now.getTime() - STALE_SCRATCHPAD_ITEM_MS) },
+        OR: NEAR_CONNECTED_TOOLS,
+      },
+    ],
     runs: {
       none: {
         OR: [

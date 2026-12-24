@@ -73,6 +73,12 @@ describePostgres("daily check-in eligibility (PostgreSQL)", () => {
         status: "connected",
       },
     });
+    // Still being set up.
+    expect(await queued()).toBe(0);
+    await system.bot.update({
+      where: { id: botId },
+      data: { createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+    });
     expect(await queued()).toBe(1);
     await system.connection.update({ where: { id: app.id }, data: { userId: "someone-else" } });
     expect(await queued()).toBe(0);
