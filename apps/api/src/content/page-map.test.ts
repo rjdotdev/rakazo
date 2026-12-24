@@ -7,10 +7,10 @@ const view: PageMapView = { lat: 0, lng: 0, zoom: 3, width: 640, height: 360, th
 
 describe("page map", () => {
   it("draws three maps at once, and a failed draw gives its turn to the next", async () => {
-    const draws: ReturnType<typeof deferred<{ png: Uint8Array; attribution: string }>>[] = [];
+    const draws: ReturnType<typeof deferred<{ svg: string; attribution: string }>>[] = [];
     const provider = {
       snapshot: () => {
-        const draw = deferred<{ png: Uint8Array; attribution: string }>();
+        const draw = deferred<{ svg: string; attribution: string }>();
         draws.push(draw);
         return draw.promise;
       },
@@ -23,7 +23,7 @@ describe("page map", () => {
     await expect(maps[0]).rejects.toThrow("The map is unavailable");
     await flush();
     expect(draws).toHaveLength(4);
-    for (const draw of draws.slice(1)) draw.resolve({ png: new Uint8Array(), attribution: "" });
+    for (const draw of draws.slice(1)) draw.resolve({ svg: "", attribution: "" });
     await Promise.all(maps.slice(1));
   });
 });

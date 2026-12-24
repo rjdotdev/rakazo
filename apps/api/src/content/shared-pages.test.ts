@@ -19,7 +19,7 @@ function serve(visibility: "link" | "private") {
   const mapSnapshots: MapSnapshotProvider = {
     snapshot: async () => {
       drawn += 1;
-      return { png: new Uint8Array([1]), attribution: "Fake Maps" };
+      return { svg: "<svg/>", attribution: "Fake Maps" };
     },
   };
   const app = new Hono();
@@ -39,7 +39,7 @@ describe("shared page maps", () => {
     const { map, drawn } = serve("link");
     expect((await map(view.replace("width=640", "width=4000"))).status).toBe(400);
     expect(await (await map()).json()).toEqual({
-      image: "data:image/png;base64,AQ==",
+      image: "data:image/svg+xml,%3Csvg%2F%3E",
       attribution: "Fake Maps",
     });
     for (let count = 1; count < 500; count += 1) await map();

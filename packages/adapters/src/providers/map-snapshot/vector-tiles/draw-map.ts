@@ -36,6 +36,8 @@ const ROADS: Record<string, [number, number, "road" | "major"]> = {
 /** The kinds of place that are named, most important first. */
 const PLACES = ["country", "state", "city", "town", "village", "suburb", "neighbourhood"];
 const LABEL_SIZE = 13;
+/** Past half the widest road, so nothing cut off here could have shown. */
+const MARGIN = 16;
 
 type Point = [number, number];
 
@@ -43,17 +45,17 @@ const escapeXml = (text: string) =>
   text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /**
- * A PNG of a view at twice its size, in the projection a page places its pins with, drawn from
- * the OpenMapTiles vector tiles that cover it.
+ * An SVG of a view, in the projection a page places its pins with, drawn from the OpenMapTiles
+ * vector tiles that cover it.
  */
 export async function drawMap(
   { lat, lng, zoom, width, height, theme }: PageMapView,
   maxZoom: number,
   tile: (z: number, x: number, y: number) => Promise<Uint8Array>,
-): Promise<Buffer> {
+): Promise<string> {
   const colors = PALETTES[theme];
-  // A vector tile is 512 pixels wide at its own zoom.
-  const z = Math.min(maxZoom, zoom - 1);
+  // Tiles of the view's own zoom, where the source has them, so small roads show.
+  const z = Math.min(maxZoom, zoom);
   const side = worldWidth(zoom) / 2 ** z;
   const middle = webMercator([lat, lng]);
   const left = middle.x * worldWidth(zoom) - width / 2;
@@ -93,7 +95,20 @@ export async function drawMap(
         );
     const add = (key: string, feature: ReturnType<typeof features>[number]) => {
       for (const line of lines(feature)) {
-        const points = line.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L");
+        // Tiles reach well past the view; leaving that off keeps the picture small.
+        if (
+          line.every(([x]) => x < -MARGIN) ||
+          line.every(([x]) => x > width + MARGIN) ||
+          line.every(([, y]) => y < -MARGIN) ||
+          line.every(([, y]) => y > height + MARGIN)
+        ) {
+          continue;
+        }
+        // Whole pixels, without the repeats that leaves.
+        const points = line
+          .map(([x, y]) => `${Math.round(x)} ${Math.round(y)}`)
+          .filter((point, i, all) => point !== all[i - 1])
+          .join("L");
         // Type 3 is an area, whose outline closes.
         shapes[key] = `${shapes[key] ?? ""}M${points}${feature.type === 3 ? "Z" : ""}`;
       }
@@ -109,7 +124,7 @@ export async function drawMap(
       if (feature.type === 2 && zoom >= (ROADS[road]?.[1] ?? Infinity)) add(road, feature);
     }
     for (const feature of features("place")) {
-      // The Latin form of the name: the server's fonts cannot draw every script.
+      // The Latin form of the name, which every reader's fonts can draw.
       const name = feature.properties["name:latin"];
       const order = PLACES.indexOf(String(feature.properties.class));
       // Zoomed out, states are too many to name.
@@ -123,7 +138,7 @@ export async function drawMap(
   const labels = places
     .sort((a, b) => a.order - b.order || a.rank - b.rank)
     .map(({ name, at: [x, y] }) => {
-      // An estimate, as there are no font metrics here.
+      // A generous estimate, as the reader's font is not known here.
       const half = name.length * LABEL_SIZE * 0.31;
       const box = [x - half, y - LABEL_SIZE, x + half, y + 4] as const;
       // Left out rather than cut off by an edge or written over a more important name.
@@ -140,18 +155,16 @@ export async function drawMap(
     `<path d="${shapes[key] ?? ""}" fill="none" stroke="${color}" stroke-width="${size.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
   // Roads widen as the view closes in.
   const grow = Math.min(2.5, Math.max(0.35, 1.45 ** (zoom - 14)));
-  const svg = [
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width * 2}" height="${height * 2}" viewBox="0 0 ${width} ${height}">`,
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`,
     `<rect width="${width}" height="${height}" fill="${colors.land}"/>`,
     fill("green"),
     fill("water"),
     ...Object.entries(ROADS).map(([road, [size, , color]]) =>
       stroke(road, colors[color], size * grow),
     ),
-    `<g font-family="DejaVu Sans, sans-serif" font-size="${LABEL_SIZE}" text-anchor="middle" fill="${colors.text}" stroke="${colors.land}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">`,
+    `<g font-family="sans-serif" font-size="${LABEL_SIZE}" text-anchor="middle" fill="${colors.text}" stroke="${colors.land}" stroke-width="3" stroke-linejoin="round" paint-order="stroke">`,
     ...labels,
     "</g></svg>",
   ].join("");
-  const { default: sharp } = await import("sharp");
-  return sharp(Buffer.from(svg)).png({ palette: true }).toBuffer();
 }

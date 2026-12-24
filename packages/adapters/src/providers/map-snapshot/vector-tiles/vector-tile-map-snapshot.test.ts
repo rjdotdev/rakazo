@@ -54,21 +54,21 @@ describe("vector tile map snapshot", () => {
 
   it("draws tiles where the page's pin math expects them, wrapping at the date line", async () => {
     const { provider, requested, signal } = source();
-    const { png } = await provider.snapshot(view, signal);
-    // Zoom 3 pictures use zoom 2 tiles, 512 pixels wide; the date line is the middle.
+    const { svg } = await provider.snapshot(view, signal);
+    // At zoom 3 a tile is 256 pixels wide; the date line is the middle.
     expect(requested.slice(1).sort()).toEqual(
-      ["0/1", "0/2", "3/1", "3/2"].map((tile) => `https://tiles.test/1/2/${tile}`),
+      ["0/3", "0/4", "7/3", "7/4"].map((tile) => `https://tiles.test/1/3/${tile}`),
     );
-    const { data, info } = await sharp(png)
+    const { data, info } = await sharp(Buffer.from(svg))
       .removeAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
-    expect([info.width, info.height]).toEqual([1024, 512]);
-    const at = (x: number) => [...data.subarray((100 * info.width + x) * 3).subarray(0, 3)];
+    expect([info.width, info.height]).toEqual([512, 256]);
+    const at = (x: number) => [...data.subarray((50 * info.width + x) * 3).subarray(0, 3)];
     const water = [0xaa, 0xd1, 0xea];
     const land = [0xeb, 0xe8, 0xe2];
     // West of the date line is the last column's eastern half, east of it the first's western.
-    expect([at(256), at(768)]).toEqual([land, water]);
+    expect([at(192), at(320)]).toEqual([land, water]);
   });
 
   it("gives the source's credit as text, and reads the source again after an hour", async () => {

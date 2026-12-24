@@ -4,7 +4,7 @@ import { ClientError, concurrencySlots, deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 
 const TIMEOUT_MS = 10_000;
-/** Each draw holds its tiles and pixels in memory, so only a few run at once. */
+/** Each draw holds its tiles and shapes in memory, so only a few run at once. */
 const withDrawSlot = concurrencySlots(3);
 
 /** One picture from the configured map source. Nothing is stored. */
@@ -18,9 +18,10 @@ export async function drawPageMap(
     // Waiting for a turn counts against the same deadline as drawing.
     const signal = deadlineSignal(TIMEOUT_MS);
     const draw = () => provider.snapshot(view, signal);
-    const { png, attribution } = await withDrawSlot(draw, signal);
+    const { svg, attribution } = await withDrawSlot(draw, signal);
     return {
-      image: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
+      // Percent-encoded rather than base64, which compresses much worse.
+      image: `data:image/svg+xml,${encodeURIComponent(svg)}`,
       attribution,
     };
   } catch (error) {

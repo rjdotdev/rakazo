@@ -86,12 +86,50 @@ describe("page map", () => {
     });
     expect(host.querySelector(".rk-map-popup")).toBeNull();
 
-    act(() => host.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click());
+    const zoomIn = () =>
+      act(() => host.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click());
+    zoomIn();
     expect(posted.at(-1)!.view.zoom).toBe(zoom! + 1);
-    // Even a failed zoom leaves the list rather than an old picture.
+    // A failed zoom keeps the picture of the same places, and can be tried again.
+    const asked = posted.length;
+    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
+    expect(host.querySelector("img")).not.toBeNull();
+    expect(posted).toHaveLength(asked);
+    zoomIn();
+    expect(posted.at(-1)!.view.zoom).toBe(zoom! + 1);
+  });
+
+  it("moves with a drag, and drops to the list when new places cannot be drawn", () => {
+    const at = (lng: number) =>
+      act(() => root.render(<PlaceMap markers={[{ lat: 0, lng, label: `At ${lng}` }]} />));
+    at(0);
+    draw();
+    const card = host.querySelector<HTMLElement>(".rk-map-card")!;
+    card.setPointerCapture = () => {};
+    Object.defineProperties(card, { clientWidth: { value: 640 }, clientHeight: { value: 360 } });
+    const point = (type: string, clientX: number) =>
+      act(() => {
+        card.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX }));
+      });
+    point("pointerdown", 100);
+    point("pointermove", 164);
+    const pin = host.querySelector<HTMLElement>(".rk-map-place")!;
+    expect(pin.style.left).toBe("60%");
+    const asked = posted.length;
+    point("pointerup", 164);
+    // The old picture stays where it was let go until the one asked for arrives.
+    expect(posted).toHaveLength(asked + 1);
+    expect(posted.at(-1)!.view.lng).toBeLessThan(0);
+    expect(Number.parseFloat(pin.style.left)).toBeCloseTo(60);
+    expect(host.querySelector("img")!.style.translate).toContain("10");
+    draw();
+    expect(host.querySelector("img")!.style.translate).toBe("0% 0%");
+
+    at(50);
+    expect(posted.at(-1)!.view.lng).toBeCloseTo(50);
     answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
     expect(host.querySelector("img")).toBeNull();
-    expect(host.textContent).toContain("East");
+    expect(host.textContent).toContain("At 50");
   });
 
   it("lists the places when no picture can hold them all", () => {

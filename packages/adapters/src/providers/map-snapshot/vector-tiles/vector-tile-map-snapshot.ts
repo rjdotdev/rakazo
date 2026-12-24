@@ -25,6 +25,9 @@ export function mapSnapshotFromEnv(
     return undefined;
   }
 
+  // The credit's parser takes a while to load, so that happens now rather than on a first map.
+  void import("jsdom");
+
   async function read(from: string, maxBytes: number, signal: AbortSignal) {
     const response = await request(from, { signal });
     if (!response.ok) throw new Error(`Map source returned ${response.status}`);
@@ -56,11 +59,11 @@ export function mapSnapshotFromEnv(
       if (!source || source.until <= Date.now()) source = await readSource(signal);
       const { template, maxZoom, attribution } = source;
       const { drawMap } = await import("./draw-map.js");
-      const png = await drawMap(view, maxZoom, (z, x, y) => {
+      const svg = await drawMap(view, maxZoom, (z, x, y) => {
         const tile = template.replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
         return read(tile, MAX_TILE_BYTES, signal);
       });
-      return { png, attribution };
+      return { svg, attribution };
     },
   };
 }
