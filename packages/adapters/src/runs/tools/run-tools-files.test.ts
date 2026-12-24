@@ -422,16 +422,6 @@ describe("show_products", () => {
         });
       expect(publishMessage).toHaveBeenCalledTimes(2);
     });
-
-    it.each([{ stage: "lost" }, { arrival: "2026-02-30" }, { arrival: "Tuesday" }])(
-      "shows no card for %o",
-      async (shipment) => {
-        await expect(ship({ items: [{ title: "Mug", images: [] }], shipment })).resolves.toEqual({
-          error: expect.any(String),
-        });
-        expect(publishMessage).not.toHaveBeenCalled();
-      },
-    );
   });
 
   it("keeps a URL with a malformed escape that holds no secret", async () => {

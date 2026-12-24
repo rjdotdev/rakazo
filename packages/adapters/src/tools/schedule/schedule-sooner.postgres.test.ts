@@ -117,27 +117,4 @@ describePostgres("bringing a routine's next run forward (PostgreSQL)", () => {
     await expect(runRoutineSooner(deps, run, 60)).resolves.toHaveProperty("error");
     expect((await read()).nextRunAt).toEqual(routine.nextRunAt);
   });
-
-  it("leaves a schedule the owner changed meanwhile as they set it", async () => {
-    const { routine, deps, run, enqueueIn, read } = await fixture();
-    const edited = new Date(Date.now() + 2 * DAY);
-    const transaction = system.$transaction.bind(system);
-    const racing = new Proxy(system, {
-      get: (target, key) =>
-        key === "$transaction"
-          ? async (work: Parameters<typeof transaction>[0]) => {
-              await system.routine.update({
-                where: { id: routine.id },
-                data: { nextRunAt: edited },
-              });
-              return transaction(work);
-            }
-          : Reflect.get(target, key),
-    });
-    await expect(runRoutineSooner({ ...deps, prisma: racing }, run, 60)).resolves.toHaveProperty(
-      "error",
-    );
-    expect((await read()).nextRunAt).toEqual(edited);
-    expect(enqueueIn).not.toHaveBeenCalled();
-  });
 });

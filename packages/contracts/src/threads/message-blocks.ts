@@ -73,11 +73,7 @@ export const ProductItemSchema = z.strictObject({
 const ShipmentSchema = z.strictObject({
   orderNumber: z.string().trim().min(1).max(120).optional(),
   stage: z.enum(["ordered", "in_transit", "out_for_delivery", "delivered", "cancelled"]).optional(),
-  arrival: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .refine((day) => z.iso.date().safeParse(day).success, "Not a calendar date")
-    .optional(),
+  arrival: z.iso.date().optional(),
   carrier: z.string().trim().min(1).max(120).optional(),
   trackingHref: z.string().max(2_048).optional(),
 });
