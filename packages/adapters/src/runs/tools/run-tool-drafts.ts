@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ComputerFile, ConnectorTool } from "@rakazo/adapter-kit";
 import type { OutgoingDraftFile } from "@rakazo/contracts";
 import { isRecord, markHiddenCharacters } from "@rakazo/core";
+import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
@@ -11,18 +12,27 @@ import type { ToolCall } from "./run-tool-gate.js";
 import { connectorFileReader } from "./run-tools-files.js";
 import { DRAFT_FILE_CHANGED } from "./run-tools-files.prompt.js";
 
+const FILE_CHANGED =
+  "An attached file changed, so this email was not sent. Check the new file and send again.";
+
 /**
  * Adds to a draft's card what the call's arguments do not say: each attached file as it is now,
  * and a signature the mail tool adds. Files left out here keep the email on the full approval
- * card. Returns the call's error when a file could not be read.
+ * card. Returns the call's error when a file could not be read, or that an approved email's files
+ * are no longer the ones its card showed, which `card` then says.
  */
 export async function readDraftFacts(
   ctx: RunContext,
   call: ToolCall,
   card: ApprovalCardOptions,
   tool: ConnectorTool | undefined,
-): Promise<{ error: string } | undefined> {
-  if (call.applied?.effect.status !== "intended" || !card.allowOutgoingDraft) return undefined;
+  needsApproval: boolean,
+): Promise<{ error: string } | "changed" | undefined> {
+  const approved = call.applied?.effect.status === "approved";
+  if (!approved && !(needsApproval && call.applied?.effect.status === "intended")) return undefined;
+  if (!card.allowOutgoingDraft) return undefined;
+  const shown = approved ? await shownFiles(ctx, call) : undefined;
+  if (approved && !shown) return undefined;
   const target = outgoingDraftTarget(card, call.args);
   if (!target || target.descriptor.kind === "post" || !target.descriptor.extras) return undefined;
   const { args, batch } = target;
@@ -52,10 +62,24 @@ export async function readDraftFacts(
     for (const path of paths) files.push(draftFile(await read(path)));
   } catch (error) {
     ctx.context.signal.throwIfAborted();
+    // The upload reads it again and stops the send.
+    if (approved) return undefined;
     return { error: error instanceof Error ? error.message : String(error) };
   }
   card.draftFacts = { ...card.draftFacts, files };
-  return undefined;
+  const hashes = (list: OutgoingDraftFile[]) => list.map(({ hash }) => hash).join();
+  if (!shown || hashes(files) === hashes(shown)) return undefined;
+  card.reviewReason = FILE_CHANGED;
+  return "changed";
+}
+
+/** A changed file takes the approval back in the transaction that posts the new card. */
+export async function takeBackApproval(
+  tx: Prisma.TransactionClient,
+  { id, status }: { id: string; status: string },
+) {
+  if (status === "approved")
+    await tx.externalEffect.update({ where: { id, status }, data: { status: "intended" } });
 }
 
 /**
@@ -80,6 +104,7 @@ export function approvedFileReader(ctx: RunContext, call: ToolCall) {
 async function shownFiles(ctx: RunContext, call: ToolCall) {
   const messages = await ctx.deps.prisma.message.findMany({
     where: { runId: ctx.runId, role: "bot" },
+    orderBy: { seq: "desc" },
     select: { id: true, blocks: true },
   });
   for (const block of messages.flatMap(storedMessageBlocks)) {

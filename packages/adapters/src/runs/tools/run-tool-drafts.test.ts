@@ -38,8 +38,9 @@ async function card(
     applied: { effect: { status: "intended" } },
     connectorCall: { route: { connectorId } },
   } as unknown as ToolCall;
-  const unread = await readDraftFacts(ctx, call, options, { inputSchema: schema } as ConnectorTool);
-  if (unread) throw new Error(unread.error);
+  const tool = { inputSchema: schema } as ConnectorTool;
+  const unread = await readDraftFacts(ctx, call, options, tool, true);
+  if (unread) throw new Error(JSON.stringify(unread));
   const block = buildApprovalAskBlock("effect", "send", args, [], options);
   return { draft: block.kind === "ask" ? block.outgoingDraft : undefined, readFile };
 }
