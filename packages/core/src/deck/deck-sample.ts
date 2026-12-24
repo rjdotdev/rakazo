@@ -1,3 +1,4 @@
+import { escapeXml } from "../plot/plot-spec.js";
 import type { DeckShape, PlacedSlide } from "./deck.js";
 import { CELL_MARGIN, SLIDE } from "./deck.js";
 import { bulletIndent, lineHeight, paragraphGap, textWidth } from "./deck-text.js";
@@ -11,9 +12,6 @@ const SCALE = { regular: 0.86, bold: 0.82 };
 // broken squares.
 const DRAWABLE =
   /^(?:(?![\u3000-\u303f\uff00-\uffef]|\p{Emoji_Presentation})[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}])*$/u;
-
-const escapeXml = (text: string) =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 /** One style's sample as an SVG: the slides under each other, with the style's name below. */
 export function deckSampleSvg(slides: PlacedSlide[], name: string): string {

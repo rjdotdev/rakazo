@@ -1,4 +1,3 @@
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { Deck } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
@@ -82,14 +81,15 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
 async function savedDeck(ctx: RunContext, artifactId: string) {
   const row = await ctx.deps.prisma.artifact.findFirst({
     where: reachableFiles(ctx, [artifactId]),
-    select: { name: true, storageKey: true, size: true },
+    select: { name: true, storageKey: true },
   });
   if (!row) return { error: "No chat file with that artifactId." };
-  const saved =
-    row.size <= (ctx.deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)
-      ? readDeckFile(await ctx.deps.artifacts!.get(row.storageKey, ctx.context))
-      : undefined;
-  if (!saved) return { error: "Only decks made with make_deck can be changed; make a new one." };
+  const saved = readDeckFile(await ctx.deps.artifacts!.get(row.storageKey, ctx.context));
+  if (!saved)
+    return {
+      error:
+        "This file was not made with make_deck or was edited since; make a new deck from its current content.",
+    };
   return { ...saved, title: row.name };
 }
 
@@ -144,9 +144,10 @@ async function deckPictures(
     // Older PowerPoint versions cannot show WebP.
     const image = sharp(given.bytes);
     const mimeType = (await image.metadata()).hasAlpha ? "image/png" : "image/jpeg";
-    const bytes = await image
-      .toFormat(mimeType === "image/png" ? "png" : "jpeg", { quality: 85 })
-      .toBuffer();
+    const bytes = await (mimeType === "image/png"
+      ? image.png()
+      : image.jpeg({ quality: 85 })
+    ).toBuffer();
     ready[name] = { mimeType, bytes, width: given.width, height: given.height };
   }
   return { ready };

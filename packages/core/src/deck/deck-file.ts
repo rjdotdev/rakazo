@@ -45,7 +45,7 @@ export async function writeDeckFile(
         const w = picture.width * scale;
         const h = picture.height * scale;
         slide.addImage({
-          data: `${picture.mimeType};base64,${toBase64(picture.bytes)}`,
+          data: `${picture.mimeType};base64,${Buffer.from(picture.bytes).toString("base64")}`,
           altText: shape.name,
           x: box.x + (box.w - w) / 2,
           y: box.y + (box.h - h) / 2,
@@ -170,11 +170,4 @@ function checksum(parts: Record<string, Uint8Array>, data: string): string {
   for (const [name, bytes] of Object.entries(parts))
     if (name !== DATA_PART) sums += `${name} ${crc32(bytes)}`;
   return crc32(strToU8(sums)).toString(16);
-}
-
-function toBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let start = 0; start < bytes.length; start += 32_768)
-    binary += String.fromCharCode(...bytes.subarray(start, start + 32_768));
-  return btoa(binary);
 }

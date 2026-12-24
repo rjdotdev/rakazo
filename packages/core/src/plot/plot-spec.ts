@@ -724,7 +724,7 @@ function categoricalSwatches(scale: Plot.Scale | undefined): { label: string; co
     .filter(({ color }) => !REMOTE_CSS_URL.test(color));
 }
 
-function escapeXml(value: string): string {
+export function escapeXml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
