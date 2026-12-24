@@ -48,6 +48,15 @@ for (const lang of ["en", "he"]) {
     const screenshot = testInfo.outputPath(`page-map-${lang}.png`);
     await page.locator(".rk-map").screenshot({ path: screenshot, caret: "hide" });
     await testInfo.attach(`page-map-${lang}`, { contentType: "image/png", path: screenshot });
+    // Dragging the map carries the open popup with it.
+    const card = (await page.locator(".rk-map-card").boundingBox())!;
+    const before = (await west!.boundingBox())!.x;
+    await page.mouse.move(card.x + 20, card.y + card.height - 20);
+    await page.mouse.down();
+    await page.mouse.move(card.x + 60, card.y + card.height - 20, { steps: 4 });
+    await page.mouse.up();
+    await expect(page.locator(".rk-map-popup")).toContainText("7:30 AM");
+    expect((await west!.boundingBox())!.x - before).toBeCloseTo(40, 0);
     await page.keyboard.press("Escape");
     await expect(page.locator(".rk-map-popup")).toHaveCount(0);
   });

@@ -103,7 +103,9 @@ function usePicture(
   last.current = shown;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the camera matters only with its view.
   useEffect(() => {
-    if (!key || key === last.current?.key) return;
+    if (!key) return;
+    // The picture on screen is of this view, so of these places too.
+    if (key === last.current?.key) return setShown({ ...last.current, camera });
     const asked = JSON.parse(key) as PageMapView;
     // Random, so an answer meant for the page before a reload draws nothing here.
     const id = Math.random().toString(36).slice(2);

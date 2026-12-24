@@ -49,18 +49,16 @@ const draw = () =>
 
 describe("page map", () => {
   it("lists the places until the host draws them, then pins them on the picture", () => {
-    act(() =>
-      root.render(
-        <PlaceMap
-          markers={[
-            { lat: 0, lng: 0, label: "Origin", category: "Hike", detail: "7:30 AM" },
-            { lat: 0, lng: 1, label: "East" },
-            { lat: 200, lng: 0, label: "Nowhere" },
-          ]}
-          routes={[{ points: [[Number.NaN, 0]] }]}
-        />,
-      ),
-    );
+    const markers = [
+      { lat: 0, lng: 0, label: "Origin", category: "Hike", detail: "7:30 AM" },
+      { lat: 0, lng: 1, label: "East" },
+      { lat: 200, lng: 0, label: "Nowhere" },
+    ];
+    const render = (places: typeof markers) =>
+      act(() =>
+        root.render(<PlaceMap markers={places} routes={[{ points: [[Number.NaN, 0]] }]} />),
+      );
+    render(markers);
     expect(host.querySelector("img")).toBeNull();
     expect(host.textContent).toContain("Origin7:30 AMHike");
     expect(host.textContent).not.toContain("Nowhere");
@@ -97,6 +95,13 @@ describe("page map", () => {
     expect(posted).toHaveLength(asked);
     zoomIn();
     expect(posted.at(-1)!.view.zoom).toBe(zoom! + 1);
+    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
+
+    // A new place inside the same view is on the picture already, so a failed zoom keeps it.
+    render([...markers, { lat: 0, lng: 0.5, label: "Middle" }]);
+    zoomIn();
+    answer({ type: "rakazo-page:map-answer", id: posted.at(-1)!.id });
+    expect(host.querySelector("img")).not.toBeNull();
   });
 
   it("moves with a drag, and drops to the list when new places cannot be drawn", () => {
