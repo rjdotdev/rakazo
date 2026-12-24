@@ -10,7 +10,7 @@ export const PAGE_KIT_GUIDE = `# Pages
 A page is JSX source whose default export is a React component. It renders in an isolated viewer in the user's light or dark theme and prints cleanly.
 
 ## Rules
-- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components, its helpers, d3 (the D3 namespace) and THREE (three.js). Imports are optional; only "react" and "rakazo/page" (the kit) are allowed. No require, network or CSS files.
+- Everything below is already in scope: React, Fragment, useState, useMemo, useEffect, useRef, useCallback, useReducer, the kit components and its helpers. Imports of "react" and "rakazo/page" (the kit) are optional; the only other modules are "d3" and "three" (see Libraries). No require, network or CSS files.
 - Exactly one \`export default\` (your top component). Helper components and data objects in the same file are fine.
 - Do not name your own component after a kit component (Page, Status, Table, Rows...): it replaces the kit's in the whole file, so using that kit component inside it renders itself forever, and the check refuses it. Call it StatusPage, BotTable and so on.
 - Gather data first and keep it in one object at the top. Write figures already formatted ("$12,400", "4.8%") and write plain characters, not HTML escapes ("<800ms", not "&lt;800ms").
@@ -118,8 +118,12 @@ Dates are "YYYY-MM-DD"; times are hours as numbers (13.5 is 1:30 PM). Mark an ev
 - WatchCard {title, detail?, label?, reply}: offers to have the bot keep watch, through the chat like ReplyButton.
 - Avatar {name, size?, neutral?} and AvatarStack {people: [name or {name}], max?, label?}: initials in a circle; extra people fold into "+N".
 
+### Libraries
+Import one only when the kit cannot draw it; it makes the page heavier to open. Neither can load files or data from the network, so write the data in the page.
+- import * as d3 from "d3": scales, shapes, map projections and layouts that you draw as SVG.
+- import * as THREE from "three": 3D scenes. Pass your own <canvas> to WebGLRenderer in a useEffect that, on return, cancels its animation frame and calls renderer.dispose(). There are no three.js add-ons.
+
 ### Helpers
-- d3 and THREE: the full D3 and three.js libraries, already in scope; never import them. Use d3 for scales, shapes, geo projections and layouts that you draw as SVG, and THREE for 3D scenes drawn on a canvas you create in a useEffect and clean up on return (renderer.dispose()). Nothing loads from the network, so build maps from coordinates and GeoJSON written in the page, and give a canvas a fixed size with style={{maxWidth: "100%"}}.
 - useTheme(): the current theme as values for custom elements: {kind, bg {base, subtle, elevated}, text {primary, secondary, tertiary, accent, success, warning, danger, ...Deep}, fill, border, font, weight, radius, motion, dataviz {categorical, sequential, diverging, other, negative}}. It follows the reader's light or dark mode.
 - computeDAGLayout(nodes, edges, {direction?}): the Diagram's layout, for drawing your own flow.
 - usePageState(key, initial): useState the app keeps for each reader across reloads and devices, for notes, answers and choices. Give each a fixed key unique on the page (letters, digits, - _ . :; up to 64). Edits keep saved values: one replaces initial only while its type matches, so rename the key to start over. Up to 64 KB per reader; on a shared link it lasts until reload.

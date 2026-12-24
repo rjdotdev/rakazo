@@ -136,62 +136,24 @@ it("runs a saved page that declares its own component under a kit component's na
   expect(document.body.textContent).toBe("Own steps");
 });
 
-it("gives a page d3 and three.js without an import", async () => {
+it("gives a page the library it imports, and says to update where the app did not load it", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await import("./runtime.js");
   runInlineScripts();
-  const checked = checkPageSource(
-    "export default function App() {\n  const x = d3.scaleLinear().domain([0, 10]).range([0, 100]);\n  const length = new THREE.Vector3(3, 4, 0).length();\n  return <p>{x(5)} {length}</p>;\n}\n",
+  const code = pageViewerCode(
+    'import * as d3 from "d3";\nexport default () => <p>{d3.sum([1, 2])}</p>;',
   );
-  if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  document.body.replaceChildren();
-  await act(async () => {
-    window.RakazoPage!.mount({ code: checked.code, theme: "light", errorTitle: "Page error" });
-    await flush();
-  });
-  expect(document.body.textContent).toBe("50 5");
-});
-
-it("parses inline csv, tsv and custom delimited text without constructing a Function", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  await import("./runtime.js");
-  runInlineScripts();
-  const checked = checkPageSource(
-    'export default function App() {\n  const a = d3.csvParse("x,y\\n1,2", (d) => ({ x: +d.x }));\n  const b = d3.tsvParse("x\\ty\\n3\\t4");\n  const c = d3.dsvFormat(";").parse("x;y\\n5;6");\n  return <p>{a[0].x} {b[0].y} {c[0].y} {b.columns.join("")}</p>;\n}\n',
-  );
-  if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  const NativeFunction = Function;
-  vi.stubGlobal(
-    "Function",
-    new Proxy(NativeFunction, {
-      construct(target, args, newTarget) {
-        if (String(args.at(-1)).startsWith("return {")) throw new EvalError("unsafe-eval");
-        return Reflect.construct(target, args, newTarget);
-      },
-    }),
-  );
-  document.body.replaceChildren();
-  await act(async () => {
-    window.RakazoPage!.mount({ code: checked.code, theme: "light", errorTitle: "Page error" });
-    await flush();
-  });
-  expect(document.body.textContent).toBe("1 4 6 xy");
-});
-
-it("gives a page only the libraries its code names", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  await import("./runtime.js");
-  runInlineScripts();
-  const checked = checkPageSource(
-    "export default function App() {\n  return <p>{typeof d3.scaleLinear} {typeof \\u0054HREE}</p>;\n}\n",
-  );
-  if (!checked.ok) throw new Error(checked.errors.join("\n"));
-  document.body.replaceChildren();
-  await act(async () => {
-    window.RakazoPage!.mount({ code: checked.code, theme: "light", errorTitle: "Page error" });
-    await flush();
-  });
-  expect(document.body.textContent).toBe("function undefined");
+  const show = async () => {
+    document.body.replaceChildren();
+    await act(async () => {
+      window.RakazoPage!.mount({ code, theme: "light", errorTitle: "Page error" });
+      await flush();
+    });
+    return document.body.textContent;
+  };
+  expect(await show()).toContain("Update Rakazo to see this page.");
+  vi.stubGlobal("RakazoPageLibraries", { d3: await import("d3") });
+  expect(await show()).toBe("3");
 });
 
 it("reports repeated headings separately and finds a pending anchor after a reveal", async () => {

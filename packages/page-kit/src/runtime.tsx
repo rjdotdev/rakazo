@@ -1,4 +1,5 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
+import type { PageLibrary } from "@rakazo/core/page-viewer";
 import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
@@ -9,7 +10,6 @@ import {
   PAGE_HOOKS,
   PAGE_KIT_COMPONENTS,
   PAGE_KIT_MODULE,
-  PAGE_LIBRARIES,
 } from "./components.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
 import { helpers, kit } from "./kit/index.js";
@@ -38,22 +38,19 @@ type PageFactory = (exports: { default?: unknown }, ...globals: unknown[]) => vo
 declare global {
   interface Window {
     RakazoPage?: { mount: (boot: PageBoot) => void };
+    RakazoPageLibraries?: Partial<Record<PageLibrary, unknown>>;
     __rakazoPageFactory?: PageFactory;
   }
 }
 
 /**
  * The policy allows inline scripts but not eval, so the compiled page runs as an inline script
- * that hands back a factory taking the page's globals as arguments. An import of React or the
- * kit, which the check allows, compiles to a require of what is already in scope. The page runs
- * in an inner function, so its own `const Steps` replaces the kit's instead of failing to load.
+ * that hands back a factory taking the page's globals as arguments. An import the check allows
+ * compiles to a require of what is already loaded; an app from before libraries has none, so its
+ * reader is told to update. The page runs in an inner function, so its own `const Steps` replaces
+ * the kit's instead of failing to load.
  */
-async function loadPage(code: string): Promise<ComponentType> {
-  const libraries = await Promise.all(
-    PAGE_LIBRARIES.map((name) =>
-      new RegExp(`\\b${name}\\b`).test(code) ? LIBRARIES[name]() : undefined,
-    ),
-  );
+function loadPage(code: string): ComponentType {
   const script = document.createElement("script");
   script.text = `window.__rakazoPageFactory=function(exports,require,${PAGE_GLOBALS.join(",")}){(function(){${code}\n})()};`;
   document.head.append(script);
@@ -65,60 +62,25 @@ async function loadPage(code: string): Promise<ComponentType> {
   const modules: Record<string, unknown> = {
     react: React,
     [PAGE_KIT_MODULE]: { ...kit, ...helpers },
+    ...window.RakazoPageLibraries,
   };
   factory(
     exports,
-    (name: string) => modules[name],
+    (name: string) => {
+      if (!modules[name]) throw new Error("Update Rakazo to see this page.");
+      return modules[name];
+    },
     React,
     React.Fragment,
     ...PAGE_HOOKS.map((name) => HOOKS[name]),
     ...PAGE_HELPERS.map((name) => helpers[name]),
     ...PAGE_KIT_COMPONENTS.map((name) => kit[name]),
-    ...libraries,
   );
   if (typeof exports.default !== "function") {
     throw new Error("The page has no default export component.");
   }
   return exports.default as ComponentType;
 }
-
-type RowParser = (text: string, convert?: (row: string[], index: number) => unknown) => unknown[];
-
-function objectParser(parseRows: RowParser) {
-  return (
-    text: string,
-    map?: (object: Record<string, string>, index: number, columns: string[]) => unknown,
-  ) => {
-    let columns: string[] | undefined;
-    const rows = parseRows(text, (row, index) => {
-      if (!columns) {
-        columns = row;
-        return undefined;
-      }
-      const object = Object.fromEntries(columns.map((name, i) => [name, row[i] || ""]));
-      return map ? map(object, index - 1, columns) : object;
-    });
-    return Object.assign(rows, { columns: columns ?? [] });
-  };
-}
-
-async function loadD3() {
-  const d3 = await import("d3");
-  return {
-    ...d3,
-    csvParse: objectParser(d3.csvParseRows as RowParser),
-    tsvParse: objectParser(d3.tsvParseRows as RowParser),
-    dsvFormat: (delimiter: string) => {
-      const format = d3.dsvFormat(delimiter);
-      return { ...format, parse: objectParser(format.parseRows as RowParser) };
-    },
-  };
-}
-
-const LIBRARIES: Record<(typeof PAGE_LIBRARIES)[number], () => Promise<unknown>> = {
-  d3: loadD3,
-  THREE: () => import("three"),
-};
 
 const HOOKS: Record<(typeof PAGE_HOOKS)[number], unknown> = {
   useState,
@@ -254,24 +216,26 @@ function mount(boot: PageBoot) {
   if (boot.review || boot.commentLabel) reportSections(host, boot);
   startPageState(boot.state);
   const root = createRoot(host);
-  loadPage(boot.code).then(
-    (Page) =>
-      root.render(
-        <ErrorTitle.Provider value={boot.errorTitle}>
-          <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
-            <ErrorBoundary>
-              <Page />
-            </ErrorBoundary>
-          </PageLanguage.Provider>
-        </ErrorTitle.Provider>,
-      ),
-    (error: unknown) =>
-      root.render(
-        <ErrorPanel
-          title={boot.errorTitle}
-          message={error instanceof Error ? error.message : String(error)}
-        />,
-      ),
+  let Page: ComponentType;
+  try {
+    Page = loadPage(boot.code);
+  } catch (error) {
+    root.render(
+      <ErrorPanel
+        title={boot.errorTitle}
+        message={error instanceof Error ? error.message : String(error)}
+      />,
+    );
+    return;
+  }
+  root.render(
+    <ErrorTitle.Provider value={boot.errorTitle}>
+      <PageLanguage.Provider value={typeof boot.lang === "string" ? boot.lang : undefined}>
+        <ErrorBoundary>
+          <Page />
+        </ErrorBoundary>
+      </PageLanguage.Provider>
+    </ErrorTitle.Provider>,
   );
 }
 
