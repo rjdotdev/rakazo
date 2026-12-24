@@ -2,14 +2,12 @@ import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
-  approvalRuleLabel,
   batchActions,
   clicksBeforeTyping,
   connectorKindFromToolName,
   connectorReadRequiresApproval,
   connectorToolApprovalIdentity,
   connectorToolRequiresApproval,
-  decisiveActionApprovalRules,
   displayName,
   outboundSiteGate,
   outsideRunToolRequiresApproval,
@@ -60,6 +58,8 @@ import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
+import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
+import { CHECK_IN_TOOL_REFUSAL } from "../../routines/strategic-initiative.prompt.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { RAKAZO_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
@@ -90,7 +90,7 @@ import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
 import { BUILTIN_AGENT_TOOL_NAMES, READ_ONLY_AGENT_TOOLS } from "./run-tool-selection.js";
-import { SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
+import { blockingRuleSuffix, SUGGEST_APPROVAL_RULE } from "./run-tools-approval-rules.js";
 import { emailApprovalPreview } from "./run-tools-email.js";
 import { callMediaTool } from "./run-tools-files.js";
 import { callPaidService } from "./run-tools-integrations.js";
@@ -415,6 +415,19 @@ export async function gateToolCall(
       : ignoresAllowRules && resolvedRules.source === "always_allow"
         ? { ...resolvedRules, source: "default" as const }
         : resolvedRules;
+  // Nobody is watching a check-in, so a call that is not a declared read, or that would ask, stops
+  // here. The approval mode does not matter: Never ask would let a write through.
+  if (
+    isStrategicInitiativeRun(run) &&
+    viaConnector &&
+    !toolDiscoveryRead &&
+    (requiresApprovalByDefault ||
+      approvalResolved.decision !== "allow" ||
+      !approvalToolNames.every(
+        (toolName) => declaredReadOnlyFor(toolName) === true || vettedReadFor(toolName),
+      ))
+  )
+    return { result: refusal("daily_check_in_tool_not_allowed", CHECK_IN_TOOL_REFUSAL) };
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
@@ -834,19 +847,6 @@ export async function gateToolCall(
     for (const trust of connectorTrusts) trusted.add(trust);
   }
   return { call };
-}
-
-function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
-  const labels = decisiveActionApprovalRules(resolved).map((rule) => {
-    const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(
-      approvalRuleLabel(
-        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
-      ),
-    );
-  });
-  if (labels.length === 0) return "";
-  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
 }
 
 function createToolCall(
