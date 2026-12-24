@@ -62,7 +62,7 @@ export async function readDraftFacts(
  * Reads the files a connector uploads. When the person approved a card that listed them, each has
  * to be the file the card showed, in the same order; any other stops the call before it sends.
  */
-export function approvedFileReader(ctx: RunContext, call: ToolCall, onChanged: () => void) {
+export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   const read = connectorFileReader(ctx, call);
   let shown: ReturnType<typeof shownFiles> | undefined;
   let next = 0;
@@ -73,7 +73,6 @@ export function approvedFileReader(ctx: RunContext, call: ToolCall, onChanged: (
     const expected = files[next++];
     const file = await bestEffort("read an approved email file", read(path));
     if (file && draftFile(file).hash === expected?.hash) return file;
-    onChanged();
     throw new Error(DRAFT_FILE_CHANGED);
   };
 }

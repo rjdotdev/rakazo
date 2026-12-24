@@ -9,6 +9,6 @@ export function attachFileOutsideHomeError(filePath: string): string {
   return `${filePath} was not found. Only files in your home can be attached, and an absolute path like this one is looked up inside your home. If the file is elsewhere on the computer, copy it into your home first, then attach the copy.`;
 }
 
-/** An approved email's file is no longer the one its card showed. Comes with the approved call. */
+/** An approved email's file is no longer the one its card showed. */
 export const DRAFT_FILE_CHANGED =
-  "An attached file changed or could not be read since the person approved this email, so nothing was sent. Call the tool again with the arguments in `approved`, which include the person's edits, so they can approve the new file.";
+  "Nothing was sent: an attached file changed or could not be read after the user approved this email. Do not send it again yet. Tell the user, and that any edits they made are still on that card but a new one will not have them, then ask whether to prepare a new one.";

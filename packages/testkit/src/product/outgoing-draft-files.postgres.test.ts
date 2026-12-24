@@ -86,41 +86,29 @@ const ends = (result: RegExp): ModelEmulatorStep => ({
   expect: (request) => expect(lastResult(request)).toMatch(result),
   response: { type: "text", text: "Done." },
 });
-const sendsEmail: ModelEmulatorStep = {
-  expect() {},
-  response: {
-    type: "tool",
-    id: "send",
-    name: BATCH,
-    arguments: {
-      tools: [
-        {
-          tool_slug: SEND,
-          arguments: {
-            recipient_email: "sam@example.test",
-            subject: "Q4 report",
-            body: "Attached.",
-            bcc: ["archive@example.test"],
-            attachment: FILES,
-          },
+const send = (id: string): ModelEmulatorStep["response"] => ({
+  type: "tool",
+  id,
+  name: BATCH,
+  arguments: {
+    tools: [
+      {
+        tool_slug: SEND,
+        arguments: {
+          recipient_email: "sam@example.test",
+          subject: "Q4 report",
+          body: "Attached.",
+          bcc: ["archive@example.test"],
+          attachment: FILES,
         },
-      ],
-    },
+      },
+    ],
   },
-};
-/** The bot does what the error says: the same call, with the arguments it handed back. */
-const callsAgain: ModelEmulatorStep = {
-  expect(request) {
-    const result = JSON.parse(lastResult(request));
-    expect(result.error).toMatch(/changed.*nothing was sent.*Call the tool again/);
-  },
-  response: (request) => ({
-    type: "tool",
-    id: "again",
-    name: BATCH,
-    arguments: JSON.parse(lastResult(request)).approved,
-  }),
-};
+});
+const sendsEmail: ModelEmulatorStep = { expect() {}, response: send("send") };
+const refused = /Nothing was sent.*Do not send it again yet/;
+/** The bot sends its own version again, which the person has to approve on a card of its own. */
+const callsAgain: ModelEmulatorStep = { ...ends(refused), response: send("again") };
 
 /** The bot hands the whole job to a background helper, which works through `steps`. */
 function byHelper(steps: ModelEmulatorStep[]): ModelEmulatorStep[] {
@@ -300,8 +288,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     };
   }
 
-  // Text that looks like a credential, which a connector error would have redacted.
-  const body = "Edited. Door token=1234";
+  const body = "Edited.";
   const editedAnswer = (draft: OutgoingDraft) =>
     outgoingDraftSubmission(
       draft,
@@ -311,7 +298,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   const unedited = (draft: OutgoingDraft) =>
     outgoingDraftSubmission(draft, draft.values, outgoingDraftExtras(draft))!;
 
-  it("sends nothing, then sends the approved email once from a new card", async () => {
+  it("sends nothing, keeps the edits on the card, then sends once from a new card", async () => {
     const mail = await draftedEmail([sendsEmail, callsAgain, ends(/logId/)]);
     const { answer, card, cards, disk, effects, runIs } = mail;
     expect(card.draft).toMatchObject({
@@ -345,20 +332,23 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(mail.mail.sent).toEqual([]);
     expect(mail.mail.uploads).toEqual(["notes"]);
     await expect(effects()).resolves.toEqual(["completed", "intended"]);
-    const next = (await cards())[1]!;
-    expect(next.block.approvalEffectId).not.toBe(card.block.approvalEffectId);
-    expect(next.draft).toMatchObject({
+    const [answered, next] = await cards();
+    expect(answered!.draft).toMatchObject({
       values: { to: "taylor@example.test", subject: "Q4 report", body },
       bcc: ["books@example.test", "legal@example.test"],
+    });
+    expect(next!.block.approvalEffectId).not.toBe(card.block.approvalEffectId);
+    expect(next!.draft).toMatchObject({
+      values: card.draft.values,
+      bcc: card.draft.bcc,
       files: [{ hash: hashOf("notes") }, { hash: hashOf("second version") }],
     });
-    expect(next.draft.signature).toBeUndefined();
 
     // The new card does not take the old card's file.
-    await expect(answer(next.id, editedAnswer(card.draft))).rejects.toThrow();
+    await expect(answer(next!.id, editedAnswer(card.draft))).rejects.toThrow();
     const twice = await Promise.allSettled([
-      answer(next.id, unedited(next.draft)),
-      answer(next.id, unedited(next.draft)),
+      answer(next!.id, editedAnswer(next!.draft)),
+      answer(next!.id, editedAnswer(next!.draft)),
     ]);
     expect(twice.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
     await runIs("completed");
@@ -411,11 +401,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   }, 60_000);
 
   it("sends nothing when the file is gone", async () => {
-    const mail = await draftedEmail([
-      sendsEmail,
-      callsAgain,
-      ends(/q4\.pdf was not found on your computer/),
-    ]);
+    const mail = await draftedEmail([sendsEmail, ends(refused)]);
     mail.disk.content = undefined;
     await mail.answer(mail.card.id, unedited(mail.card.draft));
     await mail.runIs("completed");

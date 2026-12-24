@@ -29,7 +29,6 @@ import { approvedFileReader } from "./run-tool-drafts.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorExecutionName } from "./run-tool-selection.js";
-import { DRAFT_FILE_CHANGED } from "./run-tools-files.prompt.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -50,7 +49,6 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
   const { name, args, effectKey, connectorCall } = call;
   if (deps.connector) {
     let result: unknown = { error: `unknown tool ${name}` };
-    let fileChanged = false;
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     // An app the Space's owner stopped allowing since the run started is gone for this call.
@@ -66,9 +64,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
-        readComputerFile: approvedFileReader(ctx, call, () => {
-          fileChanged = true;
-        }),
+        readComputerFile: approvedFileReader(ctx, call),
       },
     )) {
       if (event.type === "app") {
@@ -111,8 +107,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
     }
-    // The approved call goes back beside the error, whose text the connector redacts and logs.
-    return call.finish(fileChanged ? { error: DRAFT_FILE_CHANGED, approved: args } : result);
+    return call.finish(result);
   }
   return call.finish({ error: `unknown tool ${name}` });
 }
