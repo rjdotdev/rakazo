@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { asSystem, createDb, provisionMessagingIdentity, runAsSystem } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { cancelScheduleFromTool, scheduleCreateError } from "../schedule-tools.js";
 import { runRoutineSooner } from "./schedule-sooner.js";
 
 const url = process.env.DATABASE_URL;
@@ -116,5 +117,33 @@ describePostgres("bringing a routine's next run forward (PostgreSQL)", () => {
     const { routine, deps, run, read } = await fixture(data);
     await expect(runRoutineSooner(deps, run, 60)).resolves.toHaveProperty("error");
     expect((await read()).nextRunAt).toEqual(routine.nextRunAt);
+  });
+
+  it("lets a routine that cancelled itself be replaced under its name in the same run", async () => {
+    const { routine } = await fixture({ name: "Weekly digest", endsAt: null });
+    const deps = {
+      prisma: system,
+      jobs: { cancel: vi.fn() },
+      events: {},
+    } as unknown as Parameters<typeof cancelScheduleFromTool>[0];
+    const replace = () =>
+      scheduleCreateError(deps, {
+        ...identity,
+        name: routine.name,
+        prompt: "fixture",
+        inChat: false,
+        sendToMessagingApp: undefined,
+        timezone: "UTC",
+        schedule: { every: 7, unit: "days" },
+        on: undefined,
+        endAt: undefined,
+      });
+    await expect(replace()).resolves.toContain("already scheduled");
+    await cancelScheduleFromTool(deps, {
+      ...identity,
+      ownRoutineId: routine.id,
+      name: routine.name,
+    });
+    await expect(replace()).resolves.toBeUndefined();
   });
 });

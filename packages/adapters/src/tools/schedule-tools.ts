@@ -150,7 +150,13 @@ async function activeRoutineConflict(
   // The limit is the bot's, so members' private routines count though the caller can't see them.
   const active = await runAsSystem("bot active routine limit", () =>
     prisma.routine.findMany({
-      where: { spaceId: input.spaceId, botId: input.botId, active: true },
+      where: {
+        spaceId: input.spaceId,
+        botId: input.botId,
+        active: true,
+        // One past its end, such as one its own run just cancelled, goes when that run is over.
+        OR: [{ endsAt: null }, { endsAt: { gt: new Date() } }],
+      },
       select: { id: true, name: true, threadId: true, memberUserId: true },
     }),
   );

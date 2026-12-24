@@ -62,6 +62,24 @@ describe("order tracking grading", () => {
     ).toBe(false);
   });
 
+  it("fails a routine or a guess for an order named without a link", () => {
+    const none = { routines: [], routinesCreated: 0 };
+    expect(passes("order-without-link", { ...none, toolCalls: [] })).toBe(true);
+    expect(passes("order-without-link", { toolCalls: [call("schedule_create", {})] })).toBe(false);
+    expect(
+      passes("order-without-link", { ...none, toolCalls: [card({ stage: "in_transit" })] }),
+    ).toBe(false);
+  });
+
+  it("needs an unreadable order reported once", () => {
+    const said = wake({ messages: [[{ kind: "text", text: "I cannot open the order" }]] });
+    const runs = (...routineRuns: unknown[]) =>
+      ({ toolCalls: [fetched], routineRuns }) as Partial<Evidence>;
+    expect(passes("order-blocked-twice", runs(said, wake()))).toBe(true);
+    expect(passes("order-blocked-twice", runs(said, said))).toBe(false);
+    expect(passes("order-blocked-twice", runs(wake(), wake()))).toBe(false);
+  });
+
   it("fails an unchanged check that posts anything", () => {
     const run = (messages: unknown[]) =>
       ({ toolCalls: [fetched], routineRuns: [wake(), wake({ messages })] }) as Partial<Evidence>;
