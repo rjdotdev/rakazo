@@ -2,6 +2,7 @@ import type { ConnectorEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
+import { toolAskFor } from "./run-tool-questions.js";
 import { connectorTool } from "./run-tools-integrations.js";
 
 const executed: Array<{ withApp?: boolean }> = [];
@@ -133,6 +134,15 @@ describe("connector tool with an MCP app", () => {
 
     expect(await connectorTool(ctx, call)).toEqual(result);
     expect(publishMessage).not.toHaveBeenCalled();
+  });
+
+  it("gives a daily check-in no app and nobody to ask", async () => {
+    const { ctx, call } = setup([{ type: "result", data: { content: [] } }]);
+    Object.assign(ctx, { source: { ownerStartedRun: true } });
+    Object.assign(ctx.run, { trigger: "routine", clientNonce: "strategic-initiative:bot-1:1" });
+    await connectorTool(ctx, call);
+    expect(executed.at(-1)?.withApp).toBe(false);
+    expect(toolAskFor(ctx)).toBeUndefined();
   });
 
   it("asks for the app only when the run posts cards", async () => {

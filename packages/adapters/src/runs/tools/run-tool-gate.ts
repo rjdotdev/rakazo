@@ -58,8 +58,7 @@ import type { PurchaseApproval } from "../../payments/purchase-gate.js";
 import { PURCHASE_CHECKED_TOOLS, purchaseApprovalOf } from "../../payments/purchase-gate.js";
 import { recoverNativeWrite } from "../../personal-calendar/recover-native-write.js";
 import { asksRoutineEvents } from "../../routines/routine-triggers.js";
-import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
-import { CHECK_IN_TOOL_REFUSAL } from "../../routines/strategic-initiative.prompt.js";
+import { checkInRefusal, isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { resolveCompletedSecretLeftover } from "../../secrets/run-secret.js";
 import { scheduleRunSecretsExpiry } from "../../secrets/run-secrets-expiry.js";
 import { RAKAZO_DOCS_URLS } from "../../tools/builtin-skills.prompt.js";
@@ -415,19 +414,17 @@ export async function gateToolCall(
       : ignoresAllowRules && resolvedRules.source === "always_allow"
         ? { ...resolvedRules, source: "default" as const }
         : resolvedRules;
-  // Nobody is watching a check-in, so a call that is not a declared read, or that would ask, stops
-  // here. The approval mode does not matter: Never ask would let a write through.
+  // A check-in only runs declared reads, whatever the approval mode: Never ask would pass a write.
   if (
     isStrategicInitiativeRun(run) &&
     viaConnector &&
     !toolDiscoveryRead &&
     (requiresApprovalByDefault ||
-      approvalResolved.decision !== "allow" ||
       !approvalToolNames.every(
         (toolName) => declaredReadOnlyFor(toolName) === true || vettedReadFor(toolName),
       ))
   )
-    return { result: refusal("daily_check_in_tool_not_allowed", CHECK_IN_TOOL_REFUSAL) };
+    return { result: checkInRefusal() };
   const reviewable = mode === "auto" && !mandatoryInAnyRun;
   const injectedReview = reviewable ? deps.autoReview : undefined;
   const reviewSettings = !reviewable || injectedReview ? null : await ctx.trust.loadApprovalModel();
@@ -736,6 +733,8 @@ export async function gateToolCall(
   if (context.signal.aborted) return { result: pauseForApproval(ctx) };
 
   const needsApproval = gateDecision === "ask";
+  // Nobody is watching a check-in, so it goes on without the call instead of posting a card.
+  if (needsApproval && isStrategicInitiativeRun(run)) return { result: checkInRefusal() };
   const call = createToolCall(ctx, {
     name,
     args: routineBaseline && !needsApproval ? { ...args, expected: routineBaseline } : args,

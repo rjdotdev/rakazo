@@ -5,6 +5,7 @@ import { BACKGROUND_HELPER_TRIGGER, deadlineSignal, displayName, isAbortError } 
 import { createSealedBoxKey } from "@rakazo/core/node/sealed-box";
 import { takeToolQuestionAnswer } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
+import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
 import { notifyRun } from "../lifecycle/run-notifications.js";
@@ -20,13 +21,14 @@ export const TOOL_QUESTION_WAIT_MS = 10 * 60_000;
  * Who a tool's server may ask mid-call: the person whose own message or routine in the app
  * started this run, including background helpers working for it. Webhooks, email, other bots
  * and chat-app channels, which cannot show the card, have nobody to ask, so their questions
- * are declined.
+ * are declined. A daily check-in asks only through its own proposal.
  */
 export function toolAskFor(ctx: RunContext): ToolAsk | undefined {
   if (
     !ctx.source?.ownerStartedRun ||
     ctx.source.messagingChannelRun ||
-    ctx.run.trigger === "messaging"
+    ctx.run.trigger === "messaging" ||
+    isStrategicInitiativeRun(ctx.run)
   )
     return undefined;
   return (question, signal) => askInRun(ctx, question, signal);

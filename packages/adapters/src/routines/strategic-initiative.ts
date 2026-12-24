@@ -17,9 +17,10 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectedContextFor } from "../integrations/connection-context.js";
 import { modelCreditBillingEnabled } from "../runs/turn/run-model.js";
+import { refusal } from "../runs/turn/tool-refusal.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { isLazyCatalogControlRoute } from "../tools/lazy-tool-catalog.js";
-import { initiativePrompt } from "./strategic-initiative.prompt.js";
+import { CHECK_IN_TOOL_REFUSAL, initiativePrompt } from "./strategic-initiative.prompt.js";
 
 const STRATEGIC_INITIATIVE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 // A failed check-in usually means the bot's model setup is broken; retrying daily only repeats it.
@@ -307,6 +308,9 @@ export function isStrategicInitiativeRun(input: {
   const nonce = input.clientNonce?.trim();
   return Boolean(nonce?.startsWith(`${STRATEGIC_INITIATIVE_NONCE_PREFIX}:`));
 }
+
+export const checkInRefusal = () =>
+  refusal("daily_check_in_tool_not_allowed", CHECK_IN_TOOL_REFUSAL);
 
 type StrategicTool = Pick<ConnectorTool, "name"> & Partial<ConnectorTool>;
 

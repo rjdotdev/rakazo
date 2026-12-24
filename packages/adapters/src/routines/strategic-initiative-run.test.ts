@@ -185,6 +185,9 @@ describe("daily check-in dispatch", () => {
       args?: Record<string, unknown>;
       resolved?: ConnectorTool;
       rules?: ActionApprovalRule[];
+      /** The mode is Auto, with a verdict already stored for the call. */
+      reviewed?: "ask" | "pass";
+      tainted?: boolean;
     } = {},
   ) {
     const ctx = {
@@ -193,10 +196,24 @@ describe("daily check-in dispatch", () => {
           attempt: { count: async () => 1 },
           externalEffect: {
             findUnique: async () => {
-              throw new Error("reached the effect");
+              // Reached only by a call that passed the read check.
+              if (!options.reviewed) throw new Error("reached the effect");
+              return {
+                id: "effect-1",
+                runId: "run-1",
+                spaceId: "space-1",
+                status: "intended",
+                reviewDecision: options.reviewed,
+              };
+            },
+            findMany: async () => [],
+            updateMany: async () => {
+              throw new Error("claimed the effect");
             },
           },
         },
+        events: { append: async () => undefined },
+        autoReview: {},
         connector: {
           resolveCall: async (call: ConnectorCall) =>
             options.resolved && {
@@ -221,7 +238,7 @@ describe("daily check-in dispatch", () => {
       context: { signal: new AbortController().signal },
       secrets: [],
       state: {
-        tainted: false,
+        tainted: options.tainted ?? false,
         reply: {},
         effects: { consumedIds: new Set(), counts: new Map(), occurrences: [] },
       },
@@ -229,7 +246,10 @@ describe("daily check-in dispatch", () => {
         searchResultUrls: new Set(),
         loadApprovalRules: async () => options.rules ?? [],
         // Never ask lets every other run write without a card.
-        loadAutoReviewPreference: async () => ({ enabled: false, skipApprovals: true }),
+        loadAutoReviewPreference: async () => ({
+          enabled: Boolean(options.reviewed),
+          skipApprovals: !options.reviewed,
+        }),
         loadTrustedConnectors: async () => new Set(),
         receivedOutsideMessage: async () => false,
       },
@@ -266,13 +286,17 @@ describe("daily check-in dispatch", () => {
     expect(await dispatch(batch)).toEqual(refused);
   });
 
-  it("refuses a read the user wants to be asked about", async () => {
+  it("goes on without a call that would post an approval card", async () => {
     const tool = inner("list_events", true);
-    expect(
-      await dispatch(tool, {
-        rules: [{ effect: "require_approval", matchKind: "tool", matchValue: tool.name }],
-      }),
-    ).toEqual(refused);
+    const search = wrapper("SEARCH_TOOLS", { toolDiscovery: true });
+    const asks = (name: string): ActionApprovalRule[] => [
+      { effect: "require_approval", matchKind: "tool", matchValue: name },
+    ];
+    expect(await dispatch(tool, { rules: asks(tool.name), reviewed: "ask" })).toEqual(refused);
+    expect(await dispatch(search, { rules: asks(search.name), reviewed: "ask" })).toEqual(refused);
+    // Another connection's result is in the run, so the approval model checks this read.
+    expect(await dispatch(tool, { tainted: true, reviewed: "ask" })).toEqual(refused);
+    expect(await dispatch(tool, { tainted: true, reviewed: "pass" })).toBe("claimed the effect");
   });
 });
 
