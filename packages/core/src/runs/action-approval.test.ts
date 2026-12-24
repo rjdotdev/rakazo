@@ -1261,6 +1261,8 @@ describe("ownComputerActionNeedsReview", () => {
       await expect(review("show_products", { items })).resolves.toBe(true);
       await expect(review("show_products", { items }, no)).resolves.toBe(false);
     }
+    const tracked = { items: [], shipment: { trackingHref: "https://track.example.net/7" } };
+    await expect(review("show_products", tracked)).resolves.toBe(true);
   });
 
   it("reviews show_products whose accepted address is spelled differently from its HTTPS form", async () => {

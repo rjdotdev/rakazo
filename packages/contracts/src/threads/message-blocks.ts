@@ -69,11 +69,41 @@ export const ProductItemSchema = z.strictObject({
   variant: z.string().trim().min(1).max(120).optional(),
 });
 
+const SHIPMENT_STAGES = [
+  "ordered",
+  "in_transit",
+  "out_for_delivery",
+  "delivered",
+  "cancelled",
+] as const;
+/** The order the items belong to. A missing stage or date is unknown, never a guess. */
+const ShipmentInputSchema = z.strictObject({
+  orderNumber: z.string().trim().min(1).max(120).optional(),
+  stage: z.enum(SHIPMENT_STAGES).optional(),
+  arrival: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .refine((day) => z.iso.date().safeParse(day).success, "Not a calendar date")
+    .optional(),
+  carrier: z.string().trim().min(1).max(120).optional(),
+  trackingHref: z.string().max(2_048).optional(),
+});
+const ShipmentSchema = ShipmentInputSchema.extend({
+  /** When the run that read these details started, set by the server. */
+  checkedAt: z.iso.datetime(),
+});
+export type Shipment = z.infer<typeof ShipmentSchema>;
+
 const MAX_PRODUCTS = 10;
 export const ProductsInputSchema = z.strictObject({
   items: z.array(ProductItemSchema).min(1).max(MAX_PRODUCTS),
+  shipment: ShipmentInputSchema.optional(),
 });
-export const ProductsBlock = ProductsInputSchema.extend({ kind: z.literal("products") });
+export const ProductsBlock = ProductsInputSchema.extend({
+  kind: z.literal("products"),
+  shipment: ShipmentSchema.optional(),
+});
+export type ProductsBlock = z.infer<typeof ProductsBlock>;
 export type ProductItem = z.infer<typeof ProductItemSchema>;
 
 /** What a routine row in the chat says happened. */

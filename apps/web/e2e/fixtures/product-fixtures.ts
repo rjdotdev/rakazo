@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, Shipment } from "@rakazo/contracts";
 
 // Served by the dev server, so product cards show real photos without reaching the web.
 // Cards load only https photos; the spec serves this host from the gallery's own files.
@@ -99,7 +99,7 @@ const restockProductCards: MessageBlock = {
 };
 
 // The gallery's restock scenario: a sold-out card with a variant beside an in-stock one.
-export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
   user("Can you find me a travel tumbler?"),
   bot([
     { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
@@ -134,3 +134,103 @@ export const hotelCards: MessageBlock = {
     },
   ].map((item) => ({ ...item, isHotel: true, images: [], variant: "May 12–15 · 2 guests" })),
 };
+
+const shipmentCard = (
+  order: { store: string; site: string; items: [title: string, photo: string][] },
+  shipment: Omit<Shipment, "checkedAt">,
+  checkedHoursAgo: number,
+): MessageBlock => ({
+  kind: "products",
+  items: order.items.map(([title, photo]) => ({
+    title,
+    store: order.store,
+    orderHref: `https://${order.site}/orders/1`,
+    images: [productPhoto(photo)],
+  })),
+  shipment: {
+    ...shipment,
+    checkedAt: new Date(Date.now() - checkedHoursAgo * 3_600_000).toISOString(),
+  },
+});
+
+const trailOrder = {
+  store: "Trail Supply",
+  site: "trailsupply.example.test",
+  items: [
+    ["Trail tumbler 30 oz with straw lid", "tumbler-1"],
+    ["Metro travel mug 16 oz", "mug-1"],
+    ["Summit insulated flask 32 oz", "flask-1"],
+  ] as [string, string][],
+};
+const trackingHref = "https://parcelpost.example.test/track/1";
+
+// The gallery's shipment scenario: an order whose first card folds under its next check, one with
+// nothing known yet, one out for delivery and one delivered.
+const shipmentChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("I ordered a tumbler, a mug and a flask from Trail Supply, order TS-1042."),
+  bot([shipmentCard(trailOrder, { orderNumber: "TS-1042", stage: "ordered" }, 26)]),
+  bot([
+    { kind: "text", text: "Your Trail Supply order has shipped with Parcel Post." },
+    shipmentCard(
+      trailOrder,
+      {
+        orderNumber: "TS-1042",
+        stage: "in_transit",
+        arrival: "2026-12-29",
+        carrier: "Parcel Post",
+        trackingHref,
+      },
+      2,
+    ),
+  ]),
+  bot([
+    shipmentCard(
+      {
+        store: "Summit Gear",
+        site: "summitgear.example.test",
+        items: [["Summit insulated flask 32 oz", "flask-2"]],
+      },
+      { orderNumber: "SG-88-20417" },
+      1,
+    ),
+  ]),
+  bot([
+    shipmentCard(
+      {
+        store: "Metro Goods",
+        site: "metrogoods.example.test",
+        items: [["Metro travel mug 16 oz", "mug-2"]],
+      },
+      {
+        orderNumber: "M-5531",
+        stage: "out_for_delivery",
+        arrival: "2026-12-24",
+        carrier: "City Couriers",
+        trackingHref,
+      },
+      0,
+    ),
+  ]),
+  bot([
+    shipmentCard(
+      {
+        store: "Camp Co",
+        site: "campco.example.test",
+        items: [["Pocket thermos 12 oz", "thermos-1"]],
+      },
+      {
+        orderNumber: "1042",
+        stage: "delivered",
+        arrival: "2026-12-23",
+        carrier: "Parcel Post",
+        trackingHref,
+      },
+      5,
+    ),
+  ]),
+];
+
+export const productChats = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  { id: "restock", label: "Restock", messages: restockChat(user, bot) },
+  { id: "shipments", label: "Shipments", messages: shipmentChat(user, bot) },
+];

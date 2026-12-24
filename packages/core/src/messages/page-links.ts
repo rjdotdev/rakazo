@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ProductsBlock } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
@@ -154,35 +154,59 @@ export function uniquePages<T extends { id: string }>(pages: readonly T[]): T[] 
   return pages.filter((page) => !seen.has(page.id) && Boolean(seen.add(page.id)));
 }
 
+type FoldingCard = { pageId: string; version: number } | Pick<ProductsBlock, "items" | "shipment">;
+
 /**
- * Each page's newest card in a thread, as `messageId:version`. `ownerOf` names the message a
- * card is drawn under where page-only messages fold into the reply after them.
+ * What a card shows and which reading of it: a page's id and version, or an order's exact store
+ * and number and when it was checked. A shipment missing either could be any order, so it has none.
+ */
+function cardReading(card: FoldingCard): { subject: string; reading: string } | undefined {
+  if ("pageId" in card) return { subject: card.pageId, reading: String(card.version) };
+  const store = card.items[0]?.store;
+  const { orderNumber, checkedAt } = card.shipment ?? {};
+  if (!store || !orderNumber || !checkedAt) return undefined;
+  return { subject: JSON.stringify([store, orderNumber]), reading: checkedAt };
+}
+
+/**
+ * Each page's newest card in a thread, as `messageId:version`, and each order's, as
+ * `messageId:checkedAt`. `ownerOf` names the message a card is drawn under where page-only
+ * messages fold into the reply after them. An order's newest card is its latest check, which a
+ * slower run can post before an older one.
  */
 export function newestPageCards(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
   ownerOf: (messageId: string) => string = (id) => id,
 ): Map<string, string> {
   const newest = new Map<string, string>();
+  const checked = new Map<string, string>();
   for (const message of messages) {
     for (const block of message.blocks) {
-      if (block.kind === "page")
-        newest.set(block.pageId, `${ownerOf(message.id)}:${block.version}`);
+      if (block.kind !== "page" && block.kind !== "products") continue;
+      const card = cardReading(block);
+      if (!card) continue;
+      if (block.kind === "products") {
+        if (card.reading < (checked.get(card.subject) ?? "")) continue;
+        checked.set(card.subject, card.reading);
+      }
+      newest.set(card.subject, `${ownerOf(message.id)}:${card.reading}`);
     }
   }
   return newest;
 }
 
 /**
- * Whether a later card in the same thread shows this page, so this one reads "Updated below".
+ * Whether another card in the same thread is newer, so this one reads "Updated below".
  * A newer version saved with no card here, such as a routine's refresh, does not count.
  */
 export function pageCardSuperseded(
   newest: ReadonlyMap<string, string>,
   messageId: string,
-  block: { pageId: string; version: number },
+  block: FoldingCard,
 ): boolean {
-  const latest = newest.get(block.pageId);
-  return latest !== undefined && latest !== `${messageId}:${block.version}`;
+  const card = cardReading(block);
+  const latest = card && newest.get(card.subject);
+  return latest !== undefined && latest !== `${messageId}:${card?.reading}`;
 }
 
 /** The newest card for the page: a reply to it gives the bot an id that outlives renames. */

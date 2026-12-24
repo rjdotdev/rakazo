@@ -53,7 +53,6 @@ export function ProductsBlockView({
   actionProps: MessageActionProps;
   cart: { messageId: string; offset: number };
 }) {
-  const { t } = useLingui();
   const offerText = useContext(ComposerOfferContext);
   const readOnly = useThreadReadOnly() || !offerText;
   const cartItems = useContext(ThreadCartContext);
@@ -71,16 +70,8 @@ export function ProductsBlockView({
       };
   const tokens = useMobileTokens();
   const { width: screenWidth } = useWindowDimensions();
-  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
-  // reader's choice about web images.
-  const loadRemote = useContext(RemoteImagesContext);
-  const [, setRevision] = useState(0);
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
-  const loads = (src: string) => !failed.has(src) && remoteImageRenders(src, loadRemote, false);
   // A card shows its first photo that loads, so only a card with none waits for the reader.
-  const held = items.flatMap((item) =>
-    productPhotos(item).some(loads) ? [] : productPhotos(item).filter((src) => !failed.has(src)),
-  );
+  const { loads, onFail, showPhotos } = useRemotePhotos(items.map(productPhotos));
   const frame = useRef<ViewInstance>(null);
   const [bleed, setBleed] = useState(0);
   const cardWidth = Math.min(Math.round(screenWidth * 0.6), CARD_MAX_WIDTH);
@@ -116,7 +107,7 @@ export function ProductsBlockView({
               onNotifyRestock={onNotifyRestock}
               tokens={tokens}
               loads={loads}
-              onFail={(src) => setFailed((current) => new Set(current).add(src))}
+              onFail={onFail}
               onBuy={entryId && onBuy ? () => cartItems?.buy?.(entryId) : onBuy}
               buyDisabled={Boolean(entryId && !cartItems?.buy)}
               inCart={cartItems ? Boolean(entryId) : undefined}
@@ -128,20 +119,38 @@ export function ProductsBlockView({
           );
         })}
       </ScrollView>
-      {held.length > 0 && (
-        <NativeActionButton
-          label={t`Show photos`}
-          prominence="secondary"
-          size="compact"
-          onPress={() => {
-            for (const src of held) markRemoteImageLoaded(src);
-            setRevision((revision) => revision + 1);
-          }}
-          style={styles.showPhotos}
-        />
-      )}
+      {showPhotos}
     </View>
   );
+}
+
+/**
+ * The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+ * reader's choice about web images, with a button for each set of photos that shows none.
+ */
+export function useRemotePhotos(sets: readonly (readonly string[])[]) {
+  const { t } = useLingui();
+  const loadRemote = useContext(RemoteImagesContext);
+  const [, setRevision] = useState(0);
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const loads = (src: string) => !failed.has(src) && remoteImageRenders(src, loadRemote, false);
+  const held = sets.flatMap((photos) =>
+    photos.some(loads) ? [] : photos.filter((src) => !failed.has(src)),
+  );
+  const showPhotos = held.length > 0 && (
+    <NativeActionButton
+      label={t`Show photos`}
+      prominence="secondary"
+      size="compact"
+      onPress={() => {
+        for (const src of held) markRemoteImageLoaded(src);
+        setRevision((revision) => revision + 1);
+      }}
+      style={styles.showPhotos}
+    />
+  );
+  const onFail = (src: string) => setFailed((current) => new Set(current).add(src));
+  return { loads, onFail, showPhotos };
 }
 
 function ProductCard({
@@ -370,19 +379,33 @@ function ProductMeta({ item, tokens }: { item: ProductItem; tokens: ColorTokens 
   );
 }
 
-/** The store's site icon, or its first letter when there is none. */
 function StoreMark({
   item,
-  size,
-  radius,
-  tokens,
+  ...props
 }: {
   item: ProductItem;
   size: number;
   radius: number;
   tokens: ColorTokens;
 }) {
-  const favicon = useLinkFavicon(item.href ?? "");
+  return <SiteMark href={item.href} name={productStoreName(item) ?? item.title} {...props} />;
+}
+
+/** A site's icon, or its name's first letter when there is none. */
+export function SiteMark({
+  href = "",
+  name,
+  size,
+  radius,
+  tokens,
+}: {
+  href: string | undefined;
+  name: string;
+  size: number;
+  radius: number;
+  tokens: ColorTokens;
+}) {
+  const favicon = useLinkFavicon(href);
   const box = { width: size, height: size, borderRadius: radius };
   return (
     <View
@@ -411,7 +434,7 @@ function StoreMark({
           style={[styles.letter, { fontSize: size / 2, color: tokens.mutedForeground }]}
           allowFontScaling={false}
         >
-          {Array.from(productStoreName(item) ?? item.title)[0]?.toUpperCase()}
+          {Array.from(name)[0]?.toUpperCase()}
         </Text>
       )}
     </View>

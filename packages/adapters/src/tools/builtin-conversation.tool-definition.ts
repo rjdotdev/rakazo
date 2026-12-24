@@ -282,7 +282,7 @@ export const conversationTools: ConnectorTool[] = [
   {
     name: "show_products",
     description:
-      "Show product or hotel cards. Only show listings you found. Copy exact links (href), prices and photos (images, best first) from the source. Use [] for missing photos and omit unknown prices. For hotels set isHotel: true, price to the nightly rate and variant to known dates and guests. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. The cards show only these details, so say why you picked each one in your reply.",
+      "Show product or hotel cards. Only show listings you found. Copy exact links (href), prices and photos (images, best first) from the source. Use [] for missing photos and omit unknown prices. For hotels set isHotel: true, price to the nightly rate and variant to known dates and guests. Set inStock: false for sold-out items. For an item already ordered, add the order's page as orderHref. For one order's status, pass its items with shipment: copy orderNumber, stage, arrival (YYYY-MM-DD; the last day of a range, or the day it was delivered), carrier and trackingHref from the source, omit what it does not state, and never guess. If it comes in several parcels, give the next one due. Keep each order's store and orderNumber spelled the same on every card, so a new card replaces the last. The cards show only these details, so say why you picked each one in your reply.",
     inputSchema: z.toJSONSchema(ProductsInputSchema, { io: "input" }),
   },
   {

@@ -1,4 +1,4 @@
-import type { ProductItem } from "@rakazo/contracts";
+import type { ProductItem, Shipment } from "@rakazo/contracts";
 import { isBlockedHostname, isRoutineWatchHttpsUrl, normalizeHost } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
 import { flatProductText } from "./product-text.js";
@@ -79,5 +79,30 @@ export function productRestockCard(
     soldOut,
     outOfStockBadge: soldOut && !item.badge,
     watchUrl: soldOut ? restockWatchUrl(item.href) : undefined,
+  };
+}
+
+const SHIPMENT_PROGRESS = {
+  ordered: 0.1,
+  in_transit: 0.5,
+  out_for_delivery: 0.85,
+  delivered: 1,
+  cancelled: undefined,
+} satisfies Record<NonNullable<Shipment["stage"]>, number | undefined>;
+
+const MAX_SHIPMENT_PHOTOS = 4;
+
+/** What a shipment card shows of an order; no progress when its stage is unknown or it is off. */
+export function shipmentCard(items: readonly ProductItem[], shipment: Shipment) {
+  return {
+    store: items[0] && productStoreName(items[0]),
+    titles: items.map((item) => item.title).join(", "),
+    photos: [...new Set(items.flatMap((item) => productPhotos(item).slice(0, 1)))].slice(
+      0,
+      MAX_SHIPMENT_PHOTOS,
+    ),
+    orderHref: items.map((item) => productLinkHref(item.orderHref)).find(Boolean),
+    trackingHref: productLinkHref(shipment.trackingHref),
+    progress: shipment.stage && SHIPMENT_PROGRESS[shipment.stage],
   };
 }

@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ProductsBlock } from "@rakazo/contracts";
 import { newestPageCards, pageCardSuperseded } from "@rakazo/core";
 
 export type PageBlock = Extract<MessageBlock, { kind: "page" }>;
@@ -29,10 +29,10 @@ export function projectPageCards<
     visibleMessages: messages.filter((message) => !foldedInto.has(message.id)),
     pages,
     foldedInto,
-    /** Changes only when a card becomes the newest one for its page. */
+    /** Changes only when a card becomes the newest one for its page or order. */
     cardsKey: [...lastCard].join(" "),
-    /** Whether a later card in this thread shows the same page. */
-    isSuperseded: (messageId: string, block: PageBlock) =>
+    /** Whether a newer card in this thread shows the same page or order. */
+    isSuperseded: (messageId: string, block: PageBlock | ProductsBlock) =>
       pageCardSuperseded(lastCard, messageId, block),
   };
 }

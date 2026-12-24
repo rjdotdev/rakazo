@@ -34,6 +34,7 @@ import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
+  checkSoonerFromTool,
   commandWatchFromTool,
   compactScheduleInput,
   createScheduleFromTool,
@@ -313,6 +314,9 @@ export const taskTools: ToolHandlers = {
       name: args.name ? String(args.name) : undefined,
     });
     return call.finish(cancelled);
+  },
+  async check_sooner(ctx, call) {
+    return call.finish(await checkSoonerFromTool(ctx.deps, ctx.run, call.args.minutes));
   },
   async skill_read(ctx, call) {
     const { deps, run } = ctx;

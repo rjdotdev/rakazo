@@ -34,6 +34,7 @@ import { useSpaceQueries } from "../../lib/query/query";
 import { rpc } from "../../lib/query/rpc";
 import { ArtifactImage, ChartBlockView } from "../shell/chat/message-cards";
 import { ProductsBlockView } from "../shell/chat/products-block";
+import { ShipmentCard } from "../shell/chat/shipment-card";
 
 /**
  * Full-screen view-only transcript of a bot-to-bot exchange.
@@ -235,6 +236,13 @@ export function PeerMessagesOverlay({
                             name={block.name}
                             spec={block.spec}
                             data={block.data}
+                          />
+                        ) : block.kind === "products" && block.shipment ? (
+                          <ShipmentCard
+                            key={index}
+                            items={block.items}
+                            shipment={block.shipment}
+                            updated={pageCardSuperseded(newestPages, peerMessage.messageId, block)}
                           />
                         ) : block.kind === "products" ? (
                           <ProductsBlockView key={index} items={block.items} />

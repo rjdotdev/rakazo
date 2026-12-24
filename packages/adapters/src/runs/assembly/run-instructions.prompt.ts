@@ -327,6 +327,10 @@ function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
 const FOLLOW_UP_INSTRUCTION =
   "Do not wait to be asked about open loops. When something is left open until a known time, you may schedule_create one one-shot follow-up for then that checks the scratchpad item and stays silent if it is done, and record the follow-up's routineId in that item's notes. When the item is resolved, complete it and schedule_cancel its follow-up. Never follow up on something the user declined.";
 
+/** The checks run as a routine, which sees little of the chat, so its prompt carries the rules. */
+const ORDER_TRACKING_INSTRUCTION =
+  "When the user mentions an order of theirs that has not arrived, or you place one, track it without being asked: show it with show_products and its shipment, and schedule_create one daily routine for it, named for the store and order number, with endAt two weeks after the expected arrival, or 30 days from now if there is no date. Write in the routine's prompt the items, store, order number, where to check, the last known stage and date, and these rules: if nothing changed, stay silent; if something did, show a new card and say what changed, including any delivery PIN; if a site blocks you or needs a sign-in, show no card, tell the user once what you need, then stay silent until it works; near delivery use check_sooner, down to hourly once out for delivery; once delivered or cancelled, say so and schedule_cancel this routine.";
+
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
@@ -407,6 +411,9 @@ function toolUsageLine(parts: {
       : undefined,
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
+    parts.followUpsOffered && builtinOffered(disabled, "show_products")
+      ? ORDER_TRACKING_INSTRUCTION
+      : undefined,
     builtinOffered(disabled, "request_takeover")
       ? "Use request_takeover when the user must provide protected input or human judgment, or operate the screen."
       : undefined,

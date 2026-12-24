@@ -135,6 +135,28 @@ describe("productTextLines", () => {
     ]);
     expect(productTextLines(block, { links: false })).toEqual(["Shoe"]);
   });
+
+  it("adds a shipment's line, and says when its stage is unknown", () => {
+    const lines = (shipment: object) =>
+      productTextLines({
+        kind: "products",
+        items: [{ title: "Shoe", images: [] }],
+        shipment: { checkedAt: "2026-12-24T08:00:00.000Z", ...shipment },
+      });
+    expect(
+      lines({
+        orderNumber: "7",
+        stage: "in_transit",
+        arrival: "2026-12-29",
+        carrier: "Parcel Post",
+        trackingHref: "https://track.example.test/7",
+      }),
+    ).toEqual([
+      "Shoe",
+      "Shipment: in transit, arrives 2026-12-29, Parcel Post, order 7 (track: https://track.example.test/7)",
+    ]);
+    expect(lines({})).toEqual(["Shoe", "Shipment: status unknown"]);
+  });
 });
 
 describe("productRestockCard", () => {

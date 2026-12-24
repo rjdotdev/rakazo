@@ -379,6 +379,66 @@ describe("show_products", () => {
     });
   });
 
+  describe("with a shipment", () => {
+    const startedAt = new Date("2026-12-24T08:00:00.000Z");
+    const findUniqueOrThrow = vi.fn(async () => ({ startedAt, createdAt: new Date(0) }));
+    const ship = (args: object) =>
+      fileTools.show_products!(
+        {
+          run: { ...run, id: "run-1" },
+          deps: { prisma: { run: { findUniqueOrThrow } } },
+          secrets: ["synthetic-secret-value"],
+        } as unknown as RunContext,
+        { args, finish: async (result: unknown) => result } as unknown as ToolCall,
+      );
+    const href = "https://shop.example.test/mug";
+
+    it("dates the check by the run's start, and offers no link to buy the items again", async () => {
+      await ship({
+        items: [{ title: "Mug", href, images: [], store: "Shop" }],
+        shipment: { orderNumber: " 7 ", stage: "in_transit", arrival: "2026-12-29" },
+      });
+      expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+        kind: "products",
+        items: [{ title: "Mug", images: [], store: "Shop" }],
+        shipment: {
+          orderNumber: "7",
+          stage: "in_transit",
+          arrival: "2026-12-29",
+          checkedAt: startedAt.toISOString(),
+        },
+      });
+    });
+
+    it("drops an unsafe tracking link and redacts secrets", async () => {
+      for (const trackingHref of [
+        "http://track.example.test/7",
+        "https://track.example.test/7?t=synthetic-secret-value",
+      ])
+        await ship({
+          items: [{ title: "Mug", images: [] }],
+          shipment: { carrier: "Post synthetic-secret-value", trackingHref },
+        });
+      for (const [, , , blocks] of vi.mocked(publishMessage).mock.calls)
+        expect(blocks[0]).toMatchObject({
+          shipment: { carrier: "Post [redacted]", trackingHref: undefined },
+        });
+      expect(publishMessage).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      { stage: "lost" },
+      { arrival: "2026-02-30" },
+      { arrival: "Tuesday" },
+      { checkedAt: "2030-01-01T00:00:00.000Z" },
+    ])("shows no card for %o", async (shipment) => {
+      await expect(ship({ items: [{ title: "Mug", images: [] }], shipment })).resolves.toEqual({
+        error: expect.any(String),
+      });
+      expect(publishMessage).not.toHaveBeenCalled();
+    });
+  });
+
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";
     await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);

@@ -72,6 +72,7 @@ import type { MessageRowActions } from "./message-row";
 import { PeerReceiptLine } from "./peer-receipt-line";
 import { ProductsBlockView } from "./products-block";
 import { RoutineEventRows } from "./routine-event-row";
+import { ShipmentCard } from "./shipment-card";
 import { isSpecialMessageBlock, SpecialMessageCard } from "./special-message-card";
 
 export type MessageActionProps = Pick<
@@ -177,6 +178,16 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           messageId={message.id}
           target={target}
           canAnswer={props.canAnswer}
+        />
+      );
+    if (first.kind === "products" && first.shipment)
+      return (
+        <ShipmentCard
+          key={`shipment-${index}`}
+          items={first.items}
+          shipment={first.shipment}
+          messageId={message.id}
+          actionProps={props.actionProps}
         />
       );
     if (first.kind === "products")

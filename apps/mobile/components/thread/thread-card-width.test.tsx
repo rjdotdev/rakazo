@@ -2,7 +2,7 @@
 
 import { i18n } from "@lingui/core";
 import type { MessageBlock } from "@rakazo/contracts";
-import { separateAskAnswers } from "@rakazo/core";
+import { newestPageCards, separateAskAnswers } from "@rakazo/core";
 import type { ComponentProps, ReactNode, Ref } from "react";
 import { act, createContext } from "react";
 import type { Root } from "react-dom/client";
@@ -205,7 +205,10 @@ vi.mock("../media/audio-attachment", () => ({ AudioAttachment: () => null }));
 vi.mock("../cards/ChoiceCard", () => ({ ChoiceCard: () => null }));
 vi.mock("../cards/ImportSetupCard", () => ({ ImportSetupCard: () => null }));
 vi.mock("../cards/ComputerCard", () => ({ ComputerCard: () => null }));
-vi.mock("../../lib/pages/page-card", () => ({ PageCard: () => null }));
+vi.mock("../../lib/pages/page-card", async () => {
+  const { createContext } = await import("react");
+  return { PageCard: () => null, NewestPageCards: createContext(new Map()) };
+});
 vi.mock("../media/inline-image-attachment", () => ({
   InlineImageAttachment: ({ name, onOpen }: { name: string; onOpen: () => void }) => (
     <button type="button" aria-label={name} onClick={onOpen} />
@@ -246,6 +249,7 @@ vi.mock("../../lib/api/api", async (original) => ({
 import { RemoteImagesContext } from "@rakazo/chat-ui/native";
 import { rpc } from "../../lib/api/api";
 import { ComposerOfferContext, subscribeComposerOffer } from "../../lib/composer/composer-offer";
+import { NewestPageCards } from "../../lib/pages/page-card";
 import { ThreadReadOnlyContext } from "../../lib/thread/thread-read-only";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
 import { MessageBubble } from "./message-bubble";
@@ -641,6 +645,42 @@ describe("thread cards", () => {
       expect.stringContaining("May 12–15, two guests"),
     );
     expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
+  it("shows an order's shipment, and folds it once a newer check is in the chat", () => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    linkConfirm.mockClear();
+    const trackingHref = "https://track.example.test/7";
+    const shipment = (checkedAt: string): MessageBlock => ({
+      kind: "products",
+      items: [{ title: "Kettle", store: "Trail Supply", images: [] }],
+      shipment: { orderNumber: "TS-7", stage: "in_transit", trackingHref, checkedAt },
+    });
+    const older = shipment("2026-12-24T08:00:00.000Z");
+    renderBlocks([older]);
+    for (const detail of ["In transit", "Trail Supply", "TS-7", "Kettle"])
+      expect(container.textContent).toContain(detail);
+    const track = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Track package",
+    );
+    act(() => track!.click());
+    expect(linkConfirm).toHaveBeenCalledExactlyOnceWith(trackingHref);
+
+    const newest = newestPageCards([
+      { id: "message-1", blocks: [older] },
+      { id: "message-2", blocks: [shipment("2026-12-24T09:00:00.000Z")] },
+    ]);
+    act(() =>
+      root.render(
+        <NewestPageCards.Provider value={newest}>
+          <Bubble message={{ id: "message-1", role: "bot", blocks: [older] }} />
+        </NewestPageCards.Provider>,
+      ),
+    );
+    expect(container.textContent).toContain("TS-7");
+    expect(container.textContent).toContain("Updated below");
+    expect(container.textContent).not.toContain("In transit");
   });
 
   const soldOut: MessageBlock = {

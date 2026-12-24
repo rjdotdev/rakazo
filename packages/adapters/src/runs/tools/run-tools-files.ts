@@ -531,6 +531,7 @@ export const fileTools: ToolHandlers = {
     };
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const { shipment } = parsed.data;
     const items = parsed.data.items.map(
       ({
         title,
@@ -554,7 +555,7 @@ export const fileTools: ToolHandlers = {
           store: clean(store),
           // Cards offer to buy a linked item with no order page, so an item already ordered whose
           // order page is dropped loses its link too rather than offer a second purchase.
-          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          href: shipment || (orderHref?.trim() && !order) ? undefined : safeUrl(href),
           orderHref: order,
           isHotel,
           images: [
@@ -570,7 +571,7 @@ export const fileTools: ToolHandlers = {
     // Drop items left without a safe listing or photo,
     // and any whose clean fields still join into a secret in the line text readers show.
     const usable = items.flatMap((item) => {
-      if (!item.href && !item.orderHref && !item.images.length) return [];
+      if (!shipment && !item.href && !item.orderHref && !item.images.length) return [];
       const checked = ProductItemSchema.safeParse(item);
       return checked.success &&
         !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
@@ -584,9 +585,28 @@ export const fileTools: ToolHandlers = {
           ? z.prettifyError(checked.error)
           : "No product can be shown: each needs a title and an HTTPS link or photo.",
       });
+    // A run reads its sources after it starts, so its start never makes a result look newer than
+    // it is, however late the card posts.
+    const checkedRun =
+      shipment &&
+      (await deps.prisma.run.findUniqueOrThrow({
+        where: { id: run.id },
+        select: { startedAt: true, createdAt: true },
+      }));
     // Readers also join the items (one line each, or titles in a reply preview), which can form
     // a secret no single item holds.
-    const block = { kind: "products" as const, ...checked.data };
+    const block = {
+      kind: "products" as const,
+      items: checked.data.items,
+      shipment: checkedRun && {
+        orderNumber: clean(shipment.orderNumber),
+        stage: shipment.stage,
+        arrival: shipment.arrival,
+        carrier: clean(shipment.carrier),
+        trackingHref: safeUrl(shipment.trackingHref),
+        checkedAt: (checkedRun.startedAt ?? checkedRun.createdAt).toISOString(),
+      },
+    };
     if (
       containsSecret(
         [selectableMessageText({ blocks: [block] }), messageReplyPreview([block], "bot").text],

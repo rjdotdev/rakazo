@@ -9,6 +9,7 @@ import type {
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
+  ProductsBlock,
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
@@ -89,6 +90,10 @@ const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
 );
 
+const ShipmentCard = lazyComponent(() =>
+  import("./shipment-card").then((module) => module.ShipmentCard),
+);
+
 const McpAppCard = lazyComponent(() =>
   import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
 );
@@ -157,7 +162,7 @@ export const MessageView = memo(function MessageView({
   /** Pages saved just before this reply, drawn under its text. */
   pages?: readonly PageBlock[];
   /** Whether a later card in the chat shows the same page. */
-  isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
+  isPageSuperseded?: (messageId: string, block: PageBlock | ProductsBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
     text: CardAnswer["answer"],
@@ -607,6 +612,19 @@ export const MessageView = memo(function MessageView({
                 block={block}
                 updated={isPageSuperseded?.(message.id, block) ?? false}
               />
+            );
+          }
+          if (block.kind === "products" && block.shipment) {
+            return (
+              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <ShipmentCard
+                    items={block.items}
+                    shipment={block.shipment}
+                    updated={isPageSuperseded?.(message.id, block) ?? false}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             );
           }
           if (block.kind === "products") {
