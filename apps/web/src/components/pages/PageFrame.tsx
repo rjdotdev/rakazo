@@ -14,6 +14,7 @@ import {
   pageSourceRequest,
   pageStateRequest,
 } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import type { CSSProperties } from "react";
 import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
@@ -22,7 +23,8 @@ import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 
 /** For actions that go on in the app, which a fullscreen page covers. */
 function leaveFullscreen() {
-  if (document.fullscreenElement) void document.exitFullscreen();
+  if (document.fullscreenElement)
+    void bestEffort("leave page fullscreen", document.exitFullscreen());
 }
 
 /**

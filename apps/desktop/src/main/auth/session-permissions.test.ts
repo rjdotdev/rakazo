@@ -19,6 +19,10 @@ function policyFixture(url = appUrl) {
     session,
     isDestroyed: vi.fn(() => false),
     getURL: vi.fn(() => url),
+    focusedFrame: {
+      url: "about:srcdoc",
+      parent: { url: new URL("/html-viewer.html", url).href },
+    },
   } as unknown as WebContents;
   let app: { webContents: WebContents; url: string } | null = { webContents: contents, url };
   const panel = { ...contents } as WebContents;
@@ -232,6 +236,10 @@ describe("desktop session permissions", () => {
     const popup = { ...policy.contents, getURL: () => providerUrl } as WebContents;
     expect(policy.request("fullscreen", { requestingUrl: providerUrl }, popup)).toBe(false);
     expect(policy.request("pointerLock", pageFrame, popup)).toBe(false);
+    const screen = { url: "about:srcdoc", parent: { url: new URL("/novnc/", appUrl).href } };
+    Object.assign(policy.contents, { focusedFrame: screen });
+    expect(policy.request("fullscreen", pageFrame)).toBe(false);
+    expect(policy.request("pointerLock", pageFrame)).toBe(false);
   });
 
   it("handles origin-only notification checks without allowing other capabilities", () => {

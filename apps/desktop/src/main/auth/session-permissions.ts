@@ -1,3 +1,4 @@
+import { HTML_VIEWER_PATH } from "@rakazo/contracts/content-security-policy";
 import { secureHttpOrigin as httpOrigin } from "@rakazo/contracts/network-host";
 import type { Session, WebContents } from "electron";
 
@@ -28,10 +29,12 @@ export function installSessionPermissions(
 
   targetSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const app = currentApp(permission, details.requestingUrl, contents);
-    // Only an opened Page's srcdoc frame can ask: its iframes alone allow fullscreen and pointer lock.
+    // A computer screen can hold srcdoc frames too, so the focused one must be the Page viewer's.
     const pageScreen =
       (permission === "fullscreen" || permission === "pointerLock") &&
-      details.requestingUrl === "about:srcdoc";
+      details.requestingUrl === "about:srcdoc" &&
+      contents.focusedFrame?.url === "about:srcdoc" &&
+      contents.focusedFrame.parent?.url === `${app?.origin}${HTML_VIEWER_PATH}`;
     if (
       !app ||
       contents !== app.webContents ||
