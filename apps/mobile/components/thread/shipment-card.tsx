@@ -1,7 +1,11 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useNativeLinkConfirm } from "@rakazo/chat-ui/native";
-import type { ProductsBlock, Shipment } from "@rakazo/contracts";
+import {
+  RemoteImagesContext,
+  remoteImageRenders,
+  useNativeLinkConfirm,
+} from "@rakazo/chat-ui/native";
+import type { ProductItem, Shipment } from "@rakazo/contracts";
 import { pageCardSuperseded, shipmentCard } from "@rakazo/core";
 import { formatRelativeTime } from "@rakazo/i18n/activity";
 import { shipmentLabels } from "@rakazo/i18n/shipment";
@@ -15,7 +19,7 @@ import { NewestPageCards } from "../../lib/pages/page-card";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import type { MessageActionProps } from "./message-bubble";
-import { SiteMark, useRemotePhotos } from "./products-block";
+import { StoreMark } from "./products-block";
 
 type StageIcon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
 const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, StageIcon>> = {
@@ -25,15 +29,17 @@ const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, StageIcon>> = 
   delivered: { ios: "checkmark", android: "checkmark" },
 };
 
-/** One order's status, folded to its store and number once a newer check of it is in the chat. */
+/** One order's status, folded to its store and number once a later card shows it. */
 export function ShipmentCard({
   items,
   shipment,
+  checkedAt,
   messageId,
   actionProps,
 }: {
-  items: ProductsBlock["items"];
+  items: readonly ProductItem[];
   shipment: Shipment;
+  checkedAt: string | undefined;
   messageId: string;
   actionProps: MessageActionProps;
 }) {
@@ -43,8 +49,10 @@ export function ShipmentCard({
   const updated = pageCardSuperseded(useContext(NewestPageCards), messageId, { items, shipment });
   const card = shipmentCard(items, shipment);
   const { store, orderHref, trackingHref, progress } = card;
-  const { loads, onFail, showPhotos } = useRemotePhotos(card.photos.map((src) => [src]));
-  const photos = card.photos.filter(loads);
+  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+  // reader's choice about web images.
+  const loadRemote = useContext(RemoteImagesContext);
+  const photos = card.photos.filter((src) => remoteImageRenders(src, loadRemote, false));
   const { orderNumber, carrier, stage } = shipment;
   const labels = shipmentLabels(shipment, dateLocaleForUi());
   const icon = stage && STAGE_ICONS[stage];
@@ -53,7 +61,14 @@ export function ShipmentCard({
   const surface = [styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }];
   const order = (
     <View style={styles.order}>
-      {store && <SiteMark href={orderHref} name={store} size={36} radius={10} tokens={tokens} />}
+      {store && (
+        <StoreMark
+          item={{ title: store, store, href: orderHref, images: [] }}
+          size={36}
+          radius={10}
+          tokens={tokens}
+        />
+      )}
       <View style={styles.shrink}>
         {store && <Text style={[styles.store, ink]}>{store}</Text>}
         {orderNumber && (
@@ -70,86 +85,83 @@ export function ShipmentCard({
       </Pressable>
     );
   return (
-    <View>
-      <View testID="shipment-card" style={surface}>
-        <Pressable {...actionProps} style={styles.body}>
-          <View style={styles.titleBar}>
-            <Text style={[styles.stage, ink]}>{labels.stage}</Text>
-            {labels.arrival && <Text style={[styles.detail, ink]}>{labels.arrival}</Text>}
-          </View>
-          {(carrier || progress !== undefined) && (
-            <View style={styles.progress}>
-              {carrier && (
-                <>
-                  <SiteMark
-                    href={trackingHref}
-                    name={carrier}
-                    size={22}
-                    radius={6}
-                    tokens={tokens}
-                  />
-                  <Text numberOfLines={1} style={[styles.detail, styles.carrier, quiet]}>
-                    {carrier}
-                  </Text>
-                </>
-              )}
-              {progress !== undefined && (
-                <View style={[styles.track, { backgroundColor: tokens.muted }]}>
-                  <View
-                    style={[
-                      styles.fill,
-                      { width: `${progress * 100}%`, backgroundColor: tokens.foreground },
-                    ]}
-                  />
-                </View>
-              )}
-              {icon && <NativeSymbol {...icon} size={18} />}
-            </View>
-          )}
-          {order}
-          {photos.length > 0 && (
-            <View style={styles.photos}>
-              {photos.map((src) => (
-                <Image
-                  key={src}
-                  source={{ uri: src }}
-                  resizeMode="contain"
-                  accessibilityIgnoresInvertColors
-                  onError={() => onFail(src)}
-                  style={[styles.photo, { backgroundColor: tokens.faviconPlate }]}
+    <View testID="shipment-card" style={surface}>
+      <Pressable {...actionProps} style={styles.body}>
+        <View style={styles.titleBar}>
+          <Text style={[styles.stage, ink]}>{labels.stage}</Text>
+          {labels.arrival && <Text style={[styles.detail, ink]}>{labels.arrival}</Text>}
+        </View>
+        {(carrier || progress !== undefined) && (
+          <View style={styles.progress}>
+            {carrier && (
+              <>
+                <StoreMark
+                  item={{ title: carrier, store: carrier, href: trackingHref, images: [] }}
+                  size={22}
+                  radius={6}
+                  tokens={tokens}
                 />
-              ))}
-            </View>
-          )}
-          <Text numberOfLines={2} style={[styles.detail, ink]}>
-            {card.titles}
-          </Text>
-          <Text style={[styles.checked, quiet]}>
-            {t`Checked ${ph({ when: formatRelativeTime(shipment.checkedAt, dateLocaleForUi()) })}`}
-          </Text>
-        </Pressable>
-        {(trackingHref || orderHref) && (
-          <View style={styles.actions}>
-            {trackingHref && (
-              <NativeActionButton
-                label={t`Track package`}
-                prominence="secondary"
-                fill
-                onPress={() => open(trackingHref)}
-              />
+                <Text numberOfLines={1} style={[styles.detail, styles.carrier, quiet]}>
+                  {carrier}
+                </Text>
+              </>
             )}
-            {orderHref && (
-              <NativeActionButton
-                label={t`View order`}
-                prominence="secondary"
-                fill
-                onPress={() => open(orderHref)}
-              />
+            {progress !== undefined && (
+              <View style={[styles.track, { backgroundColor: tokens.muted }]}>
+                <View
+                  style={[
+                    styles.fill,
+                    { width: `${progress * 100}%`, backgroundColor: tokens.foreground },
+                  ]}
+                />
+              </View>
             )}
+            {icon && <NativeSymbol {...icon} size={18} />}
           </View>
         )}
-      </View>
-      {showPhotos}
+        {order}
+        {photos.length > 0 && (
+          <View style={styles.photos}>
+            {photos.map((src) => (
+              <Image
+                key={src}
+                source={{ uri: src }}
+                resizeMode="contain"
+                accessibilityIgnoresInvertColors
+                style={[styles.photo, { backgroundColor: tokens.faviconPlate }]}
+              />
+            ))}
+          </View>
+        )}
+        <Text numberOfLines={2} style={[styles.detail, ink]}>
+          {card.titles}
+        </Text>
+        {checkedAt && (
+          <Text style={[styles.checked, quiet]}>
+            {t`Checked ${ph({ when: formatRelativeTime(checkedAt, dateLocaleForUi()) })}`}
+          </Text>
+        )}
+      </Pressable>
+      {(trackingHref || orderHref) && (
+        <View style={styles.actions}>
+          {trackingHref && (
+            <NativeActionButton
+              label={t`Track package`}
+              prominence="secondary"
+              fill
+              onPress={() => open(trackingHref)}
+            />
+          )}
+          {orderHref && (
+            <NativeActionButton
+              label={t`View order`}
+              prominence="secondary"
+              fill
+              onPress={() => open(orderHref)}
+            />
+          )}
+        </View>
+      )}
     </View>
   );
 }

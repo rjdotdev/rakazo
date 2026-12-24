@@ -10,7 +10,6 @@ import {
   SCRATCHPAD_NOTES_MAX_LENGTH,
   SCRATCHPAD_TITLE_MAX_LENGTH,
 } from "../tasks/scratchpad-tools.js";
-import { CHECK_SOONER_MIN_MINUTES } from "./schedule/check-sooner.js";
 import { SCHEDULE_TIMING_FIELDS } from "./schedule-tools.js";
 
 const scheduleCreateProperties = {
@@ -465,12 +464,12 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
-    name: "check_sooner",
+    name: "schedule_sooner",
     description:
-      "Bring this repeating routine's next run forward, once, to this many minutes from now. Its usual schedule applies again after that run. Use it when what the routine watches is likely to change before the next run, such as a parcel close to delivery.",
+      "Bring this repeating routine's next run forward, once, to this many minutes from now (60 or more). Its usual schedule applies again after that run.",
     inputSchema: {
       type: "object",
-      properties: { minutes: { type: "integer", minimum: CHECK_SOONER_MIN_MINUTES } },
+      properties: { minutes: { type: "integer" } },
       required: ["minutes"],
     },
   },

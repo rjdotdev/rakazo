@@ -31,7 +31,7 @@ export function projectPageCards<
     foldedInto,
     /** Changes only when a card becomes the newest one for its page or order. */
     cardsKey: [...lastCard].join(" "),
-    /** Whether a newer card in this thread shows the same page or order. */
+    /** Whether a later card in this thread shows the same page or order. */
     isSuperseded: (messageId: string, block: PageBlock | ProductsBlock) =>
       pageCardSuperseded(lastCard, messageId, block),
   };

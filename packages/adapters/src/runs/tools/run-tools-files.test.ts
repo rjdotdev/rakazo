@@ -380,20 +380,18 @@ describe("show_products", () => {
   });
 
   describe("with a shipment", () => {
-    const startedAt = new Date("2026-12-24T08:00:00.000Z");
-    const findUniqueOrThrow = vi.fn(async () => ({ startedAt, createdAt: new Date(0) }));
     const ship = (args: object) =>
       fileTools.show_products!(
         {
-          run: { ...run, id: "run-1" },
-          deps: { prisma: { run: { findUniqueOrThrow } } },
+          run,
+          deps: {},
           secrets: ["synthetic-secret-value"],
         } as unknown as RunContext,
         { args, finish: async (result: unknown) => result } as unknown as ToolCall,
       );
     const href = "https://shop.example.test/mug";
 
-    it("dates the check by the run's start, and offers no link to buy the items again", async () => {
+    it("offers no link to buy the items again", async () => {
       await ship({
         items: [{ title: "Mug", href, images: [], store: "Shop" }],
         shipment: { orderNumber: " 7 ", stage: "in_transit", arrival: "2026-12-29" },
@@ -405,7 +403,6 @@ describe("show_products", () => {
           orderNumber: "7",
           stage: "in_transit",
           arrival: "2026-12-29",
-          checkedAt: startedAt.toISOString(),
         },
       });
     });
@@ -426,17 +423,15 @@ describe("show_products", () => {
       expect(publishMessage).toHaveBeenCalledTimes(2);
     });
 
-    it.each([
-      { stage: "lost" },
-      { arrival: "2026-02-30" },
-      { arrival: "Tuesday" },
-      { checkedAt: "2030-01-01T00:00:00.000Z" },
-    ])("shows no card for %o", async (shipment) => {
-      await expect(ship({ items: [{ title: "Mug", images: [] }], shipment })).resolves.toEqual({
-        error: expect.any(String),
-      });
-      expect(publishMessage).not.toHaveBeenCalled();
-    });
+    it.each([{ stage: "lost" }, { arrival: "2026-02-30" }, { arrival: "Tuesday" }])(
+      "shows no card for %o",
+      async (shipment) => {
+        await expect(ship({ items: [{ title: "Mug", images: [] }], shipment })).resolves.toEqual({
+          error: expect.any(String),
+        });
+        expect(publishMessage).not.toHaveBeenCalled();
+      },
+    );
   });
 
   it("keeps a URL with a malformed escape that holds no secret", async () => {

@@ -49,7 +49,6 @@ import {
 import { describeRoutineTiming } from "./schedule-update-view.js";
 import { scheduleWatch } from "./schedule-watch.js";
 
-export { checkSoonerFromTool } from "./schedule/check-sooner.js";
 export { eventsResult } from "./schedule/schedule-events.js";
 export { changeUserTimezone, userTimeZone } from "./schedule/schedule-timezone.js";
 export { cancelScheduleFromTool, updateScheduleFromTool } from "./schedule/schedule-update.js";
@@ -82,7 +81,7 @@ export function filterBuiltinToolsForRun<T extends { name: string }>(
 ): T[] {
   return runTrigger === "routine"
     ? tools.filter((tool) => !ROUTINE_RUN_HIDDEN_TOOLS.has(tool.name))
-    : tools.filter((tool) => tool.name !== "check_sooner");
+    : tools.filter((tool) => tool.name !== "schedule_sooner");
 }
 
 /** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */

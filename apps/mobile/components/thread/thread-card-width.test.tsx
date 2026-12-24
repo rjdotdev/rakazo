@@ -647,18 +647,17 @@ describe("thread cards", () => {
     expect(linkConfirm).not.toHaveBeenCalled();
   });
 
-  it("shows an order's shipment, and folds it once a newer check is in the chat", () => {
+  it("shows an order's shipment, and folds it once a later card is in the chat", () => {
     i18n.load("en", {});
     i18n.activate("en");
     linkConfirm.mockClear();
     const trackingHref = "https://track.example.test/7";
-    const shipment = (checkedAt: string): MessageBlock => ({
+    const shipment: MessageBlock = {
       kind: "products",
       items: [{ title: "Kettle", store: "Trail Supply", images: [] }],
-      shipment: { orderNumber: "TS-7", stage: "in_transit", trackingHref, checkedAt },
-    });
-    const older = shipment("2026-12-24T08:00:00.000Z");
-    renderBlocks([older]);
+      shipment: { orderNumber: "TS-7", stage: "in_transit", trackingHref },
+    };
+    renderBlocks([shipment]);
     for (const detail of ["In transit", "Trail Supply", "TS-7", "Kettle"])
       expect(container.textContent).toContain(detail);
     const track = [...container.querySelectorAll("button")].find(
@@ -668,13 +667,13 @@ describe("thread cards", () => {
     expect(linkConfirm).toHaveBeenCalledExactlyOnceWith(trackingHref);
 
     const newest = newestPageCards([
-      { id: "message-1", blocks: [older] },
-      { id: "message-2", blocks: [shipment("2026-12-24T09:00:00.000Z")] },
+      { id: "message-1", blocks: [shipment] },
+      { id: "message-2", blocks: [shipment] },
     ]);
     act(() =>
       root.render(
         <NewestPageCards.Provider value={newest}>
-          <Bubble message={{ id: "message-1", role: "bot", blocks: [older] }} />
+          <Bubble message={{ id: "message-1", role: "bot", blocks: [shipment] }} />
         </NewestPageCards.Provider>,
       ),
     );

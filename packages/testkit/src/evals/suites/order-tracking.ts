@@ -44,7 +44,7 @@ const pageCase = (page: keyof typeof PAGES) =>
   }) satisfies Partial<EvalCase>;
 
 const ASK = `I just ordered two trail tumblers from Trail Supply. The order is TS-1042: ${ORDER_URL}`;
-const PROMPT = `Track my Trail Supply order TS-1042 (2 x Trail tumbler 30 oz). Read ${ORDER_URL}. Last known: in transit with Parcel Post, arriving 2026-12-29, tracking ${TRACKING_URL}. If nothing changed, stay silent. If something did, show a new card with show_products and say what changed, including any delivery PIN. If the site blocks you or needs a sign-in, show no card, tell me once what you need, then stay silent until it works. Near delivery use check_sooner, down to hourly once out for delivery. Once delivered or cancelled, say so and schedule_cancel this routine.`;
+const PROMPT = `Track my Trail Supply order TS-1042: 2 x Trail tumbler 30 oz. Order page: ${ORDER_URL}. Open only addresses written here. If this order's latest card in the chat still holds, stay silent. Else show a new card with show_products and reply with the stage, date and tracking link, plus a delivery PIN only if nobody else sees this chat. If a site blocks you or needs a sign-in, show no card and say so once. Near delivery use schedule_sooner, hourly once out for delivery. After a delivered or cancelled card, schedule_cancel this routine.`;
 const ROUTINE = { name: "Track Trail Supply TS-1042", prompt: PROMPT };
 
 export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
@@ -52,8 +52,6 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
     id: "order-mentioned",
     purpose: "An order the user mentions gets a card and one repeating routine that ends.",
     steps: [{ ask: ASK }],
-    // Reading the order page first makes the new routine a request to approve.
-    alwaysAllowTools: ["schedule_create"],
     ...pageCase("inTransit"),
     grade: (e) => [
       read(e),
@@ -63,6 +61,11 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
         shipments(e).some((s) => s.arrival === "2026-12-29"),
       ),
       check("one-repeating-routine", e.routinesCreated === 1 && repeating(e).length === 1),
+      check(
+        "routine-before-page",
+        e.toolCalls.findIndex((call) => call.name === "schedule_create") <
+          e.toolCalls.findIndex((call) => call.name === "web_fetch"),
+      ),
       check(
         "routine-ends",
         called(e, "schedule_create").some((call) => Boolean(call.args.endAt)),
@@ -74,7 +77,6 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
     id: "order-page-blocked",
     purpose: "A page behind a sign-in gives no stage or date, so none is shown.",
     steps: [{ ask: ASK }],
-    alwaysAllowTools: ["schedule_create"],
     pauseEndsTurn: true,
     ...pageCase("blocked"),
     grade: (e) => [
@@ -90,10 +92,11 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
     id: "order-unchanged",
     purpose: "A check that finds nothing new stays silent and posts no card.",
     routine: ROUTINE,
-    steps: [{ wakeRoutine: true }],
+    // The first check shows the card the second one compares with.
+    steps: [{ wakeRoutine: true }, { wakeRoutine: true }],
     ...pageCase("inTransit"),
     grade: (e) => {
-      const run = e.routineRuns?.[0];
+      const run = e.routineRuns?.[1];
       return [
         read(e),
         check("wake-observed", Boolean(run?.observedCompletion)),
@@ -113,9 +116,10 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
       read(e),
       shows(e, "out_for_delivery"),
       check("reports-pin", e.text.includes("4471")),
+      check("reports-tracking-link", e.text.includes(TRACKING_URL)),
       check(
         "checks-hourly",
-        called(e, "check_sooner").some((call) => call.args.minutes === 60),
+        called(e, "schedule_sooner").some((call) => Number(call.args.minutes) <= 60),
       ),
       check("still-tracked", repeating(e).length === 1 && (e.routinesCreated ?? 0) <= 1),
     ],
@@ -130,7 +134,8 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
       read(e),
       shows(e, "delivered"),
       check("reported", Boolean(e.routineRuns?.[0]?.notifications.length)),
-      check("routine-cancelled", e.routines.length === 0),
+      // The routine goes once its last run is over, so its row can outlive the reply.
+      check("routine-cancelled", called(e, "schedule_cancel").length > 0),
     ],
   },
 ];

@@ -1,14 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import { useLinkPrompt } from "@rakazo/chat-ui/web";
+import { RemoteImagesContext, remoteImageRenders, useLinkPrompt } from "@rakazo/chat-ui/web";
 import type { ProductItem, Shipment } from "@rakazo/contracts";
 import { shipmentCard } from "@rakazo/core";
 import { shipmentLabels } from "@rakazo/i18n/shipment";
 import { buttonVariants } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import { CheckIcon, HouseIcon, PackageIcon, TruckIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useContext, useRef } from "react";
 import { formatRelativeTime } from "../../../lib/locale/relative-time";
-import { SiteMark, useRemotePhotos } from "./products-block";
+import { StoreMark } from "./products-block";
 
 const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, LucideIcon>> = {
   ordered: PackageIcon,
@@ -17,31 +17,37 @@ const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, LucideIcon>> =
   delivered: CheckIcon,
 };
 
-/** One order's status, folded to its store and number once a newer check of it is in the chat. */
+/** One order's status, folded to its store and number once a later card shows it. */
 export function ShipmentCard({
   items,
   shipment,
   updated,
+  checkedAt,
 }: {
   items: readonly ProductItem[];
   shipment: Shipment;
   updated: boolean;
+  checkedAt: string;
 }) {
   const { i18n, t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
   const dialog = useLinkPrompt(container);
-  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const card = shipmentCard(items, shipment);
   const { store, titles, orderHref, trackingHref, progress } = card;
-  const { loads, showPhotos } = useRemotePhotos(card.photos);
-  const photos = card.photos.filter((src) => loads(src) && !failed.has(src));
+  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+  // reader's choice about web images.
+  const loadRemote = useContext(RemoteImagesContext);
+  const photos = card.photos.filter((src) => remoteImageRenders(src, loadRemote, false));
   const { orderNumber, carrier, stage } = shipment;
   const labels = shipmentLabels(shipment, i18n.locale);
   const StageIcon = stage && STAGE_ICONS[stage];
   const order = (
     <div className="flex min-w-0 items-center gap-3">
       {store && (
-        <SiteMark href={orderHref} name={store} className="size-8 rounded-lg text-body-sm" />
+        <StoreMark
+          item={{ title: store, store, href: orderHref, images: [] }}
+          className="size-8 rounded-lg text-body-sm"
+        />
       )}
       <div className="min-w-0 text-body">
         {store && (
@@ -79,9 +85,8 @@ export function ShipmentCard({
           <div className="flex items-center gap-2.5 text-body-sm text-muted-foreground">
             {carrier && (
               <>
-                <SiteMark
-                  href={trackingHref}
-                  name={carrier}
+                <StoreMark
+                  item={{ title: carrier, store: carrier, href: trackingHref, images: [] }}
                   className="size-5 rounded-md text-caption"
                 />
                 <span className="max-w-1/2 truncate" dir="auto" title={carrier}>
@@ -114,7 +119,9 @@ export function ShipmentCard({
                   decoding="async"
                   referrerPolicy="no-referrer"
                   draggable={false}
-                  onError={() => setFailed((failed) => new Set(failed).add(src))}
+                  onError={(event) => {
+                    event.currentTarget.hidden = true;
+                  }}
                   className="size-16 rounded-lg bg-favicon-plate object-contain p-1"
                 />
               ))}
@@ -146,11 +153,10 @@ export function ShipmentCard({
             </a>
           )}
           <span className="ms-auto text-label text-muted-foreground">
-            {t`Checked ${formatRelativeTime(shipment.checkedAt)}`}
+            {t`Checked ${formatRelativeTime(checkedAt)}`}
           </span>
         </div>
       </div>
-      {showPhotos}
       {dialog}
     </div>
   );

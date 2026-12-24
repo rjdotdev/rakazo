@@ -141,7 +141,7 @@ describe("productTextLines", () => {
       productTextLines({
         kind: "products",
         items: [{ title: "Shoe", images: [] }],
-        shipment: { checkedAt: "2026-12-24T08:00:00.000Z", ...shipment },
+        shipment,
       });
     expect(
       lines({
@@ -156,6 +156,10 @@ describe("productTextLines", () => {
       "Shipment: in transit, arrives 2026-12-29, Parcel Post, order 7 (track: https://track.example.test/7)",
     ]);
     expect(lines({})).toEqual(["Shoe", "Shipment: status unknown"]);
+    expect(lines({ stage: "cancelled", arrival: "2026-12-29" })).toEqual([
+      "Shoe",
+      "Shipment: cancelled",
+    ]);
   });
 });
 

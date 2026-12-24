@@ -186,6 +186,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
           key={`shipment-${index}`}
           items={first.items}
           shipment={first.shipment}
+          checkedAt={message.createdAt}
           messageId={message.id}
           actionProps={props.actionProps}
         />

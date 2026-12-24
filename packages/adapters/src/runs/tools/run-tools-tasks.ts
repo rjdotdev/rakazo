@@ -31,10 +31,10 @@ import {
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
 import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
+import { runRoutineSooner } from "../../tools/schedule/schedule-sooner.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
-  checkSoonerFromTool,
   commandWatchFromTool,
   compactScheduleInput,
   createScheduleFromTool,
@@ -310,13 +310,14 @@ export const taskTools: ToolHandlers = {
       botId: target.botId,
       visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { threadId: target.groupThreadId } : {}),
+      ownRoutineId: run.trigger === "routine" ? run.routineId : null,
       routineId: args.routineId ? String(args.routineId) : undefined,
       name: args.name ? String(args.name) : undefined,
     });
     return call.finish(cancelled);
   },
-  async check_sooner(ctx, call) {
-    return call.finish(await checkSoonerFromTool(ctx.deps, ctx.run, call.args.minutes));
+  async schedule_sooner(ctx, call) {
+    return call.finish(await runRoutineSooner(ctx.deps, ctx.run, call.args.minutes));
   },
   async skill_read(ctx, call) {
     const { deps, run } = ctx;

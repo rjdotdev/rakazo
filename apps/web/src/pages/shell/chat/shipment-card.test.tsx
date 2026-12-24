@@ -30,10 +30,10 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
 });
-const render = (shipment: Partial<Shipment>, updated = false) =>
+const render = (shipment: Shipment, updated = false) =>
   act(() =>
     root.render(
-      <ShipmentCard items={items} shipment={{ checkedAt, ...shipment }} updated={updated} />,
+      <ShipmentCard items={items} checkedAt={checkedAt} shipment={shipment} updated={updated} />,
     ),
   );
 const links = () => [...container.querySelectorAll("a")].map((a) => [a.textContent, a.href]);
@@ -66,6 +66,13 @@ it("says a stage is unknown, and offers no stored link that is not HTTPS", () =>
   expect(container.textContent).toContain("Status unknown");
   expect(container.textContent).not.toContain("Expected");
   expect(links().map(([label]) => label)).toEqual(["View order"]);
+});
+
+it("shows a cancelled order with no arrival date or progress", () => {
+  render({ stage: "cancelled", arrival: "2026-12-29" });
+  expect(container.textContent).toContain("Cancelled");
+  expect(container.textContent).not.toContain("Dec 29");
+  expect(container.querySelector('[style*="width"]')).toBeNull();
 });
 
 it("folds to the store and order number", () => {

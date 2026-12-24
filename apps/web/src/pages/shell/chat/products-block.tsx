@@ -59,7 +59,12 @@ export function ProductsBlockView({
   const endArrow = useRef<HTMLButtonElement>(null);
   const refocus = useRef<RefObject<HTMLButtonElement | null>>(null);
   const [edges, setEdges] = useState<RowEdges>({ start: false, end: false, rtl: false });
-  const { loads, showPhotos } = useRemotePhotos(items.flatMap(productPhotos));
+  // The bot writes the photo URL, which can carry chat text to its host, so photos follow the
+  // reader's choice about web images.
+  const loadRemote = useContext(RemoteImagesContext);
+  const [, setRevision] = useState(0);
+  const loads = (src: string) => remoteImageRenders(src, loadRemote, false);
+  const held = items.flatMap(productPhotos).filter((src) => !loads(src));
   const measure = useCallback(() => {
     const element = row.current;
     if (!element) return;
@@ -137,37 +142,23 @@ export function ProductsBlockView({
           />
         )}
       </div>
-      {showPhotos}
+      {held.length > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            for (const src of held) markRemoteImageLoaded(src);
+            setRevision((revision) => revision + 1);
+          }}
+        >
+          <ImageIcon aria-hidden="true" />
+          {t`Show photos`}
+        </Button>
+      )}
       {dialog}
     </div>
   );
-}
-
-/**
- * The bot writes the photo URL, which can carry chat text to its host, so photos follow the
- * reader's choice about web images, with a button to load the ones held back.
- */
-export function useRemotePhotos(photos: readonly string[]) {
-  const { t } = useLingui();
-  const loadRemote = useContext(RemoteImagesContext);
-  const [, setRevision] = useState(0);
-  const loads = (src: string) => remoteImageRenders(src, loadRemote, false);
-  const held = photos.filter((src) => !loads(src));
-  const showPhotos = held.length > 0 && (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="mt-2"
-      onClick={() => {
-        for (const src of held) markRemoteImageLoaded(src);
-        setRevision((revision) => revision + 1);
-      }}
-    >
-      <ImageIcon aria-hidden="true" />
-      {t`Show photos`}
-    </Button>
-  );
-  return { loads, showPhotos };
 }
 
 function ArrowButton({
@@ -488,23 +479,9 @@ function ProductMeta({ item, className }: { item: ProductItem; className: string
   );
 }
 
-function StoreMark({ item, className }: { item: ProductItem; className: string }) {
-  return (
-    <SiteMark href={item.href} name={productStoreName(item) ?? item.title} className={className} />
-  );
-}
-
-/** A site's icon, or its name's first letter when there is none. */
-export function SiteMark({
-  href = "",
-  name,
-  className,
-}: {
-  href: string | undefined;
-  name: string;
-  className: string;
-}) {
-  const favicon = useLinkFavicon(href);
+/** The store's site icon, or its first letter when there is none. */
+export function StoreMark({ item, className }: { item: ProductItem; className: string }) {
+  const favicon = useLinkFavicon(item.href ?? "");
   if (favicon.icon) {
     return (
       <img
@@ -530,7 +507,7 @@ export function SiteMark({
         className,
       )}
     >
-      {Array.from(name)[0]}
+      {Array.from(productStoreName(item) ?? item.title)[0]}
     </span>
   );
 }

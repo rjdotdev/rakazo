@@ -1,5 +1,4 @@
 import { cloudAgentHttpsUrl } from "../integrations/cloud-agent.js";
-import { isRecord } from "../primitives/records.js";
 
 /** What open_path opens as a page rather than a workspace file, as its handler decides. */
 export const HTTP_LINK = /^https?:\/\//i;
@@ -7,12 +6,13 @@ export const HTTP_LINK = /^https?:\/\//i;
 /** The addresses a show_products call writes into its photos and links, as the tool accepts them. */
 export function productLinks(args: Record<string, unknown>): string[] {
   const items = Array.isArray(args.items) ? args.items : [];
-  return [
-    ...items.flatMap((item: Record<string, unknown> | null) => [
+  const shipment = args.shipment as { trackingHref?: unknown } | null | undefined;
+  return items
+    .flatMap((item: Record<string, unknown> | null) => [
       item?.href,
       item?.orderHref,
       ...(Array.isArray(item?.images) ? item.images : []),
-    ]),
-    isRecord(args.shipment) ? args.shipment.trackingHref : undefined,
-  ].filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
+    ])
+    .concat(shipment?.trackingHref)
+    .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
 }

@@ -92,7 +92,7 @@ const SHIPMENT_PROGRESS = {
 
 const MAX_SHIPMENT_PHOTOS = 4;
 
-/** What a shipment card shows of an order; no progress when its stage is unknown or it is off. */
+/** What a shipment card shows of an order; no progress when its stage is unknown or it is cancelled. */
 export function shipmentCard(items: readonly ProductItem[], shipment: Shipment) {
   return {
     store: items[0] && productStoreName(items[0]),

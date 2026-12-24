@@ -22,13 +22,13 @@ function stageLabel(stage: Shipment["stage"]): string {
 /** A shipment card's title bar: the stage, and the day it is expected or was delivered. */
 export function shipmentLabels({ stage, arrival }: Shipment, locale: string) {
   const day =
-    arrival && stage !== "cancelled"
-      ? localDateOfDay(arrival).toLocaleDateString(locale, {
-          weekday: "short",
-          month: "short",
-          day: "numeric",
-        })
-      : undefined;
+    arrival &&
+    stage !== "cancelled" &&
+    localDateOfDay(arrival).toLocaleDateString(locale, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+    });
   return {
     stage: stageLabel(stage),
     arrival: day && stage !== "delivered" ? t`Expected ${ph({ date: day })}` : day,

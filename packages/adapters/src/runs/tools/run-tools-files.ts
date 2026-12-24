@@ -578,35 +578,24 @@ export const fileTools: ToolHandlers = {
         ? [checked.data]
         : [];
     });
-    const checked = ProductsInputSchema.safeParse({ items: usable });
+    const checked = ProductsInputSchema.safeParse({
+      items: usable,
+      shipment: shipment && {
+        ...shipment,
+        orderNumber: clean(shipment.orderNumber),
+        carrier: clean(shipment.carrier),
+        trackingHref: safeUrl(shipment.trackingHref),
+      },
+    });
     if (!checked.success)
       return call.finish({
         error: usable.length
           ? z.prettifyError(checked.error)
           : "No product can be shown: each needs a title and an HTTPS link or photo.",
       });
-    // A run reads its sources after it starts, so its start never makes a result look newer than
-    // it is, however late the card posts.
-    const checkedRun =
-      shipment &&
-      (await deps.prisma.run.findUniqueOrThrow({
-        where: { id: run.id },
-        select: { startedAt: true, createdAt: true },
-      }));
     // Readers also join the items (one line each, or titles in a reply preview), which can form
     // a secret no single item holds.
-    const block = {
-      kind: "products" as const,
-      items: checked.data.items,
-      shipment: checkedRun && {
-        orderNumber: clean(shipment.orderNumber),
-        stage: shipment.stage,
-        arrival: shipment.arrival,
-        carrier: clean(shipment.carrier),
-        trackingHref: safeUrl(shipment.trackingHref),
-        checkedAt: (checkedRun.startedAt ?? checkedRun.createdAt).toISOString(),
-      },
-    };
+    const block = { kind: "products" as const, ...checked.data };
     if (
       containsSecret(
         [selectableMessageText({ blocks: [block] }), messageReplyPreview([block], "bot").text],

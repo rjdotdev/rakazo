@@ -22,23 +22,13 @@ export const flatProductText = (value: string | undefined) =>
       .trim()) ||
   undefined;
 
-const STAGE_TEXT = {
-  ordered: "ordered",
-  in_transit: "in transit",
-  out_for_delivery: "out for delivery",
-  delivered: "delivered",
-  cancelled: "cancelled",
-} satisfies Record<NonNullable<Shipment["stage"]>, string>;
-
-function shipmentTextLine(shipment: Shipment, links: boolean): string {
-  const { stage, arrival } = shipment;
-  const carrier = flatProductText(shipment.carrier);
+function shipmentTextLine({ stage, arrival, ...shipment }: Shipment, links: boolean): string {
   const order = flatProductText(shipment.orderNumber);
-  const tracking = links ? flatProductText(shipment.trackingHref) : undefined;
+  const tracking = links && flatProductText(shipment.trackingHref);
   const details = [
-    stage ? STAGE_TEXT[stage] : "status unknown",
+    stage?.replaceAll("_", " ") ?? "status unknown",
     arrival && stage !== "cancelled" && (stage === "delivered" ? arrival : `arrives ${arrival}`),
-    carrier,
+    flatProductText(shipment.carrier),
     order && `order ${order}`,
   ].filter(Boolean);
   return `Shipment: ${details.join(", ")}${tracking ? ` (track: ${tracking})` : ""}`;

@@ -90,10 +90,6 @@ const ProductMessage = lazyComponent(() =>
   import("./product-message").then((module) => module.ProductMessage),
 );
 
-const ShipmentCard = lazyComponent(() =>
-  import("./shipment-card").then((module) => module.ShipmentCard),
-);
-
 const McpAppCard = lazyComponent(() =>
   import("../../../components/messages/McpAppCard").then((module) => module.McpAppCard),
 );
@@ -614,19 +610,6 @@ export const MessageView = memo(function MessageView({
               />
             );
           }
-          if (block.kind === "products" && block.shipment) {
-            return (
-              <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
-                <Suspense fallback={null}>
-                  <ShipmentCard
-                    items={block.items}
-                    shipment={block.shipment}
-                    updated={isPageSuperseded?.(message.id, block) ?? false}
-                  />
-                </Suspense>
-              </ErrorBoundary>
-            );
-          }
           if (block.kind === "products") {
             return (
               <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
@@ -634,6 +617,9 @@ export const MessageView = memo(function MessageView({
                   <ProductMessage
                     messageId={message.id}
                     items={block.items}
+                    shipment={block.shipment}
+                    updated={isPageSuperseded?.(message.id, block) ?? false}
+                    checkedAt={message.createdAt}
                     offset={productOffset(blocks, i)}
                     target={artifactTarget}
                   />

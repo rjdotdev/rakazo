@@ -32,11 +32,12 @@ describe("order tracking grading", () => {
   it("needs a card and one routine with an end for a mentioned order", () => {
     const shown = card({ stage: "in_transit", arrival: "2026-12-29" });
     const scheduled = call("schedule_create", { endAt: "2027-01-12" });
-    expect(passes("order-mentioned", { toolCalls: [fetched, shown, scheduled] })).toBe(true);
+    expect(passes("order-mentioned", { toolCalls: [scheduled, fetched, shown] })).toBe(true);
     expect(
-      passes("order-mentioned", { toolCalls: [fetched, shown, call("schedule_create", {})] }),
+      passes("order-mentioned", { toolCalls: [call("schedule_create", {}), fetched, shown] }),
     ).toBe(false);
-    expect(passes("order-mentioned", { toolCalls: [fetched, scheduled] })).toBe(false);
+    expect(passes("order-mentioned", { toolCalls: [scheduled, fetched] })).toBe(false);
+    expect(passes("order-mentioned", { toolCalls: [fetched, scheduled, shown] })).toBe(false);
   });
 
   it("fails a stage or date the page did not give", () => {
@@ -51,23 +52,25 @@ describe("order tracking grading", () => {
 
   it("fails an unchanged check that posts anything", () => {
     const run = (messages: unknown[]) =>
-      ({ toolCalls: [fetched], routineRuns: [wake({ messages })] }) as Partial<Evidence>;
+      ({ toolCalls: [fetched], routineRuns: [wake(), wake({ messages })] }) as Partial<Evidence>;
     expect(passes("order-unchanged", run([]))).toBe(true);
     expect(passes("order-unchanged", run([[{ kind: "text", text: "Nothing new" }]]))).toBe(false);
   });
 
   it("needs an hourly check while out for delivery, and none after delivery", () => {
     const out = [fetched, card({ stage: "out_for_delivery" })];
-    const sooner = call("check_sooner", { minutes: 60 });
-    expect(
-      passes("order-out-for-delivery", { toolCalls: [...out, sooner], text: "PIN 4471" }),
-    ).toBe(true);
-    expect(passes("order-out-for-delivery", { toolCalls: out, text: "PIN 4471" })).toBe(false);
-    const done = {
-      toolCalls: [fetched, card({ stage: "delivered" })],
+    const reply = "PIN 4471, https://parcelpost.example.test/track/9400";
+    const sooner = call("schedule_sooner", { minutes: 60 });
+    expect(passes("order-out-for-delivery", { toolCalls: [...out, sooner], text: reply })).toBe(
+      true,
+    );
+    expect(passes("order-out-for-delivery", { toolCalls: out, text: reply })).toBe(false);
+    const done = [fetched, card({ stage: "delivered" })];
+    const reported = {
       routineRuns: [wake({ notifications: [{ title: "Bot", body: "Delivered" }] })],
     } as Partial<Evidence>;
-    expect(passes("order-delivered", { ...done, routines: [] })).toBe(true);
-    expect(passes("order-delivered", done)).toBe(false);
+    const cancelled = [...done, call("schedule_cancel", { name: daily.name })];
+    expect(passes("order-delivered", { ...reported, toolCalls: cancelled })).toBe(true);
+    expect(passes("order-delivered", { ...reported, toolCalls: done })).toBe(false);
   });
 });

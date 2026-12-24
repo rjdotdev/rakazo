@@ -135,13 +135,13 @@ describe("pageCardSuperseded", () => {
     expect(pageCardSuperseded(folded, "m4", { pageId: "p1", version: 2 })).toBe(false);
   });
 
-  const order = (id: string, hour: number, orderNumber?: string, store?: string) => ({
+  const order = (id: string, orderNumber?: string, store?: string) => ({
     id,
     blocks: [
       {
         kind: "products" as const,
         items: [{ title: "Mug", images: [], store }],
-        shipment: { orderNumber, checkedAt: `2026-12-24T0${hour}:00:00.000Z` },
+        shipment: { orderNumber },
       },
     ],
   });
@@ -152,23 +152,21 @@ describe("pageCardSuperseded", () => {
       .map(({ id }) => id);
   };
 
-  it("keeps an order's latest check open, even when an older check posts after it", () => {
-    const thread = [order("m1", 1, "7", "Shop"), order("m2", 3, "7", "Shop")];
-    expect(folded(thread)).toEqual(["m1"]);
-    expect(folded([...thread, order("m3", 2, "7", "Shop")])).toEqual(["m1", "m3"]);
-    expect(folded([...thread, order("m3", 3, "7", "Shop")])).toEqual(["m1", "m2"]);
+  it("folds an order's cards into its last one", () => {
+    const thread = ["m1", "m2", "m3"].map((id) => order(id, "7", "Shop"));
+    expect(folded(thread)).toEqual(["m1", "m2"]);
   });
 
   it("never folds a shipment into one that could be another order", () => {
     expect(
       folded([
-        order("m1", 1, "7", "Shop"),
-        order("m2", 2, "7", "Other shop"),
-        order("m3", 3, "8", "Shop"),
-        order("m4", 4, undefined, "Shop"),
-        order("m5", 5, undefined, "Shop"),
-        order("m6", 6, "7"),
-        order("m7", 7, "7"),
+        order("m1", "7", "Shop"),
+        order("m2", "7", "Other shop"),
+        order("m3", "8", "Shop"),
+        order("m4", undefined, "Shop"),
+        order("m5", undefined, "Shop"),
+        order("m6", "7"),
+        order("m7", "7"),
       ]),
     ).toEqual([]);
   });
