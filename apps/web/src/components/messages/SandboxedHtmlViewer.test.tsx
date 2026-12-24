@@ -13,7 +13,12 @@ const shell = readFileSync(
   "utf8",
 );
 
-async function render(html: string, previewScrollTop?: number, onEscape?: () => void) {
+async function render(
+  html: string,
+  previewScrollTop?: number,
+  onEscape?: () => void,
+  allowPrint?: boolean,
+) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");
   document.body.append(container);
@@ -23,6 +28,7 @@ async function render(html: string, previewScrollTop?: number, onEscape?: () => 
       <SandboxedHtmlViewer
         title="Notes"
         html={html}
+        allowPrint={allowPrint}
         previewScrollTop={previewScrollTop}
         onEscape={onEscape}
       />,
@@ -59,9 +65,14 @@ it("loads the shell from the network so it does not inherit the app's CSP", asyn
   expect(view.iframe.getAttribute("src")).toBe(HTML_VIEWER_PATH);
   expect(view.iframe.hasAttribute("srcdoc")).toBe(false);
   expect(view.iframe.getAttribute("sandbox")).toBe("allow-scripts");
+  expect(view.iframe.hasAttribute("allow")).toBe(false);
   expect(view.iframe.getAttribute("referrerpolicy")).toBe("no-referrer");
 
   await view.cleanup();
+
+  const printable = await render("<p>Report</p>", undefined, undefined, true);
+  expect(printable.iframe.getAttribute("sandbox")).toBe("allow-scripts allow-modals");
+  await printable.cleanup();
 });
 
 it("posts the guarded preview once the shell loads, and again on change or reload", async () => {
@@ -113,7 +124,8 @@ it("scrolls a Page card without replacing its sandboxed document", async () => {
 
 it("keeps the nested preview opaque and blocks remote images, media and fonts", () => {
   const preview = shell.match(/<iframe id="preview"[^>]*>/)?.[0] ?? "";
-  expect(preview).toContain('sandbox="allow-scripts"');
+  expect(preview).toContain('sandbox="allow-scripts allow-modals allow-pointer-lock"');
+  expect(preview).toContain('allow="fullscreen *"');
   expect(preview).toContain('referrerpolicy="no-referrer"');
   expect(preview).toContain(`csp="${PREVIEW_CSP}"`);
   expect(PREVIEW_CSP).toContain("img-src data:");
@@ -380,7 +392,7 @@ function firstInlineScript(html: string): string {
 
 it("guard script forwards only trusted, unhandled, non-editable Escape keys", async () => {
   const script = firstInlineScript(shell);
-  const preview = { srcdoc: "", contentWindow: {} };
+  const preview = { srcdoc: "", contentWindow: { postMessage: vi.fn() } };
   const shellParent = { postMessage: vi.fn() };
   let shellListener: ((event: { source: unknown; data: unknown }) => void) | undefined;
   new Function("addEventListener", "parent", "window", "document", script)(
@@ -396,6 +408,10 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
   const key = /key = "([^"]+)"/.exec(guardCode)?.[1];
 
   const posted: Array<{ type?: string; key?: string }> = [];
+  const guardParent = {
+    postMessage: (message: { type?: string; key?: string }) => posted.push(message),
+  };
+  const messageListeners: Array<(event: unknown) => void> = [];
   const captureListeners: Array<(event: unknown) => void> = [];
   const bubbleListeners: Array<(event: unknown) => void> = [];
   const doc = document.implementation.createHTMLDocument("artifact");
@@ -512,12 +528,12 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       guardCode,
     )(
       fakeWindow,
-      { postMessage: (message: { type?: string; key?: string }) => posted.push(message) },
+      guardParent,
       doc,
       (type: string, handler: (event: unknown) => void, capture?: boolean) => {
         if (type === "keydown") {
           (capture ? captureListeners : bubbleListeners).push(handler);
-        }
+        } else if (type === "message") messageListeners.push(handler);
       },
       FakeEvent,
       FakeKeyboardEvent,
@@ -605,6 +621,10 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
     await fire({ target: doc.body });
     popoverOpen = false;
 
+    Object.defineProperty(doc, "pointerLockElement", { value: doc.body, configurable: true });
+    await fire({ target: doc.body });
+    Reflect.deleteProperty(doc, "pointerLockElement");
+
     // Controls and overlays inside an open shadow root are detected via composedPath.
     const shadowHost = doc.createElement("div");
     doc.body.append(shadowHost);
@@ -623,6 +643,16 @@ it("guard script forwards only trusted, unhandled, non-editable Escape keys", as
       path: [shadowMenuItem, shadowMenu, shadowRoot, shadowHost, doc.body],
     });
     expect(escapePosts()).toEqual([]);
+
+    // The app frees a captured pointer through the shell; nothing else can.
+    const exitPointerLock = vi.fn();
+    Object.defineProperty(doc, "exitPointerLock", { value: exitPointerLock });
+    shellListener?.({ source: shellParent, data: { type: "rakazo-page:release-pointer" } });
+    const release = preview.contentWindow.postMessage.mock.lastCall?.[0];
+    for (const listener of messageListeners) listener({ source: {}, data: release });
+    expect(exitPointerLock).not.toHaveBeenCalled();
+    for (const listener of messageListeners) listener({ source: guardParent, data: release });
+    expect(exitPointerLock).toHaveBeenCalledOnce();
 
     // Attribute-hidden and CSS-hidden ARIA dialogs/menus do not block Escape.
     const hiddenMenu = doc.createElement("div");

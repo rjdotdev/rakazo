@@ -40,13 +40,17 @@ export function SandboxedHtmlViewer({
   html,
   title,
   className = "bg-white",
+  allowPrint = false,
   previewScrollTop,
   onFrameMessage,
   onEscape,
+  screen = false,
 }: {
   html: string;
   title: string;
   className?: string;
+  /** Lets an opened HTML artifact call `window.print()` (e.g. Save as PDF); off for inline previews. */
+  allowPrint?: boolean;
   /** For a Page card, scroll the rendered document to match the card's native scroll position. */
   previewScrollTop?: number;
   /**
@@ -56,6 +60,8 @@ export function SandboxedHtmlViewer({
   onFrameMessage?: (data: unknown, answer: (message: object) => void, focused: boolean) => void;
   /** Called when the user presses an unhandled Escape while focus is inside the viewer frame. */
   onEscape?: () => void;
+  /** Lets the document capture the pointer and fill the screen. */
+  screen?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   // Every shell load starts empty, so each one gets the document again.
@@ -92,7 +98,9 @@ export function SandboxedHtmlViewer({
       title={title}
       src={HTML_VIEWER_PATH}
       onLoad={() => setLoads((count) => count + 1)}
-      sandbox="allow-scripts"
+      sandbox={`allow-scripts${allowPrint ? " allow-modals" : ""}${screen ? " allow-pointer-lock" : ""}`}
+      // Firefox reads a bare "fullscreen" as the app's origin, which the sandboxed frame does not have.
+      allow={screen ? "fullscreen *" : undefined}
       referrerPolicy="no-referrer"
       // The viewer shell declares no colour scheme. Against a dark app the browser would paint
       // the frame opaque white until the document draws; matching schemes keep it see-through.
