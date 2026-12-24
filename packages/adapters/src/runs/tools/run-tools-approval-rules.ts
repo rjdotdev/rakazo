@@ -4,6 +4,7 @@ import {
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
 } from "@rakazo/contracts";
+import type { ActionApprovalResolved } from "@rakazo/core";
 import {
   approvalModeFromPreference,
   approvalRuleApplies,
@@ -13,6 +14,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   ClientError,
   connectorToolApprovalIdentity,
+  decisiveActionApprovalRules,
   redactSecrets,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
@@ -342,3 +344,17 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
 }
 
 export const approvalRuleTools: ToolHandlers = { [SUGGEST_APPROVAL_RULE]: suggestApprovalRule };
+
+/** Names the saved rules that blocked a call, for the model to pass on. */
+export function blockingRuleSuffix(resolved: ActionApprovalResolved): string {
+  const labels = decisiveActionApprovalRules(resolved).map((rule) => {
+    const value = rule.matchValue.trim().replace(/\s+/g, " ");
+    return JSON.stringify(
+      approvalRuleLabel(
+        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
+      ),
+    );
+  });
+  if (labels.length === 0) return "";
+  return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;
+}

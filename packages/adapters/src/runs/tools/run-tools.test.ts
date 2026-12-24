@@ -492,7 +492,8 @@ describe("daily check-in dispatch restriction", () => {
       run: { trigger: "routine", clientNonce: "strategic-initiative:bot-1:1" },
     };
     expect(await applyTool(ctx as never, name, {}, "call-1")).toEqual({
-      error: "Daily check-ins can only ask the user. Put any reminder in your final reply.",
+      error:
+        "Daily check-ins can only read connected tools and ask the user. Propose the action instead.",
     });
     expect(audited).toEqual([]);
     // Kept for the log line of a loop this refusal goes on to cause.

@@ -17,7 +17,10 @@ import {
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { buildAgentMemoryPrompt } from "../../memory/memory-context.prompt.js";
 import { prepareRoutineScript } from "../../routines/routine-script.js";
-import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
+import {
+  isStrategicInitiativeRun,
+  STRATEGIC_INITIATIVE_LIMITS,
+} from "../../routines/strategic-initiative.js";
 import { personSpeaker } from "../../runtime/context/history-speakers.js";
 import { offersChecklist } from "../../runtime/pi/tools/checklist.js";
 import { turnMediaLoader } from "../../storage/thread-artifacts.js";
@@ -299,6 +302,7 @@ function modelTurnRequest(
     // cache-aware context for connections declaring a cache window.
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
+    ...(isStrategicInitiativeRun(run) ? STRATEGIC_INITIATIVE_LIMITS : {}),
     recentRoutineHistory: turn.records.historyReach === "recent",
     ...turnInstructions({
       botInstructions: [
