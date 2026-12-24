@@ -29,13 +29,15 @@ const PUNCTUATION: Record<string, number> = {
 };
 
 /** Never narrower than the drawn text, except by the spare width fitText keeps. */
-function textWidth(text: string, size: number, bold: boolean): number {
+export function textWidth(text: string, size: number, bold: boolean): number {
   let width = 0;
   for (const char of text.normalize("NFD")) {
     const known = (bold ? BOLD : REGULAR)[char.codePointAt(0)! - 32] ?? PUNCTUATION[char];
     if (known !== undefined) width += known;
-    else if (/[\p{Mark}\p{Default_Ignorable_Code_Point}]/u.test(char)) continue;
-    else if (/[\p{Script=Cyrillic}\p{Script=Greek}]/u.test(char)) width += 750;
+    // NFD splits a Korean syllable into letters; its first letter counts for the whole.
+    else if (/[\p{Mark}\p{Default_Ignorable_Code_Point}\u1160-\u11ff]/u.test(char)) continue;
+    else if (/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Arabic}]/u.test(char))
+      width += 700;
     else width += /\p{Extended_Pictographic}/u.test(char) ? 1400 : 1000;
   }
   return (width * size) / 1000;

@@ -18,7 +18,7 @@ export type DeckShape =
       color: string;
       align: "top" | "middle" | "bottom";
     } & Box);
-export type PlacedSlide = { background: string; shapes: DeckShape[] };
+export type PlacedSlide = { background: string; rtl: boolean; shapes: DeckShape[] };
 
 type Look = {
   background: string;
@@ -91,6 +91,13 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
   const problems: string[] = [];
   const placed = slides.map((slide, index): PlacedSlide => {
     const shapes: DeckShape[] = [];
+    // The library cannot reverse a table's columns, so they keep their order.
+    const rtl = /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(slide.title);
+    const done = (background: string): PlacedSlide => ({
+      background,
+      rtl,
+      shapes: rtl ? shapes.map((shape) => ({ ...shape, x: SLIDE.w - shape.x - shape.w })) : shapes,
+    });
     const problem = (part: string, advice: string) =>
       problems.push(`Slide ${index + 1}: the ${part} does not fit; ${advice}.`);
     const text = (
@@ -132,7 +139,7 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
         text("text", { x: 80, y: 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
           color: colors.muted,
         });
-      return { background: plain ? look.panel : cover.background, shapes };
+      return done(plain ? look.panel : cover.background);
     }
 
     shapes.push({ kind: "rect", ...look.mark, color: look.accent });
@@ -156,7 +163,7 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       if (table) shapes.push(table);
       else problem("table", "shorten its cells or split the slide");
     }
-    return { background: look.background, shapes };
+    return done(look.background);
   });
   return { slides: placed, problems };
 }

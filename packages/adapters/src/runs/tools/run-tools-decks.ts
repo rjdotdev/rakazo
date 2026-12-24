@@ -45,12 +45,12 @@ export const deckTools: ToolHandlers = {
 async function makeDeck(ctx: RunContext, call: ToolCall) {
   const input = MakeDeckInput.safeParse(call.args);
   if (!input.success) return call.finish({ error: z.prettifyError(input.error) });
-  const { artifactId, title, images } = input.data;
+  const { artifactId, title, images = {} } = input.data;
   if (!ctx.deps.artifacts) return call.finish({ error: "File storage is unavailable." });
 
-  const previous = artifactId === undefined ? undefined : await savedDeck(ctx, artifactId);
+  const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
-  if (previous && !input.data.slides && !input.data.style && !images) {
+  if (previous && !input.data.slides && !input.data.style && !Object.keys(images).length) {
     // The file can hold text from outside this chat, like a page's stored source.
     await markReadOutsideContent(ctx, previous.deck);
     return call.finish({ artifactId, title: previous.title, ...previous.deck });
@@ -69,7 +69,7 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   const placed = placeDeck(deck);
   if (placed.problems.length)
     return call.finish({ error: "Nothing was sent.", problems: placed.problems });
-  const pictures = await deckPictures(ctx, call, deck, images ?? {}, previous?.pictures ?? {});
+  const pictures = await deckPictures(ctx, call, deck, images, previous?.pictures ?? {});
   if ("problems" in pictures)
     return call.finish({ error: "Nothing was sent.", problems: pictures.problems });
   const file = {

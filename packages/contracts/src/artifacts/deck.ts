@@ -5,7 +5,7 @@ export const DECK_STYLES = ["Clean", "Bold", "Warm"] as const;
 export type DeckStyle = (typeof DECK_STYLES)[number];
 
 /** One line of clean text: PowerPoint files cannot hold control characters. */
-const line = (max: number) =>
+export const line = (max: number) =>
   z
     .string()
     .max(max)

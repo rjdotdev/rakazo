@@ -1,6 +1,7 @@
 import type { Deck } from "@rakazo/contracts/deck";
 import { DeckSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { crc32 } from "../agent-import/archive.js";
 import type { PlacedSlide } from "./deck.js";
 import { CELL_MARGIN, SLIDE } from "./deck.js";
 import { bulletIndent, lineHeight, paragraphGap } from "./deck-text.js";
@@ -15,9 +16,7 @@ export type DeckPicture = {
 const DATA_PART = "customXml/item1.xml";
 const PRESENTATION = "ppt/presentation.xml";
 const RELATIONSHIPS = "ppt/_rels/presentation.xml.rels";
-const slideRels = (index: number) => `ppt/slides/_rels/slide${index + 1}.xml.rels`;
-const DATA_MAX_BYTES = 2 * 1024 * 1024;
-const PICTURES_MAX_BYTES = 50 * 1024 * 1024;
+const UNPACKED_MAX_BYTES = 50 * 1024 * 1024;
 
 /** The PowerPoint file, with the deck itself kept in a data part so a later change starts from it. */
 export async function writeDeckFile(
@@ -32,9 +31,10 @@ export async function writeDeckFile(
   file.defineLayout({ name: "deck", width: SLIDE.w / 72, height: SLIDE.h / 72 });
   file.layout = "deck";
   file.title = title;
-  for (const { background, shapes } of placed) {
+  for (const { background, rtl, shapes } of placed) {
     const slide = file.addSlide();
     slide.background = { color: background };
+    const align = rtl ? "right" : "left";
     for (const shape of shapes) {
       const box = { x: shape.x / 72, y: shape.y / 72, w: shape.w / 72, h: shape.h / 72 };
       if (shape.kind === "rect") {
@@ -55,7 +55,7 @@ export async function writeDeckFile(
       } else if (shape.kind === "table") {
         const { x: side, y: top } = CELL_MARGIN;
         // The package writes this to the cell's paragraphs without typing it, and changes the object.
-        const spacing = (): object => ({ lineSpacing: lineHeight(shape.size) });
+        const spacing = (): object => ({ lineSpacing: lineHeight(shape.size), rtlMode: rtl });
         slide.addTable(
           shape.rows.map(({ cells }) =>
             cells.map(({ text, bold, color, fill }) => ({
@@ -71,6 +71,7 @@ export async function writeDeckFile(
             rowH: shape.rows.map((row) => row.h / 72),
             fontFace: "Arial",
             fontSize: shape.size,
+            align,
             valign: "top",
           },
         );
@@ -80,6 +81,7 @@ export async function writeDeckFile(
             text,
             options: {
               breakLine: index < shape.paragraphs.length - 1,
+              rtlMode: rtl,
               lineSpacing: lineHeight(shape.size),
               paraSpaceAfter: index < shape.paragraphs.length - 1 ? paragraphGap(shape.size) : 0,
               ...(shape.bulleted ? { bullet: { indent: bulletIndent(shape.size) } } : {}),
@@ -92,7 +94,7 @@ export async function writeDeckFile(
             fontSize: shape.size,
             bold: shape.bold,
             color: shape.color,
-            align: "left",
+            align,
             valign: shape.align,
           },
         );
@@ -107,9 +109,6 @@ export async function writeDeckFile(
     /[<>&]/g,
     (char) => `\\u00${char.charCodeAt(0).toString(16)}`,
   );
-  parts[DATA_PART] = strToU8(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><deck xmlns="urn:rakazo:deck">${data}</deck>`,
-  );
   parts[RELATIONSHIPS] = strToU8(
     strFromU8(parts[RELATIONSHIPS]!).replace(
       "</Relationships>",
@@ -123,6 +122,9 @@ export async function writeDeckFile(
       "$2$1",
     ),
   );
+  parts[DATA_PART] = strToU8(
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><deck xmlns="urn:rakazo:deck" checksum="${checksum(parts, data)}">${data}</deck>`,
+  );
   return zipSync(parts);
 }
 
@@ -130,57 +132,44 @@ export async function writeDeckFile(
 export function readDeckFile(
   bytes: Uint8Array,
 ): { deck: Deck; pictures: Record<string, Pick<DeckPicture, "mimeType" | "bytes">> } | undefined {
-  // Anyone can upload a zip, so only the parts read here are unpacked, up to a limit.
-  const read = (wanted: (name: string) => boolean, maxBytes: number) => {
-    let left = maxBytes;
-    return unzipSync(bytes, {
-      filter: ({ name, originalSize }) => {
-        if (!wanted(name)) return false;
+  try {
+    // Anyone can upload a zip, so no more than a limit is unpacked.
+    let left = UNPACKED_MAX_BYTES;
+    const parts = unzipSync(bytes, {
+      filter: ({ originalSize }) => {
         left -= originalSize;
         return left >= 0;
       },
     });
-  };
-  try {
-    const text = read((name) => name === DATA_PART, DATA_MAX_BYTES)[DATA_PART];
-    const json =
-      text && /^<\?xml[^>]*><deck xmlns="urn:rakazo:deck">([^<]*)<\/deck>$/.exec(strFromU8(text));
-    if (!json) return undefined;
-    const deck = DeckSchema.parse(JSON.parse(json[1]!));
-    const rels = read(
-      (name) => /^ppt\/slides\/_rels\/slide\d+\.xml\.rels$/.test(name),
-      DATA_MAX_BYTES,
-    );
-    const media = new Map<string, string>();
+    const [, saved, data] =
+      /^<\?xml[^>]*><deck xmlns="urn:rakazo:deck" checksum="(\w+)">([^<]*)<\/deck>$/.exec(
+        strFromU8(parts[DATA_PART]!),
+      )!;
+    // Edits made outside make_deck are not in the data, and would be lost with the next change.
+    if (saved !== checksum(parts, data!)) return undefined;
+    const deck = DeckSchema.parse(JSON.parse(data!));
+    const pictures: Record<string, Pick<DeckPicture, "mimeType" | "bytes">> = {};
     for (const [index, slide] of deck.slides.entries()) {
       if (slide.layout !== "picture") continue;
-      const rel = rels[slideRels(index)];
-      const target = rel && /"\.\.\/(media\/[^"]+\.(?:png|jpe?g))"/.exec(strFromU8(rel))?.[1];
-      if (target) media.set(slide.picture, `ppt/${target}`);
+      const rel = strFromU8(parts[`ppt/slides/_rels/slide${index + 1}.xml.rels`]!);
+      const path = `ppt/${/"\.\.\/(media\/[^"]+\.(?:png|jpe?g))"/.exec(rel)![1]}`;
+      pictures[slide.picture] = {
+        mimeType: path.endsWith("png") ? "image/png" : "image/jpeg",
+        bytes: parts[path]!,
+      };
     }
-    const paths = new Set(media.values());
-    const files = read((name) => paths.has(name), PICTURES_MAX_BYTES);
-    return {
-      deck,
-      pictures: Object.fromEntries(
-        [...media].flatMap(([name, path]) =>
-          files[path]
-            ? [
-                [
-                  name,
-                  {
-                    mimeType: path.endsWith("png") ? "image/png" : "image/jpeg",
-                    bytes: files[path],
-                  },
-                ],
-              ]
-            : [],
-        ),
-      ),
-    };
+    return { deck, pictures };
   } catch {
     return undefined;
   }
+}
+
+/** A checksum of the whole file apart from the data part, which holds it. */
+function checksum(parts: Record<string, Uint8Array>, data: string): string {
+  let sums = data;
+  for (const [name, bytes] of Object.entries(parts))
+    if (name !== DATA_PART) sums += `${name} ${crc32(bytes)}`;
+  return crc32(strToU8(sums)).toString(16);
 }
 
 function toBase64(bytes: Uint8Array): string {

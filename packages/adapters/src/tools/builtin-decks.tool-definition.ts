@@ -1,11 +1,11 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { DECK_STYLES, DeckSlidesSchema } from "@rakazo/contracts/deck";
+import { DECK_STYLES, DeckSlidesSchema, line } from "@rakazo/contracts/deck";
 import { z } from "zod";
 
 export const MAKE_DECK_TOOL = "make_deck";
 
 export const MakeDeckInput = z.object({
-  title: z.string().trim().min(1).max(120).optional().describe("Names the file of a new deck."),
+  title: line(120).min(1).optional().describe("Names the file of a new deck."),
   slides: DeckSlidesSchema.optional().describe("Every slide of the deck, in order."),
   style: z.enum(DECK_STYLES).optional(),
   images: z
