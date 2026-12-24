@@ -9,6 +9,7 @@ import { DEV_SANDBOX_TOOL } from "../computers/dev-sandboxes/dev-sandbox.tool-de
 import { READ_MEETING_TRANSCRIPT } from "../meetings/meeting-chat.tool-definition.js";
 import { BUILTIN_AGENT_TOOL_NAMES } from "../runs/tools/run-tool-selection.js";
 import { bridgeToolDefinitions } from "./builtin.tool-definition.js";
+import { connectRemoteApp } from "./builtin-computer.tool-definition.js";
 import type { CatalogEntry } from "./lazy-tool-catalog.js";
 import {
   catalogEntries,
@@ -54,18 +55,16 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "run_subagent",
   "stop_subagent",
   "message_bot",
-  "handoff_to_bot",
+  "message_group",
   "skill_read",
   "update_bot",
   "update_preferences",
   "remember",
-  "read_memory_archive",
-  "suggest_team_learning",
   "save_memory",
   "recall_memory",
-  "reflect_memory",
   "schedule_create",
   "schedule_list",
+  "task_catalog",
   "search_history",
   "read_history",
   "routine_items",
@@ -80,7 +79,7 @@ const FLEET_NAMES: ReadonlySet<string> = new Set(FLEET_TOOL_NAMES);
 const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["secrets", (name) => name.includes("secret") || name.includes("credential")],
   ["approvals", (name) => name.includes("approval")],
-  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "post_to_group"],
+  ["bots", (name) => FLEET_NAMES.has(name) || name.endsWith("_bot") || name === "message_group"],
   [
     "tasks",
     (name) =>
@@ -89,7 +88,7 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["skills", (name) => name.startsWith("skill_")],
   ["collections", (name) => name.includes("collection")],
   ["calendar", (name) => /calendar|reminder/.test(name)],
-  ["schedules", (name) => name.startsWith("schedule_")],
+  ["schedules", (name) => name.startsWith("schedule_") || name === "emit_event"],
   ["memory", (name) => name.includes("memory")],
   [
     "media",
@@ -114,7 +113,15 @@ export function partitionTools(tools: readonly ConnectorTool[]): {
 } {
   const deferred: ConnectorTool[] = [];
   const listed: ConnectorTool[] = [];
+  const unified =
+    tools.some((tool) => tool.name === "connect_app") &&
+    tools.some((tool) => tool.name === "add_mcp_server");
   for (const tool of tools) {
+    if (unified && tool.name === "add_mcp_server") continue;
+    if (unified && tool.name === "connect_app") {
+      listed.push(connectRemoteApp);
+      continue;
+    }
     if (isDeferredTool(tool.name) || (tool.deferred && BUILTIN_AGENT_TOOL_NAMES.has(tool.name)))
       deferred.push(tool);
     else listed.push(tool);
