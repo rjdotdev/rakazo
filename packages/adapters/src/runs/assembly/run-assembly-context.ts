@@ -89,7 +89,7 @@ export async function createRunContext(
     media: RunMediaSources;
   },
 ) {
-  const { web, mediaGeneration, paidServices, credentialProxy, browser } = services;
+  const { web, mediaGeneration, paidServices, flights, credentialProxy, browser } = services;
   const {
     deps,
     run,
@@ -215,6 +215,7 @@ export async function createRunContext(
       mediaGeneration,
       media: parts.media,
       paidServices,
+      flights,
       credentialProxy,
       browser,
       cloudAgent,

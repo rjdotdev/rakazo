@@ -129,6 +129,7 @@ export * from "./threads/chart-limits.js";
 export * from "./threads/code-mode.js";
 export * from "./threads/events.js";
 export * from "./threads/external-conversations.js";
+export * from "./threads/flights.js";
 export * from "./threads/history.js";
 export * from "./threads/message-blocks.js";
 export * from "./threads/point-sources.js";

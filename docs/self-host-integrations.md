@@ -39,6 +39,17 @@ add it in [Integrations](./integrations.md#add-your-own-tools) and choose which 
 use it. Parallel offers separate authenticated [Shopping](https://docs.parallel.ai/shopping-search/shopping-search-quickstart)
 and [Flights](https://docs.parallel.ai/flight-search/flight-search-quickstart) APIs.
 
+## Flight search
+
+Bots can search live flight fares and show them as cards. Set `FLIGHTS_PROVIDER=ignav` and
+`FLIGHTS_API_KEY` to an [Ignav](https://ignav.com) key on the API and worker, then restart both.
+Without both settings, bots have no flight search.
+
+Each search uses the account behind the key, whoever asked, so set a monthly spending limit there.
+A bot makes at most three searches per question. Ignav receives the airports, dates, passenger
+counts, country and filters of the search. Fares can change after they were checked, and bots
+cannot book through it.
+
 ## Self-hosted memory
 
 Supermemory, Honcho and Hindsight can run on your own network. In **Settings → Memory**, open **Advanced**, choose **Self-hosted**

@@ -88,6 +88,7 @@ export function describeToolActivity(
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";
   if (toolName === "web_search") return "Searching the web";
   if (toolName === "web_fetch") return pageActivity("Reading", record.url);
+  if (toolName === "flight_search") return "Searching for flights";
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
   if (toolName === "skill_read")
     return record.file

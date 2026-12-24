@@ -1,5 +1,6 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
 import { PAID_REQUEST_METHODS } from "@rakazo/contracts";
+import { flightSearchTool } from "../flights/flight-search.tool-definition.js";
 import { MAX_WEB_FETCH_OFFSET } from "../web/web-limits.js";
 
 /** Web, paid service, cloud agent and purchase tools. */
@@ -44,6 +45,7 @@ export const serviceTools: ConnectorTool[] = [
     },
     readOnly: true,
   },
+  flightSearchTool,
   {
     name: "service_call",
     description:

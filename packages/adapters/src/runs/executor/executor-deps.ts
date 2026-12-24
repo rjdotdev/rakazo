@@ -7,6 +7,7 @@ import type {
   BrowserProvider,
   ConnectorProvider,
   CredentialProxyProvider,
+  FlightSearchProvider,
   JobPublisher,
   ManagedConnectorProvider,
   MediaGenerationProvider,
@@ -128,6 +129,7 @@ export interface ExecutorDeps {
   web?: WebProvider;
   mediaGeneration?: MediaGenerationProvider;
   paidServices?: PaidServiceProvider;
+  flights?: FlightSearchProvider;
   credentialProxy?: CredentialProxyProvider;
   /** Page browser (DOM refs) on the bot computer. Defaults to the sandbox live browser when supported. */
   browser?: BrowserProvider;

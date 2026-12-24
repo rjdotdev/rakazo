@@ -725,7 +725,7 @@ export async function selectRunTools(
     preloaded?: PreloadedRunMetadata;
   },
 ) {
-  const { contextStrategy, paidServices, credentialProxy } = services;
+  const { contextStrategy, paidServices, flights, credentialProxy } = services;
   const { deps, run, runId } = hold;
   const { checkpointLoadError, turnCheckpoint } = parts.saved;
   const {
@@ -851,6 +851,7 @@ export async function selectRunTools(
       mediaImagesEnabled: Boolean(deps.artifacts && parts.media.image),
       mediaVideoEnabled: Boolean(deps.artifacts && parts.media.video),
       paidServicesEnabled: Boolean(paidServices),
+      flightSearchEnabled: Boolean(flights),
       credentialProxy: credentialProxy?.displayName,
       cloudAgentEnabled,
       cloudAgentCleanupEnabled,

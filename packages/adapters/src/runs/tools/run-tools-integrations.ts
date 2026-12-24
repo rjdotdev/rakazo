@@ -3,6 +3,7 @@ import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "../../cloud-agents/cloud-agent-service.js";
+import { searchFlightsFromTool } from "../../flights/flight-search.js";
 import { connectApp } from "../../integrations/connect-app.js";
 import { withAllowedConnections } from "../../integrations/connection-context.js";
 import {
@@ -198,6 +199,19 @@ export const integrationTools: ToolHandlers = {
     const { args } = call;
     return call.finish(
       await webFetchFromTool(ctx.providers.web, context, args, ctx.computer.modelSeesImages),
+    );
+  },
+  async flight_search({ deps, run, context, providers, state }, call) {
+    if (!providers.flights) return call.finish({ error: "Flight search is unavailable." });
+    return call.finish(
+      await searchFlightsFromTool(
+        providers.flights,
+        context,
+        call.args,
+        state,
+        async (items) =>
+          (await publishMessage(deps, run, "bot", [{ kind: "products", items }])) !== null,
+      ),
     );
   },
   async service_call(ctx, call) {

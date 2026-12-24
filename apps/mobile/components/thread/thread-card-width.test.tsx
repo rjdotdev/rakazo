@@ -194,6 +194,10 @@ vi.mock("../native/native-action-button", () => ({
     </button>
   ),
 }));
+vi.mock("../native/form-modal-sheet", () => ({
+  FormModalSheet: ({ visible, children }: { visible: boolean; children: ReactNode }) =>
+    visible ? children : null,
+}));
 // Cards this file doesn't exercise; each has its own tests.
 vi.mock("./ask-block", () => ({ AskBlock: () => null }));
 vi.mock("../cards/AppConnectCard", () => ({ AppConnectCard: () => null }));
@@ -645,6 +649,66 @@ describe("thread cards", () => {
       expect.stringContaining("May 12–15, two guests"),
     );
     expect(linkConfirm).not.toHaveBeenCalled();
+  });
+
+  it("drafts a round trip only once its return is picked, and nothing for a mere reader", () => {
+    const leg = (number: string, from: string, to: string) => ({
+      segments: [
+        {
+          carrier: "KLM",
+          number,
+          from,
+          to,
+          departs: "2027-02-09T09:00:00",
+          arrives: "2027-02-09T21:00:00",
+        },
+      ],
+    });
+    const flights: MessageBlock = {
+      kind: "products",
+      items: [
+        {
+          title: "JFK to LHR",
+          images: [],
+          flight: {
+            outbound: leg("KL1", "JFK", "LHR"),
+            passengers: 1,
+            fares: [
+              { inbound: leg("KL2", "LHR", "JFK"), price: { amount: 791, currency: "USD" } },
+              { inbound: leg("KL4", "LHR", "JFK"), price: { amount: 827, currency: "USD" } },
+            ],
+          },
+        },
+      ],
+    };
+    const press = (label: string, index = 0) =>
+      act(() =>
+        [...container.querySelectorAll("button")]
+          .filter((button) => button.textContent?.includes(label))
+          [index]!.click(),
+      );
+    offered.mockClear();
+    renderBlocks([flights]);
+    press("JFK – LHR");
+    press("Select flight");
+    expect(offered).not.toHaveBeenCalled();
+    press("Select return", 1);
+    expect(offered).toHaveBeenCalledOnce();
+    expect(offered.mock.calls[0]![0]).toContain("KL4");
+    expect(offered.mock.calls[0]![0]).toContain("USD 827.00");
+
+    act(() =>
+      root.render(
+        <ComposerOfferContext value={offered}>
+          <ThreadReadOnlyContext.Provider value={true}>
+            <Bubble key="reader" message={{ id: "message-1", role: "bot", blocks: [flights] }} />
+          </ThreadReadOnlyContext.Provider>
+        </ComposerOfferContext>,
+      ),
+    );
+    press("JFK – LHR");
+    expect(container.textContent).toContain("KL4");
+    expect(container.textContent).not.toContain("Select");
   });
 
   it("shows an order's shipment, and folds it once a later card is in the chat", () => {

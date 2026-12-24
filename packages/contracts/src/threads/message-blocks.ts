@@ -15,6 +15,7 @@ import { OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
+import { FlightSchema } from "./flights.js";
 import { PointSourceBlock } from "./point-sources.js";
 
 export const MessageRole = z.enum(["user", "bot", "system"]);
@@ -79,14 +80,19 @@ const ShipmentSchema = z.strictObject({
 });
 export type Shipment = z.infer<typeof ShipmentSchema>;
 
-const MAX_PRODUCTS = 10;
+export const MAX_PRODUCTS = 10;
 export const ProductsInputSchema = z.strictObject({
   items: z.array(ProductItemSchema).min(1).max(MAX_PRODUCTS),
   shipment: ShipmentSchema.optional(),
 });
-export const ProductsBlock = ProductsInputSchema.extend({ kind: z.literal("products") });
+/** A card as stored. Only the flight search writes `flight`; a bot cannot pass one. */
+const StoredProductItemSchema = ProductItemSchema.extend({ flight: FlightSchema.optional() });
+export const ProductsBlock = ProductsInputSchema.extend({
+  kind: z.literal("products"),
+  items: z.array(StoredProductItemSchema).min(1).max(MAX_PRODUCTS),
+});
 export type ProductsBlock = z.infer<typeof ProductsBlock>;
-export type ProductItem = z.infer<typeof ProductItemSchema>;
+export type ProductItem = z.infer<typeof StoredProductItemSchema>;
 
 /** What a routine row in the chat says happened. */
 export const RoutineEventChange = z.enum([
