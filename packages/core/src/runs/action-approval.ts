@@ -356,6 +356,8 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "request_secret",
   "save_memory",
   "save_page",
+  // Like save_page: its read mode taints the run in its handler.
+  "make_deck",
   "delete_shared_memory",
   "suggest_team_learning",
   "schedule_cancel",

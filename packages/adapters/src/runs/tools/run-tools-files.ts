@@ -97,7 +97,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   };
 }
 
-async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
+export async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
   const threadId = ctx.source.conversationThreadId;
   if (!threadId || threadId === ctx.thread.id) return ctx.thread.groupId ?? undefined;
   const conversation = await ctx.deps.prisma.thread.findFirst({
@@ -598,7 +598,6 @@ export const fileTools: ToolHandlers = {
     return call.finish({ shown: message === null ? 0 : checked.data.items.length });
   },
   async attach_file(ctx, call) {
-    const { deps, run, bot } = ctx;
     const screenshot = call.args.screenshot === true;
     let filePath = String(call.args.path ?? "");
     const pathResult = screenshot ? {} : { path: filePath };
@@ -627,62 +626,93 @@ export const fileTools: ToolHandlers = {
         bytes = read.bytes;
         shown = attachedText(filePath, bytes, ctx.secrets);
       }
-      // Background runs post no message (publishMessage drops attachment blocks).
-      const background = isBackgroundRunTrigger(run.trigger);
-      const lease = runLeaseFor(deps, run.id);
-      let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
-      const saved = await saveWorkspaceFile(
+      const posted = await postFile(
         ctx,
         call,
-        filePath,
-        bytes,
-        { botId: bot.id, groupId: await artifactGroupId(ctx) },
         {
+          path: filePath,
+          bytes,
           name: typeof call.args.name === "string" ? call.args.name : undefined,
           description:
             typeof call.args.description === "string" ? call.args.description : undefined,
         },
-        // Commit the artifact, message and tool result together so a retry cannot post twice.
-        background
-          ? undefined
-          : async (tx, artifact) => {
-              committed = await persistMessageInTransaction(
-                tx,
-                run,
-                "bot",
-                [messageBlockForArtifact(artifact)],
-                run.trigger === "bot_message" ? false : undefined,
-                undefined,
-                false,
-                lease,
-              );
-              if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
-                throw new AttachmentEffectChangedError();
-              }
-            },
+        result,
       );
-      if (committed)
-        await deps.events
-          .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
-          .catch((error) => getLogger().error("thread message realtime notification", error));
       await recordComputerAction(ctx, call, "attach_file", filePath);
-      return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
+      return posted;
     } catch (error) {
       ctx.context.signal.throwIfAborted();
-      if (error instanceof AttachmentEffectChangedError && call.applied) {
-        const effect = await deps.prisma.externalEffect.findUnique({
-          where: { id: call.applied.effect.id },
-          select: { status: true, result: true },
-        });
-        const settled = effect && resolveDuplicateEffectGate(effect, call.name);
-        return settled?.action === "return"
-          ? settled.result
-          : uncertainEffectResult(call.name, call.args);
-      }
+      const settled = await settledByOtherAttempt(ctx, call, error);
+      if (settled !== undefined) return settled;
       return fail(error instanceof Error ? error.message : "could not attach file");
     }
   },
 };
+
+/**
+ * Saves a file and posts it, after any `earlier` files, with the call's result. They commit
+ * together, so a retry cannot post twice.
+ */
+export async function postFile(
+  ctx: RunContext,
+  call: ToolCall,
+  file: { path: string; bytes: Uint8Array; name?: string; description?: string },
+  result: (artifactId: string) => object,
+  earlier: AttachmentBlock[] = [],
+): Promise<unknown> {
+  const { deps, run, bot } = ctx;
+  // Background runs post no message (publishMessage drops attachment blocks).
+  const background = isBackgroundRunTrigger(run.trigger);
+  const lease = runLeaseFor(deps, run.id);
+  let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
+  const saved = await saveWorkspaceFile(
+    ctx,
+    call,
+    file.path,
+    file.bytes,
+    { botId: bot.id, groupId: await artifactGroupId(ctx) },
+    { name: file.name, description: file.description },
+    background
+      ? undefined
+      : async (tx, artifact) => {
+          committed = await persistMessageInTransaction(
+            tx,
+            run,
+            "bot",
+            [...earlier, messageBlockForArtifact(artifact)],
+            run.trigger === "bot_message" ? false : undefined,
+            undefined,
+            false,
+            lease,
+          );
+          if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
+            throw new AttachmentEffectChangedError();
+          }
+        },
+  );
+  if (committed)
+    await deps.events
+      .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
+      .catch((error) => getLogger().error("thread message realtime notification", error));
+  return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
+}
+
+/** The result another attempt already saved for this call, when that is why postFile failed. */
+export async function settledByOtherAttempt(
+  ctx: RunContext,
+  call: ToolCall,
+  error: unknown,
+): Promise<unknown> {
+  if (!(error instanceof AttachmentEffectChangedError) || !call.applied) return undefined;
+  const effect = await ctx.deps.prisma.externalEffect.findUnique({
+    where: { id: call.applied.effect.id },
+    select: { status: true, result: true },
+  });
+  const settled = effect && resolveDuplicateEffectGate(effect, call.name);
+  return settled?.action === "return"
+    ? settled.result
+    : uncertainEffectResult(call.name, call.args);
+}
 
 /** Read a file from this bot's computer that can become an attachment, without saving it. */
 const ATTACHED_TEXT_SHOWN_CHARS = 1_000;

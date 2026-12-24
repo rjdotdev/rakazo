@@ -1,0 +1,122 @@
+import type { Deck } from "@rakazo/contracts/deck";
+import { DeckSlidesSchema } from "@rakazo/contracts/deck";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { describe, expect, it } from "vitest";
+import type { DeckShape } from "./deck.js";
+import { placeDeck } from "./deck.js";
+import { readDeckFile, writeDeckFile } from "./deck-file.js";
+import { deckSampleSvg } from "./deck-sample.js";
+import { lineHeight, paragraphGap } from "./deck-text.js";
+
+const place = (...slides: Deck["slides"]) => placeDeck({ style: "Clean", slides });
+const bullets = (text: string, count = 5): Deck["slides"][number] => ({
+  layout: "bullets",
+  title: "Plan",
+  bullets: Array.from({ length: count }, () => text),
+});
+const textShapes = (shapes: DeckShape[]) =>
+  shapes.flatMap((shape) => (shape.kind === "text" ? [shape] : []));
+
+describe("placeDeck", () => {
+  it.each([
+    ["Latin", "Revenue grew faster than planned "],
+    ["Chinese", "收入增长快于计划，因为客户提前续约。"],
+  ])("shrinks %s text to fit its box, then refuses it by slide and part", (_, phrase) => {
+    const sizes: number[] = [];
+    for (let repeat = 1; ; repeat += 1) {
+      const { slides, problems } = place(
+        { layout: "title", title: "Q3" },
+        bullets(phrase.repeat(repeat)),
+      );
+      if (problems.length) {
+        expect(problems).toEqual([
+          expect.stringMatching(/^Slide 2: the bullets does not fit; cut about \d+%/),
+        ]);
+        break;
+      }
+      const body = textShapes(slides[1]!.shapes)[1]!;
+      const lines = body.paragraphs.flatMap((paragraph) => paragraph.lines).length;
+      expect(lines * lineHeight(body.size) + 4 * paragraphGap(body.size)).toBeLessThanOrEqual(
+        body.h,
+      );
+      sizes.push(body.size);
+    }
+    expect([sizes[0], sizes.at(-1)]).toEqual([22, 16]);
+    expect(sizes).toEqual(sizes.toSorted((a, b) => b - a));
+  });
+
+  it("refuses a single word wider than its box", () => {
+    expect(place(bullets("x".repeat(200), 1)).problems).toHaveLength(1);
+    expect(
+      place({
+        layout: "table",
+        title: "T",
+        rows: [
+          ["a", "b"],
+          ["y".repeat(120), "c"],
+        ],
+      }).problems,
+    ).toEqual([expect.stringContaining("the table does not fit")]);
+  });
+});
+
+describe("deck file", () => {
+  const picture = {
+    mimeType: "image/png" as const,
+    bytes: Uint8Array.of(1, 2, 3),
+    width: 4,
+    height: 3,
+  };
+  const deck: Deck = {
+    style: "Bold",
+    slides: DeckSlidesSchema.parse([
+      { layout: "title", title: 'R&D <plan>\u0000\n ]]> "2027"' },
+      { layout: "picture", title: "Site", picture: "map" },
+      {
+        layout: "table",
+        title: "Cost",
+        rows: [
+          ["Item", "Price"],
+          ["Soil", "40"],
+          ["Pots", "12"],
+        ],
+      },
+    ]),
+  };
+  const write = () => writeDeckFile("Plan", deck, placeDeck(deck).slides, { map: picture });
+
+  it("gives back the slides and pictures it was made from", async () => {
+    expect(readDeckFile(await write())).toEqual({
+      deck,
+      pictures: { map: { mimeType: "image/png", bytes: picture.bytes } },
+    });
+  });
+
+  it("gives table rows their own color, apart from the header's", async () => {
+    const xml = strFromU8(unzipSync(await write())["ppt/slides/slide3.xml"]!);
+    const color = (text: string) =>
+      new RegExp(
+        `<a:rPr[^>]*><a:solidFill><a:srgbClr val="(\\w+)"/>(?:(?!<a:t>).)*<a:t>${text}<`,
+      ).exec(xml)?.[1];
+    expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["141B34", "FFFFFF", "FFFFFF"]);
+  });
+
+  it("reads nothing from another file or an oversized data part", async () => {
+    const parts = unzipSync(await write());
+    const { "customXml/item1.xml": data, ...others } = parts;
+    expect(readDeckFile(zipSync(others))).toBeUndefined();
+    expect(readDeckFile(strToU8("not a zip"))).toBeUndefined();
+    const padded = strFromU8(data!).replace("</deck>", `${" ".repeat(3 * 1024 * 1024)}</deck>`);
+    expect(
+      readDeckFile(zipSync({ ...parts, "customXml/item1.xml": strToU8(padded) })),
+    ).toBeUndefined();
+  });
+});
+
+it("draws a sample's text, or a bar where the server's font has no letters", () => {
+  const { slides } = place({ layout: "title", title: "Garden & план", text: "屋上庭園" });
+  const svg = deckSampleSvg(slides, "Clean");
+  expect(svg).toContain("Garden &amp; план");
+  expect(svg).not.toContain("屋");
+  expect(svg).toContain('opacity="0.5"');
+});

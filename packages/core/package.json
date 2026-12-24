@@ -365,6 +365,21 @@
       "development": "./src/plot/chart-runtime.ts",
       "default": "./src/plot/chart-runtime.ts"
     },
+    "./deck": {
+      "types": "./src/deck/deck.ts",
+      "development": "./src/deck/deck.ts",
+      "default": "./src/deck/deck.ts"
+    },
+    "./deck-file": {
+      "types": "./src/deck/deck-file.ts",
+      "development": "./src/deck/deck-file.ts",
+      "default": "./src/deck/deck-file.ts"
+    },
+    "./deck-sample": {
+      "types": "./src/deck/deck-sample.ts",
+      "development": "./src/deck/deck-sample.ts",
+      "default": "./src/deck/deck-sample.ts"
+    },
     "./plot-catalog": {
       "types": "./src/plot/plot-catalog.ts",
       "development": "./src/plot/plot-catalog.ts",
@@ -474,6 +489,7 @@
     "json5": "2.2.3",
     "linkify-it": "5.0.2",
     "mdast-util-to-hast": "13.2.2",
+    "pptxgenjs": "4.0.1",
     "remark-breaks": "4.0.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",

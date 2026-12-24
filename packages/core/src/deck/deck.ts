@@ -1,0 +1,198 @@
+import type { Deck, DeckStyle } from "@rakazo/contracts/deck";
+import { CHECKED_WIDTH, fitText, lineHeight, wrapText } from "./deck-text.js";
+
+/** Slide sizes and positions are in points. */
+export const SLIDE = { w: 960, h: 540 };
+type Box = { x: number; y: number; w: number; h: number };
+type Cell = { text: string; lines: string[]; bold: boolean; color: string; fill: string };
+export type DeckShape =
+  | ({ kind: "rect"; color: string } & Box)
+  | ({ kind: "picture"; name: string } & Box)
+  | ({ kind: "table"; size: number; colW: number[]; rows: { h: number; cells: Cell[] }[] } & Box)
+  | ({
+      kind: "text";
+      paragraphs: { text: string; lines: string[] }[];
+      bulleted: boolean;
+      size: number;
+      bold: boolean;
+      color: string;
+      align: "top" | "middle" | "bottom";
+    } & Box);
+export type PlacedSlide = { background: string; shapes: DeckShape[] };
+
+type Look = {
+  background: string;
+  ink: string;
+  muted: string;
+  accent: string;
+  panel: string;
+  cover: { background: string; ink: string; muted: string; shapes: (Box & { color: string })[] };
+  mark: Box;
+};
+const LOOKS: Record<DeckStyle, Look> = {
+  Clean: {
+    background: "FFFFFF",
+    ink: "1B2430",
+    muted: "4A5666",
+    accent: "1F5FD0",
+    panel: "EEF3FB",
+    cover: {
+      background: "FFFFFF",
+      ink: "1B2430",
+      muted: "4A5666",
+      shapes: [{ x: 0, y: 0, w: 28, h: 540, color: "1F5FD0" }],
+    },
+    mark: { x: 0, y: 48, w: 10, h: 60 },
+  },
+  Bold: {
+    background: "141B34",
+    ink: "FFFFFF",
+    muted: "C9D1EA",
+    accent: "FFB23E",
+    panel: "232D52",
+    cover: {
+      background: "FFB23E",
+      ink: "141B34",
+      muted: "2B3152",
+      shapes: [{ x: 0, y: 440, w: 960, h: 100, color: "141B34" }],
+    },
+    mark: { x: 0, y: 0, w: 960, h: 14 },
+  },
+  Warm: {
+    background: "FBF5EC",
+    ink: "3A2A20",
+    muted: "6A5546",
+    accent: "B4492D",
+    panel: "F1E4D2",
+    cover: {
+      background: "B4492D",
+      ink: "FFFFFF",
+      muted: "FBE6DB",
+      shapes: [{ x: 760, y: 0, w: 200, h: 540, color: "8F3620" }],
+    },
+    mark: { x: 930, y: 0, w: 30, h: 540 },
+  },
+};
+
+const TITLE_BOX: Box = { x: 60, y: 36, w: 840, h: 84 };
+const BODY_BOX: Box = { x: 60, y: 144, w: 840, h: 348 };
+const LEFT_BOX: Box = { ...BODY_BOX, w: 405 };
+const RIGHT_BOX: Box = { ...BODY_BOX, x: 495, w: 405 };
+const BODY_SIZES = [22, 20, 18, 16];
+const TABLE_SIZES = [16, 14, 12];
+export const CELL_MARGIN = { x: 8, y: 5 };
+
+/**
+ * Puts each slide's words and pictures in fixed boxes that never overlap. The same placement
+ * draws the samples and writes the file. A text too long for its box is a problem, not a shape.
+ */
+export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; problems: string[] } {
+  const look = LOOKS[style];
+  const problems: string[] = [];
+  const placed = slides.map((slide, index): PlacedSlide => {
+    const shapes: DeckShape[] = [];
+    const problem = (part: string, advice: string) =>
+      problems.push(`Slide ${index + 1}: the ${part} does not fit; ${advice}.`);
+    const text = (
+      part: string,
+      box: Box,
+      texts: string[],
+      sizes: number[],
+      options: {
+        bold?: boolean;
+        color: string;
+        align?: "top" | "middle" | "bottom";
+        bulleted?: boolean;
+      },
+    ) => {
+      const { bold = false, bulleted = false, align = "top", color } = options;
+      const fit = fitText(texts, box, sizes, { bold, bulleted });
+      if ("over" in fit) {
+        problem(part, `cut about ${fit.over}% of its text or split the slide`);
+        return;
+      }
+      shapes.push({ kind: "text", ...box, ...fit, bold, bulleted, align, color });
+    };
+
+    if (slide.layout === "title" || slide.layout === "section") {
+      const { cover } = look;
+      const plain = slide.layout === "section";
+      const colors = plain ? { ink: look.ink, muted: look.muted } : cover;
+      shapes.push(
+        ...(plain
+          ? [{ kind: "rect" as const, x: 80, y: 128, w: 72, h: 8, color: look.accent }]
+          : cover.shapes.map((shape) => ({ kind: "rect" as const, ...shape }))),
+      );
+      text("title", { x: 80, y: 150, w: 660, h: 170 }, [slide.title], [50, 42, 36], {
+        bold: true,
+        color: colors.ink,
+        align: plain ? "top" : "bottom",
+      });
+      if (slide.text)
+        text("text", { x: 80, y: 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
+          color: colors.muted,
+        });
+      return { background: plain ? look.panel : cover.background, shapes };
+    }
+
+    shapes.push({ kind: "rect", ...look.mark, color: look.accent });
+    text("title", TITLE_BOX, [slide.title], [32, 28, 24], {
+      bold: true,
+      color: look.ink,
+      align: "middle",
+    });
+    const body = { color: look.ink, bulleted: true };
+    if (slide.layout === "bullets") {
+      if (slide.right) {
+        text("left column", LEFT_BOX, slide.bullets, BODY_SIZES, body);
+        text("right column", RIGHT_BOX, slide.right, BODY_SIZES, body);
+      } else text("bullets", BODY_BOX, slide.bullets, BODY_SIZES, body);
+    } else if (slide.layout === "picture") {
+      if (slide.bullets) text("bullets", LEFT_BOX, slide.bullets, BODY_SIZES, body);
+      const box = slide.bullets ? RIGHT_BOX : BODY_BOX;
+      shapes.push({ kind: "picture", ...box, name: slide.picture });
+    } else {
+      const table = placeTable(slide.rows, look);
+      if (table) shapes.push(table);
+      else problem("table", "shorten its cells or split the slide");
+    }
+    return { background: look.background, shapes };
+  });
+  return { slides: placed, problems };
+}
+
+function placeTable(rows: string[][], look: Look): DeckShape | undefined {
+  // Each column gets at least half an equal share, and the rest by its longest cell.
+  const longest = rows[0]!.map((_, column) =>
+    Math.max(...rows.map((row) => Math.min(row[column]!.length, 60)), 4),
+  );
+  const total = longest.reduce((sum, length) => sum + length, 0);
+  const colW = longest.map((length) =>
+    Math.floor(BODY_BOX.w * (0.5 / longest.length + (0.5 * length) / total)),
+  );
+  for (const size of TABLE_SIZES) {
+    let tooWide = false;
+    const placed = rows.map((row, index) => {
+      const bold = index === 0;
+      let most = 1;
+      const cells = row.map((text, column) => {
+        const width = colW[column]! - 2 * CELL_MARGIN.x;
+        const checked = wrapText(text, width * CHECKED_WIDTH, size, bold);
+        tooWide ||= checked.tooWide;
+        most = Math.max(most, checked.lines.length);
+        return {
+          text,
+          lines: wrapText(text, width, size, bold).lines,
+          bold,
+          color: bold ? look.background : look.ink,
+          fill: bold ? look.accent : index % 2 ? look.panel : look.background,
+        };
+      });
+      return { h: most * lineHeight(size) + 2 * CELL_MARGIN.y, cells };
+    });
+    const h = placed.reduce((sum, row) => sum + row.h, 0);
+    if (!tooWide && h <= BODY_BOX.h)
+      return { kind: "table", ...BODY_BOX, h, size, colW, rows: placed };
+  }
+  return undefined;
+}

@@ -56,7 +56,7 @@ async function addressGiven(ctx: RunContext, url: string, site: string): Promise
   return fetched !== null;
 }
 
-function reachableFiles(ctx: RunContext, ids: string[]) {
+export function reachableFiles(ctx: RunContext, ids: string[]) {
   const { run, bot } = ctx;
   return {
     id: { in: ids },
