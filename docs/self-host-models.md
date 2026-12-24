@@ -15,6 +15,7 @@ picks the provider and `PI_DEFAULT_MODEL` the model:
 | `openrouter` (default) | `OPENROUTER_API_KEY` | `anthropic/claude-haiku-5.5` |
 | `anthropic`            | `ANTHROPIC_API_KEY`  | `claude-sonnet-5`            |
 | `deepseek`             | `DEEPSEEK_API_KEY`   | `deepseek-flash`             |
+| `digitalocean`         | `DIGITALOCEAN_TOKEN` | `kimi-k2.6`                  |
 
 Pick a vision-capable model so screenshot computer tools stay available.
 
@@ -37,7 +38,12 @@ the API and worker, for models that have no stored credential.
 
 ### Default for everyone
 
-[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider that connects with an API key, paste the key and pick the model. It replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
+[Server admins](./self-host-accounts.md#server-admin-setup) can set the deployment model in **Settings → General → Open admin → Server defaults**. Choose a provider, paste the key and pick the model.
+For **OpenAI-compatible**, enter the server URL, the exact model ID and an optional API key.
+The [same endpoint restrictions](#openai-compatible-connections) apply as for personal connections.
+Changing the server URL discards the saved key. Enter a new one if the new server needs it.
+
+The saved choice replaces `PI_DEFAULT_PROVIDER` and `PI_DEFAULT_MODEL` for everyone without a model of
 their own, from their next run and without a restart; **Default** goes back to the environment's.
 The key is stored encrypted, is never shown again, and is redacted from run output like the
 environment's. Each change is recorded in the security audit log.
@@ -50,6 +56,14 @@ deployment's approval checker, keep using the environment's keys. Messaging apps
 are turned on at startup only when the environment configures a model.
 
 `RAKAZO_LIVE_MODEL_CATALOG=off` (or `false`, `0`, `no`) disables provider and Codex live catalog probing; the default is on, and an unrecognized value stops the API at startup.
+
+### DigitalOcean models
+
+DigitalOcean serverless inference runs models from several makers through one DigitalOcean API
+token. With `PI_DEFAULT_PROVIDER=digitalocean`, the deployment model uses `DIGITALOCEAN_TOKEN`, the
+same token as [DigitalOcean computers](./self-host-sandbox-providers.md#digitalocean-computers)
+and Action Gateway. People can also connect DigitalOcean in **Settings → Models** with their own
+token, and the model list comes from their account.
 
 ## Approvals
 
@@ -490,6 +504,15 @@ retrieval policy, whose kept history starts at the same message for several exch
 instead of moving with each one, so the cached prefix holds. An explicit executor context strategy still takes precedence.
 Callers without usable history-retrieval tools keep fitting original history
 under the model's context budget instead of replacing it with snapshots.
+
+When a connection omits `retentionMs`, the runtime can still try to reuse a
+verified prefix after the endpoint reports cache activity. It estimates 60 minutes
+for direct DeepSeek and 10 minutes for standard OpenAI. On OpenRouter and
+Concentrate, recognized DeepSeek routes get 30 minutes and GPT routes get 10.
+Other automatic routes fall back to five minutes. After five minutes the runtime
+limits extra history in case the provider has evicted the prefix. Protocols with
+explicit cache controls use their own timing. These estimates do not request
+longer cache writes or change the provider's prices.
 
 Cache warmth is advisory. Changing instructions or tools, context pressure,
 worker eviction, or a process restart can require fresh prompt processing.

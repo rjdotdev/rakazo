@@ -18,6 +18,7 @@ import { CreditAmountSelect } from "../../components/billing/PlanControls";
 import { FoundModelPicker } from "../../components/models/FoundModelPicker";
 import { ModelHeadersEditor } from "../../components/models/ModelHeadersEditor";
 import { ModelMarkIcon } from "../../components/models/ModelMarkIcon";
+import { StarterCreditRecoveryButton } from "../../components/models/StarterCreditRecoveryButton";
 import { SubscriptionSignInSteps } from "../../components/models/SubscriptionSignInSteps";
 import { Notice } from "../../components/Notice";
 import { CompatibleKeyField } from "../model-settings/compatible-key-field";
@@ -28,9 +29,11 @@ const CUSTOM_MODEL_OPTION = "__rakazo_custom_model__";
 
 export function ModelStep({
   model,
+  classic,
   fieldId,
   onRetryCatalog,
 }: {
+  classic: boolean;
   model: OnboardingModel;
   fieldId: string;
   /** Set when the provider list failed to load. */
@@ -47,10 +50,13 @@ export function ModelStep({
     compatibleKeyRequired,
     chooseProvider,
     credits,
+    starterCredits,
+    continueWithCredits,
     endpointPreset,
     error,
     funding,
     needsPlan,
+    creditAmounts,
     amount,
     setAmount,
     offerCredits,
@@ -83,13 +89,21 @@ export function ModelStep({
   const selectedInRest = Boolean(
     providerValue && providerOptions.rest.some((option) => option.value === providerValue),
   );
-  const moreOpen = showMoreProviders || selectedInRest;
+  const moreOpen = classic || showMoreProviders || selectedInRest;
 
   return (
     <div>
       <h1 className="text-display font-medium text-foreground">
         <Trans>Connect a model</Trans>
       </h1>
+      {starterCredits ? (
+        <p className="mt-3 text-body text-muted-foreground">
+          <Trans>
+            Use your own AI account or API key. You can also try Rakazo with free starter credits,
+            then connect your AI or buy more credits.
+          </Trans>
+        </p>
+      ) : null}
       {onRetryCatalog ? (
         <Notice tone="error" className="mt-8">
           <Trans>Could not load models.</Trans>{" "}
@@ -99,7 +113,7 @@ export function ModelStep({
         </Notice>
       ) : null}
       <div className="mt-8 block text-body font-medium text-foreground">
-        {providerOptions.main.length > 0 ? (
+        {!classic && providerOptions.main.length > 0 ? (
           <div className="grid grid-cols-2 gap-2.5">
             {providerOptions.main.map((option) => {
               const active = providerValue === option.value;
@@ -128,12 +142,10 @@ export function ModelStep({
             })}
           </div>
         ) : null}
-        {providerOptions.rest.length > 0 ? (
+        {classic || providerOptions.rest.length > 0 ? (
           moreOpen ? (
-            <div className="mt-5">
-              <span>
-                <Trans>More providers</Trans>
-              </span>
+            <div className={classic ? undefined : "mt-5"}>
+              <span>{classic ? <Trans>Provider</Trans> : <Trans>More providers</Trans>}</span>
               <Select
                 value={providerValue}
                 onValueChange={(value) => {
@@ -250,7 +262,7 @@ export function ModelStep({
                   aria-describedby={`${fieldId}-key-advice`}
                   value={apiKey}
                   onChange={(e) => updateApiKey(e.target.value)}
-                  placeholder="sk-…"
+                  placeholder={selected?.keyPlaceholder ?? "sk-…"}
                   type="password"
                   autoComplete="new-password"
                   className="mt-2"
@@ -309,14 +321,23 @@ export function ModelStep({
               plan won’t renew.
             </Trans>
           </p>
-          <CreditAmountSelect monthly value={amount} onChange={setAmount} />
+          <CreditAmountSelect monthly offered={creditAmounts} value={amount} onChange={setAmount} />
         </div>
       ) : null}
-      {error ? <p className="mt-3 text-body text-destructive">{error}</p> : null}
+      {error ? (
+        <div className="mt-3">
+          <p role="alert" className="text-body text-destructive">
+            {error}
+          </p>
+          {starterCredits && !credits && provider && !model.oauthPending ? (
+            <StarterCreditRecoveryButton onClick={continueWithCredits} />
+          ) : null}
+        </div>
+      ) : null}
       <Button
         className="mt-6"
         disabled={funding.pending || (credits ? !offerCredits : !canSaveModel)}
-        onClick={() => (credits ? funding.run(undefined) : saveModel())}
+        onClick={() => (credits ? continueWithCredits() : saveModel())}
       >
         {credits && needsPlan ? <Trans>Subscribe</Trans> : <Trans>Continue</Trans>}
       </Button>
@@ -354,6 +375,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
     modelId,
     discoverModels,
     probeError,
+    probeLabels,
     probeModels,
     probing,
     resetOpenAiCompatibleProbe,
@@ -371,6 +393,7 @@ function CompatibleModelSelection({ model }: { model: OnboardingModel }) {
         {probeModels.length && !manualModelId ? (
           <FoundModelPicker
             models={probeModels}
+            labels={probeLabels}
             value={modelId}
             onChange={(next) => {
               setManualModelId(next === CUSTOM_MODEL_OPTION);

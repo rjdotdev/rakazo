@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { VoiceTiming } from "@rakazo/contracts";
-import type { LiveVoiceResume } from "@rakazo/contracts/voice-live";
+import type { LiveVoicePlayer, LiveVoiceResume } from "@rakazo/contracts/voice-live";
 import { buildLiveVoiceWsUrl, VOICE_LIVE_SAMPLE_RATE } from "@rakazo/contracts/voice-live";
 import type { LiveVoiceLinkMessage, LiveVoiceSocket } from "@rakazo/core";
 import { AiConsentBlocked, LiveVoiceLink, voiceTiming } from "@rakazo/core";
@@ -22,15 +22,23 @@ interface LiveAudioSubscription {
 
 export interface NativeLiveAudioModule {
   supportsTurnTiming?: boolean;
+  /** Whether `play` takes `pauseMs`; a module that does not know it refuses the call. */
+  supportsPauses?: boolean;
+  /** Whether `onPlaybackGap` comes for each gap in the speech it plays. */
+  reportsGaps?: boolean;
   start(sampleRate: number): Promise<void>;
-  play(base64: string): void;
+  play(base64: string, pauseMs?: number): void;
   flush(): void;
   setMuted(muted: boolean): void;
   stop(): Promise<void>;
   /** Comes all the time the microphone runs, also in the background; empty while muted. */
   addListener(
     event: "onAudio",
-    listener: (payload: { base64: string; voiced?: boolean }) => void,
+    listener: (payload: { base64: string; voiced?: boolean; duckedMs?: number }) => void,
+  ): LiveAudioSubscription;
+  addListener(
+    event: "onPlaybackGap",
+    listener: (payload: { ms: number; lateMs: number }) => void,
   ): LiveAudioSubscription;
   /** `onFailed`: the system took the sound away and it did not come back. */
   addListener(
@@ -94,6 +102,7 @@ export function liveVoiceWsUrl(params: {
   spaceId?: string | null;
   language?: string;
   resume?: LiveVoiceResume;
+  player?: LiveVoicePlayer;
 }): string {
   return buildLiveVoiceWsUrl({
     baseUrl: params.apiBase,
@@ -102,6 +111,7 @@ export function liveVoiceWsUrl(params: {
     spaceId: params.spaceId,
     language: params.language,
     resume: params.resume,
+    player: params.player,
   });
 }
 
@@ -140,7 +150,7 @@ export function startMobileLiveVoiceSession(
   let drainingReason: { farewell?: string } | null = null;
   let drainTimer: ReturnType<typeof setTimeout> | null = null;
   let link: LiveVoiceLink | null = null;
-  let callSounds = true;
+  let callSounds = false;
   let awayAt: number | null = null;
   let awayCued = false;
   let audioSubs: LiveAudioSubscription[] = [];
@@ -280,7 +290,7 @@ export function startMobileLiveVoiceSession(
       await host.audioReady?.();
       if (closed) return;
       audioSubs = [
-        audio.addListener("onAudio", ({ base64, voiced }) => {
+        audio.addListener("onAudio", ({ base64, voiced, duckedMs }) => {
           if (closed) return;
           link?.beat();
           cueAway();
@@ -293,6 +303,9 @@ export function startMobileLiveVoiceSession(
             !base64
           )
             return;
+          if (duckedMs !== undefined) {
+            deps.reportTiming?.({ mode: "live_turn", outcome: "ducked", elapsedMs: duckedMs });
+          }
           timing?.mark("firstFrameMs");
           captured = true;
           if (!link?.sendAudio(base64)) return;
@@ -310,10 +323,21 @@ export function startMobileLiveVoiceSession(
           teardown({ error: t`The call ended because its sound was interrupted.` });
         }),
       ];
+      if (audio.reportsGaps) {
+        audioSubs.push(
+          audio.addListener("onPlaybackGap", ({ ms, lateMs }) => {
+            // A reconnect cue ends a silence too.
+            if (playing) link?.send({ type: "gap", ms, lateMs });
+          }),
+        );
+      }
       if (audio.supportsTurnTiming) {
         audioSubs.push(
           audio.addListener("onPlaybackStarted", () => {
-            if (playing && provider) turn?.started(provider);
+            if (playing && provider) {
+              timing?.mark("playbackStartMs");
+              turn?.started(provider);
+            }
           }),
         );
       }
@@ -321,11 +345,13 @@ export function startMobileLiveVoiceSession(
         audio.setMuted(true);
         nativeMuted = true;
       }
+      timing?.mark("micStartMs");
       await audio.start(VOICE_LIVE_SAMPLE_RATE);
       if (closed) {
         await bestEffort("live-voice.stop-late-audio", audio.stop());
         return;
       }
+      timing?.mark("micReadyMs");
       audioStarted = true;
       activate();
     } catch {
@@ -335,12 +361,11 @@ export function startMobileLiveVoiceSession(
   };
 
   const boot = async () => {
-    const [native, sounds] = await Promise.all([
-      bestEffort("live-voice.load-native-audio", deps.loadNative()),
-      bestEffort("live-voice.load-call-sounds", deps.callSoundsEnabled()),
-    ]);
-    audio = native ?? null;
-    callSounds = sounds ?? true;
+    // Only reconnect cues use this preference. Never hold up capture for secure storage.
+    void bestEffort("live-voice.load-call-sounds", deps.callSoundsEnabled()).then((sounds) => {
+      callSounds = sounds ?? true;
+    });
+    audio = (await bestEffort("live-voice.load-native-audio", deps.loadNative())) ?? null;
     if (closed || !host.isActive()) return;
     if (!audio) {
       teardown({ error: t`Live voice audio is unavailable on this device.` });
@@ -396,13 +421,21 @@ export function startMobileLiveVoiceSession(
             clearCaptureTimer();
           }
           playing = true;
-          audio.play(msg.payload);
+          if (audio.supportsPauses && msg.pauseMs !== undefined) {
+            audio.play(msg.payload, msg.pauseMs);
+          } else audio.play(msg.payload);
           if (host.isActive()) host.onUpdate({ phase: "speaking" });
           return;
         case "speech_started":
           turn?.reset();
           audio?.flush();
           finishPlayback();
+          return;
+        case "caption":
+          if (host.isActive())
+            host.onUpdate(
+              msg.speaker === "user" ? { heard: msg.text, caption: "" } : { caption: msg.text },
+            );
           return;
         case "transcript": {
           const trimmed = msg.text.trim();
@@ -430,6 +463,7 @@ export function startMobileLiveVoiceSession(
     };
 
     try {
+      timing?.mark("connectMs");
       link = new LiveVoiceLink({
         onAudioSent: () => timing?.mark("firstUploadMs"),
         open: (resume) =>
@@ -441,6 +475,8 @@ export function startMobileLiveVoiceSession(
               spaceId,
               language: host.language,
               resume,
+              // Only the iOS module reports gaps.
+              player: audio?.reportsGaps ? "ios" : undefined,
             }),
             headers,
           ),
