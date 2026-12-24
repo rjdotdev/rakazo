@@ -39,6 +39,11 @@ describe("mcpOutgoingDraft via mcpToolFields", () => {
       keys: { to: "to", subject: "subject", body: "body" },
       defaults: { cc: [], bcc: [], attachments: [] },
       preservedKeys: ["replyThreadId", "replyToMessageId", "includeSignature"],
+      extras: {
+        bcc: "bcc",
+        files: { key: "attachments", from: "arguments" },
+        signature: "includeSignature",
+      },
     });
   });
 

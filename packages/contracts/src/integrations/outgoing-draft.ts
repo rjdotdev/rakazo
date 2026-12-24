@@ -33,6 +33,18 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
 ]);
 export type OutgoingDraftValues = z.infer<typeof OutgoingDraftValues>;
 
+const DraftBcc = z.array(z.email().max(254)).max(100);
+const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
+const DRAFT_FILE_LIMIT = 20;
+
+/** A file as it was when the card was made; the hash pins the contents the person approves. */
+export const OutgoingDraftFile = z.object({
+  name: z.string().min(1).max(255),
+  size: z.number().int().nonnegative(),
+  hash: DraftFileHash,
+});
+export type OutgoingDraftFile = z.infer<typeof OutgoingDraftFile>;
+
 const argumentKey = z
   .string()
   .regex(/^[a-zA-Z][a-zA-Z0-9_]*$/)
@@ -46,7 +58,14 @@ export const OutgoingDraft = z.object({
     body: argumentKey,
     subject: argumentKey.optional(),
     replyTo: argumentKey.optional(),
+    bcc: argumentKey.optional(),
+    signature: argumentKey.optional(),
   }),
+  // These stay beside `values`, a strict object that older apps would reject with a new key.
+  bcc: DraftBcc.optional(),
+  files: z.array(OutgoingDraftFile).min(1).max(DRAFT_FILE_LIMIT).optional(),
+  /** The mailbox's signature will be added; false once the person removed it. */
+  signature: z.boolean().optional(),
   // The post a reply answers, so the person can read it before approving a public reply.
   replyLink: z
     .url({ protocol: /^https$/ })
@@ -95,6 +114,49 @@ export function outgoingDraftPresentation(
 
 export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
   return JSON.stringify({ outgoingDraft: values });
+}
+
+/** Repeats the Bcc and file hashes the card showed, which an app that hid them cannot do. */
+export const OutgoingDraftAnswer = z.strictObject({
+  outgoingDraft: OutgoingDraftValues,
+  bcc: DraftBcc.optional(),
+  files: z.array(DraftFileHash).max(DRAFT_FILE_LIMIT).optional(),
+  signature: z.literal(false).optional(),
+});
+
+/** What a person can change on an email besides its text. */
+export function outgoingDraftExtras(draft: OutgoingDraft) {
+  return { bcc: draft.bcc?.join(", ") ?? "", signature: draft.signature === true };
+}
+
+/** The rows a card shows for them; no row when there is nothing to show. */
+export function outgoingDraftRows(
+  card: { status?: "pending" | "answered" },
+  draft: OutgoingDraft,
+  edited: ReturnType<typeof outgoingDraftExtras>,
+  status: ReturnType<typeof outgoingDraftPresentation>["status"],
+) {
+  const { bcc } = card.status === "answered" ? outgoingDraftExtras(draft) : edited;
+  return {
+    bcc: bcc || (status === "pending" && draft.bcc) ? bcc : undefined,
+    // Once the draft is settled, nothing more will be added.
+    signature: edited.signature && (status === "pending" || status === "inactive"),
+  };
+}
+
+/** The answer Send submits, or undefined while a field is not valid. */
+export function outgoingDraftSubmission(
+  draft: OutgoingDraft,
+  values: OutgoingDraftValues,
+  extras: ReturnType<typeof outgoingDraftExtras>,
+): string | undefined {
+  const { success, data } = OutgoingDraftAnswer.safeParse({
+    outgoingDraft: values,
+    ...(draft.bcc ? { bcc: extras.bcc.split(/[\s,;]+/).filter(Boolean) } : {}),
+    ...(draft.files ? { files: draft.files.map(({ hash }) => hash) } : {}),
+    ...(draft.signature && !extras.signature ? { signature: false } : {}),
+  });
+  return success ? JSON.stringify(data) : undefined;
 }
 
 export const CATALOG_APPROVAL_TOOL = "__rakazoCatalogTool";

@@ -1,6 +1,8 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 
-export const emailDraftAsk: MessageBlock = {
+type DraftAsk = Extract<MessageBlock, { kind: "ask" }>;
+
+export const emailDraftAsk: DraftAsk = {
   kind: "ask",
   text: "Gmail",
   approvalEffectId: "draft-effect",
@@ -21,8 +23,41 @@ export const emailDraftAsk: MessageBlock = {
   },
 };
 
+const emailDraft = emailDraftAsk.outgoingDraft!;
+
+const fullEmailDraftAsk: DraftAsk = {
+  ...emailDraftAsk,
+  approvalEffectId: "full-draft-effect",
+  outgoingDraft: {
+    ...emailDraft,
+    keys: { ...emailDraft.keys, bcc: "bcc", signature: "include_signature" },
+    bcc: ["archive@example.test"],
+    files: [
+      { name: "friday-report.pdf", size: 248_320, hash: "a".repeat(64) },
+      { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
+    ],
+    signature: true,
+  },
+};
+
+// What replaces it when a file changed after Send: the edits stay, the signature stays removed.
+const changedFileDraftAsk: DraftAsk = {
+  ...fullEmailDraftAsk,
+  approvalEffectId: "changed-draft-effect",
+  detail:
+    "An attached file changed, so this email was not sent. Check the new file and send again.",
+  outgoingDraft: {
+    ...fullEmailDraftAsk.outgoingDraft!,
+    files: [
+      { name: "friday-report.pdf", size: 251_904, hash: "c".repeat(64) },
+      { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
+    ],
+    signature: undefined,
+  },
+};
+
 // A public reply: the card edits its words, never which post it answers.
-export const postDraftAsk: MessageBlock = {
+const postDraftAsk: MessageBlock = {
   kind: "ask",
   text: "X",
   approvalEffectId: "post-effect",
@@ -42,3 +77,24 @@ export const postDraftAsk: MessageBlock = {
     },
   },
 };
+
+export const draftScenarios = (
+  bot: (blocks: MessageBlock[], extra: { runId: string }) => ThreadMessage,
+) => [
+  {
+    id: "post-draft",
+    label: "Post draft",
+    messages: [bot([postDraftAsk], { runId: "post-run" })],
+  },
+  {
+    id: "email-drafts",
+    label: "Email drafts",
+    messages: [
+      bot([fullEmailDraftAsk], { runId: "full-draft-run" }),
+      bot([{ ...fullEmailDraftAsk, status: "answered", answer: "allow", expired: true }], {
+        runId: "old-draft-run",
+      }),
+      bot([changedFileDraftAsk], { runId: "changed-draft-run" }),
+    ],
+  },
+];

@@ -26,6 +26,26 @@ test("an outgoing email can be reviewed and edited before sending", async ({ pag
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
 });
 
+test("an email shows its Bcc, files and signature, and sends only valid ones", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=email-drafts&theme=light");
+  const draft = page.getByTestId("outgoing-draft-card").first();
+  const send = draft.getByRole("button", { name: "Send", exact: true });
+  const bcc = draft.getByRole("textbox", { name: "Bcc" });
+  await expect(bcc).toHaveValue("archive@example.test");
+  await expect(draft.getByRole("listitem")).toHaveCount(2);
+  await captureScreenshot(page, testInfo, "outgoing-email-draft-details");
+
+  await bcc.fill("archive@example.test, nobody");
+  await expect(send).toBeDisabled();
+  await bcc.fill("");
+  await expect(send).toBeEnabled();
+  await draft.getByRole("button", { name: "Remove signature" }).click();
+  await expect(draft.getByText("Your Gmail signature will be added")).toHaveCount(0);
+  await expect(send).toBeEnabled();
+});
+
 test("a public reply can be edited and posted without a recipient", async ({ page }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?embed&scenario=post-draft&theme=light");
   const draft = page.getByTestId("outgoing-draft-card");

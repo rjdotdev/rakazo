@@ -1,9 +1,8 @@
-import type { OutgoingDraft } from "@rakazo/contracts";
-import { CATALOG_APPROVAL_TOOL, draftBatchEntry, OutgoingDraftValues } from "@rakazo/contracts";
+import type { OutgoingDraft, OutgoingDraftValues } from "@rakazo/contracts";
+import { CATALOG_APPROVAL_TOOL, draftBatchEntry, OutgoingDraftAnswer } from "@rakazo/contracts";
 import { z } from "zod";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
 
-const DraftAnswer = z.strictObject({ outgoingDraft: OutgoingDraftValues });
 const CatalogRequest = z
   .tuple(
     [
@@ -30,6 +29,25 @@ function fieldValues(draft: OutgoingDraft, values: OutgoingDraftValues) {
   };
 }
 
+const sameList = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+/** The Bcc and signature the person chose, or undefined when the answer hid something shown. */
+function answeredExtras(draft: OutgoingDraft, answer: z.infer<typeof OutgoingDraftAnswer>) {
+  if (
+    Boolean(draft.bcc) !== Boolean(answer.bcc) ||
+    !sameList(
+      draft.files?.map(({ hash }) => hash),
+      answer.files,
+    ) ||
+    (answer.signature === false && !draft.signature)
+  )
+    return undefined;
+  return {
+    ...(answer.bcc ? { bcc: answer.bcc } : {}),
+    ...(answer.signature === false ? { signature: false } : {}),
+  };
+}
+
 export function editOutgoingDraft(
   effect: { id: string; request: unknown },
   draft: OutgoingDraft,
@@ -41,10 +59,14 @@ export function editOutgoingDraft(
   } catch {
     return undefined;
   }
-  const answered = DraftAnswer.safeParse(decoded).data?.outgoingDraft;
+  const submitted = OutgoingDraftAnswer.safeParse(decoded).data;
+  const answered = submitted?.outgoingDraft;
   if (!answered || answered.kind !== draft.values.kind) return undefined;
+  const extras = answeredExtras(draft, submitted);
+  if (!extras) return undefined;
   // The card edits a post's words, never which post it answers.
   const values = answered.kind === "post" ? { ...draft.values, body: answered.body } : answered;
+  const shown = { values, ...(Object.keys(extras).length ? { extras } : {}) };
   const fields = fieldValues(draft, draft.values);
   const edited = fieldValues(draft, values);
   const edit = (args: Record<string, unknown>): Record<string, unknown> | undefined => {
@@ -68,7 +90,14 @@ export function editOutgoingDraft(
       })
     )
       return undefined;
-    const updated: Record<string, unknown> = { ...original, ...edited };
+    const { bcc, signature } = draft.keys;
+    if (bcc && draft.bcc && !sameList(original[bcc], draft.bcc)) return undefined;
+    const updated: Record<string, unknown> = {
+      ...original,
+      ...edited,
+      ...(bcc && extras.bcc ? { [bcc]: extras.bcc } : {}),
+      ...(signature && extras.signature === false ? { [signature]: false } : {}),
+    };
     if (toKey && toWasArray) updated[toKey] = [edited[toKey]];
     if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
     return batch && entry
@@ -79,13 +108,13 @@ export function editOutgoingDraft(
   if (!Array.isArray(effect.request)) {
     const args = readJsonColumn(JsonObject, effect.request, column, "reject");
     const request = edit(args);
-    return request ? { values, request } : undefined;
+    return request ? { ...shown, request } : undefined;
   }
   const bound = BoundRequest.safeParse(effect.request);
   if (bound.success) {
     const [marker, tag, payload] = bound.data;
     const args = edit(payload.args);
-    return args ? { values, request: [marker, tag, { ...payload, args }] } : undefined;
+    return args ? { ...shown, request: [marker, tag, { ...payload, args }] } : undefined;
   }
   const [marker, tool, wrapper, ...route] = readJsonColumn(
     CatalogRequest,
@@ -95,6 +124,6 @@ export function editOutgoingDraft(
   );
   const args = edit(wrapper.arguments);
   return args
-    ? { values, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
+    ? { ...shown, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
     : undefined;
 }

@@ -1,4 +1,4 @@
-import type { AgentToolExecutionObserver, ConnectorCall } from "@rakazo/adapter-kit";
+import type { AgentToolExecutionObserver, ComputerFile, ConnectorCall } from "@rakazo/adapter-kit";
 import {
   approvalEffectStatusSources,
   approvalModeFromPreference,
@@ -85,6 +85,7 @@ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
+import { prepareDraft } from "./run-tool-drafts.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
@@ -126,6 +127,7 @@ export interface ToolCall {
   readonly spend: PurchaseApproval | undefined;
   /** This call moved its effect to executing. request_secret can hand the claim back. */
   claimedEffect: boolean;
+  checkedFiles?: ReadonlyMap<string, ComputerFile>;
   /** Store the result on the effect; false when it could not be stored. */
   readonly persistEffectResult: (
     result: unknown,
@@ -730,7 +732,7 @@ export async function gateToolCall(
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
   });
-  const card = {
+  const card: ApprovalCardOptions = {
     ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
     summary: request.fleetSummary,
@@ -744,6 +746,8 @@ export async function gateToolCall(
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
   };
+  const early = await prepareDraft(ctx, call, card, connectorTool, needsApproval, requestApproval);
+  if (early) return early;
 
   if (applied?.duplicate) {
     const gate = resolveDuplicateEffectGate(applied.effect, name);
@@ -954,6 +958,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     onPaused: async (tx) => {
+      await card.onPaused?.(tx);
       await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
       await scheduleApprovalExpiry(deps.jobs, tx, {
         trigger: run.trigger,

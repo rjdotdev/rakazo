@@ -1,5 +1,10 @@
 import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type {
+  AskReceipt,
+  MessageBlock,
+  OutgoingDraftFile,
+  RoutineUpdateApproval,
+} from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -21,6 +26,7 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
+import type { Prisma } from "@rakazo/db";
 import {
   USER_COMPUTER_SCREEN_TOOLS,
   userComputerAppName,
@@ -76,7 +82,13 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  draftFacts?: DraftFacts;
+  /** Runs in the pause that posts the card. */
+  onPaused?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
+
+/** What a draft card shows that its arguments alone do not say. */
+export type DraftFacts = { files?: OutgoingDraftFile[]; signature?: true };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
 const markCardText = (text: string) => markHiddenCharacters(text.replace(/\\(?=u\{)/g, "\\u{5c}"));
@@ -687,21 +699,29 @@ function screenActionLine(value: unknown): string {
 }
 
 function outgoingDraftForApproval(
-  options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
+  options: ApprovalCardOptions,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
+  const target = outgoingDraftTarget(options, args);
+  if (!target) return undefined;
+  const draft = previewOutgoingDraft(target.descriptor, target.args, secrets, options.draftFacts);
+  return draft && { ...draft, ...(target.batch ? { batch: target.batch } : {}) };
+}
+
+/** The one outgoing action a call makes, and that action's own arguments. */
+export function outgoingDraftTarget(
+  options: Pick<ApprovalCardOptions, "outgoingDraft" | "batch">,
+  args: Record<string, unknown>,
+) {
+  if (options.outgoingDraft) return { descriptor: options.outgoingDraft, args };
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
   for (const [operation, descriptor] of Object.entries(batch.outgoingDrafts)) {
     const path = { items, action, arguments: argumentKey, operation };
     const entry = draftBatchEntry(args, path);
-    if (entry) {
-      const draft = previewOutgoingDraft(descriptor, entry.args, secrets);
-      return draft && { ...draft, batch: path };
-    }
+    if (entry) return { descriptor, args: entry.args, batch: path };
   }
   return undefined;
 }
@@ -725,19 +745,25 @@ function matchesDefault(expected: string | boolean | readonly [], value: unknown
   return value === expected;
 }
 
-function previewOutgoingDraft(
+export function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
+  facts: DraftFacts = {},
 ) {
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   const preserved = new Set(descriptor.preservedKeys ?? []);
-  // Attachments, extra recipients, formatting and other options stay on the full approval card.
+  const extras = descriptor.kind === "post" ? undefined : descriptor.extras;
+  // Unread attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
+      if (key === extras?.bcc) return !Array.isArray(value);
+      if (key === extras?.files?.key && facts.files) return false;
+      if (key === extras?.signature)
+        return typeof value !== "boolean" || (value && !facts.signature);
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;
@@ -764,9 +790,12 @@ function previewOutgoingDraft(
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
+  const bccKey = extras?.bcc;
+  const bcc =
+    bccKey && Array.isArray(args[bccKey]) && args[bccKey].length ? args[bccKey] : undefined;
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
-    Object.values(values).some(
+    [...Object.values(values), ...(bcc ?? []), ...(facts.files ?? []).map(({ name }) => name)].some(
       (value) => typeof value === "string" && value !== redactSecrets(value, secrets),
     )
   )
@@ -775,6 +804,16 @@ function previewOutgoingDraft(
     descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
       ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
       : undefined;
-  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
-    .data;
+  return OutgoingDraft.safeParse({
+    source,
+    keys: {
+      ...keys,
+      ...(bcc ? { bcc: bccKey } : {}),
+      ...(facts.signature ? { signature: extras?.signature } : {}),
+    },
+    values,
+    ...(bcc ? { bcc } : {}),
+    ...facts,
+    ...(replyLink ? { replyLink } : {}),
+  }).data;
 }

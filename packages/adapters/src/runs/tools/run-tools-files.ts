@@ -742,6 +742,8 @@ const CONNECTOR_FILE_MAX_BYTES = 50 * 1024 * 1024;
 /** Reads a file from this bot's computer that a connector tool takes as a file input. */
 export function connectorFileReader(ctx: RunContext, call: ToolCall) {
   return async (filePath: string): Promise<ComputerFile> => {
+    const checked = call.checkedFiles?.get(filePath);
+    if (checked) return checked;
     const { deps, bot, context } = ctx;
     if (ctx.computer.available === false) {
       throw new Error("no computer is configured for this bot");

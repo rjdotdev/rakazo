@@ -1,10 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
-  OutgoingDraftValues,
-  outgoingDraftAnswer,
+  outgoingDraftExtras,
   outgoingDraftPresentation,
+  outgoingDraftRows,
+  outgoingDraftSubmission,
 } from "@rakazo/contracts";
+import { formatFileSize } from "@rakazo/core";
 import {
   Button,
   buttonVariants,
@@ -14,7 +16,7 @@ import {
   toast,
   writeClipboard,
 } from "@rakazo/ui-web";
-import { ArrowUpRight, Copy, Globe, Mail, MessageSquare } from "lucide-react";
+import { ArrowUpRight, Copy, Globe, Mail, MessageSquare, Paperclip } from "lucide-react";
 import { useId, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
@@ -22,6 +24,8 @@ import { errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
+
+const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
 
 export function OutgoingDraftCard({
   block,
@@ -33,9 +37,9 @@ export function OutgoingDraftCard({
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
-  const { t } = useLingui();
-  const id = useId();
+  const { i18n, t } = useLingui();
   const [values, setValues] = useState(draft.values);
+  const [extras, setExtras] = useState(() => outgoingDraftExtras(draft));
   const answer = useSave({ save: onAnswer });
   const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
     block,
@@ -45,6 +49,8 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input : undefined,
   );
   const open = status === "pending";
+  const rows = outgoingDraftRows(block, draft, extras, status);
+  const submission = outgoingDraftSubmission(draft, values, extras);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const [copying, setCopying] = useState(false);
@@ -54,6 +60,7 @@ export function OutgoingDraftCard({
     try {
       const text = [
         `${t`To`}: ${values.to}`,
+        ...(extras.bcc ? [`${t`Bcc`}: ${extras.bcc}`] : []),
         `${t`Subject`}: ${values.subject}`,
         "",
         values.body,
@@ -64,7 +71,6 @@ export function OutgoingDraftCard({
       setCopying(false);
     }
   }
-  const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
 
   return (
     <ChatCard data-testid="outgoing-draft-card" size={isEmail ? "lg" : "xl"}>
@@ -105,32 +111,22 @@ export function OutgoingDraftCard({
           ) : null
         ) : null}
         {shown.kind === "post" || values.kind === "post" ? null : (
-          <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2">
-            {open ? (
-              <Label
-                htmlFor={`${id}-to`}
-                className="shrink-0 text-body-sm font-normal text-muted-foreground"
-              >
-                {toLabel}
-              </Label>
-            ) : (
-              <span className="shrink-0 text-body-sm text-muted-foreground">{toLabel}</span>
-            )}
-            {open ? (
-              <Textarea
-                id={`${id}-to`}
-                rows={1}
-                inputMode={isEmail ? "email" : "text"}
-                spellCheck={false}
-                autoCapitalize="none"
-                className={`${inlineField} min-h-0 resize-none break-all`}
-                value={values.to}
-                onChange={(event) => setValues({ ...values, to: event.target.value })}
-              />
-            ) : (
-              <p className="min-w-0 break-all text-body">{shown.to}</p>
-            )}
-          </div>
+          <AddressRow
+            label={toLabel}
+            open={open}
+            isEmail={isEmail}
+            value={open ? values.to : shown.to}
+            onChange={(to) => setValues({ ...values, to })}
+          />
+        )}
+        {rows.bcc === undefined ? null : (
+          <AddressRow
+            label={t`Bcc`}
+            open={open}
+            isEmail
+            value={rows.bcc}
+            onChange={(bcc) => setExtras({ ...extras, bcc })}
+          />
         )}
         <div className={isEmail ? "mt-3" : "mt-1"}>
           {open ? (
@@ -148,13 +144,45 @@ export function OutgoingDraftCard({
             </p>
           )}
         </div>
+        {rows.signature ? (
+          <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 text-body-sm text-muted-foreground">
+            <Trans>Your Gmail signature will be added</Trans>
+            {open ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-me-2 text-muted-foreground"
+                onClick={() => setExtras({ ...extras, signature: false })}
+              >
+                <Trans>Remove signature</Trans>
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+        {draft.files ? (
+          <ul aria-label={t`Attachments`} className="mt-3 space-y-1.5 border-t border-border pt-3">
+            {draft.files.map((file, index) => (
+              <li
+                key={`${index}:${file.hash}`}
+                className="flex min-w-0 items-center gap-2 text-body-sm"
+              >
+                <Paperclip aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 break-words">{file.name}</span>
+                <span className="ms-auto shrink-0 text-muted-foreground">
+                  {formatFileSize(file.size, i18n.locale)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </fieldset>
       {open ? (
         <ChatCardActions>
           <Button
             type="button"
-            disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
-            onClick={() => answer.run(outgoingDraftAnswer(values))}
+            disabled={answer.pending || !submission}
+            onClick={() => submission && answer.run(submission)}
           >
             {isPost ? <Trans>Post</Trans> : <Trans>Send</Trans>}
           </Button>
@@ -197,5 +225,46 @@ export function OutgoingDraftCard({
         </Notice>
       ) : null}
     </ChatCard>
+  );
+}
+
+function AddressRow({
+  label,
+  open,
+  isEmail,
+  value,
+  onChange,
+}: {
+  label: string;
+  open: boolean;
+  isEmail: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2 not-first:pt-2">
+      {open ? (
+        <Label htmlFor={id} className="shrink-0 text-body-sm font-normal text-muted-foreground">
+          {label}
+        </Label>
+      ) : (
+        <span className="shrink-0 text-body-sm text-muted-foreground">{label}</span>
+      )}
+      {open ? (
+        <Textarea
+          id={id}
+          rows={1}
+          inputMode={isEmail ? "email" : "text"}
+          spellCheck={false}
+          autoCapitalize="none"
+          className={`${inlineField} min-h-0 resize-none break-all`}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      ) : (
+        <p className="min-w-0 break-all text-body">{value}</p>
+      )}
+    </div>
   );
 }

@@ -1,5 +1,9 @@
 import type { OutgoingDraft } from "@rakazo/contracts";
-import { CATALOG_APPROVAL_TOOL, outgoingDraftAnswer } from "@rakazo/contracts";
+import {
+  CATALOG_APPROVAL_TOOL,
+  outgoingDraftAnswer,
+  outgoingDraftSubmission,
+} from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { editOutgoingDraft } from "./outgoing-draft.js";
 
@@ -178,5 +182,65 @@ describe("editOutgoingDraft", () => {
     expect(
       editOutgoingDraft({ ...effect, request: edited }, draft, outgoingDraftAnswer(values)),
     ).toBeUndefined();
+  });
+
+  describe("with a Bcc, files and a signature", () => {
+    const hash = "a".repeat(64);
+    const full = {
+      ...draft,
+      keys: { ...draft.keys, bcc: "bcc", signature: "include_signature" },
+      bcc: ["books@example.test"],
+      files: [{ name: "q4.pdf", size: 3, hash }],
+      signature: true,
+    } satisfies OutgoingDraft;
+    const effect = {
+      id: "effect",
+      request: { ...args, bcc: ["books@example.test"], attachment: "q4.pdf" },
+    };
+    const send = (extras: { bcc: string; signature: boolean }) =>
+      outgoingDraftSubmission(full, values, extras);
+    const edit = (answer: string, card: OutgoingDraft = full) =>
+      editOutgoingDraft(effect, card, answer);
+
+    it("stores the edited or emptied Bcc and leaves a kept signature as it was", () => {
+      expect(edit(send({ bcc: "a@example.test; b@example.test", signature: true })!)).toEqual({
+        values,
+        extras: { bcc: ["a@example.test", "b@example.test"] },
+        request: { ...edited, bcc: ["a@example.test", "b@example.test"], attachment: "q4.pdf" },
+      });
+      expect(edit(send({ bcc: " ", signature: true })!)?.request).toMatchObject({ bcc: [] });
+      expect(send({ bcc: "not-an-address", signature: true })).toBeUndefined();
+    });
+
+    it("stores false only when the signature was shown and removed", () => {
+      const answer = send({ bcc: "books@example.test", signature: false })!;
+      expect(edit(answer)?.request).toMatchObject({ include_signature: false });
+      expect(edit(answer, { ...full, signature: undefined })).toBeUndefined();
+    });
+
+    it("refuses an answer that leaves out or changes what the card showed", () => {
+      const answer = JSON.parse(send({ bcc: "books@example.test", signature: true })!);
+      const { bcc: _bcc, ...noBcc } = answer;
+      const { files: _files, ...noFiles } = answer;
+      for (const hidden of [
+        noBcc,
+        noFiles,
+        { ...answer, files: ["b".repeat(64)] },
+        { ...answer, files: [hash, hash] },
+        { ...answer, bcc: ["not-an-address"] },
+      ])
+        expect(edit(JSON.stringify(hidden))).toBeUndefined();
+      expect(edit(JSON.stringify(answer), draft)).toBeUndefined();
+      expect(
+        edit(JSON.stringify(answer), { ...full, bcc: ["other@example.test"] }),
+      ).toBeUndefined();
+    });
+
+    it("sends a draft with only a signature from an app that predates it", () => {
+      const signed = { ...draft, keys: full.keys, signature: true };
+      expect(
+        editOutgoingDraft({ id: "effect", request: args }, signed, outgoingDraftAnswer(values)),
+      ).toEqual({ values, request: edited });
+    });
   });
 });
