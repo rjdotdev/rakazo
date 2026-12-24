@@ -21,6 +21,7 @@ import {
   loadRunTurnState,
   ModelLockedError,
   organizationPolicyForSpace,
+  othersCanViewBot,
   privateMemberOfRun,
   readMessageBlocks,
   readSpacePolicy,
@@ -59,6 +60,7 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
+import { isStrategicInitiativeRun } from "../../routines/strategic-initiative.js";
 import { LEGACY_HISTORY_WINDOW_SIZE } from "../../runtime/context/history-compaction.js";
 import {
   restoreComputerModels,
@@ -590,9 +592,13 @@ export async function connectRun(
     ),
   );
 
-  const discoveredPromise = deps.connector
-    ? deps.connector.discoverTools(context)
-    : Promise.resolve([]);
+  // Someone may have joined since the check-in was queued, and would read what it found.
+  const hideConnectedTools =
+    isStrategicInitiativeRun(run) && (await othersCanViewBot(deps.prisma, bot));
+  const discoveredPromise =
+    deps.connector && !hideConnectedTools
+      ? deps.connector.discoverTools(context)
+      : Promise.resolve([]);
   // Awaited steps later: if one before it throws, a rejection here would stop the process.
   void bestEffort("tool discovery", discoveredPromise);
   // A connection that cannot be read now leaves the cloud-agent tools out of this turn only.

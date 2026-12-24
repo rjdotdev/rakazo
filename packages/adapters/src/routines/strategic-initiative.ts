@@ -10,6 +10,7 @@ import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
   memberHasModelAccess,
+  othersCanViewBot,
   STRATEGIC_INITIATIVE_NONCE_PREFIX,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   usableMcpServerIn,
@@ -146,8 +147,10 @@ const NEAR_CONNECTED_TOOLS: Prisma.BotWhereInput[] = [
 
 async function hasConnectedTools(
   prisma: PrismaClient,
-  bot: { id: string; spaceId: string; userId: string },
+  bot: { id: string; spaceId: string; userId: string; access: string },
 ): Promise<boolean> {
+  // The check-in reads with its owner's connections and posts where everyone who sees the bot reads.
+  if (await othersCanViewBot(prisma, bot)) return false;
   const scope = { spaceId: bot.spaceId, userId: bot.userId };
   const { connectedConnections } = await connectedContextFor(prisma, scope);
   if (connectedConnections?.length) return true;
@@ -264,6 +267,7 @@ export async function reconcileStrategicInitiatives(deps: {
         id: true,
         spaceId: true,
         userId: true,
+        access: true,
         name: true,
         thread: { select: { id: true } },
         scratchpadItems: {

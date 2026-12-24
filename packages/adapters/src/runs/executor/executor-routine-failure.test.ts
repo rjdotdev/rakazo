@@ -97,7 +97,10 @@ async function failRun(scenario: Scenario) {
     yield { type: "text" as const, text: "Reminder sent." };
   });
   const prisma = {
-    spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+    spaceMember: {
+      findUnique: vi.fn(async () => ({ id: "member-1" })),
+      findMany: vi.fn(async () => []),
+    },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => run),
@@ -757,7 +760,10 @@ function retryHarness(scenario: RetryScenario = {}) {
     },
   };
   const prisma = {
-    spaceMember: { findUnique: vi.fn(async () => ({ id: "member-1" })) },
+    spaceMember: {
+      findUnique: vi.fn(async () => ({ id: "member-1" })),
+      findMany: vi.fn(async () => []),
+    },
     user: { findUnique: vi.fn(async () => null) },
     run: {
       findUnique: vi.fn(async () => failed),

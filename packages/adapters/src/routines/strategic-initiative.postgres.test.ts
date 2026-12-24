@@ -99,5 +99,30 @@ describePostgres("daily check-in eligibility (PostgreSQL)", () => {
       data: { spaceId, userId, botId, serverId: assigned.id },
     });
     expect(await queued()).toBe(1);
+
+    // Its findings would reach anyone else who can open the bot.
+    const other = `check-in-member-${randomUUID()}`;
+    const { organizationId } = await system.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const joined = { organizationId, userId: other, role: "member", createdAt: new Date() };
+    await system.user.create({
+      data: { id: other, name: "Other", email: `${other}@rakazo.test`, emailVerified: true },
+    });
+    try {
+      // Joining the organization joins its first Space too.
+      await system.member.create({ data: { id: `org-${other}`, ...joined } });
+      expect(await queued()).toBe(0);
+      await system.bot.update({ where: { id: botId }, data: { access: "selected" } });
+      expect(await queued()).toBe(1);
+      await system.botMember.create({ data: { spaceId, botId, userId: other, role: "user" } });
+      expect(await queued()).toBe(0);
+      await system.botMember.deleteMany({ where: { botId } });
+      await system.spaceMember.update({
+        where: { spaceId_userId: { spaceId, userId: other } },
+        data: { role: "owner" },
+      });
+      expect(await queued()).toBe(0);
+    } finally {
+      await system.user.delete({ where: { id: other } });
+    }
   });
 });

@@ -89,6 +89,7 @@ function strategicPrisma(options: {
     },
     spaceMember: {
       findUnique: vi.fn(async () => (options.member === false ? null : { id: "member-1" })),
+      findMany: vi.fn(async () => []),
     },
     space: { findFirst: vi.fn(async () => null) },
     spacePolicy: { findUnique: vi.fn(async () => null) },

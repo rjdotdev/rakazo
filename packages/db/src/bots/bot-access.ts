@@ -108,6 +108,28 @@ export function canViewBotRecord(
   );
 }
 
+/** Whether anyone in the Space besides its owner can open this bot. */
+export async function othersCanViewBot(
+  prisma: Pick<PrismaClient, "spaceMember">,
+  bot: { id: string; spaceId: string; userId: string; access: string },
+): Promise<boolean> {
+  const others = await prisma.spaceMember.findMany({
+    where: { spaceId: bot.spaceId, userId: { not: bot.userId } },
+    select: {
+      userId: true,
+      role: true,
+      botMembers: { where: { botId: bot.id }, select: { botId: true } },
+    },
+  });
+  return others.some((member) =>
+    canViewBotRecord(
+      { ...bot, members: member.botMembers },
+      member.userId,
+      isOwnerRole(member.role),
+    ),
+  );
+}
+
 /**
  * Narrow SQL visibility predicate for raw SQL branches (`search.ts` and the `artifacts.ts` CTE).
  */
