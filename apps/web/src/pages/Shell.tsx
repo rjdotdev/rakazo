@@ -163,7 +163,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const { snapshot } = thread;
   const botsSidebarDensity = botsSidebarDensityPreference.use();
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
-  const { panel, setPanel, modelFocusRequest, setModelFocusRequest } = rightPanel;
+  const { panel, setPanel, setSettingsFocus } = rightPanel;
   const [peerConversation, setPeerConversation] = usePreloadRecoveryState<{
     peerBotId: string;
     peerBotName: string;
@@ -373,6 +373,10 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openAgentImport,
   } = useShellSettings({
     approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
+    openBotRules: (botId) => {
+      openChatSettings("bot", botId);
+      setSettingsFocus({ section: "rules", at: Date.now() });
+    },
     overlay,
     setOverlay,
     searchParams,
@@ -665,7 +669,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openChatSettings,
     setPanel,
     onDismissPanel: () => rightPanel.dismissPanel(computerOpen, Boolean(helper.panel)),
-    setModelFocusRequest,
+    setSettingsFocus,
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,
@@ -894,7 +898,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
         routineEditorProps={routineEditorProps}
         openBot={openBot}
         onConnectModelProvider={(provider) => openSettings("models", null, provider)}
-        modelFocusRequest={modelFocusRequest}
+        settingsFocus={rightPanel.settingsFocus}
         onClearBot={(bot) => dialogs.setClearTarget({ kind: "bot", chat: bot })}
       />
 

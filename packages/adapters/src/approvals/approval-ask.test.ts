@@ -160,6 +160,8 @@ describe("buildApprovalAskBlock", () => {
       matchValue: "send_email",
     } as const;
     expect(card(false, [ask])).toMatchObject({ actions: [{ id: "allow" }, { id: "deny" }] });
+    expect(card(false, [ask])).toHaveProperty("botRule", true);
+    expect(card(false)).not.toHaveProperty("botRule");
   });
   it("previews a subject-only email with the recipient alias", () => {
     const outgoingDraft = {

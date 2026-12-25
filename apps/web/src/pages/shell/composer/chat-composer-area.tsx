@@ -24,6 +24,7 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
+import type { SettingsFocus } from "../use-right-panel";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
@@ -66,7 +67,7 @@ export function ChatComposerArea({
   startSideChat,
   setPanel,
   onDismissPanel,
-  setModelFocusRequest,
+  setSettingsFocus,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
@@ -102,7 +103,7 @@ export function ChatComposerArea({
   startSideChat?: (question: string, clientNonce?: string) => Promise<boolean>;
   setPanel: (panel: Panel) => void;
   onDismissPanel?: ComposerProps["onDismissPanel"];
-  setModelFocusRequest: (request: number) => void;
+  setSettingsFocus: (focus: SettingsFocus) => void;
 }) {
   const { t } = useLingui();
   const [diagnosing, setDiagnosing] = useState(false);
@@ -138,10 +139,10 @@ export function ChatComposerArea({
     const failedBotId = inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
     if (active && !inGroup) {
       setPanel("settings");
-      setModelFocusRequest(Date.now());
+      setSettingsFocus({ section: "model", at: Date.now() });
     } else if (failedBotId) {
       openChatSettings("bot", failedBotId);
-      setModelFocusRequest(Date.now());
+      setSettingsFocus({ section: "model", at: Date.now() });
     } else openSettings("models");
   };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {

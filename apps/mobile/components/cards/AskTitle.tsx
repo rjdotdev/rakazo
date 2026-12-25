@@ -19,9 +19,21 @@ import { NativeSymbol } from "../native/native-symbol";
 
 const APPROVAL_SETTINGS = "approval-settings";
 
-/** The card's answers save to the Space's own approvals when it keeps its own. */
-async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
+type CardBot = { id: string; name?: string };
+
+/**
+ * The card's answers save to the Space's own approvals when it keeps its own. A card the bot's own
+ * rule asked for opens that bot's rules.
+ */
+async function openApprovalSettings(router: ReturnType<typeof useRouter>, bot?: CardBot) {
   const spaceId = selectedSpaceId();
+  if (bot) {
+    router.push({
+      pathname: "/approvals",
+      params: { ...(spaceId && { spaceId }), botId: bot.id, name: bot.name },
+    });
+    return;
+  }
   const overrides = await bestEffort(
     "read the Space's own settings",
     queryClient.fetchQuery(rpcQuery("spaceSettings/overrides")),
@@ -38,11 +50,14 @@ async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
  */
 export function AskTitle({
   block,
+  bot,
   muted,
   textProps,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  /** Whose card it is. */
+  bot: CardBot;
   muted: boolean;
   textProps: TextProps;
   /** Given while the viewer can answer the card. */
@@ -71,16 +86,18 @@ export function AskTitle({
             ? t`Update instructions?`
             : plainAskTitle(block.text ?? "")}
       </Text>
-      {menu ? <ApprovalMenu block={block} onAnswer={onAnswer} /> : null}
+      {menu ? <ApprovalMenu block={block} bot={bot} onAnswer={onAnswer} /> : null}
     </View>
   );
 }
 
 function ApprovalMenu({
   block,
+  bot,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  bot: CardBot;
   onAnswer: (answer: string) => Promise<void>;
 }) {
   const { t } = useLingui();
@@ -105,7 +122,7 @@ function ApprovalMenu({
       colorScheme={appearance}
       onPressAction={({ nativeEvent }) =>
         nativeEvent.event === APPROVAL_SETTINGS
-          ? void openApprovalSettings(router)
+          ? void openApprovalSettings(router, block.botRule && bot)
           : onAnswer(nativeEvent.event).catch((error: unknown) =>
               Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`)),
             )

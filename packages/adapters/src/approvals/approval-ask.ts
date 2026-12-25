@@ -91,6 +91,7 @@ export function buildApprovalAskBlock(...input: Parameters<typeof approvalAskBlo
     ...block,
     text: markCardText(block.text),
     detail: block.detail && markCardText(block.detail),
+    ...(input[4]?.botAsks?.length ? { botRule: true } : {}),
   };
 }
 

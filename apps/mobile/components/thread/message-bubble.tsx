@@ -528,6 +528,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 {askBlock.text ? (
                   <AskTitle
                     block={askBlock}
+                    bot={{ id: cardBotId, name: speaker }}
                     muted={answeredQuestion}
                     textProps={actionProps}
                     onAnswer={
