@@ -1,0 +1,80 @@
+// @vitest-environment jsdom
+
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useAttachmentDrag } from "./attachment-drag";
+
+let root: Root;
+let drag: ReturnType<typeof useAttachmentDrag>;
+const onMove = vi.fn();
+
+function Probe({ ids }: { ids: string[] }) {
+  drag = useAttachmentDrag(
+    ids.map((id) => ({ id })),
+    onMove,
+  );
+  return null;
+}
+function render(ids: string[]) {
+  act(() => root.render(<Probe ids={ids} />));
+  measure();
+}
+const order = () => drag.files.map(({ id }) => id);
+
+/** Lays the files out in one line, "wide" three times as wide as the others. */
+function measure() {
+  let x = 0;
+  for (const id of order()) {
+    const width = id === "wide" ? 300 : 100;
+    drag.measured(id, { x, y: 0, width, height: 40 });
+    x += width;
+  }
+}
+function move(x: number) {
+  act(() => drag.move(x, 0));
+  measure();
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  onMove.mockClear();
+  root = createRoot(document.createElement("div"));
+});
+afterEach(() => {
+  act(() => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+it("makes room while a file is dragged and moves it once, at the drop", () => {
+  render(["a", "wide", "c"]);
+  act(() => void drag.start(50, 20));
+  move(120);
+  expect(order()).toEqual(["wide", "a", "c"]);
+  // The places have changed under the finger; a small move must not swap them back.
+  move(121);
+  expect(order()).toEqual(["wide", "a", "c"]);
+  move(390);
+  expect(order()).toEqual(["wide", "c", "a"]);
+  // It is still drawn from where it was picked up, so it stays under the finger.
+  expect(drag.held).toMatchObject({ id: "a", x: 0 });
+  expect(onMove).not.toHaveBeenCalled();
+  act(() => drag.end(true, 390, 0));
+  expect(onMove).toHaveBeenCalledExactlyOnceWith("a", "c");
+});
+
+it.each([
+  ["it is cancelled", () => {}, false],
+  ["a file is added", () => render(["a", "b", "c", "d"]), true],
+  ["a file is removed", () => render(["a", "b"]), true],
+])("goes back to the real order when %s", (_, change, dropped) => {
+  render(["a", "b", "c"]);
+  act(() => void drag.start(50, 20));
+  move(100);
+  expect(order()).toEqual(["b", "a", "c"]);
+  change();
+  act(() => drag.end(dropped, 100, 0));
+  expect(order().slice(0, 2)).toEqual(["a", "b"]);
+  expect(onMove).not.toHaveBeenCalled();
+});

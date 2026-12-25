@@ -4,8 +4,9 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { AccessibilityActionEvent, LayoutRectangle, ScrollViewInstance } from "react-native";
+import type { AccessibilityActionEvent, ScrollViewInstance } from "react-native";
 import {
+  I18nManager,
   Image,
   Platform,
   Pressable,
@@ -31,6 +32,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { hapticImpact } from "../../lib/native/haptics";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
+import { useAttachmentDrag } from "../../lib/thread/send/attachment-drag";
 import type { PendingAttachment } from "../../lib/thread/send/thread-attachments";
 import type { ArmedQuote } from "../../lib/thread/send/thread-send";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
@@ -96,20 +98,6 @@ export function ThreadComposerDock({
   const { t } = useLingui();
   const [editing, setEditing] = useState<ArmedQuote | null>(null);
   const quoteList = useRef<ScrollViewInstance>(null);
-  const frames = useRef(new Map<string, LayoutRectangle>());
-  /** Moves a dropped attachment to the place whose centre is nearest to where it was let go. */
-  function dropAttachment(id: string, x: number, y: number) {
-    const from = frames.current.get(id);
-    if (!from) return;
-    const distance = (attachment: PendingAttachment) => {
-      const frame = frames.current.get(attachment.id);
-      if (!frame) return Number.POSITIVE_INFINITY;
-      const across = frame.x + frame.width / 2 - (from.x + from.width / 2 + x);
-      return Math.hypot(across, frame.y + frame.height / 2 - (from.y + from.height / 2 + y));
-    };
-    const [nearest] = attachments.toSorted((a, b) => distance(a) - distance(b));
-    if (nearest) onMoveAttachment(id, nearest.id);
-  }
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const rootOwnsBottom = useContext(CallKeyboardContext);
@@ -257,31 +245,11 @@ export function ThreadComposerDock({
               </Text>
             ) : null}
             {attachments.length ? (
-              <View
-                style={{
-                  flexDirection: "row",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: 8,
-                  marginTop: 12,
-                }}
-              >
-                {attachments.map((attachment, index) => (
-                  <DraggableAttachment
-                    key={attachment.id}
-                    enabled={attachments.length > 1}
-                    onLayout={(frame) => frames.current.set(attachment.id, frame)}
-                    onDrop={(x, y) => dropAttachment(attachment.id, x, y)}
-                  >
-                    <PendingAttachmentChip
-                      attachment={attachment}
-                      neighbours={[attachments[index - 1]?.id, attachments[index + 1]?.id]}
-                      onMove={(targetId) => onMoveAttachment(attachment.id, targetId)}
-                      onRemove={() => onRemoveAttachment(attachment.id)}
-                    />
-                  </DraggableAttachment>
-                ))}
-              </View>
+              <AttachmentRow
+                attachments={attachments}
+                onMove={onMoveAttachment}
+                onRemove={onRemoveAttachment}
+              />
             ) : null}
             {children}
           </View>
@@ -291,47 +259,96 @@ export function ThreadComposerDock({
   );
 }
 
-/** Follows the finger after a hold and reports how far it was moved when let go. */
-function DraggableAttachment({
-  enabled,
-  onLayout,
-  onDrop,
-  children,
+/**
+ * The draft's files. After a hold, a copy of the file follows the finger while the others make room
+ * around its own, hidden one. The list itself changes once, at the drop.
+ */
+function AttachmentRow({
+  attachments,
+  onMove,
+  onRemove,
 }: {
-  enabled: boolean;
-  onLayout: (frame: LayoutRectangle) => void;
-  onDrop: (x: number, y: number) => void;
-  children: ReactNode;
+  attachments: readonly PendingAttachment[];
+  onMove: (id: string, targetId: string) => void;
+  onRemove: (id: string) => void;
 }) {
-  const drag = useSharedValue<{ x: number; y: number } | null>(null);
+  const finger = useSharedValue({ x: 0, y: 0 });
+  const rowWidth = useRef(0);
+  const { files, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove);
+  function pickUp(x: number, y: number) {
+    if (start(x, y)) hapticImpact();
+  }
   const pan = Gesture.Pan()
-    .enabled(enabled)
+    .enabled(attachments.length > 1)
     .activateAfterLongPress(500)
-    .onStart(() => {
-      drag.value = { x: 0, y: 0 };
-      scheduleOnRN(hapticImpact);
+    .onStart((event) => {
+      finger.value = { x: 0, y: 0 };
+      scheduleOnRN(pickUp, event.x, event.y);
     })
     .onUpdate((event) => {
-      drag.value = { x: event.translationX, y: event.translationY };
+      finger.value = { x: event.translationX, y: event.translationY };
+      scheduleOnRN(move, event.translationX, event.translationY);
     })
     .onEnd((event, success) => {
-      drag.value = null;
-      if (success) scheduleOnRN(onDrop, event.translationX, event.translationY);
+      scheduleOnRN(end, success, event.translationX, event.translationY);
     });
-  const dragged = useAnimatedStyle(() => ({
-    transform: [{ translateX: drag.value?.x ?? 0 }, { translateY: drag.value?.y ?? 0 }],
-    zIndex: drag.value ? 1 : 0,
-    opacity: drag.value ? 0.8 : 1,
+  const following = useAnimatedStyle(() => ({
+    transform: [{ translateX: finger.value.x }, { translateY: finger.value.y }],
   }));
+  const dragged = files.find(({ id }) => id === held?.id);
   return (
     <GestureDetector gesture={pan}>
-      <Animated.View
-        layout={LinearTransition}
-        onLayout={(event) => onLayout(event.nativeEvent.layout)}
-        style={dragged}
+      <View
+        onLayout={(event) => {
+          rowWidth.current = event.nativeEvent.layout.width;
+        }}
+        style={{
+          flexDirection: "row",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: 8,
+          marginTop: 12,
+        }}
       >
-        {children}
-      </Animated.View>
+        {files.map((attachment, index) => (
+          <Animated.View
+            key={attachment.id}
+            layout={LinearTransition}
+            onLayout={(event) => measured(attachment.id, event.nativeEvent.layout)}
+            style={{ opacity: attachment === dragged ? 0 : 1 }}
+          >
+            <PendingAttachmentChip
+              attachment={attachment}
+              neighbours={[files[index - 1]?.id, files[index + 1]?.id]}
+              onMove={(targetId) => onMove(attachment.id, targetId)}
+              onRemove={() => onRemove(attachment.id)}
+            />
+          </Animated.View>
+        ))}
+        {dragged && held ? (
+          <Animated.View
+            pointerEvents="none"
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              {
+                position: "absolute",
+                top: held.y,
+                start: I18nManager.isRTL ? rowWidth.current - held.x - held.width : held.x,
+                opacity: 0.8,
+              },
+              following,
+            ]}
+          >
+            <PendingAttachmentChip
+              attachment={dragged}
+              neighbours={[undefined, undefined]}
+              onMove={() => {}}
+              onRemove={() => {}}
+            />
+          </Animated.View>
+        ) : null}
+      </View>
     </GestureDetector>
   );
 }
@@ -352,8 +369,8 @@ function PendingAttachmentChip({
   // On the Remove button, since making the whole chip one element would hide that button.
   const reorderActions = {
     accessibilityActions: [
-      ...(previousId ? [{ name: previousId, label: t`Move up` }] : []),
-      ...(nextId ? [{ name: nextId, label: t`Move down` }] : []),
+      ...(previousId ? [{ name: previousId, label: t`Move earlier` }] : []),
+      ...(nextId ? [{ name: nextId, label: t`Move later` }] : []),
     ],
     onAccessibilityAction: (event: AccessibilityActionEvent) =>
       onMove(event.nativeEvent.actionName),

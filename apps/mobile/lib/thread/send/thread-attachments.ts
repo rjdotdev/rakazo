@@ -30,6 +30,7 @@ import {
 } from "../../composer/pick-attachments-filter";
 import { useFileDrop } from "../../composer/use-file-drop";
 import { reportMobileError } from "../../platform/monitoring";
+import { moveAttachment } from "./attachment-drag";
 
 export type PendingAttachment = PickedAttachment & { threadKey: string };
 
@@ -240,10 +241,14 @@ export function useThreadAttachments({
     accept(result, targetKey);
   }
 
-  /** Adds what fits and says what was left out. Returns how many files were added. */
+  /**
+   * Adds what fits and says what was left out. Returns how many files were added. Text that is left
+   * out `stays` in the message box, so it was not skipped.
+   */
   function accept(
     result: { attachments: PickedAttachment[]; skipped: PickSkip[] },
     targetKey: string,
+    stays = false,
   ): number {
     // Two drops can overlap, so the room left is settled against the draft as it
     // is now, not as it was when this read began.
@@ -267,10 +272,13 @@ export function useThreadAttachments({
         reason: attachmentCountSkipReason(maxCountRef.current),
       })),
     ];
+    const items = skipped.map((item) => formatAttachmentSkip(item)).join(", ");
     setAttachmentNotice(
-      skipped.length
-        ? t`Skipped ${ph({ items: skipped.map((item) => formatAttachmentSkip(item)).join(", ") })}`
-        : null,
+      !items
+        ? null
+        : stays
+          ? t`Kept in the message: ${ph({ items })}`
+          : t`Skipped ${ph({ items })}`,
     );
     return accepted.length;
   }
@@ -287,19 +295,7 @@ export function useThreadAttachments({
       contentBase64: bytes.length > maxBytes ? "" : bytesToBase64(bytes),
     };
     const result = filterPickedAttachments(0, [file], maxBytes, maxCount);
-    return accept(result, attachmentKey) > 0;
-  }
-
-  /** Puts one attachment in another's place. */
-  function moveAttachment(id: string, targetId: string) {
-    setPendingAttachments((current) => {
-      const from = current.findIndex((item) => item.id === id);
-      const to = current.findIndex((item) => item.id === targetId);
-      if (from < 0 || to < 0) return current;
-      const next = [...current];
-      next.splice(to, 0, ...next.splice(from, 1));
-      return next;
-    });
+    return accept(result, attachmentKey, true) > 0;
   }
 
   useFileDrop(
@@ -328,7 +324,8 @@ export function useThreadAttachments({
     attachActions,
     attachFrom,
     attachText,
-    moveAttachment,
+    moveAttachment: (id: string, targetId: string) =>
+      setPendingAttachments((current) => moveAttachment(current, id, targetId)),
     importingShare,
     shareImporting,
     setShareImporting,
