@@ -72,7 +72,14 @@ export async function changeMeetingControls(
   id: string,
   change: MeetingControlChange,
 ) {
-  const data = { speechChoice: change.speech, cameraOff: change.cameraOff };
+  const chosenAt = new Date();
+  const data = {
+    ...(change.speech && { speechChoice: change.speech, speechChosenAt: chosenAt }),
+    ...(change.cameraOff !== undefined && {
+      cameraOff: change.cameraOff,
+      cameraChosenAt: chosenAt,
+    }),
+  };
   // A calendar sync may lock both bookings in the other order.
   const changed = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
@@ -87,14 +94,28 @@ export async function changeMeetingControls(
         },
         data,
       });
-      // Another calendar may have booked the moved meeting already, with the choices made until then.
-      if (count && (change.speech === "muted" || change.cameraOff !== undefined))
-        await runAsSystemInTransaction(tx, "pass a choice on to the moved meeting", () =>
-          tx.meetingSession.updateMany({
-            where: { spaceId: owner.spaceId, closedAt: null, removedBookings: { has: id } },
-            data: { ...data, speechChoice: change.speech === "muted" ? "muted" : undefined },
-          }),
-        );
+      // Another calendar may have booked the moved meeting already. There this can only silence.
+      const silenced = {
+        ...(change.speech === "muted" && { speechChoice: "muted", speechChosenAt: chosenAt }),
+        ...(change.cameraOff && { cameraOff: true, cameraChosenAt: chosenAt }),
+      };
+      if (count && Object.keys(silenced).length)
+        await runAsSystemInTransaction(tx, "pass a mute on to the moved meeting", async () => {
+          const { botId, bookedEvents, createdAt } = await tx.meetingSession.findUniqueOrThrow({
+            where: { id },
+            select: { botId: true, bookedEvents: true, createdAt: true },
+          });
+          await tx.meetingSession.updateMany({
+            where: {
+              spaceId: owner.spaceId,
+              botId,
+              closedAt: null,
+              createdAt: { gt: createdAt },
+              bookedEvents: { hasSome: bookedEvents },
+            },
+            data: silenced,
+          });
+        });
       return count > 0;
     }),
   );

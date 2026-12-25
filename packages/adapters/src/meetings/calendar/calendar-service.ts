@@ -31,14 +31,13 @@ import {
   displaceAutomaticBooking,
   dropFinishedBookings,
   lockConnectedCalendar,
-  markRemovedBooking,
   priorBookedSession,
   reconcileBookingOwner,
   reconcileStartedBooking,
   removeCalendarBooking,
   syncScheduledTranscriptSharing,
-  takeKeptControls,
 } from "./calendar-bookings.js";
+import { carryChoices, rememberBooking } from "./calendar-choices.js";
 import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
 import {
@@ -422,7 +421,7 @@ export class MeetingCalendarService {
               await assertLeaseHeld(tx, lease);
               await tx.meetingCalendarConnection.deleteMany({ where: { id: connectionId } });
               for (const booking of connection.bookings) {
-                await markRemovedBooking(tx, booking);
+                await rememberBooking(tx, connectionId, booking);
                 await reconcileBookingOwner(tx, booking.sessionId, this.now());
               }
             });
@@ -524,7 +523,7 @@ export class MeetingCalendarService {
                   continue;
                 }
                 // Removing the old time can hand its session to another booker, who has not answered.
-                reservation.answer = prior?.botId === bot.id ? prior.answer : null;
+                reservation.leaveToSpeak = prior?.botId === bot.id ? prior.leaveToSpeak : null;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
                 // The provider already has this bot, so its booking stands until the new page is in.
                 addsVoice = sent === "lacks voice";
@@ -801,7 +800,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    { audience, answer, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
+    { audience, leaveToSpeak, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -821,10 +820,8 @@ export class MeetingCalendarService {
           const { shareTranscript } = rule;
           // Reserve the link with the session. Last-unlink cleanup locks the same
           // session row and keeps it while another calendar is being attached.
-          const [existing] = await tx.$queryRaw<
-            { id: string; userId: string; status: string; speechChoice: string | null }[]
-          >`
-            SELECT id, "userId", status, "speechChoice" FROM meeting_sessions
+          const [existing] = await tx.$queryRaw<{ id: string; status: string }[]>`
+            SELECT id, status FROM meeting_sessions
             WHERE "activeKey" = ${key} FOR UPDATE
           `;
           if (linkedSessionId && existing?.id !== linkedSessionId) return null;
@@ -845,7 +842,8 @@ export class MeetingCalendarService {
             );
             if (!displaced) return null;
           }
-          const kept = await takeKeptControls(tx, connection, botId, { eventId, key }, existing);
+          const place = { botId, eventId, key, events: candidates?.events };
+          const kept = await carryChoices(tx, connection, place, existing);
           const id = existing?.id ?? randomUUID();
           if (!existing) {
             await tx.meetingSession.create({
@@ -861,9 +859,8 @@ export class MeetingCalendarService {
                 activeKey: key,
                 expiresAt,
                 scheduledFor: startsAt,
-                cameraOff: false,
                 ...kept,
-                speechChoice: kept?.speechChoice ?? answer,
+                speechChoice: kept?.speechChoice ?? leaveToSpeak,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },

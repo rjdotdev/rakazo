@@ -101,12 +101,13 @@ export async function resolveModelConnectionKey(
 ): Promise<{ apiKey: string; credentialId: string }> {
   // A model connection the deployment's allowlist refuses is not borrowed for voice either.
   if (!modelProviderAllowed(modelProviderAllowlist(), provider)) {
-    throw new VoiceAccountError(undefined, MODEL_PROVIDER_NOT_ALLOWED_ERROR);
+    throw new VoiceAccountError(undefined, MODEL_PROVIDER_NOT_ALLOWED_ERROR, true);
   }
   const missing = () =>
     new VoiceAccountError(
       undefined,
       `Connect ${voiceConnectionName(provider)} in Models settings.`,
+      true,
     );
   const credential = credentialId
     ? await findModelCredentialById(deps.prisma, scope, credentialId, provider)
@@ -134,6 +135,7 @@ export async function resolveModelConnectionKey(
         throw new VoiceAccountError(
           undefined,
           "This model connection keeps zero data retention, which voice can't enforce. Add a separate key.",
+          true,
         );
       }
       return { apiKey, credentialId: credential.id };

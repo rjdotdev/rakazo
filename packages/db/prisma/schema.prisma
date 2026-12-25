@@ -4070,9 +4070,12 @@ model MeetingSession {
   speechChoice String?
   /// Null while the page in the call may come from a release that could not hide its tile.
   cameraOff    Boolean?
-  /// The removed bookings' event ids and activeKeys, until the next booking takes these choices, and
-  /// the sessions this one took its own from.
-  removedBookings String[] @default([])
+  /// When the owners last chose, so that the next booking gets the newest choice.
+  speechChosenAt DateTime?
+  cameraChosenAt DateTime?
+  /// Every calendar event (connection:event) this session was booked for, and its last activeKey.
+  bookedEvents String[] @default([])
+  bookedKey    String?
   error        String?
   requestedAt  DateTime?
   receivedAt   DateTime?

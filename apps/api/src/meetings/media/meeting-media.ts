@@ -224,7 +224,7 @@ export function requireMeetingVoice(
         );
     } catch (error) {
       if (error instanceof NoVoiceConfigured) throw new MeetingVoiceMissing(error.message);
-      if (error instanceof VoiceAccountError && error.code)
+      if (error instanceof VoiceAccountError && error.needsSetup)
         throw new MeetingVoiceMissing(error.message, error.code);
       throw error;
     }

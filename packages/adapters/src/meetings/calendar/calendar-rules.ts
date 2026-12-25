@@ -569,8 +569,8 @@ export function bookingDigests(
 export type CalendarReservation = {
   expiresAt: Date;
   audience: ReturnType<typeof invitedAudience>;
-  /** What the owner chose before the meeting moved. */
-  answer?: string | null;
+  /** What the owner allowed before the meeting moved. */
+  leaveToSpeak?: string | null;
   configDigest: string;
   key: string;
   linkedSessionId?: string;
