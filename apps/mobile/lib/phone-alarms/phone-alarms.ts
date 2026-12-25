@@ -54,9 +54,15 @@ export async function preparePhoneAlarm(
         }
         case "list_alarms":
           return ok({ alarms: await alarms.list() });
-        case "cancel_alarm":
-          await alarms.cancel(operation.input.id);
-          return ok({ id: operation.input.id });
+        case "cancel_alarm": {
+          const { id } = operation.input;
+          const set = (await alarms.list()).some(
+            (alarm) => alarm.id.toLowerCase() === id.toLowerCase(),
+          );
+          if (!set) return { status: "unavailable" };
+          await alarms.cancel(id);
+          return ok({ id });
+        }
       }
     },
   };
