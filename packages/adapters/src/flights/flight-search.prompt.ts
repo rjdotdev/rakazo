@@ -52,7 +52,7 @@ export function flightResultText(flights: readonly Flight[], shown: boolean) {
     note: [
       shown
         ? "The person sees these as cards, so do not list them again."
-        : "No card was shown. Write out the best fares, always with the checked time.",
+        : "Your reader may not see cards. Write out the best fares, always with the checked time.",
       `Totals are for all ${first.passengers} passengers and the whole trip.`,
       first.fares[0]?.inbound &&
         "The returns are not a complete list; searching one airline finds more.",

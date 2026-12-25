@@ -4,6 +4,7 @@ import type { Flight, FlightFare, FlightLeg } from "@rakazo/contracts";
 import { flightCheckedLabel, flightFareLabels, flightLegLabels } from "@rakazo/i18n/flight";
 import { Button, Dialog, DialogContent, DialogTitle, SectionHeading } from "@rakazo/ui-web";
 import { cn } from "@rakazo/ui-web/lib/utils";
+import type { MouseEvent } from "react";
 import { useState } from "react";
 
 /** One outbound flight. Its details hold the flights, and for a round trip its returns. */
@@ -20,7 +21,9 @@ export function FlightCard({
   const [selected, setSelected] = useState(false);
   const leg = flightLegLabels(flight.outbound, i18n.locale);
   const roundTrip = Boolean(flight.fares[0]?.inbound);
-  const pick = (fare: FlightFare) => {
+  const pick = (event: MouseEvent, fare: FlightFare) => {
+    // A double click's second half can land on a button that just moved under the pointer.
+    if (event.detail > 1) return;
     setOpen(false);
     onPick?.(fare);
   };
@@ -63,7 +66,7 @@ export function FlightCard({
             {onPick && !selected && (
               <Button
                 type="button"
-                onClick={() => (roundTrip ? setSelected(true) : pick(flight.fares[0]!))}
+                onClick={(event) => (roundTrip ? setSelected(true) : pick(event, flight.fares[0]!))}
               >
                 {t`Select flight`}
               </Button>
@@ -85,7 +88,7 @@ export function FlightCard({
                           type="button"
                           variant="secondary"
                           aria-label={t`Select return ${ph({ times: flightLegLabels(fare.inbound!, i18n.locale).times })}`}
-                          onClick={() => pick(fare)}
+                          onClick={(event) => pick(event, fare)}
                         >
                           {t`Select return`}
                         </Button>

@@ -19,7 +19,7 @@ export async function searchFlightsFromTool(
   args: unknown,
   /** The run's own count, kept between its calls. */
   run: { flightSearches?: number },
-  /** Resolves to false where a card cannot be posted. */
+  /** Posts the cards and resolves to whether the run's reader sees them. */
   post: (items: ProductItem[]) => Promise<boolean>,
 ) {
   const parsed = flightSearchArgs.safeParse(args);

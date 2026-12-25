@@ -77,3 +77,13 @@ it("shows a reader who cannot write the returns with nothing to select", () => {
   expect(dialog()?.textContent).toContain("BA117");
   expect([...buttons("Select flight"), ...buttons("Select return")]).toEqual([]);
 });
+
+it("ignores the second click of a double click, which can land on a return not yet seen", () => {
+  const onPick = vi.fn();
+  show(flight, onPick);
+  openDetails();
+  act(() => buttons("Select flight")[0]!.click());
+  const second = new MouseEvent("click", { bubbles: true, detail: 2 });
+  act(() => void buttons("Select return")[0]!.dispatchEvent(second));
+  expect(onPick).not.toHaveBeenCalled();
+});

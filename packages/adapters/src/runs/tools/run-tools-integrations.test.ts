@@ -2,7 +2,7 @@ import type { ConnectorEvent } from "@rakazo/adapter-kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
-import { connectorTool } from "./run-tools-integrations.js";
+import { connectorTool, integrationTools } from "./run-tools-integrations.js";
 
 const executed: Array<{ withApp?: boolean }> = [];
 const publishMessage = vi.fn(async (..._args: unknown[]) => null);
@@ -155,4 +155,38 @@ describe("connector tool with an MCP app", () => {
     await connectorTool(ctx, call);
     expect(storeMcpAppHtml).not.toHaveBeenCalled();
   });
+});
+
+it.each([
+  ["user", "The person sees these as cards"],
+  ["messaging", "Write out the best fares, always with the checked time"],
+  ["bot_message", "Write out the best fares, always with the checked time"],
+])("posts the flights and tells the bot what a %s run's reader sees", async (trigger, note) => {
+  publishMessage.mockClear();
+  publishMessage.mockResolvedValueOnce({ id: "message-1" } as never);
+  const segment = {
+    carrier: "KLM",
+    from: "JFK",
+    to: "LHR",
+    departs: "2027-02-09T09:00:00",
+    arrives: "2027-02-09T21:00:00",
+  };
+  const { ctx, call } = setup([]);
+  Object.assign(ctx.run, { trigger });
+  Object.assign(ctx, {
+    state: {},
+    providers: {
+      flights: {
+        search: async () => ({
+          outcome: "found",
+          itineraries: [{ outbound: { segments: [segment] } }],
+        }),
+      },
+    },
+  });
+  Object.assign(call, { args: { origin: "JFK", destination: "LHR", departureDate: "2027-02-09" } });
+  await expect(integrationTools.flight_search!(ctx, call)).resolves.toMatchObject({
+    note: expect.stringContaining(note),
+  });
+  expect(publishMessage).toHaveBeenCalledOnce();
 });

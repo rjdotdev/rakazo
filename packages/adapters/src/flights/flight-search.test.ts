@@ -111,7 +111,7 @@ describe("flight_search", () => {
       fares: [{ price: { amount: 369, currency: "USD" } }],
     });
     expect(productTextLines({ kind: "products", items: posted() })).toEqual([
-      "SFO to JFK, Delta Air Lines DL670 (2027-02-09 22:00 to 2027-02-10 06:23, nonstop, 3 passengers, checked 2026-12-24 17:32 UTC): USD 369.00 total",
+      "SFO to JFK, Delta Air Lines DL670 (2027-02-09 22:00 to 2027-02-10 06:23, nonstop, 3 passengers): USD 369.00 total, checked 2026-12-24 17:32 UTC",
     ]);
   });
 
@@ -191,7 +191,7 @@ describe("flight_search", () => {
     await expect(search(ONE_WAY)).resolves.toMatchObject({
       flights: [expect.stringContaining("USD 123.00"), expect.stringContaining("USD 122.39")],
       checked: "2026-12-24 17:32 UTC",
-      note: expect.stringContaining("No card was shown"),
+      note: expect.stringContaining("may not see cards"),
     });
   });
 });

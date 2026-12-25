@@ -37,7 +37,8 @@ export function flightItem(flight: Flight): ProductItem {
   const stops = segments.length - 1;
   const airlines = [...new Set(segments.map((segment) => segment.carrier))].join(", ");
   const numbers = segments.flatMap((segment) => segment.number ?? []).join(", ");
-  const total = cheapest?.price && `${flightPriceText(cheapest.price)} total`;
+  const checked = flight.checkedAt ? `, checked ${flightCheckedText(flight.checkedAt)}` : "";
+  const total = cheapest?.price && `${flightPriceText(cheapest.price)} total${checked}`;
   return {
     title: `${segments[0]!.from} to ${segments.at(-1)!.to}, ${airlines} ${numbers}`.slice(0, 200),
     variant: [
@@ -45,7 +46,6 @@ export function flightItem(flight: Flight): ProductItem {
       stops ? `${stops} stop${stops > 1 ? "s" : ""}` : "nonstop",
       cheapest?.inbound && "round trip",
       `${flight.passengers} passenger${flight.passengers > 1 ? "s" : ""}`,
-      flight.checkedAt && `checked ${flightCheckedText(flight.checkedAt)}`,
     ]
       .filter(Boolean)
       .join(", "),

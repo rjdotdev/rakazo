@@ -209,8 +209,10 @@ export const integrationTools: ToolHandlers = {
         context,
         call.args,
         state,
+        // Elsewhere, such as in a chat app or for another bot, the reader gets only text.
         async (items) =>
-          (await publishMessage(deps, run, "bot", [{ kind: "products", items }])) !== null,
+          (await publishMessage(deps, run, "bot", [{ kind: "products", items }])) !== null &&
+          ["user", "follow_up", "reaction"].includes(run.trigger),
       ),
     );
   },
