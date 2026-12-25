@@ -22,6 +22,7 @@ export function workingFallback(
     case "browser_navigate":
     case "browser_snapshot":
     case "browser_act":
+    case "browser_run":
       return t`Last step · Web browsing`;
     case "read_file":
     case "write_file":
@@ -30,6 +31,11 @@ export function workingFallback(
     case "shell":
     case "user_computer_shell":
       return t`Last step · Command`;
+    case "set_alarm":
+    case "start_timer":
+    case "list_alarms":
+    case "cancel_alarm":
+      return t`Waiting for your phone`;
     default:
       return t`Putting it together`;
   }

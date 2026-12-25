@@ -13,7 +13,6 @@ import { personalLocationTools } from "../personal-location/personal-location.to
 import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
 import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
 import { phoneAlarmTools } from "../phone-alarms/phone-alarms.tool-definition.js";
-import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
 import { computerTools } from "./builtin-computer.tool-definition.js";
@@ -47,7 +46,6 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...conversationTools,
   meetingTranscriptTool,
   ...teamChatTools,
-  routineItemsTool,
   ...serviceTools,
   connectCredentialProxyTool(),
   ...memoryTools,

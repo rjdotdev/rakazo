@@ -1,4 +1,5 @@
 import type { CalendarResponse, PhoneAlarmOperation } from "@rakazo/contracts";
+import { timerSeconds } from "@rakazo/contracts";
 import { requireOptionalNativeModule } from "expo-modules-core";
 
 /** Android's Clock app takes a request without confirming it, so this only says it was asked. */
@@ -16,6 +17,7 @@ type AppleAlarms = {
 };
 
 const ok = (data: unknown): CalendarResponse => ({ status: "ok", data });
+const clockTime = (time: string) => time.split(":").map(Number) as [number, number];
 const unsupported: CalendarResponse = { status: "unsupported" };
 
 export async function preparePhoneAlarm(
@@ -31,8 +33,8 @@ export async function preparePhoneAlarm(
         const { label } = operation.input;
         const asked =
           operation.action === "set_alarm"
-            ? clock.setAlarm(operation.input.hour, operation.input.minute, label)
-            : clock.startTimer(operation.input.seconds, label);
+            ? clock.setAlarm(...clockTime(operation.input.time), label)
+            : clock.startTimer(timerSeconds(operation.input), label);
         return asked ? ok({ checkClockApp: true }) : unsupported;
       },
     };
@@ -45,12 +47,12 @@ export async function preparePhoneAlarm(
     perform: async () => {
       switch (operation.action) {
         case "set_alarm": {
-          const { hour, minute, label } = operation.input;
-          return ok({ id: await alarms.setAlarm(hour, minute, label) });
+          const { time, label } = operation.input;
+          return ok({ id: await alarms.setAlarm(...clockTime(time), label) });
         }
         case "start_timer": {
-          const { seconds, label } = operation.input;
-          return ok({ id: await alarms.startTimer(seconds, label) });
+          const { label } = operation.input;
+          return ok({ id: await alarms.startTimer(timerSeconds(operation.input), label) });
         }
         case "list_alarms":
           return ok({ alarms: await alarms.list() });

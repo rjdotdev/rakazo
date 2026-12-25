@@ -6,9 +6,25 @@ const minute = z.number().int().min(0).max(59);
 /** Android's Clock app takes at most a day. */
 const seconds = z.number().int().min(1).max(86_400);
 
+/** Written as the approval card shows them; the phone gets hour and minute, or seconds. */
+const time = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/, "Write time as 24-hour HH:MM.");
+const duration = {
+  hours: z.number().int().min(1).max(24).optional(),
+  minutes: z.number().int().min(1).max(1_440).optional(),
+  seconds: seconds.optional(),
+};
+
+export function timerSeconds(input: { hours?: number; minutes?: number; seconds?: number }) {
+  return (input.hours ?? 0) * 3_600 + (input.minutes ?? 0) * 60 + (input.seconds ?? 0);
+}
+
 export const PhoneAlarmActions = {
-  set_alarm: z.strictObject({ hour, minute, label }),
-  start_timer: z.strictObject({ seconds, label }),
+  set_alarm: z.strictObject({ time, label }),
+  start_timer: z
+    .strictObject({ ...duration, label })
+    .refine((input) => seconds.safeParse(timerSeconds(input)).success, {
+      error: "A timer needs hours, minutes or seconds, 24 hours at most in total.",
+    }),
   list_alarms: z.strictObject({}),
   /** `alarm` is what the approval card shows in place of the id. */
   cancel_alarm: z.strictObject({ id: z.uuid(), alarm: label }),
