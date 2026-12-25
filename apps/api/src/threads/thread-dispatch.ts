@@ -267,7 +267,9 @@ export async function sendThreadMessage(
 
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
-  const commit = () =>
+  // Whether the last attempt was a typed Stop: if it fails, this chat's own work still ends.
+  let stopping = false;
+  const commit = (onlyHere: boolean) =>
     deps.prisma.$transaction(async (tx) => {
       // A Space being deleted takes no new turns; its lock comes before the group and thread rows.
       if (!(await spaceTakesWork(tx, actor.spaceId))) throw new SpaceDeletionInProgressError();
@@ -428,7 +430,7 @@ export async function sendThreadMessage(
           ),
         ];
         // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const stopping =
+        stopping =
           wakeBot &&
           !routineRuns.length &&
           !input.replyQuotes &&
@@ -575,10 +577,8 @@ export async function sendThreadMessage(
           });
           const runs = active ? [active] : [];
           if (stopping) {
-            const stop = await cancelThreadRuns(actor, target, {
-              botId: target.botId,
-              always: !active,
-            })(tx);
+            const note = { botId: target.botId, always: !active };
+            const stop = await cancelThreadRuns(actor, target, note, undefined, onlyHere)(tx);
             return {
               message,
               alertUserIds,
@@ -719,7 +719,9 @@ export async function sendThreadMessage(
             select: { id: true, taskId: true, botId: true, status: true, userId: true },
           })
         : null;
-      if (working || (stopRequested && (await hasDelegatedWork(tx, actor, target.threadId)))) {
+      stopping =
+        working !== null || (stopRequested && (await hasDelegatedWork(tx, actor, target.threadId)));
+      if (stopping) {
         const botId = working?.botId ?? memberBotIds[0]!;
         const runs = working ? [working] : [];
         await touchGroupUpdatedAt(tx, target.groupId);
@@ -748,6 +750,8 @@ export async function sendThreadMessage(
           actor,
           { ...target, memberBotIds },
           { botId, always: !working },
+          undefined,
+          onlyHere,
         )(tx);
         return { message, runs, routineRuns, eventSeq: event.seq, stop };
       }
@@ -916,10 +920,12 @@ export async function sendThreadMessage(
       };
     }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
-  const committed = await withTransactionRetry(commit).catch(async (error) => {
+  const committed = await withTransactionRetry(() => commit(false)).catch(async (error) => {
     const winner = await replay();
     if (winner) return { replay: winner } as const;
-    throw error;
+    if (!stopping) throw error;
+    getLogger().error("stop handed-on work", error);
+    return withTransactionRetry(() => commit(true));
   });
   if ("replay" in committed) return committed.replay;
   captureSend(

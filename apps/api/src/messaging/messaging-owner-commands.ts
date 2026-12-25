@@ -4,7 +4,7 @@ import {
   finishThreadStop,
   linkedChatThread,
   ownerStopKey,
-  STOPPED_BY_MESSAGE_NOTE,
+  stopAtLeastHere,
 } from "@rakazo/adapters";
 import type { MessagingCommand } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
@@ -15,7 +15,6 @@ import {
   redeemMessagingLinkCode,
   sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
-  withTransactionRetry,
 } from "@rakazo/db";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
 import { senderName } from "./messaging-routine-wakes.js";
@@ -90,17 +89,23 @@ export async function stopOwnerWork(
   if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
-  const stop = await withTransactionRetry(() =>
+  const stop = await stopAtLeastHere((onlyHere) =>
     deps.prisma.$transaction(async (tx) => {
       const receipt = await deps.delivery.recordIn(tx, { identityId: identity.id }, [
         { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
       ]);
       if (receipt.length === 0) return null;
-      const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
-      if (stop.stopped) {
+      const stop = await cancelThreadRuns(
+        identity,
+        target,
+        { botId: identity.botId },
+        undefined,
+        onlyHere,
+      )(tx);
+      if (stop.answer) {
         await tx.messagingOutbound.update({
           where: { id: receipt[0]! },
-          data: { body: STOPPED_BY_MESSAGE_NOTE },
+          data: { body: stop.answer },
         });
       }
       return stop;
@@ -108,7 +113,7 @@ export async function stopOwnerWork(
   );
   // Neither a slow messaging service nor a slow computer holds up the other.
   await Promise.all([
-    stop?.stopped && finishThreadStop(deps, identity, stop),
+    stop?.answer && finishThreadStop(deps, identity, stop),
     deps.delivery.send([{ identityId: identity.id }]),
   ]);
 }

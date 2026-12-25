@@ -11,6 +11,7 @@ import {
   messageBot,
   pollCloudAgent,
   STOPPED_BY_MESSAGE_NOTE,
+  STOPPED_ONLY_HERE_NOTE,
   spawnBot,
   stopThreadRuns,
 } from "@rakazo/adapters";
@@ -135,6 +136,26 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       sendThreadMessage(deps(), actor, await target(chat), { text, clientNonce: randomUUID() }),
     );
 
+  /** Until another connection waits for a lock. */
+  const someoneWaits = () =>
+    vi.waitFor(async () => {
+      const [{ waiting }] = await system.$queryRaw<[{ waiting: bigint }]>`
+        SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted`;
+      expect(waiting).toBeGreaterThan(0n);
+    });
+
+  /** The owner's "stop" from a messaging app. */
+  async function stopFromMessagingApp(on: object, send = async () => {}) {
+    const recordIn = async (tx: PrismaClient, _to: unknown, [data]: [never]) => [
+      (await tx.messagingOutbound.create({ data })).id,
+    ];
+    const identity = await system.messagingIdentity.findFirstOrThrow({
+      where: { userId: actor.userId },
+    });
+    const event = { handle: randomUUID() } as never;
+    await stopOwnerWork({ ...on, delivery: { recordIn, send } } as never, identity, event);
+  }
+
   it("stops work two bots away once the first bot only waits, and no one else's", async () => {
     const run = await asked(first);
     const other = await message(first, await asked(first, { userId: "another-person" }), second);
@@ -195,22 +216,8 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     });
     const slow = deferred<void>();
     const cancelRunWork = vi.fn(() => slow.promise);
-    const recordIn = async (tx: PrismaClient, _to: unknown, [data]: [never]) => [
-      (await tx.messagingOutbound.create({ data })).id,
-    ];
-    const identity = await system.messagingIdentity.findFirstOrThrow({
-      where: { userId: actor.userId },
-    });
     const stopping = runAsTenant(actor, () =>
-      stopOwnerWork(
-        {
-          ...deps(),
-          sandbox: { cancelRunWork },
-          delivery: { recordIn, send: () => slow.promise },
-        } as never,
-        identity,
-        { handle: key } as never,
-      ),
+      stopFromMessagingApp({ ...deps(), sandbox: { cancelRunWork } }, () => slow.promise),
     );
     try {
       await vi.waitFor(async () => expect(await status(handedAgain)).toBe("cancelled"));
@@ -512,25 +519,66 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(await status(later)).toBe("running");
   });
 
-  it("fails as a whole when one chat cannot be cancelled", async () => {
-    const run = await asked(first);
-    const handed = [await message(first, run, second), await message(first, run, third)];
-    await runAsTenant(actor, async () => {
-      const chat = await target(first);
-      await prisma.$transaction(async (holder) => {
-        await holder.$queryRaw`SELECT id FROM threads WHERE id = ${third.threadId} FOR UPDATE`;
-        const stop = prisma.$transaction(async (tx) => {
-          await tx.$executeRaw`SET LOCAL lock_timeout = '200ms'`;
-          return cancelThreadRuns(actor, chat, { botId: first.botId })(tx);
-        });
-        await expect(stop).rejects.toThrow();
+  it.each(["button", "typed", "typed in a group", "messaging app"])(
+    "still stops this chat when another one cannot be cancelled, and says so: %s",
+    async (how) => {
+      const group = await system.chatGroup.create({
+        data: {
+          ...actor,
+          name: "Group",
+          members: { create: [{ botId: first.botId }, { botId: third.botId }] },
+          thread: { create: { ...actor } },
+        },
+        include: { thread: true },
       });
-    });
-    for (const one of [run, ...handed]) expect(await status(one)).toBe("running");
-    expect(
-      await system.message.count({ where: { threadId: first.threadId, role: "system" } }),
-    ).toBe(0);
-  });
+      const inGroup = how === "typed in a group";
+      const chat = inGroup ? { ...first, threadId: group.thread!.id } : first;
+      const run = await asked(chat);
+      const handed = [await message(chat, run, second), await message(chat, run, third)];
+      const stopOnce = () =>
+        runAsTenant(actor, async () => {
+          const to = inGroup ? { groupId: group.id } : { botId: first.botId };
+          const target = await resolveThreadTarget(prisma, actor, to);
+          if (how === "button") return stopThreadRuns(deps(), actor, target);
+          if (how === "messaging app") return stopFromMessagingApp(deps());
+          await sendThreadMessage(deps(), actor, target, {
+            text: "stop",
+            clientNonce: randomUUID(),
+          });
+        });
+      await system.$transaction(
+        async (holder) => {
+          await holder.$queryRaw`SELECT id FROM threads WHERE id = ${third.threadId} FOR UPDATE`;
+          await stopOnce();
+        },
+        { timeout: 15_000 },
+      );
+      expect(await status(run)).toBe("cancelled");
+      for (const one of handed) expect(await status(one)).toBe("running");
+      const said = async (role: string) =>
+        (
+          await system.message.findMany({
+            where: { threadId: chat.threadId, role },
+            orderBy: { seq: "asc" },
+          })
+        ).map((message) => message.blocks);
+      const partly = [{ kind: "meta", text: STOPPED_ONLY_HERE_NOTE }];
+      expect(await said("system")).toEqual([partly]);
+      expect(await said("user")).toHaveLength(how.startsWith("typed") ? 1 : 0);
+      if (how === "messaging app")
+        expect(
+          await system.messagingOutbound.findMany({ where: { body: STOPPED_ONLY_HERE_NOTE } }),
+        ).toHaveLength(1);
+
+      await stopOnce();
+      for (const one of handed) expect(await status(one)).toBe("cancelled");
+      if (how !== "button")
+        expect(await said("system")).toEqual([
+          partly,
+          [{ kind: "meta", text: STOPPED_BY_MESSAGE_NOTE }],
+        ]);
+    },
+  );
 
   it("refuses an answer that comes during Stop, and keeps a request made after it", async () => {
     const run = await asked(first);
@@ -652,6 +700,46 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
     expect(message?.blocks).toEqual([{ kind: "meta", text: STOPPED_BY_MESSAGE_NOTE }]);
   });
 
+  it("delivers a group handoff once after it loses a deadlock with Stop", async () => {
+    const run = await asked(first);
+    const group = await system.chatGroup.create({
+      data: {
+        ...actor,
+        name: "Group",
+        members: { create: [{ botId: first.botId }, { botId: third.botId }] },
+        thread: { create: { ...actor } },
+      },
+      include: { thread: true },
+    });
+    const groupThreadId = group.thread!.id;
+    const [held, wanted] = [run.threadId, groupThreadId].sort();
+    const transaction = vi.spyOn(prisma, "$transaction");
+    let handingOff: ReturnType<typeof handoffToGroupBot> | undefined;
+    // Locks the two chats the other way round, as Stop in the second one does.
+    await system.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${wanted} FOR UPDATE`;
+        handingOff = runAsSystem("bot at work", () =>
+          handoffToGroupBot(deps(), run, group.id, {
+            bot_id: third.botId,
+            message: "Your stage",
+            deliveryKey: `${run.id}:message_group:1`,
+          }),
+        );
+        handingOff.catch(() => undefined);
+        await someoneWaits();
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${held} FOR UPDATE`;
+      },
+      { timeout: 15_000 },
+    );
+    expect(await handingOff).toMatchObject({ ok: true });
+    const tries = await Promise.allSettled(transaction.mock.results.map(({ value }) => value));
+    transaction.mockRestore();
+    expect(tries.filter((one) => one.status === "rejected")).toHaveLength(1);
+    expect(await system.run.count({ where: { threadId: groupThreadId } })).toBe(1);
+    expect(await system.message.count({ where: { threadId: groupThreadId } })).toBe(1);
+  });
+
   it("tries again when Stop and a delivery wait for each other", async () => {
     const handed = await message(first, await asked(first), second);
     let stopping: Promise<void> | undefined;
@@ -660,11 +748,7 @@ describe.skipIf(!enabled)("Stop reaches work a bot handed on (PostgreSQL)", () =
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${second.threadId} FOR UPDATE`;
       stopping = stop(first);
       stopping.catch(() => undefined);
-      await vi.waitFor(async () => {
-        const [{ waiting }] = await system.$queryRaw<[{ waiting: bigint }]>`
-          SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted`;
-        expect(waiting).toBeGreaterThan(0n);
-      });
+      await someoneWaits();
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${first.threadId} FOR UPDATE`;
     });
     await stopping;

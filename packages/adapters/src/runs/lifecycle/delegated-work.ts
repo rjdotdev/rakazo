@@ -146,6 +146,30 @@ export async function findDelegatedWork(
   return { runs: runs.filter(comesFromHere), agents: agents.filter(comesFromHere) };
 }
 
+/**
+ * What Stop has to reach, with the chats it runs in locked under the caller's lock on this chat.
+ * Handing work on locks the sender's chat, so once every chat found is locked nothing is added.
+ */
+export async function lockDelegatedWork(
+  tx: Prisma.TransactionClient,
+  actor: Pick<Actor, "spaceId" | "userId">,
+  threadId: string,
+) {
+  const locked = new Set([threadId]);
+  for (;;) {
+    const work = await findDelegatedWork(tx, actor, threadId);
+    const found = new Set([...work.runs, ...work.agents].map((item) => item.threadId));
+    const unlocked = [...found].filter((id) => !locked.has(id)).sort();
+    if (!unlocked.length) return work;
+    // This chat's own work goes on meanwhile, so a chat that stays busy may not hold Stop up.
+    await tx.$executeRaw`SET LOCAL lock_timeout = '3s'`;
+    for (const id of unlocked) {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${id} FOR UPDATE`;
+      locked.add(id);
+    }
+  }
+}
+
 /** Whether Stop in this chat still has work elsewhere to reach. */
 export async function hasDelegatedWork(...args: Parameters<typeof findDelegatedWork>) {
   const { runs, agents } = await findDelegatedWork(...args);

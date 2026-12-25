@@ -22,7 +22,7 @@ import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { wakeRun } from "../wakeups/wake-run.js";
 import { startNextRunWaitingOnChat } from "./chat-wait.js";
-import { findDelegatedWork } from "./delegated-work.js";
+import { lockDelegatedWork } from "./delegated-work.js";
 
 type StopTarget =
   | { kind: "bot"; botId: string; threadId: string }
@@ -42,6 +42,10 @@ export function isStopMessage(input: {
 }
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";
+
+/** Stop could not reach the work this chat handed on, and ended only the chat's own. */
+export const STOPPED_ONLY_HERE_NOTE =
+  'Stopped in this chat only. Work given to other bots may still be running. Send "stop" again.';
 
 export function stoppedRoutineNote(routineName: string) {
   return `Stopped the routine "${routineName}".`;
@@ -74,34 +78,47 @@ export async function stopThreadRuns(
   target: StopTarget,
   scope?: StopScope,
 ) {
-  // Stop locks its own chat before the ones it handed work to, so it can meet a delivery halfway.
-  const stop = await withTransactionRetry(() =>
+  const cancel = (onlyHere?: boolean) =>
     deps.prisma.$transaction(
-      cancelThreadRuns(actor, target, undefined, scope),
+      cancelThreadRuns(actor, target, undefined, scope, onlyHere),
       THREAD_LOCK_TRANSACTION_OPTIONS,
-    ),
-  );
-  await finishThreadStop(deps, actor, stop);
+    );
+  await finishThreadStop(deps, actor, await (scope ? cancel() : stopAtLeastHere(cancel)));
+}
+
+/**
+ * Runs Stop's transaction again after a deadlock: it locks its own chat before the ones it handed
+ * work to, so it can meet a delivery halfway. When it still fails, ends the chat's own work alone.
+ */
+export async function stopAtLeastHere<T>(stop: (onlyHere: boolean) => Promise<T>) {
+  try {
+    return await withTransactionRetry(() => stop(false));
+  } catch (error) {
+    getLogger().error("stop handed-on work", error);
+    return withTransactionRetry(() => stop(true));
+  }
 }
 
 /**
  * Stop's database half, run in the caller's transaction: cancels the thread's active runs, the
  * background helpers it started and the work it handed on for this person, and clears its pending
- * steering under the thread lock. Retry the transaction: it locks more than one thread.
- * `note` says so in the chat when anything was cancelled. A scope limits Stop to the named
- * helper or routine run. Call finishThreadStop after commit.
+ * steering under the thread lock. `note` says so in the chat when anything was cancelled. A scope
+ * limits Stop to the named helper or routine run. `onlyHere` leaves the handed-on work alone and
+ * always says so; see stopAtLeastHere. Call finishThreadStop after commit.
  */
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId" | "userId">,
   target: StopTarget,
   note?: { botId: string; always?: boolean },
   scope?: StopScope,
+  onlyHere = false,
 ) {
   // Background helpers this chat started work in threads of their own.
   const helpers = {
     trigger: BACKGROUND_HELPER_TRIGGER,
     sourceMessage: { threadId: target.threadId },
   };
+  const botIds = target.kind === "bot" ? [target.botId] : target.memberBotIds;
   const helperMessageId = typeof scope === "string" ? scope : undefined;
   const routineRun = typeof scope === "object" ? scope : undefined;
   const work = helperMessageId
@@ -116,18 +133,10 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    let handedOn: Awaited<ReturnType<typeof findDelegatedWork>> = { runs: [], agents: [] };
-    const locked = new Set([target.threadId]);
-    // Handing work on locks the sender's chat, so once every chat found is locked nothing is added.
-    for (let unlocked = scope ? [] : [target.threadId]; unlocked.length; ) {
-      handedOn = await findDelegatedWork(tx, actor, target.threadId);
-      const found = [...handedOn.runs, ...handedOn.agents].map((work) => work.threadId);
-      unlocked = [...new Set(found)].filter((threadId) => !locked.has(threadId)).sort();
-      for (const threadId of unlocked) {
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
-        locked.add(threadId);
-      }
-    }
+    const handedOn =
+      scope || onlyHere
+        ? { runs: [], agents: [] }
+        : await lockDelegatedWork(tx, actor, target.threadId);
     const handedOnIds = handedOn.runs.map((run) => run.id);
     const where = {
       ...(handedOnIds.length ? { OR: [work, { id: { in: handedOnIds } }] } : work),
@@ -150,7 +159,7 @@ export function cancelThreadRuns(
     if (!scope) {
       await tx.steeringMessage.deleteMany({
         where: {
-          botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },
+          botId: { in: botIds },
           message: { threadId: target.threadId },
         },
       });
@@ -213,11 +222,12 @@ export function cancelThreadRuns(
         }),
       ).values(),
     ];
+    const stopText = onlyHere ? STOPPED_ONLY_HERE_NOTE : STOPPED_BY_MESSAGE_NOTE;
+    const saysStopped =
+      note && (note.always || handedOn.agents.length || cancelled.some((run) => !named(run)));
     const notes = [
       ...routineNotes,
-      ...(note && (note.always || handedOn.agents.length || cancelled.some((run) => !named(run)))
-        ? [{ botId: note.botId, text: STOPPED_BY_MESSAGE_NOTE }]
-        : []),
+      ...(onlyHere || saysStopped ? [{ botId: note?.botId ?? botIds[0]!, text: stopText }] : []),
     ];
     for (const { botId, text } of notes) {
       const blocks: MessageBlock[] = [{ kind: "meta", text }];
@@ -252,7 +262,8 @@ export function cancelThreadRuns(
       if (next) continuationRunIds.push(next);
     }
     return {
-      stopped: ids.length + handedOn.agents.length > 0,
+      /** What a chat outside the app is told; null when there was nothing to stop. */
+      answer: onlyHere || ids.length + handedOn.agents.length > 0 ? stopText : null,
       runIds: ids,
       computers,
       leases,
