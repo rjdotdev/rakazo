@@ -118,6 +118,11 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     await save("visa", "card", card("4242424242424242"));
     await save("amex", "card", card("378282246310005"));
     await save("old_card", "card", card("5555555555554444", 2020));
+    await save(
+      "no_code",
+      "card",
+      encodeCardSecret({ number: "4000056655665556", expMonth: 8, expYear: 2090 }),
+    );
     await save("home", "contact", encodeContactSecret({ name: "Sam", line1: "1 First Street" }));
     await save("office", "contact", encodeContactSecret({ name: "Sam", line1: "9 Work Road" }));
     await save("phone_only", "contact", encodeContactSecret({ name: "Sam", phone: "5550100" }));
@@ -159,7 +164,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     purchaseApproval: { steps: [1], site: "shop.example.test", label: "Pay", amount: "$20.00" },
   };
 
-  async function waitingCard() {
+  async function waitingCard(asked: { actions: object[] } = request) {
     const ids = { spaceId: owner.spaceId, userId: owner.userId, botId, threadId };
     const task = await system.task.create({
       data: { ...ids, prompt: "Buy it", status: "waiting_input" },
@@ -176,7 +181,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
         idempotencyKey: effectId,
         kind: "browser_act",
         status: "intended",
-        request,
+        request: { ...request, ...asked },
       },
     });
     const block: MessageBlock = {
@@ -265,6 +270,32 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     const picked = orderAnswer({ card: { name, savedAt: saved } });
     expect(await waiting.answer(picked)).toMatchObject({ status: 400 });
     await expectWaiting(waiting);
+  });
+
+  it("refuses a picked card without the code this checkout types, and takes it where none is", async () => {
+    const [fill, click] = request.actions;
+    const actions = [
+      { ...fill, field: "number" },
+      { ...fill, field: "cvc" },
+      { ...fill, field: "postal_code" },
+      click!,
+    ];
+    const waiting = await waitingCard({ actions });
+    const picked = orderAnswer({ card: { name: "no_code", savedAt: await savedAt("no_code") } });
+    expect(await waiting.answer(picked)).toMatchObject({
+      status: 400,
+      body: expect.stringContaining("no security code or billing postal code"),
+    });
+    expect(await waiting.effect()).toMatchObject({ status: "intended", result: null });
+    expect(await waiting.block()).toMatchObject({ status: "pending" });
+    expect(await waiting.runStatus()).toBe("waiting_input");
+
+    const plain = await waitingCard({ actions: [actions[0]!, click!] });
+    expect(await plain.answer(picked)).toMatchObject({ status: 200 });
+    expect(await plain.effect()).toMatchObject({
+      status: "approved",
+      request: { cardApproval: { card: "no_code" } },
+    });
   });
 
   it("refuses a picked card its owner keeps from this bot", async () => {

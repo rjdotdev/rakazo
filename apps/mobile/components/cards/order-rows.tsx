@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { orderRow } from "@rakazo/core";
+import { currentPicks, orderRow } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
@@ -29,6 +30,11 @@ export function OrderRows({
     { ...rpcQuery("vault/list", {}), enabled: Boolean(onPick) },
     queryClient,
   );
+  // An item saved again since it was picked is shown, and sent, as it is now.
+  const current = currentPicks(data, order, picked);
+  useEffect(() => {
+    if (current !== picked) onPick?.(current);
+  });
   const row = (key: "card" | "shipTo", label: string) => {
     // A finished card keeps to the title, also while the list is cached.
     const found = orderRow(onPick ? data : [], order, key, picked);

@@ -304,6 +304,19 @@ async function itemBotsHere(prisma: PrismaClient, scope: BotSecretScope, credent
   );
 }
 
+/** The handle an item's title makes, empty for one with no letters to use. */
+export function vaultItemStem(title: string): string {
+  return (
+    title
+      .normalize("NFKD")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      // Runs are already one dash, so one trailing dash is all there is to drop.
+      .replace(/^[^a-z]+|-$/g, "")
+      .slice(0, 56)
+  );
+}
+
 /**
  * A free handle for a new item, from its title: "Home" becomes home, a second "Home" home-2. A title
  * with no letters to use falls back to the item's kind.
@@ -314,14 +327,7 @@ export async function newVaultItemName(
   base: string,
   kind: string,
 ): Promise<string> {
-  const slug = base
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    // Runs are already one dash, so one trailing dash is all there is to drop.
-    .replace(/^[^a-z]+|-$/g, "")
-    .slice(0, 56);
-  const stem = slug || kind;
+  const stem = vaultItemStem(base) || kind;
   const taken = new Set(
     (
       await prisma.vaultCredential.findMany({

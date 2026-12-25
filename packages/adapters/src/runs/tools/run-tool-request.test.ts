@@ -898,6 +898,65 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       );
     });
 
+    it("refuses a card without a field the payment types before asking", async () => {
+      const { db, ctx, request } = await setup();
+      await storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope: owner,
+        destination: { name: "no_code", origin: "", auth: { type: "card" } },
+        plaintext: '{"number":"4242424242424242","expMonth":8,"expYear":2030}',
+      });
+      const typing = (...fields: string[]) =>
+        request({
+          actions: fields.map((field) => ({
+            kind: "fill_card",
+            card: "no_code",
+            site: "https://shop.example.test",
+            field,
+          })),
+        });
+      const asked = typing("number", "cvc", "postal_code");
+      expect(await prepareToolRequest(ctx() as never, asked)).toMatchObject({
+        error: expect.stringMatching(/no security code.*no billing postal code.*not asked/s),
+      });
+      expect(asked.fleetSummary).toBeUndefined();
+      // A shop that asks for neither still takes it.
+      const plain = typing("number", "expiry");
+      expect(await prepareToolRequest(ctx() as never, plain)).toBeUndefined();
+      expect(plain.fleetSummary?.title).toBe("Pay with Visa ·· 4242 on shop.example.test?");
+    });
+
+    it("tells two contacts with one title apart in the text", async () => {
+      const { db, ctx, request } = await setup();
+      const paying = {
+        ...ctx(),
+        providers: {
+          browser: {
+            purchaseCheck: async () => ({
+              purchase: { steps: [0], site: "shop.example.test", label: "Pay", amount: "$5" },
+            }),
+          },
+        },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const lines = [];
+      for (const name of ["home", "home-2"]) {
+        await storeBotSecret({
+          prisma: db.prisma,
+          secretStore,
+          scope: owner,
+          destination: { name, origin: "", auth: { type: "contact" } },
+          title: "Home",
+          plaintext: '{"name":"Sam","line1":"1 First Street"}',
+        });
+        const asked = request({ actions: [{ kind: "click", ref: "e2" }], shipTo: name });
+        expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+        lines.push(asked.fleetSummary?.lines[0]);
+      }
+      expect(lines).toEqual(["Ship to: Home", "Ship to: Home (home-2)"]);
+    });
+
     it("leaves the card for a saved card as it was", async () => {
       const { ctx, request } = await setup();
       const paying = request({

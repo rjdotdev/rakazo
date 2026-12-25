@@ -8,6 +8,7 @@ import {
   decodeContactSecret,
   decodeLoginSecret,
   OneTimeCodeTarget,
+  PURCHASE_CARD_FIELDS,
   sameLoginFieldLabel,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -354,4 +355,27 @@ export async function resolveVaultCardFill(input: {
         error:
           "This card has no billing postal code saved. Type the postal code of the user's billing address yourself.",
       };
+}
+
+/**
+ * The fields a call's fill_card steps type that their saved card can't fill, each with why: known
+ * before a person approves a payment that would type nothing.
+ */
+export async function missingCardFields(
+  input: Omit<Parameters<typeof resolveVaultCardFill>[0], "field">,
+  actions: unknown,
+): Promise<Array<{ field: PurchaseCardField; error: string }>> {
+  const steps: unknown[] = Array.isArray(actions) ? actions : [];
+  const typed = new Set(
+    steps.map((raw) => {
+      const step = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+      return step.kind === "fill_card" && step.card ? step.field : undefined;
+    }),
+  );
+  const missing = [];
+  for (const field of PURCHASE_CARD_FIELDS.filter((name) => typed.has(name))) {
+    const filled = await resolveVaultCardFill({ ...input, field });
+    if ("error" in filled) missing.push({ field, error: filled.error });
+  }
+  return missing;
 }

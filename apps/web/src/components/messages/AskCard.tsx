@@ -49,10 +49,11 @@ import {
   Textarea,
 } from "@rakazo/ui-web";
 import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
+import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
@@ -229,6 +230,8 @@ function PromptAskCard({
   const [error, setError] = useState<string | null>(null);
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
+  // A second click in the same tick comes before the buttons are drawn disabled.
+  const sending = useRef(false);
   const answered = block.status === "answered" || acceptedAnswer !== undefined;
   const result =
     block.status === "answered" ? (block.selectedIds ? block : block.answer) : acceptedAnswer;
@@ -286,7 +289,8 @@ function PromptAskCard({
       : undefined;
   async function submitAnswer(value: CardAnswer["answer"]) {
     const submitValue = typeof value === "string" ? value.trim() : value;
-    if (submitting || !submitValue) return;
+    if (sending.current || !submitValue) return;
+    sending.current = true;
     setPendingAction(typeof submitValue === "string" ? submitValue : "");
     setError(null);
     try {
@@ -294,7 +298,10 @@ function PromptAskCard({
       setAcceptedAnswer(submitValue);
     } catch (err) {
       setError(errorText(err, t`Could not submit this answer`));
+      // A saved card or address changed since it was read is refused until the list is read again.
+      if (submitValue === orderAnswer) void spaceChanged("vault");
     } finally {
+      sending.current = false;
       setPendingAction(null);
     }
   }

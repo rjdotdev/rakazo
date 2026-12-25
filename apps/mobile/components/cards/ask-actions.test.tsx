@@ -7,6 +7,7 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const spare = vi.hoisted(() => ({ updatedAt: "2026-12-01T00:00:00.000Z" }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
@@ -97,13 +98,18 @@ vi.mock("../../lib/query/query", async () => {
     auth: { type: "contact" },
     preview: { contact: { line1 } },
   });
+  const queryClient = new QueryClient();
   return {
-    queryClient: new QueryClient(),
+    queryClient,
+    refreshRpcQueries: async (path: string) => {
+      spare.updatedAt = "2026-12-02T00:00:00.000Z";
+      await queryClient.invalidateQueries({ queryKey: [path] });
+    },
     rpcQuery: (path: string) => ({
       queryKey: [path],
       queryFn: async () => [
         card("visa", "Everyday", "4242"),
-        card("spare", "Spare", "1111"),
+        { ...card("spare", "Spare", "1111"), updatedAt: spare.updatedAt },
         contact("home", "Home", "1 First Street"),
         contact("office", "Office", "9 Work Road"),
       ],
@@ -191,6 +197,46 @@ it("pays with another saved card, or sends another address back to the bot", asy
     [JSON.stringify({ order: { card, shipTo: "office" } })],
     ["deny"],
   ]);
+});
+
+it("sends one answer for two taps in one instant, and a refused pick as it is saved now", async () => {
+  const onAnswer = vi.fn(async (_answer: unknown) => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        actions={[
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ]}
+        approval
+        receipt={{ items: [], amount: "$20.00", amountSource: "page" }}
+        order={{
+          botId: "bot-1",
+          site: "shop.example.test",
+          card: { name: "visa", title: "Everyday" },
+        }}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelectorAll("[data-menu]")).toHaveLength(1));
+  const tap = (label: string) =>
+    [...container.querySelectorAll<HTMLElement>("button, a")]
+      .find((item) => item.textContent === label)!
+      .click();
+  await act(async () => tap("Spare · Visa ·· 1111"));
+  onAnswer.mockRejectedValueOnce(new Error("This saved item was changed"));
+  await act(async () => {
+    tap("Pay $20.00");
+    tap("Pay $20.00");
+  });
+  expect(onAnswer).toHaveBeenCalledTimes(1);
+  await vi.waitFor(async () => {
+    await act(async () => tap("Pay $20.00"));
+    expect(onAnswer).toHaveBeenLastCalledWith(
+      JSON.stringify({ order: { card: { name: "spare", savedAt: "2026-12-02T00:00:00.000Z" } } }),
+    );
+  });
 });
 
 it("lists a question's options as rows and marks the chosen one", async () => {

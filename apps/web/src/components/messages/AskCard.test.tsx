@@ -44,6 +44,7 @@ vi.mock("../../lib/query/rpc", () => ({
 // A card's editor lists the vault's saved contacts; these cards need none.
 vi.mock("../vault/use-vault-contacts", () => ({ useVaultContacts: () => [] }));
 
+import { queryClient } from "../../lib/query/query";
 import { ChoiceCard } from "../../pages/shell/chat/message-cards";
 import type { AskBlock } from "./AskCard";
 import { AskCard } from "./AskCard";
@@ -1508,6 +1509,50 @@ describe("a payment card with a saved card and address", () => {
     await show({ ...block, status: "answered", answer: "allow" });
     expect(container.textContent).toContain("Approved");
     expect(container.textContent).not.toMatch(/Office|Nothing was charged/);
+  });
+
+  it("reads the saved items again after a refusal, so the same pick can be sent", async () => {
+    queryClient.clear();
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <AskCard
+            block={block}
+            canAnswer
+            canDismiss
+            onAnswer={onAnswer}
+            onDismiss={async () => undefined}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => flush());
+    await pick("Pay with", "Spare · Visa ·· 1111");
+    const edited = "2026-12-02T00:00:00.000Z";
+    rpc.vault.list.mockResolvedValue([
+      item("visa", "Everyday", "card", card("4242")),
+      { ...item("spare", "Spare", "card", card("9999")), updatedAt: edited },
+    ]);
+    onAnswer.mockRejectedValueOnce(new Error("This saved item was changed"));
+    await act(async () => button("Pay $20.00")!.click());
+    await act(async () => flush());
+    expect(container.textContent).toContain("Spare · Visa ·· 9999");
+    await act(async () => button("Pay $20.00")!.click());
+    expect(onAnswer).toHaveBeenLastCalledWith(
+      JSON.stringify({ order: { card: { name: "spare", savedAt: edited } } }),
+    );
+    queryClient.clear();
+  });
+
+  it("sends one answer for two clicks in one instant", async () => {
+    await show();
+    await act(async () => {
+      button("Pay $20.00")!.click();
+      button("Pay $20.00")!.click();
+    });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("Approved");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("answers as before when nothing is changed", async () => {

@@ -28,6 +28,7 @@ function OptionSelect<T extends string>({
   disabled = false,
   required = false,
   size = "default",
+  wrap = false,
   className,
   "aria-label": ariaLabel,
   "aria-labelledby": labelledBy,
@@ -42,6 +43,8 @@ function OptionSelect<T extends string>({
   disabled?: boolean;
   required?: boolean;
   size?: FieldSize;
+  /** Shows long options whole, on more lines, in the button and the open list. */
+  wrap?: boolean;
   className?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
@@ -64,7 +67,12 @@ function OptionSelect<T extends string>({
         aria-label={ariaLabel}
         aria-labelledby={labelledBy}
         data-testid={testId}
-        className={cn("w-full", className)}
+        className={cn(
+          "w-full",
+          wrap &&
+            "h-auto min-h-8 py-1 whitespace-normal wrap-anywhere *:data-[slot=select-value]:line-clamp-none",
+          className,
+        )}
       >
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
@@ -72,7 +80,12 @@ function OptionSelect<T extends string>({
       <SelectContent className="w-max max-w-(--available-width) min-w-(--anchor-width)">
         <SelectGroup>
           {options.map((option) => (
-            <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+            <SelectItem
+              key={option.value}
+              value={option.value}
+              disabled={option.disabled}
+              className={wrap ? "*:shrink *:whitespace-normal *:wrap-anywhere" : undefined}
+            >
               {option.label}
             </SelectItem>
           ))}

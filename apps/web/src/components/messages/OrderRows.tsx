@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { orderRow } from "@rakazo/core";
+import { currentPicks, orderRow } from "@rakazo/core";
 import { OptionSelect } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 
 /** Where a payment card's order ships and what pays for it. With `onPick`, each can be changed. */
@@ -25,6 +26,11 @@ export function OrderRows({
     ...queries.vault.list.queryOptions({ input: {} }),
     enabled: Boolean(onPick),
   });
+  // An item saved again since it was picked is shown, and sent, as it is now.
+  const current = currentPicks(data, order, picked);
+  useEffect(() => {
+    if (current !== picked) onPick?.(current);
+  });
   const row = (key: "card" | "shipTo", label: string) => {
     // A finished card keeps to the title, also while the list is cached.
     const found = orderRow(onPick ? data : [], order, key, picked);
@@ -36,7 +42,8 @@ export function OrderRows({
         {onPick && choices.length > 1 ? (
           <OptionSelect
             aria-label={label}
-            className="h-auto min-h-8 w-auto min-w-0 whitespace-normal wrap-anywhere py-1 *:data-[slot=select-value]:line-clamp-none"
+            wrap
+            className="w-auto min-w-0"
             disabled={disabled}
             value={value}
             options={choices.map((choice) => ({ value: choice.name, label: choice.label }))}

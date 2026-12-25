@@ -14,13 +14,14 @@ import {
 import { paymentActionLabel } from "@rakazo/i18n/payment-card";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ViewProps } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
 import { native, useMobileTokens } from "../../lib/native/native";
+import { refreshRpcQueries } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
@@ -79,6 +80,8 @@ export function AskActions({
   const orderAnswer = pickedOrderAnswer(pickedOrder);
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
+  // A second tap in the same tick comes before the buttons are drawn disabled.
+  const sending = useRef(false);
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing = optionQuestion && multiple && !disabled && selectedAnswer === undefined;
   const chosenOption =
@@ -107,13 +110,17 @@ export function AskActions({
   const inlineActions = displayActions.filter((action) => !menuAnswers.includes(action.id));
 
   async function submit(answer: CardAnswer["answer"]) {
-    if (disabled || submitting) return;
+    if (disabled || sending.current) return;
+    sending.current = true;
     setPendingAction(typeof answer === "string" ? answer : "");
     try {
       await onAnswer(answer);
     } catch (error) {
       Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`));
+      // A saved card or address changed since it was read is refused until the list is read again.
+      if (answer === orderAnswer) void refreshRpcQueries("vault/list");
     } finally {
+      sending.current = false;
       setPendingAction(null);
     }
   }

@@ -38,7 +38,7 @@ import {
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
-import { listVaultItems } from "../../secrets/bot-secrets.js";
+import { listVaultItems, missingCardFields, vaultItemStem } from "../../secrets/bot-secrets.js";
 import type { VaultCardUse, VaultLoginUse } from "../../secrets/vault/vault-card-use.js";
 import {
   cardUseSites,
@@ -688,7 +688,17 @@ export async function prepareToolRequest(
         const [item] = await listVaultItems(deps.prisma, deps.secretStore, run, wantedCard.card);
         if (BotSecretAuth.safeParse(item?.auth).data?.type !== "card")
           return refusal("card_not_found", "No card is saved under this name. Check list_secrets.");
-        cardUse = { ...wantedCard, title: item!.title, savedAt: item!.updatedAt.toISOString() };
+        const savedAt = item!.updatedAt.toISOString();
+        const missing = await missingCardFields(
+          { ...deps, scope: run, name: wantedCard.card, site: wantedCard.site, savedAt },
+          rest.actions,
+        );
+        if (missing.length)
+          return refusal(
+            "card_field_missing",
+            `${missing.map(({ error }) => error).join(" ")} Nothing was typed and the user was not asked. Use another saved card, or ask them to add it to this one.`,
+          );
+        cardUse = { ...wantedCard, title: item!.title, savedAt };
       }
       args = { ...args, cardApproval: cardUse };
       request.cardUse = cardUse;
@@ -770,7 +780,7 @@ export async function prepareToolRequest(
         lines: [
           ...(address
             ? [
-                `Ship to: ${address.title}${onPage === false ? " (address not found on the page)" : ""}`,
+                `Ship to: ${address.label}${onPage === false ? " (address not found on the page)" : ""}`,
               ]
             : []),
           ...fleetSummary.lines,
@@ -842,7 +852,14 @@ async function savedAddress(ctx: RunContext, name: string) {
       "contact_not_found",
       "shipTo names no saved contact with an address. Check list_secrets.",
     );
-  return { name, title: item.title, address: [line1, ...(postalCode ? [postalCode] : [])] };
+  const { title } = item;
+  return {
+    name,
+    title,
+    // Two contacts can share a title: the saved name tells them apart where it says more.
+    label: name === vaultItemStem(title) ? title : `${title} (${name})`,
+    address: [line1, ...(postalCode ? [postalCode] : [])],
+  };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

@@ -65,6 +65,7 @@ export {
   relabelVaultItem,
   revealBotSecret,
   vaultItemId,
+  vaultItemStem,
   vaultItemTitle,
 } from "./vault/vault-items.js";
 export {
@@ -72,6 +73,7 @@ export {
   findLoginField,
   findRunLogin,
   loadRunLoginRedactions,
+  missingCardFields,
   resolveLoginFill,
   resolveVaultCardFill,
 } from "./vault/vault-login-fill.js";

@@ -30,17 +30,14 @@ export function orderItemDetail(
 /** What differs from the order as the bot asked it. */
 export type PickedOrder = { card?: OrderChoice; shipTo?: OrderChoice };
 
-/** A row's menu: the saved items its bot may use, and always the one the bot named. */
-export function orderRow(
+/** The saved cards or addresses a payment card's bot may use. */
+function orderChoices(
   items: readonly BotSecretMetadata[],
   order: AskOrder,
-  key: "card" | "shipTo",
-  picked: PickedOrder,
-) {
-  const current = order[key];
-  if (!current) return undefined;
+  key: keyof PickedOrder,
+): OrderChoice[] {
   const type = key === "card" ? "card" : "contact";
-  const choices: OrderChoice[] = items.flatMap((item) => {
+  return items.flatMap((item) => {
     const { name, title, updatedAt, allBots, botIds } = item;
     if (item.auth?.type !== type || item.policy === "off") return [];
     if (allBots === false && !botIds?.includes(order.botId)) return [];
@@ -48,13 +45,40 @@ export function orderRow(
     if (!detail) return [];
     return [{ name, label: title === detail ? title : `${title} · ${detail}`, savedAt: updatedAt }];
   });
+}
+
+/** The picks as the list holds them now, or `picked` itself when none of them was saved again. */
+export function currentPicks(
+  items: readonly BotSecretMetadata[],
+  order: AskOrder,
+  picked: PickedOrder,
+): PickedOrder {
+  const now = (key: keyof PickedOrder) =>
+    orderChoices(items, order, key).find(({ name }) => name === picked[key]?.name) ?? picked[key];
+  const [card, shipTo] = [now("card"), now("shipTo")];
+  return card?.savedAt === picked.card?.savedAt && shipTo?.savedAt === picked.shipTo?.savedAt
+    ? picked
+    : { card, shipTo };
+}
+
+/** A row's menu: the items its bot may use, and always the one the bot named and the one picked. */
+export function orderRow(
+  items: readonly BotSecretMetadata[],
+  order: AskOrder,
+  key: keyof PickedOrder,
+  picked: PickedOrder,
+) {
+  const current = order[key];
+  if (!current) return undefined;
+  const choices = orderChoices(items, order, key);
   const asked = choices.find(({ name }) => name === current.name) ?? {
     name: current.name,
     label: current.title,
     savedAt: "",
   };
-  if (!choices.includes(asked)) choices.unshift(asked);
   const shown = picked[key] ?? asked;
+  for (const chosen of [shown, asked])
+    if (!choices.some(({ name }) => name === chosen.name)) choices.unshift(chosen);
   return {
     choices,
     value: shown.name,
