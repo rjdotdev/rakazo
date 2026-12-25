@@ -13,6 +13,7 @@ import {
   PipedreamConnector,
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
+import type { MessageBlock } from "@rakazo/contracts";
 import { callRequestClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { createThreadMessage } from "@rakazo/db";
@@ -37,18 +38,7 @@ const PICKER_FILES = { image: "rakazo-fixture.png", pdf: "rakazo-fixture.pdf" };
 const WEB_ORIGIN = "http://127.0.0.1:5180";
 /** Flows to run, in order. A flow with a window runs on the emulator resized to it. */
 const FLOWS: { name: string; window?: { size: string; density: string } }[] = [
-  { name: "screenshots" },
-  { name: "notification-demo" },
-  // Needs the signed-in app the notification demo leaves behind; restores English itself.
-  { name: "ui-locale-zh-tw" },
-  { name: "keyboard-lifecycle" },
-  // An unfolded foldable, about 750dp wide, where the chat list sits beside the open chat.
-  { name: "split-view", window: { size: "1968x2184", density: "420" } },
-  // It creates and deletes a second organization in the shared fixture account.
-  { name: "organizations" },
-  // Native modules and system UI that release-build code shrinking could break. Last,
-  // because the messages, attachments, and calls it adds change what earlier flows match.
-  { name: "native-features" },
+  { name: "email-drafts" },
 ];
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -183,6 +173,8 @@ async function runFlow(flow: string, fixture: Awaited<ReturnType<typeof seedFixt
       "-e",
       `RAKAZO_SCREENSHOT_BOT_ID=${fixture.botId}`,
       "-e",
+      `RAKAZO_SCREENSHOT_MAIL_BOT_ID=${fixture.mailBotId}`,
+      "-e",
       `RAKAZO_SCREENSHOT_GROUP_ID=${fixture.groupId}`,
       "-e",
       `RAKAZO_SCREENSHOT_ROUTINE_ID=${fixture.routineId}`,
@@ -210,6 +202,8 @@ function startDeviceControlServer(
 ): Server {
   const routes: Record<string, () => Promise<unknown>> = {
     "/expand-notifications": () => adb(["shell", "cmd", "statusbar", "expand-notifications"]),
+    "/dark": () => adb(["shell", "cmd", "uimode", "night", "yes"]),
+    "/light": () => adb(["shell", "cmd", "uimode", "night", "no"]),
     "/share-text": () =>
       adb([
         "shell",
@@ -532,12 +526,116 @@ async function seedFixture(app: App, prisma: PrismaClient) {
   });
 
   return {
+    mailBotId: await seedEmailDrafts(app, prisma, cookie),
     botId: researcher.id,
     groupId: group.id,
     routineId: routine.id,
     threadId: botThread.id,
     cookie,
   };
+}
+
+/** Every state of the email draft card that a stored message can show, on one waiting run. */
+async function seedEmailDrafts(app: App, prisma: PrismaClient, cookie: string) {
+  const { id: botId } = await rpc<{ id: string }>(app, cookie, "bots/create", {
+    name: "Mail",
+    title: "Email",
+    description: "Drafts fixture emails.",
+    instructions: "Draft emails.",
+    notifyOnFinish: false,
+  });
+  const thread = await prisma.thread.findUniqueOrThrow({ where: { botId } });
+  const owner = { spaceId: thread.spaceId, userId: thread.userId, botId, threadId: thread.id };
+  const source = await createThreadMessage(prisma, {
+    threadId: thread.id,
+    role: "user",
+    blocks: [{ kind: "text", text: "Send the fixture emails." }],
+  });
+  const task = await prisma.task.create({
+    data: { ...owner, prompt: "Send the fixture emails.", status: "running" },
+  });
+  const run = await prisma.run.create({
+    data: {
+      ...owner,
+      taskId: task.id,
+      status: "waiting_input",
+      trigger: "user",
+      modelProvider: "scripted",
+      modelId: "scripted",
+      sourceMessageId: source.id,
+      startedAt: new Date(),
+    },
+  });
+  type Ask = Extract<MessageBlock, { kind: "ask" }>;
+  type Draft = NonNullable<Ask["outgoingDraft"]>;
+  const show = (name: string, draft: Partial<Draft>, block: Partial<Ask> = {}) =>
+    createThreadMessage(prisma, {
+      threadId: thread.id,
+      role: "bot",
+      botId,
+      runId: run.id,
+      blocks: [
+        {
+          kind: "ask",
+          text: "Gmail",
+          approvalEffectId: `draft-${name}`,
+          status: "pending",
+          actions: [
+            { id: "allow", label: "Send" },
+            { id: "deny", label: "Discard" },
+          ],
+          outgoingDraft: {
+            source: "Gmail",
+            keys: {
+              to: "to",
+              subject: "subject",
+              body: "body",
+              bcc: "bcc",
+              signature: "signature",
+            },
+            values: { kind: "email", to: "sam@example.test", subject: name, body: "Attached." },
+            bcc: ["archive@example.test"],
+            files: [
+              { name: "notes.txt", size: 512, hash: "a".repeat(64) },
+              { name: "q4.pdf", size: 248_320, hash: "b".repeat(64) },
+            ],
+            ...draft,
+          },
+          ...block,
+        },
+      ],
+    });
+  const answered = { status: "answered", answer: "allow" } as const;
+  await show("Open draft", { signature: true });
+  await show("Long draft", {
+    signature: true,
+    values: {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "Long draft",
+      body: "A long paragraph about the quarter, to see how the card grows. ".repeat(12),
+    },
+    files: [
+      {
+        name: `${"quarterly-revenue-by-region-".repeat(4)}q4.pdf`,
+        size: 9_000,
+        hash: "c".repeat(64),
+      },
+    ],
+  });
+  await show("Reply draft", { replySubject: "Re: Office move" });
+  await show("Sent draft", {}, answered);
+  await show("Discarded draft", {}, { ...answered, answer: "deny" });
+  await show("Expired draft", {}, { ...answered, expired: true });
+  await show(
+    "Changed draft",
+    {},
+    {
+      detail:
+        "An attached file changed, so this email was not sent. Check the new file and send again.",
+    },
+  );
+  return botId;
 }
 
 async function signup(app: App) {

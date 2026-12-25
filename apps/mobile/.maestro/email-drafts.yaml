@@ -1,0 +1,134 @@
+appId: com.rakazo.app
+name: Email draft cards
+tags:
+  - screenshots
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: deny
+- runFlow: helpers/sign-in.yaml
+
+- evalScript: ${output.theme = http.get(RAKAZO_DEVICE_CONTROL_URL + '/light')}
+- assertTrue: ${output.theme.ok}
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_MAIL_BOT_ID}&name=Mail"
+- extendedWaitUntil:
+    visible: "Changed draft"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Changed draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-07-changed-light"
+- scrollUntilVisible:
+    element: "Expired draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-06-expired-light"
+- scrollUntilVisible:
+    element: "Discarded draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-05-discarded-light"
+- scrollUntilVisible:
+    element: "Sent draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-04-sent-light"
+- scrollUntilVisible:
+    element: "Reply draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-03-reply-light"
+- scrollUntilVisible:
+    element: "Long draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-02-long-light"
+- scrollUntilVisible:
+    element: "Open draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-01-open-light"
+
+- evalScript: ${output.theme = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
+- assertTrue: ${output.theme.ok}
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_MAIL_BOT_ID}&name=Mail"
+- extendedWaitUntil:
+    visible: "Changed draft"
+    timeout: 20000
+- scrollUntilVisible:
+    element: "Changed draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-07-changed-dark"
+- scrollUntilVisible:
+    element: "Expired draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-06-expired-dark"
+- scrollUntilVisible:
+    element: "Discarded draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-05-discarded-dark"
+- scrollUntilVisible:
+    element: "Sent draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-04-sent-dark"
+- scrollUntilVisible:
+    element: "Reply draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-03-reply-dark"
+- scrollUntilVisible:
+    element: "Long draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-02-long-dark"
+- scrollUntilVisible:
+    element: "Open draft"
+    direction: UP
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "email-01-open-dark"
+
+# An address that is not valid turns red and Send stays off.
+- scrollUntilVisible:
+    element: "Changed draft"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    text: "Bcc|archive@example.test"
+    index: 0
+- inputText: ", nobody"
+- hideKeyboard
+- takeScreenshot: "email-08-bcc-not-valid-dark"
