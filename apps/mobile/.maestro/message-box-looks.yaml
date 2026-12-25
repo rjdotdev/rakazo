@@ -1,0 +1,142 @@
+appId: com.rakazo.app
+name: "Message box: dark, sideways, with a model, another language"
+---
+- runFlow: helpers/message-box-start.yaml
+- tapOn:
+    id: "chat-composer"
+- runFlow: helpers/message-box-long-draft.yaml
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "looks-01-light"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "looks-02-light-open"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- hideKeyboard
+- openLink: "rakazo:///general"
+- extendedWaitUntil:
+    visible: "Dark"
+    timeout: 15000
+- tapOn: "Dark"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- takeScreenshot: "looks-03-dark"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "looks-04-dark-open"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- hideKeyboard
+- openLink: "rakazo:///general"
+- extendedWaitUntil:
+    visible: "Light"
+    timeout: 15000
+- tapOn: "Light"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+# Android may show its own full-screen text field sideways, so only the pictures decide here.
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: "looks-05-sideways-open-keyboard"
+- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "looks-06-sideways-open"
+- setOrientation: PORTRAIT
+- waitForAnimationToEnd:
+    timeout: 5000
+# Every picture so far is without a model chip; from here a model is connected and shown.
+- evalScript: ${output.model = http.get(RAKAZO_DEVICE_CONTROL_URL + '/show-model')}
+- assertTrue: ${output.model.ok}
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Researcher"
+    timeout: 30000
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Model: .*"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- takeScreenshot: "looks-07-model"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "looks-08-model-open"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Message Researcher"
+    timeout: 15000
+- takeScreenshot: "looks-09-model-empty"
+- hideKeyboard
+- openLink: "rakazo:///language"
+- extendedWaitUntil:
+    visible: "Deutsch"
+    timeout: 15000
+- tapOn: "Deutsch"
+- extendedWaitUntil:
+    visible: "Sprache"
+    timeout: 15000
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- takeScreenshot: "looks-10-german-empty"
+- tapOn:
+    id: "chat-composer"
+- inputText: "Bitte fasse die wichtigsten Ergebnisse der Produktforschung zusammen und nenne die Verantwortlichkeiten, Abgabetermine und Qualitaetsanforderungen fuer die Markteinfuehrungsvorbereitung."
+- extendedWaitUntil:
+    visible: "Erweitern"
+    timeout: 15000
+- takeScreenshot: "looks-11-german-long"
+- tapOn: "Erweitern"
+- extendedWaitUntil:
+    visible: "Reduzieren"
+    timeout: 15000
+- takeScreenshot: "looks-12-german-open"
+- hideKeyboard
+- openLink: "rakazo:///language"
+- extendedWaitUntil:
+    visible: "English"
+    timeout: 15000
+- tapOn: "English"

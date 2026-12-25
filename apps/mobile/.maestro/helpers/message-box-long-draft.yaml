@@ -1,0 +1,16 @@
+appId: com.rakazo.app
+---
+# Types into the box that has the caret; a tap would move the caret.
+- inputText: "First line"
+- pressKey: Enter
+- inputText: "Second line"
+- pressKey: Enter
+- inputText: "Third line"
+- pressKey: Enter
+- inputText: "Fourth line"
+- pressKey: Enter
+- inputText: "Fifth line"
+- pressKey: Enter
+- inputText: "Sixth line"
+- pressKey: Enter
+- inputText: "Last line"

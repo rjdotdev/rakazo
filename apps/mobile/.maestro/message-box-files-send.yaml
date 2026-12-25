@@ -1,0 +1,13 @@
+appId: com.rakazo.app
+name: "Message box: files sent in the new order"
+---
+# Runs on the screen the drag left behind.
+- assertVisible: "Remove notes-a.txt"
+- tapOn: "Send"
+- extendedWaitUntil:
+    notVisible: "Remove notes-a.txt"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*notes-a.txt"
+    timeout: 30000
+- takeScreenshot: "files-05-sent-in-new-order"

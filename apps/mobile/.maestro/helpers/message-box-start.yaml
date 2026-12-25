@@ -1,0 +1,12 @@
+appId: com.rakazo.app
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: deny
+- runFlow: sign-in.yaml
+- tapOn: "Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000

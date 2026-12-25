@@ -1,0 +1,53 @@
+appId: com.rakazo.app
+name: "Message box: a draft while the bot answers, stops and fails"
+---
+- runFlow: helpers/message-box-start.yaml
+- tapOn:
+    id: "chat-composer"
+- inputText: "Please keep working"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message Researcher"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- runFlow: helpers/message-box-long-draft.yaml
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "bot-01-answering-open"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "bot-02-answering"
+- evalScript: ${output.stop = http.get(RAKAZO_DEVICE_CONTROL_URL + '/stop-bot')}
+- assertTrue: ${output.stop.ok}
+- waitForAnimationToEnd:
+    timeout: 5000
+- assertVisible: "Expand"
+- takeScreenshot: "bot-03-stopped"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- inputText: "Fail this run"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Message Researcher"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- runFlow: helpers/message-box-long-draft.yaml
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+# The run may fail before or after this point; the draft must stay either way.
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: "bot-04-failed-open"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "bot-05-failed"

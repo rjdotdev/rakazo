@@ -14,7 +14,7 @@ jobs:
   screenshots:
     name: Capture Android UI
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 100
     services:
       postgres:
         image: postgres:18-alpine
@@ -142,6 +142,8 @@ jobs:
           script: bash .github/scripts/capture-mobile-android-screenshots.sh
 
       - name: Publish screenshot gallery
+        # Needs storage keys a fork does not have; the pictures are in the uploaded artifact.
+        continue-on-error: true
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}

@@ -1,0 +1,22 @@
+appId: com.rakazo.app
+---
+# Puts ${LENGTH} characters on Android's clipboard: another app shares them into Writer's box,
+# where they are cut. A share sets the box itself, so it does not count as a paste.
+- evalScript: ${output.share = http.get(RAKAZO_DEVICE_CONTROL_URL + '/share-text?length=' + LENGTH)}
+- assertTrue: ${output.share.ok}
+- extendedWaitUntil:
+    visible: "Share to"
+    timeout: 15000
+- tapOn: "Writer"
+- extendedWaitUntil:
+    visible: "Made-up line.*"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29')}
+- assertTrue: ${output.keys.ok}
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=277')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 15000

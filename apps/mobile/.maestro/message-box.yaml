@@ -1,0 +1,119 @@
+appId: com.rakazo.app
+name: "Message box: sizes, editor, Back, lists and drafts"
+---
+- runFlow: helpers/message-box-start.yaml
+- takeScreenshot: "box-01-empty"
+- tapOn:
+    id: "chat-composer"
+- inputText: "One line"
+- takeScreenshot: "box-02-one-line"
+- pressKey: Enter
+- inputText: "Second line"
+- takeScreenshot: "box-03-two-lines"
+- assertNotVisible: "Expand"
+- pressKey: Enter
+- inputText: "Third line"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "box-04-expand-button"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "box-05-open-with-keyboard"
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- assertVisible: 'One line\nSecond line\nThird line'
+- takeScreenshot: "box-06-collapsed-same-text"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+# The first Back only takes the keyboard away.
+- hideKeyboard
+- assertVisible: "Collapse"
+- takeScreenshot: "box-07-open-without-keyboard"
+- back
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- assertVisible: 'One line\nSecond line\nThird line'
+- takeScreenshot: "box-08-back-closed-editor"
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: "chat-composer"
+    timeout: 10000
+- takeScreenshot: "box-09-back-left-chat"
+# The draft stays with its own chat.
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 15000
+- assertNotVisible: 'One line\nSecond line\nThird line'
+- takeScreenshot: "box-10-other-chat-empty"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- assertVisible: 'One line\nSecond line\nThird line'
+- takeScreenshot: "box-11-draft-kept"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- tapOn: "Send"
+- extendedWaitUntil:
+    notVisible: "Collapse"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Message Researcher"
+    timeout: 15000
+- takeScreenshot: "box-12-sent-from-editor"
+# Lists over the open editor. The picture shows whether the typed last line stays in view.
+- tapOn:
+    id: "chat-composer"
+- runFlow: helpers/message-box-long-draft.yaml
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "box-13-open-seven-lines"
+- pressKey: Enter
+- inputText: "@"
+- extendedWaitUntil:
+    visible:
+      id: "mention-picker"
+    timeout: 15000
+- takeScreenshot: "box-14-mention-list-last-line"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Message Researcher"
+    timeout: 15000
+- inputText: "/"
+- extendedWaitUntil:
+    visible:
+      id: "slash-picker"
+    timeout: 15000
+- takeScreenshot: "box-15-slash-list"
+- openLink: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
+- extendedWaitUntil:
+    visible: "Message Launch team"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- runFlow: helpers/message-box-long-draft.yaml
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "box-16-group"
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
+- takeScreenshot: "box-17-group-open"

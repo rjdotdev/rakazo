@@ -1,0 +1,113 @@
+appId: com.rakazo.app
+name: "Message box: real pastes"
+---
+- runFlow: helpers/message-box-start.yaml
+- runFlow:
+    file: helpers/message-box-clipboard.yaml
+    env:
+      LENGTH: "10000"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- assertNotVisible: "Remove pasted-text.txt"
+- takeScreenshot: "paste-01-10000-stays-text"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- runFlow:
+    file: helpers/message-box-clipboard.yaml
+    env:
+      LENGTH: "10001"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- tapOn:
+    id: "chat-composer"
+- inputText: "Hi"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Remove pasted-text.txt"
+    timeout: 15000
+- assertVisible: "Hi"
+- assertNotVisible: "Expand"
+- takeScreenshot: "paste-02-10001-is-document"
+# Closed by force and opened again: the document is there once.
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Researcher"
+    timeout: 30000
+- tapOn: "Researcher"
+- extendedWaitUntil:
+    visible: "Remove pasted-text.txt"
+    timeout: 15000
+- assertNotVisible:
+    text: "Remove pasted-text.txt"
+    index: 1
+- takeScreenshot: "paste-03-reopened-once"
+- tapOn: "Remove pasted-text.txt"
+- assertNotVisible: "Remove pasted-text.txt"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "Researcher"
+    timeout: 30000
+- tapOn: "Researcher"
+- extendedWaitUntil:
+    visible:
+      id: "chat-composer"
+    timeout: 15000
+- assertNotVisible: "Remove pasted-text.txt"
+- takeScreenshot: "paste-04-removed-stays-gone"
+# Selects "word" with the keys, then pastes over it.
+- tapOn:
+    id: "chat-composer"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- inputText: "keep word end"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=21,21,21,21,59-21,59-21,59-21,59-21')}
+- assertTrue: ${output.keys.ok}
+- takeScreenshot: "paste-05-word-selected"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Remove pasted-text.txt"
+    timeout: 15000
+- assertVisible: "keep word end"
+- takeScreenshot: "paste-06-over-selection"
+# Four files are the limit; the fifth paste stays as text under a notice.
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=113-29,67')}
+- assertTrue: ${output.keys.ok}
+- repeat:
+    times: 3
+    commands:
+      - evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
+      - assertTrue: ${output.keys.ok}
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      text: "Remove pasted-text.txt"
+      index: 3
+    timeout: 15000
+- takeScreenshot: "paste-07-four-documents"
+- evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
+- assertTrue: ${output.keys.ok}
+- extendedWaitUntil:
+    visible: "Skipped pasted-text.txt.*"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- takeScreenshot: "paste-08-list-full-notice"

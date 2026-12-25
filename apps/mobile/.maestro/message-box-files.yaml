@@ -1,0 +1,54 @@
+appId: com.rakazo.app
+name: "Message box: three files"
+---
+- runFlow: helpers/message-box-start.yaml
+- tapOn: "Attach file"
+- tapOn: "File"
+- runFlow:
+    when:
+      notVisible: "notes-a.txt"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- extendedWaitUntil:
+    visible: "notes-a.txt"
+    timeout: 15000
+- tapOn: "notes-a.txt"
+- extendedWaitUntil:
+    visible: "Remove notes-a.txt"
+    timeout: 15000
+- tapOn: "Attach file"
+- tapOn: "File"
+- runFlow:
+    when:
+      notVisible: "notes-b.txt"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- extendedWaitUntil:
+    visible: "notes-b.txt"
+    timeout: 15000
+- tapOn: "notes-b.txt"
+- extendedWaitUntil:
+    visible: "Remove notes-b.txt"
+    timeout: 15000
+- tapOn: "Attach file"
+- tapOn: "Photo library"
+- extendedWaitUntil:
+    visible: "Photo taken on.*|.*rakazo-fixture.*"
+    timeout: 15000
+- tapOn:
+    text: "Photo taken on.*|.*rakazo-fixture.*"
+    index: 0
+- runFlow:
+    when:
+      visible: "Add.*"
+    commands:
+      - tapOn: "Add.*"
+- extendedWaitUntil:
+    visible:
+      text: "Remove .*"
+      index: 2
+    timeout: 15000
+- takeScreenshot: "files-01-three"
+# The harness holds and drags the first file from here; this flow leaves the app open.

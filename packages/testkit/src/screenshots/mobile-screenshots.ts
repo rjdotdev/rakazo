@@ -10,6 +10,7 @@ import {
   ComposioConnector,
   EmailEmulator,
   FakeComposioClient,
+  listPiCatalog,
   PipedreamConnector,
   ThirdPartyConnectorEmulator,
 } from "@rakazo/adapters";
@@ -19,6 +20,7 @@ import { createThreadMessage } from "@rakazo/db";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { sessionCookieHeader } from "../index.js";
+import { createModelConnectionFixtureFetch } from "../model-connection-fixture.js";
 import { ensureMcpServer } from "./mcp-server-fixture.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -33,22 +35,27 @@ const HOST_API_URL = `http://127.0.0.1:${API_PORT}`;
 const DEVICE_CONTROL_URL = `http://127.0.0.1:${DEVICE_CONTROL_PORT}`;
 const EXPAND_NOTIFICATIONS_URL = `${DEVICE_CONTROL_URL}/expand-notifications`;
 /** Files the native-features flow picks through the system photo and document pickers. */
-const PICKER_FILES = { image: "rakazo-fixture.png", pdf: "rakazo-fixture.pdf" };
+const PICKER_FILES = {
+  image: "rakazo-fixture.png",
+  pdf: "rakazo-fixture.pdf",
+  notesA: "notes-a.txt",
+  notesB: "notes-b.txt",
+};
 const WEB_ORIGIN = "http://127.0.0.1:5180";
-/** Flows to run, in order. A flow with a window runs on the emulator resized to it. */
-const FLOWS: { name: string; window?: { size: string; density: string } }[] = [
-  { name: "screenshots" },
-  { name: "notification-demo" },
-  // Needs the signed-in app the notification demo leaves behind; restores English itself.
-  { name: "ui-locale-zh-tw" },
-  { name: "keyboard-lifecycle" },
-  // An unfolded foldable, about 750dp wide, where the chat list sits beside the open chat.
-  { name: "split-view", window: { size: "1968x2184", density: "420" } },
-  // It creates and deletes a second organization in the shared fixture account.
-  { name: "organizations" },
-  // Native modules and system UI that release-build code shrinking could break. Last,
-  // because the messages, attachments, and calls it adds change what earlier flows match.
-  { name: "native-features" },
+/** Flows to run, in order. `keepApp` continues on the screen the flow before it left. */
+const FLOWS: {
+  name: string;
+  window?: { size: string; density: string };
+  keepApp?: boolean;
+  after?: () => Promise<void>;
+}[] = [
+  { name: "message-box" },
+  { name: "message-box-paste" },
+  { name: "message-box-files", after: dragFirstFile },
+  { name: "message-box-files-send", keepApp: true },
+  { name: "message-box-bot" },
+  // Last: it connects a model and changes the language.
+  { name: "message-box-looks" },
 ];
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -87,6 +94,7 @@ async function main() {
     composio: new ComposioConnector({ client: new FakeComposioClient() }),
     pipedream,
     email: new EmailEmulator(),
+    modelConnectionFetch: createModelConnectionFixtureFetch(listPiCatalog()),
     remoteConnectors: {
       fetch: thirdParties.fetch,
       resolveHostname: thirdParties.resolveHostname,
@@ -104,30 +112,22 @@ async function main() {
   try {
     await waitForHealth(`${HOST_API_URL}/health`, 15_000);
     await pushPickerFiles();
-    for (const { name: flow, window } of process.env.MOBILE_KEYBOARD_ONLY === "true"
-      ? [{ name: "keyboard-lifecycle", window: undefined }]
-      : FLOWS) {
-      // A failed reset is reported without hiding why the flow failed.
-      let flowFailed = false;
-      let flowError: unknown;
+    // One failed flow does not hide the pictures of the others.
+    const failed: string[] = [];
+    for (const { name, window, keepApp, after } of FLOWS) {
       try {
-        await settleApp();
+        if (!keepApp) await settleApp();
         if (window) resizeEmulator(window.size, window.density);
-        await runFlow(flow, fixture);
+        await runFlow(name, fixture);
+        await after?.();
       } catch (error) {
-        flowFailed = true;
-        flowError = error;
+        console.error(`Flow ${name} failed`, error);
+        failed.push(name);
+      } finally {
+        if (window) resizeEmulator("reset", "reset");
       }
-      if (window) {
-        try {
-          resizeEmulator("reset", "reset");
-        } catch (resetError) {
-          if (!flowFailed) throw resetError;
-          console.error("Could not reset the emulator window", resetError);
-        }
-      }
-      if (flowFailed) throw flowError;
     }
+    if (failed.length) throw new Error(`Failed flows: ${failed.join(", ")}`);
     await writeFile(
       path.join(REPORT_DIR, "summary.json"),
       `${JSON.stringify({ ok: true }, null, 2)}\n`,
@@ -185,6 +185,8 @@ async function runFlow(flow: string, fixture: Awaited<ReturnType<typeof seedFixt
       "-e",
       `RAKAZO_SCREENSHOT_GROUP_ID=${fixture.groupId}`,
       "-e",
+      `RAKAZO_SCREENSHOT_WRITER_ID=${fixture.writerId}`,
+      "-e",
       `RAKAZO_SCREENSHOT_ROUTINE_ID=${fixture.routineId}`,
       "-e",
       "RAKAZO_NOTIFICATION_VIDEO=notification-demo",
@@ -208,15 +210,35 @@ function startDeviceControlServer(
   prisma: PrismaClient,
   fixture: Awaited<ReturnType<typeof seedFixture>>,
 ): Server {
-  const routes: Record<string, () => Promise<unknown>> = {
+  const routes: Record<string, (query: URLSearchParams) => Promise<unknown>> = {
     "/expand-notifications": () => adb(["shell", "cmd", "statusbar", "expand-notifications"]),
-    "/share-text": () =>
+    "/share-text": (query) =>
       adb([
         "shell",
         "am start -a android.intent.action.SEND -t text/plain",
-        "--es android.intent.extra.TEXT 'Shared from another app'",
+        `--es android.intent.extra.TEXT '${madeUpText(Number(query.get("length")))}'`,
         "-n com.rakazo.app/.MainActivity",
       ]),
+    // Real key presses, so cut and paste go through Android's clipboard: "113-29,279" is Ctrl+A,
+    // then Paste.
+    "/keys": async (query) => {
+      for (const event of query.get("events")!.split(",")) {
+        const codes = event.split("-");
+        await adb(["shell", "input", codes.length > 1 ? "keycombination" : "keyevent", ...codes]);
+      }
+    },
+    "/stop-bot": () => rpc(app, fixture.cookie, "threads/stop", { botId: fixture.botId }),
+    "/show-model": async () => {
+      const model = { provider: "openrouter", modelId: "anthropic/claude-fable-5.1" };
+      await rpc(app, fixture.cookie, "models/connect", {
+        ...model,
+        apiKey: "fixture-openrouter-key",
+      });
+      await rpc(app, fixture.cookie, "models/setDefault", model);
+      await rpc(app, fixture.cookie, "preferences/update", {
+        chatPreferences: { composerModelPicker: true },
+      });
+    },
     "/ring": () => ringFromResearcher(prisma, fixture),
     "/connect-voice": () =>
       rpc(app, fixture.cookie, "voice/connect", {
@@ -225,13 +247,14 @@ function startDeviceControlServer(
       }),
   };
   const server = createServer((req, res) => {
-    const route = req.method === "GET" ? routes[req.url ?? ""] : undefined;
+    const url = new URL(req.url ?? "", DEVICE_CONTROL_URL);
+    const route = req.method === "GET" ? routes[url.pathname] : undefined;
     if (!route) {
       res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       res.end("not found");
       return;
     }
-    route().then(
+    route(url.searchParams).then(
       () => {
         res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
         res.end("ok");
@@ -251,6 +274,62 @@ function adb(args: string[]) {
   return new Promise<void>((resolve, reject) => {
     execFile("adb", args, { timeout: 15_000 }, (error) => (error ? reject(error) : resolve()));
   });
+}
+
+/** Exactly this many characters; a share trims its ends, so neither end is a space. */
+function madeUpText(length: number) {
+  return `${"Made-up line of text. ".repeat(Math.ceil(length / 22)).slice(0, length - 1)}.`;
+}
+
+type Chip = { name: string; left: number; top: number };
+
+/** The Remove buttons of the box's files in reading order, from Android's own screen dump. */
+function fileChips(): Chip[] {
+  execFileSync("adb", ["shell", "uiautomator", "dump", "/sdcard/window.xml"], { stdio: "inherit" });
+  const xml = execFileSync("adb", ["exec-out", "cat", "/sdcard/window.xml"], { encoding: "utf8" });
+  const chips = [
+    ...xml.matchAll(/content-desc="Remove ([^"]+)"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/g),
+  ].map(([, name, left, top, , bottom]) => ({
+    name: name!,
+    left: Number(left),
+    top: (Number(top) + Number(bottom)) / 2,
+  }));
+  // Chips of one row differ a little in height, rows by a whole chip.
+  return chips.sort((a, b) => (Math.abs(a.top - b.top) > 90 ? a.top - b.top : a.left - b.left));
+}
+
+/** Holds the first file, moves it onto the last one and lets go, with a picture of each step. */
+async function dragFirstFile() {
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const picture = async (name: string) =>
+    writeFile(
+      path.join(REPORT_DIR, `${name}.png`),
+      execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 32 * 1024 * 1024 }),
+    );
+  const finger = (action: string, x: number, y: number) =>
+    adb(["shell", "input", "motionevent", action, String(Math.round(x)), String(Math.round(y))]);
+
+  const before = fileChips();
+  const [first, last] = [before[0], before.at(-1)];
+  if (before.length !== 3 || !first || !last)
+    throw new Error(`Expected three files, found: ${before.map((chip) => chip.name).join(", ")}`);
+  // The file itself is to the left of its Remove button.
+  const from = { x: first.left - 60, y: first.top };
+  const to = { x: last.left - 40, y: last.top + 50 };
+  await finger("DOWN", from.x, from.y);
+  await pause(1_000);
+  await picture("files-02-held");
+  for (const part of [0.25, 0.5, 0.75, 1])
+    await finger("MOVE", from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part);
+  await picture("files-03-dragged");
+  await finger("UP", to.x, to.y);
+  await pause(1_500);
+  await picture("files-04-new-order");
+
+  const order = fileChips().map((chip) => chip.name);
+  const expected = [...before.slice(1), first].map((chip) => chip.name);
+  if (order.join() !== expected.join())
+    throw new Error(`Expected ${expected.join(", ")} after the drag, found ${order.join(", ")}`);
 }
 
 /** A ringing call request, as the bot's call_user tool writes it, without a model run. */
@@ -288,9 +367,13 @@ async function pushPickerFiles() {
   );
   await writeFile(path.join(dir, PICKER_FILES.image), png);
   await writeFile(path.join(dir, PICKER_FILES.pdf), onePagePdf("Rakazo fixture PDF"));
+  await writeFile(path.join(dir, PICKER_FILES.notesA), "Made-up notes A\n");
+  await writeFile(path.join(dir, PICKER_FILES.notesB), "Made-up notes B\n");
   const targets = [
     [PICKER_FILES.image, "/sdcard/Pictures"],
     [PICKER_FILES.pdf, "/sdcard/Download"],
+    [PICKER_FILES.notesA, "/sdcard/Download"],
+    [PICKER_FILES.notesB, "/sdcard/Download"],
   ] as const;
   for (const [name, folder] of targets) {
     execFileSync("adb", ["push", path.join(dir, name), `${folder}/${name}`], { stdio: "inherit" });
@@ -533,6 +616,7 @@ async function seedFixture(app: App, prisma: PrismaClient) {
 
   return {
     botId: researcher.id,
+    writerId: writer.id,
     groupId: group.id,
     routineId: routine.id,
     threadId: botThread.id,
