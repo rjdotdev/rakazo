@@ -212,8 +212,15 @@ export function BotSettings({
     setChangedBefore(changed);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const queries = useSpaceQueries();
+  const rulesInput = { scope: { botId: bot.id } };
+  const rulesQuery = useQuery(
+    queries.approvalRules.list.queryOptions({ input: rulesInput, enabled: Boolean(focusRules) }),
+  );
+  // Until the rules load, too little may follow them to bring them to the top.
+  const rulesLoading = Boolean(focusRules) && rulesQuery.isPending;
   useEffect(() => {
-    if (!settingsOpen || !focusPending.current) return;
+    if (!settingsOpen || rulesLoading || !focusPending.current) return;
     focusPending.current = false;
     if (focusRules) {
       // While the panel still slides open, its narrow width wraps everything above the rules.
@@ -225,7 +232,7 @@ export function BotSettings({
     }
     modelRef.current?.scrollIntoView?.({ block: "nearest" });
     modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-  }, [settingsOpen, view, focusModel, focusRules]);
+  }, [settingsOpen, rulesLoading, view, focusModel, focusRules]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
   const [modelKey, setModelKey] = useState(botModelKey(bot));
@@ -248,7 +255,6 @@ export function BotSettings({
     if (pendingSavesRef.current === 0) setDisabledBuiltinTools(next);
   }, [bot.disabledBuiltinTools]);
   // Shared with the model and voice settings, so a revisit paints at once and refreshes behind.
-  const queries = useSpaceQueries();
   const refresh = { refetchOnMount: "always" } as const;
   const voices = useQuery({ ...queries.voice.voices.queryOptions({ input: {} }), ...refresh }).data;
   const credentialsQuery = useQuery({ ...queries.models.credentials.queryOptions(), ...refresh });

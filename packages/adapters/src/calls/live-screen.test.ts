@@ -24,6 +24,7 @@ it("requires the caller's private bot with computer access, unified approval, an
     { effect: "always_allow", matchKind: "tool", matchValue: "user_computer_observe" },
     { effect: "always_allow", matchKind: "tool", matchValue: "user_computer_act" },
   ];
+  let botRules: typeof rules = [];
   let owner = "owner";
   let disabledBuiltinTools: string[] = [];
   let skipApprovals = false;
@@ -45,7 +46,7 @@ it("requires the caller's private bot with computer access, unified approval, an
       }),
     },
     spaceSettingOverride: { findUnique: async () => null },
-    botActionApprovalRule: { findMany: async () => [] },
+    botActionApprovalRule: { findMany: async () => botRules },
     userActionApprovalRule: { findMany: async () => rules },
     userActionAutoReviewPreference: {
       findUnique: async () => ({ enabled: true, skipApprovals }),
@@ -73,6 +74,18 @@ it("requires the caller's private bot with computer access, unified approval, an
   expect(await check("space-no-never")).toBeUndefined();
   skipApprovals = false;
   rules.push({ effect: "always_allow", matchKind: "tool", matchValue: "user_computer_act" });
+
+  // The member's own Ask or Block for this bot wins over the account's allow; a call without a bot ignores them.
+  for (const effect of ["require_approval", "deny"]) {
+    botRules = [{ effect, matchKind: "tool", matchValue: "user_computer_act" }];
+    expect(await check()).toBeUndefined();
+    expect(await liveScreenApprovalId(prisma, devices, actor, undefined, target)).toBe("grant");
+  }
+  // In Never ask, only the bot's Block still stops it.
+  skipApprovals = true;
+  expect(await check()).toBeUndefined();
+  skipApprovals = false;
+  botRules = [];
 
   // Non-owner bot is denied.
   owner = "other";

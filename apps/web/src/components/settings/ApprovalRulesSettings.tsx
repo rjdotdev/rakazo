@@ -148,7 +148,6 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
   const controls = (rule: ActionApprovalRule) => (
     <RuleControls
       rule={rule}
-      disabled={saving}
       onEffect={(effect) => change.run({ kind: "rule", rule: { ...rule, effect } })}
       onRemove={() => change.run({ kind: "remove", rule })}
     />
@@ -357,7 +356,15 @@ function AddRulePicker({
       }}
     >
       <PopoverTrigger
-        render={<Button variant="secondary" size={small ? "xs" : "default"} disabled={disabled} />}
+        render={
+          <Button
+            variant="secondary"
+            size={small ? "xs" : "default"}
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            disabled={disabled}
+            focusableWhenDisabled
+          />
+        }
         data-testid="approval-rule-add"
       >
         <Plus aria-hidden data-icon="inline-start" />
@@ -390,12 +397,10 @@ function AddRulePicker({
 /** The effects a rule can take, side by side, then remove. */
 function RuleControls({
   rule,
-  disabled,
   onEffect,
   onRemove,
 }: {
   rule: ActionApprovalRule;
-  disabled: boolean;
   onEffect: (effect: ActionApprovalRule["effect"]) => void;
   onRemove: () => void;
 }) {
@@ -417,7 +422,6 @@ function RuleControls({
             const effect = effects.find((option) => option === next);
             if (effect && effect !== rule.effect) onEffect(effect);
           }}
-          disabled={disabled}
           spacing={1}
           variant="segmented"
           size="sm"
@@ -433,7 +437,6 @@ function RuleControls({
         variant="destructive-ghost"
         size="icon"
         aria-label={t`Remove ${label}`}
-        disabled={disabled}
         onClick={onRemove}
       >
         <Trash2 />

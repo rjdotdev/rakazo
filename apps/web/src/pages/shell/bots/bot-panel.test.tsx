@@ -31,6 +31,7 @@ vi.mock("../../../lib/query/rpc", () => {
       emailAddress: vi.fn(async () => null),
       claimEmailAddress: vi.fn(async () => ({ address: "ada@bots.test" })),
     },
+    approvalRules: { list: vi.fn(async () => []) },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn().mockResolvedValue([]) },
     models: {
@@ -1005,6 +1006,22 @@ it("opens Settings at the approval rules once for each request", async () => {
   expect(scrollIntoView).toHaveBeenCalledOnce();
   await render("", {}, 0, 2);
   expect(scrollIntoView).toHaveBeenCalledTimes(2);
+});
+
+it.each(["load", "fail to load"])("goes to the approval rules once they %s", async (outcome) => {
+  const scrollIntoView = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  const rules = deferred<never[]>();
+  vi.mocked(rpc.approvalRules.list).mockReturnValueOnce(rules.promise);
+  await render("", {}, 0, 1);
+  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
+  expect(scrollIntoView).not.toHaveBeenCalled();
+  await act(async () => {
+    if (outcome === "load") rules.resolve([]);
+    else rules.reject(new Error("offline"));
+    await flush();
+  });
+  await vi.waitFor(() => expect(scrollIntoView).toHaveBeenCalledOnce());
 });
 
 it("saves inline name edits on blur and on Enter", async () => {

@@ -20,6 +20,7 @@ vi.mock("../../../lib/query/rpc", () => {
       status: vi.fn(async () => ({ state: "stopped" })),
       homeVersions: vi.fn(async () => []),
     },
+    approvalRules: { list: vi.fn(async () => []) },
     botAvatars: { generation: vi.fn(async () => ({ available: false })) },
     voice: { voices: vi.fn(async () => []) },
     models: {

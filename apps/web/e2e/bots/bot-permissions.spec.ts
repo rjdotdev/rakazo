@@ -54,6 +54,7 @@ test("a bot's own approval rules allow it every site and stay out of the account
   const allow = everySite.getByRole("button", { name: "Allow" });
   await allow.click();
   await expect(allow).toHaveAttribute("aria-pressed", "true");
+  await expect(allow).toBeFocused();
   await rules.getByRole("button", { name: "Add rule" }).click();
   await page.getByRole("option", { name: "Create space" }).click();
   const createSpace = rules.getByRole("group", { name: "Create space" });
@@ -61,6 +62,7 @@ test("a bot's own approval rules allow it every site and stay out of the account
     "aria-pressed",
     "true",
   );
+  await expect(rules.getByRole("button", { name: "Add rule" })).toBeFocused();
   await everySite.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "bot-approval-rules-light");
   await page.emulateMedia({ colorScheme: "dark" });
