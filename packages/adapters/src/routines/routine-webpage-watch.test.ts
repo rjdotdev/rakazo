@@ -102,6 +102,8 @@ describe("pageTextLines", () => {
       '<p style="display:none!important;display:block">A</p><p style="visibility: hidden ! important; visibility: visible">B</p><p style="display:none!important;display:block!important">C</p>',
       ["C"],
     ],
+    ["a hidden element its own display shows", '<p hidden style="display:block">A</p>', ["A"]],
+    ["no markup a frame holds for old browsers", "<iframe><p>A</p></iframe><p>B</p>", ["B"]],
   ])("keeps %s", async (_name, html, expected) => {
     expect(await pageTextLines(html)).toEqual(expected);
   });
@@ -162,6 +164,46 @@ describe("web page checks", () => {
     expect(state.pageText!.length).toBeLessThanOrEqual(WATCH_PAGE_TEXT_MAX);
   });
 
+  const notice = "Doors open at noon and parking is free. ".repeat(10);
+
+  it.each([
+    ["a script tag written in a text box", '<textarea readonly><script src="/w.js"></textarea>'],
+    ["a comment opened in a text box", "<textarea><!-- your note </textarea>"],
+    ["a hidden tag written in a text box", "<textarea><div hidden></textarea>"],
+    ["a hidden span its paragraph closes", "<p>Seats <span hidden>note</p>"],
+    ["a hidden block its section closes", "<section><div hidden>note</section>"],
+    ["nothing, inside an invisible element", '<div style="visibility:hidden">note'],
+  ])("starts a run for a visible line after %s", async (_name, before) => {
+    const page = (show: string) =>
+      `<h1>Tickets</h1>${before}<p style="visibility:visible">Friday show: ${show}</p>`;
+    expect(await change(page("Sold out"), page("Tickets available"))).toMatchObject({
+      changed: true,
+      state: {
+        detail: "Added:\n- Friday show: Tickets available\nRemoved:\n- Friday show: Sold out",
+      },
+    });
+  });
+
+  it("shows the part of a long line that changed, old and new", async () => {
+    const page = (price: number, open = "") => `<p>${open}${notice}Ticket price: ${price} EUR.</p>`;
+    const late = (await change(page(40), page(25))).state.detail!;
+    const [added, removed] = late.split("\nRemoved:\n");
+    expect(added).toMatch(/^Added:\n- ….*Ticket price: 25 EUR\.$/);
+    expect(removed).toMatch(/^- ….*Ticket price: 40 EUR\.$/);
+    expect(late.length).toBeLessThan(700);
+    // Two changes too far apart to show together keep both ends.
+    const both = (await change(page(40, "Open. "), page(25, "Closed. "))).state.detail!;
+    expect(both).toMatch(/- Closed\. .*… ….*25 EUR\.\nRemoved:\n- Open\. .*… ….*40 EUR\.$/);
+    expect(both.length).toBeLessThan(700);
+  });
+
+  it("never cuts a character of a long line in half", async () => {
+    const page = (word: string) => `<p>${"😀".repeat(200)}${word}${"x😀".repeat(200)}</p>`;
+    const { detail } = (await change(page("a"), page("bc"))).state;
+    // Half a surrogate pair cannot be encoded.
+    expect(() => encodeURIComponent(detail!)).not.toThrow();
+  });
+
   it("still notices a change past the text it kept, without guessing what it was", async () => {
     const long = lines(500);
     const past = await change(paragraphs(long), paragraphs([...long, "New last line"]));
@@ -188,8 +230,18 @@ describe("web page checks", () => {
     ["an oversized page", serve("x".repeat(2_000_001)), "The web page is too large to check."],
     [
       "another site's redirect",
-      serve(null, { status: 302, headers: { location: "https://elsewhere.example.net/" } }),
-      "Could not check the web page.",
+      serve(null, {
+        status: 302,
+        headers: { location: "https://elsewhere.example.net/?token=fake-secret" },
+      }),
+      "The web page redirects to another site.",
+    ],
+    [
+      "formatting repeated in every paragraph until the page has too many elements",
+      serve(
+        `<p>${Array.from({ length: 200 }, (_, index) => `<b id="${index}">`).join("")}${"<p>x</p>".repeat(3_000)}`,
+      ),
+      "The web page's markup is too complex to check.",
     ],
     [
       "a private address",

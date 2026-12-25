@@ -1,5 +1,4 @@
 import type { RestockObservation } from "@rakazo/contracts";
-import { truncatePlainText } from "@rakazo/core";
 import type { RoutineMcpEventBatch } from "./routine-mcp-watch.js";
 
 /** Starts the note a change trigger appends to a routine's prompt; what follows is not the owner's. */
@@ -55,19 +54,46 @@ export function restockDetail(restock: RestockObservation): string {
 
 const MAX_LISTED_LINES = 8;
 const MAX_LINE = 300;
+/** How much of a long line is shown around its change. */
+const LINE_CONTEXT = 40;
 
 /** What a web page check tells the run: the lines that came and went, as far as it can tell. */
 export function webpageDetail(added: string[], removed: string[], partial: boolean): string {
-  const list = (label: string, lines: string[]) => {
+  const list = (label: string, lines: string[], others: string[]) => {
     if (!lines.length) return [];
-    const shown = lines.slice(0, MAX_LISTED_LINES).map((line) => {
-      const short = truncatePlainText(line, MAX_LINE);
-      return `- ${short}${short === line ? "" : "…"}`;
-    });
+    const shown = lines
+      .slice(0, MAX_LISTED_LINES)
+      .map((line) => `- ${line.length > MAX_LINE ? changedPart(line, others) : line}`);
     const more = lines.length - shown.length;
     return [`${label}:`, ...shown, ...(more ? [`(and ${more} more)`] : [])];
   };
-  const changes = [...list("Added", added), ...list("Removed", removed)];
+  const changes = [...list("Added", added, removed), ...list("Removed", removed, added)];
   if (partial) changes.push("Changes further down this long page are not listed.");
   return changes.join("\n") || "The same text is in a different order.";
+}
+
+/**
+ * The part of a long line that differs from the most similar of `others`, or its start when none
+ * is similar. A change too long to show in full keeps its two ends.
+ */
+function changedPart(line: string, others: string[]): string {
+  let head = 0;
+  let tail = 0;
+  for (const other of others) {
+    const shorter = Math.min(line.length, other.length);
+    let start = 0;
+    while (start < shorter && line[start] === other[start]) start += 1;
+    let end = 0;
+    while (end < shorter - start && line.at(-1 - end) === other.at(-1 - end)) end += 1;
+    if (start + end > head + tail) [head, tail] = [start, end];
+  }
+  const part = (from: number, to: number) => {
+    // A cut never leaves half of a surrogate pair.
+    const text = line.slice(from, to).replace(/^[\udc00-\udfff]|[\ud800-\udbff]$/g, "");
+    return `${from > 0 ? "…" : ""}${text}${to < line.length ? "…" : ""}`;
+  };
+  const from = Math.max(0, Math.min(head - LINE_CONTEXT, line.length - MAX_LINE));
+  const to = Math.min(line.length, line.length - tail + LINE_CONTEXT);
+  if (!(head + tail) || to - from <= MAX_LINE) return part(from, from + MAX_LINE);
+  return `${part(from, from + MAX_LINE / 2)} ${part(to - MAX_LINE / 2, to)}`;
 }

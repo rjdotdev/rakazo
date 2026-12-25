@@ -23,6 +23,7 @@ export async function fetchWatchedPage(
   },
 ): ReturnType<typeof fetchSafeWebBytes> {
   const site = urlSite(url);
+  let leftSite = false;
   try {
     return await fetchSafeWebBytes(url, {
       ...http,
@@ -32,8 +33,10 @@ export async function fetchWatchedPage(
       maxRedirects: 5,
       truncate: page.truncate,
       headers: { accept: page.accept },
-      allowRedirect: (next) =>
-        next.protocol === "https:" && Boolean(site) && urlSite(next.href) === site,
+      allowRedirect: (next) => {
+        leftSite = !site || urlSite(next.href) !== site;
+        return !leftSite && next.protocol === "https:";
+      },
     });
   } catch (error) {
     if (error instanceof WebHttpError) {
@@ -48,6 +51,8 @@ export async function fetchWatchedPage(
       "routine.id": routineId,
       "http.failure.kind": httpFailureKind(error),
     });
+    if (leftSite && page.name === "web page")
+      throw new RoutineWatchError("The web page redirects to another site.");
     if (isEgressRefused(error)) throw new RoutineWatchError(`Could not check the ${page.name}.`);
     throw new RoutineWatchRetry(`Could not check the ${page.name}.`);
   }

@@ -4,37 +4,14 @@ import { flatProductText } from "@rakazo/core";
 import type { SafeWebFetchOptions } from "../web/web-ssrf.js";
 import { decodeWebText } from "../web/web-ssrf.js";
 import { fetchWatchedPage } from "./routine-page-fetch.js";
-import { closingTag, tagAttributes, tagEnd, tagName, VOID_TAGS } from "./routine-restock-page.js";
 import { webpageDetail } from "./routine-watch.prompt.js";
 import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
-/** Elements a reader never sees whose content is text rather than tags. */
-const RAW_TAGS = new Set(["script", "style", "title"]);
-/** Other elements whose content a reader never sees on the page. */
-const HIDDEN_TAGS = new Set(["noscript", "svg", "template"]);
-/**
- * Elements whose end tag may be left out, with the tags that end them by opening, whether as the
- * next element or by ending the item or cell around them.
- */
-const ENDED_BY: Record<string, string[]> = {
-  p: "address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre search section summary table tbody td tfoot th tr ul".split(
-    " ",
-  ),
-  li: ["li"],
-  option: ["option", "optgroup"],
-  optgroup: ["optgroup"],
-  dt: ["dt", "dd"],
-  dd: ["dt", "dd"],
-  caption: ["colgroup", "thead", "tbody", "tfoot", "tr"],
-  thead: ["tbody", "tfoot"],
-  tbody: ["tbody", "tfoot"],
-  tr: ["tr", "tbody", "tfoot"],
-  td: ["td", "th", "tr", "tbody", "tfoot"],
-  th: ["td", "th", "tr", "tbody", "tfoot"],
-};
-/** Elements whose content never ends an element around them. */
-const SCOPE_TAGS = ["ul", "ol", "menu", "dl", "table", "button", "svg", "template"];
+/** Elements a reader never sees on the page, or sees only when a browser cannot show the page. */
+const UNSEEN_TAGS = new Set(
+  "iframe noembed noframes noscript script style svg template title".split(" "),
+);
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -43,94 +20,61 @@ const INLINE_TAGS = new Set(
 );
 /** Cells stay on their row's line. */
 const CELL_TAGS = new Set(["td", "th"]);
-
 /**
- * A page's visible text, one block per line with its whitespace collapsed. A single forward pass
- * with no backtracking patterns, so a hostile page costs linear time.
+ * More elements than 2 MB of real markup holds. HTML repeats unclosed formatting in every later
+ * paragraph, so a small hostile page could otherwise fill the memory.
  */
+const MAX_ELEMENTS = 500_000;
+
+/** A page's visible text, one block per line with its whitespace collapsed, read as browsers do. */
 export async function pageTextLines(html: string): Promise<string[]> {
-  // ASCII-only lowering keeps every index the same as in the page.
-  const lower = html.replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
+  const { defaultTreeAdapter, parseFragment } = await import("parse5");
+  let elements = 0;
+  const page = parseFragment(html, {
+    treeAdapter: {
+      ...defaultTreeAdapter,
+      createElement(name, namespace, attributes) {
+        elements += 1;
+        if (elements > MAX_ELEMENTS)
+          throw new RoutineWatchError("The web page's markup is too complex to check.");
+        return defaultTreeAdapter.createElement(name, namespace, attributes);
+      },
+    },
+  });
   let text = "";
-  let preformatted = false;
-  let hidden: HiddenElement | undefined;
-  let at = 0;
-  while (at < html.length) {
-    const found = lower.indexOf("<", at);
-    const open = found === -1 ? html.length : found;
-    if (!hidden) {
-      const chunk = html.slice(at, open);
-      text += preformatted ? chunk : chunk.replace(/\s+/g, " ");
+  // A list of open elements instead of recursion, which a deeply nested page would overflow.
+  const open = [{ nodes: page.childNodes, next: 0, seen: true, preformatted: false, gap: "" }];
+  while (open.length) {
+    const parent = open.at(-1)!;
+    const node = parent.nodes[parent.next];
+    parent.next += 1;
+    if (!node) {
+      text += parent.gap;
+      open.pop();
+    } else if ("value" in node) {
+      if (parent.seen) text += parent.preformatted ? node.value : node.value.replace(/\s+/g, " ");
+    } else if ("tagName" in node && !UNSEEN_TAGS.has(node.tagName)) {
+      const { tagName, attrs, childNodes } = node;
+      const gap = CELL_TAGS.has(tagName) ? " " : INLINE_TAGS.has(tagName) ? "" : "\n";
+      text += gap;
+      const { displayed, visibility } = ownVisibility(attrs);
+      if (displayed)
+        open.push({
+          nodes: childNodes,
+          next: 0,
+          seen: visibility ? visibility === "visible" : parent.seen,
+          preformatted: parent.preformatted || tagName === "pre",
+          gap,
+        });
     }
-    if (open === html.length) break;
-    if (lower.startsWith("<!--", open)) {
-      const close = lower.indexOf("-->", open + 2);
-      if (close === -1) break;
-      at = close + 3;
-      continue;
-    }
-    if (!/[a-z/!?]/.test(lower[open + 1] ?? "")) {
-      if (!hidden) text += "<";
-      at = open + 1;
-      continue;
-    }
-    const closes = lower[open + 1] === "/";
-    const nameAt = open + (closes ? 2 : 1);
-    const end = tagEnd(html, nameAt);
-    if (end === -1) break;
-    const name = tagName(lower, nameAt, end);
-    at = end + 1;
-    if (RAW_TAGS.has(name)) {
-      if (closes) continue;
-      at = closingTag(lower, name, at);
-      if (at === -1) break;
-      continue;
-    }
-    const opens = !closes && !(name === "svg" && html[end - 1] === "/");
-    if (hidden) {
-      const count = hidden.open.get(name) ?? 0;
-      if (closes && count) {
-        hidden.open.set(name, count - 1);
-        if (name === hidden.name && count === 1) hidden = undefined;
-        continue;
-      }
-      if (!impliesEnd(hidden, name, closes)) {
-        if (opens && !VOID_TAGS.has(name)) hidden.open.set(name, count + 1);
-        continue;
-      }
-      hidden = undefined;
-    }
-    const unseen = HIDDEN_TAGS.has(name);
-    if (opens && !VOID_TAGS.has(name) && (unseen || isHidden(html.slice(nameAt, end)))) {
-      hidden = { name, open: new Map([[name, 1]]) };
-      continue;
-    }
-    if (unseen) continue;
-    if (CELL_TAGS.has(name)) text += " ";
-    else if (!INLINE_TAGS.has(name)) text += "\n";
-    if (name === "pre") preformatted = !closes;
   }
-  const { JSDOM } = await import("jsdom");
-  // With no tags left to read, parsing only decodes the entities.
-  return textLines(JSDOM.fragment(text.replaceAll("<", "&lt;")).textContent ?? "");
+  return textLines(text);
 }
 
-/** An element being skipped, with how many of each element are open in it, itself included. */
-type HiddenElement = { name: string; open: Map<string, number> };
-
-/** Whether a tag ends a hidden element that left out its end tag, so the rest is still read. */
-function impliesEnd({ name, open }: HiddenElement, tag: string, closes: boolean): boolean {
-  if (!Object.hasOwn(ENDED_BY, name)) return false;
-  // A block closing that did not open inside is around the hidden element.
-  if (closes) return !INLINE_TAGS.has(tag);
-  return ENDED_BY[name]!.includes(tag) && SCOPE_TAGS.every((scope) => !open.get(scope));
-}
-
-/** Whether a tag's own attributes hide its element; a stylesheet's rules are not read. */
-function isHidden(tag: string): boolean {
-  const attributes = tagAttributes(tag);
-  if (attributes.has("hidden")) return true;
-  const style = attributes.get("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
+/** What an element's own attributes say about showing it; a stylesheet's rules are not read. */
+function ownVisibility(attributes: { name: string; value: string }[]) {
+  const attribute = (name: string) => attributes.find((given) => given.name === name)?.value;
+  const style = attribute("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
   // The last value of a property counts, unless only an earlier one is !important.
   const values = new Map<string, string>();
   for (const rule of style.split(";")) {
@@ -138,10 +82,14 @@ function isHidden(tag: string): boolean {
     if (value.endsWith("!important") || !values.get(property)?.endsWith("!important"))
       values.set(property, value);
   }
-  return (
-    Boolean(values.get("display")?.startsWith("none")) ||
-    Boolean(values.get("visibility")?.startsWith("hidden"))
-  );
+  const display = values.get("display");
+  const visibility = values.get("visibility")?.replace("!important", "");
+  return {
+    // A display value of its own also overrides the hidden attribute.
+    displayed: display ? !display.startsWith("none") : attribute("hidden") === undefined,
+    // Any other value leaves the element as visible as the one around it.
+    visibility: visibility === "visible" || visibility === "hidden" ? visibility : undefined,
+  };
 }
 
 const textLines = (text: string) => text.split("\n").flatMap((line) => flatProductText(line) ?? []);

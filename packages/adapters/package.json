@@ -84,6 +84,7 @@
     "mppx": "0.23.5",
     "nodemailer": "10.6.7",
     "novita-sandbox": "2.1.6",
+    "parse5": "8.1.1",
     "pg": "8.23.1",
     "postal-mime": "4.2.1",
     "quickjs-wasi": "3.10.0",
