@@ -71,11 +71,13 @@ COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh
 # Prisma's migration engine detects and links against OpenSSL. A stdio MCP server that runs on
 # another machine is launched over ssh, which the slim base image does not ship.
-# The server rasterizes plot labels with Fontconfig and needs an installed font.
+# The server rasterizes plot labels and slide samples with Fontconfig and needs installed fonts:
+# Latin, then Chinese, Japanese and Korean, Thai, and Devanagari.
 # Node bundles its own CA roots, but agent CLIs the server starts (such as `agy`) verify TLS
 # against the system store, which the slim base image leaves empty.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core \
+    fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
   && rm -rf /var/lib/apt/lists/*
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force

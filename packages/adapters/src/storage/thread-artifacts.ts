@@ -61,6 +61,8 @@ export async function attachWorkspaceFileToThread(
     operationId: string;
     name?: string;
     description?: string;
+    /** Take the next free name, such as "Plan 2.pptx", instead of becoming a file's next version. */
+    newName?: boolean;
     /** Files always saved with this one: in its transaction, before it, under its name's lock. */
     earlier?: { filePath: string; bytes: Uint8Array }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
@@ -106,28 +108,34 @@ export async function attachWorkspaceFileToThread(
     }
     const last = rows.at(-1)!;
     last.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
+    const { name: stem, ext } = path.posix.parse(last.name);
     // Concurrent runs in one thread contend for its sequence counters when onAttached posts
     // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
-    return withTransactionRetry(() =>
-      withResolvedArtifactVersion(
-        deps.prisma,
-        { ...owner, name: last.name },
-        async (tx, version) => {
-          const earlier: Artifact[] = [];
-          for (const row of rows.slice(0, -1)) {
-            const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
-            earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
-          }
-          const artifact = await tx.artifact.create({ data: { ...last, ...version } });
-          await input.onAttached?.(tx, artifact, earlier);
-          mayHaveCommitted = true;
-          return artifact;
-        },
-        // onAttached may post a message, which waits for the thread row; a snapshot read can
-        // hold it longer than Prisma's default budget, and an expired transaction is not retried.
-        THREAD_LOCK_TRANSACTION_OPTIONS,
-      ),
-    );
+    const attempt = (name: string) =>
+      withTransactionRetry(() =>
+        withResolvedArtifactVersion(
+          deps.prisma,
+          { ...owner, name },
+          async (tx, version) => {
+            if (input.newName && version.version > 1) return undefined;
+            const earlier: Artifact[] = [];
+            for (const row of rows.slice(0, -1)) {
+              const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
+              earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
+            }
+            const artifact = await tx.artifact.create({ data: { ...last, name, ...version } });
+            await input.onAttached?.(tx, artifact, earlier);
+            mayHaveCommitted = true;
+            return artifact;
+          },
+          // onAttached may post a message, which waits for the thread row; a snapshot read can
+          // hold it longer than Prisma's default budget, and an expired transaction is not retried.
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        ),
+      );
+    let saved = await attempt(last.name);
+    for (let n = 2; !saved; n += 1) saved = await attempt(`${stem} ${n}${ext}`);
+    return saved;
   };
   const row = await save().catch(async (error) => {
     if (mayHaveCommitted) throw error;

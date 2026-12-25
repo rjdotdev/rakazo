@@ -132,13 +132,15 @@ describe("deck file", () => {
 it("draws a sample's text, or a bar where the server's font has no letters", () => {
   const { slides } = place(
     { layout: "title", title: "Garden & план 👩🏽‍💻❤️", text: "屋上庭園" },
-    bullets("ग्राहक"),
+    { layout: "bullets", title: "Plan", bullets: ["ग्राहक", "🎈"] },
   );
   const svg = deckSampleSvg(slides, "Clean");
-  expect(svg).toContain(">Garden &amp; план <");
+  expect(svg).toContain(">Garden &amp; план<");
   expect(svg).not.toContain("屋");
   // Marks take no width: four letters at 22 points.
   expect(svg).toMatch(/width="88" [^>]*opacity="0.5"/);
+  expect(svg.match(/opacity/g)).toHaveLength(3);
+  expect(deckSampleSvg(slides, "Clean", (char) => char !== "屋")).toContain(">ग्राहक<");
   // Mobile crops pictures of other proportions.
   expect(svg).toContain('width="960" height="1440"');
 });

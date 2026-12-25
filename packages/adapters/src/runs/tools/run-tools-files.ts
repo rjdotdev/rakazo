@@ -656,11 +656,12 @@ export const fileTools: ToolHandlers = {
 export async function postFile(
   ctx: RunContext,
   call: ToolCall,
-  file: { path: string; bytes: Uint8Array; name?: string; description?: string },
+  file: { path: string; bytes: Uint8Array } & Pick<AttachInput, "name" | "description" | "newName">,
   result: (artifactId: string) => object,
   earlier: { filePath: string; bytes: Uint8Array }[] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
+  const { path: filePath, bytes, ...meta } = file;
   // Background runs post no message (publishMessage drops attachment blocks).
   const background = isBackgroundRunTrigger(run.trigger);
   const lease = runLeaseFor(deps, run.id);
@@ -668,10 +669,10 @@ export async function postFile(
   const saved = await saveWorkspaceFile(
     ctx,
     call,
-    file.path,
-    file.bytes,
+    filePath,
+    bytes,
     { botId: bot.id, groupId: await artifactGroupId(ctx) },
-    { name: file.name, description: file.description, earlier },
+    { ...meta, earlier },
     background
       ? undefined
       : async (tx, artifact, before) => {
@@ -806,7 +807,7 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: Pick<AttachInput, "name" | "description" | "earlier"> = {},
+  meta: Pick<AttachInput, "name" | "description" | "newName" | "earlier"> = {},
   onAttached?: AttachInput["onAttached"],
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;

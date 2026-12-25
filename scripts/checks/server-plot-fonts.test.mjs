@@ -13,7 +13,13 @@ for (const dockerfile of [
     const installCommands = runtime
       .replace(/\\\r?\n/g, " ")
       .match(/\bapt-get install\b[^&;\r\n]*/g);
-    for (const pkg of ["fontconfig", "fonts-dejavu-core"]) {
+    for (const pkg of [
+      "fontconfig",
+      "fonts-dejavu-core",
+      "fonts-wqy-microhei",
+      "fonts-tlwg-loma-otf",
+      "fonts-lohit-deva",
+    ]) {
       assert.ok(
         installCommands?.some((command) => command.split(/\s+/).includes(pkg)),
         pkg,

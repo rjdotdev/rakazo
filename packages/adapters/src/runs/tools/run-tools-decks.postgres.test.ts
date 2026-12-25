@@ -260,6 +260,17 @@ postgres("make_deck (PostgreSQL)", () => {
     expect(await copy({ size: ATTACHMENT_MAX_BYTES + 1 })).toMatchObject(refused);
   });
 
+  it("gives a new deck a free name, and a changed one its own", async () => {
+    const make = () => makeDeck({ title: "Q1.5 plan", style: "Clean", slides });
+    const [first, second] = [await make(), await make()];
+    const changed = await makeDeck({ artifactId: second.artifactId, slides });
+    expect((await state()).files.slice(-3)).toMatchObject([
+      { id: first.artifactId, name: "Q1.5 plan.pptx", version: 1, rootArtifactId: null },
+      { id: second.artifactId, name: "Q1.5 plan 2.pptx", version: 1, rootArtifactId: null },
+      { id: changed.artifactId, name: "Q1.5 plan 2.pptx", rootArtifactId: second.artifactId },
+    ]);
+  });
+
   it("does not open another person's deck", async () => {
     const { artifactId } = await makeDeck({ title: "Mine", style: "Clean", slides });
     expect(await makeDeck({ artifactId }, { asUser: `${id}-other` })).toEqual({

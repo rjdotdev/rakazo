@@ -8,7 +8,7 @@ import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
 import { deckSampleSvg } from "@rakazo/core/deck/deck-sample";
 import { z } from "zod";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
-import { plotSvgToPng } from "../../tools/plot-tool.js";
+import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { postFile, settledByOtherAttempt } from "./run-tools-files.js";
@@ -65,6 +65,7 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   const file = {
     path: `${name.replace(/[\\/:*?"<>|]/g, " ")}.pptx`,
     bytes: await writeDeckFile(name, deck, placed.slides, pictures.ready),
+    newName: !previous,
   };
   return postFile(ctx, call, file, (id) => ({ ok: true, artifactId: id, slides: slides.length }));
 }
@@ -90,12 +91,13 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
 async function postSamples(ctx: RunContext, call: ToolCall, slides: Deck["slides"]) {
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
+  const hasGlyph = await installedGlyphs();
   const samples: { filePath: string; bytes: Uint8Array }[] = [];
   for (const style of DECK_STYLES) {
     const placed = placeDeck({ style, slides: slides.slice(0, SAMPLE_SLIDES) });
     if (placed.problems.length)
       return call.finish({ error: "Nothing was sent.", problems: placed.problems });
-    const bytes = await plotSvgToPng(deckSampleSvg(placed.slides, style));
+    const bytes = await plotSvgToPng(deckSampleSvg(placed.slides, style, hasGlyph));
     samples.push({ filePath: `Slide sample ${style}.png`, bytes });
   }
   const { filePath: path, bytes } = samples.pop()!;

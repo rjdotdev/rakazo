@@ -149,16 +149,16 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       const colors = plain ? { ink: look.ink, muted: look.muted } : cover;
       shapes.push(
         ...(plain
-          ? [{ kind: "rect" as const, x: 80, y: 128, w: 72, h: 8, color: look.accent }]
+          ? [{ kind: "rect" as const, x: 80, y: 334, w: 72, h: 8, color: look.accent }]
           : cover.shapes.map((shape) => ({ kind: "rect" as const, ...shape }))),
       );
       text("title", { x: 80, y: 150, w: 660, h: 170 }, [slide.title], [50, 42, 36], {
         bold: true,
         color: colors.ink,
-        align: plain ? "top" : "bottom",
+        align: "bottom",
       });
       if (slide.text)
-        text("text", { x: 80, y: 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
+        text("text", { x: 80, y: plain ? 360 : 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
           color: colors.muted,
         });
       return { background: plain ? look.panel : cover.background, shapes };
