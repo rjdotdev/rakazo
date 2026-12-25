@@ -182,7 +182,7 @@ async function conversationHistory(
     } as unknown as ReadHistoryInput[0],
     {
       records: {
-        bot: { id: "bot" },
+        bot: { id: "bot", name: "Chief" },
         conversationRun: options.helperWake ? request : run,
         historyReach: "all",
         replaysToolHistory: options.replaysToolHistory ?? false,
@@ -365,6 +365,7 @@ describe("team-chat conversation history", () => {
     const teams = await read("teams");
     expect(teams.map(({ content }) => content)).toEqual([
       "Message 1",
+      "Chief is waiting for its owner's approval or answer in Rakazo.",
       "All sent.",
       "Message 5",
       expect.stringContaining("Which day?"),

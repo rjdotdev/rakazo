@@ -555,6 +555,14 @@ export class PersonalLinqMessagingSurface implements MessagingSurface {
     await entry.surface.acknowledge(scoped.rawThreadId, rawHandle, context);
   }
 
+  async fetchThreadHistory(
+    threadId: string,
+    options: { before: string; limit: number },
+    context: AdapterContext,
+  ): Promise<MessagingInboundMessage[]> {
+    return (await this.fallback?.fetchThreadHistory?.(threadId, options, context)) ?? [];
+  }
+
   private async dispatchInstallationWebhook(
     provider: PersonalLinqProvider,
     installationId: string,

@@ -1129,4 +1129,24 @@ postgres("history retrieval (PostgreSQL)", () => {
     ]);
     expect((await fromChat()).messages).toEqual([]);
   });
+
+  it("never returns a team room's messages, not even to a run in that room", async () => {
+    // A room's thread belongs to no bot, member or group.
+    await pool.query(`
+      INSERT INTO threads (id, "spaceId", "userId") VALUES
+        ('room-thread','synthetic-space','synthetic-user');
+      INSERT INTO messages VALUES
+        ('room-request','room-thread',1,'bot',NULL,NULL,'2026-02-01',
+          '[{"kind":"text","text":"basalt budget"}]');
+    `);
+    for (const threadId of ["room-thread", scope.threadId]) {
+      const grant = { ...scope, threadId, allowMyChats: true, requesterUserId: scope.userId };
+      for (const where of ["this_chat", "my_chats"] as const) {
+        const found = await searchHistory(prisma, grant, { scope: where, query: "basalt" });
+        expect(found.messages).toEqual([]);
+      }
+      const read = { threadId: "room-thread", messageId: "room-request" };
+      expect((await readHistory(prisma, grant, read)).messages).toEqual([]);
+    }
+  });
 });

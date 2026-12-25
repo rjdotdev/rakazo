@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { AdapterContext, SecretStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, MessagingSurface, SecretStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
@@ -273,5 +273,20 @@ describe("PersonalLinqInstallations and PersonalLinqMessagingSurface", () => {
         "lark",
       ]),
     );
+  });
+
+  it("reads the earlier posts of a thread in the apps it wraps", async () => {
+    const { store } = createMemoryStore();
+    const earlier = { handle: "1", content: "The party moves to the blue room." };
+    const wrapped = { fetchThreadHistory: async () => [earlier] } as unknown as MessagingSurface;
+    const surface: MessagingSurface = new PersonalLinqMessagingSurface(store, {}, wrapped);
+
+    const history = await surface.fetchThreadHistory?.(
+      "teams:room",
+      { before: "2", limit: 50 },
+      {} as AdapterContext,
+    );
+
+    expect(history).toEqual([earlier]);
   });
 });

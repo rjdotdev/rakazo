@@ -62,3 +62,8 @@ export async function loadTeamChatReply(
     files: explicitSilence === false ? files : [],
   };
 }
+
+/** All a Teams room is told of a request to the bot's owner. */
+export function teamRoomWaitingLine(botName: string): string {
+  return `${botName} is waiting for its owner's approval or answer in Rakazo.`;
+}

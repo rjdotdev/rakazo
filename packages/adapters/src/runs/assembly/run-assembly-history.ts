@@ -1,4 +1,5 @@
 import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
+import type { MessageBlock } from "@rakazo/contracts";
 import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
@@ -19,6 +20,7 @@ import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { runRecallQuery } from "../../memory/recall-query.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
+import { teamRoomWaitingLine } from "../../messaging/team-chat/team-chat-delivery.js";
 import { hasTeamRooms } from "../../messaging/team-chat/team-chat-messaging.js";
 import {
   historyWindowSize,
@@ -88,21 +90,23 @@ function historyTurn(
 }
 
 /**
- * Another run's message as a Teams room saw it, or nothing. What was kept from the room (a request
- * to the owner, the words before it, the steps taken) stays out, or this run could repeat it there.
+ * Another run's message as a Teams room saw it, or nothing. What was kept from the room (a request's
+ * text, the words before it, the steps taken) stays out, or this run could repeat it there. That the
+ * request waits stays in, or this run would take it for unanswered and do it again.
  */
 function asTeamRoomSaw<
   T extends Pick<
     Awaited<RunRecords["messages"]>[number],
     "id" | "role" | "clientNonce" | "blocks" | "toolHistory"
   >,
->(message: T): T[] {
+>(message: T, botName: string): T[] {
   if (message.role !== "bot") return [message];
   if (isUserProgressClientNonce(message.clientNonce)) return [];
   if (isPartialReplyClientNonce(message.clientNonce)) return [];
-  const blocks = storedMessageBlocks(message).filter(({ kind }) =>
-    ["text", "products", "page"].includes(kind),
-  );
+  const blocks = storedMessageBlocks(message).flatMap((block): MessageBlock[] => {
+    if (block.kind === "ask") return [{ kind: "text", text: teamRoomWaitingLine(botName) }];
+    return ["text", "products", "page"].includes(block.kind) ? [block] : [];
+  });
   return blocks.length ? [{ ...message, blocks, toolHistory: null }] : [];
 }
 
@@ -184,7 +188,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
   if (thread.externalConversation && hasTeamRooms(thread.externalConversation.provider)) {
     const own = request?.runIds ?? [run.id];
     readable = readable.flatMap((message) =>
-      message.runId && own.includes(message.runId) ? [message] : asTeamRoomSaw(message),
+      message.runId && own.includes(message.runId) ? [message] : asTeamRoomSaw(message, bot.name),
     );
   }
   // Group threads and spaces several people share: who wrote each message, so the model can

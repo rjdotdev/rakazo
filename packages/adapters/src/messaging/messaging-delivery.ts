@@ -46,7 +46,7 @@ import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
+import { loadTeamChatReply, teamRoomWaitingLine } from "./team-chat/team-chat-delivery.js";
 import { hasTeamRooms, resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
@@ -691,7 +691,6 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const platform = await this.resolvePlatform(conversation.provider);
     const inTeamRoom = hasTeamRooms(conversation.provider, platform);
     if (inTeamRoom && message.kind === "ambient") return undefined;
-    const waitingLine = `${run.bot.name} is waiting for its owner's approval or answer in Rakazo.`;
     const threadId = resolveMessagingThreadId(conversation.conversationId, message.replyThreadId);
     const appUrl =
       this.deps.webOrigin &&
@@ -704,7 +703,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const rows = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const request = extractText(asks, new Set(), { asks: true, appUrl });
-      const body = request && inTeamRoom ? waitingLine : request;
+      const body = request && inTeamRoom ? teamRoomWaitingLine(run.bot.name) : request;
       const key = `external-message:${message.id}:ask${inTeamRoom ? "" : `:${reply.id}`}`;
       return (body ? splitOutboundBody(platform?.outbound, body) : []).map((part, index) => ({
         idempotencyKey: index === 0 ? key : `${key}:${index + 1}`,
