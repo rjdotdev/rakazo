@@ -20,6 +20,7 @@ import { firstRoutineOfferOpen } from "../../routines/first-routine-offer.js";
 import { FIRST_ROUTINE_OFFER_NOTE } from "../../routines/first-routine-offer.prompt.js";
 import { routineItemsPrompt } from "../../routines/items/routine-items.prompt.js";
 import { ROUTINE_ITEMS_TOOL } from "../../routines/items/routine-items.tool-definition.js";
+import { loadRoutineContinuationNote } from "../../routines/routine-continuity.js";
 import { routineEnded } from "../../routines/routine-end.js";
 import { lateRoutineRunInstruction } from "../../routines/routine-lateness.prompt.js";
 import { routineRunInstruction } from "../../routines/routine-run.prompt.js";
@@ -589,6 +590,7 @@ export async function buildTurnPrompt(
   const replyContext = replyContextRow?.note;
   let routineNote: string | undefined;
   let lateRoutineNote: string | undefined;
+  let continuationNote: string | undefined;
   if (run.trigger === "routine" && run.routineId) {
     routineNote = routineRunInstruction(
       routine?.name,
@@ -597,6 +599,23 @@ export async function buildTurnPrompt(
     );
     if (routine && lateSince)
       lateRoutineNote = lateRoutineRunInstruction(lateSince, executionStartedAt, routine.timezone);
+    // "recent" leaves out in-chat routines, whose history is the chat, and owner-computer ones.
+    const { historyReach, messages, routineInstructions } = parts.records;
+    if (historyReach === "recent" && routineInstructions !== undefined) {
+      continuationNote = await bestEffort(
+        "check the routine's last run",
+        loadRoutineContinuationNote(
+          deps.prisma,
+          { ...run, routineId: run.routineId },
+          {
+            instructions: routineInstructions,
+            now: deps.now?.() ?? new Date(),
+            messages,
+            history,
+          },
+        ),
+      );
+    }
   }
   const previous =
     (run.trigger === "user" || run.trigger === "messaging") && !speakers
@@ -644,6 +663,7 @@ export async function buildTurnPrompt(
       ? undefined
       : `<user_computer>\n${userComputerTurnInstruction(userComputerConnected)}\n</user_computer>`,
     lateRoutineNote,
+    continuationNote,
     sharedSpaceNote,
     offer ? FIRST_ROUTINE_OFFER_NOTE : undefined,
     parts.ctx.tools.routineItems ? routineItemsPrompt(items ?? []) : undefined,
