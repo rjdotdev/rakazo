@@ -10,10 +10,13 @@ export function ReceiptRow({
   name,
   amount,
   strong,
+  wrap = false,
 }: {
   name: string;
   amount: string;
   strong?: boolean;
+  /** Wraps a long amount and keeps the name whole, for a short name with a long value. */
+  wrap?: boolean;
 }) {
   const tokens = useMobileTokens();
   const style = {
@@ -23,8 +26,16 @@ export function ReceiptRow({
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "baseline", gap: 16 }}>
-      <Text style={[style, { flexShrink: 1 }]}>{name}</Text>
-      <Text style={[style, { marginStart: "auto", fontVariant: ["tabular-nums"] }]}>{amount}</Text>
+      <Text style={[style, { flexShrink: wrap ? 0 : 1 }]}>{name}</Text>
+      <Text
+        style={[
+          style,
+          { marginStart: "auto", fontVariant: ["tabular-nums"] },
+          wrap && { flexShrink: 1, textAlign: "right" },
+        ]}
+      >
+        {amount}
+      </Text>
     </View>
   );
 }

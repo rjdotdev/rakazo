@@ -1050,7 +1050,7 @@ class DesktopPurchaseTest(unittest.TestCase):
         self.assertEqual(found.desktop({"enter": True}), shows)
 
     def test_an_address_is_looked_for_in_every_frame_and_missing_only_when_all_were_read(self):
-        def shown(frames, deadline=float("inf")):
+        def shown(frames):
             """`frames`: what each frame says when asked, by its id."""
             found, _ = self.purchases({"showsAddress": lambda call: False})
             page_itself = found.ask
@@ -1066,17 +1066,42 @@ class DesktopPurchaseTest(unittest.TestCase):
             listed = [("page", "top", None), *(("other", frame, "top") for frame in frames)]
             with patch.object(secrets, "all_frames", return_value=listed), \
                     patch.object(secrets, "world_in", side_effect=lambda client, session, frame: frame):
-                return found.shows_address([["1 First Street", "10001"]], deadline)
+                return found.shows_address([["1 First Street", "10001"]], float("inf"))
 
         gone = RuntimeError("frame gone")
         self.assertIs(shown({"card": False, "checkout": True}), True)
         self.assertIs(shown({"card": False}), False)
         self.assertIsNone(shown({"card": gone}))
         self.assertIs(shown({"card": gone, "checkout": True}), True)
-        self.assertIsNone(shown({"checkout": True}, deadline=0.0))
         found, _ = self.purchases({"showsAddress": False})
         with patch.object(secrets, "all_frames", side_effect=RuntimeError("too many frames")):
             self.assertIsNone(found.shows_address([["1 First Street"]], float("inf")))
+
+    def test_a_frame_that_never_answers_ends_the_address_search_by_its_deadline(self):
+        client = secrets.CdpClient("ws://127.0.0.1:9222/test")
+        client.context_id, client._sock, replies = 1, Mock(), []
+        client._frame_sessions = {"stuck": "page"}
+
+        def send(opcode, payload):
+            asked = json.loads(payload)
+            if asked["sessionId"] == "page":
+                replies.append({"id": asked["id"], "result": {"result": {"value": False},
+                                                              "frameTree": {"frame": {"id": "top"}}}})
+
+        def read():
+            if replies:
+                return json.dumps(replies.pop(0)).encode()
+            time.sleep(client._sock.settimeout.call_args.args[0])
+            raise socket.timeout()
+
+        found = object.__new__(RealPurchases)
+        found.client, found.session = client, "page"
+        with patch.object(client, "_send", side_effect=send), patch.object(client, "_read_frame", side_effect=read):
+            began = time.monotonic()
+            self.assertIsNone(found.shows_address([["1 First Street"]], began + 0.3))
+            self.assertLess(time.monotonic() - began, 2)
+            # What the check still reads of the page is not cut short.
+            self.assertEqual(client.call("Page.getFrameTree", session_id="page")["frameTree"]["frame"]["id"], "top")
 
     def test_a_check_that_fails_asks_by_what_the_page_shows_and_an_unreadable_page_asks(self):
         found, _ = self.purchases({"pagePoint": RuntimeError("gone"),

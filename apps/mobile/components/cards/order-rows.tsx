@@ -45,7 +45,7 @@ export function OrderRows({
         onChange={(name) => onPick(pick(name))}
       />
     ) : (
-      <ReceiptRow name={label} amount={title} />
+      <ReceiptRow wrap name={label} amount={title} />
     );
   };
   return (

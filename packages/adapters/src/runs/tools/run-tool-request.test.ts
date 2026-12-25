@@ -947,6 +947,37 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(JSON.stringify(asked.fleetSummary)).not.toMatch(/First Street|Work Road|Sam/);
     });
 
+    it.each([
+      ["cannot read the page", () => Promise.reject(new Error("timed out"))],
+      ["finds no purchase", async () => ({ purchase: null })],
+      ["meets a dialog", async () => ({ purchase: null, dialog: "confirm" })],
+    ])("still asks when the look for a saved address %s", async (_how, lookAgain) => {
+      const { db, ctx, request } = await setup();
+      await storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope: owner,
+        destination: { name: "home", origin: "", auth: { type: "contact" } },
+        plaintext: '{"name":"Sam","line1":"1 First Street"}',
+      });
+      const purchaseCheck = vi.fn(async (_computer: unknown, asked: { addresses?: string[][] }) =>
+        asked.addresses
+          ? lookAgain()
+          : { purchase: { steps: [0], site: "shop.example.test", label: "Pay", amount: "$20.00" } },
+      );
+      const paying = {
+        ...ctx(),
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const asked = request({ actions: [{ kind: "click", ref: "e2" }] });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      expect(purchaseCheck).toHaveBeenCalledTimes(2);
+      expect(asked.purchase).toMatchObject({ amount: "$20.00" });
+      expect(asked.fleetSummary?.title).toBe("Pay on shop.example.test?");
+      expect(asked.fleetSummary?.order).toBeUndefined();
+    });
+
     it("refuses a card typed without its name before asking", async () => {
       const { ctx, request } = await setup();
       const purchaseCheck = vi.fn(async () => ({

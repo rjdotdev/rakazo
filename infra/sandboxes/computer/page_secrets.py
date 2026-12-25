@@ -112,6 +112,8 @@ class CdpClient:
         # What is left of an oversized frame being skipped, and the request it answers, if any.
         self._discard = 0
         self._discarded_reply: int | None = None
+        # When set, no call waits past it, however long it may take on its own.
+        self.deadline: float | None = None
 
     def connect(self, timeout_s: float = 10) -> None:
         parts = urlsplit(self._ws_url)
@@ -289,6 +291,8 @@ class CdpClient:
             payload["sessionId"] = session_id
         self._pending[msg_id] = None
         self._send(0x1, json.dumps(payload).encode("utf-8"))
+        if self.deadline is not None:
+            timeout_s = min(timeout_s, self.deadline - time.monotonic())
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             pending = self._pending.get(msg_id)

@@ -747,7 +747,9 @@ export async function prepareToolRequest(
     // No contact is named on a call that pays: look again, for any saved one the page shows.
     if (name === "browser_act" && !approved && !shipTo && typeof detected === "object") {
       const addresses = await savedAddresses(ctx);
-      if (addresses.length) detected = await detectPurchase(ctx, name, rest, addresses);
+      const again = addresses.length && (await detectPurchase(ctx, name, rest, addresses));
+      // The address is only a hint: a second look that fails leaves the purchase as first read.
+      if (typeof again === "object") detected = again;
     }
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
