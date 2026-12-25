@@ -1,9 +1,9 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
-import { ScrollView, StyleSheet } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { routineRowDetail, routineRowLabel } from "../../lib/routines/routine";
 import { NativeSwitch } from "../native/native-switch";
 import { SettingsGroup, SettingsRow, useStackedSettings } from "../settings/settings-group";
@@ -28,6 +28,7 @@ export function RoutineList({
   onDelete,
 }: RoutineListProps) {
   const { t } = useLingui();
+  const tokens = useMobileTokens();
   const styles = useThemedStyles(createStyles);
   const stacked = useStackedSettings();
   const sideInsets = useSideInsets();
@@ -61,11 +62,21 @@ export function RoutineList({
               onPress={() => onOpen(routine)}
               onLongPress={canDelete ? () => onDelete(routine) : undefined}
               trailing={
-                <NativeSwitch
-                  accessibilityLabel={switchLabel}
-                  value={routine.active}
-                  onValueChange={(active) => onToggle(routine, active)}
-                />
+                <View style={styles.trailing}>
+                  {routine.lastRunFailed ? (
+                    <View
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                      testID="routine-last-run-failed"
+                      style={[styles.failedDot, { backgroundColor: tokens.destructive }]}
+                    />
+                  ) : null}
+                  <NativeSwitch
+                    accessibilityLabel={switchLabel}
+                    value={routine.active}
+                    onValueChange={(active) => onToggle(routine, active)}
+                  />
+                </View>
               }
             />
           );
@@ -80,5 +91,7 @@ function createStyles() {
     screen: { flex: 1, backgroundColor: native.groupedPage },
     content: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 },
     compactContent: { paddingHorizontal: 8 },
+    trailing: { flexDirection: "row", alignItems: "center", gap: 10 },
+    failedDot: { width: 8, height: 8, borderRadius: 4 },
   });
 }

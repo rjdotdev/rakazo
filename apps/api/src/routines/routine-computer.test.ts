@@ -89,6 +89,7 @@ function harness({
       steps.push(sql.join("").includes("computerPromptHash") ? "clear" : "lock");
       return 1;
     }),
+    $queryRaw: vi.fn(async () => []),
     spaceMember: {
       findMany: vi.fn(async () => [
         { userId: "user-1", member: { user: { name: "Riley", email: "r@example.test" } } },

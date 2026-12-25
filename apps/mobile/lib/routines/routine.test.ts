@@ -1,6 +1,6 @@
 import type { Routine } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { routineRowDetail, routineTriggerRows } from "./routine.js";
+import { routineRowDetail, routineRowLabel, routineTriggerRows } from "./routine.js";
 
 function routine(partial: Partial<Routine>): Routine {
   return {
@@ -131,5 +131,20 @@ describe("routineRowDetail", () => {
     expect(row({ name: "Riley", isViewer: true })).toBe("Weekdays at 8:30 AM");
     expect(row(null)).toBe("Weekdays at 8:30 AM");
     expect(row(undefined)).toBe("Weekdays at 8:30 AM");
+  });
+});
+
+describe("routineRowLabel", () => {
+  it("appends Last run failed only when the latest terminal run failed", () => {
+    expect(routineRowLabel(routine({ active: true, lastRunFailed: true }))).toBe(
+      "Weekly review, On, Last run failed",
+    );
+    expect(routineRowLabel(routine({ active: false, lastRunFailed: true }))).toBe(
+      "Weekly review, Off, Last run failed",
+    );
+    expect(routineRowLabel(routine({ active: true, lastRunFailed: false }))).toBe(
+      "Weekly review, On",
+    );
+    expect(routineRowLabel(routine({ active: true }))).toBe("Weekly review, On");
   });
 });

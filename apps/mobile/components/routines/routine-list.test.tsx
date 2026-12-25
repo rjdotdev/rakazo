@@ -19,11 +19,16 @@ const swift = vi.hoisted(() => ({
   toggles: [] as Array<{ label?: string; modifiers?: Modifier[] }>,
   actions: 0,
   buttons: [] as Array<{ label?: string; role?: string; modifiers?: Modifier[] }>,
+  circles: 0,
 }));
 
 vi.mock("@expo/ui/swift-ui", () => {
   const wrap = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
+    Circle: () => {
+      swift.circles += 1;
+      return <span data-ui="Circle" />;
+    },
     Button: (props: {
       label?: string;
       role?: string;
@@ -183,6 +188,7 @@ function reset() {
   swift.rows = [];
   swift.toggles = [];
   swift.buttons = [];
+  swift.circles = 0;
   swift.actions = 0;
 }
 
@@ -267,4 +273,19 @@ it("keeps the switch and delete for a routine only its owner can change", () => 
   expect(swift.toggles).toHaveLength(1);
   expect(swift.toggles[0]!.label).toBe("Active: Morning digest");
   expect(colour(swift.toggles[0]!.modifiers ?? [], "disabled")).toBeUndefined();
+});
+
+it("renders a dot and accessible label only when the last run failed", () => {
+  render({
+    routines: [
+      routine("r1", "Morning digest", { lastRunFailed: true }),
+      routine("r2", "Weekly report", { lastRunFailed: false }),
+    ],
+  });
+  expect(swift.circles).toBe(1);
+  const rowButtons = swift.buttons.filter((button) => button.label === undefined);
+  expect(colour(rowButtons[0]!.modifiers ?? [], "accessibilityLabel")).toBe(
+    "Morning digest, On, Last run failed",
+  );
+  expect(colour(rowButtons[1]!.modifiers ?? [], "accessibilityLabel")).toBe("Weekly report, On");
 });

@@ -4,7 +4,7 @@ import { runFailureError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { memberVisibleWhere, routineActorVisibleWhere, visibleBotWhere } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
-import { listRoutineRuns } from "./routine-runs.js";
+import { failedLatestRoutineRuns, listRoutineRuns } from "./routine-runs.js";
 
 const actor: Actor = {
   userId: "user-1",
@@ -217,5 +217,49 @@ describe("routine history", () => {
     const history = await listRoutineRuns(prisma, actor, "routine-1");
     expect(RoutineHistorySchema.parse(history)).toEqual(history);
     expect(history.runs.map((run) => run.lateSince)).toEqual(["2026-01-02T08:00:00.000Z", null]);
+  });
+});
+
+describe("failedLatestRoutineRuns", () => {
+  it("returns only routines whose latest visible terminal run failed in one query", async () => {
+    const queryRaw = vi.fn().mockResolvedValue([
+      { routineId: "r-failed", status: "failed" },
+      { routineId: "r-completed", status: "completed" },
+      { routineId: "r-cancelled", status: "cancelled" },
+    ]);
+    const failed = await failedLatestRoutineRuns(
+      { $queryRaw: queryRaw } as unknown as PrismaClient,
+      actor,
+      ["r-failed", "r-completed", "r-cancelled", "r-none"],
+    );
+    expect(failed).toEqual(new Set(["r-failed"]));
+    expect(queryRaw).toHaveBeenCalledOnce();
+    const sql = queryRaw.mock.calls[0]?.[0];
+    expect(sql.sql).toContain('DISTINCT ON (r."routineId")');
+    expect(sql.sql).toContain('ORDER BY r."routineId", r."createdAt" DESC, r.id DESC');
+    expect(sql.sql).toContain('(t."memberUserId" IS NULL OR t."memberUserId" =');
+    expect(sql.values).toEqual([
+      actor.spaceId,
+      "r-failed",
+      "r-completed",
+      "r-cancelled",
+      "r-none",
+      "completed",
+      "failed",
+      "cancelled",
+      actor.spaceId,
+      actor.userId,
+    ]);
+  });
+
+  it("skips querying when there are no routines", async () => {
+    const queryRaw = vi.fn();
+    const failed = await failedLatestRoutineRuns(
+      { $queryRaw: queryRaw } as unknown as PrismaClient,
+      actor,
+      [],
+    );
+    expect(failed.size).toBe(0);
+    expect(queryRaw).not.toHaveBeenCalled();
   });
 });

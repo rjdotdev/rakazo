@@ -10,7 +10,17 @@ import {
 } from "@rakazo/core";
 import { cronLabels } from "@rakazo/i18n/cron";
 import { routineEventFilterText, routineMessageTriggerLabel } from "@rakazo/i18n/routine-event";
-import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle, Switch } from "@rakazo/ui-web";
+import {
+  Button,
+  Empty,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  Switch,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import {
   Clock,
@@ -215,8 +225,27 @@ function RoutineListRow({
           <TriggerIcon size={16} strokeWidth={1.6} className="text-muted-foreground" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-body-lg font-medium text-foreground" dir="auto">
-            {routine.name}
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-body-lg font-medium text-foreground" dir="auto">
+              {routine.name}
+            </span>
+            {routine.lastRunFailed ? (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <span
+                      role="img"
+                      data-testid="routine-last-run-failed"
+                      aria-label={t`Last run failed`}
+                      className="inline-flex size-4 shrink-0 items-center justify-center"
+                    >
+                      <span aria-hidden className="size-2 rounded-full bg-destructive" />
+                    </span>
+                  }
+                />
+                <TooltipContent>{t`Last run failed`}</TooltipContent>
+              </Tooltip>
+            ) : null}
           </span>
           <span className="flex min-w-0 flex-wrap gap-x-2 text-body-sm text-muted-foreground/80">
             <span className="truncate">

@@ -65,6 +65,7 @@ describe("routine live Codex model validation", () => {
               count: vi.fn(async () => 0),
             },
             run: { updateManyAndReturn: vi.fn(async () => []) },
+            $queryRaw: vi.fn(async () => []),
             userModelPreference: { findMany: vi.fn(async () => []) },
             userModelCredential: {
               findMany: vi.fn(async () => [
@@ -160,7 +161,11 @@ describe("routines.list", () => {
     nextRunAt: null,
     createdAt: new Date("2026-09-01T00:00:00.000Z"),
   });
-  const list = async (rows: ReturnType<typeof row>[], names: Record<string, string>) => {
+  const list = async (
+    rows: ReturnType<typeof row>[],
+    names: Record<string, string>,
+    latestRuns: Array<{ routineId: string; status: string }> = [],
+  ) => {
     const findOwners = vi.fn(async ({ where }: { where: { userId: { in: string[] } } }) =>
       where.userId.in
         .filter((userId) => userId in names)
@@ -169,18 +174,20 @@ describe("routines.list", () => {
           member: { user: { name: names[userId], email: `${userId}@example.test` } },
         })),
     );
+    const queryRaw = vi.fn(async () => latestRuns);
     const client = createRouterClient(
       createRouter({
         prisma: {
           bot: { findFirst: vi.fn(async () => ({ id: "bot-1", thread: null, computer: null })) },
           routine: { findMany: vi.fn(async () => rows) },
           spaceMember: { findMany: findOwners },
+          $queryRaw: queryRaw,
         },
         env: { sandboxProvider: "fake" },
       } as unknown as RouterDeps),
       { context: { actor } as never },
     );
-    return { routines: await client.routines.list({ botId: "bot-1" }), findOwners };
+    return { routines: await client.routines.list({ botId: "bot-1" }), findOwners, queryRaw };
   };
 
   it("lets only a routine's owner change it", async () => {
@@ -228,6 +235,30 @@ describe("routines.list", () => {
     ]);
   });
 
+  it("derives lastRunFailed from one batched latest-terminal-run query", async () => {
+    const { routines, queryRaw } = await list(
+      [
+        row("failed", "user-1"),
+        row("ok", "user-1"),
+        row("cancelled", "user-1"),
+        row("never", "user-1"),
+      ],
+      { "user-1": "Riley" },
+      [
+        { routineId: "failed", status: "failed" },
+        { routineId: "ok", status: "completed" },
+        { routineId: "cancelled", status: "cancelled" },
+      ],
+    );
+    expect(queryRaw).toHaveBeenCalledOnce();
+    expect(routines.map(({ id, lastRunFailed }) => ({ id, lastRunFailed }))).toEqual([
+      { id: "failed", lastRunFailed: true },
+      { id: "ok", lastRunFailed: false },
+      { id: "cancelled", lastRunFailed: false },
+      { id: "never", lastRunFailed: false },
+    ]);
+  });
+
   it("never shows an account's email address as its name", async () => {
     for (const name of ["user-2@example.test", "Dana <USER-2@example.test>"]) {
       const { routines } = await list([row("theirs", "user-2")], { "user-2": name });
@@ -248,6 +279,7 @@ describe("routines.list", () => {
               { userId: "user-1", member: { user: { name: "Riley", email: "r@example.test" } } },
             ]),
           },
+          $queryRaw: vi.fn(async () => []),
         },
         jobs: { enqueue: vi.fn(async () => undefined) },
         env: { sandboxProvider: "fake" },
@@ -356,6 +388,7 @@ describe("routines.update", () => {
           botArchived ? null : { id: "bot-1", thread: { id: "thread-1" }, computer: null },
         ),
       },
+      $queryRaw: vi.fn(async () => []),
     };
     const handler = appHandler({
       connectors: {
@@ -1027,6 +1060,7 @@ describe("creator-only inbound event triggers", () => {
           count: vi.fn(async () => 0),
         },
         run: { updateManyAndReturn: vi.fn(async () => []) },
+        $queryRaw: vi.fn(async () => []),
       },
       env: { sandboxProvider: "fake", inboundEmailDomain: "bots.rakazo.test" },
       events: { append: vi.fn(async () => undefined) },
@@ -1127,6 +1161,7 @@ describe("creator-only inbound event triggers", () => {
             routine: {
               findMany: vi.fn(async () => [legacyMemberRow]),
             },
+            $queryRaw: vi.fn(async () => []),
           },
           env: { sandboxProvider: "fake" },
         } as unknown as RouterDeps),

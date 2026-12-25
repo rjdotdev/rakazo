@@ -1,6 +1,7 @@
 import type { Bot, Routine, ThreadSnapshot } from "@rakazo/contracts";
 import { isActive } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
+import { useQuery } from "@tanstack/react-query";
 import type { ComponentProps, RefObject } from "react";
 import { useRef } from "react";
 import type { SpaceQueries } from "../../lib/query/query";
@@ -37,24 +38,34 @@ export function useRoutineList({
   stopRun: () => Promise<unknown>;
   setSendError: (error: string | null) => void;
 }): Omit<ComponentProps<typeof RoutineList>, "preview"> {
-  // Until this visit's read lands, a bot shows the routines and skills it had last time.
-  const cachedRoutines =
-    inGroup || !active || thread.routinesBotId === active.id
-      ? undefined
-      : queryClient.getQueryData(queries.routines.list.queryKey({ input: { botId: active.id } }));
+  const botId = inGroup ? undefined : active?.id;
+  // Keep an active observer so global run signals (including group-backed routine runs) refresh
+  // the displayed list; staleTime: Infinity avoids adding a duplicate fetch on bot switch.
+  const routinesQuery = useQuery(
+    {
+      ...queries.routines.list.queryOptions({ input: { botId: botId ?? "" } }),
+      enabled: Boolean(botId),
+      staleTime: Number.POSITIVE_INFINITY,
+      refetchOnMount: false,
+    },
+    queryClient,
+  );
   // The on/off choice still to send for each routine whose switch was just pressed.
   const routineToggles = useRef(new Map<string, boolean>());
   const { snapshot } = thread;
+  const rows = !botId
+    ? []
+    : (routinesQuery.data ?? (thread.routinesBotId === botId ? thread.routines : []));
   return {
     routines:
-      inGroup || !active
-        ? []
-        : thread.routinesBotId === active.id
-          ? thread.routines
-          : (cachedRoutines ?? []),
+      routineToggles.current.size === 0
+        ? rows
+        : rows.map((item) => {
+            const pending = routineToggles.current.get(item.id);
+            return pending === undefined ? item : { ...item, active: pending };
+          }),
     // A bot opened for the first time has no routines to show yet, which is not the same as none.
-    loaded:
-      !active || inGroup || thread.routinesBotId === active.id || cachedRoutines !== undefined,
+    loaded: !botId || routinesQuery.data !== undefined || thread.routinesBotId === botId,
     runningRoutineId:
       snapshot?.run && isActive(snapshot.run.status)
         ? (snapshot.run.routineId ?? undefined)
@@ -76,12 +87,19 @@ export function useRoutineList({
       const queued = routineToggles.current.get(routine.id);
       routineToggles.current.set(routine.id, on);
       if (queued !== undefined) return;
+      const routineKey = queries.routines.list.queryKey({ input: { botId: routine.botId } });
       void (async () => {
         let sent: boolean | undefined;
         try {
-          while (routineToggles.current.get(routine.id) !== sent) {
-            sent = routineToggles.current.get(routine.id);
-            await rpc.routines.update({ routineId: routine.id, active: sent });
+          while (true) {
+            const target = routineToggles.current.get(routine.id);
+            if (target === sent || target === undefined) break;
+            sent = target;
+            await rpc.routines.update({ routineId: routine.id, active: target });
+            await queryClient.cancelQueries({ queryKey: routineKey, exact: true });
+            queryClient.setQueryData(routineKey, (current) =>
+              current?.map((item) => (item.id === routine.id ? { ...item, active: target } : item)),
+            );
           }
         } catch (error) {
           setSendError(errorText(error));

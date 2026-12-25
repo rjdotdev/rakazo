@@ -215,7 +215,7 @@ export async function removeBotRoutine(botId: string, routineId: string): Promis
 
 /**
  * The bot's routines, shared by every screen that shows them. Each time a screen comes into
- * view it shows what is already known and reads again, then again whenever routines change.
+ * view it shows what is already known and reads again, then again whenever routines or runs change.
  */
 export function useBotRoutines(botId: string) {
   const [shownSince] = useState(Date.now);
@@ -228,11 +228,10 @@ export function useBotRoutines(botId: string) {
       if (botId) void loadBotRoutines(botId);
     }, [botId]),
   );
-  useSpaceChanges(
-    "routines",
-    () => loadBotRoutines(botId, { fresh: true }),
-    useIsFocused() && Boolean(botId),
-  );
+  const focused = useIsFocused() && Boolean(botId);
+  const refresh = () => loadBotRoutines(botId, { fresh: true });
+  useSpaceChanges("routines", refresh, focused);
+  useSpaceChanges("runs", refresh, focused, { onForeground: false });
   const failedSinceShown = errorUpdatedAt >= shownSince && errorUpdatedAt > dataUpdatedAt;
   // A delay seen before a failed read may already have cleared.
   const routines = useMemo(

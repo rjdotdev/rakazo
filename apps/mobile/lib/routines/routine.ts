@@ -99,9 +99,12 @@ export function routineRowDetail(routine: Routine, deviceTimeZone: string | unde
 
 /** A list row's name for screen readers, with whether its switch is on. */
 export function routineRowLabel(routine: Routine): string {
-  return routine.active
-    ? t`${ph({ name: routine.name })}, On`
-    : t`${ph({ name: routine.name })}, Off`;
+  return [
+    routine.active ? t`${ph({ name: routine.name })}, On` : t`${ph({ name: routine.name })}, Off`,
+    routine.lastRunFailed ? t`Last run failed` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 /** The device's IANA time zone, or undefined when the runtime can't tell. */

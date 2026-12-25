@@ -46,6 +46,7 @@ import {
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import type { RouterContext } from "../routes/context.js";
+import { failedLatestRoutineRuns } from "./routine-runs.js";
 
 export function assertRoutineSchedule(input: CreateRoutineInput): void {
   if (hasMixedOneShotSchedule(input.crons)) {
@@ -317,14 +318,24 @@ export async function routineViews(
       if (typeof bot.userId === "string" && bot.userId) botOwners.set(bot.id, bot.userId);
     }
   }
-  const computer = await computerSwitches(deps, actor, rows, botOwners);
-  const owners = await prisma.spaceMember.findMany({
-    where: { spaceId: actor.spaceId, userId: { in: [...new Set(rows.map((row) => row.userId))] } },
-    select: {
-      userId: true,
-      member: { select: { user: { select: { name: true, email: true } } } },
-    },
-  });
+  const [computer, owners, failedRuns] = await Promise.all([
+    computerSwitches(deps, actor, rows, botOwners),
+    prisma.spaceMember.findMany({
+      where: {
+        spaceId: actor.spaceId,
+        userId: { in: [...new Set(rows.map((row) => row.userId))] },
+      },
+      select: {
+        userId: true,
+        member: { select: { user: { select: { name: true, email: true } } } },
+      },
+    }),
+    failedLatestRoutineRuns(
+      prisma,
+      actor,
+      rows.map((row) => row.id),
+    ),
+  ]);
   // A name that holds its account's email address would show that address to the whole Space.
   const names = new Map(
     owners.map(({ userId, member: { user } }) => [
@@ -337,6 +348,7 @@ export async function routineViews(
     const botOwner = botOwners.get(row.botId);
     return {
       ...mapRoutine(row),
+      lastRunFailed: failedRuns.has(row.id),
       editable: row.userId === actor.userId,
       ...(botOwner !== undefined ? { canUseInboundTriggers: botOwner === actor.userId } : {}),
       runsAs:

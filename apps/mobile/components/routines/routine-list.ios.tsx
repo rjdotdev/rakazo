@@ -1,5 +1,6 @@
 import {
   Button,
+  Circle,
   HStack,
   List,
   Rectangle,
@@ -103,9 +104,19 @@ export function RoutineList({
                           contentShape(shapes.rectangle()),
                         ]}
                       >
-                        <Text modifiers={[lineLimit(1), foregroundStyle(tokens.foreground)]}>
-                          {routine.name}
-                        </Text>
+                        <HStack spacing={6}>
+                          <Text modifiers={[lineLimit(1), foregroundStyle(tokens.foreground)]}>
+                            {routine.name}
+                          </Text>
+                          {routine.lastRunFailed ? (
+                            <Circle
+                              modifiers={[
+                                frame({ width: 8, height: 8 }),
+                                foregroundStyle(tokens.destructive),
+                              ]}
+                            />
+                          ) : null}
+                        </HStack>
                         {detail ? (
                           <Text
                             modifiers={[
