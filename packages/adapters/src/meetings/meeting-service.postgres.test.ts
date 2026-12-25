@@ -323,6 +323,53 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
       await startsAt(now);
       expect(await listed()).toMatchObject({ status: "joining", controls: { cameraOff: true } });
       await startsAt(new Date(now.getTime() + 60_000));
+
+      // A calendar sync holds the moved meeting's new booking and then needs the old one.
+      const movedId = randomUUID();
+      await runAsSystem("book the moved meeting", () =>
+        prisma.meetingSession.create({
+          data: {
+            id: movedId,
+            spaceId,
+            botId,
+            userId: teammateId,
+            provider: "emulator",
+            platform: "zoom",
+            status: "scheduled",
+            removedBookings: [scheduledId],
+            expiresAt: new Date(now.getTime() + 3_600_000),
+          },
+        }),
+      );
+      let muted: Promise<unknown> = Promise.resolve();
+      await runAsSystem("sync the moved meeting", () =>
+        prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${movedId} FOR UPDATE`;
+            muted = runAsTenant(owner, () =>
+              service.control(owner, scheduledId, { speech: "muted" }),
+            ).catch((error: unknown) => error);
+            await vi.waitFor(async () => {
+              const waiting = await tx.$queryRaw<unknown[]>`
+                SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND wait_event_type = 'Lock'
+              `;
+              expect(waiting).toHaveLength(1);
+            });
+            await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${scheduledId} FOR UPDATE`;
+          },
+          { timeout: 20_000 },
+        ),
+      );
+      expect(await muted).toBeUndefined();
+      const sessions = await runAsSystem("read both bookings", () =>
+        prisma.meetingSession.findMany({ where: { id: { in: [scheduledId, movedId] } } }),
+      );
+      expect(sessions.map(({ speechChoice }) => speechChoice)).toEqual(["muted", "muted"]);
+      await runAsSystem("remove the moved meeting", () =>
+        prisma.meetingSession.delete({ where: { id: movedId } }),
+      );
+      await runAsTenant(owner, () => service.control(owner, scheduledId, { speech: "internal" }));
       // One calendar sees the new guest. The other member's copy is still out of date.
       await runAsSystem("add an outside guest", () =>
         prisma.meetingCalendarBooking.update({
@@ -369,11 +416,19 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect((await row()).controls).toEqual({ speech: undefined, cameraOff: false });
         await service.leave(owner, id);
         expect((await row()).controls).toBeUndefined();
-        await prisma.meetingSession.update({
-          where: { id },
-          data: { status: "ended", speechChoice: "muted", cameraOff: true },
-        });
-        expect((await row()).heldBack).toEqual({ muted: true, cameraOff: true });
+        // Only the owner's mute or unanswered question shows, not the bot's settings or no voice.
+        for (const [speechChoice, muted] of [
+          ["muted", true],
+          ["ask", true],
+          ["off", false],
+          ["none", false],
+        ] as const) {
+          await prisma.meetingSession.update({
+            where: { id },
+            data: { status: "ended", speechChoice, cameraOff: true },
+          });
+          expect((await row()).heldBack).toEqual({ muted, cameraOff: true });
+        }
         await expect(service.control(owner, id, { cameraOff: true })).rejects.toMatchObject({
           kind: "CONFLICT",
         });

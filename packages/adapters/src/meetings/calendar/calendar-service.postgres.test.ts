@@ -1368,6 +1368,39 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         );
         expect((await booked(to.id)).speechChoice).toBe(speechChoice === "muted" ? "muted" : null);
       }
+
+      // An event that is skipped keeps its own choice while another one takes its room and time.
+      const setChoice = async (eventId: string, speechChoice: string | null) => {
+        const { id } = await booked(eventId);
+        await runAsSystem("set the choice of one event", () =>
+          prisma.meetingSession.update({ where: { id }, data: { speechChoice } }),
+        );
+      };
+      const reselect = (eventId: string, action: "once" | "skip") =>
+        runAsTenant(second, () => withVoice.updateSelection(second, otherBotId, eventId, action));
+      const startAt = (eventId: string, start: Date) =>
+        emulator.revision(eventId, {
+          start_time: start.toISOString(),
+          end_time: new Date(start.getTime() + 3_600_000).toISOString(),
+        });
+      const [skipped, taker] = [two.review.id, two.later.id];
+      for (const [own, other] of [
+        ["muted", "external"],
+        [null, "external"],
+        ["external", "muted"],
+      ] as const) {
+        await setChoice(skipped, own);
+        const start = (await booked(skipped)).scheduledFor!;
+        await reselect(skipped, "skip");
+        startAt(taker, start);
+        await reselect(taker, "once");
+        await setChoice(taker, other);
+        startAt(skipped, new Date(start.getTime() + 45 * 60_000));
+        await reselect(skipped, "once");
+        expect([own, (await booked(skipped)).speechChoice]).toEqual([own, own]);
+        expect((await booked(taker)).speechChoice).toBe(other);
+        await reselect(taker, "skip");
+      }
     } finally {
       await runAsSystem("clean kept choices fixture", async () => {
         await prisma.organization.deleteMany({ where: { id: org } });

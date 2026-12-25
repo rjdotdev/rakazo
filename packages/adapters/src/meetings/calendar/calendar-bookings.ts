@@ -164,9 +164,9 @@ export async function markRemovedBooking(
 }
 
 /**
- * Hands the choices kept under these marks to the session that books the meeting now, with the
- * marks other calendars left there. Returns them for a session that is still to be created. Leave to
- * speak stays with its own event, while a mute also follows the call to another one.
+ * Hands the choices kept under these marks to the session that books the meeting now, and returns
+ * them for one that is still to be created. Leave to speak stays with its own event, while a mute
+ * also follows the call to another one. The marks of other events stay, so each finds its own choice.
  */
 export async function takeKeptControls(
   tx: Prisma.TransactionClient,
@@ -202,12 +202,15 @@ export async function takeKeptControls(
   `;
   const session = kept[0];
   if (!session || session.id === existing?.id) return;
-  const { removedBookings } = session;
+  // The new session remembers where its choices came from, so they are not applied again later.
+  const earlier = await tx.meetingSession.findMany({
+    where: { id: { in: session.removedBookings } },
+    select: { id: true },
+  });
+  const removedBookings = [...earlier.map(({ id }) => id), session.id];
   const controls = keptMeetingControls(session, existing?.userId ?? userId);
   if (!session.sameEvent && controls.speechChoice !== "muted") controls.speechChoice = null;
-  await tx.meetingSession.update({ where: { id: session.id }, data: { removedBookings: [] } });
-  // The new session remembers where its choices came from, so they are not applied again later.
-  if (!existing) return { ...controls, removedBookings: [...removedBookings, session.id] };
+  if (!existing) return { ...controls, removedBookings };
   // Someone else booked the moved meeting first. A mute reaches it once, and other choices made
   // there stand.
   const speechChoice =
@@ -218,7 +221,7 @@ export async function takeKeptControls(
   });
   await tx.meetingSession.update({
     where: { id: existing.id },
-    data: { removedBookings: { push: [...removedBookings, session.id] } },
+    data: { removedBookings: { push: removedBookings } },
   });
 }
 

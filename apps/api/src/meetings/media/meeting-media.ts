@@ -186,7 +186,16 @@ Bot: ${answer}`,
   }
 }
 
-export function meetingVoiceReady(
+/** What the owner has to settle before the bot can speak in a meeting. */
+export class MeetingVoiceMissing extends ClientError {
+  constructor(message: string, code?: string) {
+    super("CONFLICT", message, code);
+    this.name = "MeetingVoiceMissing";
+  }
+}
+
+/** Throws MeetingVoiceMissing when the bot certainly has no voice, and anything else when unknown. */
+export function requireMeetingVoice(
   deps: VoiceDeps,
   actor: Actor,
   botId: string,
@@ -198,22 +207,37 @@ export function meetingVoiceReady(
         resolveVoiceTarget(deps, actor, { botId, signal }),
         loadDefaultVoiceCredential(deps, actor, undefined, signal, "transcribe"),
       ]);
-      if (!listener || !(await voiceProviderFor(deps, listener.cred.provider)).transcribe) {
-        return false;
-      }
-      if (!(speaker.deployment || listener.deployment)) return true;
+      if (!listener || !(await voiceProviderFor(deps, listener.cred.provider)).transcribe)
+        throw new NoVoiceConfigured("transcription");
+      if (!(speaker.deployment || listener.deployment)) return;
       const deployment = deps.env?.deploymentVoice;
-      return Boolean(
-        deployment &&
-          (await hasDeploymentVoiceConsent(deps.prisma, actor, deployment, {
-            synthesize: speaker.deployment,
-            transcribe: listener.deployment,
-          })),
-      );
+      if (
+        !deployment ||
+        !(await hasDeploymentVoiceConsent(deps.prisma, actor, deployment, {
+          synthesize: speaker.deployment,
+          transcribe: listener.deployment,
+        }))
+      )
+        throw new MeetingVoiceMissing(
+          "Review voice data sharing before continuing.",
+          "AI_CONSENT_REQUIRED",
+        );
     } catch (error) {
-      if (error instanceof NoVoiceConfigured) return false;
-      if (error instanceof VoiceAccountError) return error.code ? false : ("retry" as const);
+      if (error instanceof NoVoiceConfigured) throw new MeetingVoiceMissing(error.message);
+      if (error instanceof VoiceAccountError && error.code)
+        throw new MeetingVoiceMissing(error.message, error.code);
       throw error;
     }
   });
+}
+
+export async function meetingVoiceReady(...input: Parameters<typeof requireMeetingVoice>) {
+  try {
+    await requireMeetingVoice(...input);
+    return true;
+  } catch (error) {
+    if (error instanceof MeetingVoiceMissing) return false;
+    if (error instanceof VoiceAccountError) return "retry" as const;
+    throw error;
+  }
 }

@@ -641,6 +641,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     mediaGeneration,
     pageRevisions,
     meetings,
+    meetingMedia,
     meetingCalendar,
     appTriggers,
     meetingAnswers: createMeetingAnswers({

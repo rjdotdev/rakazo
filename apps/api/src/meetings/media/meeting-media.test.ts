@@ -17,6 +17,7 @@ import {
 } from "../../calls/voice.js";
 import type { DeploymentVoice } from "../../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
+import { appMeetingMedia } from "./app-meeting-media.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
@@ -303,6 +304,31 @@ describe("meeting microphone readiness", () => {
 
     vi.mocked(resolveVoiceTarget).mockRejectedValue(new NoVoiceConfigured("voice"));
     expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+  });
+
+  it("lets an owner's choice through while the voice is not known yet", async () => {
+    const prisma = {
+      meetingSession: { findFirst: async () => ({ botId: "emulator-bot" }) },
+    } as unknown as PrismaClient;
+    const { requireVoice } = appMeetingMedia({
+      ...voiceDeps,
+      prisma,
+      config: { voice: true, publicOrigin: "https://rakazo.example.test", signingSecret: "test" },
+      billingEnabled: false,
+    } as unknown as Parameters<typeof appMeetingMedia>[0]);
+    for (const failure of [
+      new VoiceAccountError(undefined, "Try again."),
+      new DOMException("Timed out", "TimeoutError"),
+    ]) {
+      vi.mocked(resolveVoiceTarget).mockRejectedValueOnce(failure);
+      await expect(requireVoice(actor, "meeting")).resolves.toBeUndefined();
+    }
+    vi.mocked(resolveVoiceTarget).mockRejectedValueOnce(
+      new VoiceAccountError("VOICE_KEY_REJECTED", "Rejected."),
+    );
+    await expect(requireVoice(actor, "meeting")).rejects.toMatchObject({
+      code: "VOICE_KEY_REJECTED",
+    });
   });
 
   it.each([

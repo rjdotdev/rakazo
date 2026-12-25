@@ -5,6 +5,7 @@ import { configuredMeetingMedia, MEETING_MEDIA_PATH } from "@rakazo/adapters/mee
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
+import { meetingRoutes } from "../meeting-routes.js";
 import { appMeetingMedia } from "./app-meeting-media.js";
 
 const postgres =
@@ -125,6 +126,23 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
         meetings.control(actor, joinedAfter.id, { speech: "external" }),
       );
       expect(await joinedAfter.listens()).toBe(true);
+
+      // The owner's click says why the bot cannot speak instead of being undone without a word.
+      const routes = meetingRoutes({
+        authed: { meetings: new Proxy({}, { get: () => ({ handler: (run: unknown) => run }) }) },
+        deps: { meetings, meetingMedia: media },
+      } as unknown as Parameters<typeof meetingRoutes>[0]).meetings as unknown as {
+        control: (call: { input: object; context: object }) => Promise<void>;
+      };
+      const click = (id: string, change: object) =>
+        runAsTenant(actor, () => routes.control({ input: { id, ...change }, context: { actor } }));
+      const voiceless = await call(true, false);
+      await click(voiceless.id, { speech: "muted" });
+      await expect(click(voiceless.id, { speech: "external" })).rejects.toMatchObject({
+        message: "Connect a voice provider in Voice settings.",
+      });
+      expect((await voiceless.controls())?.speech?.state).toBe("muted");
+      await click(voiceless.id, { cameraOff: true });
 
       const unanswered = await call(true, false, now);
       expect(await unanswered.listens()).toBe(false);

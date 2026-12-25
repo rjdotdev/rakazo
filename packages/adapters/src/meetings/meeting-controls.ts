@@ -2,7 +2,7 @@ import type { Actor, MeetingControlChange, MeetingControls } from "@rakazo/contr
 import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { meetingSpeech } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
+import { runAsSystem, runAsSystemInTransaction, withTransactionRetry } from "@rakazo/db";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 
@@ -73,28 +73,31 @@ export async function changeMeetingControls(
   change: MeetingControlChange,
 ) {
   const data = { speechChoice: change.speech, cameraOff: change.cameraOff };
-  const changed = await prisma.$transaction(async (tx) => {
-    const { count } = await tx.meetingSession.updateMany({
-      where: {
-        id,
-        ...controllable(owner),
-        // Every page obeys a mute, because the server refuses the next words.
-        ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
-          OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
-        }),
-      },
-      data,
-    });
-    // Another calendar may have booked the moved meeting already, with the choices made until then.
-    if (count && (change.speech === "muted" || change.cameraOff !== undefined))
-      await runAsSystemInTransaction(tx, "pass a choice on to the moved meeting", () =>
-        tx.meetingSession.updateMany({
-          where: { spaceId: owner.spaceId, closedAt: null, removedBookings: { has: id } },
-          data: { ...data, speechChoice: change.speech === "muted" ? "muted" : undefined },
-        }),
-      );
-    return count > 0;
-  });
+  // A calendar sync may lock both bookings in the other order.
+  const changed = await withTransactionRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const { count } = await tx.meetingSession.updateMany({
+        where: {
+          id,
+          ...controllable(owner),
+          // Every page obeys a mute, because the server refuses the next words.
+          ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
+            OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
+          }),
+        },
+        data,
+      });
+      // Another calendar may have booked the moved meeting already, with the choices made until then.
+      if (count && (change.speech === "muted" || change.cameraOff !== undefined))
+        await runAsSystemInTransaction(tx, "pass a choice on to the moved meeting", () =>
+          tx.meetingSession.updateMany({
+            where: { spaceId: owner.spaceId, closedAt: null, removedBookings: { has: id } },
+            data: { ...data, speechChoice: change.speech === "muted" ? "muted" : undefined },
+          }),
+        );
+      return count > 0;
+    }),
+  );
   if (!changed) return false;
   await events.publishSpaceChange?.(owner.spaceId, "meetings");
   return true;
@@ -112,13 +115,16 @@ export function keptMeetingControls(
   return { speechChoice: kept ? speechChoice : null, cameraOff: session.cameraOff ?? false };
 }
 
-/** How the bot was held back in a call when that call ended. */
+/**
+ * How the owner held the bot back in a call when that call ended: by muting it, or by leaving its
+ * question unanswered.
+ */
 export function heldBackInMeeting(session: {
   speechChoice?: string | null;
   cameraOff?: boolean | null;
 }) {
   return {
-    muted: ["muted", "off", "ask", "none"].includes(session.speechChoice ?? ""),
+    muted: ["muted", "ask"].includes(session.speechChoice ?? ""),
     cameraOff: Boolean(session.cameraOff),
   };
 }

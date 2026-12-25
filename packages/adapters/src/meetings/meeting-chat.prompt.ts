@@ -4,9 +4,10 @@ import { heldBackInMeeting } from "./meeting-controls.js";
 export const TRANSCRIPT_RESULT_OMITTED =
   "This meeting tool result was omitted from the saved turn. Read it again if needed.";
 
-/** Only what held the bot back, so other meetings stay as short as before. */
+/** Everything that held the bot back, its settings and a missing voice included. */
 export function heldBackForModel(session: Parameters<typeof heldBackInMeeting>[0]) {
-  const { muted, cameraOff } = heldBackInMeeting(session);
+  const { muted: byOwner, cameraOff } = heldBackInMeeting(session);
+  const muted = byOwner || ["off", "none"].includes(session.speechChoice ?? "");
   return { ...(muted && { muted }), ...(cameraOff && { camera_off: true }) };
 }
 
