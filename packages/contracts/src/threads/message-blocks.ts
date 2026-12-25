@@ -70,10 +70,10 @@ export const ProductItemSchema = z.strictObject({
   variant: z.string().trim().min(1).max(120).optional(),
 });
 
-/** The order the items belong to. A missing stage or date is unknown, never a guess. */
+/** The order the items belong to. A missing date is unknown, never a guess. */
 const ShipmentSchema = z.strictObject({
   orderNumber: z.string().trim().min(1).max(120).optional(),
-  stage: z.enum(["ordered", "in_transit", "out_for_delivery", "delivered", "cancelled"]).optional(),
+  stage: z.enum(["ordered", "in_transit", "out_for_delivery", "delivered", "cancelled"]),
   arrival: z.iso.date().optional(),
   carrier: z.string().trim().min(1).max(120).optional(),
   trackingHref: z.string().max(2_048).optional(),

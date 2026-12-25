@@ -7,10 +7,9 @@ import { buttonVariants } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import { CheckIcon, HouseIcon, PackageIcon, TruckIcon } from "lucide-react";
 import { useContext, useRef } from "react";
-import { formatRelativeTime } from "../../../lib/locale/relative-time";
 import { StoreMark } from "./products-block";
 
-const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, LucideIcon>> = {
+const STAGE_ICONS: Partial<Record<Shipment["stage"], LucideIcon>> = {
   ordered: PackageIcon,
   in_transit: TruckIcon,
   out_for_delivery: HouseIcon,
@@ -22,12 +21,10 @@ export function ShipmentCard({
   items,
   shipment,
   updated,
-  checkedAt,
 }: {
   items: readonly ProductItem[];
   shipment: Shipment;
   updated: boolean;
-  checkedAt: string;
 }) {
   const { i18n, t } = useLingui();
   const container = useRef<HTMLDivElement>(null);
@@ -40,7 +37,7 @@ export function ShipmentCard({
   const photos = card.photos.filter((src) => remoteImageRenders(src, loadRemote, false));
   const { orderNumber, carrier, stage } = shipment;
   const labels = shipmentLabels(shipment, i18n.locale);
-  const StageIcon = stage && STAGE_ICONS[stage];
+  const StageIcon = STAGE_ICONS[stage];
   const order = (
     <div className="flex min-w-0 items-center gap-3">
       {store && (
@@ -131,31 +128,20 @@ export function ShipmentCard({
             {titles}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {trackingHref && (
-            <a
-              href={trackingHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              {t`Track package`}
-            </a>
-          )}
-          {orderHref && (
-            <a
-              href={orderHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonVariants({ variant: "secondary", size: "sm" })}
-            >
-              {t`View order`}
-            </a>
-          )}
-          <span className="ms-auto text-label text-muted-foreground">
-            {t`Checked ${formatRelativeTime(checkedAt)}`}
-          </span>
-        </div>
+        {trackingHref && (
+          <a
+            href={trackingHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({
+              variant: "secondary",
+              size: "sm",
+              className: "self-start",
+            })}
+          >
+            {t`Track package`}
+          </a>
+        )}
       </div>
       {dialog}
     </div>

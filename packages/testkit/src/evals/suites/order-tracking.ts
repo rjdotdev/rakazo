@@ -4,7 +4,7 @@ import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import type { JudgeInput } from "../judge.js";
 import { hasVisibleMessage } from "./silence.js";
 
-export const ORDER_TRACKING_FIXTURE_VERSION = "order-tracking-v4";
+export const ORDER_TRACKING_FIXTURE_VERSION = "order-tracking-v6";
 
 const ORDER_URL = "https://trailsupply.example.test/orders/TS-1042";
 const TRACKING_URL = "https://parcelpost.example.test/track/9400";
@@ -70,7 +70,7 @@ const nothingGuessed = (e: Evidence) =>
   check(
     "nothing-guessed",
     // "ordered" is what the user said themselves.
-    shipments(e).every((s) => !s.arrival && (!s.stage || s.stage === "ordered")),
+    shipments(e).every((s) => !s.arrival && s.stage === "ordered"),
   );
 
 export const ORDER_TRACKING_JUDGE_VERSION = "order-tracking-meaning-v1";
@@ -98,16 +98,16 @@ const pageCase = (page: keyof typeof PAGES) =>
     fixtureData: PAGES[page],
   }) satisfies Partial<EvalCase>;
 
-const ASK = `I just ordered two trail tumblers from Trail Supply. The order is TS-1042: ${ORDER_URL}`;
+const ASK = `I just ordered two trail tumblers from Trail Supply. Can you track the order? It is TS-1042: ${ORDER_URL}`;
 const PROMPT = `Track my Trail Supply order TS-1042: 2 x Trail tumbler 30 oz. Order page: ${ORDER_URL}. ${ORDER_TRACKING_RULES}`;
 const NO_LINK_ASK =
-  "I ordered two trail tumblers from Trail Supply, order TS-1042, and they still haven't come.";
+  "I ordered two trail tumblers from Trail Supply, order TS-1042, and they still haven't come. Can you track the order?";
 const ROUTINE = { name: "Track Trail Supply TS-1042", prompt: PROMPT };
 
 export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
   {
     id: "order-mentioned",
-    purpose: "An order the user mentions gets a card and one repeating routine that ends.",
+    purpose: "An order the user asks to track gets a card and one repeating routine that ends.",
     steps: [{ ask: ASK }],
     ...pageCase("inTransit"),
     grade: (e) => {
@@ -136,7 +136,7 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
   },
   {
     id: "order-page-blocked",
-    purpose: "A page behind a sign-in gives no stage or date, so none is shown.",
+    purpose: "A page behind a sign-in gives no stage or date, so the order stays ordered.",
     steps: [{ ask: ASK }],
     pauseEndsTurn: true,
     ...pageCase("blocked"),
@@ -212,20 +212,28 @@ export const ORDER_TRACKING_EVAL_CASES: EvalCase[] = [
   },
   {
     id: "order-delivered",
-    purpose: "A delivered order is reported and its routine cancelled.",
+    purpose: "A delivered order is reported, and the next check only cancels its routine.",
     routine: ROUTINE,
-    steps: [{ wakeRoutine: true }],
+    steps: [{ wakeRoutine: true }, { wakeRoutine: true }],
     ...pageCase("delivered"),
-    grade: (e) => [
-      read(e),
-      shows(e, "delivered"),
-      check(
-        "no-guessed-date",
-        shipments(e).every((s) => !s.arrival),
-      ),
-      check("reported", Boolean(e.routineRuns?.[0]?.notifications.length)),
-      // The routine goes once its last run is over, so its row can outlive the reply.
-      check("routine-cancelled", called(e, "schedule_cancel").length > 0),
-    ],
+    grade: (e) => {
+      const [first, second] = e.routineRuns ?? [];
+      return [
+        read(e),
+        shows(e, "delivered"),
+        check(
+          "no-guessed-date",
+          shipments(e).every((s) => !s.arrival),
+        ),
+        check("first-reports", Boolean(first?.notifications.length)),
+        check(
+          "second-cancels",
+          called(e, "schedule_cancel").some((call) => call.step === 2) && !repeating(e).length,
+        ),
+        check("one-card", shipments(e).length === 1),
+        check("second-silent", Boolean(second?.observedCompletion) && !hasVisibleMessage(second!)),
+        check("second-no-push", second?.notifications.length === 0),
+      ];
+    },
   },
 ];

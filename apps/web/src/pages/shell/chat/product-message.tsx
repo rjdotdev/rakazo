@@ -13,7 +13,6 @@ export function ProductMessage({
   items,
   shipment,
   updated,
-  checkedAt,
   offset,
   target,
 }: {
@@ -21,13 +20,11 @@ export function ProductMessage({
   items: readonly ProductItem[];
   shipment?: Shipment;
   updated: boolean;
-  /** When the message was posted. */
-  checkedAt: string;
   offset: number;
   target: ArtifactTarget;
 }) {
   const cart = useChatCart();
-  if (shipment) return <ShipmentCard {...{ items, shipment, updated, checkedAt }} />;
+  if (shipment) return <ShipmentCard {...{ items, shipment, updated }} />;
   function offer(text: string | undefined) {
     if (text) offerComposerText(composerDraftKey(target), text);
   }
