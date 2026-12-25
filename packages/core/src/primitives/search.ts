@@ -70,13 +70,23 @@ export function extractLinksFromText(text: string): string[] {
   return [...new Set(findLinks(text))];
 }
 
+/** Lowercase, with a phone keyboard's curly quotes made straight, at the same offsets. */
+function searchForm(text: string): string {
+  return text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+}
+
+/** Where the query first stands in the text, or -1. */
+export function searchMatchIndex(text: string, query: string): number {
+  return searchForm(text).indexOf(searchForm(query.trim()));
+}
+
 export function matchesSearchQuery(
   query: string,
   ...fields: Array<string | undefined | null>
 ): boolean {
-  const q = query.trim().toLowerCase();
+  const q = searchForm(query.trim());
   if (!q) return false;
-  return fields.some((field) => field?.toLowerCase().includes(q));
+  return fields.some((field) => field && searchForm(field).includes(q));
 }
 
 /**
@@ -121,9 +131,9 @@ export function originalLowercaseOffset(text: string, lower: string, index: numb
 
 /** 按 UTF-16 长度生成搜索摘要，保持原有匹配逻辑并避免在边界切断代理对。 */
 export function snippetAroundMatch(text: string, query: string, maxLen = 120): string {
-  const q = query.trim().toLowerCase();
+  const q = searchForm(query.trim());
   if (!q) return truncatePlainText(text, maxLen);
-  const lower = text.toLowerCase();
+  const lower = searchForm(text);
   const originalIndex = originalLowercaseOffset(text, lower, lower.indexOf(q));
   if (originalIndex < 0) return truncatePlainText(text, maxLen);
   const start = wordStart(text, textBoundary(text, Math.max(0, originalIndex - 40)), originalIndex);

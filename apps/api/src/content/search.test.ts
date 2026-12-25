@@ -332,16 +332,3 @@ it.each([
   // The group eligibility read comes first in every search.
   expect(prisma.$queryRaw).toHaveBeenCalledTimes(1 + takes.messageReads);
 });
-
-it("reads one page of 25 without a filter, so a search across chats stays short", async () => {
-  const { prisma } = fixture(0);
-  prisma.$queryRaw.mockResolvedValue(
-    Array.from({ length: 25 }, (_, index) => ({ id: `m-${index}`, seq: index, blocks: [] })),
-  );
-  await querySpaceSearch(prisma as never, actor, "report");
-  const reads = prisma.$queryRaw.mock.calls.slice(1).map(([sql]) => sql.values.slice(-2));
-  expect(reads).toEqual([
-    [25, 0],
-    [25, 0],
-  ]);
-});

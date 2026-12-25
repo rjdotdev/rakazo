@@ -1,3 +1,27 @@
+import { searchMatchIndex } from "@rakazo/core";
+import { comparableLine, phoneMessageLine } from "@rakazo/core/message-quote";
+import { chatParser } from "@rakazo/core/user-markdown";
+import type { MobileMessage } from "../api/mobile-types";
+
+/**
+ * How far down its text a message first holds the words, from 0 to 1. A table, code or a card has
+ * a height its text does not tell, so such a message opens at its top.
+ */
+export function matchDepth(message: MobileMessage, words: string): number {
+  const measurable = message.blocks.every(
+    (block) => block.kind === "text" && !holdsTableOrCode(chatParser.parse(block.text)),
+  );
+  if (!measurable) return 0;
+  const text = phoneMessageLine(message);
+  return Math.max(0, searchMatchIndex(text, comparableLine(words))) / text.length || 0;
+}
+
+function holdsTableOrCode(node: { type: string; children?: { type: string }[] }): boolean {
+  return (
+    node.type === "table" || node.type === "code" || Boolean(node.children?.some(holdsTableOrCode))
+  );
+}
+
 /**
  * Keeps a search hit scrolled to its message.
  *
@@ -10,9 +34,12 @@ export class ThreadJumpAnchor {
   private targetId: string | null = null;
   private layoutY: number | null = null;
   private clearance = 0;
+  /** How far down the target's text the match is, from 0 to 1. */
+  depth = 0;
 
-  begin(messageId: string | null): void {
+  begin(messageId: string | null, depth = 0): void {
     this.targetId = messageId;
+    this.depth = depth;
     this.layoutY = null;
     this.clearance = 0;
   }
@@ -30,11 +57,12 @@ export class ThreadJumpAnchor {
     layoutY: number,
     index: number,
     headerClearance: number,
+    into = 0,
   ): number | null {
     if (this.targetId !== messageId) return null;
     // A later row at y=0 has not been stacked yet; scrolling there shows an older reply.
     if (layoutY <= 0 && index > 0) return this.align(headerClearance);
-    this.layoutY = layoutY;
+    this.layoutY = layoutY + into;
     return this.align(headerClearance);
   }
 

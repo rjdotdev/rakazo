@@ -17,6 +17,7 @@ import type { SavedChatsScope } from "../inbox/saved-chats";
 import { liveSavedChatsScope } from "../inbox/saved-chats";
 import type { ThreadScrollBehavior } from "./scroll/thread-scroll";
 import type { ThreadJumpAnchor } from "./thread-jump";
+import { matchDepth } from "./thread-jump";
 
 /** The page a search jump pinned the chat to, until it rejoins the live thread. */
 export type PinnedThreadWindow = {
@@ -76,10 +77,16 @@ export function showLatestThread(thread: ThreadWindow) {
   thread.commitSnap(snap && pinned ? leaveThreadWindow(snap, pinned.newerCursor) : snap);
 }
 
-/** Opens the page around a message and pins the chat to it. */
+/** Opens the page around a message, at the words to find in it, and pins the chat to it. */
 export async function applyThreadMessageJump(
   jump: ThreadJump,
-  target: { sideThreadId?: string; botId?: string; groupId?: string; messageId: string },
+  target: {
+    sideThreadId?: string;
+    botId?: string;
+    groupId?: string;
+    messageId: string;
+    words?: string;
+  },
   signal: AbortSignal,
 ) {
   const threadTarget = target.groupId
@@ -179,7 +186,8 @@ export async function applyThreadMessageJump(
   const transcript = foldPeerReplies(page.messages, { includePeerReceipts: true });
   const receiptId = jumpTargetId(transcript, target.messageId);
   const messageId = peerExchangeLines(transcript).lineOf.get(receiptId) ?? receiptId;
-  const targetInPage = page.messages.some((message) => message.id === messageId);
+  const found = page.messages.find((message) => message.id === messageId);
+  const targetInPage = Boolean(found);
   const opened = targetInPage ? openThreadWindow<MobileMessage, MobileSnapshot>(snap, page) : null;
   jump.expandedHistoryThread.current = targetInPage ? page.threadId : null;
   jump.pinnedAroundRef.current = opened
@@ -191,7 +199,10 @@ export async function applyThreadMessageJump(
         jumpId,
       }
     : null;
-  jump.jumpAnchor.current.begin(targetInPage ? messageId : null);
+  jump.jumpAnchor.current.begin(
+    targetInPage ? messageId : null,
+    found && target.words ? matchDepth(found, target.words) : 0,
+  );
   jump.jumpScrollTarget.current = targetInPage ? messageId : null;
   jump.newerLoadFailed.current = false;
   jump.joinPinnedAfterLayout.current = null;

@@ -541,8 +541,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
 
   // Event actions read the latest committed screen state without invalidating settled rows.
   const openMessage = useCallback(
-    (id: string) =>
-      applyMessageJump({ botId, groupId, messageId: reactionView.foldedInto.get(id) ?? id }),
+    (id: string, words?: string) =>
+      applyMessageJump({
+        botId,
+        groupId,
+        messageId: reactionView.foldedInto.get(id) ?? id,
+        words,
+      }),
     [applyMessageJump, botId, groupId, reactionView.foldedInto],
   );
   const jump = useCallback(
@@ -581,11 +586,17 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   const closeFind = useCallback(() => setFinding(false), []);
   // The bar covers the message box, so a reply or an attachment gives the box back.
   useEffect(closeFind, [
-    draftScope,
+    threadKey,
     replyTarget?.id,
     replyQuotes.length,
     attachments.activePendingAttachments.length,
   ]);
+  // A thread's id may arrive after its chat is open; a second one is the bot's other chat.
+  const findThreadId = useRef(shownThreadId);
+  useEffect(() => {
+    if (findThreadId.current) closeFind();
+    findThreadId.current = shownThreadId;
+  }, [shownThreadId]);
   const emptied = snap?.messages.length === 0;
   useEffect(() => {
     if (emptied) closeFind();

@@ -10,6 +10,7 @@ import {
   shownMessageText,
   snippetAroundMatch,
 } from "@rakazo/core";
+import { comparableLine, phoneMessageLine } from "@rakazo/core/message-quote";
 import type { PrismaClient } from "@rakazo/db";
 import {
   contentEncryptionOf,
@@ -23,6 +24,7 @@ import {
   UNINDEXED_MESSAGE,
   visibleBotSql,
   visibleBotWhere,
+  withoutPeerRunMessages,
 } from "@rakazo/db";
 
 const SEARCH_LIMIT = 25;
@@ -54,7 +56,9 @@ async function messageMatch(
   query: string,
   textOnly: boolean,
 ): Promise<MessageMatch> {
-  const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
+  const literalPattern = `%${anyQuote(escapeJsonSearchWildcards(query))}%`;
+  const shownPattern = shownTextPattern(query);
+  const plaintext = Prisma.sql`m.blocks::text ILIKE ${literalPattern}`;
   const encryption = contentEncryptionOf(prisma);
   const tokens = async (domain: "prefix" | "han-pair") =>
     (await encryption?.messageSearchTokens(spaceId, query, domain)) ?? [];
@@ -67,13 +71,16 @@ async function messageMatch(
   const pairs = indexed(pairTokens);
   const plaintextRow = Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`;
   const any = (predicates: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(predicates, " OR ")})`;
-  if (textOnly)
+  if (textOnly) {
+    const shown = Prisma.sql`m.blocks::text ILIKE ${shownPattern}`;
+    const sameRows = !prefixTokens.length && shownPattern === literalPattern;
     return {
       sql: any([...prefixes, ...pairs, plaintextRow]),
       // The newest messages again, for text the index or the stored Markdown splits up.
-      also: any([INDEXED_MESSAGE, formattedMatch(query)]),
+      also: sameRows ? undefined : any([INDEXED_MESSAGE, shown]),
       ...CANDIDATES,
     };
+  }
   // No keys: nothing in the space was ever encrypted (encryption off from the start).
   if (!prefixTokens.length) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
   if (!prefixes.length && !pairs.length)
@@ -85,13 +92,20 @@ async function messageMatch(
   };
 }
 
+/** Either form of a quote, which stored JSON puts a backslash before when it is a straight double one. */
+function anyQuote(pattern: string): string {
+  return pattern.replace(/['‘’]/g, "_").replace(/(?:\\\\)?["“”]/g, "%");
+}
+
 /**
- * Rows with the query's words in order, whatever Markdown or link target stands between them.
- * Scripts without letter case, such as Han, may not space their words, so each letter counts as one.
+ * The query's words in order, whatever Markdown or link target stands between them. Scripts
+ * without letter case, such as Han, may not space their words, so each letter counts as one.
+ * An accented letter is left open, as text may store the accent on its own.
  */
-function formattedMatch(query: string): Prisma.Sql {
-  const words = query.match(/[\p{Lu}\p{Ll}\p{M}\p{N}]+|\p{L}\p{M}*/gu) ?? [];
-  return Prisma.sql`m.blocks::text ILIKE ${`%${words.join("%")}%`}`;
+function shownTextPattern(query: string): string {
+  const plain = query.normalize("NFD").replace(/[\p{Lu}\p{Ll}]\p{M}+/gu, " ");
+  const words = plain.match(/[\p{Lu}\p{Ll}\p{N}]+|\p{L}\p{M}*/gu) ?? [];
+  return `%${words.join("%")}%`;
 }
 
 interface MessageScope {
@@ -103,6 +117,8 @@ interface SearchMessage {
   id: string;
   threadId: string;
   seq: number;
+  role: string;
+  runId: string | null;
   blocks: Prisma.JsonValue;
   botId?: string;
   botName?: string;
@@ -116,7 +132,7 @@ async function* messagePages(
   scope: MessageScope,
   signal?: AbortSignal,
 ) {
-  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m.blocks, ${scope.destination}`;
+  const select = Prisma.sql`SELECT m.id, m."threadId", m.seq, m.role, m."runId", m.blocks, ${scope.destination}`;
   const order = Prisma.sql`ORDER BY m."createdAt" DESC, m.id DESC`;
   const encryption = contentEncryptionOf(prisma);
   const open = async (rows: SearchMessage[]) =>
@@ -214,7 +230,7 @@ export async function querySpaceSearch(
   // The database side has to match the text the user typed, the way
   // `matchesSearchQuery` does in memory: a `%` or `_` would otherwise widen
   // the match, and a `\` would swallow the character after it.
-  const likeQuery = escapeSearchWildcards(query);
+  const likeQuery = anyQuote(escapeSearchWildcards(query));
 
   const conversationHits: SearchHit[] = [];
   const contentHits: SearchHit[] = [];
@@ -458,19 +474,12 @@ export async function querySpaceSearch(
     // Under Messages, bot chats and group chats get half each, so neither hides the other.
     const budget = textOnly && !inChat ? contentHits.length + limit / 2 : contentBudget;
     for await (const rows of messagePages(prisma, match, scope, signal)) {
-      for (const row of rows) {
-        pushMessageHits(storedMessageBlocks(row), {
-          botId: row.botId,
-          botName: row.botName,
-          groupId: row.groupId,
-          groupName: row.groupName,
-          messageId: row.id,
-          seq: row.seq,
-          query,
-          textOnly,
-          push: (hit) => pushInto(contentHits, hit, budget),
-        });
-      }
+      const found = rows.flatMap((row) => {
+        const hits = messageHits(row, query, textOnly);
+        return hits.length ? [{ ...row, hits }] : [];
+      });
+      for (const { hits } of await withoutPeerRunMessages(prisma, found))
+        for (const hit of hits) pushInto(contentHits, hit, budget);
       if (full()) return [...conversationHits, ...contentHits];
       if (contentHits.length >= budget) break;
     }
@@ -479,65 +488,61 @@ export async function querySpaceSearch(
   return [...conversationHits, ...contentHits].slice(0, limit);
 }
 
-function pushMessageHits(
-  blocks: MessageBlock[],
-  ctx: {
-    botId?: string;
-    botName?: string;
-    groupId?: string;
-    groupName?: string;
-    messageId: string;
-    seq: number;
-    query: string;
-    textOnly: boolean;
-    push: (hit: SearchHit) => void;
-  },
-) {
+function messageHits(row: SearchMessage, query: string, textOnly: boolean): SearchHit[] {
+  const blocks = storedMessageBlocks(row);
   // Discriminate on groupId (not name): empty group names must still target the group.
-  const destination = ctx.groupId
-    ? { groupId: ctx.groupId, groupName: ctx.groupName ?? "" }
-    : { botId: ctx.botId!, botName: ctx.botName! };
-  const title = ctx.groupId ? (ctx.groupName ?? "") : (ctx.botName ?? "");
+  const destination = row.groupId
+    ? { groupId: row.groupId, groupName: row.groupName ?? "" }
+    : { botId: row.botId!, botName: row.botName! };
+  const title = (row.groupId ? row.groupName : row.botName) ?? "";
+  const place = { messageId: row.id, seq: row.seq };
   const message = (snippet: string): SearchHit => ({
     kind: "message",
     ...destination,
     title,
     snippet,
-    messageId: ctx.messageId,
-    seq: ctx.seq,
+    ...place,
   });
-  // As stored, or as shown when a match runs across bold text or a link.
-  const matching = (text: string) =>
-    [text, plainTextFromMarkdown(text, { maxSource: text.length })].find((form) =>
-      matchesSearchQuery(ctx.query, form),
-    );
-  if (ctx.textOnly) {
-    const text = matching(shownMessageText({ blocks }));
-    if (text) ctx.push(message(snippetAroundMatch(text, ctx.query)));
-    return;
+  if (textOnly) {
+    const shown = matchingShownText({ role: row.role, blocks }, query);
+    return shown ? [message(snippetAroundMatch(shown, query))] : [];
   }
-  let messageHit = false;
+  const hits: SearchHit[] = [];
   for (const block of blocks) {
     if (block.kind !== "text") continue;
-    const text = matching(block.text);
-    if (text) {
-      ctx.push(message(snippetAroundMatch(text, ctx.query)));
-      messageHit = true;
-    }
-    for (const url of extractLinksFromText(block.text)) {
-      if (matchesSearchQuery(ctx.query, url)) {
-        ctx.push({
+    const text = matchingText(block.text, query);
+    if (text) hits.push(message(snippetAroundMatch(text, query)));
+    for (const url of extractLinksFromText(block.text))
+      if (matchesSearchQuery(query, url))
+        hits.push({
           kind: "link",
           ...destination,
           title: url,
-          snippet: snippetAroundMatch(block.text, ctx.query),
-          messageId: ctx.messageId,
-          seq: ctx.seq,
+          snippet: snippetAroundMatch(block.text, query),
+          ...place,
           url,
         });
-      }
-    }
   }
-  if (!messageHit && matchesSearchQuery(ctx.query, JSON.stringify(blocks)))
-    ctx.push(message(ctx.query));
+  if (
+    !hits.some((hit) => hit.kind === "message") &&
+    matchesSearchQuery(query, JSON.stringify(blocks))
+  )
+    hits.push(message(query));
+  return hits;
+}
+
+/** The text as stored when the query is in it, or else without the Markdown that splits a match. */
+function matchingText(text: string, query: string): string | undefined {
+  if (matchesSearchQuery(query, text)) return text;
+  const plain = plainTextFromMarkdown(text, { maxSource: text.length });
+  return matchesSearchQuery(query, plain) ? plain : undefined;
+}
+
+/** The message as the phone shows it, when the query is in it. */
+function matchingShownText(message: { role: string; blocks: MessageBlock[] }, query: string) {
+  const wanted = comparableLine(query);
+  // Reading Markdown in full is slow, so only a message that may match is read that way.
+  if (!matchingText(shownMessageText(message).normalize("NFC"), wanted)) return undefined;
+  const shown = phoneMessageLine(message);
+  return matchesSearchQuery(wanted, shown) ? shown : undefined;
 }

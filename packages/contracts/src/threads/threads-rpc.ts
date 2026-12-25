@@ -442,9 +442,9 @@ export const threadsRpc = {
       .input(
         z.object({
           q: z.string().max(SEARCH_QUERY_MAX_LENGTH),
-          /** Only hits of this kind. */
+          /** Only hits of this kind, unless a chat is given. */
           kind: SearchHitKindSchema.optional(),
-          /** Only messages in this bot's or group's chat whose own text matches. */
+          /** Only messages in this bot's or group's chat whose own text matches, whatever `kind` says. */
           botId: Id.optional(),
           groupId: Id.optional(),
         }),

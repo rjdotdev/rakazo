@@ -245,7 +245,12 @@ export function useThreadSync({
   const pendingJump = useRef<AbortController | null>(null);
   useEffect(() => () => pendingJump.current?.abort(), [botId, groupId, sessionEpoch]);
 
-  function applyMessageJump(target: { botId?: string; groupId?: string; messageId: string }) {
+  function applyMessageJump(target: {
+    botId?: string;
+    groupId?: string;
+    messageId: string;
+    words?: string;
+  }) {
     pendingJump.current?.abort();
     pendingJump.current = new AbortController();
     return applyThreadMessageJump(

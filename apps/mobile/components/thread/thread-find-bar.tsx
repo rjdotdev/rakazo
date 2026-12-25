@@ -19,15 +19,16 @@ export function ThreadFindBar({
   botId?: string;
   groupId?: string;
   focused: boolean;
-  onJump: (messageId: string) => Promise<void>;
+  onJump: (messageId: string, words: string) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
-  const { query, setQuery, position, step, error, retry, jumpError } = useThreadFind(
+  const find: ReturnType<typeof useThreadFind> = useThreadFind(
     groupId ? { groupId } : { botId },
-    onJump,
+    (messageId) => onJump(messageId, find.query),
   );
+  const { query, setQuery, position, step, error, retry, jumpError } = find;
   // Only the focused chat answers Back, so a screen opened over it still closes first.
   useBackPress(focused, onClose);
   const fallbackStyle = {
