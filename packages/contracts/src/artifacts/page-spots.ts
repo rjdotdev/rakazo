@@ -24,16 +24,16 @@ export const PageSpotSchema = z.strictObject({
 });
 export type PageSpot = z.infer<typeof PageSpotSchema>;
 
-const PageEditSchema = z.strictObject({
+/** Comments on a page that go with a message; what they say is in the message's text. */
+export const PageEditInputSchema = z.strictObject({
   pageId: Id,
-  version: z.number().int().positive(),
   spots: z.array(PageSpotSchema).min(1).max(PAGE_COMMENTS_MAX),
 });
-
-/** Comments on a page that go with a message; what they say is in the message's text. */
-export const PageEditInputSchema = PageEditSchema;
 export type PageEditInput = z.infer<typeof PageEditInputSchema>;
 
 /** The only places the turn this message starts may change, in the version it names. */
-export const PageEditBlock = PageEditSchema.extend({ kind: z.literal("page_edit") });
+export const PageEditBlock = PageEditInputSchema.extend({
+  kind: z.literal("page_edit"),
+  version: z.number().int().positive(),
+});
 export type PageEditBlock = z.infer<typeof PageEditBlock>;

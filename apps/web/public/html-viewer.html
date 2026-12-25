@@ -19,7 +19,7 @@ function guard() {
 }
 addEventListener("message", (event) => {
   const preview = document.getElementById("preview");
-  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set, read a live source, read or change one of its lists or make room for its height; only those pass up.
+  // A page asks the app to open a link, offer a reply, ask its bot, copy text, save what the reader set, read a live source, read or change one of its lists, say which part was picked for a comment or make room for its height; only those pass up.
   if (event.source === preview.contentWindow && parent !== window) {
     const data = event.data;
     // A click or key in the page also activates this shell, which the page cannot fake; the guard
@@ -61,6 +61,14 @@ addEventListener("message", (event) => {
       parent.postMessage({ type: data.type, id: data.id, source: data.source, read: data.read, change: data.change, gesture: fresh }, "*");
     } else if (data && data.type === "rakazo-page:state" && data.values && typeof data.values === "object") {
       parent.postMessage({ type: data.type, values: data.values }, "*");
+    } else if (data && data.type === "rakazo-page:comment-pick" && data.spot && typeof data.spot === "object") {
+      parent.postMessage({ type: data.type, spot: data.spot, path: data.path, words: data.words, rect: data.rect, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:comment-places" && Array.isArray(data.places)) {
+      parent.postMessage({ type: data.type, places: data.places.slice(0, 65) }, "*");
+    } else if (data && data.type === "rakazo-page:comment-key") {
+      parent.postMessage({ type: data.type, gesture: fresh }, "*");
+    } else if (data && data.type === "rakazo-page:scroll" && Number.isFinite(data.top)) {
+      parent.postMessage({ type: data.type, top: data.top }, "*");
     } else if (data && data.type === "rakazo-page:height" && Number.isFinite(data.height)) {
       const dimensions = { type: data.type, height: data.height };
       if (Number.isFinite(data.scrollHeight) && data.scrollHeight >= 0) {
@@ -123,6 +131,16 @@ addEventListener("message", (event) => {
   }
   if (event.data?.type === "rakazo-page:lists-changed") {
     preview.contentWindow.postMessage({ type: event.data.type }, "*");
+    return;
+  }
+  // Which places the owner commented on, never what the comments say.
+  if (event.data?.type === "rakazo-page:comments" && Array.isArray(event.data.items)) {
+    preview.contentWindow.postMessage({ type: event.data.type, on: event.data.on === true, items: event.data.items.slice(0, 65) }, "*");
+    return;
+  }
+  // A new version takes over where the one before it was scrolled to.
+  if (event.data?.type === "rakazo-page:resume" && Number.isFinite(event.data.top)) {
+    preview.contentWindow.postMessage({ type: event.data.type, top: event.data.top, changed: event.data.changed }, "*");
     return;
   }
   if (event.data?.type === "rakazo-page:scroll-preview" && Number.isFinite(event.data.top) && event.data.top >= 0) {

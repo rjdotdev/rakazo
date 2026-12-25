@@ -1,5 +1,6 @@
 import type { PageSpot } from "@rakazo/contracts";
 import { PAGE_CHANGED_MAX } from "@rakazo/contracts";
+import type { PagePick } from "./page-comments.js";
 
 /** An element of a page's source: where it is, a fingerprint of its text, and its tag. */
 export type PageMark = Pick<PageSpot, "start" | "end" | "hash"> & { name: string };
@@ -32,6 +33,18 @@ export function findPageSpot<T extends Pick<PageMark, "start" | "end" | "hash">>
     same.find((mark) => mark.start === spot.start && mark.end === spot.end) ??
     (same.length === 1 ? same[0] : undefined)
   );
+}
+
+/** Two picks of the same place are one comment. */
+export function pagePickKey({ spot, path, words }: PagePick): string {
+  return JSON.stringify([
+    spot.start,
+    spot.end,
+    spot.hash,
+    spot.repeat ?? 0,
+    path ?? [],
+    words ? spot.text : "",
+  ]);
 }
 
 type Range = Pick<PageMark, "start" | "end">;

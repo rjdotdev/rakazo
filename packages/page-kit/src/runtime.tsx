@@ -10,6 +10,9 @@ import {
   PAGE_KIT_COMPONENTS,
   PAGE_KIT_MODULE,
 } from "./components.js";
+import type { WordPicker } from "./comment-mode.js";
+import { startCommentMode } from "./comment-mode.js";
+import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";
@@ -27,6 +30,8 @@ type PageBoot = {
   images?: Record<string, string>;
   review?: boolean;
   commentLabel?: string;
+  /** The owner can comment on parts of the page; what the button on selected words says then. */
+  partCommentLabel?: string;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
   state?: unknown;
@@ -144,10 +149,17 @@ function reportSections(
     reviewAnchor: anchor,
     reviewAnchorOccurrence: anchorOccurrence,
     commentLabel,
+    partCommentLabel,
   }: PageBoot,
 ) {
   const targets = new Map<Element, PageSectionAnchor>();
-  if (commentLabel) installSelectionComment(host, commentLabel, targets);
+  let commenting: { label: string; words: WordPicker } | undefined;
+  if (partCommentLabel) {
+    const words: WordPicker = { on: false, pick: () => {} };
+    startCommentMode(host, words);
+    commenting = { label: partCommentLabel, words };
+  }
+  if (commentLabel) installSelectionComment(host, commentLabel, targets, commenting);
   let previous = "";
   let destination = anchor;
   let scheduled = false;
@@ -234,7 +246,7 @@ function mount(boot: PageBoot) {
 
 // Styled from the head, before the body exists, so the frame never paints an unstyled white.
 const style = document.createElement("style");
-style.textContent = PAGE_STYLES;
+style.textContent = PAGE_STYLES + COMMENT_CSS;
 document.head.append(style);
 
 window.RakazoPage = { mount };

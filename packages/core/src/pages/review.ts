@@ -2,6 +2,8 @@ import type { PageComment, PageImages, PageReview, PageSectionAnchor } from "@ra
 import { pageLink, quotePageContent } from "../messages/page-links.js";
 import { newClientId } from "../primitives/client-id.js";
 import { sliceWellFormed } from "../primitives/slice-well-formed.js";
+import type { PagePick } from "./page-comments.js";
+import { pagePickKey } from "./page-spots.js";
 
 type PageCommentDraft = Pick<PageComment, "version" | "body"> & PageSectionAnchor;
 export type PageCommentSubmission = PageCommentDraft & { submissionId: string };
@@ -118,18 +120,28 @@ export function selectionPlacement(
 export type PageCitation = PageSelection & {
   page: { id: string; title: string };
   comment?: string;
+  /** Set on a comment on a part of the page, which the bot is asked to change. */
+  pick?: PagePick;
+  /** The commented part is no longer on the page. */
+  lost?: true;
 };
 
-export function citationKey({ page, anchor, text }: PageCitation) {
-  return JSON.stringify([page.id, anchor.section, anchor.sectionOccurrence, text]);
+export function citationKey({ page, anchor, text, pick }: PageCitation) {
+  return pick
+    ? JSON.stringify([page.id, pagePickKey(pick)])
+    : JSON.stringify([page.id, anchor.section, anchor.sectionOccurrence, text]);
 }
 
 // A page passage isn't part of the transcript message that contains its card.
 export function pageCitationText(citations: readonly PageCitation[], pageId?: string) {
   return citations
-    .map(({ page, anchor, text, comment }) => {
-      const source = page.id === pageId ? anchor.section : `${pageLink(page)} · ${anchor.section}`;
-      return [quotePageContent(`${source}\n${text}`), comment?.trim()].filter(Boolean).join("\n\n");
+    .map(({ page, anchor, text, comment, pick }) => {
+      const source = [page.id === pageId ? "" : pageLink(page), pick ? "" : anchor.section]
+        .filter(Boolean)
+        .join(" · ");
+      return [quotePageContent([source, text].filter(Boolean).join("\n")), comment?.trim()]
+        .filter(Boolean)
+        .join("\n\n");
     })
     .join("\n\n");
 }

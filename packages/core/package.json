@@ -210,6 +210,16 @@
       "development": "./src/pages/review.ts",
       "default": "./src/pages/review.ts"
     },
+    "./page-comments": {
+      "types": "./src/pages/page-comments.ts",
+      "development": "./src/pages/page-comments.ts",
+      "default": "./src/pages/page-comments.ts"
+    },
+    "./slice-well-formed": {
+      "types": "./src/primitives/slice-well-formed.ts",
+      "development": "./src/primitives/slice-well-formed.ts",
+      "default": "./src/primitives/slice-well-formed.ts"
+    },
     "./page-spots": {
       "types": "./src/pages/page-spots.ts",
       "development": "./src/pages/page-spots.ts",

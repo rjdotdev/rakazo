@@ -1,10 +1,13 @@
 import type { PageSectionAnchor } from "@rakazo/contracts";
 import { selectionComment, selectionPlacement } from "@rakazo/core/page-review";
+import type { WordPicker } from "../comment-mode.js";
 
 export function installSelectionComment(
   host: HTMLElement,
   label: string,
   targets: Map<Element, PageSectionAnchor>,
+  /** In comment mode the button points at the words for a comment instead of citing them. */
+  commenting?: { label: string; words: WordPicker },
 ) {
   const button = document.createElement("button");
   button.type = "button";
@@ -39,6 +42,7 @@ export function installSelectionComment(
       rect.top >= window.innerHeight - bottomInset ||
       !rect.width;
     if (button.hidden || !rect) return;
+    button.textContent = commenting?.words.on ? commenting.label : label;
     const { left, top, above } = selectionPlacement(
       {
         top: rect.top - topInset,
@@ -59,6 +63,12 @@ export function installSelectionComment(
     if (!range) return;
     const selected = window.getSelection()!.toString().trim();
     if (!selected) return;
+    if (commenting?.words.on) {
+      commenting.words.pick(selected, range);
+      window.getSelection()?.removeAllRanges();
+      button.hidden = true;
+      return;
+    }
     let anchor: PageSectionAnchor | undefined;
     for (const [heading, target] of targets) {
       const section = heading.closest("section");

@@ -123,6 +123,8 @@ export function pageViewerDocument(input: {
   lists?: boolean;
   review?: boolean;
   commentLabel?: string;
+  /** Lets the owner comment on parts of the page; what the button on selected words says then. */
+  partCommentLabel?: string;
   reviewAnchor?: string;
   reviewAnchorOccurrence?: number;
   topInset?: number;
@@ -141,6 +143,7 @@ export function pageViewerDocument(input: {
     lang: input.lang,
     review: input.review || undefined,
     commentLabel: input.commentLabel,
+    partCommentLabel: input.partCommentLabel,
     reviewAnchor: input.review ? input.reviewAnchor : undefined,
     reviewAnchorOccurrence: input.review ? input.reviewAnchorOccurrence : undefined,
     state: input.state,
