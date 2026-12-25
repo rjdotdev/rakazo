@@ -32,7 +32,6 @@ import {
 } from "../../runtime/context/history-speakers.js";
 import { loadAgentScratchpadContext } from "../../runtime/context/scratchpad-context.js";
 import { mapTurnTranscript } from "../../runtime/pi/pi-runtime-transcript.js";
-import { loadAgentTicketContext } from "../../tasks/ticket-context.js";
 import type { RunHold } from "../lifecycle/run-attempt.js";
 import { isUserProgressClientNonce } from "../lifecycle/user-progress.js";
 import { loadCurrentTurnImages } from "../turn/run-turn-images.js";
@@ -336,7 +335,6 @@ export async function loadTurnContext(
     routineInstructions,
     task,
     thread,
-    ticketBoardEnabled,
   } = parts.records;
   const savedContextHidden = nonOwnerChatRun;
   // Expand only the saved instructions. A watch's event data cannot select skills.
@@ -431,7 +429,6 @@ export async function loadTurnContext(
     currentTurnImages,
     memoryResult,
     scratchpadContext,
-    ticketContext,
     recalled,
     currentRunImageMessages,
   ] = await Promise.all([
@@ -457,14 +454,6 @@ export async function loadTurnContext(
             spaceId: run.spaceId,
             botId: bot.id,
             memberUserId: parts.records.privateMemberUserId,
-          }),
-        ),
-    savedContextHidden || !ticketBoardEnabled
-      ? Promise.resolve(undefined)
-      : parts.timing.measure("tickets", () =>
-          loadAgentTicketContext(deps, {
-            spaceId: run.spaceId,
-            text: routinePrompt ?? task.prompt,
           }),
         ),
     recallPromise,
@@ -533,7 +522,6 @@ export async function loadTurnContext(
     memoryDocuments: memoryResult.documents,
     nativeMemoryEnabled: !savedContextHidden,
     scratchpadContext,
-    ticketContext,
     routinePrompt,
     semanticMemoryEnabled,
     recalledMemories,
