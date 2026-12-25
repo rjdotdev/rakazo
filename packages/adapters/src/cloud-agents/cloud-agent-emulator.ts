@@ -90,7 +90,7 @@ export class CursorCloudAgentEmulator {
       return Response.json(
         listing[2]
           ? { url: `${ARTIFACT_ORIGIN}/${listing[1]}/${url.searchParams.get("path")}` }
-          : { items: [...files.keys()].map((path) => ({ path })) },
+          : { items: [...files].map(([path, file]) => ({ path, sizeBytes: file.byteLength })) },
       );
     const match = /^\/v1\/agents\/([^/]+)(?:\/runs(?:\/([^/]+)(\/cancel)?)?)?$/.exec(url.pathname);
     const agent = match && this.agents.get(decodeURIComponent(match[1]!));

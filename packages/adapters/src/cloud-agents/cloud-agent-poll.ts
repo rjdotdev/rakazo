@@ -7,7 +7,13 @@ import type {
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import { cloudAgentHttpsUrl, deadlineSignal, inferAttachmentMimeType } from "@rakazo/core";
+import {
+  cloudAgentHttpsUrl,
+  deadlineSignal,
+  inferAttachmentMimeType,
+  mapConcurrent,
+  withAbort,
+} from "@rakazo/core";
 import type { CloudAgent, HeldLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -35,6 +41,8 @@ const LEASE_MS = 90_000;
 /** A demo video outlasts one status check, so copying files has its own limit. */
 const FILES_MS = 2 * 60_000;
 const MAX_FILES = 10;
+/** One stalled file leaves room for the rest, and each file being copied is held in memory. */
+const FILES_AT_ONCE = 3;
 
 type Polled = CloudAgent & { lease: HeldLease };
 type FileBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
@@ -108,7 +116,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           deps,
           agent,
           {
-            ...snapshotData(snapshot),
+            ...startedData(provider, snapshot),
             remoteId: snapshot.id,
             launchRequest: {},
             cancelRequested: abandoned || agent.cancelRequested,
@@ -169,6 +177,9 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
         await retryPoll(deps, agent);
         return;
       }
+      // The run may have ended by itself before the stop reached it.
+      const files =
+        pending || abandoned ? [] : await saveFiles(deps, agent, provider, snapshot, card);
       await finishPoll(
         deps,
         agent,
@@ -179,6 +190,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           followupDispatchedAt: null,
         },
         abandoned,
+        files,
       );
       return;
     }
@@ -191,7 +203,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           return;
         }
         await finishPoll(deps, agent, {
-          ...snapshotData(snapshot),
+          ...startedData(provider, snapshot),
           followup: Prisma.DbNull,
           followupDispatchedAt: null,
         });
@@ -211,7 +223,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
           if (!snapshot.latestRunId || snapshot.latestRunId === latestRunId)
             throw new Error("Cloud agent follow-up did not identify a new run");
           await finishPoll(deps, agent, {
-            ...snapshotData(snapshot),
+            ...startedData(provider, snapshot),
             followup: Prisma.DbNull,
             followupDispatchedAt: null,
           });
@@ -304,6 +316,15 @@ function snapshotData(snapshot: CloudAgentSnapshot): Prisma.CloudAgentUpdateMany
   };
 }
 
+/**
+ * A launch or follow-up can turn out to have ended by the time its run is known. It stays running
+ * until the next check of that run, which ends it with its files.
+ */
+function startedData(provider: CloudAgentProvider, snapshot: CloudAgentSnapshot) {
+  const data = snapshotData(snapshot);
+  return provider.files && snapshot.status !== "cancelled" ? { ...data, status: "running" } : data;
+}
+
 /** Copy the files an ended run's report cites. One that cannot be copied is left out. */
 async function saveFiles(
   deps: CloudAgentDeps,
@@ -316,6 +337,8 @@ async function saveFiles(
   const { runId } = card;
   if (!artifacts || !runId || !provider.files || !snapshot.report) return [];
   if (snapshot.status === "running" || snapshot.status === "cancelled") return [];
+  // A stop pressed after the run's end was recorded finds its files already shown.
+  if (agent.status !== "running") return [];
   const { spaceId, userId, botId } = agent;
   const owner = { operationId: agent.id, spaceId, userId, botId };
   const signal = deadlineSignal(FILES_MS, agent.lease.signal);
@@ -331,38 +354,46 @@ async function saveFiles(
   const files = cited
     .flatMap((file) => {
       const type = inferAttachmentMimeType(file.path);
-      return type ? [{ ...file, type }] : [];
+      const maxBytes =
+        type === "video/mp4"
+          ? GENERATED_VIDEO_MAX_BYTES
+          : (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
+      return type && (file.size ?? 0) <= maxBytes ? [{ ...file, type, maxBytes }] : [];
     })
     .sort((a, b) => rank(a.type) - rank(b.type))
     .slice(0, MAX_FILES);
-  const saved: FileBlock[] = [];
-  for (const file of files) {
-    const maxUploadSizeBytes =
-      file.type === "video/mp4"
-        ? GENERATED_VIDEO_MAX_BYTES
-        : (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
+  // Downloads overlap but saves take turns, so a chat cleared during one save stops the rest.
+  let saving: Promise<unknown> = Promise.resolve();
+  const saved = await mapConcurrent(files, FILES_AT_ONCE, async (file) => {
     try {
-      const { block } = await attachWorkspaceFileToThread(
-        { ...deps, artifacts, maxUploadSizeBytes },
-        {
-          ...owner,
-          groupId: card.thread.groupId ?? undefined,
-          runId,
-          filePath: file.path,
-          bytes: await file.read(maxUploadSizeBytes),
-          // Clearing a private chat deletes the run that marks its files private.
-          onAttached: async (tx) => {
-            await tx.message.findUniqueOrThrow({ where: { id: card.id }, select: { id: true } });
+      const bytes = await file.read(file.maxBytes);
+      const attached = saving.then(() =>
+        attachWorkspaceFileToThread(
+          { ...deps, artifacts, maxUploadSizeBytes: file.maxBytes },
+          {
+            ...owner,
+            groupId: card.thread.groupId ?? undefined,
+            runId,
+            filePath: file.path,
+            bytes,
+            onAttached: async (tx) => {
+              // A save that outlasts the limit is not shown, so it must not be kept either.
+              signal.throwIfAborted();
+              // Clearing a private chat deletes the run that marks its files private.
+              await tx.message.findUniqueOrThrow({ where: { id: card.id }, select: { id: true } });
+            },
           },
-        },
+        ),
       );
-      saved.push(block);
+      saving = Promise.allSettled([attached]);
+      return [(await withAbort(attached, signal)).block];
     } catch {
       // The error can hold a signed link, so only the failure is logged.
       getLogger().warn("cloud agent file not copied");
+      return [];
     }
-  }
-  return saved;
+  });
+  return saved.flat();
 }
 
 function rejectedStatus(error: CloudAgentRequestRejected) {

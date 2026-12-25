@@ -43,6 +43,8 @@ export interface CloudAgentSnapshot {
 
 export interface CloudAgentFile {
   path: string;
+  /** In bytes, when the provider lists it. */
+  size?: number;
   read(maxBytes: number): Promise<Uint8Array>;
 }
 

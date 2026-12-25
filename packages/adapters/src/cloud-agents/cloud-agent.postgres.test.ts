@@ -642,6 +642,185 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await asSystem(prisma).message.count({ where: { threadId: h.thread.id } })).toBe(0);
       expect((await h.state(id)).nextPollAt).toBeNull();
     });
+
+    const shot = {
+      report: cite("shot.png"),
+      artifacts: { "artifacts/shot.png": bytes },
+    };
+    const posted = async (h: Awaited<ReturnType<typeof setup>>) =>
+      (
+        await asSystem(prisma).message.findMany({
+          where: { threadId: h.thread.id },
+          orderBy: { seq: "asc" },
+        })
+      ).flatMap((row) =>
+        (row.blocks as Array<{ kind: string; name?: string }>).map(
+          (block) => block.name ?? block.kind,
+        ),
+      );
+    const ended = { status: "finished", nextPollAt: null, cancelRequested: false };
+
+    it("shows the files of a run that ended before its lost launch was recovered", async () => {
+      const h = await setup();
+      const id = await h.launch();
+      h.wire.loseNextLaunchResponse = true;
+      await h.poll(id);
+      h.wire.complete([...h.wire.agents.keys()][0]!, shot);
+      await h.poll(id);
+      await h.poll(id);
+      expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+      expect(await h.state(id)).toMatchObject(ended);
+      expect(h.wire.agents.size).toBe(1);
+      expect(await h.wakes()).toHaveLength(1);
+    });
+
+    it.each(["was recovered", "was answered"])(
+      "shows the files of a follow-up that ended before it %s",
+      async (when) => {
+        const { h, id, end } = await launched();
+        await end([]);
+        const remoteId = (await h.state(id)).remoteId!;
+        await h.tool("reply", { id, prompt: "Again" });
+        if (when === "was recovered") {
+          h.wire.loseNextReplyResponse = true;
+          await h.poll(id);
+          h.wire.complete(remoteId, shot);
+        } else
+          h.connection.provider = new CursorCloudAgentProvider({
+            apiKey: "fake-key",
+            fetch: async (input, init) => {
+              const response = await h.wire.fetch(input, init);
+              if (init?.method !== "POST") return response;
+              const { run } = (await response.json()) as { run: object };
+              h.wire.complete(remoteId, shot);
+              return Response.json({ run: { ...run, status: "FINISHED", result: shot.report } });
+            },
+          });
+        await h.poll(id);
+        await h.poll(id);
+        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await h.state(id)).toMatchObject({ ...ended, followup: null });
+        expect(await h.runs(id)).toHaveLength(2);
+        expect(await h.wakes()).toHaveLength(2);
+      },
+    );
+
+    it.each([
+      ["before its end was seen", false],
+      ["while they were copied", true],
+    ])(
+      "shows the files of a run that had ended when Stop was pressed %s",
+      async (_when, copying) => {
+        const { h, id, end } = await launched();
+        await end([]);
+        await h.tool("reply", { id, prompt: "Again" });
+        await h.poll(id);
+        if (copying)
+          vi.mocked(h.deps.artifacts.put).mockImplementationOnce(async () => {
+            await h.tool("cancel", { id });
+            return { id: randomUUID(), hash: "test" };
+          });
+        else await h.tool("cancel", { id });
+        await end(["shot.png"]);
+        if (copying) await h.poll(id);
+        expect(await h.state(id)).toMatchObject(ended);
+        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await h.wakes()).toHaveLength(2);
+        await h.tool("cancel", { id });
+        await h.poll(id);
+        expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
+        expect(await h.wakes()).toHaveLength(2);
+      },
+    );
+
+    it("gives no place to a file listed as too large", async () => {
+      const { h, id, names } = await launched();
+      Object.assign(h.deps, { maxUploadSizeBytes: bytes.byteLength });
+      const files = Array.from({ length: 10 }, (_, index) => `shot-${index}.png`);
+      h.wire.complete((await h.state(id)).remoteId!, {
+        report: cite("large.png", ...files),
+        artifacts: Object.fromEntries([
+          ["artifacts/large.png", new Uint8Array(bytes.byteLength + 1)],
+          ...files.map((name) => [`artifacts/${name}`, bytes]),
+        ]),
+      });
+      await h.poll(id);
+      expect(await names()).toEqual(["cloud_agent", ...files]);
+    });
+
+    /** Stands in for the copy's two minutes, which end when the test says so. */
+    function copyLimit() {
+      const limit = new AbortController();
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const spy = vi
+        .spyOn(AbortSignal, "timeout")
+        .mockImplementation((ms) => (ms === 2 * 60_000 ? limit.signal : timeout(ms)));
+      return { end: () => limit.abort(), restore: () => spy.mockRestore() };
+    }
+    const stalling = (h: Awaited<ReturnType<typeof setup>>, started = () => {}) =>
+      new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (input, init) => {
+          if (!/^https:\/\/8\.8\.8\.8\/.*stalled/.test(String(input)))
+            return h.wire.fetch(input, init);
+          started();
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+          });
+        },
+      });
+
+    it("ends the run once when a download outlasts the copy's limit", async () => {
+      const { h, id, end, names } = await launched();
+      const limit = copyLimit();
+      h.connection.provider = stalling(h, limit.end);
+      try {
+        await end(["stalled.png"]);
+      } finally {
+        limit.restore();
+      }
+      await h.poll(id);
+      expect(await h.state(id)).toMatchObject(ended);
+      expect(await names()).toEqual(["cloud_agent"]);
+      expect(await h.wakes()).toHaveLength(1);
+    });
+
+    it("copies the other files while one download stalls", async () => {
+      const { h, id, end, names } = await launched();
+      const limit = copyLimit();
+      h.connection.provider = stalling(h);
+      h.deps.events.publishSpaceChange.mockImplementation(async () => {
+        if (h.deps.events.publishSpaceChange.mock.calls.length === 3) setImmediate(limit.end);
+      });
+      try {
+        await end(["stalled.png", "notes.txt", "demo.mp4", "shot.png"]);
+      } finally {
+        limit.restore();
+      }
+      expect(await names()).toEqual(["cloud_agent", "shot.png", "demo.mp4", "notes.txt"]);
+      expect(await h.state(id)).toMatchObject(ended);
+    }, 10_000);
+
+    it("ends the run when storage outlasts the copy's limit, and drops the late save", async () => {
+      const { h, id, end, names } = await launched();
+      const limit = copyLimit();
+      const stored = deferred<{ id: string; hash: string }>();
+      vi.mocked(h.deps.artifacts.put).mockImplementationOnce(() => {
+        limit.end();
+        return stored.promise;
+      });
+      try {
+        await end(["shot.png"]);
+      } finally {
+        limit.restore();
+      }
+      expect(await h.state(id)).toMatchObject(ended);
+      expect(await h.wakes()).toHaveLength(1);
+      stored.resolve({ id: "late", hash: "test" });
+      await vi.waitFor(() => expect(h.deps.artifacts.remove).toHaveBeenCalledOnce());
+      expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(0);
+      expect(await names()).toEqual(["cloud_agent"]);
+    }, 10_000);
   });
 
   it("cancels the known follow-up run even when latest agent metadata is stale", async () => {

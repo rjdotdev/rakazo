@@ -141,6 +141,17 @@ describe("Cursor HTTP boundary", () => {
     expect(await files[0]!.read(3)).toEqual(bytes);
     await expect(files[0]!.read(2)).rejects.toThrow();
   });
+  it("lists files with or without a usable size", async () => {
+    const paths = ["artifacts/a.png", "artifacts/b.png", "artifacts/c.png"];
+    const sizes = [{ sizeBytes: 3 }, {}, { sizeBytes: null }];
+    const provider = new CursorCloudAgentProvider({
+      apiKey: "fake-key",
+      fetch: async () =>
+        Response.json({ items: paths.map((path, index) => ({ path, ...sizes[index] })) }),
+    });
+    const files = await provider.files("test-agent", paths.join(" "), context);
+    expect(files.map((file) => file.size)).toEqual([3, undefined, undefined]);
+  });
   it("reports a follow-up whose pre-send read failed as never sent", async () => {
     const wire = new CursorCloudAgentEmulator();
     const provider = new CursorCloudAgentProvider({ apiKey: "fake-key", fetch: wire.fetch });
