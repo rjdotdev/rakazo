@@ -39,6 +39,10 @@ vi.mock("../../lib/artifacts/artifact-open", () => ({
 vi.mock("../native/native-symbol", () => ({
   NativeSymbol: () => createElement("span", { "data-icon": "" }),
 }));
+vi.mock("../ui/load-failure", () => ({
+  LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) =>
+    createElement("button", { type: "button", onClick: onRetry }, message),
+}));
 
 const pictures = ["one.png", "two.png", "three.png"].map((name, index) => ({
   artifactId: `image-${index}`,
@@ -82,12 +86,20 @@ it("stacks a message's pictures behind one another and says how many there are",
   expect(onOpen).toHaveBeenCalledTimes(1);
 });
 
-it("shows a placeholder icon without the raw file name when a picture could not load", async () => {
+it("says on the first card that it could not load, without the raw file name, and tries again", async () => {
   vi.mocked(imageArtifactPreview).mockRejectedValue(new Error("gone"));
   const { container } = await render([pictures[0]!, pictures[1]!]);
   await act(async () => {});
   expect(container.textContent).not.toContain("one.png");
   expect(container.textContent).not.toContain("two.png");
-  // Two card error icons plus the stack caption icon.
-  expect(container.querySelectorAll("[data-icon]")).toHaveLength(3);
+  // The error icon of the card behind plus the stack caption icon.
+  expect(container.querySelectorAll("[data-icon]")).toHaveLength(2);
+  expect(container.querySelectorAll("button")).toHaveLength(1);
+  expect(container.textContent).toContain("Could not load image");
+  vi.mocked(imageArtifactPreview).mockResolvedValue({
+    uri: "file:///picture.png",
+    size: { width: 240, height: 320 },
+  });
+  await act(async () => container.querySelector("button")!.click());
+  expect(container.querySelectorAll("[data-picture]")).toHaveLength(1);
 });

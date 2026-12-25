@@ -15,6 +15,7 @@ import { mobileTokens, resolveMobileAppearance } from "../../lib/appearance/appe
 import type { ImageArtifactPreviewTarget } from "../../lib/artifacts/artifact-gallery";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { NativeSymbol } from "../native/native-symbol";
+import { LoadFailure } from "../ui/load-failure";
 import { useImagePreview } from "./use-image-preview";
 
 /** How far each card behind the first one peeks out, and how far it leans. */
@@ -84,7 +85,12 @@ export function ImageAttachmentDeck({
               ]}
             >
               <View style={[styles.cardClip, { borderColor: tokens.border }]}>
-                <DeckCard target={threadTarget} image={image} labelColor={tokens.mutedForeground} />
+                <DeckCard
+                  target={threadTarget}
+                  image={image}
+                  labelColor={tokens.mutedForeground}
+                  front={index === 0}
+                />
               </View>
             </Pressable>
           ))}
@@ -108,18 +114,23 @@ function DeckCard({
   target,
   image,
   labelColor,
+  front,
 }: {
   target: MobileArtifactTarget;
   image: ImageArtifactPreviewTarget;
   labelColor: string;
+  /** The cards behind the first have no room for a message. */
+  front: boolean;
 }) {
   const { t } = useLingui();
-  const { preview } = useImagePreview(target, image.artifactId, image.mimeType);
+  const { preview, retry } = useImagePreview(target, image.artifactId, image.mimeType);
 
   if (preview.status !== "ready") {
     return (
       <View style={styles.placeholder}>
-        {preview.status === "error" ? (
+        {preview.status === "error" && front ? (
+          <LoadFailure centered message={t`Could not load image`} onRetry={retry} />
+        ) : preview.status === "error" ? (
           <NativeSymbol ios="photo" android="image-outline" size={24} color={labelColor} />
         ) : (
           <ActivityIndicator color={labelColor} accessibilityLabel={t`Loading image…`} />

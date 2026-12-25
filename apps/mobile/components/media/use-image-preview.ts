@@ -39,6 +39,7 @@ export function useImagePreview(
   const cached = useSyncExternalStore(subscribe, getSnapshot);
   const key = JSON.stringify([ownerKind, ownerId, artifactId, mimeType, cached?.uri]);
   const [result, setResult] = useState<{ key: string; preview: SettledPreview } | undefined>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (cached) return;
@@ -55,7 +56,7 @@ export function useImagePreview(
     return () => {
       cancelled = true;
     };
-  }, [key, ownerKind, ownerId, artifactId, mimeType, cached]);
+  }, [key, ownerKind, ownerId, artifactId, mimeType, cached, attempt]);
 
   const preview =
     result?.key === key && result.preview.status === "error"
@@ -69,5 +70,9 @@ export function useImagePreview(
   return {
     preview,
     recordError: (error: unknown) => setResult({ key, preview: { status: "error", error } }),
+    retry: () => {
+      setResult(undefined);
+      setAttempt((count) => count + 1);
+    },
   };
 }

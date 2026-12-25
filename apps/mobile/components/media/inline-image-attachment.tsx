@@ -5,14 +5,13 @@ import {
   Image,
   Pressable,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from "react-native";
 import { mobileTokens } from "../../lib/appearance/appearance";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { fitImageSize } from "../../lib/messages/inline-image";
-import { NativeSymbol } from "../native/native-symbol";
+import { LoadFailure } from "../ui/load-failure";
 import { useImagePreview } from "./use-image-preview";
 
 const MAX_INLINE_HEIGHT = 360;
@@ -42,7 +41,7 @@ export function InlineImageAttachment({
   const tokens = mobileTokens();
   const { width: windowWidth } = useWindowDimensions();
   const maxWidth = Math.min(Math.round(windowWidth * 0.68), 400);
-  const { preview: state } = useImagePreview(threadTarget, artifactId, mimeType);
+  const { preview: state, retry } = useImagePreview(threadTarget, artifactId, mimeType);
 
   const canOpen = state.status !== "loading";
   const openLabel = canOpen ? t`Open image ${name}` : undefined;
@@ -78,15 +77,7 @@ export function InlineImageAttachment({
             accessibilityLabel={t`Loading image…`}
           />
         ) : (
-          <View style={styles.fallback}>
-            <NativeSymbol
-              ios="photo"
-              android="image-outline"
-              size={20}
-              color={tokens.mutedForeground}
-            />
-            <Text style={[styles.hint, { color: tokens.mutedForeground }]}>{t`Tap to open`}</Text>
-          </View>
+          <LoadFailure centered message={t`Could not load image`} onRetry={retry} />
         )}
       </View>
     </Pressable>
@@ -104,9 +95,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  fallback: {
-    alignItems: "center",
-    gap: 6,
-  },
-  hint: { fontSize: 13 },
 });

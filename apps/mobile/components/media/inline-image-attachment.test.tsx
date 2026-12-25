@@ -35,8 +35,9 @@ vi.mock("../../lib/artifacts/artifact-open", () => ({
   peekImageArtifactPreview: vi.fn(() => undefined),
   subscribeImageArtifactPreview: vi.fn(() => () => undefined),
 }));
-vi.mock("../native/native-symbol", () => ({
-  NativeSymbol: () => createElement("span", { "data-icon": "" }),
+vi.mock("../ui/load-failure", () => ({
+  LoadFailure: ({ message, onRetry }: { message: string; onRetry: () => void }) =>
+    createElement("button", { type: "button", onClick: onRetry }, message),
 }));
 
 beforeEach(() => {
@@ -102,7 +103,12 @@ it.each(["failed", "ready"] as const)(
       expect(container.querySelector('[aria-label="Loading image…"]')).toBeNull();
       expect(container.textContent).not.toContain(name);
       if (outcome === "failed") {
-        expect(container.textContent).toContain("Tap to open");
+        expect(container.textContent).toBe("Could not load image");
+        const again = deferred<Awaited<ReturnType<typeof imageArtifactPreview>>>();
+        vi.mocked(imageArtifactPreview).mockReturnValue(again.promise);
+        await act(async () => container.querySelector("button")!.click());
+        expect(imageArtifactPreview).toHaveBeenCalledTimes(2);
+        expect(container.querySelector('[aria-label="Loading image…"]')).not.toBeNull();
         vi.mocked(peekImageArtifactPreview).mockReturnValue({
           uri: "file:///replacement.png",
           size: { width: 50, height: 40 },
