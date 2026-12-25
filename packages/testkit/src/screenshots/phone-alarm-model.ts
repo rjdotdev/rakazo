@@ -25,7 +25,7 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "Wake me at 7",
     tool: "set_alarm",
-    args: { hour: 7, minute: 0, label: "Wake up" },
+    args: { time: "07:00", label: "Wake up" },
     asked: (now) =>
       `I asked your phone for an alarm at 7:00 ${day(7, 0, now)}. It did not confirm it, so please check your Clock app.`,
     noClock: "The alarm is not set: this phone has no Clock app that takes alarms from Rakazo.",
@@ -33,7 +33,7 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "20 minutes for the pasta",
     tool: "start_timer",
-    args: { seconds: 1200, label: "Pasta" },
+    args: { minutes: 20, label: "Pasta" },
     asked: () =>
       "I asked your phone for a 20-minute pasta timer. It did not confirm it, so please check your Clock app.",
     noClock: "The timer is not running: this phone has no Clock app that takes timers from Rakazo.",
@@ -41,7 +41,7 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "Set an alarm for 6:15",
     tool: "set_alarm",
-    args: { hour: 6, minute: 15, label: "Alarm" },
+    args: { time: "06:15", label: "Alarm" },
     asked: () => "I asked your phone for an alarm at 6:15. Please check your Clock app.",
     noClock: "The alarm is not set: this phone has no Clock app that takes alarms from Rakazo.",
   },
@@ -56,7 +56,7 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "Remind me at 7:45 about the recycling",
     tool: "set_alarm",
-    args: { hour: 7, minute: 45, label: LONG_ALARM_LABEL },
+    args: { time: "07:45", label: LONG_ALARM_LABEL },
     asked: (now) =>
       `I asked your phone for an alarm at 7:45 ${day(7, 45, now)}. It did not confirm it, so please check your Clock app.`,
     noClock: "The alarm is not set: this phone has no Clock app that takes alarms from Rakazo.",
@@ -64,14 +64,14 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "Wake me at 9:30",
     tool: "set_alarm",
-    args: { hour: 9, minute: 30, label: "Late start" },
+    args: { time: "09:30", label: "Late start" },
     asked: () => "I asked your phone for an alarm at 9:30. Please check your Clock app.",
     noClock: "The alarm is not set: this phone has no Clock app that takes alarms from Rakazo.",
   },
   {
     ask: "Weck mich um 7",
     tool: "set_alarm",
-    args: { hour: 7, minute: 0, label: "Aufstehen" },
+    args: { time: "07:00", label: "Aufstehen" },
     asked: (now) =>
       `Ich habe dein Handy um einen Wecker für ${day(7, 0, now) === "today" ? "heute" : "morgen"} um 7:00 Uhr gebeten. Es hat ihn nicht bestätigt, also sieh bitte in deiner Uhr-App nach.`,
     noClock: "Der Wecker ist nicht gestellt: Auf diesem Handy gibt es keine passende Uhr-App.",
@@ -79,7 +79,7 @@ const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
   {
     ask: "20 Minuten Timer, bitte: Pasta",
     tool: "start_timer",
-    args: { seconds: 1200, label: "Pasta" },
+    args: { minutes: 20, label: "Pasta" },
     asked: () =>
       "Ich habe dein Handy um einen Timer über 20 Minuten für die Pasta gebeten. Es hat ihn nicht bestätigt, also sieh bitte in deiner Uhr-App nach.",
     noClock: "Der Timer läuft nicht: Auf diesem Handy gibt es keine passende Uhr-App.",
