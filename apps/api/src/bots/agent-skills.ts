@@ -11,7 +11,13 @@ import {
   signalRenamedRoutines,
   skillFileAt,
 } from "@rakazo/adapters";
-import type { Actor, AgentSkill, AgentSkillEdit, AgentSkillSource } from "@rakazo/contracts";
+import type {
+  Actor,
+  AgentSkill,
+  AgentSkillEdit,
+  AgentSkillLastEdit,
+  AgentSkillSource,
+} from "@rakazo/contracts";
 import { UpdateAgentSkillInput } from "@rakazo/contracts";
 import type { SkillSource } from "@rakazo/core";
 import {
@@ -331,6 +337,14 @@ export function createAgentSkillsService(
     return { skill, edits: readSkillEdits(skillId, skill.edits) };
   }
 
+  async function editorNames(edits: ReturnType<typeof readSkillEdits>) {
+    const members = await loadMessageAuthors(
+      prisma,
+      edits.map((edit) => edit.userId),
+    );
+    return edits.map((edit) => edit.botName ?? members.get(edit.userId ?? "")?.name);
+  }
+
   const service = {
     async list(actor: Actor): Promise<Omit<AgentSkill, "content">[]> {
       const [rows, hidden] = await Promise.all([
@@ -590,14 +604,11 @@ export function createAgentSkillsService(
     async history(actor: Actor, skillId: string): Promise<AgentSkillEdit[]> {
       const { skill, edits } = await skillEdits(actor, skillId);
       const latestByBot = edits.find((edit) => edit.botName)?.id;
-      const members = await loadMessageAuthors(
-        prisma,
-        edits.map((edit) => edit.userId),
-      );
-      return edits.map((edit) => ({
+      const names = await editorNames(edits);
+      return edits.map((edit, index) => ({
         id: edit.id,
         path: edit.path,
-        editorName: edit.botName ?? members.get(edit.userId ?? "")?.name,
+        editorName: names[index],
         createdAt: edit.createdAt,
         undone: edit.undone,
         canToggle:
@@ -605,6 +616,12 @@ export function createAgentSkillsService(
           textAt(skill, edit.path) === (edit.undone ? edit.before : edit.after),
         ...diffSkillLines(edit.before, edit.after),
       }));
+    },
+
+    async lastEdit(actor: Actor, skillId: string): Promise<AgentSkillLastEdit> {
+      const { edits } = await skillEdits(actor, skillId);
+      const latest = edits.find((edit) => !edit.undone);
+      return latest ? { editorName: (await editorNames([latest]))[0] } : null;
     },
 
     async setEditUndone(

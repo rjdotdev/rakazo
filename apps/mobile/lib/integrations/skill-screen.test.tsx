@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -8,7 +9,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SkillScreen from "../../app/(settings)/skill";
 import SkillChangesScreen from "../../app/(settings)/skill/changes";
 import { announceToScreenReader } from "../native/announce";
-import { queryClient } from "../query/query";
+import { queryClient, refreshRpcQueriesAfterInFlight } from "../query/query";
 
 vi.mock("../spaces/organizations", () => ({
   useOrganizations: () => ({}),
@@ -43,7 +44,9 @@ const mocks = vi.hoisted(() => ({
   params: {} as { id?: string },
   options: {} as { title?: string; headerRight?: () => ReactNode },
   back: vi.fn(),
+  push: vi.fn(),
   rpc: vi.fn(),
+  lastEdit: vi.fn(),
   alert: vi.fn(),
   t: (text: string, values?: Record<string, unknown>) =>
     text.replace(/\{(\w+)\}/g, (_, key: string) => String(values?.[key] ?? "")),
@@ -59,7 +62,8 @@ vi.mock("../native/native", () => ({
   useThemedStyles: (create: () => unknown) => create(),
 }));
 vi.mock("../api/api", () => ({
-  rpc: mocks.rpc,
+  rpc: (...args: Parameters<typeof mocks.rpc>) =>
+    args[0] === "agentSkills/lastEdit" ? mocks.lastEdit() : mocks.rpc(...args),
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => "space-1",
   captureApiRequestContext: async (spaceId: string | null = "space-1") => ({
@@ -71,7 +75,7 @@ vi.mock("../api/api", () => ({
 vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => mocks.params,
-  useRouter: () => ({ back: mocks.back }),
+  useRouter: () => ({ back: mocks.back, push: mocks.push }),
   useNavigation: () => ({
     setOptions: (next: typeof mocks.options) => Object.assign(mocks.options, next),
   }),
@@ -143,6 +147,7 @@ beforeEach(() => {
   mocks.params = {};
   mocks.organizationRole = "member";
   mocks.options = {};
+  mocks.lastEdit.mockResolvedValue(null);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -565,6 +570,20 @@ it("shows the rolled back text in the skill screen underneath", async () => {
   expect(editor().value).toBe("before");
   expect(headerSave().save?.disabled).toBe(true);
   expect(button("Redo")).toBeTruthy();
+});
+
+it("names who made the latest edit, and follows a bot's edit and a roll back", async () => {
+  await renderWithHistory();
+  mocks.lastEdit.mockResolvedValue({ editorName: "Review bot" });
+  await act(async () => {
+    await Promise.all(CAPABILITY_READ_PATHS.map(refreshRpcQueriesAfterInFlight));
+  });
+  await act(async () => button("Edited by Review bot").click());
+  expect(mocks.push).toHaveBeenCalledWith({ pathname: "/skill/changes", params: { id: own.id } });
+  mocks.lastEdit.mockResolvedValue(null);
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(button("See edit history")).toBeTruthy();
 });
 
 it("opens the history with unsaved text and keeps it across a roll back", async () => {

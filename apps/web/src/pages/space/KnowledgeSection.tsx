@@ -372,6 +372,12 @@ export function AgentSkills({
   const skills = sortOwnSkills(listQuery.data ?? NO_SKILLS);
   const loading = listQuery.isPending;
   const [open, setOpen] = useState<AgentSkill | null>(null);
+  const lastEdit = useQuery({
+    ...queries.agentSkills.lastEdit.queryOptions({ input: { skillId: open?.id ?? "" } }),
+    enabled: Boolean(open && !open.readOnly),
+    staleTime: 0,
+  }).data;
+  const editor = lastEdit?.editorName || t`Member`;
   const [creating, setCreating] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [draft, setDraft] = useState("");
@@ -615,11 +621,13 @@ export function AgentSkills({
               variant="text"
               size="sm"
               type="button"
-              className="mt-2 px-0"
+              className="mt-2 max-w-full px-0"
               disabled={busy}
               onClick={() => setHistoryOpen(true)}
             >
-              <Trans>See edit history</Trans>
+              <span className="truncate">
+                {lastEdit ? <Trans>Edited by {editor}</Trans> : <Trans>See edit history</Trans>}
+              </span>
             </Button>
           ) : null}
           <FormActions

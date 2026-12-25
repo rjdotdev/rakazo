@@ -11,6 +11,7 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   get: vi.fn(),
   history: vi.fn(),
+  lastEdit: vi.fn(),
   setEditUndone: vi.fn(),
 }));
 vi.mock("../../components/integrations/space-availability", () => ({
@@ -36,6 +37,7 @@ vi.mock("../../lib/spaces/organizations", () => ({
   useOrganizations: () => ({ organizations: [], activeOrganizationId: null }),
 }));
 
+import { spaceChanged } from "../../lib/query/space-changes";
 import { AgentSkills } from "./KnowledgeSection";
 
 const entry: AgentSkillCatalogEntry = {
@@ -63,18 +65,20 @@ const edit: AgentSkillEdit = {
 
 let container: HTMLDivElement;
 let root: Root;
+let client: QueryClient;
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   api.list.mockResolvedValue([entry]);
   api.get.mockResolvedValue(skill("two"));
   api.history.mockResolvedValue([edit]);
+  api.lastEdit.mockResolvedValue(null);
   api.setEditUndone.mockImplementation(async () => {
     api.get.mockResolvedValue(skill("one"));
     return skill("one");
   });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
       <QueryClientProvider client={client}>
@@ -121,6 +125,18 @@ async function rollBack() {
   });
   await press("Back");
 }
+
+it("names who made the latest edit, and follows a bot's edit and a roll back", async () => {
+  api.lastEdit.mockResolvedValue({ editorName: "Review bot" });
+  await act(async () => spaceChanged("capabilities", client));
+  await act(flush);
+  await press("Edited by Review bot");
+  api.lastEdit.mockResolvedValue({});
+  await press("Roll back");
+  await press("Back");
+  await press("Edited by Member");
+  expect(container.textContent).toContain("Changes");
+});
 
 it("shows the rolled back text in the editor", async () => {
   await rollBack();

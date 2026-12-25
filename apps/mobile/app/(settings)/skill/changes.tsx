@@ -35,7 +35,7 @@ function SkillChanges({ id }: { id: string }) {
     // The skill's screen is still open underneath.
     write: (skill, _edit, set) =>
       set(formRead(rpcQuery("agentSkills/get", { skillId: id })).queryKey, () => skill),
-    stale: [read.queryKey],
+    stale: [read.queryKey, formRead(rpcQuery("agentSkills/lastEdit", { skillId: id })).queryKey],
     onFailed: (error) => {
       announceToScreenReader(failure(error));
       void history.refetch();

@@ -49,6 +49,12 @@ function SkillEditor({ id }: { id?: string }) {
   const skillQuery = useQuery({ ...skillRead, enabled: Boolean(id) }, queryClient);
   const skill = skillQuery.data ?? null;
   const loading = skillQuery.isFetching && !skill;
+  const lastEditRead = formRead(rpcQuery("agentSkills/lastEdit", { skillId: id ?? "" }));
+  const lastEdit = useQuery(
+    { ...lastEditRead, enabled: Boolean(skill && !skill.readOnly) },
+    queryClient,
+  ).data;
+  const editor = lastEdit?.editorName || t`Member`;
   const [edited, setDraft] = useState<string | null>(null);
   const draft = edited ?? skill?.content ?? (id ? "" : NEW_SKILL_TEMPLATE);
   const saveFailure = (failure: Error) => errorText(failure, t`Could not save skill`);
@@ -66,6 +72,7 @@ function SkillEditor({ id }: { id?: string }) {
     write: (saved, _content, set) => {
       if (saved) return set(skillRead.queryKey, () => saved);
     },
+    stale: [lastEditRead.queryKey],
     onSaved: (saved) => {
       if (saved) setDraft(null);
       else router.back();
@@ -162,7 +169,7 @@ function SkillEditor({ id }: { id?: string }) {
       {skill && !readOnly ? (
         <SettingsGroup>
           <SettingsRow
-            title={t`See edit history`}
+            title={lastEdit ? t`Edited by ${ph({ editor })}` : t`See edit history`}
             chevron="right"
             disabled={busy}
             onPress={() => router.push({ pathname: "/skill/changes", params: { id: skill.id } })}

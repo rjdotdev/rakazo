@@ -147,3 +147,6 @@ export const AgentSkillEditSchema = z.object({
   lines: z.array(z.object({ kind: z.enum(["same", "added", "removed", "gap"]), text: z.string() })),
 });
 export type AgentSkillEdit = z.infer<typeof AgentSkillEditSchema>;
+
+export const AgentSkillLastEditSchema = AgentSkillEditSchema.pick({ editorName: true }).nullable();
+export type AgentSkillLastEdit = z.infer<typeof AgentSkillLastEditSchema>;

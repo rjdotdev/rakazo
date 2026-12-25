@@ -802,6 +802,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/update", { skillId: "missing-skill", description: "Nope" }],
       ["agentSkills/remove", { skillId: "missing-skill" }],
       ["agentSkills/history", { skillId: "missing-skill" }],
+      ["agentSkills/lastEdit", { skillId: "missing-skill" }],
       [
         "agentSkills/setEditUndone",
         { skillId: "missing-skill", editId: "missing-edit", undone: true },
@@ -1453,6 +1454,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["agentSkills/update", { skillId: ownerAgentSkill.id, description: "Stolen" }],
       ["agentSkills/remove", { skillId: ownerAgentSkill.id }],
       ["agentSkills/history", { skillId: ownerAgentSkill.id }],
+      ["agentSkills/lastEdit", { skillId: ownerAgentSkill.id }],
       [
         "agentSkills/setEditUndone",
         { skillId: ownerAgentSkill.id, editId: "missing-edit", undone: true },

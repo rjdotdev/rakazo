@@ -187,7 +187,10 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
     "rolls back and redoes the bot's text change, and a retry changes nothing more",
     asActor(async () => {
       const skill = await setup("text");
+      const lastEdit = () => service.lastEdit(actor, skill.skillId);
+      expect(await lastEdit()).toBeNull();
       await skill.bot({ action: "patch", old_string: "One", new_string: "Two" });
+      expect(await lastEdit()).toEqual({ editorName: "Review bot" });
       const [edit] = await skill.history();
       expect(edit).toMatchObject({ editorName: "Review bot", canToggle: true });
       expect(
@@ -203,9 +206,11 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
         { kind: "added", text: "Two" },
       ]);
       await skill.undo();
+      expect(await lastEdit()).toBeNull();
       expect(await skill.undo()).toMatchObject({ content: document("text", "One") });
       expect(await skill.content()).toBe(document("text", "One"));
       await skill.undo(false);
+      expect(await lastEdit()).toEqual({ editorName: "Review bot" });
       expect(await skill.undo(false)).toMatchObject({ content: document("text", "Two") });
       expect(await skill.content()).toBe(document("text", "Two"));
       expect(await skill.history()).toHaveLength(1);
@@ -366,6 +371,7 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
     });
     await runAsTenant(actor, async () => {
       expect(await service.history(actor, skillId)).toMatchObject([{ editorName: "Colleague" }]);
+      expect(await service.lastEdit(actor, skillId)).toEqual({ editorName: "Colleague" });
       await fixtures.agentSkill.update({
         where: { id: skillId },
         data: {
@@ -382,12 +388,14 @@ describePostgres("skill history under PostgreSQL row-level security", () => {
       const toggle = (undone: boolean) =>
         service.setEditUndone(actor, { skillId, editId: "bot-edit", undone });
       expect(await toggle(true)).toMatchObject({ content: edit.before });
+      expect(await service.lastEdit(actor, skillId)).toEqual({ editorName: undefined });
       expect(await toggle(false)).toMatchObject({ content: edit.after });
     });
     await runAsTenant(stranger, async () => {
       expect(await service.get(stranger, { skillId })).toMatchObject({ readOnly: true });
       const forbidden = { kind: "FORBIDDEN" };
       await expect(service.history(stranger, skillId)).rejects.toMatchObject(forbidden);
+      await expect(service.lastEdit(stranger, skillId)).rejects.toMatchObject(forbidden);
       await expect(
         service.setEditUndone(stranger, { skillId, editId: "bot-edit", undone: true }),
       ).rejects.toMatchObject(forbidden);

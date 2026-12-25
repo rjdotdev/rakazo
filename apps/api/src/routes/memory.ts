@@ -430,6 +430,9 @@ export function memoryRoutes(ctx: RouterContext) {
       history: authed.agentSkills.history.handler(async ({ context, input }) =>
         agentSkills.history(context.actor, input.skillId),
       ),
+      lastEdit: authed.agentSkills.lastEdit.handler(async ({ context, input }) =>
+        agentSkills.lastEdit(context.actor, input.skillId),
+      ),
       setEditUndone: authed.agentSkills.setEditUndone.handler(async ({ context, input }) =>
         agentSkills.setEditUndone(context.actor, input),
       ),
