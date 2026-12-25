@@ -1,5 +1,5 @@
 import { decodeHtmlEntities } from "@rakazo/contracts";
-import { closerAt, pageLinksAsTitles } from "./page-links.js";
+import { closerAt, marksAsWords } from "./page-links.js";
 
 const PAYLOAD_MARK = "\uE000";
 /**
@@ -39,7 +39,7 @@ export function plainTextFromMarkdown(
   };
 
   const source = boundedPreviewSource(markdown, maxSource);
-  let text = pageLinksAsTitles(source.text, null).replaceAll(PAYLOAD_MARK, markToken);
+  let text = marksAsWords(source.text, { markdown: true }).replaceAll(PAYLOAD_MARK, markToken);
   text = takeFencedCode(text, stash, source.truncated);
   // Recognize the closing marker before inline formatting changes the line.
   text = text.replace(

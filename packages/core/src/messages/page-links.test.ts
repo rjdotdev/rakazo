@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
+  marksAsWords,
   newestPageCards,
   pageCardSuperseded,
   pageLinksAsTitles,
@@ -36,7 +37,7 @@ describe("pageLinksAsTitles", () => {
     expect(pageLinksAsTitles(text)).toBe(
       "Call +1 415 555 0100 by Friday, 3 pm, see Plan, [mail](mailto:a@example.test) and `[x](phone:1)`.",
     );
-    expect(pageLinksAsTitles(text, null)).toBe(
+    expect(marksAsWords(text)).toBe(
       "Call +1 415 555 0100 by Friday, 3 pm, see [Plan](page:p1), [mail](mailto:a@example.test) and `[x](phone:1)`.",
     );
     // A space makes it no Markdown link, so its raw syntax would show.
@@ -52,7 +53,7 @@ describe("pageLinksAsTitles", () => {
       '"The "big" day"',
       "“Dentist visit”",
     ]) {
-      expect(pageLinksAsTitles(`On [Friday](event:2026-12-18 ${name}).`, null)).toBe("On Friday.");
+      expect(marksAsWords(`On [Friday](event:2026-12-18 ${name}).`)).toBe("On Friday.");
     }
   });
 
@@ -62,10 +63,15 @@ describe("pageLinksAsTitles", () => {
       ['[Friday,\n3 pm](event:2026-12-18T15:00\n"Dentist\nvisit")', "Friday,\n3 pm"],
       ["[Friday](event:2026-12-18 'Lunch (with Ana)')", "Friday"],
     ])
-      expect(pageLinksAsTitles(`On ${mark}.`, null)).toBe(`On ${words}.`);
+      expect(marksAsWords(`On ${mark}.`)).toBe(`On ${words}.`);
     // A blank line ends the paragraph, and the link with it.
     for (const text of ["[a\n\nb](event:2026-12-18)", '[a](event:2026-12-18 "b\n\nc")'])
-      expect(pageLinksAsTitles(text, null)).toBe(text);
+      expect(marksAsWords(text)).toBe(text);
+  });
+
+  it("reads service codes and numbers in other digits as their words", () => {
+    for (const words of ["*611", "*#06#", "٠٥٠ ١٢٣"])
+      expect(marksAsWords(`Ring [${words}](phone:${words}).`)).toBe(`Ring ${words}.`);
   });
 
   it("leaves code shaped like a mark as written", () => {

@@ -332,10 +332,11 @@ describe("closeUnterminated", () => {
     '[Friday](event:2026-12-18T15:00 "Party :) (with Ana)")',
     "[Friday](event:2026-12-18 'Lunch (with Ana)')",
     "[+1 415 555 0100](phone:+14155550100)",
+    '[docs](https://example.test/a "Our docs")',
   ])("hides the link of %s at every step until it is written", (mark) => {
     const text = `See ${mark}`;
     const target = text.indexOf("](") + 2;
-    const drawn = `${text.slice(0, target)}event:)`;
+    const drawn = `${text.slice(0, target)})`;
     for (let end = target; end < text.length; end++)
       expect(closeUnterminated(text.slice(0, end))).toBe(drawn);
     for (const rest of ["", " is it. It's (really) 'on'", ' "yes']) {
@@ -344,16 +345,15 @@ describe("closeUnterminated", () => {
   });
 
   it("keeps the rest of a line that writes about the link form", () => {
-    for (const scheme of ["phone:", "event:"]) {
-      const text = `Write \`[words](${scheme}\` and then the value.`;
-      const written = text.indexOf(scheme) + scheme.length;
+    for (const target of ["phone:", "event:2026"]) {
+      const text = `Write \`[words](${target}\` and then the value.`;
+      const written = text.indexOf(target) + target.length;
       for (let end = written + 1; end <= text.length; end++)
         expect(closeUnterminated(text.slice(0, end))).toBe(text.slice(0, end));
     }
   });
 
-  it("leaves an ordinary link and a mark in unfinished code as written", () => {
-    expect(closeUnterminated("[docs](https://example.te")).toBe("[docs](https://example.te");
+  it("leaves a link in unfinished code as written", () => {
     expect(closeUnterminated("```\n[a](phone:+1")).toBe("```\n[a](phone:+1\n```");
   });
 });

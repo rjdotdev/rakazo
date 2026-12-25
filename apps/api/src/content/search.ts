@@ -5,8 +5,8 @@ import {
   escapeJsonSearchWildcards,
   escapeSearchWildcards,
   extractLinksFromText,
+  marksAsWords,
   matchesSearchQuery,
-  pageLinksAsTitles,
   snippetAroundMatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -37,7 +37,7 @@ const UNINDEXED_SCAN_LIMIT = 200;
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
 /** A phone or date mark after its words, as JSONB text holds it (quotes escaped). */
-const MARK_TARGET = String.raw`\]\((?:phone:\+?|event:)[0-9](?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+const MARK_TARGET = String.raw`\]\((?:phone:[^A-Za-z\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
 
 /**
  * Matches a stored message on the words people see, so marks neither fill the row limit nor
@@ -450,7 +450,7 @@ export async function querySpaceSearch(
     for await (const rows of messagePages(prisma, match, scope, signal)) {
       for (const row of rows) {
         const blocks = storedMessageBlocks(row).map((block) =>
-          block.kind === "text" ? { ...block, text: pageLinksAsTitles(block.text, null) } : block,
+          block.kind === "text" ? { ...block, text: marksAsWords(block.text) } : block,
         );
         pushMessageHits(blocks, {
           botId: row.botId,

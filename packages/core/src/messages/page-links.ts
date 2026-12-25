@@ -4,7 +4,7 @@ const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
 // A phone number or date the bot marked for the mobile app, with the event's name in quotes;
 // everywhere else it is only its words.
 const MARK =
-  /\((?:phone:\+?|event:)\d(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
+  /\((?:phone:[^A-Za-z\s()"\\]|event:\d)(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
 const BLANK_LINE = /\n[ \t\r]*\n/g;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPED = /\\([!-/:-@[-`{-~])/g;
@@ -155,23 +155,40 @@ function* appLinks(text: string): Generator<AppLink> {
   }
 }
 
+function replaceLinks(text: string, write: (link: AppLink) => string | undefined): string {
+  let out = "";
+  let copied = 0;
+  for (const link of appLinks(text)) {
+    const written = write(link);
+    if (written === undefined) continue;
+    out += text.slice(copied, link.start) + written;
+    copied = link.end;
+  }
+  return out + text.slice(copied);
+}
+
 /**
- * `[title](page:<id>)` links as their titles. With `link`, each is written as it returns instead,
- * and with null they stay links. The bot's phone and date marks always become their words. Code
- * spans and fenced blocks are left as written.
+ * The bot's phone and date marks as their words; page links stay links. With `markdown`, for text
+ * that is still read as Markdown, a day such as "18." is escaped so it starts no numbered list.
+ */
+export function marksAsWords(text: string, { markdown = false } = {}): string {
+  return replaceLinks(text, ({ pageId, title }) => {
+    if (pageId) return undefined;
+    return markdown ? title.replace(/^(\s*\d+)(?=[.)]\s)/, "$1\\") : title;
+  });
+}
+
+/**
+ * `[title](page:<id>)` links as their titles, or as `link` writes them, and marks as their words.
+ * Code spans and fenced blocks are left as written.
  */
 export function pageLinksAsTitles(
   text: string,
-  link?: ((page: { id: string; title: string }) => string) | null,
+  link?: (page: { id: string; title: string }) => string,
 ): string {
-  let out = "";
-  let copied = 0;
-  for (const { start, end, title, pageId } of appLinks(text)) {
-    if (pageId && link === null) continue;
-    out += text.slice(copied, start) + (pageId && link ? link({ id: pageId, title }) : title);
-    copied = end;
-  }
-  return out + text.slice(copied);
+  return replaceLinks(text, ({ pageId, title }) =>
+    pageId && link ? link({ id: pageId, title }) : title,
+  );
 }
 
 /** Where to cut the text at `offset` or before, so that no page link or mark is left half. */

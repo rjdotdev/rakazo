@@ -1,7 +1,7 @@
 import { AGENT_IMPORT_ASK_ACTION_ID, FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import {
   displayName,
-  pageLinksAsTitles,
+  marksAsWords,
   redactSecrets,
   TAKEOVER_COMPUTER_PENDING_STATE,
 } from "@rakazo/core";
@@ -37,12 +37,11 @@ export async function pauseForAnswer(ctx: RunContext, event: RuntimeEvent<"ask">
   if (!(await renewRunLease(deps, runId, workerId, fence))) return;
   await publishNarrationBeforeAsk(ctx);
   // A question is plain text on its card, in chat apps and in the API.
-  const plain = (text: string) => pageLinksAsTitles(text, null);
-  const actions = event.actions?.map(({ id, label }) => ({ id, label: plain(label) }));
-  const safeText = redactSecrets(plain(event.text), ctx.secrets);
+  const actions = event.actions?.map(({ id, label }) => ({ id, label: marksAsWords(label) }));
+  const safeText = redactSecrets(marksAsWords(event.text), ctx.secrets);
   // The bot's own words under its question, capped like an approval card's detail.
   const safeDetail = event.detail
-    ? truncate(redactSecrets(plain(event.detail), ctx.secrets), MAX_APPROVAL_DETAIL_LENGTH)
+    ? truncate(redactSecrets(marksAsWords(event.detail), ctx.secrets), MAX_APPROVAL_DETAIL_LENGTH)
     : event.detail;
   const safeActions = actions?.map((action) => ({
     id: action.id,

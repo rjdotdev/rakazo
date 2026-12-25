@@ -1075,12 +1075,14 @@ describe("web markdown streaming", () => {
     });
   });
 
-  it("shows only the words of a marked date while its link arrives", () => {
-    const html = renderToStaticMarkup(
-      <ChatMarkdown streaming>{'See you [Friday](event:2026-12-18T15:00 "Dent'}</ChatMarkdown>,
-    );
+  it.each([
+    'See you [Friday](event:2026-12-18T15:00 "Dent',
+    "See you [Friday](https://example.te",
+    "See you Friday ![](https://example.te",
+  ])("shows only the words of %s while its link arrives", (text) => {
+    const html = renderToStaticMarkup(<ChatMarkdown streaming>{text}</ChatMarkdown>);
     expect(html).toContain("Friday");
-    expect(html).not.toMatch(/event:|Dent|\[/);
+    expect(html).not.toMatch(/event:|Dent|example|\[|<a|<img|<button/);
   });
 
   it("keeps a streamed table's sort when text before it changes", async () => {

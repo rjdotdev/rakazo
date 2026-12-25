@@ -520,13 +520,13 @@ export function closeUnterminatedFence(markdown: string): string {
   return openFence ? `${markdown}\n${openFence.marker.repeat(openFence.length)}` : markdown;
 }
 
-const UNFINISHED_MARK =
-  /\]\((?:|p|ph|pho|phon|phone|e|ev|eve|even|event|(?:phone:\+?|event:)(?=\d|$)(?:"(?:\\.|[^"\\\n])*"|[^()"\\\n])*(?:"(?:\\.|[^"\\\n])*\\?|\s'(?:\\.|[^'\\\n])*[\\']?)?)$/;
+const UNFINISHED_LINK =
+  /\]\([^\s()<>`]*(?:\s+(?:"(?:\\.|[^"\\\n])*(?:"\s*|\\)?|'(?:\\.|[^'\\\n])*(?:'\s*|\\)?)?)?$/;
 
-/** Closes what a reply has not finished writing: a code fence, or a phone or date mark's link. */
+/** Closes what a reply has not finished writing: a code fence, or a link's address. */
 export function closeUnterminated(markdown: string): string {
   const closed = closeUnterminatedFence(markdown);
-  return closed === markdown ? markdown.replace(UNFINISHED_MARK, "](event:)") : closed;
+  return closed === markdown ? markdown.replace(UNFINISHED_LINK, "]()") : closed;
 }
 
 /** Plain-text drafts wrap, but diagrams need fixed-width columns and horizontal scrolling. */
