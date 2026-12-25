@@ -515,7 +515,14 @@ code-b
                 { id: "choice-4", label: "Lisbon" },
               ],
             }
-          : { text: "Which city should I use?", detail: "Reply with one city name." },
+          : {
+              text: 'Does [Friday, 3 pm](event:2027-01-15T15:00 "Dentist visit") work?',
+              detail: "Or call [+1 415 555 0142](phone:+14155550142) to change it.",
+              actions: [
+                { id: "choice-1", label: '[Friday, 3 pm](event:2027-01-15T15:00 "Dentist visit")' },
+                { id: "choice-2", label: "Another day" },
+              ],
+            },
       },
     ];
   }
