@@ -37,7 +37,13 @@ function textOf(element: Element): string {
   const pieces: string[] = [];
   for (let node = words.nextNode(); node; node = words.nextNode())
     pieces.push(node.nodeValue ?? "");
-  return sliceWellFormed(clean(pieces.join(" ")), MAX_TEXT);
+  // A picture or a chart has no words of its own, only the ones that describe it.
+  const text =
+    clean(pieces.join(" ")) ||
+    clean(element.getAttribute("aria-label")) ||
+    clean(element.querySelector("[alt],[aria-label]")?.getAttribute("alt") ?? null) ||
+    clean(element.querySelector("[aria-label]")?.getAttribute("aria-label") ?? null);
+  return sliceWellFormed(text, MAX_TEXT);
 }
 
 // A component need not pass its mark on to what it draws, so marks are read from React's own
@@ -106,7 +112,8 @@ function blockAt(target: Node, all: readonly Marked[]) {
   const start = target instanceof Element ? target : target.parentElement;
   if (!start) return null;
   const around = all.filter((item) => item.host.contains(start));
-  let mark = around.findLast(isBlock);
+  const blocks = around.filter(isBlock);
+  let mark = blocks[blocks.length - 1];
   if (!mark) return null;
   // A component used in several places is commented on where it is used, not in the code they share.
   while (copies(all, mark).length > 1) {

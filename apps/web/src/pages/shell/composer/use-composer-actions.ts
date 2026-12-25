@@ -6,6 +6,7 @@ import type {
   LoginFieldInput,
   Me,
   MessageReaction,
+  PageEditInput,
   ThreadMessage,
   ThreadSnapshot,
 } from "@rakazo/contracts";
@@ -530,6 +531,7 @@ export function useComposerActions({
       mentions: ComposerMention[],
       clientNonce: string,
       imageHandling?: "file",
+      pageEdit?: PageEditInput,
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -770,6 +772,7 @@ export function useComposerActions({
           mentions: plan.mentionPayload.length ? plan.mentionPayload : undefined,
           artifactIds: artifactIds.length ? artifactIds : undefined,
           pointSources,
+          pageEdit,
           ...reply,
           replyQuotes: sentQuotes.length ? sentQuotes : undefined,
           expectedThreadId,

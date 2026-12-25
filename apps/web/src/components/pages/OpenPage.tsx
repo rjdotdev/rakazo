@@ -31,11 +31,13 @@ import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { useSpaceRpc } from "../../lib/query/space-rpc";
 import { errorCode } from "../../lib/query/user-error";
 import { PageAppButton } from "./PageAppButton";
+import { PageEditRow } from "./PageEditRow";
 import { PageNotice } from "./PageNotice";
 import { PagePeople } from "./PagePeople";
 import { PageCommentsPopover } from "./PageReviewComments";
 import { PageView } from "./PageView";
 import { SharePopover } from "./SharePopover";
+import { usePageCommenting } from "./use-page-commenting";
 import { usePageRoutineAction } from "./use-page-routine-action";
 
 const COARSE = "(pointer: coarse)";
@@ -86,6 +88,7 @@ export default function OpenPage({
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
+  const partComments = usePageCommenting(pageId === null ? undefined : page.data, session);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -99,6 +102,7 @@ export default function OpenPage({
     canRunRoutine,
     routineVersion,
     true,
+    partComments.marked,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
@@ -241,7 +245,9 @@ export default function OpenPage({
       }
       composer={
         <>
-          <div ref={setDockNode} />
+          <PageEditRow pageId={pageId} session={session}>
+            <div ref={setDockNode} />
+          </PageEditRow>
           {routineAction.dialog}
         </>
       }
@@ -268,6 +274,10 @@ export default function OpenPage({
           : undefined
       }
       onSaveState={savedState ? readerState.save : undefined}
+      commenting={partComments.frame}
+      commentLayer={partComments.layer}
+      onTakeOver={partComments.onTakeOver}
+      onEscape={partComments.onEscape}
       share={
         data ? (
           <>
@@ -302,6 +312,7 @@ export default function OpenPage({
                 </DropdownMenuCheckboxItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            {partComments.toggle}
             <SharePopover
               compact={compact}
               title={data.title}

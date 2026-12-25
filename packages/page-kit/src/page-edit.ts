@@ -97,7 +97,7 @@ function merged(syntax: PageSyntax, ranges: readonly OpenRange[]): OpenRange[] {
 }
 
 /** The spots and every value that nothing else on the page uses, which belong to them. */
-function openRanges(syntax: PageSyntax, spots: readonly Range[], values: readonly PageValue[]) {
+function openRanges(spots: readonly Range[], values: readonly PageValue[]) {
   const open: OpenRange[] = spots.map(({ start, end }) => ({ start, end, spot: true }));
   const owned = new Set<PageValue>();
   for (let grew = true; grew; ) {
@@ -176,7 +176,7 @@ export function checkPageEdit(
     // The Home Screen widget shows its entry too, outside the page.
     if (entry && typeof entry === "object" && "widget" in entry) value.uses.push(-1);
   }
-  const { open, owned } = openRanges(old, spots, values);
+  const { open, owned } = openRanges(spots, values);
   const shared: PageValue[] = [];
   const read: Range[] = [...open];
   for (let grew = true; grew; ) {
@@ -189,7 +189,9 @@ export function checkPageEdit(
       grew = true;
     }
   }
-  const changedIds = new Set(ids.filter((id) => !sameJson(oldData.entries[id], newData.entries[id])));
+  const changedIds = new Set(
+    ids.filter((id) => !sameJson(oldData.entries[id], newData.entries[id])),
+  );
   const changedEntries = values.filter((value) => !value.range && changedIds.has(value.names[0]!));
   const start = { before: oldData.end, after: newData.end };
   const placed = lineUp(old, next, merged(old, open), start);
@@ -228,7 +230,7 @@ export function outsidePageSpots(source: string, spots: readonly Range[]): strin
   const syntax = readPageSyntax(source);
   if (!syntax) return source;
   const { entries, end } = pageData(source);
-  const { open, owned } = openRanges(syntax, spots, pageValues(syntax, Object.keys(entries)));
+  const { open, owned } = openRanges(spots, pageValues(syntax, Object.keys(entries)));
   const kept = new Set([...owned].flatMap((value) => (value.range ? [] : value.names)));
   let out = JSON.stringify(Object.entries(entries).filter(([id]) => !kept.has(id)));
   let from = end;

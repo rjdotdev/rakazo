@@ -3,6 +3,9 @@ import type { ComponentType } from "react";
 import * as React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { WordPicker } from "./comment-mode.js";
+import { startCommentMode } from "./comment-mode.js";
+import { COMMENT_CSS } from "./comment-mode-styles.js";
 import {
   PAGE_GLOBALS,
   PAGE_HELPERS,
@@ -10,9 +13,6 @@ import {
   PAGE_KIT_COMPONENTS,
   PAGE_KIT_MODULE,
 } from "./components.js";
-import type { WordPicker } from "./comment-mode.js";
-import { startCommentMode } from "./comment-mode.js";
-import { COMMENT_CSS } from "./comment-mode-styles.js";
 import { ErrorBoundary, ErrorPanel, ErrorTitle } from "./kit/boundary.js";
 import { helpers, kit } from "./kit/index.js";
 import { PageLanguage } from "./kit/labels.js";

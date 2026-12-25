@@ -70,7 +70,7 @@ const refused = (...shared: string[]) => ({ ok: false, shared });
 
 describe("what comments on a page may change", () => {
   it("takes a change inside a spot and refuses the block beside it", () => {
-    const inside: [string, string] = ["points={months}", "points={months} unit=\"people\""];
+    const inside: [string, string] = ["points={months}", 'points={months} unit="people"'];
     expect(edit([inside], chart)).toMatchObject({ ok: true });
     expect(edit([inside, ["Up from", "Down from"]], chart)).toEqual(refused());
     expect(edit([["Up from", "Down from"]], chart)).toEqual(refused());
@@ -138,7 +138,7 @@ describe("what comments on a page may change", () => {
   });
 
   it("refuses new code beside a constant it may change", () => {
-    const after = BUDGET.replace("  { label: \"Nov\", value: 28 },\n]", "], Card = () => null");
+    const after = BUDGET.replace('  { label: "Nov", value: 28 },\n]', "], Card = () => null");
     expect(after).not.toBe(BUDGET);
     expect(checkPageEdit(BUDGET, after, [chart])).toMatchObject({ ok: false });
   });

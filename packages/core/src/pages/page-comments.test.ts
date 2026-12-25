@@ -17,7 +17,11 @@ const mark = (start: number, end: number, hash: string, name = "Text") => ({
   hash,
   name,
 });
-const MARKS = [mark(0, 100, "aaaaaaaa", "Page"), mark(10, 30, "bbbbbbbb"), mark(40, 60, "cccccccc")];
+const MARKS = [
+  mark(0, 100, "aaaaaaaa", "Page"),
+  mark(10, 30, "bbbbbbbb"),
+  mark(40, 60, "cccccccc"),
+];
 const spot = { start: 10, end: 30, hash: "bbbbbbbb", text: "Ship on Friday" };
 const rect = { x: 1, y: 2, width: 30, height: 40 };
 const message = { type: "rakazo-page:comment-pick", spot, rect };

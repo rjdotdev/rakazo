@@ -41,6 +41,7 @@ import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
 import { useEventListener } from "../use-event-listener";
+import { createPageComments } from "./page-comments";
 
 /** The search parameter naming the page open full screen over a chat. */
 export const PAGE_PARAM = "page";
@@ -162,6 +163,8 @@ export function usePageDocument(
   routineVersion?: number,
   /** The host reads and changes the page's lists as the person viewing. */
   lists = false,
+  /** The owner can comment on parts of the page, which the host then follows and outlines. */
+  partComments = false,
 ): { document: string | null; failed: boolean; retry: () => void } {
   const { t, i18n } = useLingui();
   const theme = useAppTheme();
@@ -172,6 +175,7 @@ export function usePageDocument(
   const runtime = useQuery({ queryKey: ["page-runtime"], queryFn: fetchPageRuntime });
   const errorTitle = t`This page couldn't be shown.`;
   const commentLabel = review === true ? (reply ? t`Cite` : t`Comment`) : undefined;
+  const partCommentLabel = partComments ? t`Comment` : undefined;
   const savedState = useRef(state);
   savedState.current = state;
   const code = content?.code;
@@ -197,6 +201,7 @@ export function usePageDocument(
             bottomInset,
             review: Boolean(review),
             commentLabel,
+            partCommentLabel,
             reviewAnchor: reviewAnchor?.section,
             reviewAnchorOccurrence: reviewAnchor?.sectionOccurrence,
             lang: i18n.locale,
@@ -220,6 +225,7 @@ export function usePageDocument(
       bottomInset,
       review,
       commentLabel,
+      partCommentLabel,
       reviewAnchor,
       i18n.locale,
     ],
@@ -341,6 +347,22 @@ export function usePagePreviewLists(rpc: RpcClient, pageId: string) {
 
 const ASK_USES: AiDataUse[] = ["model", "memory"];
 
+/** Asks for the AI data sharing a page's message to its chat needs, where it is not allowed yet. */
+export function ensurePageChatConsent(
+  rpc: RpcClient,
+  chat: { botId: string } | { groupId: string },
+  signal?: AbortSignal,
+) {
+  return ensureAiDataConsent({
+    uses: ASK_USES,
+    status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
+    // A page that closes takes its unanswered prompt with it.
+    prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
+    // An accepted grant can also be serving another open page.
+    allow: (input) => rpc.aiConsent.allow(input),
+  });
+}
+
 /**
  * A page's question to its bot, answered with the text of the bot's reply; null when there is
  * none. The question is a message in the chat, so its AI data sharing is confirmed first.
@@ -356,14 +378,7 @@ export async function askPageBot(
   const answer = await bestEffort(
     "page ask",
     (async () => {
-      await ensureAiDataConsent({
-        uses: ASK_USES,
-        status: () => rpc.aiConsent.status({ ...chat, uses: ASK_USES }, { signal }),
-        // A page that closes takes its unanswered prompt with it.
-        prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
-        // An accepted grant can also be serving another open page.
-        allow: (input) => rpc.aiConsent.allow(input),
-      });
+      await ensurePageChatConsent(rpc, chat, signal);
       if (signal?.aborted) return null;
       const events = await rpc.pages.ask(
         { pageId: page.id, text, clientNonce: newClientId() },
@@ -393,6 +408,7 @@ export function createPageSession() {
   let cite: ((citation: PageCitation) => void) | undefined;
   const replyListeners = new Set<(text: string) => void>();
   return {
+    comments: createPageComments(),
     rememberOpener() {
       const element = document.activeElement;
       opener =

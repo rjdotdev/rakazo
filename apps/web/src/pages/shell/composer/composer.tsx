@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import type { AgentSkillCatalogEntry, ThreadMessage } from "@rakazo/contracts";
+import type { AgentSkillCatalogEntry, PageEditInput, ThreadMessage } from "@rakazo/contracts";
 import type { ComposerMention, ComposerMentionRange, SlashActionId } from "@rakazo/core";
 import {
   composerMentionQuery,
@@ -70,6 +70,7 @@ import type { QuoteActions } from "./composer-quotes";
 import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
+import { PageCommentPill } from "./page-comment-pill";
 import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
@@ -146,6 +147,7 @@ const ComposerBody = memo(function Composer({
     mentions: ComposerMention[],
     clientNonce: string,
     imageHandling?: "file",
+    pageEdit?: PageEditInput,
   ) => Promise<boolean>;
   onStop: () => Promise<void>;
   /** Closes an open details side panel on Escape while keeping composer focus. */
@@ -271,7 +273,7 @@ const ComposerBody = memo(function Composer({
   const pageSession = usePageSession();
   const citations = usePageCitations(draftKey, pageSession, markEdited);
   const hasExtras =
-    citations.items.length > 0 ||
+    citations.waiting ||
     selectedSkills.length > 0 ||
     Boolean(pickKeys || pendingAttachments.length);
   const hasDraft = draft.trim().length > 0 || hasExtras;
@@ -374,7 +376,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkills.length > 0);
+  } = useComposerLayout(draft, selectedSkills.length > 0 || citations.comments.items.length > 0);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -436,7 +438,11 @@ const ComposerBody = memo(function Composer({
     onDropFiles: pickAttachments,
   });
   const quoted = Boolean(replyTarget && replyQuotes?.length);
-  const canSend = hasDraft || quoted;
+  const payload = JSON.stringify([
+    [draft, pickKeys, replyTarget?.id, replyQuotes?.map(({ text, comment }) => [text, comment])],
+    [selectedSkills.map(({ id }) => id), pendingAttachments.map(({ id }) => id)],
+  ]);
+  const canSend = (hasDraft || quoted) && !citations.held(payload);
 
   function markEdited() {
     setLargePaste(null);
@@ -500,6 +506,7 @@ const ComposerBody = memo(function Composer({
     // Recovery rebuilds only plain text. Reusing a nonce for a different payload would lose edits.
     const clientNonce =
       retryNonce.current ??
+      citations.unansweredNonce(payload) ??
       // A chat reopened before its unsettled send failed has not edited since
       // mount, so the nonce stored beside the saved draft is still this draft's.
       (revision === 0 && nonceRecoverable ? readComposerRetryNonce(draftKey) : null) ??
@@ -519,16 +526,16 @@ const ComposerBody = memo(function Composer({
     setSelectedSkills([]);
     try {
       const accepted =
-        (await (imageHandling
-          ? onSend(text, mentions, clientNonce, imageHandling)
-          : onSend(text, mentions, clientNonce))) !== false;
+        (await onSend(text, mentions, clientNonce, ...citations.sendArgs(imageHandling))) !== false;
       settleComposerDraftSubmission(draftKey, submission, accepted);
       if (accepted) {
         citations.accepted();
         recordMessageSent();
         return;
       }
+      citations.unanswered(clientNonce, payload);
     } catch {
+      citations.unanswered(clientNonce, payload);
       settleComposerDraftSubmission(draftKey, submission, false);
       // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
       // draft still holds the words; only a recoverable plain text send keeps its nonce with
@@ -809,6 +816,7 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
+          <PageCommentPill {...citations.comments} disabled={Boolean(disabled || sending)} />
           {selectedSkills.map((selectedSkill) => (
             <ComposerChip
               key={selectedSkill.id}

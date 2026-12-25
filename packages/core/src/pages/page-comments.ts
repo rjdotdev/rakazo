@@ -1,8 +1,9 @@
-import type { PageEditInput, PageSpot } from "@rakazo/contracts";
+import type { MessageBlock, PageEditInput, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
 import type { PageMark } from "./page-spots.js";
 import { findPageSpot, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
+import { citationKey } from "./review.js";
 
 export type PageRect = { x: number; y: number; width: number; height: number };
 
@@ -56,8 +57,7 @@ export function pageCommentPick(
   if (!picked || !box || !inner || (words !== undefined && words !== true)) return null;
   if (words && !picked.text.trim()) return null;
   const known = marks.some(
-    (mark) =>
-      mark.start === picked.start && mark.end === picked.end && mark.hash === picked.hash,
+    (mark) => mark.start === picked.start && mark.end === picked.end && mark.hash === picked.hash,
   );
   if (!known) return null;
   return {
@@ -135,6 +135,94 @@ export function followPageComments(
     return { ...citation, lost, pick: { ...citation.pick, spot: at } };
   });
   return changed ? next : citations;
+}
+
+/** The comment a filled-in box makes, named by what the owner saw at the place. */
+export function pageComment(
+  page: { id: string; title: string },
+  pick: PagePick,
+  comment: string,
+): WaitingPageComment {
+  return {
+    page: { id: page.id, title: page.title },
+    anchor: { section: page.title },
+    text: pick.spot.text || page.title,
+    comment: comment.trim(),
+    pick,
+  };
+}
+
+/**
+ * Adds a comment to the waiting ones, in place of the one it edits. One message carries the
+ * comments of one page, and only so many; past that nothing changes and the reason comes back.
+ */
+export function withPageComment(
+  citations: readonly PageCitation[],
+  comment: WaitingPageComment,
+  edited?: PageCitation,
+): { citations: PageCitation[] } | { full: true } | { otherPage: string } {
+  const key = citationKey(comment);
+  const at = citations.findIndex((item) => item === edited || citationKey(item) === key);
+  const others = citations.filter(
+    (item, index) => index !== at && item !== edited && citationKey(item) !== key,
+  );
+  const comments = others.filter(isPageComment);
+  const elsewhere = comments.find((item) => item.page.id !== comment.page.id);
+  if (elsewhere) return { otherPage: elsewhere.page.title };
+  if (comments.length >= PAGE_COMMENTS_MAX) return { full: true };
+  const place = at < 0 ? others.length : at;
+  return { citations: [...others.slice(0, place), comment, ...others.slice(place)] };
+}
+
+type ProgressMessage = {
+  role: string;
+  runId?: string;
+  botId?: string;
+  blocks: readonly MessageBlock[];
+};
+
+/**
+ * What became of the newest comments on this page: the bot is working on them, or its reply once
+ * it is done. Null when there are none, when the turn ended without a reply, and once the
+ * conversation moved on.
+ */
+export function pageEditProgress<
+  T extends ProgressMessage,
+  R extends { id: string; botId: string },
+>(
+  messages: readonly T[],
+  activeRuns: readonly R[],
+  pageId: string,
+): { run: R; reply?: undefined } | { run?: undefined; reply: T } | null {
+  let at = messages.length - 1;
+  while (
+    at >= 0 &&
+    !(
+      messages[at]!.role === "user" &&
+      messages[at]!.blocks.some((block) => block.kind === "page_edit" && block.pageId === pageId)
+    )
+  )
+    at -= 1;
+  const asked = messages[at];
+  if (!asked) return null;
+  const later = messages.slice(at + 1);
+  const movedOn = later.some((message) => message.role === "user");
+  // Comments that waited behind another turn do not name their own.
+  const run = asked.runId
+    ? activeRuns.find(({ id }) => id === asked.runId)
+    : movedOn
+      ? undefined
+      : activeRuns[0];
+  if (run) return { run };
+  if (movedOn) return null;
+  const replies = later.filter(
+    (message) =>
+      message.role === "bot" &&
+      (!asked.runId || message.runId === asked.runId) &&
+      message.blocks.some((block) => block.kind === "text" && block.text.trim()),
+  );
+  const reply = replies[replies.length - 1];
+  return reply ? { reply } : null;
 }
 
 /** The places a message's comments are about, for the server to limit its turn to. */

@@ -28,6 +28,7 @@ import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
 import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
+import { usePageCommentSend } from "./use-page-comment-send";
 
 const ComposerModelPicker = lazyComponent(() =>
   import("./composer-model-picker").then((module) => module.ComposerModelPicker),
@@ -125,6 +126,30 @@ export function ChatComposerArea({
     () => (acceptsOffers ? forwardComposerOffers(chatKey, draftKey) : undefined),
     [chatKey, draftKey, acceptsOffers],
   );
+  const pageComments = usePageCommentSend({
+    draftKey,
+    chat: !acceptsOffers
+      ? null
+      : inGroup
+        ? groupId
+          ? { groupId }
+          : null
+        : active
+          ? { botId: active.id }
+          : null,
+    faces: (inGroup
+      ? (activeSnapshot?.members ?? activeGroup?.members ?? []).map((member) => ({
+          ...member,
+          id: member.botId,
+        }))
+      : active
+        ? [active]
+        : []
+    ).map(({ id, color, avatarSet }) => ({ id, color, avatarSet })),
+    snapshot: activeSnapshot,
+    rpc: composer.transcriptProps.rpc,
+    onError: composer.setSendError,
+  });
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
   const authorOf = (message: ThreadMessage) =>
@@ -145,12 +170,18 @@ export function ChatComposerArea({
     } else openSettings("models");
   };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
+    const [mentions, , , pageEdit] = rest;
+    if (!(await pageComments.allow(pageEdit, mentions))) return false;
     if (isDiagnoseCommand(text) && !composer.activePendingAttachments.length) {
       setDiagnosing(true);
       return true;
     }
     const question = inGroup || !active ? null : sideChatQuestion(text);
     if (question === null) return composer.sendMessage(text, ...rest);
+    if (pageEdit) {
+      toast.error(t`Send or remove your comments before starting a side chat.`);
+      return false;
+    }
     if (!startSideChat) {
       toast.error(t`Send a message before starting a side chat.`);
       return false;
@@ -234,7 +265,7 @@ export function ChatComposerArea({
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
-        sending={composer.sending || composer.stopping}
+        sending={composer.sending || composer.stopping || pageComments.asking}
         stopping={composer.stopping}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}

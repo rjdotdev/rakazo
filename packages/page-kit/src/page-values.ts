@@ -210,5 +210,7 @@ function entryRead({ source, tokens }: PageSyntax, index: number): string | unde
       return undefined;
   }
   const token = tokens[value];
-  return token?.type === TokenType.string ? source.slice(token.start + 1, token.end - 1) : undefined;
+  return token?.type === TokenType.string
+    ? source.slice(token.start + 1, token.end - 1)
+    : undefined;
 }

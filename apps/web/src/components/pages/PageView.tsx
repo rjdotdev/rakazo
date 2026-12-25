@@ -44,6 +44,10 @@ export function PageView({
   onComment,
   onSections,
   onSaveState,
+  commenting,
+  commentLayer,
+  onTakeOver,
+  onEscape,
   returnFocus,
   compact = false,
   notice = null,
@@ -70,6 +74,13 @@ export function PageView({
   onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
+  /** The owner's comments on parts of the page: the frame's side, and what stands over it. */
+  commenting?: ComponentProps<typeof PageDrawing>["commenting"];
+  commentLayer?: ReactNode;
+  /** Keeps the page on screen until its next version has drawn, and tells that one what to do. */
+  onTakeOver?: () => object;
+  /** Uses up an Escape that would otherwise close the page. */
+  onEscape?: () => boolean;
   /** Puts focus back on close; false tells the dialog it is done. */
   returnFocus?: () => boolean;
   /** Touch screens get larger round controls. */
@@ -79,7 +90,7 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
-  const drawing = usePageDrawing(document, notice === null, routineVersion);
+  const drawing = usePageDrawing(document, notice === null, routineVersion, onTakeOver);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
   const { macChrome, height, topOffsetClass } = pageHeader(compact);
@@ -113,6 +124,10 @@ export function PageView({
             '[data-slot="popover-content"], [data-slot="dropdown-menu-content"], [data-slot="select-content"]',
           )
         ) {
+          details.cancel();
+          return;
+        }
+        if (!next && details.reason === "escape-key" && onEscape?.()) {
           details.cancel();
           return;
         }
@@ -177,7 +192,7 @@ export function PageView({
               </DialogClose>
             </IconTooltip>
             <div
-              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[224px]" : macChrome ? "pl-[128px] pr-[264px]" : "pl-[56px] pr-[264px]"}`}
+              className={`pointer-events-none absolute inset-x-0 z-10 flex justify-center print:hidden ${topOffsetClass} ${compact ? "pl-[50px] pr-[276px]" : macChrome ? "pl-[128px] pr-[308px]" : "pl-[56px] pr-[308px]"}`}
             >
               <div className="flex min-w-0 flex-col items-center gap-1">
                 {title ? (
@@ -216,15 +231,19 @@ export function PageView({
                   onReply={onReply}
                   onAsk={onAsk}
                   onRunRoutine={onRunRoutine}
-                  routineVersion={routineVersion}
                   onSource={onSource}
                   lists={lists}
                   onComment={onComment}
                   onSections={onSections}
                   onSaveState={onSaveState}
+                  commenting={commenting}
+                  onEscape={() => {
+                    if (!onEscape?.()) onOpenChange(false);
+                  }}
                   onClose={() => onOpenChange(false)}
                 />
               )}
+              {notice === null && drawing.drawn ? commentLayer : null}
             </section>
           </div>
         </TooltipProvider>

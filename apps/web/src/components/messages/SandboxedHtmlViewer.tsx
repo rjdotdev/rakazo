@@ -42,6 +42,7 @@ export function SandboxedHtmlViewer({
   className = "bg-white",
   allowPrint = false,
   previewScrollTop,
+  message,
   onFrameMessage,
   onEscape,
 }: {
@@ -52,6 +53,8 @@ export function SandboxedHtmlViewer({
   allowPrint?: boolean;
   /** For a Page card, scroll the rendered document to match the card's native scroll position. */
   previewScrollTop?: number;
+  /** What the shown document is told: when it changes, and once the document can hear it. */
+  message?: object;
   /**
    * Messages the shown document sends up through the viewer shell; `answer` posts back down, and
    * `focused` says whether this frame holds the app's focus as the message arrives.
@@ -72,6 +75,9 @@ export function SandboxedHtmlViewer({
   useEffect(() => {
     if (previewScrollTop !== undefined) sendPreviewScroll(frame.current, previewScrollTop);
   }, [previewScrollTop]);
+  useEffect(() => {
+    if (message) frame.current?.contentWindow?.postMessage(message, "*");
+  }, [message]);
   useEventListener(onFrameMessage || onEscape || scrollable ? window : null, "message", (event) => {
     // Only this viewer's own frame speaks for its document.
     if (event.source !== frame.current?.contentWindow) return;
@@ -83,6 +89,8 @@ export function SandboxedHtmlViewer({
     if (previewScrollTop !== undefined && event.data?.type === "rakazo-page:height") {
       sendPreviewScroll(frame.current, previewScrollTop);
     }
+    if (message && event.data?.type === "rakazo-page:height")
+      frame.current?.contentWindow?.postMessage(message, "*");
     onFrameMessage?.(
       event.data,
       (message) => frame.current?.contentWindow?.postMessage(message, "*"),

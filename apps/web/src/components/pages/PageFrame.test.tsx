@@ -316,7 +316,6 @@ it("does not forward queued routine requests from an older Page revision", async
       <PageDrawing
         drawing={drawing}
         title="Page"
-        routineVersion={version}
         onRunRoutine={(id) => onRun(version, id)}
       />
     );

@@ -49,6 +49,12 @@ export function writeDraftCitations(key: string, quotes: PageCitation[]) {
   citationChanges.emit(key);
 }
 
+let openPageNote = false;
+/** A comment still being written on the open page, which a reload would lose. */
+export function setOpenPageNote(open: boolean): void {
+  openPageNote = open;
+}
+
 const replacedDrafts = createKeyedListeners<string>();
 
 /** The composer showing a chat follows its saved draft when something else rewrites it. */
@@ -204,7 +210,11 @@ export function composerHoldsUnsavedWork(): boolean {
 /** Even a required update must wait for pending sends and drafts held only in memory. */
 export function composerBlocksRequiredReload(): boolean {
   return (
-    pendingSubmissions.size > 0 || sendingWork || unsavedDrafts.size > 0 || citationDrafts.size > 0
+    pendingSubmissions.size > 0 ||
+    sendingWork ||
+    unsavedDrafts.size > 0 ||
+    citationDrafts.size > 0 ||
+    openPageNote
   );
 }
 

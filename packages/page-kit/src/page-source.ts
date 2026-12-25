@@ -43,9 +43,7 @@ const CLOSES = new Set<TokenType>([
   TokenType.parenR,
 ]);
 
-type Open =
-  | { kind: "element"; element: Element; inTag: boolean }
-  | { kind: "bracket" };
+type Open = { kind: "element"; element: Element; inTag: boolean } | { kind: "bracket" };
 
 /** How a page's source nests, or null when it does not parse. */
 export function readPageSyntax(source: string): PageSyntax | null {
@@ -152,10 +150,7 @@ function fieldMark(source: string, { name, start, end }: Element["fields"][numbe
 export function sourceMarks({ source, elements }: PageSyntax): PageMark[] {
   return elements.flatMap((element) =>
     element.name
-      ? [
-          elementMark(source, element),
-          ...element.fields.map((field) => fieldMark(source, field)),
-        ]
+      ? [elementMark(source, element), ...element.fields.map((field) => fieldMark(source, field))]
       : [],
   );
 }

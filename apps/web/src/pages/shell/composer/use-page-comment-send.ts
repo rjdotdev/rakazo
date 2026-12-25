@@ -1,0 +1,83 @@
+import { useLingui } from "@lingui/react/macro";
+import type { PageEditInput, ThreadSnapshot } from "@rakazo/contracts";
+import type { ComposerMention } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { useEffect, useMemo, useState } from "react";
+import {
+  readDraftCitations,
+  subscribeDraftCitations,
+  writeDraftCitations,
+} from "../../../lib/composer/composer-draft";
+import type { PageCommentFace } from "../../../lib/pages/page-comments";
+import { ensurePageChatConsent, usePageSession } from "../../../lib/pages/pages";
+import type { RpcClient } from "../../../lib/query/rpc";
+import { errorText } from "../../../lib/query/user-error";
+
+/** Connects a chat's composer with the page open over it: its waiting comments, and their send. */
+export function usePageCommentSend({
+  draftKey,
+  chat,
+  faces,
+  snapshot,
+  rpc,
+  onError,
+}: {
+  draftKey: string;
+  /** The chat whose pages can be commented on from here; none from a side chat. */
+  chat: { botId: string } | { groupId: string } | null;
+  faces: readonly PageCommentFace[];
+  snapshot: ThreadSnapshot | null;
+  rpc: RpcClient;
+  onError: (message: string | null) => void;
+}) {
+  const { t } = useLingui();
+  const shared = usePageSession()?.comments;
+  const [asking, setAsking] = useState(false);
+  const chatKey = JSON.stringify([chat, faces]);
+  useEffect(() => {
+    if (!shared || !chat) return;
+    return shared.attach({
+      chat: { ...chat, faces },
+      read: () => readDraftCitations(draftKey) ?? NO_CITATIONS,
+      subscribe: (listener) => subscribeDraftCitations(draftKey, listener),
+      write(next, edited) {
+        writeDraftCitations(draftKey, next);
+        if (edited) shared.edited(draftKey);
+      },
+    });
+  }, [shared, draftKey, chatKey]);
+  const messages = snapshot?.messages;
+  const runs = useMemo(
+    () =>
+      [...(snapshot?.activeRuns ?? []), ...(snapshot?.run ? [snapshot.run] : [])].filter((run) =>
+        (ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status),
+      ),
+    [snapshot?.activeRuns, snapshot?.run],
+  );
+  const follows = chat !== null;
+  useEffect(() => {
+    if (follows) shared?.activity.set({ messages: messages ?? [], runs });
+  }, [shared, follows, messages, runs]);
+  return {
+    asking,
+    /** Whether a send with comments may go out: only to the page's chat, with AI data allowed. */
+    async allow(pageEdit: PageEditInput | undefined, mentions: readonly ComposerMention[]) {
+      if (!pageEdit) return true;
+      if (!chat || mentions.some((mention) => mention.kind === "group")) {
+        onError(t`Comments on a page can only be sent in its own chat.`);
+        return false;
+      }
+      setAsking(true);
+      try {
+        await ensurePageChatConsent(rpc, chat);
+        return true;
+      } catch (error) {
+        onError(errorText(error, t`Failed to send message`));
+        return false;
+      } finally {
+        setAsking(false);
+      }
+    },
+  };
+}
+const NO_CITATIONS: never[] = [];

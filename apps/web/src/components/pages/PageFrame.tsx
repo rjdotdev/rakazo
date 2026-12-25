@@ -18,6 +18,7 @@ import type { CSSProperties } from "react";
 import { useCallback, useRef, useState } from "react";
 import { writeClipboard } from "../../lib/copy-text";
 import { pageFrameHeight } from "../../lib/pages/page-cards";
+import type { PageCommentingFrame } from "../../lib/pages/page-comments";
 import { SandboxedHtmlViewer } from "../messages/SandboxedHtmlViewer";
 
 /**
@@ -42,12 +43,13 @@ export function PageFrame({
   onComment,
   onSections,
   onSaveState,
+  commenting,
   onEscape,
 }: {
   document: string;
   title: string;
   interactive?: boolean;
-  onHeight?: (height: number) => void;
+  onHeight?: (height: number, answer: (message: object) => void) => void;
   /** The card's scroll position in the preview document's unscaled pixels. */
   previewScrollTop?: number;
   /** Where a page's reply button puts its text; without it the page offers no replies. */
@@ -68,6 +70,8 @@ export function PageFrame({
   onComment?: (selection: PageSelection) => void;
   onSections?: (sections: PageSectionAnchor[]) => void;
   onSaveState?: (values: PageState) => void;
+  /** The owner's comments on parts of the page; without it the page is never asked for a part. */
+  commenting?: PageCommentingFrame;
   onEscape?: () => void;
 }) {
   const { open, dialog } = useExternalLinkOpener();
@@ -101,9 +105,11 @@ export function PageFrame({
             scrollHeight >= 0
             ? pageFrameHeight(scrollHeight)
             : height,
+          answer,
         );
         return;
       }
+      if (interactive && commenting?.receive(data)) return;
       const sections = onSections && pageReviewSections(data);
       if (sections) onSections(sections);
       const values = interactive && onSaveState ? pageStateRequest(data) : null;
@@ -144,6 +150,10 @@ export function PageFrame({
         onComment(selection);
         return;
       }
+      if (commenting?.act(data)) {
+        usedGesture.current = gesture;
+        return;
+      }
       const routineId = pageRoutineActionRequest(data);
       if (routineId && onRunRoutine) {
         usedGesture.current = gesture;
@@ -170,6 +180,7 @@ export function PageFrame({
       onComment,
       onSections,
       onSource,
+      commenting,
       open,
       scrollablePreview,
     ],
@@ -186,6 +197,7 @@ export function PageFrame({
           title={title}
           className="bg-transparent"
           previewScrollTop={previewScrollTop}
+          message={interactive ? commenting?.message : undefined}
           onFrameMessage={receive}
           onEscape={interactive ? onEscape : undefined}
         />
