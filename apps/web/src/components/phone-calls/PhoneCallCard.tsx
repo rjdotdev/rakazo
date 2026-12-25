@@ -61,7 +61,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       data-call-status={block.status}
       className="flex w-full max-w-[440px] flex-col gap-2 px-4 py-3"
     >
-      <div ref={heading} tabIndex={-1} className="flex items-center gap-3">
+      <div ref={heading} tabIndex={-1} className="flex items-center gap-3 outline-none">
         {live ? (
           <PhoneOutgoing className="size-4 shrink-0 text-success" aria-hidden="true" />
         ) : (
@@ -131,6 +131,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
             <Button
               variant="secondary"
               size="sm"
+              className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
               focusableWhenDisabled
               // Until Stop is answered it could still end a new ring.
               disabled={stopRinging.pending}

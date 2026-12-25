@@ -17,7 +17,7 @@ import {
 } from "./phone-call.test-support.js";
 import { PhoneCallBridge } from "./phone-call-bridge.js";
 import { phoneCallTopic } from "./phone-call-service.js";
-import { phoneTakeoverStep, takeOverPhoneCall } from "./phone-call-takeover.js";
+import { phoneTakeoverStep, stopRingingUser, takeOverPhoneCall } from "./phone-call-takeover.js";
 import { twilioMediaCodec } from "./twilio-wire-format.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
@@ -903,6 +903,35 @@ postgres("phone call bridge (PostgreSQL)", () => {
     replacement.receive({ event: "stop" });
     await next.drain();
   });
+
+  it.each(["its voice connection drops", "it was deleted", "it was deleted before the AI is back"])(
+    "hangs up itself when %s, as the call can outlive its stream",
+    async (reason) => {
+      const { bridge, calls, telephony, callId, externalId, run, started, socket } =
+        await connect();
+      const session = await started();
+      const remove = () => db.fixture(() => db.prisma.phoneCall.delete({ where: { id: callId } }));
+      if (reason === "its voice connection drops") session.emit({ type: "closed", error: "lost" });
+      else if (reason === "it was deleted") {
+        await remove();
+        session.emit({ type: "tool_call", callId: "end", name: "end_call", arguments: "{}" });
+      } else {
+        await takeOverPhoneCall(calls, run, callId, "415 555 0123");
+        socket.receive({ event: "stop" });
+        await stopRingingUser(calls, run, callId);
+        await remove();
+        const customParameters = telephony.calls.get(externalId)!.stream.parameters;
+        const back = new FakeSocket();
+        bridge.accept(back as unknown as WebSocket);
+        back.receive({
+          event: "start",
+          start: { streamSid: STREAM, callSid: externalId, customParameters },
+        });
+      }
+      await vi.waitFor(() => expect(telephony.calls.get(externalId)?.status).toBe("completed"));
+      await bridge.drain();
+    },
+  );
 
   it.each(["wait_on_hold", "person_answered", "end_call"])(
     "keeps the agent on when it uses %s before a refused takeover",

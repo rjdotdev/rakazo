@@ -292,8 +292,9 @@ function streamTwiml({ url, parameters, say }: PhoneStreamTarget) {
   const values = Object.entries(parameters)
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join("");
-  const spoken = say ? sayTwiml(say) : "";
-  return `<Response>${spoken}<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
+  const stream = `<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect>`;
+  // The pause outlasts a new ring's request and the wait for the recover job.
+  return `<Response>${say ? `${sayTwiml(say)}${stream}<Pause length="60"/>` : stream}</Response>`;
 }
 
 function escapeXml(value: string) {

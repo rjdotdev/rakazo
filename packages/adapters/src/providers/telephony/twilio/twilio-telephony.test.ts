@@ -158,10 +158,11 @@ describe("TwilioTelephonyProvider", () => {
     );
     expect(twilio.joinResponse("join").body).not.toContain("Hangup");
     expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
-    // The far end hears that the assistant is back before the stream resumes.
+    // The far end hears that the assistant is back before the stream resumes, and stays on the
+    // line if a newer ring refuses that stream.
     await twilio.redirectCall(CALL, { ...stream, say: spoken("Back & ready") }, signal);
-    expect(requests.at(-1)!.form.get("Twiml")).toContain(
-      '<Response><Say language="es-MX">Back &amp; ready</Say><Connect><Stream',
+    expect(requests.at(-1)!.form.get("Twiml")).toMatch(
+      /^<Response><Say language="es-MX">Back &amp; ready<\/Say><Connect><Stream .*<\/Connect><Pause length="60"\/><\/Response>$/,
     );
   });
 

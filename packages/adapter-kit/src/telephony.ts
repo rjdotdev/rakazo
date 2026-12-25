@@ -5,7 +5,10 @@ export interface PhoneStreamTarget {
   url: string;
   /** Returned unchanged in the stream's `start` event. Keep each under 400 characters. */
   parameters: Record<string, string>;
-  /** Spoken to the far end first. */
+  /**
+   * Spoken to the far end first. As the stream may be refused by then, for a newer ring, closing
+   * it does not end the call for another minute.
+   */
   say?: PhoneSpokenLine;
 }
 
