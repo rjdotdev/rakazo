@@ -729,9 +729,7 @@ export async function selectRunTools(
     sourceBlocks,
     task,
     conversationThread,
-    ticketBoardEnabled,
     calendarEnabled,
-    collectionsEnabled,
     unknownChannelSourceId,
     privateMemberUserId,
   } = parts.records;
@@ -815,14 +813,11 @@ export async function selectRunTools(
   ]);
   const builtins = [
     ...selectBuiltinToolsForRun({
-      ticketBoardEnabled,
       macApps,
       calendarEnabled,
-      collectionsEnabled,
       ...phoneAccess,
       historyRetrievalEnabled: contextStrategy !== "current" && !unknownChannelSourceId,
       historyMyChats: myChatsAllowed,
-      routineItemsEnabled: Boolean(parts.records.routineItems),
       meetingTranscriptsAvailable: parts.meetingTranscriptsAvailable,
       teamChatCapabilities,
       nativeMemoryEnabled: parts.turnContext.nativeMemoryEnabled,
