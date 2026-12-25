@@ -10,7 +10,6 @@ import { z } from "zod";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
 import { plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { AttachmentBlock } from "./run-tools-files.js";
 import {
@@ -50,11 +49,8 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
 
   const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
-  if (previous && !input.data.slides && !input.data.style && !Object.keys(images).length) {
-    // The file can hold text from outside this chat, like a page's stored source.
-    await markReadOutsideContent(ctx, previous.deck);
+  if (previous && !input.data.slides && !input.data.style && !Object.keys(images).length)
     return call.finish({ artifactId, title: previous.title, ...previous.deck });
-  }
   const slides = input.data.slides ?? previous?.deck.slides;
   if (!slides) return call.finish({ error: "A new deck needs slides." });
   const name = (previous?.title ?? title)?.replace(/\.pptx$/i, "");
