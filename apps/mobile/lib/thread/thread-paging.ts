@@ -161,6 +161,8 @@ export function useThreadPaging({
   }
 
   function loadNewerNearEnd() {
+    // A list still on screen from before the newest jump knows nothing of its target.
+    if (scroll.pinnedTarget?.jumpId !== pinnedAroundRef.current?.jumpId) return;
     // Wait until the matched row has a real offset. Prefetching from the top
     // of the page changes the content size and lands back on an older reply.
     // A hit that is not drawn (filtered out of the transcript) must not hold

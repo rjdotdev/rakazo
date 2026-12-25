@@ -165,3 +165,24 @@ describe("mobile older message paging", () => {
     }
   });
 });
+
+it("keeps a jump's target when the list it replaces still reports its layout", () => {
+  const { probe, unmount } = mount();
+  try {
+    const { jumpAnchor, jumpScrollTarget, pinnedAroundRef } = probe.history;
+    jumpAnchor.current.begin("older");
+    jumpScrollTarget.current = "older";
+    pinnedAroundRef.current = {
+      botId: "bot-1",
+      messageId: "older",
+      threadId: "thread-1",
+      newerCursor: 5,
+      jumpId: 2,
+    };
+    const layout = { nativeEvent: { layout: { height: 800 } } };
+    probe.paging.pinnedListHandlers.onLayout(layout as never);
+    expect(jumpAnchor.current.holds()).toBe(true);
+  } finally {
+    unmount();
+  }
+});
