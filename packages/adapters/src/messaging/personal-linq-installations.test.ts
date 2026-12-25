@@ -276,7 +276,8 @@ describe("PersonalLinqInstallations and PersonalLinqMessagingSurface", () => {
   });
 
   it("reads the earlier posts of a thread in the apps it wraps", async () => {
-    const { store } = createMemoryStore();
+    const { prisma, secrets, jobs } = createMemoryStore();
+    const store = new PersonalLinqInstallations(prisma, secrets, jobs);
     const earlier = { handle: "1", content: "The party moves to the blue room." };
     const wrapped = { fetchThreadHistory: async () => [earlier] } as unknown as MessagingSurface;
     const surface: MessagingSurface = new PersonalLinqMessagingSurface(store, {}, wrapped);
