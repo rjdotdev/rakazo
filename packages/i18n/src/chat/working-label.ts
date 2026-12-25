@@ -35,7 +35,7 @@ export function workingFallback(
     case "start_timer":
     case "list_alarms":
     case "cancel_alarm":
-      return t`Waiting for your phone`;
+      return t`Checking with your phone`;
     default:
       return t`Putting it together`;
   }
