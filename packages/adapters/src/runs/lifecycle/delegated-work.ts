@@ -86,7 +86,7 @@ async function runsWithSenders(db: Db, where: Prisma.RunWhereInput) {
 }
 
 /** This person's unfinished runs in other chats and coding agents that this chat's runs handed on, at any depth. */
-export async function findDelegatedWork(
+async function findDelegatedWork(
   db: Db,
   actor: Pick<Actor, "spaceId" | "userId">,
   threadId: string,
