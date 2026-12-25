@@ -18,6 +18,7 @@ import { deferred as held } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
+  businessChatMember,
   contentEncryptionOf,
   createDb,
   createPool,
@@ -687,7 +688,9 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           id: true,
           providerEventId: true,
           status: true,
-          externalConversation: { select: { botId: true, conversationId: true } },
+          externalConversation: {
+            select: { botId: true, conversationId: true, workspaceId: true, userId: true },
+          },
         },
         orderBy: { createdAt: "asc" },
       });
@@ -718,5 +721,9 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       ["telegram:biz:conn-1:222", "222:22", second!.id, "running"],
       ["telegram:biz:conn-2:222", "222:21", second!.id, "running"],
     ]);
+    // The relink opens a new chat with the new bot, private to the same person as the old one.
+    expect(
+      (await taken()).map(({ externalConversation }) => businessChatMember(externalConversation)),
+    ).toEqual([identity.userId, identity.userId, identity.userId]);
   });
 });
