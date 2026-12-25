@@ -57,9 +57,9 @@ export const businessFileSql = PrismaNamespace.sql`(
       UNION ALL
       SELECT chat."externalConversationId" FROM runs r
       JOIN threads t ON t.id = r."threadId"
-      LEFT JOIN messages source ON source.id = r."sourceMessageId"
-      JOIN threads chat
-        ON chat.id = CASE WHEN t."helperBotId" IS NULL THEN t.id ELSE source."threadId" END
+      JOIN runs origin
+        ON origin.id = CASE WHEN t."helperBotId" IS NULL THEN r.id ELSE r."delegatedFromRunId" END
+      JOIN threads chat ON chat.id = origin."threadId"
       WHERE r.id = a."runId")))`;
 
 /**

@@ -94,7 +94,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     });
     const run = async (
       status: "running" | "completed",
-      { threadId, trigger }: { threadId: string; trigger: string },
+      { threadId, ...origin }: { threadId: string; trigger: string; delegatedFromRunId?: string },
     ) => {
       const work = { ...owner, botId, threadId, status };
       const task = await db().task.create({ data: { ...work, prompt: `${input.name} wrote` } });
@@ -102,7 +102,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
         data: {
           ...work,
           taskId: task.id,
-          trigger,
+          ...origin,
           sourceMessageId: message.id,
           completedAt: status === "completed" ? new Date() : null,
         },
@@ -118,6 +118,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     const helping = await run("running", {
       threadId: helper.id,
       trigger: BACKGROUND_HELPER_TRIGGER,
+      delegatedFromRunId: active,
     });
     const files: string[] = [];
     for (const [runId, runThread, name] of [
@@ -295,13 +296,20 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
             files.push(row.private ? `${row.name} (private)` : row.name);
       return files.sort();
     };
-    expect(await exported(accountOwner)).toEqual([
+    const carried = [
       "Bob helper.txt (private)",
       "Bob.txt (private)",
       "launch helper.txt",
       "launch.txt",
       "received.txt (private)",
-    ]);
+    ];
+    expect(await exported(accountOwner)).toEqual(carried);
+    // Chat history retention deletes the message a helper was started from, not its file.
+    const helperRun = { id: customer.helper.active };
+    const { sourceMessageId } = await db().run.findUniqueOrThrow({ where: helperRun });
+    await db().run.update({ where: helperRun, data: { sourceMessageId: null } });
+    expect(await exported(accountOwner)).toEqual(carried);
+    await db().run.update({ where: helperRun, data: { sourceMessageId } });
     for (const other of [spaceOwner, teammate]) expect(await exported(other)).toEqual([]);
     await db().artifact.deleteMany({ where: { id: { in: [received.id, unrelated.id] } } });
   });
