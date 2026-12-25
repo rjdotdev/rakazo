@@ -12,7 +12,6 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
@@ -32,6 +31,7 @@ import {
   reconcileStartedBooking,
   removeCalendarBooking,
   syncScheduledTranscriptSharing,
+  takeMovedControls,
 } from "./calendar-bookings.js";
 import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
@@ -512,9 +512,12 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
-                // A moved meeting is booked again, with the owner's choices for it.
-                if (prior?.botId === bot.id)
-                  reservation.controls = keptMeetingControls(prior, connection.userId);
+                // Marked first, so the next booking finds the owner's choices even if this pass fails.
+                if (prior?.botId === bot.id && prior.activeKey !== key)
+                  await prisma.meetingSession.update({
+                    where: { id: previous.sessionId },
+                    data: { movedEventId: event.id },
+                  });
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
@@ -783,7 +786,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    { audience, configDigest, controls, expiresAt, key, linkedSessionId }: CalendarReservation,
+    { audience, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -839,7 +842,7 @@ export class MeetingCalendarService {
                 activeKey: key,
                 expiresAt,
                 scheduledFor: startsAt,
-                ...controls,
+                ...(await takeMovedControls(tx, connection, botId, eventId)),
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },

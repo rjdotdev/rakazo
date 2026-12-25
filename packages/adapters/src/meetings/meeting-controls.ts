@@ -2,7 +2,6 @@ import type { Actor, MeetingControlChange, MeetingControls } from "@rakazo/contr
 import { meetingSpeech } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
-import { meetingCalendarScope } from "./calendar/calendar-notifications.js";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 
@@ -66,10 +65,6 @@ export async function changeMeetingControls(
   });
   if (!count) return false;
   await events.publishSpaceChange?.(owner.spaceId, "meetings");
-  await events.publishSpaceChange?.(
-    meetingCalendarScope(owner.spaceId, owner.userId),
-    "meetingCalendar",
-  );
   return true;
 }
 

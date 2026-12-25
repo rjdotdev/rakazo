@@ -82,7 +82,8 @@ let voiced = 0;
 let quiet = 0;
 const ended = new AbortController();
 let context;
-let refreshing = Promise.resolve();
+let tileRead = Promise.resolve();
+let voiceRead = Promise.resolve();
 let step;
 
 function interruptPlayback() {
@@ -212,8 +213,8 @@ async function listen() {
   audio.createMediaStreamSource(microphone).connect(processor);
 }
 
-async function readSession() {
-  const response = await fetch(base + "/session", {
+async function load(path) {
+  const response = await fetch(base + path, {
     headers,
     signal: ended.signal,
     credentials: "omit",
@@ -223,23 +224,36 @@ async function readSession() {
     return;
   }
   if (!response.ok) throw new Error("Meeting session unavailable");
-  const session = await response.json();
-  document.querySelector("h1").textContent = session.botName + " · Rakazo";
-  document.querySelector("main").hidden = session.cameraOff;
-  if (session.voice === false) hush();
-  else if (session.voice && !processor) await listen().catch(reportStart);
+  return response.json();
 }
 
-// One read at a time, so an older answer never undoes a newer one.
+async function readTile() {
+  const tile = await load("/tile");
+  if (!tile) return;
+  document.querySelector("h1").textContent = tile.botName + " · Rakazo";
+  document.querySelector("main").hidden = tile.cameraOff;
+}
+
+async function readVoice() {
+  const session = await load("/session");
+  if (!session) return;
+  if (session.voice === false) hush();
+  else if (processor) return;
+  else if (session.voice) await listen().catch(reportStart);
+  else throw new Error("Meeting voice is not known yet");
+}
+
+// One read of each at a time, so an older answer never undoes a newer one.
 function refresh() {
-  refreshing = refreshing.then(readSession).then(
+  tileRead = tileRead.then(readTile, readTile);
+  voiceRead = voiceRead.then(readVoice, readVoice);
+  return Promise.all([tileRead, voiceRead]).then(
     () => true,
     () => {
       if (!ended.signal.aborted) console.warn("Meeting session could not be read");
       return false;
     },
   );
-  return refreshing;
 }
 
 async function follow() {
@@ -257,7 +271,8 @@ async function follow() {
     if (response.ok) {
       const lines = response.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let read = await lines.read(); !read.done; read = await lines.read()) {
-        if (read.value.trim() && !(await refresh())) break;
+        // A failed read reconnects, which reads again.
+        if (read.value.trim()) void refresh().then((done) => done || connection.abort());
       }
     }
   } catch {

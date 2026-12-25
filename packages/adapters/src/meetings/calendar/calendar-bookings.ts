@@ -136,10 +136,26 @@ export function priorBookedSession(db: PrismaClient, id: string) {
       activeKey: true,
       closedAt: true,
       status: true,
-      speechChoice: true,
-      cameraOff: true,
     },
   });
+}
+
+/** The choices made for this event's meeting before it moved, handed over once. */
+export async function takeMovedControls(
+  tx: Prisma.TransactionClient,
+  { spaceId, userId }: { spaceId: string; userId: string },
+  botId: string,
+  movedEventId: string,
+) {
+  const where = { spaceId, botId, movedEventId };
+  const session = await tx.meetingSession.findFirst({
+    where,
+    orderBy: { createdAt: "desc" },
+    select: { userId: true, speechChoice: true, cameraOff: true },
+  });
+  if (!session) return;
+  await tx.meetingSession.updateMany({ where, data: { movedEventId: null } });
+  return keptMeetingControls(session, userId);
 }
 
 export async function reconcileBookingOwner(

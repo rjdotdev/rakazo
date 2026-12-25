@@ -142,8 +142,12 @@ mediaTest(
     await page.evaluate(() => {
       (window as MeetingAudioProbe).workletReady = false;
     });
+    media.setVoiceAvailable("retry");
+    const unknown = page.waitForResponse((response) => response.url().endsWith("/session"));
     await media.change({ voice: true, cameraOff: true });
-    await expect(tile).toBeHidden();
+    await expect(tile).toBeHidden({ timeout: 2_000 });
+    expect(await (await unknown).json()).toMatchObject({ voice: null });
+    media.setVoiceAvailable(true);
     await page.waitForFunction(() => (window as MeetingAudioProbe).workletReady === true);
     await speakUntilReply(2);
     await captureScreenshot(page, testInfo, "meeting-agent-camera-off");

@@ -133,8 +133,14 @@ export function createMeetingMediaBridge(deps: {
             )
           ).ready;
         if (voice && !(await authenticate(request))?.voice) return c.body(null, 401, NO_STORE);
+        return c.json({ botName: session.botName, voice }, 200, NO_STORE);
+      });
+      // Apart from the session, whose voice check can be slow or fail.
+      app.get(`${MEETING_MEDIA_PATH}/tile`, async (c) => {
+        const session = await authenticate(c.req.raw);
+        if (!session) return c.body(null, 401, NO_STORE);
         const { botName, cameraOff } = session;
-        return c.json({ botName, voice, cameraOff }, 200, NO_STORE);
+        return c.json({ botName, cameraOff }, 200, NO_STORE);
       });
       // A line of text tells the page to read its session again, and an empty line is a heartbeat.
       app.get(`${MEETING_MEDIA_PATH}/changes`, async (c) => {

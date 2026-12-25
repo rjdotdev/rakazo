@@ -213,12 +213,23 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           }),
         );
       const muted = await booked();
-      await runAsTenant(second, () =>
-        prisma.meetingSession.update({
-          where: { id: muted.id },
-          data: { speechChoice: "muted", cameraOff: true },
-        }),
-      );
+      // The owner mutes the bot while the provider is failing to cancel its old time.
+      const unschedule = vi
+        .spyOn(emulator.provider, "unschedule")
+        .mockImplementationOnce(async () => {
+          await runAsTenant(second, () =>
+            prisma.meetingSession.update({
+              where: { id: muted.id },
+              data: { speechChoice: "muted", cameraOff: true },
+            }),
+          );
+          throw new Error("unschedule unavailable");
+        });
+      emulator.revision(secondReview.id, {
+        start_time: new Date(secondReview.startsAt + 20 * 60_000).toISOString(),
+      });
+      await expect(service.sync(secondCalendar.id)).rejects.toThrow("unschedule unavailable");
+      unschedule.mockRestore();
       for (const minutes of [15, 0]) {
         const start = new Date(secondReview.startsAt + minutes * 60_000).toISOString();
         emulator.revision(secondReview.id, { start_time: start });

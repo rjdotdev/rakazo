@@ -11,7 +11,6 @@ import {
   visibleBotWhere,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import type { keptMeetingControls } from "../meeting-controls.js";
 import { parseMeetingUrl } from "../meeting-link.js";
 
 // An empty digest keeps the provider cancellation retryable even after a session closes.
@@ -541,7 +540,6 @@ export type CalendarReservation = {
   configDigest: string;
   key: string;
   linkedSessionId?: string;
-  controls?: ReturnType<typeof keptMeetingControls>;
 };
 
 /** Keep the database query independent of the number of untrusted calendar invitees. */

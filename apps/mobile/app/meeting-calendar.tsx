@@ -51,11 +51,9 @@ export default function MeetingCalendarScreen() {
   const read = rpcQuery("meetingCalendar/upcoming", { botId });
   const { data, error, refetch } = useScreenQuery(read, { enabled: Boolean(botId) });
   const focused = useIsFocused();
-  useSpaceChanges(
-    "meetingCalendar",
-    () => refetch({ cancelRefetch: false }),
-    focused && Boolean(botId),
-  );
+  const readAgain = () => refetch({ cancelRefetch: false });
+  useSpaceChanges("meetingCalendar", readAgain, focused && Boolean(botId));
+  useSpaceChanges("meetings", readAgain, focused && Boolean(botId));
   const save = useSave({
     sensitive: true,
     stale: [read.queryKey, rpcQuery("meetings/list", { botId }).queryKey],

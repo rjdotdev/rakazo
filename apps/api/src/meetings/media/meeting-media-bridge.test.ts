@@ -35,11 +35,7 @@ describe("meeting media bridge", () => {
     // Recall delivers meeting audio to getUserMedia through a blob: worker.
     expect(page.headers.get("content-security-policy")).toContain("worker-src 'self' blob:;");
     expect(await page.text()).toContain('alt="Rakazo"');
-    expect(await (await session()).json()).toEqual({
-      botName: "Atlas",
-      voice: true,
-      cameraOff: false,
-    });
+    expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: true });
 
     const response = await turn();
     expect(response.status).toBe(200);
@@ -81,7 +77,6 @@ describe("meeting media bridge", () => {
     expect(await (await session(`Bearer ${token}`)).json()).toEqual({
       botName: "Atlas",
       voice: false,
-      cameraOff: false,
     });
     expect((await session(`Bearer ${token.replace(".camera.", ".voice.")}`)).status).toBe(401);
 
@@ -97,6 +92,7 @@ describe("meeting media bridge", () => {
 
   it("signals a mute during the call, refuses speech until the unmute, and keeps the tile apart", async () => {
     const { emulator, app, session, turn, headers } = fixture();
+    const tile = async () => (await app.request(`${MEETING_MEDIA_PATH}/tile`, { headers })).json();
     const changes = await app.request(`${MEETING_MEDIA_PATH}/changes`, { headers });
     const lines = changes.body!.pipeThrough(new TextDecoderStream()).getReader();
     expect((await lines.read()).value).toBe("changed\n");
@@ -114,11 +110,13 @@ describe("meeting media bridge", () => {
     expect((await interrupted).status).toBe(401);
     expect((await turn()).status).toBe(401);
     expect(emulator.received).toHaveLength(1);
-    expect(await (await session()).json()).toMatchObject({ voice: false, cameraOff: false });
+    expect(await (await session()).json()).toMatchObject({ voice: false });
+    expect(await tile()).toEqual({ botName: "Atlas", cameraOff: false });
 
     await emulator.change({ voice: true, cameraOff: true });
     expect((await lines.read()).value).toBe("changed\n");
-    expect(await (await session()).json()).toMatchObject({ voice: true, cameraOff: true });
+    expect(await (await session()).json()).toMatchObject({ voice: true });
+    expect(await tile()).toEqual({ botName: "Atlas", cameraOff: true });
     expect((await turn()).status).toBe(200);
     await lines.cancel();
 
@@ -209,11 +207,7 @@ describe("meeting media bridge", () => {
     const { emulator, session, turn } = fixture();
     emulator.setVoiceAvailable(false);
 
-    expect(await (await session()).json()).toEqual({
-      botName: "Atlas",
-      voice: false,
-      cameraOff: false,
-    });
+    expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: false });
     expect((await turn()).status).toBe(403);
     expect(emulator.received).toHaveLength(0);
   });
@@ -227,11 +221,7 @@ describe("meeting media bridge", () => {
       await vi.waitFor(() => expect(emulator.readinessChecks).toBe(1));
       emulator.setVoiceAvailable(true);
       await vi.advanceTimersByTimeAsync(500);
-      expect(await (await pending).json()).toEqual({
-        botName: "Atlas",
-        voice: true,
-        cameraOff: false,
-      });
+      expect(await (await pending).json()).toEqual({ botName: "Atlas", voice: true });
     } finally {
       vi.useRealTimers();
     }
