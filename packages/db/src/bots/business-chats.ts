@@ -51,9 +51,11 @@ export const businessFileSql = PrismaNamespace.sql`(
   starts_with(a."clientNonce", ${IMPORTED_BUSINESS_FILE}) OR EXISTS (
     SELECT 1 FROM external_conversations ec
     WHERE starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX}) AND ec.id IN (
-      SELECT m."externalConversationId" FROM external_messages m
+      SELECT m."externalConversationId"
+      FROM unnest(ARRAY[split_part(a."clientNonce", ':', 2), split_part(a."clientNonce", ':', 3)])
+        AS part
+      JOIN external_messages m ON m.id = part
       WHERE starts_with(a."clientNonce", 'teamchat-attachment:')
-        AND m.id IN (split_part(a."clientNonce", ':', 2), split_part(a."clientNonce", ':', 3))
       UNION ALL
       SELECT chat."externalConversationId" FROM runs r
       JOIN threads t ON t.id = r."threadId"
