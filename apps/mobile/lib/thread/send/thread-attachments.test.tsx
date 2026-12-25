@@ -261,7 +261,7 @@ it("refuses oversized text without encoding all of it", () => {
   const base64 = vi.spyOn(Buffer, "from");
   for (const text of ["x".repeat(1_000), "éé"]) {
     expect(attachText(text)).toBe(false);
-    expect(attachments.attachmentNotice).toContain("Skipped pasted-text.txt");
+    expect(attachments.attachmentNotice).toContain("Kept in the message: pasted-text.txt");
   }
   expect(encode.mock.calls).toEqual([["xxxx"], ["éé"]]);
   expect(base64).not.toHaveBeenCalled();

@@ -17,6 +17,7 @@ const dimensions = vi.hoisted(() => ({ fontScale: 1 }));
 
 const input = vi.hoisted(() => ({
   clear: vi.fn(),
+  setSelection: vi.fn(),
   change: (_value: string) => {},
   key: (_event: { nativeEvent: { key: string } }) => {},
   select: (_event: { nativeEvent: { selection: { start: number; end: number } } }) => {},
@@ -120,6 +121,7 @@ vi.mock("react-native", () => {
         };
       },
     },
+    Platform: { OS: "ios" },
     useWindowDimensions: () => dimensions,
     View: Surface,
     ActivityIndicator: () => null,
@@ -185,7 +187,8 @@ vi.mock("react-native", () => {
       return createElement("input", {
         // The native input's own clear(), which empties the field it shows.
         ref: (element: HTMLInputElement | null) => {
-          if (element) Object.assign(element, { clear: input.clear });
+          if (element)
+            Object.assign(element, { clear: input.clear, setSelection: input.setSelection });
           if (typeof ref === "function") ref(element);
           else if (ref) ref.current = element;
         },
@@ -1704,6 +1707,16 @@ describe("thread composer isolation", () => {
   const sendMargin = () =>
     JSON.parse(container.querySelector<HTMLElement>('[aria-label="Send"]')!.dataset.style!)
       .marginBottom;
+
+  it("scrolls to the caret when the full screen closes", () => {
+    type("one\ntwo\nthree");
+    rows(3);
+    press("Expand");
+    select(5);
+    expect(input.setSelection).not.toHaveBeenCalled();
+    press("Collapse");
+    expect(input.setSelection).toHaveBeenCalledExactlyOnceWith(5, 5);
+  });
 
   it("shows the expand button only over text with the controls under it", () => {
     type("one\ntwo\nthree");

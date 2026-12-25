@@ -39,6 +39,7 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import { useCaretInView } from "../../lib/composer/use-caret-in-view";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { useBackPress } from "../../lib/native/use-back-press";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
@@ -165,6 +166,7 @@ export function ThreadComposer({
   const [longPaste, setLongPaste] = useState<LongPaste | "restored" | null>(null);
   const draftRef = useRef(saved.text);
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
+  useCaretInView(expanded, inputRef, nativeSelection);
   const completedSelection = useRef<number | null>(null);
   const [selection, setSelection] = useState<{ start: number; end: number }>();
   const [mentionQuery, setMentionQuery] = useState<ComposerMentionQuery | null>(null);
@@ -697,8 +699,9 @@ export function ThreadComposer({
               flexWrap: expanded ? undefined : "wrap",
               alignItems: expanded ? "stretch" : "center",
               gap: 6,
-              // Clear of the expand button's 44-point target, 6 of which lie in the box's padding.
-              marginEnd: expandable ? 38 : undefined,
+              // Clear of the expand button: 14 around its icon, less the box's own 6. On Android the
+              // icon grows with the text.
+              marginEnd: expandable ? 22 + 16 * textScale : undefined,
             }}
           >
             {selectedSkills.length ? (
@@ -706,7 +709,7 @@ export function ThreadComposer({
                 // Open, the chips take rows of their own over the text; else they flow into its line.
                 style={
                   expanded
-                    ? { flexDirection: "row", flexWrap: "wrap", gap: 6 }
+                    ? { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 11 }
                     : { display: "contents" }
                 }
               >
