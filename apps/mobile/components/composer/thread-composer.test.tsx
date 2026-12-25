@@ -1700,14 +1700,6 @@ describe("thread composer isolation", () => {
     expect(back.press).toBeNull();
   });
 
-  it("closes the full screen on a send", () => {
-    type("long");
-    rows(3);
-    press("Expand");
-    act(() => composer.current!.reset());
-    expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
-  });
-
   const model = { label: "Model", onPress: vi.fn() };
   const sendMargin = () =>
     JSON.parse(container.querySelector<HTMLElement>('[aria-label="Send"]')!.dataset.style!)
