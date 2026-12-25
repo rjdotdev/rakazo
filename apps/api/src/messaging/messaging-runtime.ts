@@ -112,7 +112,8 @@ export async function workspaceChannelBot(
           ...copy,
           kind: "ambient",
           status: { in: ["observed", "ignored", "deferred"] },
-          OR: [{ engagementReason: null }, { engagementReason: "thread_history" }],
+          // Thread history has a reason too, but encrypted; a routine's answer leaves no judgedAt.
+          OR: [{ engagementReason: null }, { judgedAt: { not: null }, batchContext: null }],
         },
         data: { status: "ignored" },
       });

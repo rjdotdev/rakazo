@@ -797,6 +797,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           content: "Does that work for me?",
           status: "ignored",
           engagementReason: "thread_history",
+          judgedAt: new Date(),
         },
       });
       expect((await deliver(lee.from, repeated)).id).toBe(first.id);
@@ -812,20 +813,18 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       expect((await row(before.id)).status).toBe("ignored");
       expect(await runsFor(edited.handle)).toBe(1);
 
-      // Already answered by the channel's bot: it stays there.
-      const answered = { handle: handle() };
-      const copy = await deliver(lee.from, { ...answered, kind: "ambient", replyThreadId: "9.2" });
-      await system.externalMessage.update({
-        where: { id: copy.id },
-        data: { status: "delivered" },
-      });
-      const late = await deliver(lee.from, {
-        ...answered,
-        editId: "1700.9",
-        replyThreadId: "9.2",
-      });
-      expect(late.id).toBe(copy.id);
-      expect(await runsFor(answered.handle)).toBe(0);
+      // Already answered by the channel's bot or one of its routines: it stays there.
+      for (const data of [
+        { status: "delivered" },
+        { status: "ignored", engagementReason: "message_routine_wake" },
+      ]) {
+        const answered = { handle: handle(), replyThreadId: "9.2" };
+        const copy = await deliver(lee.from, { ...answered, kind: "ambient" });
+        await system.externalMessage.update({ where: { id: copy.id }, data });
+        const late = await deliver(lee.from, { ...answered, editId: "1700.9" });
+        expect(late.id).toBe(copy.id);
+        expect(await runsFor(answered.handle)).toBe(0);
+      }
     });
 
     it("reads what others wrote in the thread since the person's last message", async () => {
