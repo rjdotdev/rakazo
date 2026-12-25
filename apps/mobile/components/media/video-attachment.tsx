@@ -80,7 +80,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
       <Pressable
         {...touchProps}
         accessible={false}
-        style={[styles.frame, { backgroundColor: tokens.secondary, borderColor: tokens.border }]}
+        style={[styles.frame, { backgroundColor: tokens.secondary }]}
       >
         {state.status === "ready" ? (
           <View
@@ -150,7 +150,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
 
 const styles = StyleSheet.create({
   attachment: { width: 320, maxWidth: "100%", gap: 4 },
-  frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16, borderWidth: 1 },
+  frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16 },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
   duration: {
     position: "absolute",

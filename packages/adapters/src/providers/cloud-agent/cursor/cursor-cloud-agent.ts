@@ -180,8 +180,10 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
     const { items } = artifactsSchema.parse(
       await this.request("GET", base, undefined, context.signal),
     );
+    // A path listed twice is one file, not two that share a name.
+    const listed = [...new Map(items.map((item) => [item.path, item])).values()];
     // Reports name a file by its place on the agent's machine, which ends in the listed path.
-    return namedFiles(report, items).map(({ sizeBytes, ...item }) => ({
+    return namedFiles(report, listed).map(({ sizeBytes, ...item }) => ({
       ...item,
       size: sizeBytes,
       read: async (maxBytes) => {
