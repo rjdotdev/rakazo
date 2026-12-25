@@ -4,7 +4,7 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { AccessibilityActionEvent, LayoutRectangle, ScrollViewInstance } from "react-native";
+import type { AccessibilityActionEvent, ScrollViewInstance } from "react-native";
 import {
   I18nManager,
   Image,
@@ -32,7 +32,7 @@ import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { hapticImpact } from "../../lib/native/haptics";
 import type { ThreadColumnPadding } from "../../lib/thread/scroll/thread-edges";
-import { moveAttachment } from "../../lib/thread/send/move-attachment";
+import { useAttachmentDrag } from "../../lib/thread/send/attachment-drag";
 import type { PendingAttachment } from "../../lib/thread/send/thread-attachments";
 import type { ArmedQuote } from "../../lib/thread/send/thread-send";
 import { previewMessageText } from "../../lib/thread/thread-message-text";
@@ -259,16 +259,6 @@ export function ThreadComposerDock({
   );
 }
 
-type Drag = {
-  id: string;
-  /** The file whose place the dragged one takes. */
-  targetId: string;
-  /** Where the files were when the drag began; the ones that make room must not move the target. */
-  places: Array<LayoutRectangle & { id: string }>;
-  /** The files it began with. Adding or removing one ends the drag. */
-  ids: string;
-};
-
 /**
  * The draft's files. After a hold, a copy of the file follows the finger while the others make room
  * around its own, hidden one. The list itself changes once, at the drop.
@@ -283,55 +273,17 @@ function AttachmentRow({
   onRemove: (id: string) => void;
 }) {
   const finger = useSharedValue({ x: 0, y: 0 });
-  const frames = useRef(new Map<string, LayoutRectangle>());
   const rowWidth = useRef(0);
-  const ids = attachments.map(({ id }) => id).join();
-  // The gesture can report again before the last change has rendered, so it reads the ref.
-  const latest = useRef<Drag | null>(null);
-  const [shown, setShown] = useState<Drag | null>(null);
-  const drag = shown?.ids === ids ? shown : null;
-  function show(next: Drag | null) {
-    latest.current = next;
-    setShown(next);
-  }
-  function start(x: number, y: number) {
-    const places = attachments.flatMap(({ id }) => {
-      const frame = frames.current.get(id);
-      return frame ? [{ ...frame, id }] : [];
-    });
-    const held = places.find(
-      (place) =>
-        x >= place.x && x <= place.x + place.width && y >= place.y && y <= place.y + place.height,
-    );
-    if (!held) return;
-    hapticImpact();
-    show({ id: held.id, targetId: held.id, places, ids });
-  }
-  /** Aims at the place whose centre is nearest to the dragged file's. */
-  function move(x: number, y: number) {
-    const current = latest.current;
-    const from = current?.places.find(({ id }) => id === current.id);
-    if (!current || !from) return;
-    const distance = (place: LayoutRectangle) =>
-      Math.hypot(
-        place.x + place.width / 2 - (from.x + from.width / 2 + x),
-        place.y + place.height / 2 - (from.y + from.height / 2 + y),
-      );
-    const [nearest] = current.places.toSorted((a, b) => distance(a) - distance(b));
-    if (nearest && nearest.id !== current.targetId) show({ ...current, targetId: nearest.id });
-  }
-  function end(dropped: boolean, x: number, y: number) {
-    move(x, y);
-    const last = latest.current;
-    show(null);
-    if (dropped && last?.ids === ids && last.targetId !== last.id) onMove(last.id, last.targetId);
+  const { files, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove);
+  function pickUp(x: number, y: number) {
+    if (start(x, y)) hapticImpact();
   }
   const pan = Gesture.Pan()
     .enabled(attachments.length > 1)
     .activateAfterLongPress(500)
     .onStart((event) => {
       finger.value = { x: 0, y: 0 };
-      scheduleOnRN(start, event.x, event.y);
+      scheduleOnRN(pickUp, event.x, event.y);
     })
     .onUpdate((event) => {
       finger.value = { x: event.translationX, y: event.translationY };
@@ -343,9 +295,7 @@ function AttachmentRow({
   const following = useAnimatedStyle(() => ({
     transform: [{ translateX: finger.value.x }, { translateY: finger.value.y }],
   }));
-  const files = drag ? moveAttachment(attachments, drag.id, drag.targetId) : attachments;
-  const dragged = files.find(({ id }) => id === drag?.id);
-  const from = drag?.places.find(({ id }) => id === drag.id);
+  const dragged = files.find(({ id }) => id === held?.id);
   return (
     <GestureDetector gesture={pan}>
       <View
@@ -364,7 +314,7 @@ function AttachmentRow({
           <Animated.View
             key={attachment.id}
             layout={LinearTransition}
-            onLayout={(event) => frames.current.set(attachment.id, event.nativeEvent.layout)}
+            onLayout={(event) => measured(attachment.id, event.nativeEvent.layout)}
             style={{ opacity: attachment === dragged ? 0 : 1 }}
           >
             <PendingAttachmentChip
@@ -375,7 +325,7 @@ function AttachmentRow({
             />
           </Animated.View>
         ))}
-        {dragged && from ? (
+        {dragged && held ? (
           <Animated.View
             pointerEvents="none"
             accessibilityElementsHidden
@@ -383,8 +333,8 @@ function AttachmentRow({
             style={[
               {
                 position: "absolute",
-                top: from.y,
-                start: I18nManager.isRTL ? rowWidth.current - from.x - from.width : from.x,
+                top: held.y,
+                start: I18nManager.isRTL ? rowWidth.current - held.x - held.width : held.x,
                 opacity: 0.8,
               },
               following,

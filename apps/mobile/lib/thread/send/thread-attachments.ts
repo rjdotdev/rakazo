@@ -30,7 +30,7 @@ import {
 } from "../../composer/pick-attachments-filter";
 import { useFileDrop } from "../../composer/use-file-drop";
 import { reportMobileError } from "../../platform/monitoring";
-import { moveAttachment } from "./move-attachment";
+import { moveAttachment } from "./attachment-drag";
 
 export type PendingAttachment = PickedAttachment & { threadKey: string };
 
