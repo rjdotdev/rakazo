@@ -57,19 +57,6 @@ describe("shared message updates", () => {
     expect(messages[0]?.blocks[0]).toMatchObject({ status: "running" });
   });
 
-  it("keeps a follow-up's missing files when the agent's own card changes", () => {
-    const missingFiles = { count: 1, names: ["demo.webm"] };
-    const record = { ...cloud("agent"), status: "finished", missingFiles } as MessageBlock;
-    const messages = [
-      { id: "card", blocks: [cloud("agent")] },
-      { id: "record", blocks: [record] },
-    ];
-    const payload = { messageId: "card", agentId: "agent", status: "failed", missingFiles };
-    const result = updateCloudAgentMessages(messages, payload);
-    expect(result[0]?.blocks[0]).toMatchObject({ status: "failed", missingFiles });
-    expect(result[1]?.blocks[0]).toBe(record);
-  });
-
   it("settles only a pending takeover computer card", () => {
     const text = { kind: "text" as const, text: "keep" };
     const ask = { kind: "ask" as const, text: "Which one?", status: "pending" as const };

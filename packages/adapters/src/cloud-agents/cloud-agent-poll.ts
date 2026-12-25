@@ -49,7 +49,7 @@ const MAX_FILES = 10;
 const FILES_AT_ONCE = 3;
 /** What a card has room to name. */
 const MISSING_NAMES = 3;
-const MISSING_NAME_LENGTH = 60;
+const MISSING_NAME_LENGTH = 40;
 
 type Polled = CloudAgent & { lease: HeldLease };
 type FileBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
@@ -519,7 +519,7 @@ async function finishPoll(
       const cardFiles = first ? files : [];
       const next = changeMessageBlocks(message, (block) => {
         if (block.kind !== "cloud_agent" || block.agentId !== agent.id) return block;
-        const missingFiles = first ? missing : block.missingFiles;
+        const missingFiles = (first && missing) || block.missingFiles;
         if (missingFiles) nextBlock = { ...nextBlock, missingFiles };
         return JSON.stringify(block) === JSON.stringify(nextBlock) ? block : nextBlock;
       });
@@ -551,9 +551,12 @@ async function finishPoll(
       }
       // A follow-up's card is far up the chat. One message per block, as history expects.
       if (!first && message.runId) {
-        const blocks: MessageBlock[] = missing
-          ? [...files, { ...cloudAgentBlock(saved), missingFiles: missing }]
-          : files;
+        const blocks: MessageBlock[] = [...files];
+        if (missing) {
+          // Apps update every card with the agent's id, and this one records a single run.
+          const agentId = `${agent.id}:${saved.generation}`;
+          blocks.push({ ...cloudAgentBlock(saved), agentId, missingFiles: missing });
+        }
         for (const block of blocks) {
           const run = { ...agent, id: message.runId };
           const posted = await persistMessageInTransaction(

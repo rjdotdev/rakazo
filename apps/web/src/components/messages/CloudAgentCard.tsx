@@ -3,7 +3,7 @@ import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
 import { missingFilesText } from "@rakazo/i18n/missing-files";
-import { Badge, buttonVariants } from "@rakazo/ui-web";
+import { Badge, buttonVariants, cn } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
 import { BuiCard } from "../ai/primitives";
 
@@ -98,7 +98,7 @@ export function CloudAgentCard({
                 href={agentHref}
                 target="_blank"
                 rel="noreferrer"
-                className={buttonVariants({ variant: "link", size: "sm", className: "px-0" })}
+                className={cn(buttonVariants({ variant: "link", size: "sm" }), "px-0")}
                 onClick={hold}
                 onAuxClick={hold}
               >

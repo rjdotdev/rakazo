@@ -832,7 +832,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       ["fails to download", "broken.png", "broken.png"],
       ["fails to save", "unsaved.png", "unsaved.png"],
       ["shares its name with another", "one/same.png", "same.png"],
-      ["has a very long name", `${"n".repeat(70)}.svg`, `${"n".repeat(60)}…`],
+      ["has a very long name", `${"n".repeat(70)}.svg`, `${"n".repeat(40)}…`],
     ])("says on the card that a file is missing when it %s", async (_why, file, shown) => {
       const { h, id, message, names } = await launched();
       Object.assign(h.deps, { maxUploadSizeBytes: bytes.byteLength });
@@ -889,12 +889,54 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         [
           {
             kind: "cloud_agent",
+            agentId: `${id}:1`,
             status: "finished",
             missingFiles: { count: 1, names: ["second.svg"] },
           },
         ],
       ]);
       expect(await h.wakes()).toHaveLength(2);
+    });
+
+    it("keeps every missing-files line through a late stop and another follow-up", async () => {
+      const { h, id, end } = await launched();
+      const lines = async () =>
+        (
+          await asSystem(prisma).message.findMany({
+            where: { threadId: h.thread.id },
+            orderBy: { seq: "asc" },
+          })
+        ).map((row) => {
+          const [block] = row.blocks as Array<{
+            status: string;
+            missingFiles?: { names: string[] };
+          }>;
+          return [block!.status, ...(block!.missingFiles?.names ?? [])];
+        });
+      const stop = async () => {
+        await h.tool("cancel", { id });
+        await h.poll(id);
+      };
+      const reply = async () => {
+        await h.tool("reply", { id, prompt: "Again" });
+        await h.poll(id);
+      };
+      await end(["first.webm"]);
+      await stop();
+      expect(await lines()).toEqual([["finished", "first.webm"]]);
+      await reply();
+      await end(["second.webm"]);
+      await stop();
+      await reply();
+      expect(await lines()).toEqual([
+        ["running", "first.webm"],
+        ["finished", "second.webm"],
+      ]);
+      await stop();
+      expect(await lines()).toEqual([
+        ["cancelled", "first.webm"],
+        ["finished", "second.webm"],
+      ]);
     });
 
     it.each([
