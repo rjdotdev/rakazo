@@ -1,6 +1,5 @@
 import type {
   AdapterContext,
-  FlightHours,
   FlightItinerary,
   FlightSearchProvider,
   FlightSearchRequest,
@@ -10,6 +9,7 @@ import { FlightCabinSchema, FlightFareSchema, FlightLegSchema } from "@rakazo/co
 import { deadlineSignal } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
+import { FLIGHT_SEARCH_FAILED } from "../../../flights/flight-search.prompt.js";
 import { readBoundedText } from "../../../integrations/connector-http.js";
 
 const ANSWER_MAX_BYTES = 2_000_000;
@@ -79,14 +79,6 @@ const answerSchema = z.object({
 });
 const errorSchema = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
 
-const hours = (range: FlightHours | undefined) =>
-  range && {
-    earliest_hour: range.earliest,
-    latest_hour: range.latest,
-    arrival_earliest_hour: range.arrivalEarliest,
-    arrival_latest_hour: range.arrivalLatest,
-  };
-
 export class IgnavFlightSearchProvider implements FlightSearchProvider {
   readonly id = "ignav";
   constructor(private readonly options: { apiKey: string; fetch?: typeof fetch }) {}
@@ -111,10 +103,10 @@ export class IgnavFlightSearchProvider implements FlightSearchProvider {
             market: request.country,
             max_stops: request.maxStops,
             airlines_include: request.airlines,
-            airlines_exclude: request.excludedAirlines,
-            departure_time_range: hours(request.departureHours),
-            // The one-way search refuses this field.
-            return_time_range: request.returnDate ? hours(request.returnHours) : undefined,
+            departure_time_range: request.departureHours && {
+              earliest_hour: request.departureHours.earliest,
+              latest_hour: request.departureHours.latest,
+            },
           }),
           signal: deadlineSignal(TIMEOUT_MS, context.signal),
           redirect: "error",
@@ -144,7 +136,7 @@ export class IgnavFlightSearchProvider implements FlightSearchProvider {
       getLogger().warn("flight_search.failed", {
         "error.type": error instanceof Error ? error.name : "unknown",
       });
-      return { outcome: "refused", reason: "unavailable" };
+      return { outcome: "refused", message: FLIGHT_SEARCH_FAILED };
     }
   }
 }
@@ -156,11 +148,7 @@ function refusal(status: number, text: string): FlightSearchResult {
   } catch {
     // A proxy can answer with a page instead.
   }
-  if (status === 400)
-    return { outcome: "refused", reason: "invalid_input", message: error?.message.slice(0, 500) };
   getLogger().warn("flight_search.refused", { "http.status": status, "error.code": error?.code });
-  if (status === 401) return { outcome: "refused", reason: "not_configured" };
-  if (status === 402 || (status === 429 && error?.code === "monthly_spend_limit_reached"))
-    return { outcome: "refused", reason: "limit_reached" };
-  return { outcome: "refused", reason: "unavailable" };
+  const message = status === 400 ? error?.message.slice(0, 500) : undefined;
+  return { outcome: "refused", message: message || FLIGHT_SEARCH_FAILED };
 }

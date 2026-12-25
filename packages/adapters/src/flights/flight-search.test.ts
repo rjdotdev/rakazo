@@ -160,11 +160,7 @@ describe("flight_search", () => {
 
   it.each([
     [400, badAirport, "supported 3-letter airport"],
-    [401, badKey, "not set up correctly"],
-    [402, { error: { code: "payment_required", message: "Pay." } }, "allowance is used up"],
-    [429, { error: { code: "monthly_spend_limit_reached", message: "Limit." } }, "used up"],
-    [429, { error: { code: "rate_limited", message: "Slow down." } }, "could not be searched now"],
-    [424, { error: { code: "upstream", message: "No." } }, "could not be searched now"],
+    [401, badKey, "could not be searched now"],
     [503, "<html>", "could not be searched now"],
     [200, { itineraries: [{ changed: true }], observed_at: null }, "could not be searched now"],
   ])("tells the bot what to do after a %s answer, without a retry", async (status, body, text) => {

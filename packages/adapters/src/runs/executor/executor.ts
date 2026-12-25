@@ -33,7 +33,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
   const web = executorDeps.web ?? createWebProvider();
   const mediaGeneration = executorDeps.mediaGeneration ?? createMediaGenerationProvider();
   const paidServices = executorDeps.paidServices ?? createPaidServiceProvider();
-  const flights = executorDeps.flights ?? createFlightSearchProvider();
+  const flights = createFlightSearchProvider();
   const credentialProxy = executorDeps.credentialProxy ?? createCredentialProxyProvider();
   const browser =
     executorDeps.browser ?? createBrowserProvider(undefined, { sandbox: executorDeps.sandbox });

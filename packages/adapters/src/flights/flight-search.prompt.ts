@@ -1,4 +1,3 @@
-import type { FlightSearchResult } from "@rakazo/adapter-kit";
 import type { Flight, FlightFare } from "@rakazo/contracts";
 import { flightCheckedText, flightLegText, flightPriceText } from "@rakazo/core";
 
@@ -7,20 +6,7 @@ const RETURNS_LISTED = 3;
 export const FLIGHT_SEARCH_LIMIT_REACHED =
   "That was the last flight search for this question. Answer from the fares you have, or ask the person what to change.";
 
-const REFUSALS = {
-  invalid_input: "The flight search refused these details.",
-  not_configured:
-    "Flight search is not set up correctly on this server. Tell the person its operator must check the key.",
-  limit_reached: "This server's flight search allowance is used up. Tell the person.",
-  unavailable: "Flights could not be searched now. Tell the person to try again later.",
-};
-
-export function flightRefusalText({
-  reason,
-  message,
-}: Extract<FlightSearchResult, { outcome: "refused" }>): string {
-  return message ? `${REFUSALS[reason]} ${message}` : REFUSALS[reason];
-}
+export const FLIGHT_SEARCH_FAILED = "Flights could not be searched now.";
 
 function fareText({ price, bags }: FlightFare): string {
   return [
@@ -54,8 +40,7 @@ export function flightResultText(flights: readonly Flight[], shown: boolean) {
         ? "The person sees these as cards, so do not list them again."
         : "Your reader may not see cards. Write out the best fares, always with the checked time.",
       `Totals are for all ${first.passengers} passengers and the whole trip.`,
-      first.fares[0]?.inbound &&
-        "The returns are not a complete list; searching one airline finds more.",
+      first.fares[0]?.inbound && "The returns are not a complete list.",
       "The source gives no change or refund rules; a bag count not listed is unknown.",
     ]
       .filter(Boolean)

@@ -105,9 +105,9 @@ export function flightFareLabels(
 }
 
 /** When the source read the fares, with the day once that is not today. */
-export function flightCheckedLabel(checkedAt: string, locale: string, now = new Date()): string {
+export function flightCheckedLabel(checkedAt: string, locale: string): string {
   const checked = new Date(checkedAt);
-  const today = checked.toDateString() === now.toDateString();
+  const today = checked.toDateString() === new Date().toDateString();
   const when = checked.toLocaleString(locale, {
     ...(today ? {} : { month: "short", day: "numeric" }),
     hour: "numeric",

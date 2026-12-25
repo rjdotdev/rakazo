@@ -21,6 +21,11 @@ export function FlightCard({
   const [selected, setSelected] = useState(false);
   const leg = flightLegLabels(flight.outbound, i18n.locale);
   const roundTrip = Boolean(flight.fares[0]?.inbound);
+  const checked = flight.checkedAt && (
+    <span className="text-label text-muted-foreground">
+      {flightCheckedLabel(flight.checkedAt, i18n.locale)}
+    </span>
+  );
   const pick = (event: MouseEvent, fare: FlightFare) => {
     // A double click's second half can land on a button that just moved under the pointer.
     if (event.detail > 1) return;
@@ -46,9 +51,7 @@ export function FlightCard({
         <Facts of={[leg.route, leg.day]} />
         <Facts of={[leg.stops, leg.duration, leg.cabins]} />
         <FareLines flight={flight} fare={flight.fares[0]!} from className="mt-auto pt-3" />
-        {flight.checkedAt && (
-          <span className="text-label">{flightCheckedLabel(flight.checkedAt, i18n.locale)}</span>
-        )}
+        {checked}
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-md">
@@ -57,11 +60,7 @@ export function FlightCard({
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="flex flex-col">
               <FareLines flight={flight} fare={flight.fares[0]!} from bags={!roundTrip} />
-              {flight.checkedAt && (
-                <span className="text-label text-muted-foreground">
-                  {flightCheckedLabel(flight.checkedAt, i18n.locale)}
-                </span>
-              )}
+              {checked}
             </div>
             {onPick && !selected && (
               <Button
