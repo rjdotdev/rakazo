@@ -30,17 +30,19 @@ const sendSchema = {
   type: "object",
   properties: {
     attachment: { type: "array", items: { type: "object", file_uploadable: true } },
+    include_signature: { type: "boolean", default: true },
   },
 };
 
 /** A mailbox reached the way a real session reaches it, through the batch tool. */
 class MailClient extends FakeComposioClient {
   readonly uploads: string[] = [];
+  lookingUp: (() => Promise<void>) | undefined;
   readonly tools = {
-    getRawComposioToolBySlug: async () => ({
-      toolkit: { slug: "gmail" },
-      inputParameters: sendSchema,
-    }),
+    getRawComposioToolBySlug: async () => {
+      await this.lookingUp?.();
+      return { toolkit: { slug: "gmail" }, inputParameters: sendSchema };
+    },
   } as unknown as NonNullable<ComposioConnector["client"]>["tools"];
   /** Holds an upload open, like a worker that dies while it sends. */
   uploading: ((file: File) => Promise<void>) | undefined;
@@ -107,6 +109,7 @@ const sendsEmail: ModelEmulatorStep = {
     },
   },
 };
+const refused = /Nothing was sent: an attached file changed/;
 
 /** The bot hands the whole job to a background helper, which works through `steps`. */
 function byHelper(steps: ModelEmulatorStep[]): ModelEmulatorStep[] {
@@ -199,10 +202,10 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     });
     cleanups.push(() => handles.stop());
     const db = asSystem(handles.prisma);
-    const disk = { content: "first version" };
+    const disk = { content: "first version" as string | undefined };
     const readFile = vi.spyOn(handles.sandbox, "readFile").mockImplementation(async (_box, at) => {
       if (at.endsWith("notes.txt")) return bytes("notes");
-      if (!at.endsWith("q4.pdf")) throw new Error("not found");
+      if (!at.endsWith("q4.pdf") || disk.content === undefined) throw new Error("not found");
       return bytes(disk.content);
     });
     const signup = await handles.app.request("/api/auth/sign-up/email", {
@@ -399,6 +402,20 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     });
     expect(second.draft.signature).toBeUndefined();
     await expect(effects()).resolves.toEqual(["intended"]);
+    const [old] = await cards();
+    expect(old).toMatchObject({
+      block: { status: "answered", expired: true },
+      draft: { values: { body }, bcc: ["books@example.test", "legal@example.test"] },
+    });
+    await expect(
+      mail.db.event.findMany({
+        where: { threadId: card.threadId, type: "thread.message.updated" },
+        orderBy: { seq: "desc" },
+        take: 1,
+      }),
+    ).resolves.toMatchObject([
+      { payload: { messageId: card.id, blocks: [{ status: "answered", expired: true }] } },
+    ]);
     // The old card is done, and the new one does not take the old card's file.
     await expect(answer(card.id, editedAnswer(card.draft))).rejects.toThrow();
     await expect(answer(second.id, editedAnswer(card.draft))).rejects.toThrow();
@@ -428,37 +445,87 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       },
     ]);
     await expect(effects()).resolves.toEqual(["completed"]);
-    expect(await cards()).toHaveLength(3);
+    expect((await cards()).map(({ block }) => block.expired)).toEqual([true, true, undefined]);
   }, 60_000);
 
-  it("sends nothing when copying a chat file fails after Send", async () => {
-    const mail = await draftedEmail([sendsEmail, ends(/503 service unavailable/)]);
-    const { sandbox } = mail.handles;
-    const writeFile = sandbox.writeFile.bind(sandbox);
-    vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
-      if ((await mail.effects()).includes("approved")) throw new Error("503 service unavailable");
-      return writeFile(...input);
-    });
-    await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
-    await mail.runIs("completed");
-    mail.model.assertComplete();
-    expect(await mail.cards()).toHaveLength(1);
-    expect(mail.mail.sent).toEqual([]);
-    await expect(mail.effects()).resolves.toEqual(["completed"]);
-  }, 60_000);
+  it.each(["looking up the mail tool", "copying a chat file to the computer"])(
+    "still sends the edited email once when %s fails after Send",
+    async (failing) => {
+      const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
+      let failures = 0;
+      const failBeforeClaim = async () => {
+        if (!(await mail.effects()).includes("approved")) return;
+        failures += 1;
+        throw new Error("503 service unavailable");
+      };
+      const lookup = failing.startsWith("looking");
+      if (lookup) mail.mail.lookingUp = failBeforeClaim;
+      else {
+        const { sandbox } = mail.handles;
+        const writeFile = sandbox.writeFile.bind(sandbox);
+        vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
+          await failBeforeClaim();
+          return writeFile(...input);
+        });
+      }
+      await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      // The signature comes from the card that was shown, so nothing is looked up after Send.
+      if (lookup) expect(failures).toBe(0);
+      else expect(failures).toBeGreaterThan(0);
+      expect(await mail.cards()).toHaveLength(1);
+      expect(mail.mail.sent).toMatchObject([
+        { body, recipient_email: "taylor@example.test", include_signature: true },
+      ]);
+      await expect(mail.effects()).resolves.toEqual(["completed"]);
+    },
+    60_000,
+  );
 
-  it("sends nothing and does not ask again once the new card is discarded", async () => {
-    const mail = await draftedEmail([sendsEmail, ends(/denied/)]);
-    mail.disk.content = "second version";
-    await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
-    const next = await newCard(mail);
-    expect(next.draft.signature).toBe(true);
-    await mail.answer(next.id, "deny");
-    await mail.runIs("completed");
-    mail.model.assertComplete();
-    expect(mail.mail.sent).toEqual([]);
-    expect(await mail.cards()).toHaveLength(2);
-  }, 60_000);
+  it.each([
+    { end: "discarded", by: "the bot", changes: 1 },
+    { end: "expired", by: "the bot", changes: 1 },
+    { end: "expired", by: "the bot", changes: 2 },
+    { end: "expired", by: "a background helper", changes: 1 },
+  ])(
+    "never asks again once the new card is $end, drafted by $by after $changes changes",
+    async ({ end, by, changes }) => {
+      const steps = [sendsEmail, ends(end === "expired" ? /Nobody answered/ : /denied/)];
+      const mail = await draftedEmail(by === "the bot" ? steps : byHelper(steps));
+      let next = mail.card;
+      for (let change = 1; change <= changes; change += 1) {
+        mail.disk.content = `changed ${change} times`;
+        await mail.answer(
+          next.id,
+          change === 1 ? editedAnswer(next.draft, true) : unedited(next.draft),
+        );
+        next = await newCard(mail, change + 1);
+        expect(next.draft.signature).toBe(true);
+      }
+      if (end === "discarded") await mail.answer(next.id, "deny");
+      else
+        await runAsSystem("expiry fixture", async () => {
+          await answerRunInput(mail.handles.prisma, {
+            spaceId: mail.actor.spaceId,
+            threadId: next.threadId,
+            runId: mail.runId,
+            messageId: next.id,
+            answeredByUserId: mail.actor.userId,
+            answer: "deny",
+            expired: true,
+          });
+          await mail.handles.executor.continueRun(mail.runId, "expiry-worker");
+        });
+      await mail.runIs("completed");
+      if (by === "the bot") mail.model.assertComplete();
+      else expect(steps).toEqual([]);
+      expect(mail.mail.sent).toEqual([]);
+      expect(await mail.cards()).toHaveLength(changes + 1);
+      await expect(mail.effects()).resolves.toEqual(["denied"]);
+    },
+    60_000,
+  );
 
   it("asks again on the team chat page about a changed file a background helper attached", async () => {
     const steps = [sendsEmail, ends(/logId/)];
@@ -516,6 +583,41 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(mail.mail.sent).toHaveLength(1);
   }, 60_000);
 
+  it("keeps the approval and the old card as they were when posting the new card fails", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(/worker died/)]);
+    mail.disk.content = "second version";
+    const { enqueueIn } = mail.handles.jobs;
+    const crashed = deferred<void>();
+    const failing = vi.spyOn(mail.handles.jobs, "enqueueIn").mockImplementation(async (...job) => {
+      const [effect] = await mail.db.externalEffect.findMany({ where: { runId: mail.runId } });
+      if (effect?.status !== "approved") return enqueueIn.apply(mail.handles.jobs, job);
+      crashed.resolve();
+      throw new Error("worker died");
+    });
+    await mail.answer(mail.card.id, editedAnswer(mail.card.draft));
+    await crashed.promise;
+    failing.mockRestore();
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    expect(mail.mail.sent).toEqual([]);
+    await expect(mail.effects()).resolves.toEqual(["approved"]);
+    const cards = await mail.cards();
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.block).not.toHaveProperty("expired");
+  }, 60_000);
+
+  it("sends nothing when a file changes during the upload", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(refused)]);
+    mail.mail.uploading = async () => {
+      mail.disk.content = "second version";
+    };
+    await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    expect(mail.mail.uploads).toEqual(["notes"]);
+    expect(mail.mail.sent).toEqual([]);
+  }, 60_000);
+
   it.each([
     {
       choice: "Send",
@@ -524,12 +626,12 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     },
     { choice: "Discard", result: /denied/, sent: [] },
   ])(
-    "drops an email whose file cannot be read, also after $choice on a later card",
+    "sends nothing when the file is gone, also after $choice on a later card",
     async (later) => {
       const mail = await draftedEmail([
         sendsEmail,
         {
-          expect: (request) => expect(lastResult(request)).toMatch(/could not be read/),
+          expect: (request) => expect(lastResult(request)).toMatch(refused),
           response: {
             type: "tool",
             id: "next",
@@ -546,44 +648,56 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
         },
         ends(later.result),
       ]);
-      // Only the read right after Send fails, so the file is back for anything that follows.
-      mail.readFile.mockRejectedValueOnce(new Error("not found"));
+      mail.disk.content = undefined;
       await mail.answer(mail.card.id, unedited(mail.card.draft));
-      const next = await newCard(mail);
+      await expect.poll(async () => (await mail.cards()).length, { timeout: 15_000 }).toBe(2);
+      await mail.runIs("waiting_input");
+      expect(mail.mail.sent).toEqual([]);
+      const next = (await mail.cards())[1]!;
       expect(next.draft.values).toMatchObject({ to: "kim@example.test" });
       await expect(mail.effects()).resolves.toEqual(["completed", "intended"]);
       await mail.answer(next.id, later.choice === "Send" ? unedited(next.draft) : "deny");
       await mail.runIs("completed");
       mail.model.assertComplete();
-      expect(mail.mail.uploads).toEqual([]);
       expect(mail.mail.sent).toMatchObject(later.sent);
       expect(mail.mail.sent).toHaveLength(later.sent.length);
     },
     60_000,
   );
 
-  it("never replays a send whose worker died", async () => {
-    const mail = await draftedEmail([sendsEmail, ends(/outcome is unknown/)]);
-    const sending = deferred<void>();
-    const dead = deferred<void>();
-    mail.mail.uploading = () => {
-      sending.resolve();
-      return dead.promise;
-    };
-    await mail.answer(mail.card.id, unedited(mail.card.draft));
-    await sending.promise;
-    await mail.db.run.update({
-      where: { id: mail.runId },
-      data: { status: "queued", leaseOwner: null, leaseExpiresAt: null },
-    });
-    await runAsSystem("worker fixture", () =>
-      mail.handles.executor.continueRun(mail.runId, "next-worker"),
-    );
-    await mail.runIs("completed");
-    mail.model.assertComplete();
-    dead.reject(new Error("worker died"));
-    expect(mail.mail.sent).toEqual([]);
-    expect(await mail.cards()).toHaveLength(1);
-    await expect(mail.effects()).resolves.toEqual(["uncertain"]);
-  }, 60_000);
+  it.each(["the first card", "the new card"])(
+    "never replays a send whose worker died after Send on %s",
+    async (on) => {
+      const mail = await draftedEmail([sendsEmail, ends(/outcome is unknown/)]);
+      let { card } = mail;
+      if (on === "the new card") {
+        mail.disk.content = "second version";
+        await mail.answer(card.id, editedAnswer(card.draft));
+        card = await newCard(mail);
+      }
+      const shown = await mail.cards();
+      const sending = deferred<void>();
+      const dead = deferred<void>();
+      mail.mail.uploading = () => {
+        sending.resolve();
+        return dead.promise;
+      };
+      await mail.answer(card.id, unedited(card.draft));
+      await sending.promise;
+      await mail.db.run.update({
+        where: { id: mail.runId },
+        data: { status: "queued", leaseOwner: null, leaseExpiresAt: null },
+      });
+      await runAsSystem("worker fixture", () =>
+        mail.handles.executor.continueRun(mail.runId, "next-worker"),
+      );
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      dead.reject(new Error("worker died"));
+      expect(mail.mail.sent).toEqual([]);
+      expect(await mail.cards()).toHaveLength(shown.length);
+      await expect(mail.effects()).resolves.toEqual(["uncertain"]);
+    },
+    60_000,
+  );
 });

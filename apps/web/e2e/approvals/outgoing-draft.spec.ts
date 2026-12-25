@@ -29,8 +29,8 @@ test("an outgoing email can be reviewed and edited before sending", async ({ pag
 test("an email shows its Bcc, files and signature, and sends only valid ones", async ({
   page,
 }, testInfo) => {
-  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=email-draft&theme=light");
-  const draft = page.getByTestId("outgoing-draft-card");
+  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=email-drafts&theme=light");
+  const draft = page.getByTestId("outgoing-draft-card").first();
   const send = draft.getByRole("button", { name: "Send", exact: true });
   const bcc = draft.getByRole("textbox", { name: "Bcc" });
   await expect(bcc).toHaveValue("archive@example.test");

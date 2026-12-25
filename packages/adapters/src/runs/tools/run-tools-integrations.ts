@@ -24,10 +24,10 @@ import {
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
+import { approvedFileReader } from "./run-tool-drafts.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorExecutionName } from "./run-tool-selection.js";
-import { connectorFileReader } from "./run-tools-files.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -63,7 +63,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
-        readComputerFile: connectorFileReader(ctx, call),
+        readComputerFile: approvedFileReader(ctx, call),
       },
     )) {
       if (event.type === "app") {

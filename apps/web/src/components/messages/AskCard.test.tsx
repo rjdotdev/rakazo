@@ -46,6 +46,7 @@ vi.mock("../vault/use-vault-contacts", () => ({ useVaultContacts: () => [] }));
 import { ChoiceCard } from "../../pages/shell/chat/message-cards";
 import type { AskBlock } from "./AskCard";
 import { AskCard } from "./AskCard";
+import { OutgoingDraftCard } from "./OutgoingDraftCard";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -1596,4 +1597,31 @@ it("sends a waiting email from the conversation page with the Bcc and files it s
     Reflect.deleteProperty(rpc, "externalConversations");
     Reflect.deleteProperty(rpc, "notifications");
   }
+});
+
+it("mentions a signature to a viewer who cannot answer, until the draft is settled", async () => {
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Gmail",
+    status: "pending",
+    outgoingDraft: {
+      source: "Gmail",
+      keys: { to: "to", subject: "subject", body: "body", signature: "include_signature" },
+      values: { kind: "email", to: "sam@example.test", subject: "Q4", body: "Attached." },
+      signature: true,
+    },
+  };
+  const show = (card: AskBlock) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={new QueryClient()}>
+          <OutgoingDraftCard block={card} canAnswer={false} onAnswer={async () => undefined} />
+        </QueryClientProvider>,
+      ),
+    );
+  await show(block);
+  expect(container.textContent).toContain("Your Gmail signature will be added");
+  expect(button("Remove signature")).toBeUndefined();
+  await show({ ...block, status: "answered", answer: "allow" });
+  expect(container.textContent).not.toContain("signature");
 });

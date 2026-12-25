@@ -143,18 +143,20 @@ export function OutgoingDraftCard({
             </p>
           )}
         </div>
-        {open && extras.signature ? (
+        {extras.signature && (open || status === "inactive") ? (
           <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 text-body-sm text-muted-foreground">
             <Trans>Your Gmail signature will be added</Trans>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="-me-2 text-muted-foreground"
-              onClick={() => setExtras({ ...extras, signature: false })}
-            >
-              <Trans>Remove signature</Trans>
-            </Button>
+            {open ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-me-2 text-muted-foreground"
+                onClick={() => setExtras({ ...extras, signature: false })}
+              >
+                <Trans>Remove signature</Trans>
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {draft.files ? (

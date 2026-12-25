@@ -7,9 +7,13 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     source: "Gmail",
     keys: { to: "recipient_email", subject: "subject", body: "body" },
     defaults: { user_id: "me", is_html: false, cc: [] },
-    preservedKeys: ["thread_id", "include_signature"],
+    preservedKeys: ["thread_id"],
     recipientAlias: "to",
-    extras: { bcc: "bcc", files: "attachment", signature: "include_signature" },
+    extras: {
+      bcc: "bcc",
+      files: { key: "attachment", from: "computer" },
+      signature: "include_signature",
+    },
   },
   OUTLOOK_SEND_EMAIL: {
     kind: "email",
@@ -17,7 +21,7 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     keys: { to: "to_email", subject: "subject", body: "body" },
     defaults: { user_id: "me", is_html: false, cc_emails: [], attachment: [] },
     recipientAlias: "to",
-    extras: { bcc: "bcc_emails", files: "attachment" },
+    extras: { bcc: "bcc_emails", files: { key: "attachment", from: "computer" } },
   },
   SLACK_SEND_MESSAGE: {
     kind: "message",

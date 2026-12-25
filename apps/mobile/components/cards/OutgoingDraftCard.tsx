@@ -144,19 +144,21 @@ export function OutgoingDraftCard({
       ) : (
         <Text style={body}>{shown.body}</Text>
       )}
-      {open && extras.signature ? (
+      {extras.signature && (open || status === "inactive") ? (
         <View style={styles.signature}>
           <Text style={[caption, styles.signatureLabel]}>
             {t`Your Gmail signature will be added`}
           </Text>
-          <NativeActionButton
-            label={t`Remove signature`}
-            prominence="quiet"
-            size="compact"
-            fill={false}
-            disabled={!editable}
-            onPress={() => setExtras({ ...extras, signature: false })}
-          />
+          {open ? (
+            <NativeActionButton
+              label={t`Remove signature`}
+              prominence="quiet"
+              size="compact"
+              fill={false}
+              disabled={!editable}
+              onPress={() => setExtras({ ...extras, signature: false })}
+            />
+          ) : null}
         </View>
       ) : null}
       {draft.files?.map((file, index) => (

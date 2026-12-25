@@ -45,8 +45,8 @@ export type OutgoingDraftDescriptor = {
       extras?: {
         /** A plain list of addresses. */
         bcc?: string;
-        /** One path or a list of paths on the bot's computer. */
-        files?: string;
+        /** One file or a list: paths on the bot's computer, or contents inside the arguments. */
+        files?: { key: string; from: "computer" | "arguments" };
         /** A switch that adds the mailbox's own signature. */
         signature?: string;
       };
@@ -78,6 +78,8 @@ export interface ToolBatch {
     resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
   };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
+  /** Looks up an action's own input schema, for the defaults its arguments leave out. */
+  inputSchema?: (action: string, signal: AbortSignal) => Promise<unknown>;
 }
 
 export interface ConnectorRoute {
