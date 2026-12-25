@@ -319,11 +319,16 @@ export function chosenComputerSize(computer: {
   return computer.spaceSize ?? computer.ownerSize ?? "standard";
 }
 
-/** The size and trial status the computer starts at next, within its organization's plan. */
+/** What the computer starts with next: its size and trial status within the plan, and its Space's setup. */
 export async function planComputerStart(
   prisma: Pick<PrismaClient, "computer" | "user">,
   computerId: string,
-): Promise<{ size: ComputerSize; trial: boolean; browser?: ComputerBrowser }> {
+): Promise<{
+  size: ComputerSize;
+  trial: boolean;
+  browser?: ComputerBrowser;
+  setupScript?: string;
+}> {
   const computer = await prisma.computer.findUnique({
     where: { id: computerId },
     select: {
@@ -333,6 +338,7 @@ export async function planComputerStart(
         select: {
           computerSize: true,
           computerBrowser: true,
+          computerSetupScript: true,
           organization: { select: COMPUTER_SIZE_PLAN_SELECT },
         },
       },
@@ -351,9 +357,10 @@ export async function planComputerStart(
     spaceSize: computer.space.computerSize,
     ownerSize: owner?.computerSize,
   });
-  const browser = computer.space.computerBrowser;
+  const { computerBrowser: browser, computerSetupScript: setupScript } = computer.space;
   return {
     ...(browser ? { browser: ComputerBrowserSchema.safeParse(browser).data } : {}),
+    ...(setupScript ? { setupScript } : {}),
     size: effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization)),
     trial: computer.space.organization?.billing?.status === "trialing",
   };

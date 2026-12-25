@@ -222,6 +222,7 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen name="space/setup-script" options={glassHeaderOptions("")} />
       {/* Titled by the screen once the note loads. */}
       <Stack.Screen name="memory-note" options={glassHeaderOptions("")} />
       <Stack.Screen

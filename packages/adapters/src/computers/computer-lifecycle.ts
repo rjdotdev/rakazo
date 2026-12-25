@@ -43,6 +43,7 @@ import {
 } from "./computer-execution-lease.js";
 import {
   ComputerRecoveryRequiredError,
+  claimAutoRecovery,
   damageRecovery,
   failedProvision,
   needsOriginalDisk,
@@ -56,6 +57,7 @@ import type {
   ComputerUpdateProgress,
 } from "./computer-replacement.js";
 import { retireComputer } from "./computer-replacement.js";
+import { launchSetupScript } from "./computer-setup-script.js";
 import { announceComputerStatus } from "./computer-status-events.js";
 import {
   ensureComputerWorkspaceLayout,
@@ -207,7 +209,7 @@ export async function provisionComputer(
     }
   }
   const homePath = resolveAgentHomePath(deps.home, existing.homeKey, deps.dataDir ?? "./data");
-  const { size, trial, browser } = await planComputerStart(deps.prisma, computerId);
+  const { size, trial, browser, setupScript } = await planComputerStart(deps.prisma, computerId);
 
   let observedStopped = false;
   // Re-provisioning a live computer enters booting and revokes its screen URLs.
@@ -231,7 +233,7 @@ export async function provisionComputer(
     const running = await confirmedRunning(deps.sandbox, ref, context);
     timings.providerReadyMs += Math.round(performance.now() - checking);
     observedStopped = running === false;
-    if (running === undefined && (browser || existing.hasOptionalBrowser)) {
+    if (running === undefined && (browser || existing.hasOptionalBrowser || setupScript)) {
       // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
       observedStopped =
         (await bestEffort("check stopped computer", deps.sandbox.isStopped?.(ref, context))) ===
@@ -748,6 +750,8 @@ export async function provisionComputer(
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
     );
+    if (setupScript && (startedComputer || observedStopped))
+      await launchSetupScript(deps.sandbox, ref, setupScript, context);
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };
   } catch (error) {
@@ -866,23 +870,6 @@ async function confirmedRunning(
       await abortableDelay(wait, context.signal);
     }
   }
-}
-
-/**
- * Takes the one automatic recovery a damaged computer gets until a later save shows it works
- * again, so one that comes back damaged is not stopped and started on every use.
- */
-async function claimAutoRecovery(
-  prisma: PrismaClient,
-  computer: { id: string; autoRecoveredAt: Date | null },
-  claimStamp: Date,
-): Promise<boolean> {
-  const last = computer.autoRecoveredAt;
-  const claimed = await prisma.computer.updateMany({
-    where: { id: computer.id, state: "booting", updatedAt: claimStamp, autoRecoveredAt: last },
-    data: { autoRecoveredAt: new Date(), updatedAt: claimStamp },
-  });
-  return claimed.count === 1;
 }
 
 async function waitForComputerReady(

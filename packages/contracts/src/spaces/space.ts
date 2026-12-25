@@ -37,6 +37,8 @@ const SpaceBotSchema = ListedBotSchema.pick({
 });
 export type SpaceBot = z.infer<typeof SpaceBotSchema>;
 
+export const COMPUTER_SETUP_SCRIPT_MAX_LENGTH = 10_000;
+
 export const SpaceGroupSchema = GroupSchema.pick({
   id: true,
   spaceId: true,

@@ -1040,6 +1040,8 @@ model Space {
   /// The size this Space's computers start at, over their owners' own size. Null follows them.
   computerSize                String?
   computerBrowser             String?
+  /// Bash that every managed computer in the Space runs at each start. Only owners read or change it.
+  computerSetupScript         String?
   memberships                 SpaceMember[]
   invites                     SpaceInvite[]
   bots                        Bot[]

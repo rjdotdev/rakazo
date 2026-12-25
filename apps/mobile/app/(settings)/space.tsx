@@ -2,7 +2,7 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { ComputerBrowser, SpaceSetting } from "@rakazo/contracts";
 import { writeSaved } from "@rakazo/core/query";
-import { computerBrowserPicker } from "@rakazo/i18n/computer-usage";
+import { computerBrowserPicker, setupScriptText } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
@@ -60,6 +60,14 @@ export default function SpaceSettings() {
     onFailed: () => Alert.alert(t`Could not change browser`),
   });
   const picker = browser && computerBrowserPicker(browser, changeBrowser);
+  const {
+    data: setupScript,
+    error: setupScriptError,
+    refetch: refetchSetupScript,
+  } = useQuery(
+    { ...rpcQuery("spaceSettings/setupScript", undefined, space), enabled: isSpace },
+    queryClient,
+  );
   const loadError = overridesQuery.error
     ? errorText(overridesQuery.error, t`Something went wrong. Try again.`)
     : null;
@@ -95,7 +103,8 @@ export default function SpaceSettings() {
       void refetch();
       void refetchComputerSize();
       void refetchBrowser();
-    }, [isSpace, refetch, refetchComputerSize, refetchBrowser]),
+      void refetchSetupScript();
+    }, [isSpace, refetch, refetchComputerSize, refetchBrowser, refetchSetupScript]),
   );
 
   if (!isSpace) return null;
@@ -203,6 +212,29 @@ export default function SpaceSettings() {
             value={t`Retry`}
             detail={errorText(browserError, t`Could not load`)}
             onPress={() => void refetchBrowser()}
+          />
+        </SettingsGroup>
+      ) : null}
+      {setupScript ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={setupScriptText().label}
+            value={setupScript.script ? t`On` : t`Off`}
+            chevron="right"
+            onPress={() =>
+              router.push({ pathname: "/space/setup-script", params: { spaceId: space } })
+            }
+          />
+        </SettingsGroup>
+      ) : setupScript === undefined && setupScriptError ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={setupScriptText().label}
+            value={t`Retry`}
+            detail={errorText(setupScriptError, t`Could not load`)}
+            onPress={() => void refetchSetupScript()}
           />
         </SettingsGroup>
       ) : null}

@@ -14,6 +14,7 @@ vi.mock("@rakazo/ui-web", () => {
   return {
     Button: (props: ComponentProps<"button">) => <button type="button" {...props} />,
     Input: (props: ComponentProps<"input">) => <input {...props} />,
+    Textarea: (props: ComponentProps<"textarea">) => <textarea {...props} />,
     Label: ({ children, htmlFor }: ComponentProps<"label">) => (
       <label htmlFor={htmlFor}>{children}</label>
     ),
@@ -49,7 +50,11 @@ vi.mock("../../components/spaces/SpaceMembersSettings", () => ({
 vi.mock("./SpacePolicySettings", () => ({ SpacePolicySettings: () => null }));
 
 const client = vi.hoisted(() => ({
-  spaceSettings: { browser: vi.fn(async () => null) },
+  spaceSettings: {
+    browser: vi.fn(async () => null),
+    setupScript: vi.fn(async (): Promise<{ script: string } | null> => null),
+    setSetupScript: vi.fn(async (_input: { script: string }) => ({ ok: true })),
+  },
   browserSync: {
     status: vi.fn(async () => ({ enabled: false, connection: null, sites: [] })),
   },
@@ -151,6 +156,38 @@ describe("SpaceSettingsPanel", () => {
     await act(flush);
     expect(button("Retry")).toBeUndefined();
     expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("keeps an unsaved setup script when saving fails, then saves it", async () => {
+    let saved = "echo one";
+    client.spaceSettings.setupScript.mockImplementation(async () => ({ script: saved }));
+    client.spaceSettings.setSetupScript
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockImplementationOnce(async ({ script }) => {
+        saved = script;
+        return { ok: true };
+      });
+    await render({});
+    await act(flush);
+    const box = container.querySelector("textarea")!;
+    expect(box.value).toBe("echo one");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        box,
+        "echo two",
+      );
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Save setup script");
+    await act(flush);
+    expect(toastError).toHaveBeenCalled();
+    expect(box.value).toBe("echo two");
+    await click("Save setup script");
+    await act(flush);
+    expect(saved).toBe("echo two");
+    expect(box.value).toBe("echo two");
+    expect((button("Save setup script") as HTMLButtonElement).disabled).toBe(true);
+    client.spaceSettings.setupScript.mockImplementation(async () => null);
   });
 
   it.each([null, "Support "])(

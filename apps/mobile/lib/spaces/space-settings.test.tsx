@@ -8,10 +8,14 @@ import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SpaceSettings from "../../app/(settings)/space";
+import SetupScriptScreen from "../../app/(settings)/space/setup-script";
 import { queryClient } from "../query/query";
 
 const state = vi.hoisted(() => ({
   push: vi.fn(),
+  back: vi.fn(),
+  header: vi.fn(),
+  setupScript: null as null | string,
   rpc: vi.fn(),
   alert: vi.fn(),
   announce: vi.fn(),
@@ -68,9 +72,10 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) =>
     useEffect(effect, [effect, state.focusCount]),
   useLocalSearchParams: () => ({ spaceId: "space-other", name: "Work" }),
-  useRouter: () => ({ push: state.push }),
+  useRouter: () => ({ push: state.push, back: state.back }),
 }));
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
   Alert: { alert: state.alert },
   Platform: {
     OS: "ios",
@@ -80,7 +85,22 @@ vi.mock("react-native", () => ({
   View: element("div"),
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: element("span"),
+  TextInput: ({
+    value,
+    accessibilityLabel,
+    onChangeText,
+  }: {
+    value: string;
+    accessibilityLabel: string;
+    onChangeText: (value: string) => void;
+  }) =>
+    createElement("textarea", {
+      "aria-label": accessibilityLabel,
+      value,
+      onChange: (event: { target: HTMLTextAreaElement }) => onChangeText(event.target.value),
+    }),
 }));
+vi.mock("../navigation/screen-header", () => ({ useScreenHeader: state.header }));
 vi.mock("../../components/native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("@expo/ui/community/menu", () => ({
   MenuView: ({
@@ -169,6 +189,8 @@ beforeEach(async () => {
   state.focusCount = 0;
   state.rules = [];
   state.browser = undefined;
+  state.setupScript = null;
+  state.back.mockReset();
   state.computerSize = null;
   state.selectedSpace = "space-selected";
   state.push.mockReset();
@@ -186,6 +208,12 @@ beforeEach(async () => {
             };
       if (proc === "spaceSettings/setBrowser") {
         state.browser = input!.browser as string | null;
+        return { ok: true };
+      }
+      if (proc === "spaceSettings/setupScript")
+        return state.setupScript === null ? null : { script: state.setupScript };
+      if (proc === "spaceSettings/setSetupScript") {
+        state.setupScript = input!.script as string;
         return { ok: true };
       }
       if (proc === "spaceSettings/overrides") return state.overrides;
@@ -309,6 +337,39 @@ it("changes and resets the browser in the open Space even when another is select
       option.textContent?.startsWith("Camouwolf"),
     ),
   ).toBe(false);
+});
+
+it("edits the setup script of the open Space and shows it only to an owner", async () => {
+  await render();
+  expect(container.querySelector('[data-row^="Setup script"]')).toBeNull();
+
+  state.setupScript = "";
+  queryClient.clear();
+  await render();
+  await press(container.querySelector('[data-row="Setup script: Off"] button')!);
+  expect(state.push).toHaveBeenCalledWith({
+    pathname: "/space/setup-script",
+    params: { spaceId: "space-other" },
+  });
+
+  await act(async () => root.render(createElement(SetupScriptScreen)));
+  await act(flush);
+  const box = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      box,
+      "echo hi",
+    );
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => state.header.mock.lastCall![0].action.onPress());
+  await act(flush);
+  expect(state.rpc).toHaveBeenCalledWith(
+    "spaceSettings/setSetupScript",
+    { script: "echo hi" },
+    spaceContext,
+  );
+  expect(state.back).toHaveBeenCalledOnce();
 });
 
 it("sizes the Space's computers like the account's until a size is chosen for it", async () => {

@@ -15,6 +15,7 @@ import {
   OrganizationRoleSchema,
 } from "./organization.js";
 import {
+  COMPUTER_SETUP_SCRIPT_MAX_LENGTH,
   SpaceInviteLinkSchema,
   SpaceInvitePreviewSchema,
   SpaceMembersSchema,
@@ -182,6 +183,12 @@ export const spacesRpc = {
     ),
     setBrowser: oc
       .input(z.object({ browser: ComputerBrowserSchema.nullable() }))
+      .output(z.object({ ok: z.literal(true) })),
+    /** Null for anyone but an owner. */
+    setupScript: oc.output(z.object({ script: z.string() }).nullable()),
+    /** Owner only. An empty script removes it. */
+    setSetupScript: oc
+      .input(z.object({ script: z.string().max(COMPUTER_SETUP_SCRIPT_MAX_LENGTH) }))
       .output(z.object({ ok: z.literal(true) })),
     overrides: oc.output(z.array(SpaceSettingSchema)),
     /** Customizing copies the account's settings into the Space; ending it drops the copy. */
