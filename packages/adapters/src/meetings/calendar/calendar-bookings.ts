@@ -1,12 +1,14 @@
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
+import { keptMeetingControls } from "../meeting-controls.js";
+import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import { releaseSessionBooking } from "./calendar-release.js";
-import type { CalendarRule } from "./calendar-rules.js";
+import type { CalendarReservation, CalendarRule } from "./calendar-rules.js";
 import {
   calendarLink,
-  isInternalMeeting,
+  invitedAudience,
   matchCalendarRule,
   meetingBookingKey,
   pendingRemovalDigest,
@@ -86,6 +88,140 @@ export async function syncScheduledTranscriptSharing(
   });
 }
 
+export function bookingChanged(
+  previous: ReturnType<typeof invitedAudience> & {
+    configDigest: string;
+    shareTranscript: boolean;
+    seriesId: string | null;
+    withdrawn: boolean;
+  },
+  { audience, configDigest }: CalendarReservation,
+  { shareTranscript }: { shareTranscript: boolean },
+  { seriesId }: MeetingCalendarEvent,
+) {
+  const { internalMeeting, largeMeeting } = audience;
+  return (
+    previous.internalMeeting !== internalMeeting ||
+    previous.largeMeeting !== largeMeeting ||
+    previous.configDigest !== configDigest ||
+    previous.shareTranscript !== shareTranscript ||
+    previous.seriesId !== seriesId ||
+    previous.withdrawn
+  );
+}
+
+export async function dropFinishedBookings(
+  db: PrismaClient,
+  connectionId: string,
+  past: string[],
+  lease: HeldLease,
+) {
+  await db.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    const unfinished = await tx.meetingSession.findMany({
+      where: { id: { in: past }, OR: [{ closedAt: null }, { status: "processing" }] },
+      select: { id: true },
+    });
+    await tx.meetingCalendarBooking.deleteMany({
+      where: {
+        connectionId,
+        sessionId: { in: past, notIn: unfinished.map(({ id }) => id) },
+      },
+    });
+  });
+}
+
+export async function priorBookedSession(
+  db: PrismaClient,
+  id: string,
+  { userId }: { userId: string },
+) {
+  const session = await db.meetingSession.findFirst({
+    where: { id },
+    select: {
+      userId: true,
+      speechChoice: true,
+      cameraOff: true,
+      botId: true,
+      activeKey: true,
+      closedAt: true,
+      status: true,
+    },
+  });
+  return session && { ...session, answer: keptMeetingControls(session, userId).speechChoice };
+}
+
+/** Lets the next booking of this event, or of the same call at the same time, find its choices. */
+export async function markRemovedBooking(
+  db: Prisma.TransactionClient,
+  { sessionId, eventId }: Pick<Booking, "sessionId" | "eventId">,
+) {
+  await db.$executeRaw`
+    UPDATE meeting_sessions
+    SET "removedBookings" = "removedBookings" || array_remove(ARRAY[${eventId}, "activeKey"], NULL)
+    WHERE id = ${sessionId} AND NOT ${eventId} = ANY("removedBookings")
+  `;
+}
+
+/**
+ * Hands the choices kept under these marks to the session that books the meeting now, with the
+ * marks other calendars left there. Returns them for a session that is still to be created. Leave to
+ * speak stays with its own event, while a mute also follows the call to another one.
+ */
+export async function takeKeptControls(
+  tx: Prisma.TransactionClient,
+  { spaceId, userId }: { spaceId: string; userId: string },
+  botId: string,
+  { eventId, key }: { eventId: string; key: string },
+  existing?: { id: string; userId: string; speechChoice: string | null },
+) {
+  const marks = [eventId, key];
+  const kept = await tx.$queryRaw<
+    Array<
+      Parameters<typeof keptMeetingControls>[0] & {
+        id: string;
+        removedBookings: string[];
+        sameEvent: boolean;
+      }
+    >
+  >`
+    WITH found AS (
+      SELECT id AS found, ${eventId} = ANY("removedBookings") AS "sameEvent" FROM meeting_sessions
+      WHERE "spaceId" = ${spaceId} AND "botId" = ${botId} AND "removedBookings" && ${marks}
+      FOR UPDATE
+    ), taken AS (
+      UPDATE meeting_sessions
+      SET "removedBookings" = ARRAY(
+        SELECT mark FROM unnest("removedBookings") mark WHERE mark <> ALL(${marks})
+      )
+      FROM found WHERE id = found
+      RETURNING id, "userId", "speechChoice", "cameraOff", "removedBookings", "createdAt", "sameEvent"
+    )
+    SELECT * FROM taken
+    ORDER BY ("sameEvent" OR "speechChoice" = 'muted') IS TRUE DESC, "createdAt" DESC LIMIT 1
+  `;
+  const session = kept[0];
+  if (!session || session.id === existing?.id) return;
+  const { removedBookings } = session;
+  const controls = keptMeetingControls(session, existing?.userId ?? userId);
+  if (!session.sameEvent && controls.speechChoice !== "muted") controls.speechChoice = null;
+  await tx.meetingSession.update({ where: { id: session.id }, data: { removedBookings: [] } });
+  // The new session remembers where its choices came from, so they are not applied again later.
+  if (!existing) return { ...controls, removedBookings: [...removedBookings, session.id] };
+  // Someone else booked the moved meeting first. A mute reaches it once, and other choices made
+  // there stand.
+  const speechChoice =
+    controls.speechChoice === "muted" ? "muted" : (existing.speechChoice ?? controls.speechChoice);
+  await tx.meetingSession.updateMany({
+    where: { id: existing.id, NOT: { removedBookings: { has: session.id } } },
+    data: { speechChoice, cameraOff: controls.cameraOff || undefined },
+  });
+  await tx.meetingSession.update({
+    where: { id: existing.id },
+    data: { removedBookings: { push: [...removedBookings, session.id] } },
+  });
+}
+
 export async function reconcileBookingOwner(
   tx: Prisma.TransactionClient,
   sessionId: string,
@@ -94,7 +230,7 @@ export async function reconcileBookingOwner(
   await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
   const session = await tx.meetingSession.findFirst({
     where: { id: sessionId, status: "scheduled", receivedAt: null },
-    select: { userId: true, spaceId: true },
+    select: { userId: true, spaceId: true, speechChoice: true, cameraOff: true },
   });
   if (!session) return syncScheduledTranscriptSharing(tx, sessionId);
   const remaining = await tx.meetingCalendarBooking.findMany({
@@ -102,6 +238,7 @@ export async function reconcileBookingOwner(
     orderBy: [{ connectionId: "asc" }, { eventId: "asc" }],
     select: {
       linked: true,
+      configDigest: true,
       connection: { select: { userId: true, spaceId: true, disconnecting: true } },
     },
   });
@@ -121,8 +258,14 @@ export async function reconcileBookingOwner(
         linked && !connection.disconnecting && connection.spaceId === session.spaceId,
     )
     .map(({ connection }) => ({ userId: connection.userId }));
-  if (bookers.some(({ userId }) => userId === session.userId))
-    return syncScheduledTranscriptSharing(tx, sessionId);
+  // An owner whose booking is being sent again keeps the meeting and its choices.
+  const owns = remaining.some(
+    ({ configDigest, connection }) =>
+      configDigest !== pendingRemovalDigest &&
+      !connection.disconnecting &&
+      connection.userId === session.userId,
+  );
+  if (owns) return syncScheduledTranscriptSharing(tx, sessionId);
   const members = await tx.spaceMember.findMany({
     where: {
       spaceId: session.spaceId,
@@ -134,7 +277,10 @@ export async function reconcileBookingOwner(
   const active = new Set(members.map(({ userId }) => userId));
   const owner = bookers.find(({ userId }) => active.has(userId));
   if (owner) {
-    await tx.meetingSession.update({ where: { id: sessionId }, data: owner });
+    await tx.meetingSession.update({
+      where: { id: sessionId },
+      data: { ...owner, ...keptMeetingControls(session, owner.userId) },
+    });
     await syncScheduledTranscriptSharing(tx, sessionId);
   }
 }
@@ -144,9 +290,10 @@ export async function reconcileStartedBooking(
   provider: MeetingCalendarProvider,
   connection: { id: string; spaceId: string; userId: string },
   calendarId: string,
-  booking: Booking & { internalMeeting: boolean },
+  booking: Booking & { internalMeeting: boolean; largeMeeting: boolean },
   members: ReadonlySet<string>,
   lease: HeldLease,
+  meetings?: Pick<MeetingService, "notify">,
 ) {
   const session = await db.meetingSession.findFirst({
     where: { id: booking.sessionId, OR: [{ closedAt: null }, { status: "processing" }] },
@@ -181,12 +328,16 @@ export async function reconcileStartedBooking(
     link &&
     session.activeKey ===
       meetingBookingKey(connection.spaceId, session.botId, link.key, event.startsAt);
-  const internalMeeting = Boolean(sameCall && isInternalMeeting(event.participantEmails, members));
-  if (booking.internalMeeting !== internalMeeting) {
+  const audience = invitedAudience(sameCall ? event.participantEmails : undefined, members);
+  if (
+    booking.internalMeeting !== audience.internalMeeting ||
+    booking.largeMeeting !== audience.largeMeeting
+  ) {
     await db.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      await tx.meetingCalendarBooking.updateMany({ where, data: { internalMeeting } });
+      await tx.meetingCalendarBooking.updateMany({ where, data: audience });
     });
+    await meetings?.notify(connection.spaceId);
   }
   // A live call keeps taking notes even if its invitation changes.
   if (!checkSelection) return false;
@@ -201,6 +352,8 @@ export async function removeCalendarBooking(
   booking: Booking,
   lease: HeldLease,
 ) {
+  // Marked first, so the next booking finds the owner's choices even if this removal fails.
+  await markRemovedBooking(prisma, booking);
   if (provider.schedulesPerSession) {
     await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {
       await prisma.$transaction(async (tx) => {
@@ -249,4 +402,13 @@ export async function removeCalendarBooking(
   });
   await leave?.();
   return failure;
+}
+
+export async function lockConnectedCalendar(tx: Prisma.TransactionClient, connectionId: string) {
+  const [row] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM meeting_calendar_connections
+    WHERE id = ${connectionId} AND NOT disconnecting
+    FOR UPDATE
+  `;
+  return Boolean(row);
 }

@@ -17,7 +17,12 @@ const bot = {
   threadId: "current",
   conversationMode: "shared",
 } as const;
-const { list, join, leave } = vi.hoisted(() => ({ list: vi.fn(), join: vi.fn(), leave: vi.fn() }));
+const { list, join, leave, control } = vi.hoisted(() => ({
+  list: vi.fn(),
+  join: vi.fn(),
+  leave: vi.fn(),
+  control: vi.fn(),
+}));
 vi.mock("../../../lib/query/query", () => ({
   useSpaceQueries: () => ({
     meetings: {
@@ -35,13 +40,13 @@ vi.mock("../../../lib/query/query", () => ({
   }: {
     save: (
       value: string,
-      rpc: { meetings: { join: typeof join; leave: typeof leave } },
+      rpc: { meetings: { join: typeof join; leave: typeof leave; control: typeof control } },
     ) => Promise<unknown>;
     onSaved?: () => void;
   }) =>
     useScopedSave({
       scopeNow: () => ({ key: "space" }),
-      save: (value: string) => save(value, { meetings: { join, leave } }),
+      save: (value: string) => save(value, { meetings: { join, leave, control } }),
       onSaved,
     }),
 }));
@@ -253,4 +258,21 @@ it("shows a leave failure after a failed join and clears it on join retry", asyn
   await act(async () => submit.click());
   expect(field.value).toBe("");
   expect(alert()).toBeUndefined();
+});
+
+it("answers the trust question for the audience it was asked about", async () => {
+  const live = { ...meetings[0], status: "joined", transcriptAvailable: false };
+  const controls = { speech: { state: "ask", audience: "large" }, cameraOff: false };
+  list.mockResolvedValue({ enabled: true, meetings: [{ ...live, controls }] });
+  await enterLink();
+  const button = (name: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("li button")].find(
+      (item) => item.textContent === name,
+    )!;
+  await act(async () => button("Let it speak").click());
+  expect(control).toHaveBeenLastCalledWith({ id: "first", speech: "large" });
+  await act(async () => button("Keep it silent").click());
+  expect(control).toHaveBeenLastCalledWith({ id: "first", speech: "muted" });
+  await act(async () => button("Turn camera off").click());
+  expect(control).toHaveBeenLastCalledWith({ id: "first", cameraOff: true });
 });

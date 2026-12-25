@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarProvider,
@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import { releaseCalendarAutoJoin } from "../../bots/bot-lifecycle.js";
 import { MeetingEmulator } from "../../providers/meeting/emulator/meeting-emulator.js";
 import { RecallCalendarEmulator } from "../../providers/meeting/recall/calendar-emulator.js";
+import { changeMeetingControls } from "../meeting-controls.js";
 import {
   countSpaceMeetingsForDay,
   countSpaceMeetingsInPastDay,
@@ -60,8 +61,14 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
     const provider = new MeetingEmulator();
     const leave = vi.spyOn(provider, "leave");
     const left = () => leave.mock.calls.map(([id]) => id);
+    const meetings = new MeetingService({
+      prisma,
+      jobs,
+      provider,
+      events: createThreadEvents(prisma),
+    });
     const service = new MeetingCalendarService({
-      meetings: new MeetingService({ prisma, jobs, provider, events: createThreadEvents(prisma) }),
+      meetings,
       prisma,
       provider: emulator.provider,
       jobs,
@@ -200,6 +207,53 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       clock = now;
 
       await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
+      const booked = () =>
+        runAsTenant(second, () =>
+          prisma.meetingSession.findFirstOrThrow({
+            where: { ...second, externalId: emulator.scheduled(secondReview.id), closedAt: null },
+          }),
+        );
+      const muted = await booked();
+      // The owner mutes the bot while the provider is failing to cancel its old time.
+      const unschedule = vi
+        .spyOn(emulator.provider, "unschedule")
+        .mockImplementationOnce(async () => {
+          await runAsTenant(second, () =>
+            prisma.meetingSession.update({
+              where: { id: muted.id },
+              data: { speechChoice: "muted", cameraOff: true },
+            }),
+          );
+          throw new Error("unschedule unavailable");
+        });
+      emulator.revision(secondReview.id, {
+        start_time: new Date(secondReview.startsAt + 20 * 60_000).toISOString(),
+      });
+      await expect(service.sync(secondCalendar.id)).rejects.toThrow("unschedule unavailable");
+      unschedule.mockRestore();
+      for (const minutes of [15, 0]) {
+        const start = new Date(secondReview.startsAt + minutes * 60_000).toISOString();
+        emulator.revision(secondReview.id, { start_time: start });
+        await service.sync(secondCalendar.id);
+        const moved = await booked();
+        expect(moved.id).not.toBe(muted.id);
+        expect(moved).toMatchObject({
+          scheduledFor: new Date(start),
+          speechChoice: "muted",
+          cameraOff: true,
+        });
+      }
+      // Beyond the booking window the bot is removed, and a move back books it again.
+      for (const days of [21, 0]) {
+        const at = (time: number) => new Date(time + days * 24 * 60 * 60_000).toISOString();
+        emulator.revision(secondReview.id, {
+          start_time: at(secondReview.startsAt),
+          end_time: at(secondReview.endsAt),
+        });
+        await service.sync(secondCalendar.id);
+        expect(Boolean(emulator.scheduled(secondReview.id))).toBe(days === 0);
+      }
+      expect(await booked()).toMatchObject({ speechChoice: "muted", cameraOff: true });
       const live = emulator.scheduled(secondReview.id);
       const invitation = {
         summary: "Design review",
@@ -259,8 +313,11 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           ],
         },
       });
+      const notify = vi.spyOn(meetings, "notify");
       await service.sync(secondCalendar.id);
       expect((await audience()).internalMeeting).toBe(false);
+      // The call and the owner's open screens learn about the guest.
+      expect(notify).toHaveBeenCalledExactlyOnceWith(spaceId);
       expect(left()).not.toContain(live);
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await service.sync(cleanupJob.payload.connectionId);
@@ -278,7 +335,25 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         prisma.meetingCalendarConnection.findFirstOrThrow({ where: first }),
       );
       await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
+      // Both calendars lose the shared bot, and the first one removed books it again.
+      await runAsSystem("mute the shared bot", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: emulator.scheduled(firstReview.id), closedAt: null },
+          data: { speechChoice: "muted", cameraOff: true },
+        }),
+      );
+      for (const days of [21, 0]) {
+        const at = (time: number) => new Date(time + days * 24 * 60 * 60_000).toISOString();
+        for (const { id, startsAt, endsAt } of [firstReview, secondReview])
+          emulator.revision(id, { start_time: at(startsAt), end_time: at(endsAt) });
+        for (const { id } of [firstCalendar, secondCalendar]) await service.sync(id);
+        expect(Boolean(emulator.scheduled(firstReview.id))).toBe(days === 0);
+      }
       const waiting = emulator.scheduled(secondReview.id);
+      const rebooked = await runAsSystem("read the shared bot booked again", () =>
+        prisma.meetingSession.findFirstOrThrow({ where: { spaceId, externalId: waiting } }),
+      );
+      expect(rebooked).toMatchObject({ speechChoice: "muted", cameraOff: true });
       expect(waiting).toBeTruthy();
       expect(emulator.scheduled(firstReview.id)).toBe(waiting);
       clock = new Date(secondReview.startsAt + 60_000);
@@ -1045,6 +1120,258 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         await prisma.meetingCalendarConnection.deleteMany({ where: { spaceId } });
         await prisma.organization.deleteMany({ where: { id: org } });
         await prisma.user.deleteMany({ where: { id: { in: [first.userId, second.userId] } } });
+      });
+      await pool.end();
+    }
+  });
+
+  it("keeps a mute when calendars reconnect, book in another order or skip, and rebooks for voice", async () => {
+    const { prisma, pool } = createDb(process.env.DATABASE_URL!);
+    const [org, spaceId, botId, firstId, secondId] = Array.from({ length: 5 }, () =>
+      randomUUID(),
+    ) as [string, string, string, string, string];
+    const otherBotId = randomUUID();
+    const first = { spaceId, userId: firstId };
+    const second = { spaceId, userId: secondId };
+    const now = new Date("2026-11-18T10:00:00Z");
+    const emulator = new RecallCalendarEmulator(now);
+    const resolved = async () => {};
+    const options = {
+      prisma,
+      provider: emulator.provider,
+      jobs: { enqueue: resolved, enqueueIn: resolved, enqueueManyIn: resolved, cancel: resolved },
+      webOrigin: "https://rakazo.example.test",
+      oauthStateKey: "offline-fixture-key",
+      enabled: () => true,
+      buildJoin: (input: MeetingJoinRequest) => input,
+      publish: resolved,
+      now: () => now,
+    } as unknown as ConstructorParameters<typeof MeetingCalendarService>[0];
+    const service = new MeetingCalendarService(options);
+    const connect = async (owner: typeof first) => {
+      await runAsTenant(owner, async () => {
+        const { state, authorizationUrl } = await service.authorization.begin(owner, "web");
+        const code = new URL(authorizationUrl).searchParams.get("code")!;
+        await service.authorization.completeFromBrowser(owner.userId, state, code);
+      });
+      const { id } = await runAsTenant(owner, () =>
+        prisma.meetingCalendarConnection.findFirstOrThrow({ where: owner }),
+      );
+      const { events } = await runAsTenant(owner, () => service.upcoming(owner, botId));
+      return { id, review: events[0]!, later: events.at(-1)! };
+    };
+    const select = (owner: typeof first, eventId: string, action: "once" | "skip") =>
+      runAsTenant(owner, () => service.updateSelection(owner, botId, eventId, action));
+    const move = (
+      minutes: number,
+      ...events: { id: string; startsAt: number; endsAt: number }[]
+    ) => {
+      for (const { id, startsAt, endsAt } of events)
+        emulator.revision(id, {
+          start_time: new Date(startsAt + minutes * 60_000).toISOString(),
+          end_time: new Date(endsAt + minutes * 60_000).toISOString(),
+        });
+    };
+    const booked = (eventId: string) =>
+      runAsSystem("read a booked meeting", () =>
+        prisma.meetingSession.findFirstOrThrow({
+          where: { spaceId, externalId: emulator.scheduled(eventId) ?? "none", closedAt: null },
+        }),
+      );
+    const silenced = { speechChoice: "muted", cameraOff: true };
+    try {
+      await runAsSystem("seed kept choices fixture", async () => {
+        await prisma.organization.create({
+          data: { id: org, name: "Fixture", slug: org, createdAt: now },
+        });
+        await prisma.space.create({ data: { id: spaceId, name: "Fixture", organizationId: org } });
+        for (const { userId } of [first, second]) {
+          await prisma.user.create({
+            data: { id: userId, name: "Fixture", email: `${userId}@rakazo.test` },
+          });
+          const membership = { organizationId: org, userId, role: "member", createdAt: now };
+          await prisma.member.create({ data: { id: randomUUID(), ...membership } });
+          await prisma.spaceMember.create({ data: { id: randomUUID(), spaceId, ...membership } });
+        }
+        await prisma.bot.create({
+          data: { id: botId, spaceId, userId: firstId, name: "Atlas", color: "ink" },
+        });
+        await prisma.bot.create({
+          data: { id: otherBotId, spaceId, userId: firstId, name: "Nova", color: "ink" },
+        });
+      });
+      const one = await connect(first);
+      let two = await connect(second);
+      await select(second, two.review.id, "once");
+      const original = await booked(two.review.id);
+      await runAsTenant(second, () =>
+        prisma.meetingSession.update({ where: { id: original.id }, data: silenced }),
+      );
+
+      // Someone who never booked this meeting is the first to book its new time.
+      move(20, one.review, two.review);
+      await select(first, one.review.id, "once");
+      await service.sync(two.id);
+      expect(emulator.scheduled(two.review.id)).toBe(emulator.scheduled(one.review.id));
+      expect(await booked(one.review.id)).toMatchObject({ userId: firstId, ...silenced });
+
+      // The owner's answer moves along, and a later sync does not bring older choices back.
+      const choose = async (data: { speechChoice: string | null; cameraOff: boolean }) => {
+        const { id } = await booked(one.review.id);
+        await runAsSystem("make a choice", () =>
+          prisma.meetingSession.update({ where: { id }, data }),
+        );
+      };
+      await choose({ speechChoice: "external", cameraOff: true });
+      move(40, one.review, two.review);
+      await service.sync(one.id);
+      expect(await booked(one.review.id)).toMatchObject({
+        speechChoice: "external",
+        cameraOff: true,
+      });
+      await choose({ speechChoice: null, cameraOff: false });
+      await service.sync(two.id);
+      expect(emulator.scheduled(two.review.id)).toBe(emulator.scheduled(one.review.id));
+      const current = { userId: firstId, speechChoice: null, cameraOff: false };
+      expect(await booked(one.review.id)).toMatchObject(current);
+
+      // Sending the owner's booking again does not hand the meeting to the other member.
+      const withVoice = new MeetingCalendarService({ ...options, liveVoice: true });
+      emulator.denyNextSchedule(503);
+      await expect(withVoice.sync(one.id)).rejects.toThrow();
+      await withVoice.sync(two.id);
+      expect(await booked(one.review.id)).toMatchObject(current);
+      await service.sync(one.id);
+
+      // The other calendar books the new time first. A mute from the old time still reaches it, and
+      // an unmute there is not undone when the first calendar follows.
+      const { id: old } = await booked(one.review.id);
+      move(60, one.review, two.review);
+      await service.sync(two.id);
+      const { id: next } = await booked(two.review.id);
+      expect(next).not.toBe(old);
+      const events = createThreadEvents(prisma);
+      await runAsTenant(first, () =>
+        changeMeetingControls({ prisma, events }, first, old, { speech: "muted", cameraOff: true }),
+      );
+      expect(await booked(two.review.id)).toMatchObject({ userId: secondId, ...silenced });
+      const unmuted = { speech: "internal", cameraOff: false } as const;
+      await runAsTenant(second, () =>
+        changeMeetingControls({ prisma, events }, second, next, unmuted),
+      );
+      await service.sync(one.id);
+      expect(await booked(one.review.id)).toMatchObject({
+        id: next,
+        speechChoice: "internal",
+        cameraOff: false,
+      });
+      await choose(silenced);
+
+      // Both lose the bot, one books it again and skips it before the other calendar syncs.
+      for (const minutes of [21 * 24 * 60, 0]) {
+        move(minutes, one.review, two.review);
+        await service.sync(one.id);
+        if (minutes) await service.sync(two.id);
+      }
+      expect(await booked(one.review.id)).toMatchObject(silenced);
+      await select(first, one.review.id, "skip");
+      await service.sync(two.id);
+      expect(await booked(two.review.id)).toMatchObject({ userId: secondId, ...silenced });
+
+      // A calendar connected again reports the same meeting under a new event id.
+      const previousId = two.review.id;
+      await runAsTenant(second, () => service.disconnect(second));
+      two = await connect(second);
+      expect(two.review.id).not.toBe(previousId);
+      await select(second, two.review.id, "once");
+      expect(await booked(two.review.id)).toMatchObject(silenced);
+
+      // A booking of the previous release is not sent again by a server without live voice.
+      const schedule = vi.spyOn(emulator.provider, "schedule");
+      const { scheduledFor } = await booked(two.review.id);
+      const previousRelease = createHmac("sha256", options.oauthStateKey)
+        .update(
+          JSON.stringify([
+            "https://meet.google.com/abc-defg-hij",
+            "Atlas",
+            scheduledFor!.toISOString(),
+          ]),
+        )
+        .digest("base64url");
+      const booking = { connectionId_eventId: { connectionId: two.id, eventId: two.review.id } };
+      await runAsSystem("book with the previous release", () =>
+        prisma.meetingCalendarBooking.update({
+          where: booking,
+          data: { configDigest: previousRelease },
+        }),
+      );
+      await service.sync(two.id);
+      expect(schedule).not.toHaveBeenCalled();
+
+      // Once live voice is enabled, that bot gets a page that can speak. A provider that refuses or
+      // fails meanwhile costs nobody the bot or its controls.
+      const listed = async () =>
+        (await runAsTenant(second, () => withVoice.upcoming(second, botId))).events.find(
+          ({ id }) => id === two.review.id,
+        );
+      const { externalId } = await booked(two.review.id);
+      emulator.denyNextSchedule(400);
+      await withVoice.sync(two.id);
+      expect(await listed()).toMatchObject({ scheduled: true, selection: "once" });
+      emulator.denyNextSchedule(503);
+      await expect(withVoice.sync(two.id)).rejects.toThrow();
+      expect(await listed()).toMatchObject({ scheduled: true, selection: "once" });
+      expect(await booked(two.review.id)).toMatchObject({ externalId, ...silenced });
+      schedule.mockClear();
+      await withVoice.sync(two.id);
+      expect(schedule).toHaveBeenCalledOnce();
+      // That is also how the previous release marked it, so a server with voice sends nothing.
+      expect(
+        await runAsSystem("read the booking", () =>
+          prisma.meetingCalendarBooking.findUniqueOrThrow({ where: booking }),
+        ),
+      ).toMatchObject({ configDigest: previousRelease });
+      await withVoice.sync(two.id);
+      expect(schedule).toHaveBeenCalledOnce();
+      expect(await booked(two.review.id)).toMatchObject(silenced);
+
+      // An answer about one bot does not let another one speak.
+      const answered = await booked(two.review.id);
+      await runAsSystem("answer for one bot", () =>
+        prisma.meetingSession.update({
+          where: { id: answered.id },
+          data: { speechChoice: "external" },
+        }),
+      );
+      await runAsTenant(second, () =>
+        withVoice.updateSelection(second, otherBotId, two.review.id, "once"),
+      );
+      expect(await booked(two.review.id)).toMatchObject({ botId: otherBotId, speechChoice: null });
+
+      // Nor does it cover another event in the same room at the same time. A mute does.
+      for (const speechChoice of ["external", "muted"]) {
+        const [from, to] =
+          speechChoice === "external" ? [two.review, two.later] : [two.later, two.review];
+        const { id, scheduledFor } = await booked(from.id);
+        await runAsSystem("choose for one event", () =>
+          prisma.meetingSession.update({ where: { id }, data: { speechChoice } }),
+        );
+        await runAsTenant(second, () =>
+          withVoice.updateSelection(second, otherBotId, from.id, "skip"),
+        );
+        emulator.revision(to.id, {
+          start_time: scheduledFor!.toISOString(),
+          end_time: new Date(scheduledFor!.getTime() + 3_600_000).toISOString(),
+        });
+        await runAsTenant(second, () =>
+          withVoice.updateSelection(second, otherBotId, to.id, "once"),
+        );
+        expect((await booked(to.id)).speechChoice).toBe(speechChoice === "muted" ? "muted" : null);
+      }
+    } finally {
+      await runAsSystem("clean kept choices fixture", async () => {
+        await prisma.organization.deleteMany({ where: { id: org } });
+        await prisma.user.deleteMany({ where: { id: { in: [firstId, secondId] } } });
       });
       await pool.end();
     }

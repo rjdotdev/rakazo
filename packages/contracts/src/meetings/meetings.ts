@@ -63,6 +63,28 @@ export const MeetingAttendanceSchema = z.object({
 });
 export type MeetingAttendance = z.infer<typeof MeetingAttendanceSchema>;
 
+/** Who is invited to a meeting, from the least to the most exposed. */
+export const MeetingAudienceSchema = z.enum(["internal", "large", "external"]);
+export type MeetingAudience = z.infer<typeof MeetingAudienceSchema>;
+
+/** Absent when the bot has no page in the call. */
+export const MeetingControlsSchema = z.object({
+  /** Absent when the bot cannot speak in this meeting, "off" once its settings muted a call. */
+  speech: z
+    .object({ state: z.enum(["on", "muted", "ask", "off"]), audience: MeetingAudienceSchema })
+    .optional(),
+  /** Null when the page in the call can only be muted. */
+  cameraOff: z.boolean().nullable(),
+});
+export type MeetingControls = z.infer<typeof MeetingControlsSchema>;
+
+const MeetingControlChangeSchema = z.object({
+  /** Silence, or speech in front of up to this audience. */
+  speech: z.enum(["muted", ...MeetingAudienceSchema.options]).optional(),
+  cameraOff: z.boolean().optional(),
+});
+export type MeetingControlChange = z.infer<typeof MeetingControlChangeSchema>;
+
 const meeting = z.object({
   id: z.string(),
   platform: MeetingPlatformSchema,
@@ -70,6 +92,9 @@ const meeting = z.object({
   createdAt: z.number(),
   transcriptAvailable: z.boolean(),
   error: z.string().optional(),
+  controls: MeetingControlsSchema.optional(),
+  /** How the bot was held back in a call that is over. */
+  heldBack: z.object({ muted: z.boolean(), cameraOff: z.boolean() }).optional(),
 });
 
 const session = z.object({ id: z.string().min(1).max(128) });
@@ -97,6 +122,7 @@ export const meetingsRpc = {
       )
       .output(z.void()),
     leave: oc.input(session).output(z.void()),
+    control: oc.input(session.extend(MeetingControlChangeSchema.shape)).output(z.void()),
     transcript: oc.input(session).output(transcript),
     shareTranscript: oc.input(session).output(z.void()),
     deleteTranscript: oc.input(session).output(z.void()),

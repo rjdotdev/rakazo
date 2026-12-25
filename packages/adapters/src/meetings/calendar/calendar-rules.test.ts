@@ -1,5 +1,10 @@
 import { expect, it } from "vitest";
-import { isInternalMeeting, matchCalendarRule, meetingBookingKey } from "./calendar-rules.js";
+import {
+  invitedAudience,
+  isInternalMeeting,
+  matchCalendarRule,
+  meetingBookingKey,
+} from "./calendar-rules.js";
 
 it("uses an explicit skip or event selection before the recurring preference", () => {
   const rule = { targetId: "series-a", scope: "series", botId: "bot-a" };
@@ -52,4 +57,12 @@ it("requires the organizer and every guest to be organization members", () => {
   ]) {
     expect(isInternalMeeting(emails, members)).toBe(false);
   }
+});
+
+it("counts ten distinct people on the invitation as a large meeting", () => {
+  const people = Array.from({ length: 10 }, (_, index) => `person${index}@example.test`);
+  const members = new Set(people);
+  expect(invitedAudience(people, members)).toEqual({ internalMeeting: true, largeMeeting: true });
+  // The organizer is listed twice.
+  expect(invitedAudience([people[0]!, ...people.slice(0, 9)], members).largeMeeting).toBe(false);
 });

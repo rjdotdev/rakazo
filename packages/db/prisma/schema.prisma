@@ -4064,6 +4064,15 @@ model MeetingSession {
   attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
+  /// "muted", or the widest MeetingAudience the owner lets the bot speak to. Null until they choose.
+  /// The page in the call records why it is silent: "off" by the bot's settings, "ask" without the
+  /// owner's answer, "none" without live voice.
+  speechChoice String?
+  /// Null while the page in the call may come from a release that could not hide its tile.
+  cameraOff    Boolean?
+  /// The removed bookings' event ids and activeKeys, until the next booking takes these choices, and
+  /// the sessions this one took its own from.
+  removedBookings String[] @default([])
   error        String?
   requestedAt  DateTime?
   receivedAt   DateTime?
@@ -4210,6 +4219,7 @@ model MeetingCalendarRule {
 
 model MeetingCalendarBooking {
   internalMeeting Boolean @default(false)
+  largeMeeting    Boolean @default(false)
   connectionId String
   connection   MeetingCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   eventId      String

@@ -11,7 +11,7 @@ export const meetingPage = `<!doctype html>
 <script src="${MEETING_MEDIA_PATH}/bridge.js" defer></script>
 </head>
 <body>
-<main>
+<main hidden>
   <img src="${MEETING_MEDIA_PATH}/mark.webp" alt="Rakazo" width="96" height="96">
   <h1></h1>
 </main>
@@ -22,6 +22,7 @@ export const meetingTileStyles = `
 :root { color-scheme: dark; font: 1rem system-ui, sans-serif; }
 body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
 main { display: grid; justify-items: center; gap: 1.5rem; width: min(90vw, 42rem); text-align: center; }
+main[hidden] { display: none; }
 img { width: clamp(3rem, 15vw, 6rem); height: auto; }
 h1 { margin: 0; font-size: clamp(1.25rem, 5vw, 2.5rem); font-weight: 600; overflow-wrap: anywhere; }
 h1:empty { display: none; }
@@ -79,8 +80,11 @@ let preRoll = [];
 let utterance = [];
 let voiced = 0;
 let quiet = 0;
-let closed = false;
+const ended = new AbortController();
 let context;
+let tileRead = Promise.resolve();
+let voiceRead = Promise.resolve();
+let connection;
 let step;
 
 function interruptPlayback() {
@@ -113,7 +117,10 @@ async function respond(frames) {
       signal: request.signal,
       credentials: "omit",
     });
-    if (response.status === 401 || response.status === 403) close();
+    if (response.status === 401 || response.status === 403) {
+      hush();
+      void refresh();
+    }
     if (!response.ok || request.signal.aborted) return;
     context = response.headers.get("X-Meeting-Context") ?? context;
     if (response.status === 204 || queued || utterance.length > 0) return;
@@ -134,10 +141,13 @@ async function respond(frames) {
   } catch {
     if (!request.signal.aborted) console.warn("Meeting reply playback failed");
   } finally {
-    pending = undefined;
-    const next = queued;
-    queued = undefined;
-    if (next && !closed) void respond(next);
+    // A mute drops this turn, and listening can start again before it settles.
+    if (pending === request) {
+      pending = undefined;
+      const next = queued;
+      queued = undefined;
+      if (next) void respond(next);
+    }
   }
 }
 
@@ -166,31 +176,29 @@ function frame({ data: samples }) {
   else void respond(frames);
 }
 
-function close() {
-  closed = true;
+function hush() {
   pending?.abort();
+  pending = undefined;
   queued = undefined;
+  utterance = [];
+  preRoll = [];
+  voiced = 0;
   interruptPlayback();
   processor?.disconnect();
   processor?.port.close();
+  processor = undefined;
   microphone?.getTracks().forEach((track) => track.stop());
+  microphone = undefined;
   if (audio && audio.state !== "closed") void audio.close().catch(() => {
     console.warn("Meeting audio could not close");
   });
 }
 
-async function start() {
-  if (!grant) return;
-  const response = await fetch(base + "/session", { headers, credentials: "omit" });
-  if (!response.ok || closed) return;
-  const session = await response.json();
-  document.querySelector("h1").textContent = session.botName + " · Rakazo";
-  if (!session.voice) return;
-
+async function listen() {
   step = "microphone";
   microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
-  if (closed) {
-    close();
+  if (ended.signal.aborted) {
+    hush();
     return;
   }
   step = "audio";
@@ -206,20 +214,101 @@ async function start() {
   audio.createMediaStreamSource(microphone).connect(processor);
 }
 
-window.addEventListener("pagehide", close, { once: true });
+async function load(path) {
+  const response = await fetch(base + path, {
+    headers,
+    signal: ended.signal,
+    credentials: "omit",
+  });
+  if (response.status === 401) {
+    hush();
+    return;
+  }
+  if (!response.ok) throw new Error("Meeting session unavailable");
+  return response.json();
+}
+
+async function readTile() {
+  const tile = await load("/tile");
+  if (!tile) return;
+  document.querySelector("h1").textContent = tile.botName + " · Rakazo";
+  document.querySelector("main").hidden = tile.cameraOff;
+}
+
+async function readVoice() {
+  const session = await load("/session");
+  if (!session) return;
+  if (session.voice === false) hush();
+  else if (processor) return;
+  else if (session.voice) await listen().catch(reportStart);
+  else throw new Error("Meeting voice is not known yet");
+}
+
+// One read of each at a time, so an older answer never undoes a newer one.
+function refresh() {
+  tileRead = tileRead.then(readTile, readTile);
+  voiceRead = voiceRead.then(readVoice, readVoice);
+  return Promise.all([tileRead, voiceRead]).catch(() => {
+    if (!ended.signal.aborted) console.warn("Meeting session could not be read");
+    // Following the changes again reads again.
+    connection?.abort();
+  });
+}
+
+async function follow() {
+  connection = new AbortController();
+  // A lost connection can stay open without its heartbeats.
+  let idle;
+  const heard = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => connection.abort(), 45_000);
+  };
+  heard();
+  try {
+    const response = await fetch(base + "/changes", {
+      headers,
+      signal: AbortSignal.any([connection.signal, ended.signal]),
+      credentials: "omit",
+    });
+    if (response.status === 401) {
+      hush();
+      return;
+    }
+    if (response.ok) {
+      const lines = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      for (let read = await lines.read(); !read.done; read = await lines.read()) {
+        heard();
+        if (read.value.trim()) void refresh();
+      }
+    }
+  } catch {
+    if (!ended.signal.aborted) console.warn("Meeting changes were interrupted");
+  }
+  clearTimeout(idle);
+  connection.abort();
+  if (!ended.signal.aborted) setTimeout(follow, 2000);
+}
+
+window.addEventListener("pagehide", () => {
+  ended.abort();
+  hush();
+}, { once: true });
 // A cached document has released its microphone and must authenticate again when restored.
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
-void start().catch((error) => {
-  close();
+function reportStart(error) {
+  hush();
   console.warn("Meeting audio could not start");
-  if (!step) return;
   void fetch(base + "/status", {
     method: "POST",
     headers: { ...headers, "Content-Type": "application/json" },
     body: JSON.stringify({ step, error: error?.name ?? "Error" }),
     credentials: "omit",
   }).catch(() => console.warn("Meeting audio status could not be sent"));
-});
+}
+if (grant) {
+  void refresh();
+  void follow();
+}
 `;

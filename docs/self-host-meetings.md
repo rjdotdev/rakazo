@@ -45,6 +45,12 @@ Set `MEETING_PUBLIC_ORIGIN` to the public HTTPS origin serving the API on both t
 
 Enable `MEETING_LIVE_VOICE=true` on the API and worker to let the bot listen and reply when addressed. Voice-enabled bots tell participants in meeting chat that they process speech live and can reply aloud. Configure server-side speech recognition, speech synthesis, and a model for the bot. Live voice uses those connections and their usage limits. The bot receives recent meeting speech as context for replies. The camera page carries that context while it is connected and discards it when it reloads. The post-meeting transcript is imported independently and includes the bot's spoken replies where the meeting provider can attribute them.
 
+### Control the bot in one meeting
+
+In **Meetings**, the member who owns a scheduled or running meeting can mute the bot or turn its camera off for that meeting. A muted bot keeps taking notes. Unmuting never overrides the bot's own speech settings. If those settings kept the bot silent in a call, it stays muted there after you turn speech on, until the owner unmutes it. The meeting service can't stop the camera while the bot can speak, so with the camera off other people see a blank tile.
+
+If the bot's settings let it speak, it stays silent in a calendar meeting that is external or has 10 or more people invited until the owner allows it there. It asks again if the meeting becomes more exposed, for example when an outside guest is added. A pasted link needs no confirmation.
+
 ## Schedule calendar meetings
 
 First [enable meeting links](#configure-a-deployment) for the Space. Then choose Google Calendar or CalDAV.

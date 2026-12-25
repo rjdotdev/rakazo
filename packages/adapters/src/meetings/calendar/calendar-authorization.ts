@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
 import {
   MeetingCalendarConnectRejected,
@@ -29,6 +29,14 @@ export function signCalendarConnectionRef(key: string, id: string) {
     .update(`meeting-calendar-connection:${id}`)
     .digest("base64url");
   return `${id}.${signature}`;
+}
+
+export function matchCalendarConnectionRef(oauthStateKey: string, ref?: string) {
+  const id = ref?.split(".", 1)[0];
+  if (!id || !ref || !/^[0-9a-f-]{36}$/u.test(id)) return null;
+  const expected = Buffer.from(signCalendarConnectionRef(oauthStateKey, id));
+  const received = Buffer.from(ref);
+  return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
 }
 
 export class CalendarAuthorization {

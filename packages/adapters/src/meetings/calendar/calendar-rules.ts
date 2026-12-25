@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { ClientError, deadlineSignal } from "@rakazo/core";
@@ -17,6 +17,9 @@ import { parseMeetingUrl } from "../meeting-link.js";
 export const pendingRemovalDigest = "";
 
 type Owner = { spaceId: string; userId: string };
+
+/** From this many people on the invitation, the owner is asked before the bot speaks. */
+const LARGE_MEETING_INVITEES = 10;
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
 
@@ -518,9 +521,56 @@ export function isInternalMeeting(
   );
 }
 
+/** The people a booking's invitation puts the bot in front of. */
+export function invitedAudience(
+  emails: readonly string[] | undefined,
+  members: ReadonlySet<string>,
+) {
+  return {
+    internalMeeting: isInternalMeeting(emails, members),
+    // An organizer is often listed again among the attendees.
+    largeMeeting:
+      new Set(emails?.map((email) => email.trim().toLowerCase())).size >= LARGE_MEETING_INVITEES,
+  };
+}
+
+/**
+ * Sparse backup for missed webhooks, with a stable per-calendar phase so all connections on a
+ * deployment do not refresh together.
+ */
+export function nextCalendarRefresh(connectionId: string, now: Date, interval: number) {
+  const phase = createHash("sha256").update(connectionId).digest().readUInt32BE() % interval;
+  const after = now.getTime() + 60_000;
+  return Math.ceil((after - phase) / interval) * interval + phase;
+}
+
+/**
+ * What a booking is made with. One without live voice is marked, so it is sent again once the
+ * server has it. Bookings of the previous release carry no mark.
+ */
+export function bookingDigests(
+  signingKey: string,
+  config: readonly string[],
+  liveVoice: boolean | undefined,
+) {
+  const digest = (parts: readonly string[]) =>
+    createHmac("sha256", signingKey).update(JSON.stringify(parts)).digest("base64url");
+  const plain = digest(config);
+  const withoutVoice = digest([...config, "without voice"]);
+  return {
+    configDigest: liveVoice ? plain : withoutVoice,
+    compare(previous: string) {
+      if (previous === withoutVoice && liveVoice) return "lacks voice";
+      return previous === plain || previous === withoutVoice ? "same" : "changed";
+    },
+  };
+}
+
 export type CalendarReservation = {
   expiresAt: Date;
-  internalMeeting: boolean;
+  audience: ReturnType<typeof invitedAudience>;
+  /** What the owner chose before the meeting moved. */
+  answer?: string | null;
   configDigest: string;
   key: string;
   linkedSessionId?: string;

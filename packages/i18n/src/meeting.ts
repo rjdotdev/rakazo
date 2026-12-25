@@ -1,5 +1,11 @@
 import { i18n } from "@lingui/core";
-import type { Bot, MeetingPlatform, MeetingStatus } from "@rakazo/contracts";
+import type {
+  Bot,
+  MeetingControlChange,
+  MeetingControls,
+  MeetingPlatform,
+  MeetingStatus,
+} from "@rakazo/contracts";
 import type { MeetingCalendarAction } from "@rakazo/core";
 import { meetingPlatformNames } from "@rakazo/core";
 import {
@@ -79,6 +85,66 @@ export function meetingCalendarSharingNotice(actions: readonly MeetingCalendarAc
 
 export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
   return i18n._(meetingCalendarActionMessages[action]);
+}
+
+/** What the row says about the bot in this meeting: a question for the owner, or what is off. */
+export function meetingControlNotes({ speech, cameraOff }: MeetingControls): string[] {
+  const notes: string[] = [];
+  // A page of the previous release cannot take an answer, so the bot stays silent there.
+  const asks = speech?.state === "ask" && cameraOff !== null;
+  if (speech?.state === "muted" || (speech?.state === "ask" && !asks))
+    notes.push(i18n._({ id: "Bot muted." }));
+  if (speech?.state === "off") notes.push(i18n._({ id: "Bot muted by its settings." }));
+  // An unmute accepts these people too, so the owner sees them first.
+  if ((speech?.state === "muted" || asks) && speech.audience !== "internal")
+    notes.push(
+      speech.audience === "large"
+        ? i18n._({ id: "10 or more people are invited." })
+        : i18n._({ id: "People outside your organization may be invited." }),
+    );
+  if (asks) notes.push(i18n._({ id: "Let the bot speak?" }));
+  if (cameraOff) notes.push(i18n._({ id: "Camera off. Others see a blank tile." }));
+  return notes;
+}
+
+/** What the row of a meeting that is over says about the bot. */
+export function meetingHeldBackNotes({ muted, cameraOff }: { muted: boolean; cameraOff: boolean }) {
+  const notes: string[] = [];
+  if (muted) notes.push(i18n._({ id: "Bot muted." }));
+  if (cameraOff) notes.push(i18n._({ id: "Camera off." }));
+  return notes;
+}
+
+export type MeetingControlAction = {
+  label: string;
+  change: MeetingControlChange;
+  /** Answers the question in the row's notes. */
+  answer?: boolean;
+};
+
+export function meetingControlActions({
+  speech,
+  cameraOff,
+}: MeetingControls): MeetingControlAction[] {
+  const actions: MeetingControlAction[] = [];
+  const mute = { label: i18n._({ id: "Mute bot" }), change: { speech: "muted" } } as const;
+  if (cameraOff === null) return speech?.state === "on" ? [mute] : [];
+  if (speech?.state === "ask")
+    actions.push(
+      { label: i18n._({ id: "Let it speak" }), change: { speech: speech.audience }, answer: true },
+      { label: i18n._({ id: "Keep it silent" }), change: { speech: "muted" }, answer: true },
+    );
+  else if (speech && speech.state !== "off")
+    actions.push(
+      speech.state === "muted"
+        ? { label: i18n._({ id: "Unmute bot" }), change: { speech: speech.audience } }
+        : mute,
+    );
+  actions.push({
+    label: cameraOff ? i18n._({ id: "Turn camera on" }) : i18n._({ id: "Turn camera off" }),
+    change: { cameraOff: !cameraOff },
+  });
+  return actions;
 }
 
 export function meetingAttendeesLabel(

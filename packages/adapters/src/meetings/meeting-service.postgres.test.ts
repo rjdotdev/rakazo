@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
+import { reconcileBookingOwner } from "./calendar/calendar-bookings.js";
 import { listChatTranscripts, readChatMeeting, recentChatMeetings } from "./meeting-chat.js";
 import { ATTENDANCE_DEADLINE, MeetingService } from "./meeting-service.js";
 
@@ -193,6 +194,189 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect((await service.transcript(actor, privateSession)).artifactAvailable).toBe(false);
         await service.shareTranscript(actor, privateSession);
         expect((await service.transcript(actor, privateSession)).artifactAvailable).toBe(true);
+      });
+    } finally {
+      await jobs.close();
+      await pool.end();
+    }
+  });
+
+  it("keeps one meeting's controls with its owner and asks again when a guest is added", async () => {
+    const { prisma, pool } = createDb(databaseUrl!);
+    const jobs = new GraphileJobPublisher(pool);
+    const events = createThreadEvents(prisma);
+    const publish = vi.spyOn(events, "publishSpaceChange");
+    const service = new MeetingService({
+      prisma,
+      jobs,
+      provider: new MeetingEmulator(),
+      events,
+      liveVoice: true,
+      buildJoin: (input) => input,
+    });
+    const [organizationId, spaceId, botId, userId, teammateId, connectionId, scheduledId] =
+      Array.from({ length: 7 }, () => randomUUID()) as [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+      ];
+    const as = (id: string) => ({
+      userId: id,
+      spaceId,
+      email: `${id}@meeting.example.test`,
+      isDeploymentOwner: false,
+    });
+    const owner = as(userId);
+    const teammate = as(teammateId);
+    const now = new Date();
+    try {
+      await runAsSystem("seed meeting control fixture", async () => {
+        await prisma.organization.create({
+          data: { id: organizationId, name: "Fixture", slug: organizationId, createdAt: now },
+        });
+        await prisma.space.create({ data: { id: spaceId, organizationId, name: "Fixture" } });
+        for (const { userId, email } of [owner, teammate]) {
+          await prisma.user.create({ data: { id: userId, email, name: "Fixture" } });
+          const membership = { organizationId, userId, role: "member", createdAt: now };
+          await prisma.member.create({ data: { id: randomUUID(), ...membership } });
+          await prisma.spaceMember.create({ data: { id: randomUUID(), spaceId, ...membership } });
+        }
+        await prisma.bot.create({
+          data: {
+            id: botId,
+            userId,
+            spaceId,
+            color: "ink",
+            name: "Atlas",
+            speakInInternalMeetings: true,
+            speakInExternalMeetings: true,
+          },
+        });
+        await prisma.meetingSession.create({
+          data: {
+            id: scheduledId,
+            spaceId,
+            botId,
+            userId,
+            provider: "emulator",
+            platform: "zoom",
+            status: "scheduled",
+            scheduledFor: new Date(now.getTime() + 60_000),
+            expiresAt: new Date(now.getTime() + 3_600_000),
+          },
+        });
+        for (const [id, booker] of [
+          [connectionId, userId],
+          [randomUUID(), teammateId],
+        ] as const) {
+          await prisma.meetingCalendarConnection.create({
+            data: { id, spaceId, userId: booker, provider: "emulator", externalCalendarId: id },
+          });
+          await prisma.meetingCalendarBooking.create({
+            data: {
+              connectionId: id,
+              eventId: "review",
+              sessionId: scheduledId,
+              startsAt: new Date(now.getTime() + 60_000),
+              linked: true,
+              internalMeeting: true,
+              configDigest: "fixture",
+            },
+          });
+        }
+      });
+      const scheduled = async (actor = owner) =>
+        (await runAsTenant(actor, () => service.controls(actor, botId, [scheduledId]))).get(
+          scheduledId,
+        );
+      expect((await scheduled())?.speech?.state).toBe("on");
+      expect(await scheduled(teammate)).toBeUndefined();
+      for (const change of [{ speech: "muted" }, { cameraOff: true }] as const)
+        await expect(
+          runAsTenant(teammate, () => service.control(teammate, scheduledId, change)),
+        ).rejects.toMatchObject({ kind: "NOT_FOUND" });
+
+      await runAsTenant(owner, () => service.control(owner, scheduledId, { cameraOff: true }));
+      await runAsTenant(owner, () => service.control(owner, scheduledId, { speech: "internal" }));
+      expect(publish).toHaveBeenCalledWith(spaceId, "meetings");
+      expect(await scheduled()).toEqual({
+        speech: { state: "on", audience: "internal" },
+        cameraOff: true,
+      });
+      // From its start until the provider reports, the call is listed so that it can be muted.
+      const listed = () =>
+        runAsTenant(owner, async () =>
+          (await service.list(owner, botId)).meetings.find(({ id }) => id === scheduledId),
+        );
+      expect(await listed()).toBeUndefined();
+      const startsAt = (scheduledFor: Date) =>
+        runAsSystem("start the meeting", () =>
+          prisma.meetingSession.update({
+            where: { id: scheduledId },
+            data: { scheduledFor, externalId: "fixture-bot" },
+          }),
+        );
+      await startsAt(now);
+      expect(await listed()).toMatchObject({ status: "joining", controls: { cameraOff: true } });
+      await startsAt(new Date(now.getTime() + 60_000));
+      // One calendar sees the new guest. The other member's copy is still out of date.
+      await runAsSystem("add an outside guest", () =>
+        prisma.meetingCalendarBooking.update({
+          where: { connectionId_eventId: { connectionId, eventId: "review" } },
+          data: { internalMeeting: false },
+        }),
+      );
+      expect((await scheduled())?.speech).toEqual({ state: "ask", audience: "external" });
+      await runAsTenant(owner, () => service.control(owner, scheduledId, { speech: "external" }));
+      expect((await scheduled())?.speech?.state).toBe("on");
+
+      // The next owner has not accepted the audience the first one did.
+      await runAsSystem("hand the booking to the other member", () =>
+        prisma.$transaction(async (tx) => {
+          await tx.meetingCalendarBooking.delete({
+            where: { connectionId_eventId: { connectionId, eventId: "review" } },
+          });
+          await tx.meetingCalendarBooking.updateMany({
+            where: { sessionId: scheduledId },
+            data: { internalMeeting: false },
+          });
+          await reconcileBookingOwner(tx, scheduledId, now);
+        }),
+      );
+      expect(await scheduled()).toBeUndefined();
+      expect((await scheduled(teammate))?.speech?.state).toBe("ask");
+
+      await runAsTenant(owner, async () => {
+        await service.join(owner, botId, "https://meet.google.com/abc-defg-hij");
+        const row = async () =>
+          (await service.list(owner, botId)).meetings.find(({ id }) => id !== scheduledId)!;
+        const { id, controls } = await row();
+        expect(controls).toEqual({
+          speech: { state: "on", audience: "external" },
+          cameraOff: false,
+        });
+        await service.control(owner, id, { speech: "muted" });
+        expect((await row()).controls?.speech?.state).toBe("muted");
+        await prisma.bot.update({
+          where: { id: botId },
+          data: { speakInExternalMeetings: false },
+        });
+        await service.control(owner, id, { speech: "external" });
+        expect((await row()).controls).toEqual({ speech: undefined, cameraOff: false });
+        await service.leave(owner, id);
+        expect((await row()).controls).toBeUndefined();
+        await prisma.meetingSession.update({
+          where: { id },
+          data: { status: "ended", speechChoice: "muted", cameraOff: true },
+        });
+        expect((await row()).heldBack).toEqual({ muted: true, cameraOff: true });
+        await expect(service.control(owner, id, { cameraOff: true })).rejects.toMatchObject({
+          kind: "CONFLICT",
+        });
       });
     } finally {
       await jobs.close();

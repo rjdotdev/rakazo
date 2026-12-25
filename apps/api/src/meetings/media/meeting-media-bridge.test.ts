@@ -90,6 +90,40 @@ describe("meeting media bridge", () => {
     expect(emulator.received).toHaveLength(0);
   });
 
+  it("signals a mute during the call, refuses speech until the unmute, and keeps the tile apart", async () => {
+    const { emulator, app, session, turn, headers } = fixture();
+    const tile = async () => (await app.request(`${MEETING_MEDIA_PATH}/tile`, { headers })).json();
+    const changes = await app.request(`${MEETING_MEDIA_PATH}/changes`, { headers });
+    const lines = changes.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await lines.read()).value).toBe("changed\n");
+    const replying = deferred<void>();
+    const reply = deferred<void>();
+    emulator.beforeReply(async () => {
+      replying.resolve();
+      await reply.promise;
+    });
+    const interrupted = turn();
+    await replying.promise;
+    await emulator.change({ voice: false });
+    expect((await lines.read()).value).toBe("changed\n");
+    reply.resolve();
+    expect((await interrupted).status).toBe(401);
+    expect((await turn()).status).toBe(401);
+    expect(emulator.received).toHaveLength(1);
+    expect(await (await session()).json()).toMatchObject({ voice: false });
+    expect(await tile()).toEqual({ botName: "Atlas", cameraOff: false });
+
+    await emulator.change({ voice: true, cameraOff: true });
+    expect((await lines.read()).value).toBe("changed\n");
+    expect(await (await session()).json()).toMatchObject({ voice: true });
+    expect(await tile()).toEqual({ botName: "Atlas", cameraOff: true });
+    expect((await turn()).status).toBe(200);
+    await lines.cancel();
+
+    emulator.revoke();
+    expect((await app.request(`${MEETING_MEDIA_PATH}/changes`, { headers })).status).toBe(401);
+  });
+
   it("cancels a stalled authenticated upload at the turn deadline", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -194,8 +228,10 @@ describe("meeting media bridge", () => {
   });
 
   it("keeps the same microphone grant usable after a temporary connection failure", async () => {
-    const { emulator, turn } = fixture();
+    const { emulator, session, turn } = fixture();
     emulator.setVoiceAvailable("retry");
+    // Unknown is not a refusal, so a page that already listens keeps listening.
+    expect(await (await session()).json()).toMatchObject({ voice: null });
     expect((await turn()).status).toBe(204);
     expect(emulator.received).toHaveLength(0);
     emulator.setVoiceAvailable(true);
