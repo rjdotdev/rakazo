@@ -900,7 +900,7 @@ export function ArtifactImage({
             if (openImage) openImage({ artifactId, name, target, threadId, messageId });
             else setOpen(true);
           }}
-          className="max-w-[240px] overflow-hidden rounded-2xl"
+          className="block max-w-[240px] overflow-hidden rounded-2xl"
         >
           <img src={src} alt={name} onError={onError} className="max-h-48 w-full object-cover" />
         </button>
