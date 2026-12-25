@@ -52,15 +52,15 @@ import {
   recordOutsideText,
 } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
-import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import type { ToolRequest } from "./run-tool-request.js";
-import type { PageImageSources } from "./run-tools-page-images.js";
 import {
   commentedSpots,
   loadPageEdit,
   pageEditProblem,
   pageEditRefusal,
-} from "./run-tools-page-edit.js";
+} from "./page-edit/run-tools-page-edit.js";
+import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import type { ToolRequest } from "./run-tool-request.js";
+import type { PageImageSources } from "./run-tools-page-images.js";
 import {
   keptPageImageNames,
   pageImageSourceLabels,

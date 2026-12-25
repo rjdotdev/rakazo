@@ -2,9 +2,9 @@ import type { PageEditBlock, PageSpot } from "@rakazo/contracts";
 import { PageEditBlock as PageEditBlockSchema } from "@rakazo/contracts";
 import { pageImageNames, readMessageBlocks } from "@rakazo/db";
 import { checkPageEdit, followPageSpots, outsidePageSpots } from "@rakazo/page-kit/page-edit";
-import { argumentGiven } from "../../bots/update-bot-patch.js";
-import type { RunContext } from "../assembly/run-context.js";
-import { isDelegatedRun, loadRunOrigin } from "../lifecycle/run-origin.js";
+import { argumentGiven } from "../../../bots/update-bot-patch.js";
+import type { RunContext } from "../../assembly/run-context.js";
+import { isDelegatedRun, loadRunOrigin } from "../../lifecycle/run-origin.js";
 import {
   PAGE_EDIT_GONE,
   PAGE_EDIT_METADATA,

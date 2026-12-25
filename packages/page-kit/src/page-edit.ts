@@ -10,7 +10,7 @@ import { expressionEnd, pageValues, within } from "./page-values.js";
 /** A part of the source that may change; `spot` when it holds a commented place. */
 type OpenRange = Range & { spot: boolean };
 
-export type PageEditCheck =
+type PageEditCheck =
   | { ok: true; spots: Range[] }
   /** `shared` names the values that commented and other parts of the page both use. */
   | { ok: false; shared: string[] };

@@ -50,7 +50,7 @@ import {
   pageCollectionSharing,
   signalPageAccess,
 } from "./page-collection-sharing.js";
-import { markedPageCode } from "./page-edit.js";
+import { markedPageCode } from "./page-marked-code.js";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";

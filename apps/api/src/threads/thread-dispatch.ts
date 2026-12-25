@@ -490,10 +490,7 @@ export async function sendThreadMessage(
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
-            !ownTurn &&
-            !stopping &&
-            run.status === "waiting_input" &&
-            run.userId === actor.userId,
+            !ownTurn && !stopping && run.status === "waiting_input" && run.userId === actor.userId,
         )) {
           if (targetedRunId && run.id !== targetedRunId) continue;
           if (

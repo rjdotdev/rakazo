@@ -4,7 +4,7 @@ import { Id } from "../ids.js";
 /** How many comments on one page go with one message. */
 export const PAGE_COMMENTS_MAX = 64;
 /** How much of a picked block's text names it. */
-export const PAGE_SPOT_TEXT_MAX_LENGTH = 200;
+const PAGE_SPOT_TEXT_MAX_LENGTH = 200;
 /** How many blocks of a new version are outlined. */
 export const PAGE_CHANGED_MAX = 40;
 

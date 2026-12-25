@@ -1,8 +1,8 @@
 import type { PageEditBlock, PageVisibility } from "@rakazo/contracts";
 import { pageSourceMarks } from "@rakazo/page-kit/page-edit";
 import { expect, it, vi } from "vitest";
-import type { RunContext } from "../assembly/run-context.js";
-import { holdSharedPageSave, pageTools } from "./run-tools-pages.js";
+import type { RunContext } from "../../assembly/run-context.js";
+import { holdSharedPageSave, pageTools } from "../run-tools-pages.js";
 
 const SOURCE = `const App = () => (
   <Page title="Plan">
@@ -146,11 +146,15 @@ it("refuses a change outside it, whether by edits or by the whole source", async
 it("keeps the page's title, icon and pin, and every other page, out of reach", async () => {
   const { save, versions } = commentTurn(["<Text>Ship"]);
   const metadata = refusal("title, icon and pin");
-  expect(await save({ ...change("Friday", "Thursday"), title: "New plan" })).toMatchObject(metadata);
+  expect(await save({ ...change("Friday", "Thursday"), title: "New plan" })).toMatchObject(
+    metadata,
+  );
   expect(await save({ icon: "rocket" })).toMatchObject(metadata);
   expect(await save({ pin: true })).toMatchObject(metadata);
   const otherPage = refusal("only that page");
-  expect(await save({ pageId: "page-2", ...change("Friday", "Thursday") })).toMatchObject(otherPage);
+  expect(await save({ pageId: "page-2", ...change("Friday", "Thursday") })).toMatchObject(
+    otherPage,
+  );
   expect(await save({ pageId: undefined, title: "Other", source: SOURCE })).toMatchObject(
     otherPage,
   );

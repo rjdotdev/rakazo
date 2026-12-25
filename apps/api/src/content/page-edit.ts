@@ -1,11 +1,9 @@
 import type { Actor, PageEditBlock, PageEditInput } from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError, findPageSpot, pageMarks } from "@rakazo/core";
+import { ClientError, findPageSpot } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { ChatMovedError, IsolationError } from "@rakazo/db";
-import { pageViewerCode } from "@rakazo/page-kit/compile";
 import { pageSourceMarks } from "@rakazo/page-kit/page-edit";
-import { markPageSource } from "@rakazo/page-kit/page-source";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import type { RouterDeps } from "../router.js";
 import type { UserSendInput } from "../threads/thread-send.js";
@@ -18,16 +16,6 @@ export class PageSpotsChangedError extends ClientError {
       "PAGE_SPOTS_CHANGED",
     );
   }
-}
-
-/**
- * The stored code with every element's place in the source on it, so its owner can comment on any
- * block. Undefined when it cannot be made; the page then opens without comments.
- */
-export function markedPageCode(source: string): string | undefined {
-  const marked = markPageSource(source);
-  const code = marked === null ? undefined : pageViewerCode(marked);
-  return code && pageMarks(code).length ? code : undefined;
 }
 
 /**

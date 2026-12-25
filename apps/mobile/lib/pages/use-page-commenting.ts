@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { useLatestGate } from "@rakazo/chat-ui/hooks";
 import type { PageDetail, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
 import type { PageCitation, PageMark, WaitingPageComment } from "@rakazo/core";
@@ -109,13 +110,13 @@ export function usePageCommenting({
   // The turn the last comments started is followed until it answers or ends.
   const [following, setFollowing] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
-  const reading = useRef(0);
+  const reading = useLatestGate(page?.id);
   const readProgress = useCallback(async () => {
     if (!page) return;
     const target = page.groupId ? { groupId: page.groupId } : { botId: page.botId! };
-    const read = ++reading.current;
+    const isCurrent = reading.begin();
     const thread = await bestEffort("follow page comments", rpc("threads/get", target));
-    if (!thread || read !== reading.current) return;
+    if (!thread || !isCurrent()) return;
     const runs = [...(thread.activeRuns ?? []), ...(thread.run ? [thread.run] : [])].filter((run) =>
       (ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status),
     );

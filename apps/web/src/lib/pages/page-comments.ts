@@ -4,14 +4,14 @@ import type { PageCitation } from "@rakazo/core";
 export type PageCommentFace = { id: string; color: string; avatarSet?: BotAvatarSet };
 
 /** The chat a page's comments go to: the one whose composer is on screen. */
-export type PageCommentChat = {
+type PageCommentChat = {
   botId?: string;
   groupId?: string;
   faces: readonly PageCommentFace[];
 };
 
 /** That composer's waiting comments, which it keeps with its other citations. */
-export type PageCommentQueue = {
+type PageCommentQueue = {
   chat: PageCommentChat;
   read: () => readonly PageCitation[];
   subscribe: (listener: () => void) => () => void;
@@ -20,7 +20,7 @@ export type PageCommentQueue = {
 };
 
 /** What that chat says and which turns it runs, to follow the comments that were sent. */
-export type PageCommentActivity = { messages: readonly ThreadMessage[]; runs: readonly Run[] };
+type PageCommentActivity = { messages: readonly ThreadMessage[]; runs: readonly Run[] };
 const NO_ACTIVITY: PageCommentActivity = { messages: [], runs: [] };
 
 /** What the open page's frame is told about comments, and what it reports back. */
