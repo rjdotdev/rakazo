@@ -13,7 +13,7 @@ export function appMeetingMedia(
     "signingSecret" | "publicOrigin" | "loadSession" | "voiceReady" | "followChanges"
   > & {
     config: NonNullable<ReturnType<typeof configuredMeetingMedia>>;
-    meetings: Pick<MeetingService, "enabled" | "providerId">;
+    meetings: Pick<MeetingService, "enabled" | "notify" | "providerId">;
     realtime: RealtimeFanout;
     billingEnabled: boolean;
   },
@@ -27,7 +27,7 @@ export function appMeetingMedia(
       (!deps.billingEnabled ||
         (await runAsTenant(actor, () => memberHasModelAccess(prisma, actor)))) &&
       (await meetingVoiceReady(deps, actor, botId, signal)),
-    loadSession: async (id) => {
+    loadSession: async (id, page) => {
       const session = await runAsSystem("resolve signed meeting media", async () => {
         const row = await prisma.meetingSession.findFirst({
           where: {
@@ -69,8 +69,29 @@ export function appMeetingMedia(
                 select: { internalMeeting: true, largeMeeting: true },
               })
             : [];
-        const voice = config.voice && meetingSpeech(row.bot, row, bookings)?.state === "on";
-        return { ...row, voice };
+        const speech = config.voice ? meetingSpeech(row.bot, row, bookings) : undefined;
+        const { speechChoice, cameraOff } = row;
+        // Nothing but the owner's own choice starts the microphone of a bot that was silent in this
+        // call, so the page records why it is. One that joined without voice never has one.
+        const state =
+          !config.voice || speechChoice === "muted" || speechChoice === "none"
+            ? speechChoice
+            : page?.voice === false
+              ? "none"
+              : !speech
+                ? "off"
+                : speech.state === "ask"
+                  ? "ask"
+                  : speechChoice;
+        const follows = cameraOff === null && page?.follows;
+        if (state !== speechChoice || follows) {
+          const { count } = await prisma.meetingSession.updateMany({
+            where: { id, speechChoice, cameraOff },
+            data: { speechChoice: state, cameraOff: follows ? false : undefined },
+          });
+          if (count) await meetings.notify(row.spaceId);
+        }
+        return { ...row, voice: speech?.state === "on" };
       });
       if (!session) return null;
       const actor = {
@@ -85,7 +106,7 @@ export function appMeetingMedia(
         botName: session.bot.name,
         admitted: session.status === "joined",
         voice: session.voice,
-        cameraOff: session.cameraOff,
+        cameraOff: session.cameraOff ?? false,
       };
     },
   });

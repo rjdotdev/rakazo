@@ -12,6 +12,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
@@ -26,6 +27,7 @@ import {
   bookingChanged,
   displaceAutomaticBooking,
   dropFinishedBookings,
+  markRemovedBooking,
   priorBookedSession,
   reconcileBookingOwner,
   reconcileStartedBooking,
@@ -78,6 +80,8 @@ export interface MeetingCalendarOptions {
   webOrigin: string;
   enabled: (spaceId: string) => boolean;
   oauthStateKey: string;
+  /** A booking made without it is sent again, since its page could not speak. */
+  liveVoice?: boolean;
   buildJoin: (input: MeetingJoinRequest) => MeetingJoinRequest | Promise<MeetingJoinRequest>;
   publish: (owner: Owner) => Promise<void>;
   /** Seals the account details of password sign-in calendars (CalDAV). */
@@ -411,8 +415,10 @@ export class MeetingCalendarService {
             await prisma.$transaction(async (tx) => {
               await assertLeaseHeld(tx, lease);
               await tx.meetingCalendarConnection.deleteMany({ where: { id: connectionId } });
-              for (const booking of connection.bookings)
+              for (const booking of connection.bookings) {
+                await markRemovedBooking(tx, booking);
                 await reconcileBookingOwner(tx, booking.sessionId, this.now());
+              }
             });
             await this.options.publish(connection);
             return;
@@ -476,8 +482,10 @@ export class MeetingCalendarService {
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
               const audience = invitedAudience(event.participantEmails, members);
+              const config = [link.url, bot.name, event.startsAt.toISOString()];
+              if (this.options.liveVoice) config.push("voice");
               const configDigest = createHmac("sha256", this.options.oauthStateKey)
-                .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString()]))
+                .update(JSON.stringify(config))
                 .digest("base64url");
               const reservation: CalendarReservation = { audience, configDigest, expiresAt, key };
               if (previous) {
@@ -512,6 +520,9 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
+                // Removing the old time can hand its session to another booker, who has not answered.
+                if (prior)
+                  reservation.answer = keptMeetingControls(prior, connection.userId).speechChoice;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
@@ -780,7 +791,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    { audience, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
+    { audience, answer, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -800,8 +811,8 @@ export class MeetingCalendarService {
           const { shareTranscript } = rule;
           // Reserve the link with the session. Last-unlink cleanup locks the same
           // session row and keeps it while another calendar is being attached.
-          const [existing] = await tx.$queryRaw<{ id: string; status: string }[]>`
-            SELECT id, status FROM meeting_sessions WHERE "activeKey" = ${key} FOR UPDATE
+          const [existing] = await tx.$queryRaw<{ id: string; userId: string; status: string }[]>`
+            SELECT id, "userId", status FROM meeting_sessions WHERE "activeKey" = ${key} FOR UPDATE
           `;
           if (linkedSessionId && existing?.id !== linkedSessionId) return null;
           if (existing?.status === "leaving") return "leaving" as const;
@@ -821,7 +832,7 @@ export class MeetingCalendarService {
             );
             if (!displaced) return null;
           }
-          const controls = await takeKeptControls(tx, connection, botId, eventId);
+          const kept = await takeKeptControls(tx, connection, botId, [eventId, key], existing);
           const id = existing?.id ?? randomUUID();
           if (!existing) {
             await tx.meetingSession.create({
@@ -837,7 +848,9 @@ export class MeetingCalendarService {
                 activeKey: key,
                 expiresAt,
                 scheduledFor: startsAt,
-                ...controls,
+                cameraOff: false,
+                ...kept,
+                speechChoice: kept?.speechChoice ?? answer,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },

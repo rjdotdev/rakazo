@@ -47,7 +47,7 @@ Enable `MEETING_LIVE_VOICE=true` on the API and worker to let the bot listen and
 
 ### Control the bot in one meeting
 
-In **Meetings**, the member who owns a scheduled or running meeting can mute the bot or turn its camera off for that meeting. A muted bot keeps taking notes. Unmuting never overrides the bot's own speech settings. The meeting service can't stop the camera while the bot can speak, so with the camera off other people see a blank tile.
+In **Meetings**, the member who owns a scheduled or running meeting can mute the bot or turn its camera off for that meeting. A muted bot keeps taking notes. Unmuting never overrides the bot's own speech settings. If those settings kept the bot silent in a call, it stays muted there after you turn speech on, until the owner unmutes it. The meeting service can't stop the camera while the bot can speak, so with the camera off other people see a blank tile.
 
 If the bot's settings let it speak, it stays silent in a calendar meeting that is external or has 10 or more people invited until the owner allows it there. It asks again if the meeting becomes more exposed, for example when an outside guest is added. A pasted link needs no confirmation.
 

@@ -298,9 +298,12 @@ export async function createMeetingServices(input: {
       webOrigin: env.webOrigin,
       oauthStateKey: resolveMeetingSigningKey(),
       enabled: (spaceId) => meetings.enabled(spaceId),
+      liveVoice: media?.voice,
       buildJoin: media?.buildJoin ?? ((join) => join),
       publish: async ({ spaceId, userId }) => {
         await events.publishSpaceChange?.(meetingCalendarScope(spaceId, userId), "meetingCalendar");
+        // A shared booking can pass to another member, whose open screen then gets its controls.
+        await events.publishSpaceChange?.(spaceId, "meetings");
       },
     });
   return { provider, media, meetings, calendar };

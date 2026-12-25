@@ -32,3 +32,8 @@ it("asks again only when a later guest makes the meeting more exposed than the o
   expect(meetingSpeech(allowed, booked("external"), [large])?.state).toBe("on");
   expect(meetingSpeech(allowed, booked("muted"), [external])?.state).toBe("muted");
 });
+
+it("keeps a call that joined silent waiting for its owner when settings or guests change", () => {
+  expect(meetingSpeech(allowed, booked("ask"), [internal])?.state).toBe("ask");
+  expect(meetingSpeech(allowed, booked("off"), [internal])?.state).toBe("muted");
+});

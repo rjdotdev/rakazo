@@ -69,11 +69,12 @@ export type MeetingAudience = z.infer<typeof MeetingAudienceSchema>;
 
 /** Absent when the bot has no page in the call. */
 export const MeetingControlsSchema = z.object({
-  /** Absent when the bot's own settings keep it silent in this meeting. */
+  /** Absent when the bot cannot speak in this meeting, "off" once its settings muted a call. */
   speech: z
-    .object({ state: z.enum(["on", "muted", "ask"]), audience: MeetingAudienceSchema })
+    .object({ state: z.enum(["on", "muted", "ask", "off"]), audience: MeetingAudienceSchema })
     .optional(),
-  cameraOff: z.boolean(),
+  /** Null when the page in the call can only be muted. */
+  cameraOff: z.boolean().nullable(),
 });
 export type MeetingControls = z.infer<typeof MeetingControlsSchema>;
 

@@ -1,4 +1,5 @@
 import { READ_MEETING_TRANSCRIPT } from "./meeting-chat.tool-definition.js";
+import { heldBackInMeeting } from "./meeting-controls.js";
 
 export const TRANSCRIPT_RESULT_OMITTED =
   "This meeting tool result was omitted from the saved turn. Read it again if needed.";
@@ -8,6 +9,8 @@ type RecentMeeting = {
   platform: string;
   closedAt: Date | null;
   status: string;
+  speechChoice?: string | null;
+  cameraOff?: boolean | null;
   sharedArtifact: { name: string } | null;
 };
 
@@ -16,6 +19,14 @@ export function recentMeetingContext(
   canReadTranscript: boolean,
 ) {
   if (!meetings.length) return undefined;
+  const entries = meetings.map((meeting) => ({
+    id: meeting.id,
+    platform: meeting.platform,
+    endedAt: meeting.closedAt,
+    transcript: meeting.status,
+    artifact: meeting.sharedArtifact?.name,
+    ...heldBackInMeeting(meeting),
+  }));
   return [
     "<recent_bot_meetings>",
     "This bot attended these meetings. If asked about a call, use this list to acknowledge it. A processing transcript is still being prepared.",
@@ -25,15 +36,12 @@ export function recentMeetingContext(
         ]
       : []),
     "A transcript with an artifact filename is available in this bot's Artifacts.",
-    JSON.stringify(
-      meetings.map(({ id, platform, closedAt, status, sharedArtifact }) => ({
-        id,
-        platform,
-        endedAt: closedAt,
-        transcript: status,
-        artifact: sharedArtifact?.name,
-      })),
-    ),
+    ...(entries.some((entry) => entry.muted || entry.camera_off)
+      ? [
+          "muted or camera_off means the bot could not speak or its picture was hidden when that call ended. Say so if asked why it did not answer or was not visible.",
+        ]
+      : []),
+    JSON.stringify(entries),
     "</recent_bot_meetings>",
   ].join("\n");
 }

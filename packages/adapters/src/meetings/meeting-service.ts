@@ -150,7 +150,7 @@ export class MeetingService {
   async control(actor: Actor, sessionId: string, change: MeetingControlChange) {
     if (!(await changeMeetingControls(this.deps, actor, sessionId, change))) {
       await this.session(actor, sessionId);
-      throw new ClientError("CONFLICT", "The bot is no longer in this meeting.");
+      throw new ClientError("CONFLICT", "The bot can no longer be changed in this meeting.");
     }
   }
 
@@ -198,6 +198,7 @@ export class MeetingService {
               provider: this.provider().describe().id,
               meetingUrl: meeting.url,
               shareTranscript,
+              cameraOff: false,
               status: "joining",
               activeKey,
               expiresAt,

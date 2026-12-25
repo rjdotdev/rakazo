@@ -45,8 +45,14 @@ type ActiveSession = MeetingMediaSession & { sessionId: string; recentSpeech: st
 export function createMeetingMediaBridge(deps: {
   signingSecret: string;
   publicOrigin: string;
-  /** Revalidate session access without resolving speech connections. */
-  loadSession: (sessionId: string) => Promise<MeetingMediaSession | null>;
+  /**
+   * Revalidate session access without resolving speech connections. A page reports whether it
+   * joined with voice, and whether it follows the owner's changes.
+   */
+  loadSession: (
+    sessionId: string,
+    page?: { voice: boolean; follows: boolean },
+  ) => Promise<MeetingMediaSession | null>;
   followChanges: (spaceId: string, signal: AbortSignal) => AsyncGenerator<SpaceChangeKind>;
   voiceReady: (session: MeetingMediaSession, signal: AbortSignal) => Promise<boolean | "retry">;
   respond: (
@@ -56,7 +62,7 @@ export function createMeetingMediaBridge(deps: {
   ) => Promise<{ clip: SpeechClip | null; context?: string; spokenContext?: string }>;
 }) {
   const context = meetingTurnContext(deps.signingSecret);
-  async function authenticate(request: Request) {
+  async function authenticate(request: Request, follows = false) {
     const token = request.headers
       .get("authorization")
       ?.match(/^Bearer ([\w-]{1,160})\.(\d{1,14})\.(voice|camera)\.([\w-]{43})$/);
@@ -67,7 +73,7 @@ export function createMeetingMediaBridge(deps: {
     }
     const expected = meetingMediaSignature(deps.signingSecret, `${sessionId}.${expiresAt}.${mode}`);
     if (!timingSafeStringEqual(claimedSignature, expected)) return null;
-    const session = await deps.loadSession(sessionId);
+    const session = await deps.loadSession(sessionId, { voice: mode === "voice", follows });
     return session
       ? {
           ...session,
@@ -137,7 +143,7 @@ export function createMeetingMediaBridge(deps: {
       });
       // Apart from the session, whose voice check can be slow or fail.
       app.get(`${MEETING_MEDIA_PATH}/tile`, async (c) => {
-        const session = await authenticate(c.req.raw);
+        const session = await authenticate(c.req.raw, true);
         if (!session) return c.body(null, 401, NO_STORE);
         const { botName, cameraOff } = session;
         return c.json({ botName, cameraOff }, 200, NO_STORE);

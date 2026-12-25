@@ -537,6 +537,8 @@ export function invitedAudience(
 export type CalendarReservation = {
   expiresAt: Date;
   audience: ReturnType<typeof invitedAudience>;
+  /** What the owner chose before the meeting moved. */
+  answer?: string | null;
   configDigest: string;
   key: string;
   linkedSessionId?: string;

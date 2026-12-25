@@ -16,15 +16,18 @@ export function meetingSpeechAllowed(bot: BotSpeech, bookings: readonly Booking[
     : bot.speakInInternalMeetings;
 }
 
-/** Undefined when the bot's settings keep it silent, which no choice for one meeting changes. */
+/** Undefined or "off" when its settings or page keep the bot silent, which no choice here changes. */
 export function meetingSpeech(
   bot: BotSpeech,
   session: { scheduledFor: Date | null; speechChoice: string | null },
   bookings: readonly Booking[],
 ): MeetingControls["speech"] {
-  if (!meetingSpeechAllowed(bot, bookings)) return undefined;
+  if (session.speechChoice === "none") return undefined;
   const audience = meetingAudience(bookings);
-  if (session.speechChoice === "muted") return { state: "muted", audience };
+  const muted = session.speechChoice === "muted" || session.speechChoice === "off";
+  if (!meetingSpeechAllowed(bot, bookings)) return muted ? { state: "off", audience } : undefined;
+  if (muted) return { state: "muted", audience };
+  if (session.speechChoice === "ask") return { state: "ask", audience };
   // The owner chose to paste a link. A calendar booking still needs them to accept its audience.
   const accepted = session.speechChoice ?? (session.scheduledFor ? "internal" : "external");
   const audiences: readonly string[] = MeetingAudienceSchema.options;

@@ -257,6 +257,13 @@ function refresh() {
 
 async function follow() {
   connection = new AbortController();
+  // A lost connection can stay open without its heartbeats.
+  let idle;
+  const heard = () => {
+    clearTimeout(idle);
+    idle = setTimeout(() => connection.abort(), 45_000);
+  };
+  heard();
   try {
     const response = await fetch(base + "/changes", {
       headers,
@@ -270,12 +277,14 @@ async function follow() {
     if (response.ok) {
       const lines = response.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let read = await lines.read(); !read.done; read = await lines.read()) {
+        heard();
         if (read.value.trim()) void refresh();
       }
     }
   } catch {
     if (!ended.signal.aborted) console.warn("Meeting changes were interrupted");
   }
+  clearTimeout(idle);
   connection.abort();
   if (!ended.signal.aborted) setTimeout(follow, 2000);
 }

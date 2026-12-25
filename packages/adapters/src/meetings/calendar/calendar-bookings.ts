@@ -132,6 +132,8 @@ export function priorBookedSession(db: PrismaClient, id: string) {
     where: { id },
     select: {
       userId: true,
+      speechChoice: true,
+      cameraOff: true,
       botId: true,
       activeKey: true,
       closedAt: true,
@@ -140,22 +142,62 @@ export function priorBookedSession(db: PrismaClient, id: string) {
   });
 }
 
-/** The choices made for this event's meeting before its booking was removed, handed over once. */
+/** Lets the next booking of this event, or of the same call at the same time, find its choices. */
+export async function markRemovedBooking(
+  db: Prisma.TransactionClient,
+  { sessionId, eventId }: Pick<Booking, "sessionId" | "eventId">,
+) {
+  await db.$executeRaw`
+    UPDATE meeting_sessions
+    SET "removedBookings" = "removedBookings" || array_remove(ARRAY[${eventId}, "activeKey"], NULL)
+    WHERE id = ${sessionId} AND NOT ${eventId} = ANY("removedBookings")
+  `;
+}
+
+/**
+ * Hands the choices kept under these marks to the session that books the meeting now, with the
+ * marks other calendars left there. Returns them for a session that is still to be created.
+ */
 export async function takeKeptControls(
   tx: Prisma.TransactionClient,
   { spaceId, userId }: { spaceId: string; userId: string },
   botId: string,
-  eventId: string,
+  marks: string[],
+  existing?: { id: string; userId: string },
 ) {
-  const where = { spaceId, botId, removedEventIds: { has: eventId } };
-  const session = await tx.meetingSession.findFirst({
-    where,
-    orderBy: { createdAt: "desc" },
-    select: { userId: true, speechChoice: true, cameraOff: true },
+  const kept = await tx.$queryRaw<
+    Array<Parameters<typeof keptMeetingControls>[0] & { id: string; removedBookings: string[] }>
+  >`
+    WITH taken AS (
+      UPDATE meeting_sessions
+      SET "removedBookings" = ARRAY(
+        SELECT mark FROM unnest("removedBookings") mark WHERE mark <> ALL(${marks})
+      )
+      WHERE "spaceId" = ${spaceId} AND "botId" = ${botId} AND "removedBookings" && ${marks}
+      RETURNING id, "userId", "speechChoice", "cameraOff", "removedBookings", "createdAt"
+    )
+    SELECT * FROM taken ORDER BY "createdAt" DESC LIMIT 1
+  `;
+  const session = kept[0];
+  if (!session || session.id === existing?.id) return;
+  const { removedBookings } = session;
+  const controls = keptMeetingControls(session, existing?.userId ?? userId);
+  await tx.meetingSession.update({ where: { id: session.id }, data: { removedBookings: [] } });
+  // The new session remembers where its choices came from, so they are not applied again later.
+  if (!existing) return { ...controls, removedBookings: [...removedBookings, session.id] };
+  // Someone else booked the moved meeting first. What was already chosen there stands.
+  await tx.meetingSession.updateMany({
+    where: {
+      id: existing.id,
+      speechChoice: null,
+      NOT: { removedBookings: { has: session.id } },
+    },
+    data: { ...controls, cameraOff: controls.cameraOff || undefined },
   });
-  if (!session) return;
-  await tx.meetingSession.updateMany({ where, data: { removedEventIds: [] } });
-  return keptMeetingControls(session, userId);
+  await tx.meetingSession.update({
+    where: { id: existing.id },
+    data: { removedBookings: { push: removedBookings } },
+  });
 }
 
 export async function reconcileBookingOwner(
@@ -174,6 +216,7 @@ export async function reconcileBookingOwner(
     orderBy: [{ connectionId: "asc" }, { eventId: "asc" }],
     select: {
       linked: true,
+      configDigest: true,
       connection: { select: { userId: true, spaceId: true, disconnecting: true } },
     },
   });
@@ -193,8 +236,14 @@ export async function reconcileBookingOwner(
         linked && !connection.disconnecting && connection.spaceId === session.spaceId,
     )
     .map(({ connection }) => ({ userId: connection.userId }));
-  if (bookers.some(({ userId }) => userId === session.userId))
-    return syncScheduledTranscriptSharing(tx, sessionId);
+  // An owner whose booking is being sent again keeps the meeting and its choices.
+  const owns = remaining.some(
+    ({ configDigest, connection }) =>
+      configDigest !== pendingRemovalDigest &&
+      !connection.disconnecting &&
+      connection.userId === session.userId,
+  );
+  if (owns) return syncScheduledTranscriptSharing(tx, sessionId);
   const members = await tx.spaceMember.findMany({
     where: {
       spaceId: session.spaceId,
@@ -282,10 +331,7 @@ export async function removeCalendarBooking(
   lease: HeldLease,
 ) {
   // Marked first, so the next booking finds the owner's choices even if this removal fails.
-  await prisma.meetingSession.updateMany({
-    where: { id: booking.sessionId, NOT: { removedEventIds: { has: booking.eventId } } },
-    data: { removedEventIds: { push: booking.eventId } },
-  });
+  await markRemovedBooking(prisma, booking);
   if (provider.schedulesPerSession) {
     await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {
       await prisma.$transaction(async (tx) => {

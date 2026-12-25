@@ -1,6 +1,7 @@
 import { sliceWellFormed } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
+import { heldBackInMeeting } from "./meeting-controls.js";
 import {
   meetingAttendeesForModel,
   meetingTranscriptText,
@@ -19,6 +20,8 @@ const meetingSummary = {
   platform: true,
   closedAt: true,
   status: true,
+  speechChoice: true,
+  cameraOff: true,
 } satisfies Prisma.MeetingSessionSelect;
 type MeetingChatThread = {
   id: string;
@@ -143,17 +146,18 @@ export async function readChatMeeting(
 ) {
   const meeting = await prisma.meetingSession.findFirst({
     where: { ...completedMeetings(chat), id, status: "ready" },
-    select: { id: true, transcript: true, attendees: true },
+    select: { id: true, transcript: true, attendees: true, speechChoice: true, cameraOff: true },
   });
   if (meeting?.transcript == null) return null;
   const transcript = meetingTranscriptText(readMeetingTurns(meeting.id, meeting.transcript));
   const chunk = sliceWellFormed(transcript.slice(offset), 8_000);
   const end = offset + chunk.length;
-  // Only the first page, so reading on does not repeat the list.
+  // Only the first page, so reading on does not repeat the rest.
   const attendance = offset === 0 ? readMeetingAttendance(meeting.id, meeting.attendees) : null;
   return {
     transcript: chunk,
     next_offset: end < transcript.length ? end : null,
     ...(attendance && meetingAttendeesForModel(attendance)),
+    ...(offset === 0 && heldBackInMeeting(meeting)),
   };
 }
