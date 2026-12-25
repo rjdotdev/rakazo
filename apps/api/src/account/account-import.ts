@@ -24,6 +24,7 @@ import {
   createRepos,
   createSpaceForMember,
   InvalidSpaceNameError,
+  importedBusinessFile,
   Prisma,
   parseComputerMode,
   runAsSystem,
@@ -948,6 +949,7 @@ class AccountImporter implements ArchiveSink {
           rootArtifactId: space.optional(record.rootArtifactId),
           version: record.version,
           standalone: record.standalone === true,
+          ...(record.private ? importedBusinessFile(id, this.actor.userId) : {}),
           createdAt: new Date(record.createdAt),
         });
       }

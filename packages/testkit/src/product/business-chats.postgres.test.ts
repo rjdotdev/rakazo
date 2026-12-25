@@ -5,10 +5,14 @@ import { LocalArtifactStore } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { readAccountExport } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
-import { attachWorkspaceFileToThread } from "../../../adapters/src/storage/thread-artifacts.js";
+import {
+  attachWorkspaceFileToThread,
+  storeMcpAppHtml,
+} from "../../../adapters/src/storage/thread-artifacts.js";
 import { sessionCookieHeader } from "../index.js";
 import { asSystem } from "../system-db.js";
 
@@ -234,12 +238,72 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
   it("opens a Business chat's file only for that person", async () => {
     const opens = async (person: Person, artifactId: string) =>
       (await person.request("artifacts/get", { botId, artifactId })).status;
-    for (const file of customer.files) {
+    const appView = (runId: string) =>
+      storeMcpAppHtml(
+        { prisma: db(), artifacts: new LocalArtifactStore(dataDir) },
+        {
+          spaceId,
+          userId: accountOwner.id,
+          botId,
+          runId,
+          server: "CRM",
+          html: "<p>Bob</p>",
+          operationId: runId,
+        },
+      );
+    expect(await opens(teammate, await appView(channel.active))).toBe(200);
+    for (const file of [...customer.files, await appView(customer.active)]) {
       expect(await opens(accountOwner, file)).toBe(200);
       expect(await opens(spaceOwner, file)).toBe(404);
       expect(await opens(teammate, file)).toBe(404);
     }
     expect(await opens(teammate, channel.files[0]!)).toBe(200);
+  });
+
+  it("carries a Business chat's files only in that person's account export", async () => {
+    const { externalConversationId } = await db().thread.findUniqueOrThrow({
+      where: { id: customer.threadId },
+    });
+    const { id: messageId } = await db().externalMessage.create({
+      data: {
+        externalConversationId: externalConversationId!,
+        providerEventId: "received",
+        senderId: "bob",
+        senderName: "Bob",
+        content: "",
+      },
+    });
+    const file = {
+      spaceId,
+      botId,
+      userId: accountOwner.id,
+      memberUserId: accountOwner.id,
+      mimeType: "text/plain",
+      size: 1,
+      hash: "",
+      storageKey: "",
+    };
+    const received = await db().artifact.create({
+      data: { ...file, name: "received.txt", clientNonce: `teamchat-attachment:${messageId}:0` },
+    });
+    const unrelated = await db().artifact.create({ data: { ...file, name: "own-private.txt" } });
+    const exported = async (person: Person) => {
+      const files = [];
+      for (const space of (await readAccountExport(handles.prisma, person.id)).spaces)
+        for await (const row of space.records())
+          if (row.type === "artifact" && row.name.endsWith(".txt"))
+            files.push(row.private ? `${row.name} (private)` : row.name);
+      return files.sort();
+    };
+    expect(await exported(accountOwner)).toEqual([
+      "Bob helper.txt (private)",
+      "Bob.txt (private)",
+      "launch helper.txt",
+      "launch.txt",
+      "received.txt (private)",
+    ]);
+    for (const other of [spaceOwner, teammate]) expect(await exported(other)).toEqual([]);
+    await db().artifact.deleteMany({ where: { id: { in: [received.id, unrelated.id] } } });
   });
 
   it("lets the bot use only the Business chat's own files, not its person's other private ones", async () => {

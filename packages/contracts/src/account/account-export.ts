@@ -183,6 +183,8 @@ export const AccountExportRecordSchema = z.discriminatedUnion("type", [
     version: z.number().int().positive(),
     /** A file a stranger emailed; absent from older archives. */
     standalone: z.boolean().optional(),
+    /** A Business chat's file, for the account's person only; absent on every other file. */
+    private: z.boolean().optional(),
     createdAt: IsoDate,
   }),
   z.object({

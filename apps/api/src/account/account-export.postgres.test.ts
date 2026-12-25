@@ -818,6 +818,32 @@ describePostgres("account export (PostgreSQL)", () => {
       await memory(member, teamBot, "Team note COBALT");
       await memory(teammate, teamBot, "Teammate note VERMILION");
       await memory(teammate, ownBot, "Teammate note OCHRE");
+      const owned = { spaceId: space, userId: member };
+      const business = await prisma.externalConversation.create({
+        data: {
+          ...owned,
+          botId: ownBot,
+          provider: "telegram",
+          workspaceId: `biz:${suffix}`,
+          externalKey: suffix,
+          conversationId: suffix,
+          thread: { create: owned },
+        },
+        select: { thread: true },
+      });
+      const runIn = async (threadId: string) => {
+        const work = { ...owned, botId: ownBot, threadId, status: "completed" };
+        const { id: taskId } = await prisma.task.create({ data: { ...work, prompt: "" } });
+        return prisma.run.create({ data: { ...work, taskId, trigger: "user" } });
+      };
+      const { id: runId } = await runIn(business.thread!.id);
+      const file = { ...owned, botId: ownBot, mimeType: "a/b", size: 0, hash: "", storageKey: "" };
+      const plan = { ...file, name: "plan", memberUserId: member };
+      const { id: rootArtifactId } = await prisma.artifact.create({
+        data: { ...plan, runId: (await runIn(ownChat)).id },
+      });
+      await prisma.artifact.create({ data: { ...plan, runId, rootArtifactId, version: 2 } });
+      await prisma.artifact.create({ data: { ...file, name: "shared" } });
       return { ownChat };
     });
     const exportApp = new Hono();
@@ -862,6 +888,20 @@ describePostgres("account export (PostgreSQL)", () => {
     expect(records.find((record) => record.type === "bot" && record.id === ownBot)).toMatchObject({
       muted: true,
     });
+
+    // Of the private files, only a Business chat's are carried, and they stay private.
+    const filesIn = (exported: string) =>
+      exported
+        .trimEnd()
+        .split("\n")
+        .map((line) => AccountExportRecordSchema.parse(JSON.parse(line)))
+        .flatMap((row) => (row.type === "artifact" ? [[row.name, row.version, row.private]] : []))
+        .sort();
+    const carried = [
+      ["plan", 2, true],
+      ["shared", 1, undefined],
+    ];
+    expect(filesIn(text)).toEqual(carried);
 
     const root = await mkdtemp(path.join(tmpdir(), "rakazo-account-private-"));
     const noop = new Proxy({}, { get: () => async () => undefined });
@@ -911,6 +951,7 @@ describePostgres("account export (PostgreSQL)", () => {
       const again = recordsOf(await download(importer), importedSpace);
       for (const word of ["Own bot hears AMBER", "Own note AMBER"]) expect(again).toContain(word);
       expect(again).not.toContain("COBALT");
+      expect(filesIn(again)).toEqual(carried);
 
       // A left-out chat still claims its ids, and naming another owner cannot shed its privacy.
       const files = unzipSync(archive);

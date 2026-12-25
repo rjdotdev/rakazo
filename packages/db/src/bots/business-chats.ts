@@ -36,6 +36,32 @@ export function businessVisibleSql(userId: string): Prisma.Sql {
       AND starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX}))`;
 }
 
+/** Marks a file an account import restored, which no longer has its chat to be traced to. */
+const IMPORTED_BUSINESS_FILE = "business-file:";
+
+export function importedBusinessFile(artifactId: string, memberUserId: string) {
+  return { memberUserId, clientNonce: `${IMPORTED_BUSINESS_FILE}${artifactId}` };
+}
+
+/**
+ * Raw SQL over `artifacts a`: files received in a Business chat or made there by a run or its
+ * helper, whether or not they were saved as private.
+ */
+export const businessFileSql = PrismaNamespace.sql`(
+  starts_with(a."clientNonce", ${IMPORTED_BUSINESS_FILE}) OR EXISTS (
+    SELECT 1 FROM external_conversations ec
+    WHERE starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX}) AND ec.id IN (
+      SELECT m."externalConversationId" FROM external_messages m
+      WHERE starts_with(a."clientNonce", 'teamchat-attachment:')
+        AND m.id IN (split_part(a."clientNonce", ':', 2), split_part(a."clientNonce", ':', 3))
+      UNION ALL
+      SELECT chat."externalConversationId" FROM runs r
+      JOIN threads t ON t.id = r."threadId"
+      LEFT JOIN messages source ON source.id = r."sourceMessageId"
+      JOIN threads chat
+        ON chat.id = CASE WHEN t."helperBotId" IS NULL THEN t.id ELSE source."threadId" END
+      WHERE r.id = a."runId")))`;
+
 /**
  * The Business chat a run works in, itself or as a background helper started there, and
  * the person it is private to. Kept apart from `privateMemberOfRun`, which would also open their

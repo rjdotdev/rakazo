@@ -12,6 +12,7 @@ import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
+  businessChatMember,
   changeMessageBlocks,
   createThreadMessageInTransaction,
   loadRunSourceAttachmentMessages,
@@ -323,6 +324,7 @@ export async function returnHelperOutcome(
           select: {
             groupId: true,
             memberUserId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
             group: {
               select: {
                 archivedAt: true,
@@ -461,6 +463,7 @@ export async function returnHelperOutcome(
       {
         groupId: card.thread?.groupId ?? null,
         memberUserId: card.thread?.memberUserId ?? null,
+        businessMember: businessChatMember(card.thread?.externalConversation),
       },
       output,
     );
@@ -516,7 +519,7 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
 async function shownInParentChat(
   tx: Prisma.TransactionClient,
   run: { spaceId: string; botId: string; userId: string },
-  chat: { groupId: string | null; memberUserId: string | null },
+  chat: { groupId: string | null; memberUserId: string | null; businessMember: string | null },
   blocks: MessageBlock[],
 ): Promise<ShownBlock[]> {
   const { groupId, memberUserId } = chat;
@@ -541,7 +544,7 @@ async function shownInParentChat(
           spaceId: run.spaceId,
           botId: run.botId,
           groupId,
-          memberUserId,
+          memberUserId: memberUserId ?? chat.businessMember,
           mimeType: MCP_APP_MIME_TYPE,
         },
         select: { id: true },

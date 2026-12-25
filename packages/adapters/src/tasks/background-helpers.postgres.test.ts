@@ -357,6 +357,28 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     expect(await finish(shared)).toEqual([]);
   });
 
+  it("forwards a widget into the Business chat its helper was started from", async () => {
+    const me = await provision("helper-business-widget");
+    const owned = { spaceId: me.spaceId, userId: me.userId };
+    const chat = await system.externalConversation.create({
+      data: {
+        ...owned,
+        botId: me.botId,
+        provider: "telegram",
+        workspaceId: "biz:conn",
+        externalKey: randomUUID(),
+        conversationId: "customer",
+        thread: { create: owned },
+      },
+      select: { thread: true },
+    });
+    const h = await helper(me, chat.thread!.id);
+    const block = app(await widget(me, h.run.id, "<html>Customer</html>"));
+    await post(me, h, [block]);
+
+    expect(await finish(h)).toEqual([block]);
+  });
+
   it("shows nothing for a helper that was stopped", async () => {
     const me = await provision("helper-widgets-stopped");
     const h = await helper(me, me.threadId);

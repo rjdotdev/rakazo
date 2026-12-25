@@ -4,8 +4,10 @@ import {
   ReplyQuotesSchema,
   RoutineEventFiltersSchema,
 } from "@rakazo/contracts";
+import { businessFileSql } from "../bots/business-chats.js";
 import { conversationModeOf } from "../bots/member-threads.js";
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import {
   JsonColumnMismatchError,
   readJsonColumn,
@@ -362,6 +364,7 @@ async function* spaceRecords(
     version: number;
     standalone: boolean;
     storageKey: string;
+    memberUserId: string | null;
     createdAt: Date;
   }): AccountExportRecord => {
     written.artifacts.push({ id: row.id, storageKey: row.storageKey });
@@ -378,32 +381,45 @@ async function* spaceRecords(
       rootArtifactId: row.rootArtifactId,
       version: row.version,
       standalone: row.standalone,
+      ...(row.memberUserId ? { private: true } : {}),
       createdAt: iso(row.createdAt),
     };
   };
+  const ownFiles = [{ memberUserId: null }, { memberUserId: userId }];
+  // An older Rakazo ignores the private mark and would share a private chat's files, so of those
+  // only a Business chat's are carried.
+  const carriedFiles = async <T extends { id: string; memberUserId: string | null }>(rows: T[]) => {
+    const marked = rows.flatMap((row) => (row.memberUserId ? [row.id] : []));
+    if (!marked.length) return rows;
+    const business = await prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT a.id FROM artifacts a WHERE a.id IN (${Prisma.join(marked)}) AND ${businessFileSql}`;
+    const carried = new Set(business.map(({ id }) => id));
+    return rows.filter((row) => !row.memberUserId || carried.has(row.id));
+  };
   for (let cursor = ""; ; ) {
     const roots = await prisma.artifact.findMany({
-      // Files from private chats would come back shared, so they stay out like those chats.
-      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null, memberUserId: null },
+      where: { ...tenant, id: { gt: cursor }, rootArtifactId: null, OR: ownFiles },
       orderBy: { id: "asc" },
       take: PAGE,
     });
     for (const root of roots) {
-      yield artifactRecord(root);
-      for (let version = 0; ; ) {
-        const versions = await prisma.artifact.findMany({
+      // The family's first version that is carried, since its real first may stay out.
+      let rootArtifactId: string | null = null;
+      for (let rows = [root]; rows.length; ) {
+        for (const row of await carriedFiles(rows)) {
+          yield artifactRecord({ ...row, rootArtifactId });
+          rootArtifactId ??= row.id;
+        }
+        rows = await prisma.artifact.findMany({
           where: {
             ...tenant,
             rootArtifactId: root.id,
-            memberUserId: null,
-            version: { gt: version },
+            OR: ownFiles,
+            version: { gt: rows.at(-1)!.version },
           },
           orderBy: { version: "asc" },
           take: PAGE,
         });
-        for (const row of versions) yield artifactRecord(row);
-        if (versions.length < PAGE) break;
-        version = versions.at(-1)!.version;
       }
     }
     if (roots.length < PAGE) break;
