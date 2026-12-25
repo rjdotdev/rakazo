@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { localDateKey } from "@rakazo/core";
 import type { ModelEmulatorRequest } from "../model-emulator.js";
 
 /** Exactly 100 characters, the longest name an alarm can have. */
@@ -19,6 +20,15 @@ interface Scenario {
 
 const day = (hour: number, minute: number, now: Date) =>
   now.getHours() * 60 + now.getMinutes() < hour * 60 + minute ? "today" : "tomorrow";
+
+/** Adds the day an alarm rings, which the phone checks against its own clock. */
+function toolArguments({ tool, args }: Scenario, now: Date) {
+  if (tool !== "set_alarm") return args;
+  const [hour, minute] = String(args.time).split(":").map(Number) as [number, number];
+  const date = new Date(now);
+  if (day(hour, minute, now) === "tomorrow") date.setDate(date.getDate() + 1);
+  return { date: localDateKey(date), ...args };
+}
 
 /** What the scripted owner asks. Every ask is ASCII, the only text Maestro types on Android. */
 const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
@@ -128,7 +138,10 @@ function phoneAlarmReply(request: ModelEmulatorRequest, now: Date): Reply {
   if (!resumed && !calls.some((call) => call.function.name === "find_tool"))
     return { call: { name: "find_tool", arguments: { names: [scenario.tool] } } };
   return {
-    call: { name: "use_tool", arguments: { name: scenario.tool, arguments: scenario.args } },
+    call: {
+      name: "use_tool",
+      arguments: { name: scenario.tool, arguments: toolArguments(scenario, now) },
+    },
   };
 }
 
@@ -142,8 +155,11 @@ function phoneAlarmAnswer(scenario: Scenario, result: string, now: Date): string
   return `That did not work: ${result.slice(0, 300)}`;
 }
 
-/** Serves the scripted model over the same streaming protocol as a real one. */
-export async function startPhoneAlarmModel(modelId = "phone-alarm-fixture") {
+/** Serves the scripted model over the same streaming protocol as a real one. `now` is the phone's clock. */
+export async function startPhoneAlarmModel(
+  now: () => Promise<Date>,
+  modelId = "phone-alarm-fixture",
+) {
   let calls = 0;
   const requests: ModelEmulatorRequest[] = [];
   const server = createServer((request, response) => {
@@ -161,7 +177,7 @@ export async function startPhoneAlarmModel(modelId = "phone-alarm-fixture") {
       for await (const chunk of request) chunks.push(Buffer.from(chunk));
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelEmulatorRequest;
       requests.push(body);
-      stream(response, modelId, phoneAlarmReply(body, new Date()), `alarm-call-${++calls}`);
+      stream(response, modelId, phoneAlarmReply(body, await now()), `alarm-call-${++calls}`);
     })().catch((error: unknown) => {
       console.error("Scripted model failed", error);
       response.destroy();

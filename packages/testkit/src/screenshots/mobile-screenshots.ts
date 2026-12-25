@@ -83,7 +83,7 @@ async function main() {
     },
   });
 
-  const model = await startPhoneAlarmModel();
+  const model = await startPhoneAlarmModel(phoneClock);
   const fixture = await seedFixture(handles.app, handles.prisma, model);
   await handles.awaitIdle?.();
   await recordClockApp();
@@ -263,6 +263,11 @@ function adbOutput(command: string) {
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
   });
+}
+
+/** What the emulator's own clock shows, which may be in another timezone than this machine's. */
+async function phoneClock() {
+  return new Date((await adbOutput("date +%Y-%m-%dT%H:%M:%S")).trim());
 }
 
 /** Saves which apps on this phone take alarm and timer requests, so the pictures can be read. */
