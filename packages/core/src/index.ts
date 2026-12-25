@@ -187,6 +187,7 @@ export {
   isEndOfZonedDay,
   localDateOfDay,
   localDayOfIso,
+  nextDayAt,
   offsetDateTime,
   parseLocalDate,
   validTimezoneOrUtc,

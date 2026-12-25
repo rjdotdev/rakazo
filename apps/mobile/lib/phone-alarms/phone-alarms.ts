@@ -1,6 +1,6 @@
 import type { CalendarResponse, PhoneAlarmOperation } from "@rakazo/contracts";
 import { timerSeconds } from "@rakazo/contracts";
-import { localDateKey } from "@rakazo/core";
+import { localDateKey, nextDayAt } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 
 /** Android's Clock app takes a request without confirming it, so this only says it was asked. */
@@ -23,10 +23,8 @@ const unsupported: CalendarResponse = { status: "unsupported" };
 
 /** The phone rings the next time its clock shows `time`, so any other day cannot be kept. */
 function ringsOn(date: string, time: string) {
-  const next = new Date();
-  next.setHours(...clockTime(time), 0, 0);
-  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
-  return localDateKey(next) === date;
+  const now = new Date();
+  return nextDayAt(time, `${localDateKey(now)}T${now.toTimeString().slice(0, 8)}`) === date;
 }
 
 export async function preparePhoneAlarm(
