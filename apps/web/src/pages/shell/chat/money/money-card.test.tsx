@@ -68,7 +68,7 @@ it("fades every category but the one pointed at, in the list and the ring", () =
   const lit = () =>
     ["li", '[viewBox="2 2 38 38"] circle'].map((part) =>
       [...dialog.querySelectorAll(part)].flatMap((element, index) =>
-        element.classList.contains("opacity-30") ? [] : [index],
+        element.hasAttribute("data-faded") ? [] : [index],
       ),
     );
   const point = (row: number) =>

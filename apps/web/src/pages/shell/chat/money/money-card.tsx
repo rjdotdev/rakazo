@@ -48,8 +48,9 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
 // The fifth chart colour is red, which would read as a warning on the smaller categories.
 const PART_COLORS = chartStyle.series.slice(0, 4);
 const partColor = (part: number) => PART_COLORS[part] ?? "var(--muted-foreground)";
+const FADES = "transition-opacity data-faded:opacity-30";
 const faded = (active: number | null, index: number) =>
-  cn("transition-opacity", active !== null && active !== index && "opacity-30");
+  (active !== null && active !== index) || undefined;
 
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
 export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) {
@@ -222,7 +223,8 @@ function Ring({
               stroke={partColor(index)}
               strokeDasharray={`${drawn > 1 ? Math.max(length - 0.8, 0.2) : length} 100`}
               strokeDashoffset={-start}
-              className={faded(active, index)}
+              data-faded={faded(active, index)}
+              className={FADES}
             />
           ),
       )}
@@ -253,7 +255,8 @@ function Rows({
             key={index}
             onPointerEnter={(event) => event.pointerType === "mouse" && onActive?.(index)}
             onPointerLeave={() => onActive?.(null)}
-            className={cn("flex items-center gap-3 py-2.5 text-body-lg", faded(active, index))}
+            data-faded={faded(active, index)}
+            className={cn("flex items-center gap-3 py-2.5 text-body-lg", FADES)}
           >
             {Icon ? (
               <Icon
