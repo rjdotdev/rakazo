@@ -1,4 +1,4 @@
-import type { PhoneAlarmOperation } from "@rakazo/contracts";
+import { PhoneAlarmOperation } from "@rakazo/contracts";
 import { expect, it, vi } from "vitest";
 import { preparePhoneAlarm } from "./phone-alarms";
 
@@ -14,7 +14,7 @@ vi.mock("expo-modules-core", () => ({ requireOptionalNativeModule: () => native 
 const id = "0B7E4C1A-52F3-4E0B-9C55-3D2A1F6E8B90";
 const wake: PhoneAlarmOperation = {
   action: "set_alarm",
-  input: { hour: 7, minute: 0, label: "Wake up" },
+  input: { time: "07:00", label: "Wake up" },
 };
 const cancel: PhoneAlarmOperation = {
   action: "cancel_alarm",
@@ -62,11 +62,44 @@ it("cancels an iPhone alarm whose id comes in lowercase", async () => {
 it("never claims that Android's Clock app saved the request", async () => {
   const timer: PhoneAlarmOperation = {
     action: "start_timer",
-    input: { seconds: 1200, label: "Pasta" },
+    input: { minutes: 20, label: "Pasta" },
   };
   native.startTimer.mockReturnValueOnce(true);
   expect(await serve(timer, true)).toEqual({ status: "ok", data: { checkClockApp: true } });
   native.startTimer.mockReturnValueOnce(false);
   expect(await serve(timer, true)).toEqual({ status: "unsupported" });
   expect(await serve(cancel, true)).toEqual({ status: "unsupported" });
+});
+
+it("turns the written time and duration into what the phone takes, within a day", async () => {
+  const label = "Pasta";
+  const alarm = (time: string) => ({ action: "set_alarm", input: { time, label } });
+  const timer = (input: object) => ({ action: "start_timer", input: { ...input, label } });
+  native.setAlarm.mockReset().mockReturnValue(true);
+  native.startTimer.mockReset().mockReturnValue(true);
+  for (const request of [
+    alarm("00:00"),
+    alarm("7:05"),
+    alarm("23:59"),
+    timer({ seconds: 1 }),
+    timer({ hours: 1, minutes: 30, seconds: 5 }),
+    timer({ minutes: 1_440 }),
+  ])
+    await serve(PhoneAlarmOperation.parse(request), true);
+  expect(native.setAlarm.mock.calls).toEqual([
+    [0, 0, label],
+    [7, 5, label],
+    [23, 59, label],
+  ]);
+  expect(native.startTimer.mock.calls).toEqual([
+    [1, label],
+    [5_405, label],
+    [86_400, label],
+  ]);
+  for (const time of ["24:00", "07:60", "7 am"])
+    expect(PhoneAlarmOperation.safeParse(alarm(time)).success).toBe(false);
+  for (const input of [{}, { hours: 24, seconds: 1 }])
+    expect(PhoneAlarmOperation.safeParse(timer(input)).error?.issues[0]?.message).toBe(
+      "A timer needs hours, minutes or seconds, 24 hours at most in total.",
+    );
 });

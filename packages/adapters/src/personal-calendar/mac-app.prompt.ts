@@ -61,7 +61,7 @@ const errors = {
     unsupported:
       "This phone cannot do that. Alarms and timers need iOS 26.1 or later, or an Android Clock app. Only an iPhone can list or cancel them.",
     expired:
-      "The phone did not respond in time. Ask the owner to update the Rakazo app if it is old, open this chat in it and send a new message to try again.",
+      "The phone did not answer in time. Tell the owner so, and do not ask again in this turn. To try again, they can update the Rakazo app if it is old, open this chat in it and send a new message.",
     uncertain:
       "The change may have been made. Before trying again, use list_alarms on an iPhone or ask the owner to check their Clock app on Android.",
   },
