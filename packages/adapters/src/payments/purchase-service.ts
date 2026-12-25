@@ -408,6 +408,53 @@ export function purchaseContext(purchase: Purchase, use: string): AdapterContext
   };
 }
 
+/** The approved purchase a page fill takes its card or pay token from, or why it can't. */
+async function fillablePurchase(
+  deps: Pick<PurchaseDeps, "prisma" | "paymentWallet">,
+  run: { spaceId: string; userId: string; botId: string },
+  purchaseId: string,
+  kind: "card" | "pay_token",
+) {
+  const provider = deps.paymentWallet;
+  if (!provider) return NOT_CONFIGURED;
+  const purchase = await findBotPurchase(deps, run, purchaseId);
+  if (!purchase) return { error: "Unknown purchase." };
+  const merchantAccountId = purchase.merchantAccountId ?? "";
+  if (credentialKind(purchase) !== kind || (kind === "pay_token" && !merchantAccountId))
+    return {
+      error:
+        kind === "card"
+          ? "This purchase pays without a card. Check purchase_status."
+          : "This purchase has no pay token. Check purchase_status.",
+    };
+  if (purchase.status !== "approved") return NOT_APPROVED;
+  return { provider, purchase, merchantAccountId };
+}
+
+/** Why a browser_act call's wallet fills would type nothing, known before a person is asked. */
+export async function walletFillError(
+  deps: Pick<PurchaseDeps, "prisma" | "paymentWallet">,
+  run: { spaceId: string; userId: string; botId: string },
+  actions: unknown,
+): Promise<string | undefined> {
+  for (const raw of Array.isArray(actions) ? actions : []) {
+    const { kind, purchase } = raw as Record<string, unknown>;
+    const id = String(purchase ?? "").trim();
+    if (!id || (kind !== "fill_card" && kind !== "fill_pay_token")) continue;
+    const found = await fillablePurchase(
+      deps,
+      run,
+      id,
+      kind === "fill_card" ? "card" : "pay_token",
+    );
+    if ("error" in found)
+      return kind === "fill_card"
+        ? `${found.error} To type a saved card, put its name in card instead of purchase, with site.`
+        : found.error;
+  }
+  return undefined;
+}
+
 /**
  * The single-use card value browser_act fill_card types. Only the page fill path holds it;
  * `redactions` keep the number out of anything the run records afterwards.
@@ -418,13 +465,9 @@ export async function resolvePurchaseCardFill(
   purchaseId: string,
   field: PurchaseCardField,
 ): Promise<{ text: string; origin: string; redactions: string[] } | { error: string }> {
-  const provider = deps.paymentWallet;
-  if (!provider) return NOT_CONFIGURED;
-  const purchase = await findBotPurchase(deps, run, purchaseId);
-  if (!purchase) return { error: "Unknown purchase." };
-  if (purchase.status !== "approved") return NOT_APPROVED;
-  if (credentialKind(purchase) !== "card")
-    return { error: "This purchase pays without a card. Check purchase_status." };
+  const found = await fillablePurchase(deps, run, purchaseId, "card");
+  if ("error" in found) return found;
+  const { provider, purchase } = found;
   const context = purchaseContext(purchase, "card");
   const origin = new URL(purchase.merchantUrl).origin;
   if (field === "expiry" || field === "postal_code") {
@@ -471,13 +514,9 @@ export async function resolvePurchasePayTokenFill(
   | { text: string; origin: string; merchantAccountId: string; redactions: string[] }
   | { error: string }
 > {
-  const provider = deps.paymentWallet;
-  if (!provider) return NOT_CONFIGURED;
-  const purchase = await findBotPurchase(deps, run, purchaseId);
-  if (!purchase) return { error: "Unknown purchase." };
-  if (credentialKind(purchase) !== "pay_token" || !purchase.merchantAccountId)
-    return { error: "This purchase has no pay token. Check purchase_status." };
-  if (purchase.status !== "approved") return NOT_APPROVED;
+  const found = await fillablePurchase(deps, run, purchaseId, "pay_token");
+  if ("error" in found) return found;
+  const { provider, purchase, merchantAccountId } = found;
   const context = purchaseContext(purchase, "pay-token");
   let token: string;
   try {
@@ -492,7 +531,7 @@ export async function resolvePurchasePayTokenFill(
   return {
     text: token,
     origin: new URL(purchase.merchantUrl).origin,
-    merchantAccountId: purchase.merchantAccountId,
+    merchantAccountId,
     redactions: [token],
   };
 }

@@ -986,8 +986,51 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(await prepareToolRequest(paying as never, named)).toBeUndefined();
       expect(named.fleetSummary?.order?.card?.name).toBe("visa");
       const bought = typing({ purchase: "purchase-1" });
+      const approved = { status: "approved", credentialType: "card" };
+      Object.assign(paying.deps, { paymentWallet: {} });
+      Object.assign(paying.deps.prisma, {
+        purchase: {
+          findFirst: async ({ where }: { where: { id: string } }) =>
+            where.id === "purchase-1" ? approved : null,
+        },
+      });
       expect(await prepareToolRequest(paying as never, bought)).toBeUndefined();
       expect(bought.fleetSummary?.title).toBe("Pay on shop.example.test?");
+      // A saved card's name is no purchase, and nothing fills from one without a wallet.
+      const refused = { error: expect.stringMatching(/name in card.*with site.*was not asked/) };
+      const misnamed = typing({ purchase: "visa" });
+      expect(await prepareToolRequest(paying as never, misnamed)).toMatchObject(refused);
+      expect(misnamed.fleetSummary).toBeUndefined();
+      Object.assign(paying.deps, { paymentWallet: null });
+      expect(
+        await prepareToolRequest(paying as never, typing({ purchase: "purchase-1" })),
+      ).toMatchObject(refused);
+    });
+
+    it("names the card an earlier call of this run typed on the site that charges", async () => {
+      const { ctx, request } = await setup();
+      const run = ctx();
+      let site = "shop.example.test";
+      const paying = {
+        ...run,
+        state: { ...run.state, typedCards: new Map([[site, "Everyday"]]) },
+        providers: {
+          browser: {
+            purchaseCheck: async () => ({
+              purchase: { steps: [0], site, label: "Place order", amount: "$20.00" },
+            }),
+          },
+        },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const asked = request({ actions: [{ kind: "click", ref: "e2" }] });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      expect(asked.fleetSummary?.lines[0]).toBe("Pay with: Everyday");
+      expect(asked.fleetSummary?.order).toEqual({ botId: "bot-1", site, typedCard: "Everyday" });
+      site = "other.example.test";
+      const elsewhere = request({ actions: [{ kind: "click", ref: "e2" }] });
+      expect(await prepareToolRequest(paying as never, elsewhere)).toBeUndefined();
+      expect(elsewhere.fleetSummary?.order).toBeUndefined();
     });
 
     it("refuses a card without a field the payment types before asking", async () => {

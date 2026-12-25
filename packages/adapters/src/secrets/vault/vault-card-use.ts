@@ -8,8 +8,15 @@ import { purchaseCardSummary } from "../../payments/purchase-gate.js";
  * A saved card a person approved typing into one checkout: carried in the persisted request, so a
  * replay types exactly that card on exactly that site. `title` is what the approval card showed, and
  * `savedAt` is when the card was last saved, so one replaced while the approval waited is not typed.
+ * `picked`: the person chose it on the payment card instead of the one the call named.
  */
-export type VaultCardUse = { card: string; site: string; title: string; savedAt: string };
+export type VaultCardUse = {
+  card: string;
+  site: string;
+  title: string;
+  savedAt: string;
+  picked?: true;
+};
 /**
  * A saved login that asks first, approved for one browser_act call: its `fields` on one of its
  * sites, as saved at `savedAt`. The approval card names it by `title`, never a username others
@@ -28,7 +35,7 @@ export type VaultLoginUse = {
 /** A card use as the persisted request holds it, or nothing when it is not one. */
 export function vaultCardUseOf(value: unknown): VaultCardUse | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { card, site, title, savedAt } = value as Record<string, unknown>;
+  const { card, site, title, savedAt, picked } = value as Record<string, unknown>;
   if (
     !BotSecretName.safeParse(card).success ||
     !OneTimeCodeTarget.safeParse({ origin: site }).success ||
@@ -36,7 +43,13 @@ export function vaultCardUseOf(value: unknown): VaultCardUse | undefined {
     typeof savedAt !== "string"
   )
     return undefined;
-  return { card: card as string, site: new URL(site as string).origin, title, savedAt };
+  return {
+    card: card as string,
+    site: new URL(site as string).origin,
+    title,
+    savedAt,
+    ...(picked === true && { picked }),
+  };
 }
 
 /** A login use as the persisted request holds it, or nothing when it is not one. */

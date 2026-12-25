@@ -36,6 +36,7 @@ import {
   purchaseApprovalOf,
   purchaseCardSummary,
 } from "../../payments/purchase-gate.js";
+import { walletFillError } from "../../payments/purchase-service.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
@@ -659,6 +660,15 @@ export async function prepareToolRequest(
     args = approved ? { ...rest, purchaseApproval: given } : rest;
     const malformed = name === "browser_act" ? browserActionsError(rest.actions) : undefined;
     if (malformed) return refusal("browser_actions_invalid", malformed);
+    const unfillable =
+      name === "browser_act" && nextApprovedTool !== name
+        ? await walletFillError(deps, run, rest.actions)
+        : undefined;
+    if (unfillable)
+      return refusal(
+        "purchase_not_fillable",
+        `${unfillable} Nothing was typed and the user was not asked.`,
+      );
     // A saved card is typed only into the checkout a person approved: the approval names the card
     // and the site, and a replay keeps the one the user saw.
     const wantedCard = name === "browser_act" ? requestedCardUse(rest.actions) : undefined;
@@ -771,7 +781,9 @@ export async function prepareToolRequest(
     // A contact named on a call that pays nothing is not asked about yet.
     const address = purchase && shipTo;
     const shipToUnnamed = !shipTo && purchase?.addressShown === true;
-    if (fleetSummary && (cardUse || address || shipToUnnamed)) {
+    // Typed by an approved call before this one: this press can no longer change it.
+    const typedCard = cardUse ? undefined : ctx.state.typedCards?.get(purchase?.site ?? "");
+    if (fleetSummary && (cardUse || address || shipToUnnamed || typedCard)) {
       const onPage = purchase?.addressShown;
       request.fleetSummary = {
         ...fleetSummary,
@@ -782,6 +794,7 @@ export async function prepareToolRequest(
               ]
             : []),
           ...(shipToUnnamed ? ["Ship to: not named by the bot"] : []),
+          ...(typedCard ? [`Pay with: ${typedCard}`] : []),
           ...fleetSummary.lines,
         ],
         order: {
@@ -796,6 +809,7 @@ export async function prepareToolRequest(
             },
           }),
           ...(shipToUnnamed && { shipToUnnamed }),
+          ...(typedCard && { typedCard }),
         },
       };
     }

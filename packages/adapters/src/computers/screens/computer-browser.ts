@@ -19,6 +19,7 @@ import type {
   SandboxProvider,
 } from "@rakazo/adapter-kit";
 import { SandboxRequestRejectedError } from "@rakazo/adapter-kit";
+import { AskReceipt } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { FakeBrowserProviderOptions } from "../../browser/fake-browser.js";
 import { FakeBrowserProvider } from "../../browser/fake-browser.js";
@@ -333,6 +334,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
           reason?: unknown;
           total?: unknown;
           items?: unknown;
+          more?: unknown;
           addressShown?: unknown;
         }
       | null
@@ -340,6 +342,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
     if (!found) return { purchase: null };
     // A check that ran but could not read even the page's own signals: nothing was checked.
     if (found.reason === UNREADABLE_REASON) unreadable(UNREADABLE_REASON);
+    const more = AskReceipt.shape.more.safeParse(found.more).data;
     return {
       purchase: {
         steps: Array.isArray(found.steps)
@@ -352,6 +355,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
         amountSource: found.amountFrom === "button" ? "button" : "page",
         ...(typeof found.total === "string" && found.total ? { total: found.total } : {}),
         ...(Array.isArray(found.items) ? { items: found.items.filter(isPurchaseItem) } : {}),
+        ...(more ? { more } : {}),
         ...(typeof found.addressShown === "boolean" ? { addressShown: found.addressShown } : {}),
       },
     };

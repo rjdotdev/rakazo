@@ -112,8 +112,17 @@ export const AskReceipt = z.object({
   /** The pay button's label. */
   button: z.string().max(200).optional(),
   items: z.array(z.object({ name: z.string().max(200), amount: z.string().max(100) })).max(30),
-  /** Order lines the card leaves out; `atLeast` when the page may list even more. */
-  more: z.object({ count: z.number().int().positive(), atLeast: z.boolean() }).optional(),
+  /**
+   * Order lines the card leaves out; `atLeast` when the page may list even more. They stood after
+   * the first `after` items, or after them all.
+   */
+  more: z
+    .object({
+      count: z.number().int().positive(),
+      atLeast: z.boolean(),
+      after: z.number().int().nonnegative().optional(),
+    })
+    .optional(),
   /** What is paid: the amount the button names, or else the page's total. */
   amount: z.string().max(100).optional(),
   amountSource: z.enum(["button", "page"]),
@@ -139,6 +148,8 @@ export const AskOrder = z.object({
    * says that the order ships there; absent when the page was not searched for it.
    */
   shipTo: SavedItemChoice.extend({ onPage: z.boolean().optional() }).optional(),
+  /** The title of the saved card this run typed on the site in an earlier call, so not to be changed. */
+  typedCard: z.string().optional(),
   /** The bot named no contact, though the page shows the address of a saved one: never which one. */
   shipToUnnamed: z.literal(true).optional(),
   /** Answered with another address, so nothing was paid and the bot updates the checkout. */

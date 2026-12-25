@@ -258,6 +258,11 @@ export interface BrowserPurchase {
   total?: string;
   /** The order lines the page lists above its total, as page text; none when it lists none or is older. */
   items?: BrowserPurchaseItem[];
+  /**
+   * How many order lines a long order leaves out after the first `after` items; `atLeast` when the
+   * page may list even more. Older computers omit it.
+   */
+  more?: { count: number; atLeast: boolean; after?: number };
   /** Whether the page shows every line of one of the `addresses`; absent when not all of it was searched. */
   addressShown?: boolean;
 }

@@ -1082,6 +1082,23 @@ describe("a key on the screen", () => {
     expect(helper.paymentPage().purchase).toMatchObject({ items });
   });
 
+  it("keeps the first lines of a long order and the ones nearest its total, and counts the rest", () => {
+    const order = (goods: number, filler = 0) =>
+      page(`${"<i></i>".repeat(filler)}<ul>${Array.from({ length: goods }, (_, n) => `<li><span>Good ${n + 1}</span> <span>$1.00</span></li>`).join("")}
+        <li><span>Delivery</span> <span>$6.00</span></li><li><span>Tax</span> <span>$2.00</span></li></ul>
+        <p>Total: $40.00</p><button>Place order</button>`).intent("Place order");
+    const long = order(30);
+    expect(long?.items?.map((item) => item.name)).toEqual([
+      ...Array.from({ length: 23 }, (_, n) => `Good ${n + 1}`),
+      ...["Good 27", "Good 28", "Good 29", "Good 30", "Delivery", "Tax"],
+    ]);
+    expect(long).toMatchObject({ more: { count: 3, after: 23, atLeast: false } });
+    expect(order(27)?.items).toHaveLength(29);
+    expect(order(27)).not.toHaveProperty("more");
+    // Read back from the total only so far, the page may list still more.
+    expect(order(30, 2_950)).toMatchObject({ more: { atLeast: true } });
+  });
+
   it("reads no further back than a card form, and lists nothing without a total", () => {
     const split = page(`
       <p><span>Bananas × 6</span> <span>$3.00</span></p>

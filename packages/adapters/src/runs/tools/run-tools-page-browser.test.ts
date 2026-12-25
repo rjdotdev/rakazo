@@ -515,7 +515,8 @@ describe("browser_act types a saved card only where the user approved it", () =>
       const ref = page.elements.find((element) => element.name === "Password")!.ref;
       return act([{ kind: "fill_secret", ref, secret, field: "Password" }]);
     };
-    return { seen, walletHosts, secrets, used, db, signIn, act };
+    const typedCards = (ctx.state as { typedCards?: Map<string, string> }).typedCards;
+    return { seen, walletHosts, secrets, used, db, signIn, act, typedCards };
   }
 
   it("refuses without the user's approval of this card on this site", async () => {
@@ -534,16 +535,17 @@ describe("browser_act types a saved card only where the user approved it", () =>
 
   it("types it once approved and hides the number, leaving the pay click to ask", async () => {
     const approved = { card: "visa", site: "https://example.test", title: "Visa ·· 4242" };
-    const { seen, walletHosts, secrets, used, db, signIn } = await fillSavedCard(approved, [
-      "number",
-      "expiry",
-      "cvc",
-    ]);
+    const { seen, walletHosts, secrets, used, db, signIn, typedCards } = await fillSavedCard(
+      approved,
+      ["number", "expiry", "cvc"],
+    );
     expect(seen).toContain('\\"ok\\":true');
     expect(seen).not.toContain("4242424242424242");
     expect(secrets).toContain("4242424242424242");
     // Approving the card named no amount, so placing the order still asks.
     expect(walletHosts.size).toBe(0);
+    expect(typedCards).toEqual(new Map([["example.test", "Visa ·· 4242"]]));
+    expect(seen).not.toContain("The user chose");
     // Each saved item the attempt typed is one use, however many fields or sign-ins; a login
     // typed for this run only was never saved.
     for (const secret of ["site_login", "site_login", "typed_login"]) {
@@ -582,6 +584,9 @@ describe("browser_act types a saved card only where the user approved it", () =>
         },
       })),
     );
+    expect((await fillSavedCard({ ...approved, picked: true })).seen).toMatch(
+      /"card\\*":\\*"visa\\*".*The user chose this saved card/,
+    );
     expect(
       (await fillSavedCard({ ...approved, savedAt: "2026-01-01T00:00:00.000Z" })).seen,
     ).toContain("changed after the user approved");
@@ -589,6 +594,7 @@ describe("browser_act types a saved card only where the user approved it", () =>
     const refused = await fillSavedCard(approved, ["number", "postal_code"]);
     expect(refused.seen).toContain("no billing postal code");
     expect(refused.used()).toEqual([]);
+    expect(refused.typedCards).toBeUndefined();
     // Nor does a fill the page refused before typing it; once typed, it is a use.
     const stale = { kind: "fill_secret", ref: "e99", secret: "site_login", field: "Password" };
     expect(await refused.act([stale])).toContain("Stale element ref");

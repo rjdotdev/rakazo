@@ -10,45 +10,52 @@ import { missingCardFields } from "./vault-login-fill.js";
 
 /**
  * The card and address a person picked on a payment card, from their own items this run's bot may
- * use. A card saved again since they were shown it is refused, as it may be another card now, and so
- * is one without a field the payment types, before anything is approved.
+ * use. The card that would pay, picked or named by the bot, is refused before anything is approved
+ * when it was saved again since, as it may be another card now, or lacks a field the payment types.
+ * Another address pays nothing, so then only a picked card is looked at.
  */
 export async function lookUpOrderPick(
   prisma: PrismaClient,
   secretStore: Pick<SecretStore, "load">,
   actor: { userId: string; spaceId: string },
   { runId, messageId }: { runId: string; messageId: string },
-  pick: OrderPick,
+  pick: OrderPick | undefined,
 ) {
-  const run = await prisma.run.findFirst({
-    where: { id: runId, spaceId: actor.spaceId, userId: actor.userId },
-    select: { botId: true },
-  });
-  const find = async (type: "card" | "contact", name: string, savedAt?: string) => {
-    const [item] = run
-      ? await listVaultItems(prisma, secretStore, { ...actor, botId: run.botId }, name)
-      : [];
-    const updatedAt = item?.updatedAt.toISOString() ?? "";
+  const { actions, cardApproval } = await waitingPayment(prisma, runId, messageId);
+  const named = vaultCardUseOf(cardApproval);
+  const run =
+    (pick || named) &&
+    (await prisma.run.findFirst({
+      where: { id: runId, spaceId: actor.spaceId, userId: actor.userId },
+      select: { botId: true },
+    }));
+  if (!run) return undefined;
+  const scope = { ...actor, botId: run.botId };
+  const find = async (type: "card" | "contact", name: string) => {
+    const [item] = await listVaultItems(prisma, secretStore, scope, name);
+    // The card the bot named was usable when it asked; only a choice of the person's must be one.
     if (
       !item ||
       BotSecretAuth.safeParse(item.auth).data?.type !== type ||
-      !orderItemDetail(type, item.preview) ||
-      (savedAt !== undefined && updatedAt !== savedAt)
+      (pick && !orderItemDetail(type, item.preview))
     )
       throw new ClientError(
         "BAD_REQUEST",
-        "This saved item was changed or can't be used here. Pick another.",
+        type === "card"
+          ? "This saved card can't be used here anymore. Pick another or cancel."
+          : "This saved address can't be used here anymore. Pick another or cancel.",
       );
-    return { name, title: item.title, savedAt: updatedAt };
+    return { name, title: item.title, savedAt: item.updatedAt.toISOString() };
   };
-  const card = pick.card && (await find("card", pick.card.name, pick.card.savedAt));
-  if (card && run) {
-    const { actions, cardApproval } = await waitingPayment(prisma, runId, messageId);
-    const site = vaultCardUseOf(cardApproval)?.site;
-    const scope = { ...actor, botId: run.botId };
-    const missing = site
-      ? await missingCardFields({ prisma, secretStore, scope, ...card, site }, actions)
-      : [];
+  const wanted = pick ? pick.card : named && { name: named.card, savedAt: named.savedAt };
+  const card = wanted && (await find("card", wanted.name));
+  if (card && card.savedAt !== wanted.savedAt)
+    throw new ClientError("BAD_REQUEST", "This saved card was changed. Check it before you pay.");
+  if (card && named) {
+    const missing = await missingCardFields(
+      { prisma, secretStore, scope, ...card, site: named.site },
+      actions,
+    );
     if (missing.length) {
       const fields = missing.map(({ field }) =>
         field === "cvc" ? "security code" : "billing postal code",
@@ -59,13 +66,15 @@ export async function lookUpOrderPick(
       );
     }
   }
-  return {
-    ...(card && { card }),
-    ...(pick.shipTo && { shipTo: await find("contact", pick.shipTo) }),
-  };
+  return (
+    pick && {
+      ...(card && { card }),
+      ...(pick.shipTo && { shipTo: await find("contact", pick.shipTo) }),
+    }
+  );
 }
 
-/** The request the payment card on this message asks about. */
+/** The request the payment card on this message still asks about. */
 async function waitingPayment(prisma: PrismaClient, runId: string, messageId: string) {
   const message = await prisma.message.findFirst({
     where: { id: messageId, runId },
@@ -75,7 +84,7 @@ async function waitingPayment(prisma: PrismaClient, runId: string, messageId: st
   const effect =
     ask?.approvalEffectId &&
     (await prisma.externalEffect.findFirst({
-      where: { id: ask.approvalEffectId, runId },
+      where: { id: ask.approvalEffectId, runId, kind: "browser_act", status: "intended" },
       select: { request: true },
     }));
   return (effect ? effect.request : {}) as Record<string, unknown>;

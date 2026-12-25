@@ -178,7 +178,11 @@ export function threadsRoutes(ctx: RouterContext) {
         )
       : null;
     const pick = typeof input.answer === "string" ? orderPickOf(input.answer) : undefined;
-    const order = pick && (await lookUpOrderPick(deps.prisma, deps.secrets, actor, input, pick));
+    // Turning a payment down always works, whatever became of its card.
+    const order =
+      typeof input.answer === "string" && input.answer !== "deny" && !input.dismiss
+        ? await lookUpOrderPick(deps.prisma, deps.secrets, actor, input, pick)
+        : undefined;
     const answered = await deps.events
       .answerRunInput({
         ...(order && { order }),

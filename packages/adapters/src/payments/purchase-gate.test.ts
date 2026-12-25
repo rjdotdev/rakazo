@@ -530,6 +530,29 @@ describe("purchase detection for the page tools", () => {
     );
   });
 
+  it("shows where a long order's lines are left out, once lines that pose as the card's are dropped", async () => {
+    const line = (name: string) => ({ name, amount: "$1" });
+    const items = ["Total due", "Soap", "Towel", "Delivery", "Tax"].map(line);
+    const ctx = contextWith(async () => ({
+      purchase: { ...found, items, more: { count: 3, atLeast: false, after: 3 } },
+    }));
+    const purchase = await foundPurchase(ctx, "browser_act", {
+      actions: [{ kind: "click", ref: "e1" }],
+    });
+    const { receipt, lines } = purchaseCardSummary(purchaseApprovalOf(purchase)!);
+    expect(receipt).toMatchObject({
+      items: ["Soap", "Towel", "Delivery", "Tax"].map(line),
+      more: { count: 3, atLeast: false, after: 2 },
+    });
+    expect(lines.slice(1, 6)).toEqual([
+      "Soap: $1",
+      "Towel: $1",
+      "and 3 more",
+      "Delivery: $1",
+      "Tax: $1",
+    ]);
+  });
+
   it("reads stored order lines as page text, dropping anything else", () => {
     const stored = {
       steps: [0],

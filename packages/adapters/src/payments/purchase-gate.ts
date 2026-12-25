@@ -1,3 +1,4 @@
+import { AskReceipt } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { FleetCardSummary } from "../approvals/approval-ask.js";
 import { redactConnectorPayload } from "../integrations/connector-safety.js";
@@ -27,6 +28,8 @@ export type PurchaseApproval = {
   total?: string;
   /** The order lines the page lists above its total, as page text; none when it lists none. */
   items?: Array<{ name: string; amount: string }>;
+  /** The order lines left out of a long order, and where. */
+  more?: AskReceipt["more"];
   /** Whether the page showed one of the addresses looked for; absent when it was not searched. */
   addressShown?: boolean;
 };
@@ -40,15 +43,18 @@ const pageText = (text: string, max: number) =>
 
 // The card's own row labels, in its text and its receipt; the apps also drop their translations.
 const CARD_LABEL = /^(?:button|(?:amount )?on the button|total)\b/i;
-// The page reads at most this many order lines; a longer order may have more.
+// An older computer reads at most this many order lines and never says that there are more.
 const MAX_ITEMS = 30;
 
 /** Order lines as the card shows them: page text, cut short, at most MAX_ITEMS. Anything else is dropped. */
 function withItems(
-  value: unknown,
+  value: { items?: unknown; more?: unknown },
   shown: (text: string, max: number) => string = pageText,
-): Pick<PurchaseApproval, "items"> {
-  const items = (Array.isArray(value) ? value.slice(0, MAX_ITEMS) : []).flatMap((item) => {
+): Pick<PurchaseApproval, "items" | "more"> {
+  const more = AskReceipt.shape.more.safeParse(value.more).data;
+  let after = 0;
+  const listed = Array.isArray(value.items) ? value.items.slice(0, MAX_ITEMS) : [];
+  const items = listed.flatMap((item, index) => {
     const { name, amount } = (item ?? {}) as Record<string, unknown>;
     // A line the page names like one of the card's own reads as the card's, not the page's: left out.
     if (
@@ -60,18 +66,17 @@ function withItems(
     // Control characters are page noise, not words: they read as spaces.
     const plain = (text: string) => text.replace(/\p{Cc}/gu, " ");
     const line = { name: shown(plain(name), 80), amount: shown(plain(amount), 40) };
-    return line.name && line.amount ? [line] : [];
+    if (!line.name || !line.amount) return [];
+    if (index < (more?.after ?? listed.length)) after += 1;
+    return [line];
   });
-  return items.length ? { items } : {};
+  return items.length ? { items, ...(more && { more: { ...more, after } }) } : {};
 }
 
 /** A purchase approval as the persisted request holds it, or nothing when it is not one. */
 export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined {
   if (!value || typeof value !== "object") return undefined;
-  const { steps, site, label, amount, amountSource, total, items } = value as Record<
-    string,
-    unknown
-  >;
+  const { steps, site, label, amount, amountSource, total } = value as Record<string, unknown>;
   if (
     !Array.isArray(steps) ||
     !steps.every((step) => Number.isInteger(step) && step >= 0 && step < 24) ||
@@ -88,15 +93,19 @@ export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined
     amount,
     amountSource: amountSource === "button" ? "button" : "page",
     ...(typeof total === "string" && total ? { total } : {}),
-    ...withItems(items),
+    ...withItems(value),
   };
 }
 
 /** The card for a purchase. The button and total are read from the page, not chosen by the model. */
 export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummary {
   const items = purchase.items ?? [];
-  const full = items.length >= MAX_ITEMS;
+  const full = !purchase.more && items.length >= MAX_ITEMS;
   const listed = full ? items.slice(0, MAX_ITEMS - 1) : items;
+  const more = full ? { count: 1, atLeast: true } : purchase.more;
+  const rows = listed.map((item) => `${item.name}: ${item.amount}`);
+  if (more)
+    rows.splice(more.after ?? rows.length, 0, `and ${more.count}${more.atLeast ? "+" : ""} more`);
   return {
     onceOnly: true,
     title: purchase.site
@@ -105,7 +114,7 @@ export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummar
     receipt: {
       ...(purchase.label ? { button: purchase.label } : {}),
       items: listed,
-      ...(full ? { more: { count: 1, atLeast: true } } : {}),
+      ...(more ? { more } : {}),
       ...(purchase.amount ? { amount: purchase.amount } : {}),
       amountSource: purchase.amountSource,
       ...(purchase.total && purchase.total !== purchase.amount ? { total: purchase.total } : {}),
@@ -113,8 +122,7 @@ export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummar
     // The same order as text, for anywhere that cannot draw the receipt.
     lines: [
       ...(purchase.label ? [`Button: "${purchase.label}"`] : []),
-      ...listed.map((item) => `${item.name}: ${item.amount}`),
-      ...(full ? ["and 1+ more"] : []),
+      ...rows,
       ...(purchase.amount
         ? [
             `${purchase.amountSource === "button" ? "Amount on the button" : "Total on the page"}: ${purchase.amount}`,
@@ -314,7 +322,7 @@ export async function detectPurchase(
     amount: shown(found.amount, 40),
     amountSource: found.amountSource === "button" ? "button" : "page",
     ...(found.total ? { total: shown(found.total, 40) } : {}),
-    ...withItems(found.items, shown),
+    ...withItems(found, shown),
     ...(found.addressShown !== undefined && { addressShown: found.addressShown }),
   };
 }

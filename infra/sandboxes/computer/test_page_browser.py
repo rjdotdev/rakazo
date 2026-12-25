@@ -236,6 +236,16 @@ class SnapshotTest(unittest.TestCase):
         self.assertNotIn("value", next(el for el in result["elements"] if el["ref"] == "e3"))
         self.assertEqual(next(el for el in result["elements"] if el["ref"] == "e7")["value"], "checked")
 
+    def test_says_a_hidden_value_is_typed_without_the_value_or_its_length(self):
+        tree = ('- textbox "Card number" [ref=e1]: 4242424242424242\n- textbox "Code" [ref=e2]: •••\n'
+                '- textbox "Name" [ref=e3]: Sam\n- textbox "Postal code" [ref=e4]\n')
+        result, _ = self.snapshot(FakeAgentBrowser(tree=tree, state={"masked": ["4242424242424242"]}))
+        for line in ('- textbox "Card number" [ref=e1] (filled, value hidden)\n',
+                     '- textbox "Code" [ref=e2] (filled, value hidden)\n', '- textbox "Name" [ref=e3]: Sam\n',
+                     '- textbox "Postal code" [ref=e4]\n'):
+            self.assertIn(line, result["tree"] + "\n")
+        self.assertNotIn("4242", json.dumps(result))
+
     def test_never_shows_which_option_a_saved_login_chose(self):
         # The page reports the chosen option's value and label for a dropdown a saved login filled.
         tree = PAGE.replace('- checkbox "Agree"', '- textbox "Region" [ref=e20]: France\n- checkbox "Agree"')

@@ -36,9 +36,9 @@ export function orderEffectChange(
     return {
       result: {
         code: ORDER_CHANGED,
-        error: `Nothing was paid. The user wants this order shipped to their saved contact ${shipTo.name}${
-          card ? ` and paid with their saved card ${card.name}` : ""
-        }. Update the checkout, then pay again; that asks them with the new total.`,
+        error: `The user made this choice on the payment card: ship to their saved contact ${shipTo.name}${
+          card ? ` and pay with their saved card ${card.name}` : ""
+        }. Nothing was paid. Set the address on the checkout, then make the paying call again without asking first; the new payment card shows them the new total.`,
       },
     };
   if (!card) return {};
@@ -55,7 +55,13 @@ export function orderEffectChange(
       actions: request.actions.map((step) =>
         step.kind === "fill_card" && step.card ? { ...step, card: name } : step,
       ),
-      cardApproval: { ...request.cardApproval, card: name, title, savedAt },
+      cardApproval: {
+        ...request.cardApproval,
+        card: name,
+        title,
+        savedAt,
+        ...(name !== request.cardApproval.card && { picked: true }),
+      },
     } as Prisma.InputJsonObject,
   };
 }

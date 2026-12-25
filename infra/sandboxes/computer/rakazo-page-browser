@@ -909,7 +909,9 @@ class PageBrowser:
                     continue
                 value = node.value
                 hide_choice = hides_choice(node, frame_choices if node.frame else choices)
-                if value is not None and (hide_choice or value in masked or set(value) <= {"•"}):
+                # A hidden value still counts as typed, or the bot types it again: never the value or its length.
+                filled = bool(value) and not hide_choice and (value in masked or set(value) <= {"•"})
+                if hide_choice or filled:
                     value = None
                 entry: dict[str, Any] = {"ref": ref, "role": node.role, "name": node.name[:200]}
                 checked = re.search(r"\bchecked=(true|false)\b", node.attrs)
@@ -923,7 +925,9 @@ class PageBrowser:
                 line += f" [{node.attrs}]{node.extra}"
                 if node.role == "Iframe" and sites.get(id(node)):
                     line += f" {sites[id(node)]}"
-                if value is not None and value != "":
+                if filled:
+                    line += " (filled, value hidden)"
+                elif value is not None and value != "":
                     line += ": " + value[:100]
                 options, total = options_of(node, hide_choice)
                 if options:
@@ -1116,6 +1120,7 @@ class PageBrowser:
                     "amountFrom": first.get("amountFrom", "page"), "reason": first.get("reason"),
                     **({"total": first["total"]} if first and first.get("total") else {}),
                     **({"items": first["items"]} if first and first.get("items") else {}),
+                    **({"more": first["more"]} if first and first.get("more") else {}),
                     **({"addressShown": shown} if shown is not None else {})} if first else None
         return {"ok": True, "url": "", "title": "", **self.purchases().where(), "site": site, "purchase": purchase}
 
@@ -2359,6 +2364,11 @@ PURCHASE_HELPERS = r"""
   // Order lines are a courtesy on the card: past this many milliseconds the page lists none, so a huge page never
   // slows the purchase check itself.
   const ITEMS_BUDGET_MS = 200;
+  // A longer order keeps its first lines and the ones nearest the total, where delivery and tax stand. Fewer
+  // than 30, as a server takes a full list of 30 for one an older computer cut short.
+  const MOST_ITEMS = 29;
+  const LAST_ITEMS = 6;
+  // `more`: how many lines are left out and after which one; `atLeast` when the search ended before the first.
   function orderItems() {
     const until = performance.now() + ITEMS_BUDGET_MS;
     const all = [...(document.body?.querySelectorAll("*") || [])];
@@ -2367,18 +2377,18 @@ PURCHASE_HELPERS = r"""
     const totals = [];
     let last = -1;
     for (let i = all.length - 1; i >= Math.max(0, all.length - 20000) && totals.length < 5; i--) {
-      if (performance.now() > until) return [];
+      if (performance.now() > until) return {};
       const el = all[i];
       if (small(el, 200) && isTotalText(el.textContent || "") && visible(el)) {
         totals.push(el);
         if (last < 0) last = i;
       }
     }
-    if (!totals.length) return [];
+    if (!totals.length) return {};
     const rows = [];
     for (const el of all.slice(Math.max(0, last - 3000), last + 1).reverse()) {
       if (rows.length >= 400) break;
-      if (performance.now() > until) return [];
+      if (performance.now() > until) return {};
       if (!small(el, 400) || !ANY_AMOUNT.test(el.textContent) || el.querySelector(CHOICES)
           || !seen(el) || offers(el)) continue;
       const text = shownText(el);
@@ -2395,26 +2405,32 @@ PURCHASE_HELPERS = r"""
     // The last total first; an earlier one when the last has nothing listed above it.
     for (const total of totals) {
       const found = [];
+      let atLeast = last > 3000 || rows.length >= 400;
       for (const line of [...lines].reverse()) {
         if (!before(line.el, total) || line.el.contains(total)) continue;
-        if (cards.some((card) => before(line.el, card) && before(card, total))) break;
+        if (cards.some((card) => before(line.el, card) && before(card, total))) {
+          atLeast = false;
+          break;
+        }
         if (!TOTAL_LINE.test(line.name) && !SUBTOTAL.test(line.name)) found.unshift({ name: line.name, amount: line.amount });
       }
-      if (found.length) return found.slice(0, 30);
+      const count = found.length - MOST_ITEMS;
+      const after = MOST_ITEMS - LAST_ITEMS;
+      if (count > 0) return { items: [...found.slice(0, after), ...found.slice(-LAST_ITEMS)], more: { count, after, atLeast } };
+      if (found.length) return { items: found };
     }
-    return [];
+    return {};
   }
   // What the card shows: the button's text, and the amount the button names or else the page's total.
   // `words`: everything the control says, so an amount only its aria label names is the one shown.
   // A button that names another amount than the page's total also reports the total, which the spending
-  // limit counts if larger. `items`: the order lines the page lists, when it lists any.
+  // limit counts if larger. `items` and `more`: the order lines the page lists, when it lists any.
   function shownPurchase(reason, label, words = [label]) {
     const prices = [...new Set(words.map((word) => moneyIn(word)).filter(Boolean))];
     const named = prices.length > 1 ? "?" : prices[0] || "";
     const total = totalShown();
-    const items = orderItems();
     return { reason, label: cut(label, 80), amount: named || total, amountFrom: named ? "button" : "page",
-      ...(named && total && total !== named ? { total } : {}), ...(items.length ? { items } : {}) };
+      ...(named && total && total !== named ? { total } : {}), ...orderItems() };
   }
   // `frame`: the page shows a payment provider's card frame, which only the caller can vouch for.
   function purchaseOf(el, frame) {

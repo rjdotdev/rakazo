@@ -116,6 +116,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     botId = bot.id;
     threadId = bot.thread!.id;
     await save("visa", "card", card("4242424242424242"));
+    request.cardApproval.savedAt = await savedAt("visa");
     await save("amex", "card", card("378282246310005"));
     await save("old_card", "card", card("5555555555554444", 2020));
     await save(
@@ -250,6 +251,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
           site: "https://shop.example.test",
           title: "Amex ·· 0005",
           savedAt: saved,
+          picked: true,
         },
         purchaseApproval: request.purchaseApproval,
       },
@@ -315,6 +317,27 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     else await system.vaultCredential.deleteMany({ where: { userId: owner.userId, name: "amex" } });
     expect(await waiting.answer(picked)).toMatchObject({ status: 400 });
     await expectWaiting(waiting);
+  });
+
+  it.each(["changed", "removed"])("never pays with the named card once it was %s", async (how) => {
+    const waiting = await waitingCard();
+    if (how === "changed") await save("visa", "card", card("4000056655665556"));
+    else await system.vaultCredential.deleteMany({ where: { userId: owner.userId, name: "visa" } });
+    expect(await waiting.answer("allow")).toMatchObject({
+      status: 400,
+      body: expect.stringContaining(how === "changed" ? "was changed" : "can't be used here"),
+    });
+    await expectWaiting(waiting);
+    if (how === "removed") {
+      expect(await waiting.answer("deny")).toMatchObject({ status: 200 });
+      return;
+    }
+    // The person saw the card as it is now: the same card again, not another one picked.
+    const seen = orderAnswer({ card: { name: "visa", savedAt: await savedAt("visa") } });
+    expect(await waiting.answer(seen)).toMatchObject({ status: 200 });
+    const { request: paid } = await waiting.effect();
+    expect(paid).toMatchObject({ cardApproval: { card: "visa", title: "Visa ·· 5556" } });
+    expect(paid).not.toHaveProperty("cardApproval.picked");
   });
 
   it("refuses another address's order for good, so its old total is never paid", async () => {

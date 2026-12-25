@@ -249,6 +249,8 @@ export interface RunState {
    * the wallet owner approved paying there, so the pay click there asks nothing more.
    */
   walletHosts: Set<string>;
+  /** The title of the saved card this run last typed, by the host of its page and of the frame that took it. */
+  typedCards?: Map<string, string>;
   /** Where the page browser last said its page was, which picks a login's site to fill on. */
   pageUrl?: string;
   /**

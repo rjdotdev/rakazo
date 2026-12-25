@@ -139,7 +139,7 @@ export class CheckoutSite implements BrowserProvider {
   }
 
   private apply(action: BrowserActRequest["actions"][number]): string | undefined {
-    const { ref } = action;
+    const ref = "ref" in action ? action.ref : undefined;
     if (action.kind === "click" && ref === CHECKOUT_PAY_REF) {
       this.state.paid = true;
       return undefined;

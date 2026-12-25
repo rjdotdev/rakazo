@@ -367,7 +367,12 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
               return {
                 text: resolved.text,
                 origin: resolved.origin,
-                typed: () => recordVaultUse(ctx, name, resolved.used, resolved.origin),
+                typed: () => {
+                  ctx.state.typedCards ??= new Map();
+                  for (const host of [new URL(resolved.origin).host, previous?.host])
+                    if (host) ctx.state.typedCards.set(host, approvedCard.title);
+                  return recordVaultUse(ctx, name, resolved.used, resolved.origin);
+                },
               };
             }
             const paymentWallet = deps.paymentWallet;
@@ -385,7 +390,9 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
             );
             if ("error" in resolved) return resolved;
             addRunSecrets(ctx, resolved.redactions);
-            if (!paying) ctx.state.walletHosts.add(new URL(resolved.origin).host);
+            const { host } = new URL(resolved.origin);
+            ctx.state.typedCards?.delete(host);
+            if (!paying) ctx.state.walletHosts.add(host);
             return { text: resolved.text, origin: resolved.origin };
           },
           resolveCodeFill: async (step, index) => {
@@ -500,10 +507,18 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     if (name === "browser_snapshot" && !(result as { error?: unknown } | null)?.error) {
       ctx.state.screen.turn.mustLook = false;
     }
-    // The person may have picked another card than the call named.
-    const typedCard = vaultCardUseOf(args.cardApproval)?.card;
+    const cardUse = vaultCardUseOf(args.cardApproval);
     const shown =
-      typedCard && result && typeof result === "object" ? { ...result, card: typedCard } : result;
+      cardUse && result && typeof result === "object"
+        ? {
+            ...result,
+            card: cardUse.card,
+            ...(cardUse.picked && {
+              cardChoice:
+                "The user chose this saved card on the payment card, instead of the one this call named.",
+            }),
+          }
+        : result;
     if (
       now !== previous?.origin &&
       current?.protocol === "https:" &&
