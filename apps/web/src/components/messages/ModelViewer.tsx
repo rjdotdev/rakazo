@@ -6,11 +6,20 @@ import {
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_NOTE_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
+import { isImageInputConfirmation } from "@rakazo/core";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
-import { ArrowLeftRight, ArrowUp, Box, Minus, Plus, RotateCcw, Slice } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowUp,
+  Box,
+  FileIcon,
+  Minus,
+  Plus,
+  RotateCcw,
+  Slice,
+} from "lucide-react";
 import type { CSSProperties, ReactElement, RefObject } from "react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Vector3 } from "three";
 import { uploadArtifactFile } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
@@ -107,6 +116,8 @@ function ModelControls({
   const [on, setOn] = useState(false);
   const [cut, setCut] = useState(() => middle(2));
   useEffect(() => view.setCut(on ? cut : null), [view, on, cut]);
+  const name = t`3D model`;
+  useEffect(() => view.canvas.setAttribute("aria-label", name), [view, name]);
 
   const min = view.bounds.min.getComponent(cut.axis);
   const max = view.bounds.max.getComponent(cut.axis);
@@ -255,29 +266,28 @@ function ModelPin({
 }) {
   const { t } = useLingui();
   const markup = useImageMarkup(source);
+  const { renew } = markup;
   const note = markup.notes[0] ?? "";
   const [point, setPoint] = useState<Vector3 | null>(null);
   const layer = useRef<HTMLFormElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
-  // Kept until the view or the note changes, so sending again reuses the picture already stored.
-  const pictureId = useRef<string | null>(null);
   const pressed = useRef({ x: 0, y: 0 });
   const shownAt = useRef({ x: 0, y: 0 });
+  const fileNoteId = useId();
   const boundSpaceId = useBoundSpaceId();
 
   const send = useSave({
-    save: (clientNonce: string, rpc) => {
+    // The picture shares the message's id, so sending again reuses both or neither.
+    save: ({ id, asFile }: { id: string; asFile?: boolean }, rpc) => {
       const at = point!.toArray().map(view.format);
       const spot = AXES.map((axis, index) => `${axis} ${at[index]}`).join(", ");
       let storedBefore = false;
       return markup.send(
-        clientNonce,
+        id,
         {
           markUp: async ({ expectedThreadId }) => {
             const picture = await view.picture(point!);
-            pictureId.current ??= newClientId();
-            const id = pictureId.current;
             const uploaded = await uploadArtifactFile(
               source.target,
               picture,
@@ -301,6 +311,7 @@ function ModelPin({
           },
         },
         ` (${cut ? t`pin at ${spot}; cut ${cut}` : t`pin at ${spot}`})`,
+        asFile ? "file" : "confirm",
       );
     },
     onSaved: onSent,
@@ -331,9 +342,6 @@ function ModelPin({
     if (event.key === "Enter" && !note.trim())
       place(view.canvas.clientWidth / 2, view.canvas.clientHeight / 2);
   });
-  useLayoutEffect(() => {
-    if (point) field.current?.focus();
-  }, [point]);
   const moveNote = useCallback(() => {
     if (!box.current) return;
     const { left, top } = placeNote(shownAt.current, box.current, controls.current!);
@@ -342,18 +350,23 @@ function ModelPin({
   }, [controls]);
   useLayoutEffect(() => {
     if (!point) return;
-    return view.follow(point, (x, y) => {
-      pictureId.current = null;
+    return view.follow(point, (x, y, cutAway) => {
+      renew();
+      layer.current!.hidden = cutAway;
       shownAt.current = { x, y };
       layer.current!.style.setProperty("--pin-x", `${x}px`);
       layer.current!.style.setProperty("--pin-y", `${y}px`);
       moveNote();
     });
-  }, [view, point, moveNote]);
+  }, [view, point, moveNote, renew]);
+  useLayoutEffect(() => {
+    if (point) field.current?.focus();
+  }, [point]);
   // The cut panel takes room from the note, and an error makes the note taller.
   useLayoutEffect(moveNote, [moveNote, panel, send.error]);
 
   if (!point) return null;
+  const refused = isImageInputConfirmation(send.error);
   const pinned: CSSProperties = {
     left: "var(--pin-x)",
     top: "var(--pin-y)",
@@ -367,7 +380,7 @@ function ModelPin({
       className="pointer-events-none absolute inset-0"
       onSubmit={(event) => {
         event.preventDefault();
-        if (markup.message && !send.pending) send.run(markup.sendNonce());
+        if (markup.message && !send.pending) send.run({ id: markup.sendNonce() });
       }}
     >
       <span
@@ -390,7 +403,6 @@ function ModelPin({
             disabled={send.pending}
             value={note}
             onChange={(event) => {
-              pictureId.current = null;
               send.reset();
               markup.setNote(0, event.target.value);
             }}
@@ -405,9 +417,25 @@ function ModelPin({
           </Button>
         </div>
         {send.error ? (
-          <Notice tone="error" className="mt-1.5">
+          <Notice tone={refused ? "warning" : "error"} className="mt-1.5">
             {errorText(send.error, t`Could not send`)}
           </Notice>
+        ) : null}
+        {refused ? (
+          <div className="mt-1.5 flex flex-col items-start gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-describedby={fileNoteId}
+              onClick={() => send.run({ id: markup.sendNonce(), asFile: true })}
+            >
+              <FileIcon data-icon="inline-start" aria-hidden />
+              {t`Send as file`}
+            </Button>
+            <p id={fileNoteId} className="text-label text-muted-foreground">
+              {t`The bot can use the file but won't see the picture.`}
+            </p>
+          </div>
         ) : null}
       </div>
     </form>

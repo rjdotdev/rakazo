@@ -1,14 +1,19 @@
-import type { Mesh, Object3D, Raycaster } from "three";
+import type { Material, Mesh, Object3D, Raycaster } from "three";
 import {
   Box3,
   BufferGeometry,
   Float32BufferAttribute,
+  Group,
   InstancedMesh,
+  LineBasicMaterial,
+  LineSegments,
   LoadingManager,
   Matrix3,
   Matrix4,
   MeshStandardMaterial,
   Plane,
+  Points,
+  PointsMaterial,
   SkinnedMesh,
   TextureLoader,
   Mesh as ThreeMesh,
@@ -58,6 +63,25 @@ function readStl(buffer: ArrayBuffer): BufferGeometry {
   return geometry;
 }
 
+/** Reads an OBJ. The loader turns a part with faces and lines into lines, so each is read alone. */
+function readObj(text: string, plain: Material): Object3D {
+  const joined = text.replace(/\\\r?\n/g, "");
+  const texts = ["f", "l", "p"]
+    .filter((kind) => new RegExp(`^[ \\t]*${kind}[ \\t]`, "m").test(joined))
+    .map((kind) => joined.replace(new RegExp(`^[ \\t]*(?!${kind}[ \\t])[flp].*$`, "gm"), ""));
+  const model = new Group();
+  // A file of bare points has none of the three.
+  for (const one of texts.length ? texts : [joined]) model.add(new OBJLoader().parse(one));
+  const line = new LineBasicMaterial({ color: 0x66738f });
+  const dot = new PointsMaterial({ color: 0x66738f, size: 3, sizeAttenuation: false });
+  model.traverse((part) => {
+    if (part instanceof ThreeMesh) part.material = plain;
+    else if (part instanceof LineSegments) part.material = line;
+    else if (part instanceof Points) part.material = dot;
+  });
+  return model;
+}
+
 /** Reads a model file. Nothing a file names outside itself is ever fetched. */
 export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Object3D> {
   if (bytes.byteLength > MODEL_PREVIEW_MAX_BYTES) throw new Error("Model too large to preview");
@@ -82,9 +106,7 @@ export async function readModel(bytes: Uint8Array, mimeType: string): Promise<Ob
   }
   const plain = new MeshStandardMaterial({ color: 0x8794ae, roughness: 0.8 });
   if (mimeType === "model/stl") return new ThreeMesh(readStl(buffer), plain);
-  const model = new OBJLoader().parse(new TextDecoder().decode(buffer));
-  for (const mesh of meshesIn(model)) mesh.material = plain;
-  return model;
+  return readObj(new TextDecoder().decode(buffer), plain);
 }
 
 /** A mesh with its triangles in its own space, nine numbers each, and the box around them. */

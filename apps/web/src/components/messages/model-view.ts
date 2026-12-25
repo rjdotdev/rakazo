@@ -1,4 +1,5 @@
 import { IMAGE_MARK_COLOR, IMAGE_MARK_EDGE_COLOR } from "@rakazo/contracts";
+import type { Material } from "three";
 import {
   Box3,
   DirectionalLight,
@@ -19,7 +20,7 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { ModelCut } from "./model-file";
-import { cutOutline, cutPlane, hitModel, meshesIn, modelParts, readModel } from "./model-file";
+import { cutOutline, cutPlane, hitModel, modelParts, readModel } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
 /** Room the zoom, cut and reset buttons take below the axes. */
@@ -42,7 +43,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   renderer.localClippingEnabled = true;
   renderer.autoClear = false;
   canvas.tabIndex = 0;
-  canvas.className = "absolute inset-0 size-full outline-none";
+  canvas.setAttribute("role", "application");
+  canvas.className =
+    "absolute inset-0 size-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
   frame.append(canvas);
 
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, radius / 100, radius * 20);
@@ -65,7 +68,11 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   // Seen through the cut, the inside of a closed surface is what a solid's cut face covers, so
   // painting it flat fills the face without building one.
   const cutting = { value: false };
-  const materials = new Set(meshesIn(model).flatMap(({ material }) => material));
+  const materials = new Set<Material>();
+  model.traverse((part) => {
+    const { material = [] } = part as { material?: Material | Material[] };
+    for (const one of [material].flat()) materials.add(one);
+  });
   for (const material of materials) {
     material.side = DoubleSide;
     // Bare metal is black without surroundings to reflect.
@@ -82,6 +89,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   const axes = new ViewHelper(camera, canvas);
   axes.location.bottom = AXES_BOTTOM;
   axes.setLabels("X", "Y", "Z");
+  // A surface lying on the cut would be half drawn, so the cut keeps a hair more than it says, and
+  // the slider goes a little past the model to take all of it away.
+  const hair = radius / 50_000;
   let cut: ModelCut | null = null;
   let onDraw: (() => void) | null = null;
   const paintView = () => {
@@ -103,18 +113,20 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   };
 
   const fit = radius / Math.sin((FIELD_OF_VIEW * Math.PI) / 360);
-  const narrow = Math.min(1, frame.clientWidth / (frame.clientHeight || 1)) || 1;
-  camera.position
-    .set(1, 0.8, 1.6)
-    .setLength((fit * 1.1) / narrow)
-    .add(center);
   const controls = new OrbitControls(camera, canvas);
-  controls.target.copy(center);
+  const resetView = () => {
+    const narrow = Math.min(1, frame.clientWidth / (frame.clientHeight || 1)) || 1;
+    camera.position
+      .set(1, 0.8, 1.6)
+      .setLength((fit * 1.1) / narrow)
+      .add(center);
+    controls.target.copy(center);
+    controls.update();
+  };
   controls.minDistance = radius / 20;
   controls.maxDistance = radius * 15;
   controls.listenToKeyEvents(canvas);
-  controls.update();
-  controls.saveState();
+  resetView();
   controls.addEventListener("change", draw);
   const resized = new ResizeObserver(resize);
   resized.observe(frame);
@@ -129,12 +141,13 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
 
   return {
     canvas,
-    bounds,
-    format: (value: number) => value.toFixed(digits),
+    bounds: bounds.clone().expandByScalar(2 * hair),
+    // Adding zero turns a rounded -0 into 0.
+    format: (value: number) => (Number(value.toFixed(digits)) + 0).toFixed(digits),
     zoom: (nearer: boolean) => (nearer ? controls.dollyIn(0.8) : controls.dollyOut(0.8)),
-    resetView: () => controls.reset(),
+    resetView,
     setCut(next: ModelCut | null) {
-      cut = next;
+      cut = next && { ...next, at: next.at + (next.above ? -hair : hair) };
       cutting.value = Boolean(cut);
       for (const material of materials) material.clippingPlanes = cut ? [cutPlane(cut)] : null;
       const lines = cut ? cutOutline(parts, cut) : [];
@@ -155,9 +168,13 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       caster.setFromCamera(place, camera);
       return hitModel(model, caster, cut && cutPlane(cut));
     },
-    /** Tells `moved` where `point` is on the canvas, now and whenever the view changes. */
-    follow(point: Vector3, moved: (x: number, y: number) => void) {
-      onDraw = () => moved(...project(point));
+    /**
+     * Tells `moved` where `point` is on the canvas and whether the cut took it away, now and
+     * whenever the view changes.
+     */
+    follow(point: Vector3, moved: (x: number, y: number, cutAway: boolean) => void) {
+      onDraw = () =>
+        moved(...project(point), cut !== null && cutPlane(cut).distanceToPoint(point) < -hair / 2);
       onDraw();
       return () => {
         onDraw = null;

@@ -155,6 +155,24 @@ it("reads an OBJ without fetching the material file it names", async () => {
   expect(asked).toEqual([]);
 });
 
+it.each([
+  {
+    what: "faces and lines",
+    lines: "f 1 2 3\nl 1 2 \\\n3\nf -3 -2 -1",
+    kinds: ["Mesh", "LineSegments"],
+  },
+  { what: "faces and a level of detail", lines: "lod 1\nf 1 2 3\nf 1 2 3", kinds: ["Mesh"] },
+  { what: "only lines", lines: "l 1 2 3", kinds: ["LineSegments"] },
+  { what: "only points", lines: "", kinds: ["Points"] },
+])("shows all of an OBJ part with $what", async ({ lines, kinds }) => {
+  const text = `o part\nv 0 0 0\nv 1 0 0\nv 0 1 0\n${lines}\n`;
+  const model = await readModel(new TextEncoder().encode(text), "model/obj");
+  const drawn: string[] = [];
+  model.traverse(({ type }) => type !== "Group" && drawn.push(type));
+  expect(drawn).toEqual(kinds);
+  for (const { triangles } of modelParts(model)) expect(triangles).toHaveLength(18);
+});
+
 it.each(["model/stl", "model/gltf-binary", "model/obj"])(
   "refuses a file too large to read without freezing the page (%s)",
   async (mimeType) => {

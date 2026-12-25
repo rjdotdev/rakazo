@@ -19,8 +19,8 @@ const view = {
   format: (value: number) => value.toFixed(2),
   setCut: vi.fn(() => redraw()),
   hit: vi.fn(),
-  follow: vi.fn((_point: Vector3, moved: (x: number, y: number) => void) => {
-    redraw = () => moved(1, 1);
+  follow: vi.fn((_point: Vector3, moved: (x: number, y: number, cutAway: boolean) => void) => {
+    redraw = () => moved(1, 1, false);
     redraw();
     return () => {};
   }),
@@ -145,6 +145,59 @@ it.each([
   const [first, second] = upload.mock.calls;
   expect(second![0]).not.toBe(first![0]);
   expect(second![1]).not.toBe(first![1]);
+});
+
+it.each([
+  { change: "a turned view", make: () => act(async () => redraw()) },
+  { change: "a moved cut", make: () => press("Cross-section") },
+])("sends a new message when tried again with $change", async ({ make }) => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  send.mockReturnValueOnce(lost);
+  await press("Send");
+  await make();
+  await press("Send");
+  const [first, second] = send.mock.calls;
+  expect(second![0].clientNonce).not.toBe(first![0].clientNonce);
+  expect(second![0].artifactIds).toEqual(["model", "picture-2"]);
+});
+
+const sendAsFile = () =>
+  [...container.querySelectorAll("button")].find((one) => one.textContent === "Send as file");
+it("offers to send the pin as a file only when the model cannot read pictures", async () => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  send.mockReturnValueOnce(lost);
+  await press("Send");
+  expect(sendAsFile()).toBeUndefined();
+  send.mockReturnValueOnce({
+    defined: false,
+    code: "CONFLICT",
+    status: 409,
+    message: "Image input is not configured for this model.",
+    data: { reason: "model_image_input_unsupported" },
+  });
+  await press("Send");
+  expect(container.textContent).toContain("Image input is not configured for this model.");
+  await act(async () => sendAsFile()!.click());
+  expect(send).toHaveBeenLastCalledWith(
+    expect.objectContaining({ imageHandling: "file", artifactIds: ["model", "picture-1"] }),
+  );
+  expect(onSent).toHaveBeenCalledOnce();
+});
+
+it("hides the pin while the cut takes its spot away, and brings the note back", async () => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  const [, moved] = view.follow.mock.lastCall!;
+  await act(async () => moved(1, 1, true));
+  expect(note()!.closest("[hidden]")).not.toBeNull();
+  await act(async () => moved(1, 1, false));
+  expect(note()!.closest("[hidden]")).toBeNull();
+  expect(note()!.value).toBe("Thicker here");
 });
 
 it.each([

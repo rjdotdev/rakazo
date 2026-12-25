@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import type { Scene } from "three";
+import { BoxGeometry, Mesh, PlaneGeometry, Vector3 } from "three";
+import { STLExporter } from "three/addons/exporters/STLExporter.js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+// Drawing needs a graphics card, which tests do not have.
+vi.mock("three", async (original) => ({
+  ...(await original<typeof import("three")>()),
+  WebGLRenderer: class {
+    domElement = document.createElement("canvas");
+    setPixelRatio() {}
+    setSize() {}
+    clear() {}
+    render(scene: Scene) {
+      scene.updateMatrixWorld();
+    }
+    dispose() {}
+    forceContextLoss() {}
+  },
+}));
+vi.mock("three/addons/helpers/ViewHelper.js", () => ({
+  ViewHelper: class {
+    location = {};
+    setLabels() {}
+    render() {}
+    dispose() {}
+  },
+}));
+
+import { openModelView } from "./model-view";
+
+let frame: HTMLElement;
+let resize = () => {};
+let size = { width: 800, height: 600 };
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(resized: () => void) {
+        resize = resized;
+      }
+      observe() {}
+      disconnect() {}
+    },
+  );
+  size = { width: 800, height: 600 };
+  frame = document.createElement("div");
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => size.width);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => size.height);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const open = (shape: BoxGeometry | PlaneGeometry) =>
+  openModelView(
+    frame,
+    new TextEncoder().encode(new STLExporter().parse(new Mesh(shape))),
+    "model/stl",
+  );
+/** Whether the cut takes `point` away. */
+const cutsAway = (view: Awaited<ReturnType<typeof open>>, point: Vector3) => {
+  const moved = vi.fn();
+  view.follow(point, moved)();
+  return moved.mock.lastCall![2] as boolean;
+};
+
+it.each([
+  { what: "box", shape: new BoxGeometry(10, 10, 34), low: -17, high: 17 },
+  { what: "flat sheet", shape: new PlaneGeometry(10, 10), low: 0, high: 0 },
+])("keeps or takes away all of a $what at the ends of the cut", async ({ shape, low, high }) => {
+  const view = await open(shape);
+  const { min, max } = view.bounds;
+  const faces = [low, high].map((z) => new Vector3(1, 1, z));
+  const taken = (at: number, above: boolean) => {
+    view.setCut({ axis: 2, at, above });
+    return faces.map((face) => cutsAway(view, face));
+  };
+  expect(taken(max.z, false)).toEqual([false, false]);
+  expect(taken(min.z, false)).toEqual([true, true]);
+  expect(taken(min.z, true)).toEqual([false, false]);
+  expect(taken(max.z, true)).toEqual([true, true]);
+  expect(Number(view.format(max.z))).toBe(high);
+});
+
+it("keeps a pin on the cut face, from either side of the cut", async () => {
+  const view = await open(new BoxGeometry(10, 10, 34));
+  view.setCut({ axis: 2, at: 1.7, above: false });
+  const pin = view.hit(400, 300)!;
+  expect(view.format(pin.z)).toBe("1.70");
+  expect(cutsAway(view, pin)).toBe(false);
+  view.setCut({ axis: 2, at: 1.7, above: true });
+  expect(cutsAway(view, pin)).toBe(false);
+  view.setCut({ axis: 2, at: 1.6, above: false });
+  expect(cutsAway(view, pin)).toBe(true);
+});
+
+it("fits the model again on reset after the window was made narrow", async () => {
+  const view = await open(new BoxGeometry(10, 10, 10));
+  const fits = () => {
+    const across: number[] = [];
+    for (const x of [-5, 5])
+      for (const y of [-5, 5])
+        for (const z of [-5, 5]) view.follow(new Vector3(x, y, z), (left) => across.push(left))();
+    return Math.min(...across) >= 0 && Math.max(...across) <= size.width;
+  };
+  expect(fits()).toBe(true);
+  size.width = 200;
+  resize();
+  expect(fits()).toBe(false);
+  view.resetView();
+  expect(fits()).toBe(true);
+});
+
+it("never writes a place as minus zero", async () => {
+  const view = await open(new BoxGeometry(10, 10, 34));
+  expect(view.format(-0.0001)).toBe("0.00");
+});
