@@ -46,7 +46,7 @@ Rakazo buys each user a US number of their own when their first call is approved
 
 - The deployment owns at most `TELEPHONY_MAX_NUMBERS` numbers. Once it reaches that, users without a number cannot place calls.
 - Each user can place `TELEPHONY_DAILY_CALLS` calls in any 24 hours.
-- Taking over rings a second phone, which Twilio charges as another call. There is no limit on attempts during a call.
+- Taking over rings a second phone, which Twilio charges as another call. A user's phone is rung at most three times during a call; a ring Twilio refuses does not count.
 - Twilio hangs up any call after `TELEPHONY_MAX_CALL_MINUTES`, even if Rakazo has stopped.
 
 Calls move to another API process when one restarts. With a single API process, a restart ends any live call.

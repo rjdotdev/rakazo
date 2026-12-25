@@ -77,7 +77,8 @@ export interface TelephonyProvider {
   redirectCall(externalId: string, stream: PhoneStreamTarget, signal: AbortSignal): Promise<void>;
   /**
    * Speaks `introduction` on a live call, then rings `to` while the far end waits. Each step is
-   * posted to `stepUrl`, which answers with `joinResponse`.
+   * posted to `stepUrl`, which answers with `joinResponse`. A refusal throws with the provider's
+   * HTTP `status`; without one below 500 the phone may still ring.
    */
   ringUser(
     externalId: string,

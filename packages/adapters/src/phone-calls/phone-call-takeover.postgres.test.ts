@@ -1,4 +1,4 @@
-import { withLease } from "@rakazo/db";
+import { clearThread, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
@@ -74,9 +74,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       status: "connected",
       streamTokenHash: hashToken(reply.parameters.token!),
     });
-    const resumed = await card(run, callId);
-    expect(resumed).toMatchObject({ status: "connected", lines: 1 });
-    expect(resumed?.takeover).toBeUndefined();
+    expect(await card(run, callId)).toMatchObject({ takeover: "missed", lines: 1 });
 
     // A key press handled after the ring already ended must not mark them as on the line.
     expect(await step("accepted")).toBe("hang_up");
@@ -97,7 +95,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     ring.mockRestore();
     await step("finished", true);
     expect((await row(callId)).status).toBe("on_hold");
-    expect((await card(run, callId))?.status).toBe("on_hold");
+    expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
   });
 
   it("keeps the AI on the call as it was when the provider refuses to ring", async () => {
@@ -116,6 +114,40 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const seen = [String(failed), JSON.stringify(shown), JSON.stringify(warn.mock.calls)];
     expect(seen.join()).not.toMatch(/415.{0,2}555.?0123/);
     warn.mockRestore();
+  });
+
+  it("rings the user at most three times a call, not counting a refused ring", async () => {
+    const { run, calls, callId, dialed, takeOver, step } = await connected();
+    const warn = vi.spyOn(getLogger(), "warn").mockReturnValue(undefined);
+    const ring = vi.spyOn(calls.telephony, "ringUser");
+    ring.mockRejectedValueOnce(Object.assign(new Error("refused"), { status: 400 }));
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    // The provider's answer was lost, but the phone rang.
+    ring.mockRejectedValueOnce(new Error("timed out"));
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    ring.mockRestore();
+    warn.mockRestore();
+    await step("finished");
+    for (let missed = 0; missed < 2; missed++) {
+      await takeOver();
+      await step("finished");
+    }
+
+    await expect(takeOver()).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringContaining("three times"),
+    });
+    expect(dialed.rang).toHaveLength(2);
+    expect((await row(callId)).status).toBe("connected");
+    expect(await card(run, callId)).toMatchObject({ status: "connected", takeover: "missed" });
+  });
+
+  it("rings nobody once clearing the chat removed the card", async () => {
+    const { run, callId, dialed, takeOver } = await connected();
+    await fixture(() => clearThread(db.prisma, run));
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(dialed.rang).toEqual([]);
+    expect((await row(callId)).status).toBe("connected");
   });
 
   it("keeps a taken over call to its owner and to calls someone answered", async () => {

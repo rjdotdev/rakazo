@@ -234,8 +234,11 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     } catch {
       // An unreadable error body still fails with the status below.
     }
-    throw new Error(
-      `Telephony provider returned HTTP ${response.status}${code ? ` (code ${code})` : ""}`,
+    throw Object.assign(
+      new Error(
+        `Telephony provider returned HTTP ${response.status}${code ? ` (code ${code})` : ""}`,
+      ),
+      { status: response.status },
     );
   }
 }

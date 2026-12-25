@@ -119,13 +119,14 @@ describe("TwilioTelephonyProvider", () => {
   });
 
   it("rings the user into a live call and joins them only on a key press", async () => {
-    const { twilio, requests } = provider([[200, { sid: CALL, status: "in-progress" }]]);
+    const { twilio, requests } = provider([
+      [200, { sid: CALL, status: "in-progress" }],
+      [400, { code: 21220 }],
+    ]);
     const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
-    await twilio.ringUser(
-      CALL,
-      { from: "+15550001111", to: "+15550002222", introduction: "Hold & wait", stepUrl },
-      signal,
-    );
+    const ring = { from: "+15550001111", to: "+15550002222", introduction: "Hold & wait", stepUrl };
+    await twilio.ringUser(CALL, ring, signal);
+    await expect(twilio.ringUser(CALL, ring, signal)).rejects.toMatchObject({ status: 400 });
     expect(requests[0]).toMatchObject({ url: `${BASE}Calls/${CALL}.json`, method: "POST" });
     expect(requests[0]!.form.get("Twiml")).toBe(
       "<Response><Say>Hold &amp; wait</Say>" +

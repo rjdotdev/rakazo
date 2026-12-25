@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { PhoneJoinReply, PhoneJoinStep } from "@rakazo/adapter-kit";
-import { ClientError, callableNumber } from "@rakazo/core";
+import { ClientError, callableNumber, errorStatus } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -15,6 +15,8 @@ import { NO_PENDING_HANGUP, PHONE_CALL_ROUTES } from "./phone-call-service.js";
 const INTRODUCTION = "Please hold while I connect you with the person this call is for.";
 const RETURN = "They could not join the call. The assistant is back on the line. Please go ahead.";
 const JOIN_PROMPT = "Your assistant has a phone call for you to join. Press 1 to join.";
+const NOT_NOW = "This call cannot be taken over right now.";
+const MAX_RINGS = 3;
 
 type TakeoverCall = { id: string; threadId: string; connectedAt: Date | null };
 
@@ -63,9 +65,9 @@ export async function takeOverPhoneCall(
     !externalId ||
     !line ||
     // Matching the status just read lets only one of two taps ring the phone.
-    !(await change(service, call, { status }, { status: "ringing_user" }, { takeover: "ringing" }))
+    !(await change(service, call, { status }, { status: "ringing_user" }, countRing))
   )
-    throw new ClientError("CONFLICT", "This call cannot be taken over right now.");
+    throw new ClientError("CONFLICT", NOT_NOW);
   try {
     await service.telephony.ringUser(
       externalId,
@@ -79,18 +81,27 @@ export async function takeOverPhoneCall(
     );
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
-    await change(
-      service,
-      call,
-      { status: "ringing_user" },
-      { status },
-      { status, takeover: undefined },
-    );
+    // Without a clear refusal the phone may have rung, so that ring still counts.
+    const refused = (errorStatus(error) ?? 500) < 500;
+    await change(service, call, { status: "ringing_user" }, { status }, (block) => ({
+      status,
+      takeover: undefined,
+      takeoverRings: (block.takeoverRings ?? 0) - (refused ? 1 : 0),
+    }));
     throw new ClientError(
       "CONFLICT",
       "Your phone could not be called. The AI is still on the call. Try again.",
     );
   }
+}
+
+function countRing({ takeoverRings = 0 }: PhoneCallBlock): Partial<PhoneCallBlock> {
+  if (takeoverRings >= MAX_RINGS)
+    throw new ClientError(
+      "CONFLICT",
+      "Your phone was already called three times. The AI is still on the call.",
+    );
+  return { takeover: "ringing", takeoverRings: takeoverRings + 1 };
 }
 
 /** Answers the provider at each step of ringing the user. */
@@ -114,7 +125,7 @@ export async function phoneTakeoverStep(
       call,
       { status: { in: TAKEN_OVER } },
       { status: "with_user" },
-      { takeover: "joined" },
+      () => ({ takeover: "joined" }),
       USER_JOINED_NOTE,
     );
     return joined ? "join" : "hang_up";
@@ -127,7 +138,7 @@ export async function phoneTakeoverStep(
     call,
     { status: { notIn: ["ended", "with_user"] } },
     { status, streamTokenHash: hashToken(token) },
-    { status, takeover: undefined },
+    () => ({ status, takeover: "missed" }),
     USER_MISSED_NOTE,
   );
   if (!resumed) return "hang_up";
@@ -142,7 +153,7 @@ async function change(
   call: TakeoverCall,
   from: Pick<Prisma.PhoneCallWhereInput, "status">,
   data: Prisma.PhoneCallUpdateManyMutationInput,
-  card: Pick<PhoneCallBlock, "takeover"> & { status?: PhoneCallBlock["status"] },
+  card: (block: PhoneCallBlock) => Partial<PhoneCallBlock>,
   note?: string,
 ): Promise<boolean> {
   const changed = await runAsSystem("change who is on a phone call", () =>
@@ -161,12 +172,15 @@ async function change(
         note ? [{ speaker: "note", text: note, atMs }] : [],
         "user",
       );
-      return changePhoneCallCard(tx, call, (block) => ({
+      const shown = await changePhoneCallCard(tx, call, (block) => ({
         ...block,
         status: "connected",
-        ...card,
+        ...card(block),
         lines: Math.max(block.lines, length),
       }));
+      // Rings are counted on the card, so none starts once clearing the chat removed it.
+      if (!shown && data.status === "ringing_user") throw new ClientError("CONFLICT", NOT_NOW);
+      return shown;
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );
   if (changed)
