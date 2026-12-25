@@ -610,11 +610,6 @@ export class ComposioConnector implements ComposioProvider {
     return asConnectorTools(tools);
   }
 
-  private readonly actionInputSchema = async (action: string, signal: AbortSignal) => {
-    const { tools } = await this.sdk();
-    return (await tools?.getRawComposioToolBySlug(action, undefined, { signal }))?.inputParameters;
-  };
-
   private readonly prepareFileInputs = composioFileInputs(() => this.sdk());
 
   private readonly accountTools = composioAccountTools(
@@ -650,14 +645,7 @@ export class ComposioConnector implements ComposioProvider {
       this.discovery.discover(context),
       this.accountTools.discoverTools(context),
     ]);
-    return [
-      ...personal.map((tool) =>
-        tool.batch
-          ? { ...tool, batch: { ...tool.batch, inputSchema: this.actionInputSchema } }
-          : tool,
-      ),
-      ...shared,
-    ];
+    return [...personal, ...shared];
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {

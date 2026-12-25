@@ -5,7 +5,6 @@ import {
   outgoingDraftPresentation,
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
-import { formatFileSize } from "@rakazo/core";
 import {
   Button,
   buttonVariants,
@@ -36,7 +35,7 @@ export function OutgoingDraftCard({
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
-  const { i18n, t } = useLingui();
+  const { t } = useLingui();
   const [values, setValues] = useState(draft.values);
   const [extras, setExtras] = useState(() => outgoingDraftExtras(draft));
   const answer = useSave({ save: onAnswer });
@@ -166,9 +165,6 @@ export function OutgoingDraftCard({
               >
                 <Paperclip aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 break-words">{file.name}</span>
-                <span className="ms-auto shrink-0 text-muted-foreground">
-                  {formatFileSize(file.size, i18n.locale)}
-                </span>
               </li>
             ))}
           </ul>

@@ -39,7 +39,6 @@ const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
 /** A file as it was when the card was made; the hash pins the contents the person approves. */
 export const OutgoingDraftFile = z.object({
   name: z.string().min(1).max(255),
-  size: z.number().int().nonnegative(),
   hash: DraftFileHash,
 });
 export type OutgoingDraftFile = z.infer<typeof OutgoingDraftFile>;

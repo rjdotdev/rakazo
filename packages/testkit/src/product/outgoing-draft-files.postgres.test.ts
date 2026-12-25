@@ -2,15 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ComposioConnector, FakeComposioClient, PiAgentRuntime } from "@rakazo/adapters";
-import type { MessageBlock, OutgoingDraft } from "@rakazo/contracts";
+import { ComposioConnector, FakeComposioClient, PiAgentRuntime, TeamChat } from "@rakazo/adapters";
+import type { MessageBlock, OutgoingDraft, ThreadMessage } from "@rakazo/contracts";
 import {
   outgoingDraftAnswer,
   outgoingDraftExtras,
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { answerRunInput, runAsSystem, runAsTenant } from "@rakazo/db";
+import { answerRunInput, runAsSystem, runAsTenant, sendUserMessage } from "@rakazo/db";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -30,19 +30,18 @@ const sendSchema = {
   type: "object",
   properties: {
     attachment: { type: "array", items: { type: "object", file_uploadable: true } },
-    include_signature: { type: "boolean", default: true },
+    include_signature: { type: "boolean" },
   },
 };
 
 /** A mailbox reached the way a real session reaches it, through the batch tool. */
 class MailClient extends FakeComposioClient {
   readonly uploads: string[] = [];
-  lookingUp: (() => Promise<void>) | undefined;
   readonly tools = {
-    getRawComposioToolBySlug: async () => {
-      await this.lookingUp?.();
-      return { toolkit: { slug: "gmail" }, inputParameters: sendSchema };
-    },
+    getRawComposioToolBySlug: async () => ({
+      toolkit: { slug: "gmail" },
+      inputParameters: sendSchema,
+    }),
   } as unknown as NonNullable<ComposioConnector["client"]>["tools"];
   /** Holds an upload open, like a worker that dies while it sends. */
   uploading: ((file: File) => Promise<void>) | undefined;
@@ -136,13 +135,47 @@ function byHelper(steps: ModelEmulatorStep[]): ModelEmulatorStep[] {
   return Array.from({ length: steps.length + 4 }, () => step);
 }
 
+/** The owner asks for the email from a team chat channel their bot is in. */
+async function askInTeamChat(
+  { prisma, jobs }: Awaited<ReturnType<typeof import("@rakazo/api/app").createApp>>,
+  { userId, spaceId }: { userId: string; spaceId: string },
+  botId: string,
+) {
+  const db = asSystem(prisma);
+  const workspaceId = `workspace-${randomUUID()}`;
+  const owner = { userId, spaceId, botId, provider: "slack", workspaceId };
+  await db.messagingInstallation.create({
+    data: { ...owner, workspaceName: "Team", ciphertext: "sealed", ownerAddress: "U-OWNER" },
+  });
+  const conversation = await db.externalConversation.create({
+    data: { ...owner, externalKey: "channel:C-1", conversationId: "slack:C-1" },
+  });
+  await db.thread.create({ data: { userId, spaceId, externalConversationId: conversation.id } });
+  const message = await db.externalMessage.create({
+    data: {
+      externalConversationId: conversation.id,
+      providerEventId: randomUUID(),
+      kind: "mention",
+      senderId: "U-OWNER",
+      senderName: "Owner",
+      content: "Email Sam the Q4 report.",
+      status: "received",
+    },
+  });
+  const events = { sendUserMessage: sendUserMessage.bind(undefined, db) };
+  await runAsSystem("team chat fixture", () =>
+    new TeamChat({ prisma: db, events, jobs }).startAgentRun(message.id, ["received"]),
+  );
+  return conversation.id;
+}
+
 describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   const cleanups: Array<() => Promise<unknown>> = [];
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  async function draftedEmail(steps: ModelEmulatorStep[]) {
+  async function draftedEmail(steps: ModelEmulatorStep[], inTeamChat = false) {
     const model = await startModelEmulator({
       apiKey: "offline-draft-key",
       steps,
@@ -242,11 +275,13 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       mimeType: "text/plain",
       contentBase64: Buffer.from("brief").toString("base64"),
     });
-    await rpc("threads/send", {
-      botId: bot.id,
-      text: "Email Sam the Q4 report.",
-      artifactIds: [brief.id],
-    });
+    const conversationId = inTeamChat ? await askInTeamChat(handles, actor, bot.id) : "";
+    if (!inTeamChat)
+      await rpc("threads/send", {
+        botId: bot.id,
+        text: "Email Sam the Q4 report.",
+        artifactIds: [brief.id],
+      });
     const waiting = () =>
       db.run.findFirst({ where: { spaceId: actor.spaceId, status: "waiting_input" } });
     await expect.poll(waiting, { timeout: 15_000, interval: 50 }).not.toBeNull();
@@ -288,6 +323,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       answer,
       card: card!,
       cards,
+      conversationId,
       db,
       disk,
       effects,
@@ -295,6 +331,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       mail,
       model,
       readFile,
+      rpc,
       runId,
       runIs,
     };
@@ -324,8 +361,8 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(card.draft).toMatchObject({
       bcc: ["archive@example.test"],
       files: [
-        { name: "notes.txt", size: 5, hash: hashOf("notes") },
-        { name: "q4.pdf", size: 13, hash: hashOf("first version") },
+        { name: "notes.txt", hash: hashOf("notes") },
+        { name: "q4.pdf", hash: hashOf("first version") },
       ],
       signature: true,
     });
@@ -396,57 +433,66 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(await cards()).toHaveLength(3);
   }, 60_000);
 
-  it.each(["looking up the mail tool", "copying a chat file to the computer"])(
-    "still sends the edited email once when %s fails after Send",
-    async (failing) => {
-      const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
-      const failBeforeClaim = async () => {
-        if ((await mail.effects()).includes("approved")) throw new Error("503 service unavailable");
-      };
-      if (failing.startsWith("looking")) mail.mail.lookingUp = failBeforeClaim;
-      else {
-        const { sandbox } = mail.handles;
-        const writeFile = sandbox.writeFile.bind(sandbox);
-        vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
-          await failBeforeClaim();
-          return writeFile(...input);
-        });
-      }
-      // The kept signature is what the lookup is for.
-      await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
-      await mail.runIs("completed");
-      mail.model.assertComplete();
-      expect(await mail.cards()).toHaveLength(1);
-      expect(mail.mail.sent).toMatchObject([{ body, recipient_email: "taylor@example.test" }]);
-      await expect(mail.effects()).resolves.toEqual(["completed"]);
-    },
-    60_000,
-  );
+  it("still sends the edited email once when copying a chat file fails after Send", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
+    const { sandbox } = mail.handles;
+    const writeFile = sandbox.writeFile.bind(sandbox);
+    vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
+      if ((await mail.effects()).includes("approved")) throw new Error("503 service unavailable");
+      return writeFile(...input);
+    });
+    await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    expect(await mail.cards()).toHaveLength(1);
+    expect(mail.mail.sent).toMatchObject([
+      { body, recipient_email: "taylor@example.test", include_signature: true },
+    ]);
+    await expect(mail.effects()).resolves.toEqual(["completed"]);
+  }, 60_000);
 
   it("sends nothing and does not ask again once the new card is discarded", async () => {
     const mail = await draftedEmail([sendsEmail, ends(/denied/)]);
     mail.disk.content = "second version";
-    await mail.answer(mail.card.id, editedAnswer(mail.card.draft));
-    await mail.answer((await newCard(mail)).id, "deny");
+    await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
+    const next = await newCard(mail);
+    expect(next.draft.signature).toBe(true);
+    await mail.answer(next.id, "deny");
     await mail.runIs("completed");
     mail.model.assertComplete();
     expect(mail.mail.sent).toEqual([]);
     expect(await mail.cards()).toHaveLength(2);
   }, 60_000);
 
-  it("checks the file of an email a background helper drafted", async () => {
-    const steps = [sendsEmail, ends(/logId/)];
-    const mail = await draftedEmail(byHelper(steps));
-    mail.disk.content = "second version";
-    await mail.answer(mail.card.id, unedited(mail.card.draft));
-    const next = await newCard(mail);
-    expect(next.draft.signature).toBe(true);
-    await mail.answer(next.id, unedited(next.draft));
-    await mail.runIs("completed");
-    expect(steps).toEqual([]);
-    expect(mail.mail.uploads).toEqual(["notes", "second version"]);
-    expect(mail.mail.sent).toHaveLength(1);
-  }, 60_000);
+  it.each(["the bot", "a background helper"])(
+    "asks on the team chat page with an ordinary card for an email from %s",
+    async (sender) => {
+      const steps = [sendsEmail, ends(/logId/)];
+      const mail = await draftedEmail(sender === "the bot" ? steps : byHelper(steps), true);
+      const page = { externalConversationId: mail.conversationId };
+      const { messages } = await mail.rpc<{ messages: ThreadMessage[] }>(
+        "externalConversations/asks",
+        page,
+      );
+      const [ask] = messages.flatMap(({ blocks }) =>
+        blocks.flatMap((block) => (block.kind === "ask" ? [block] : [])),
+      );
+      expect(ask?.outgoingDraft).toBeUndefined();
+      expect(ask?.actions).toContainEqual({ id: "allow", label: "Allow once" });
+      for (const listed of ["archive@example.test", ...FILES])
+        expect(ask?.detail).toContain(listed);
+      await mail.rpc("externalConversations/answer", {
+        ...page,
+        runId: mail.runId,
+        messageId: messages[0]!.id,
+        answer: "allow",
+      });
+      await mail.runIs("completed");
+      expect(mail.mail.uploads).toEqual(["notes", "first version"]);
+      expect(mail.mail.sent).toMatchObject([{ bcc: ["archive@example.test"] }]);
+    },
+    60_000,
+  );
 
   it("shows the new card after a worker dies between Send and that card", async () => {
     const mail = await draftedEmail([sendsEmail, ends(/logId/)]);

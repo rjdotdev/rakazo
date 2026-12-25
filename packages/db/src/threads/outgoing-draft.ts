@@ -90,7 +90,7 @@ export function editOutgoingDraft(
       ...original,
       ...edited,
       ...(bccKey ? { [bccKey]: bcc } : {}),
-      ...(signatureKey && signature === false ? { [signatureKey]: false } : {}),
+      ...(signatureKey ? { [signatureKey]: signature !== false } : {}),
     };
     if (toKey && toWasArray) updated[toKey] = [edited[toKey]];
     if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];

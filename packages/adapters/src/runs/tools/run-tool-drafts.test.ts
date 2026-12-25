@@ -7,20 +7,16 @@ import {
   composioOutgoingDraft,
 } from "../../providers/integration/composio/composio-batch.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { readDraftFacts } from "./run-tool-drafts.js";
+import { readDraftFiles } from "./run-tool-drafts.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 const email = { recipient_email: "sam@example.test", subject: "Report", body: "Hi" };
 const outlookEmail = { to_email: "sam@example.test", subject: "Report", body: "Hi" };
 const gmail = composioOutgoingDraft("GMAIL_SEND_EMAIL")!;
-const signatureSchema = (stated: object) => ({
-  properties: { include_signature: { type: "boolean", ...stated } },
-});
 
 async function card(
   args: Record<string, unknown>,
   outgoingDraft: ConnectorTool["outgoingDraft"] = gmail,
-  schema: unknown = {},
   connectorId = "composio",
 ) {
   const readFile = vi.fn(async (_computer: unknown, _path: string) => new Uint8Array([1, 2, 3]));
@@ -38,14 +34,13 @@ async function card(
     applied: { effect: { status: "intended" } },
     connectorCall: { route: { connectorId } },
   } as unknown as ToolCall;
-  const tool = { inputSchema: schema } as ConnectorTool;
-  const unread = await readDraftFacts(ctx, call, options, tool, true);
+  const unread = await readDraftFiles(ctx, call, options, true);
   if (unread) throw new Error(JSON.stringify(unread));
   const block = buildApprovalAskBlock("effect", "send", args, [], options);
   return { draft: block.kind === "ask" ? block.outgoingDraft : undefined, readFile };
 }
 
-describe("draft card facts", () => {
+describe("draft card details", () => {
   it("lists each file on the bot's computer with the Bcc", async () => {
     const { draft } = await card({
       ...email,
@@ -54,10 +49,7 @@ describe("draft card facts", () => {
     });
     expect(draft).toMatchObject({
       bcc: ["books@example.test"],
-      files: [
-        { name: "a.pdf", size: 3 },
-        { name: "b.pdf", size: 3 },
-      ],
+      files: [{ name: "a.pdf" }, { name: "b.pdf" }],
     });
   });
 
@@ -72,16 +64,11 @@ describe("draft card facts", () => {
     expect(readFile).not.toHaveBeenCalled();
   });
 
-  it("shows a signature the bot asked for or the schema turns on, never an unstated default", async () => {
-    const signed = async (args: object, schema: unknown) =>
-      (await card({ ...email, ...args }, gmail, schema)).draft?.signature;
-    expect(await signed({}, signatureSchema({ default: true }))).toBe(true);
-    expect(await signed({ include_signature: true }, signatureSchema({}))).toBe(true);
-    expect(await signed({}, signatureSchema({ default: false }))).toBeUndefined();
-    expect(await signed({}, signatureSchema({}))).toBeUndefined();
-    expect(
-      await signed({ include_signature: false }, signatureSchema({ default: true })),
-    ).toBeUndefined();
+  it("shows the Gmail signature unless the bot turned it off", async () => {
+    const signed = async (args: object) => (await card({ ...email, ...args })).draft?.signature;
+    expect(await signed({})).toBe(true);
+    expect(await signed({ include_signature: true })).toBe(true);
+    expect(await signed({ include_signature: false })).toBeUndefined();
   });
 
   it("uses Outlook's own argument names and offers no signature", async () => {
@@ -91,10 +78,9 @@ describe("draft card facts", () => {
     const { draft } = await card(
       { ...outlookEmail, bcc_emails: ["books@example.test"], attachment: "a.pdf" },
       outlook,
-      signatureSchema({ default: true }),
     );
     expect(draft).toMatchObject({ bcc: ["books@example.test"], files: [{ name: "a.pdf" }] });
-    expect(draft).not.toHaveProperty("signature");
+    expect(draft?.signature).toBeUndefined();
   });
 
   it.each(["mcp", "installed"])("keeps the full card for a file over %s", async (connectorId) => {
@@ -103,7 +89,7 @@ describe("draft card facts", () => {
       "https://connect.composio.dev/mcp",
     );
     const draft = async (args: object) =>
-      (await card({ ...email, ...args }, outgoingDraft, {}, connectorId)).draft;
+      (await card({ ...email, ...args }, outgoingDraft, connectorId)).draft;
     expect(await draft({})).toBeDefined();
     expect(await draft({ attachment: "a.pdf" })).toBeUndefined();
   });

@@ -190,7 +190,7 @@ describe("editOutgoingDraft", () => {
       ...draft,
       keys: { ...draft.keys, bcc: "bcc", signature: "include_signature" },
       bcc: ["books@example.test"],
-      files: [{ name: "q4.pdf", size: 3, hash }],
+      files: [{ name: "q4.pdf", hash }],
       signature: true,
     } satisfies OutgoingDraft;
     const effect = {
@@ -202,11 +202,16 @@ describe("editOutgoingDraft", () => {
     const edit = (answer: string, card: OutgoingDraft = full) =>
       editOutgoingDraft(effect, card, answer);
 
-    it("stores the edited or emptied Bcc and leaves a kept signature as it was", () => {
+    it("stores the edited or emptied Bcc and a kept signature", () => {
       expect(edit(send({ bcc: "a@example.test; b@example.test", signature: true })!)).toEqual({
         values,
         bcc: ["a@example.test", "b@example.test"],
-        request: { ...edited, bcc: ["a@example.test", "b@example.test"], attachment: "q4.pdf" },
+        request: {
+          ...edited,
+          bcc: ["a@example.test", "b@example.test"],
+          attachment: "q4.pdf",
+          include_signature: true,
+        },
       });
       expect(edit(send({ bcc: " ", signature: true })!)?.request).toMatchObject({ bcc: [] });
       expect(send({ bcc: "not-an-address", signature: true })).toBeUndefined();
@@ -240,7 +245,7 @@ describe("editOutgoingDraft", () => {
       const signed = { ...draft, keys: full.keys, signature: true } satisfies OutgoingDraft;
       expect(
         editOutgoingDraft({ id: "effect", request: args }, signed, outgoingDraftAnswer(values)),
-      ).toEqual({ values, request: edited });
+      ).toEqual({ values, request: { ...edited, include_signature: true } });
     });
   });
 });

@@ -78,8 +78,6 @@ export interface ToolBatch {
     resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
   };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
-  /** Looks up an action's own input schema, for the defaults its arguments leave out. */
-  inputSchema?: (action: string, signal: AbortSignal) => Promise<unknown>;
 }
 
 export interface ConnectorRoute {

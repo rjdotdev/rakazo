@@ -85,7 +85,7 @@ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
-import { readDraftFacts, takeBackApproval } from "./run-tool-drafts.js";
+import { readDraftFiles, takeBackApproval } from "./run-tool-drafts.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
@@ -742,10 +742,10 @@ export async function gateToolCall(
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
       ctx.source.ownerStartedRun &&
-      !ctx.source.messagingChannelRun &&
+      !(ctx.source.messagingChannelRun || ctx.source.teamChat) &&
       !ctx.thread.groupId,
   };
-  const draft = await readDraftFacts(ctx, call, card, connectorTool, needsApproval);
+  const draft = await readDraftFiles(ctx, call, card, needsApproval);
   if (draft === "changed") return { result: await requestApproval(ctx, call, card) };
   if (draft) return { result: await call.finish(draft) };
 

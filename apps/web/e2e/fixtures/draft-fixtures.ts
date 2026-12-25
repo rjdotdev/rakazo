@@ -33,8 +33,8 @@ const fullEmailDraftAsk: DraftAsk = {
     keys: { ...emailDraft.keys, bcc: "bcc", signature: "include_signature" },
     bcc: ["archive@example.test"],
     files: [
-      { name: "friday-report.pdf", size: 248_320, hash: "a".repeat(64) },
-      { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
+      { name: "friday-report.pdf", hash: "a".repeat(64) },
+      { name: "open-questions.docx", hash: "b".repeat(64) },
     ],
     signature: true,
   },
