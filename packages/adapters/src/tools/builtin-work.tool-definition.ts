@@ -91,7 +91,7 @@ const scheduleTimingSpecs = {
         type: "array",
         items: { type: "string" },
         description:
-          "For JSON: identity field, then fields whose changes count. http cannot name changed items.",
+          "For JSON: identity field, then fields whose changes count. Other fields are ignored. HTTP watches detect changes only; other kinds can name changed items.",
       },
       everyMinutes: { type: "number" },
       loud: {
