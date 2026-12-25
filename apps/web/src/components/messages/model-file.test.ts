@@ -1,8 +1,25 @@
 // @vitest-environment jsdom
-import { BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from "three";
+import {
+  BoxGeometry,
+  DoubleSide,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  Raycaster,
+  Vector3,
+} from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
 import { afterEach, expect, it, vi } from "vitest";
-import { cutOutline, cutPlane, hitModel, meshesIn, modelTriangles, readModel } from "./model-file";
+import {
+  cutOutline,
+  cutPlane,
+  hitModel,
+  MODEL_PREVIEW_MAX_BYTES,
+  meshesIn,
+  modelParts,
+  readModel,
+} from "./model-file";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -70,7 +87,7 @@ function watchRequests() {
 it("shows a GLB without fetching the outside picture it names", async () => {
   const asked = watchRequests();
   const model = await readModel(glb(false), "model/gltf-binary");
-  expect(modelTriangles(model)).toHaveLength(9);
+  expect(modelParts(model)[0]!.triangles).toHaveLength(9);
   expect(asked).toEqual(["data:,"]);
 });
 
@@ -92,9 +109,11 @@ const sparse = (count: number) => ({
   },
 });
 
-it("refuses a GLB that declares more points than it has bytes", async () => {
+it.each([
+  ["in one place", glb(false, { accessors: [sparse(10_000_000)] })],
+  ["a little at a time", glb(false, { accessors: Array(200).fill(sparse(30_000)) })],
+])("refuses a small GLB that asks for much memory %s", async (_, bytes) => {
   watchRequests();
-  const bytes = glb(false, { accessors: [sparse(1_000_000)] });
   await expect(readModel(bytes, "model/gltf-binary")).rejects.toThrow("GLB count too large");
 });
 
@@ -107,8 +126,42 @@ it("reads a GLB with a sparse morph target", async () => {
     meshes: [{ primitives, weights: [1] }],
   });
   const model = await readModel(bytes, "model/gltf-binary");
-  expect([...modelTriangles(model)]).toEqual([1, 0, 0, 1, 0, 0, 0, 1, 0]);
+  expect([...modelParts(model)[0]!.triangles]).toEqual([1, 0, 0, 1, 0, 0, 0, 1, 0]);
 });
+
+it("reads a small GLB whose long blend shape animation is mostly left out", async () => {
+  watchRequests();
+  const points = { bufferView: 0, componentType: 5126, count: 3, type: "VEC3" };
+  const times = { bufferView: 0, componentType: 5126, count: 9, type: "SCALAR" };
+  const primitives = [{ attributes: { POSITION: 0 }, targets: [{ POSITION: 0 }] }];
+  const bytes = glb(false, {
+    accessors: [points, times, { ...sparse(93_600), type: "SCALAR" }],
+    meshes: [{ primitives, weights: [0] }],
+    animations: [
+      {
+        samplers: [{ input: 1, output: 2 }],
+        channels: [{ sampler: 0, target: { node: 0, path: "weights" } }],
+      },
+    ],
+  });
+  expect(modelParts(await readModel(bytes, "model/gltf-binary"))).toHaveLength(1);
+});
+
+it("reads an OBJ without fetching the material file it names", async () => {
+  const asked = watchRequests();
+  const text = "mtllib https://tracker.example/a.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
+  const model = await readModel(new TextEncoder().encode(text), "model/obj");
+  expect(modelParts(model)[0]!.triangles).toHaveLength(9);
+  expect(asked).toEqual([]);
+});
+
+it.each(["model/stl", "model/gltf-binary", "model/obj"])(
+  "refuses a file too large to read without freezing the page (%s)",
+  async (mimeType) => {
+    const bytes = new Uint8Array(MODEL_PREVIEW_MAX_BYTES + 1);
+    await expect(readModel(bytes, mimeType)).rejects.toThrow("too large");
+  },
+);
 
 it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", async (binary) => {
   const text =
@@ -122,19 +175,25 @@ it.each([false, true])("lights an STL whose normals are all zero (binary: %s)", 
   expect([...mesh!.geometry.attributes.normal!.array]).toEqual([0, 0, 1, 0, 0, 1, 0, 0, 1]);
 });
 
-const facet = "facet normal 0 0 1\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendfacet\n";
+const facet = "facet normal 0 0 1\nvertex 0 0 0\nvertex 1e0 0 0\nvertex 0 +1. 0\nendfacet\n";
 it.each([
-  ["facets that never close", `solid a\n${"facet\n".repeat(20_000)}endsolid a\n`],
-  ["solids that never close", `solid a\n${facet}endsolid a\n${"solid\n".repeat(20_000)}`],
-  ["a binary count larger than the file", `${" ".repeat(80)}\u0002\0\0\0${"\0".repeat(50)}`],
-])("refuses an STL with %s", async (_, text) => {
+  ["never closes its solids and facets", `${"solid\nfacet\n".repeat(20_000)}${facet}`],
+  ["is cut short", `solid part\n${facet}facet normal 0 0 1\nouter loop\nvertex 1 1`],
+  ["is written in capitals", `solid part\n${facet}endsolid part\n`.toUpperCase()],
+])("opens what there is of a text STL that %s", async (_, text) => {
+  const model = await readModel(new TextEncoder().encode(text), "model/stl");
+  expect([...modelParts(model)[0]!.triangles]).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+});
+
+it("refuses a binary STL with a count larger than the file", async () => {
+  const text = `${" ".repeat(80)}\u0002\0\0\0${"\0".repeat(50)}`;
   await expect(readModel(new TextEncoder().encode(text), "model/stl")).rejects.toThrow("STL");
 });
 
 it("reads a text STL whose name holds the words that open its blocks", async () => {
   const text = `solid solid facet\n${facet}endsolid solid facet\n`;
   const model = await readModel(new TextEncoder().encode(text.repeat(2)), "model/stl");
-  expect(modelTriangles(model)).toHaveLength(18);
+  expect(modelParts(model)[0]!.triangles).toHaveLength(18);
 });
 
 /** A box from -1 to 1, read back from an STL. */
@@ -144,8 +203,8 @@ async function box() {
 }
 
 it("outlines a cut where it crosses the surface, and nowhere past the model", async () => {
-  const triangles = modelTriangles(await box());
-  const outline = cutOutline(triangles, { axis: 2, at: 0.5, above: false });
+  const parts = modelParts(await box());
+  const outline = cutOutline(parts, { axis: 2, at: 0.5, above: false });
   const points = Array.from({ length: outline.length / 3 }, (_, i) =>
     outline.slice(i * 3, i * 3 + 3),
   );
@@ -158,7 +217,7 @@ it("outlines a cut where it crosses the surface, and nowhere past the model", as
     0,
   );
   expect(length).toBeCloseTo(8);
-  expect(cutOutline(triangles, { axis: 2, at: 3, above: false })).toEqual([]);
+  expect(cutOutline(parts, { axis: 2, at: 3, above: false })).toEqual([]);
 });
 
 it("pins the cut face, the kept surface, and nothing the cut took away", async () => {
@@ -175,4 +234,24 @@ it("pins the cut face, the kept surface, and nothing the cut took away", async (
   expect(hitModel(model, side, cut)).toBeNull();
   const above = cutPlane({ axis: 2, at: 0.5, above: true });
   expect(hitModel(model, side, above)?.x).toBeCloseTo(1);
+});
+
+it("outlines and pins every copy of a repeated part, turned ones too", () => {
+  const material = new MeshBasicMaterial({ side: DoubleSide });
+  const copies = new InstancedMesh(new BoxGeometry(2, 2, 2), material, 3);
+  const turned = new Matrix4().makeRotationX(Math.PI).setPosition(20, 0, 0);
+  copies.setMatrixAt(0, new Matrix4());
+  copies.setMatrixAt(1, new Matrix4().makeTranslation(10, 0, 0));
+  copies.setMatrixAt(2, turned);
+  const parts = modelParts(copies);
+  const outline = cutOutline(parts, { axis: 2, at: 0.5, above: false });
+  const cut = cutPlane({ axis: 2, at: 0.5, above: false });
+  for (const [copy, x] of [0, 10, 20].entries()) {
+    const one = outline.slice(copy * 48, copy * 48 + 48).filter((_, i) => i % 3 === 0);
+    expect([Math.min(...one), Math.max(...one)]).toEqual([x - 1, x + 1]);
+    const down = new Raycaster(new Vector3(x + 0.2, 0.1, 5), new Vector3(0, 0, -1));
+    expect(hitModel(copies, down, cut)?.z).toBeCloseTo(0.5);
+  }
+  expect(outline).toHaveLength(3 * 48);
+  expect(cutOutline(parts, { axis: 0, at: 10, above: false })).toHaveLength(48);
 });

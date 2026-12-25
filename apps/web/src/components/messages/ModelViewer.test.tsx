@@ -9,7 +9,7 @@ const openModelView = vi.hoisted(() => vi.fn());
 // Drawing needs a graphics card, which tests do not have.
 vi.mock("./model-view", () => ({ openModelView }));
 
-import { ModelViewer } from "./ModelViewer";
+import { ModelViewer, placeNote } from "./ModelViewer";
 
 const view = {
   canvas: document.createElement("canvas"),
@@ -17,11 +17,12 @@ const view = {
   format: (value: number) => value.toFixed(2),
   setCut: vi.fn(),
   hit: vi.fn(),
-  follow: vi.fn(() => () => {}),
+  follow: vi.fn((_point: Vector3, _moved: (pin: { x: number; y: number }) => void) => () => {}),
   picture: vi.fn(async () => new Blob(["picture"])),
   dispose: vi.fn(),
 };
 const upload = vi.fn();
+const remove = vi.fn();
 const send = vi.fn();
 const onSent = vi.fn();
 let container: HTMLDivElement;
@@ -35,10 +36,17 @@ beforeEach(async () => {
         new URL(request, "https://app.example").searchParams,
       );
       upload(clientNonce, new Headers(init?.headers).get("x-rakazo-file-name"));
-      return Response.json({ id: `picture-${upload.mock.calls.length}` });
+      const sent = upload.mock.calls.map(([nonce]) => nonce);
+      const first = sent.indexOf(clientNonce);
+      return Response.json({ id: `picture-${first + 1}`, replayed: first < sent.length - 1 });
     }
     const { json } = await request.json();
-    if (send(json) === "fail") return Response.json({ json: {} }, { status: 500 });
+    if (request.url.endsWith("/artifacts/remove")) {
+      remove(json.artifactId);
+      return Response.json({ json: { ok: true } });
+    }
+    const failure = send(json);
+    if (failure) return Response.json({ json: failure }, { status: failure.status });
     return Response.json({ json: { taskId: "task" } });
   });
   openModelView.mockResolvedValue(view);
@@ -84,7 +92,16 @@ const write = (value: string) =>
     note()!.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
-it("sends the pin with its place and cut, and a failed send again with a new picture", async () => {
+const lost = { defined: false, code: "INTERNAL_SERVER_ERROR", status: 500, message: "" };
+const imagesRefused = {
+  defined: false,
+  code: "CONFLICT",
+  status: 409,
+  message: "",
+  data: { reason: "model_image_input_unsupported" },
+};
+
+it("sends the pin with its place and cut, and a failed send again with the same picture", async () => {
   await show({ source });
   await press("Cross-section");
   expect(view.setCut).toHaveBeenLastCalledWith({ axis: 2, at: 17, above: false });
@@ -94,7 +111,7 @@ it("sends the pin with its place and cut, and a failed send again with a new pic
   await write("Ask @all here");
   await clickModel();
   expect(note()!.value).toBe("Ask @all here");
-  send.mockReturnValueOnce("fail");
+  send.mockReturnValueOnce(lost);
   await press("Send");
   expect(onSent).not.toHaveBeenCalled();
   await press("Send");
@@ -102,17 +119,54 @@ it("sends the pin with its place and cut, and a failed send again with a new pic
   expect(send).toHaveBeenLastCalledWith(
     expect.objectContaining({
       groupId: "group",
-      artifactIds: ["model", "picture-2"],
+      artifactIds: ["model", "picture-1"],
       replyToMessageId: "message",
       text: "1. Ask @\u200ball here (X 1.00, Y 2.00, Z 17.00, Z ≤ 17.00)",
     }),
   );
   expect(send.mock.calls[0]![0].clientNonce).toBe(send.mock.calls[1]![0].clientNonce);
+  expect(remove).not.toHaveBeenCalled();
+  expect(onSent).toHaveBeenCalledOnce();
+});
+
+it("stores a new picture for a send tried again from another side", async () => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  send.mockReturnValueOnce(lost);
+  await press("Send");
+  await act(async () => view.follow.mock.lastCall![1]({ x: 1, y: 1 }));
+  await press("Send");
   const [first, second] = upload.mock.calls;
   expect(second![0]).not.toBe(first![0]);
   expect(second![1]).not.toBe(first![1]);
-  expect(view.picture).toHaveBeenCalledTimes(2);
-  expect(onSent).toHaveBeenCalledOnce();
+});
+
+it("removes the picture of a pin the bot's model refuses, unless an earlier try stored it", async () => {
+  await show({ source });
+  await clickModel();
+  await write("Thicker here");
+  send.mockReturnValueOnce(imagesRefused);
+  await press("Send");
+  expect(remove).toHaveBeenCalledExactlyOnceWith("picture-1");
+  send.mockReturnValueOnce(lost).mockReturnValueOnce(imagesRefused);
+  await press("Send");
+  await press("Send");
+  expect(remove).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { where: "below its pin", pin: [100, 100], width: 1200, left: 100, top: 116 },
+  { where: "above a pin at the bottom", pin: [100, 590], width: 1200, left: 100, top: 526 },
+  { where: "beside the cut panel", pin: [1000, 500], width: 1200, left: 604, top: 516 },
+  { where: "above the cut panel on a phone", pin: [300, 500], width: 390, left: 94, top: 372 },
+])("puts the note $where", ({ pin, width, left, top }) => {
+  const frame = { clientWidth: width, clientHeight: 600 };
+  const box = { offsetWidth: 288, offsetHeight: 48 };
+  const controls = { offsetLeft: width - 300, offsetTop: 428, parentElement: frame };
+  expect(
+    placeNote({ x: pin[0]!, y: pin[1]! }, box as HTMLElement, controls as unknown as HTMLElement),
+  ).toEqual({ left, top });
 });
 
 it("pins the middle with Enter, but leaves a pin with a written note where it is", async () => {
@@ -122,6 +176,22 @@ it("pins the middle with Enter, but leaves a pin with a written note where it is
   await write("Thicker here");
   await enter();
   expect(view.hit).toHaveBeenCalledOnce();
+});
+
+it("puts an unused pin away with a click beside the model, but never a written note", async () => {
+  await show({ source });
+  await clickModel();
+  view.hit.mockReturnValue(null);
+  await enter();
+  expect(note()).not.toBeNull();
+  await clickModel();
+  expect(note()).toBeNull();
+  view.hit.mockReturnValue(new Vector3(1, 2, 17));
+  await clickModel();
+  await write("Thicker here");
+  view.hit.mockReturnValue(null);
+  await clickModel();
+  expect(note()!.value).toBe("Thicker here");
 });
 
 it("places no pin where there is no chat to send it to", async () => {

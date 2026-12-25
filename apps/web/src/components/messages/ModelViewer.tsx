@@ -6,10 +6,11 @@ import {
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_NOTE_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { newClientId } from "@rakazo/core";
+import { isImageInputConfirmation, newClientId } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { ArrowLeftRight, ArrowUp, Box, Minus, Plus, RotateCcw, Slice } from "lucide-react";
-import type { CSSProperties, ReactElement } from "react";
+import type { CSSProperties, ReactElement, RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Vector3 } from "three";
 import { uploadArtifactFile } from "../../lib/pages/artifact-open";
@@ -26,6 +27,7 @@ import { openModelView } from "./model-view";
 const AXES = ["X", "Y", "Z"] as const;
 /** A press that moves further than this turned the model instead of placing a pin. */
 const CLICK_SLOP = 4;
+const GAP = 8;
 
 /** A 3D model to turn, zoom and cut open; with `source`, a spot on it can be sent to its chat. */
 export function ModelViewer({
@@ -97,6 +99,7 @@ function ModelControls({
     at: (view.bounds.min.getComponent(axis) + view.bounds.max.getComponent(axis)) / 2,
     above: false,
   });
+  const controls = useRef<HTMLDivElement>(null);
   const [panel, setPanel] = useState(false);
   const [on, setOn] = useState(false);
   const [cut, setCut] = useState(() => middle(2));
@@ -123,9 +126,16 @@ function ModelControls({
   return (
     <>
       {source ? (
-        <ModelPin view={view} source={source} cut={on ? position : null} onSent={onSent} />
+        <ModelPin
+          view={view}
+          source={source}
+          cut={on ? position : null}
+          controls={controls}
+          panel={panel}
+          onSent={onSent}
+        />
       ) : null}
-      <div className="absolute right-3 bottom-3 z-10 flex items-end gap-2">
+      <div ref={controls} className="absolute right-3 bottom-3 z-10 flex items-end gap-2">
         {panel ? (
           <div className="flex w-60 flex-col gap-3 rounded-xl border border-border bg-popover p-3 text-body-sm shadow-lg">
             <div className="flex items-center gap-2">
@@ -206,16 +216,38 @@ function ModelControls({
   );
 }
 
+/** Where the note goes: at its pin, clear of the pin itself and of the controls in the corner. */
+export function placeNote(pin: { x: number; y: number }, note: HTMLElement, controls: HTMLElement) {
+  const { offsetWidth: width, offsetHeight: height } = note;
+  const { clientWidth, clientHeight } = controls.parentElement!;
+  const topAbove = (bottom: number) => {
+    const below = pin.y + 2 * GAP;
+    const fits = below + height <= bottom;
+    return Math.max(GAP, fits ? below : Math.min(pin.y - 2 * GAP, bottom) - height);
+  };
+  const left = Math.max(GAP, Math.min(pin.x, clientWidth - GAP - width));
+  const top = topAbove(clientHeight - GAP);
+  const beside = controls.offsetLeft - GAP - width;
+  const over = controls.offsetTop - GAP;
+  if (left <= beside || top + height <= over) return { left, top };
+  return beside >= GAP ? { left: beside, top } : { left, top: topAbove(over) };
+}
+
 /** One pin with a note, placed by clicking the model and sent with a picture of the view. */
 function ModelPin({
   view,
   source,
   cut,
+  controls,
+  panel,
   onSent,
 }: {
   view: ModelView;
   source: ImageMarkupSource;
   cut: string | null;
+  controls: RefObject<HTMLDivElement | null>;
+  /** Whether the controls show the cut panel, which takes room from the note. */
+  panel: boolean;
   onSent?: () => void;
 }) {
   const { t } = useLingui();
@@ -223,7 +255,10 @@ function ModelPin({
   const note = markup.notes[0] ?? "";
   const [point, setPoint] = useState<Vector3 | null>(null);
   const layer = useRef<HTMLFormElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  // Kept until the view or the note changes, so sending again reuses the picture already stored.
+  const pictureId = useRef<string | null>(null);
   const pressed = useRef({ x: 0, y: 0 });
   const boundSpaceId = useBoundSpaceId();
 
@@ -231,17 +266,24 @@ function ModelPin({
     save: (clientNonce: string, rpc) => {
       const at = point!.toArray().map(view.format);
       const spots = [...AXES.map((axis, index) => `${axis} ${at[index]}`), ...(cut ? [cut] : [])];
+      // An earlier try may have posted a picture it stored, so only a new one is ever removed.
+      let stored = false;
+      const remove = async (input: { artifactId: string }) => {
+        if (stored) await rpc.artifacts.remove(input);
+      };
       return markup.send(
         clientNonce,
         {
           markUp: async ({ expectedThreadId }) => {
-            // Files of one name are versions of one file and removed together, so each picture
-            // gets a name of its own.
-            const id = newClientId();
-            return uploadArtifactFile(
+            const picture = await view.picture(point!);
+            pictureId.current ??= newClientId();
+            const id = pictureId.current;
+            const uploaded = await uploadArtifactFile(
               source.target,
-              await view.picture(point!),
+              picture,
               {
+                // Files of one name are versions of one file and removed together, so each
+                // picture gets a name of its own.
                 name: `pin-${id.slice(0, 8)}.png`,
                 mimeType: "image/png",
                 clientNonce: id,
@@ -249,9 +291,23 @@ function ModelPin({
               },
               boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId,
             );
+            stored = !uploaded.replayed;
+            return uploaded;
           },
-          send: (input) => rpc.threads.send(input),
-          remove: (input) => rpc.artifacts.remove(input),
+          send: async (input) => {
+            try {
+              return await rpc.threads.send(input);
+            } catch (error) {
+              // Any other failure may come after the message was saved.
+              if (isImageInputConfirmation(error))
+                await bestEffort(
+                  "remove the picture of a refused pin",
+                  remove({ artifactId: input.artifactIds!.at(-1)! }),
+                );
+              throw error;
+            }
+          },
+          remove,
         },
         ` (${spots.join(", ")})`,
       );
@@ -263,11 +319,12 @@ function ModelPin({
 
   const place = (x: number, y: number) => {
     const next = send.pending ? null : view.hit(x, y);
-    if (!next) return;
+    if (!next) return false;
     if (!point) markup.add({ kind: "pin", at: [0, 0] });
     // Setting the note again makes a moved pin a new message, even after a failed send.
     markup.setNote(0, note);
     setPoint(next);
+    return true;
   };
   useEventListener(view.canvas, "pointerdown", (event) => {
     pressed.current = { x: event.clientX, y: event.clientY };
@@ -275,25 +332,37 @@ function ModelPin({
   useEventListener(view.canvas, "click", (event) => {
     const { x, y } = pressed.current;
     if (Math.hypot(event.clientX - x, event.clientY - y) > CLICK_SLOP) return;
-    place(event.offsetX, event.offsetY);
+    if (place(event.offsetX, event.offsetY) || send.pending || !point || note.trim()) return;
+    // A press beside the model puts an unused pin away, but never a written note.
+    markup.undo();
+    setPoint(null);
   });
   useEventListener(view.canvas, "keydown", (event) => {
     if (event.key === "Enter" && !note.trim())
       place(view.canvas.clientWidth / 2, view.canvas.clientHeight / 2);
   });
   useLayoutEffect(() => {
+    if (point) field.current?.focus();
+  }, [point]);
+  useLayoutEffect(() => {
     if (!point) return;
-    field.current?.focus();
-    return view.follow(point, (x, y) => {
-      layer.current?.style.setProperty("--pin-x", `${x}px`);
-      layer.current?.style.setProperty("--pin-y", `${y}px`);
+    return view.follow(point, (pin) => {
+      pictureId.current = null;
+      const at = placeNote(pin, box.current!, controls.current!);
+      const { style } = layer.current!;
+      style.setProperty("--pin-x", `${pin.x}px`);
+      style.setProperty("--pin-y", `${pin.y}px`);
+      style.setProperty("--pin-opacity", `${pin.opacity}`);
+      style.setProperty("--note-x", `${at.left}px`);
+      style.setProperty("--note-y", `${at.top}px`);
     });
-  }, [view, point]);
+  }, [view, point, controls, panel]);
 
   if (!point) return null;
   const pinned: CSSProperties = {
     left: "var(--pin-x)",
     top: "var(--pin-y)",
+    opacity: "var(--pin-opacity)",
     backgroundColor: IMAGE_MARK_COLOR,
     borderColor: IMAGE_MARK_EDGE_COLOR,
     color: IMAGE_MARK_EDGE_COLOR,
@@ -315,11 +384,9 @@ function ModelPin({
         1
       </span>
       <div
+        ref={box}
         className="pointer-events-auto absolute z-20 flex w-72 items-center gap-1 rounded-xl bg-popover p-1.5 shadow-lg"
-        style={{
-          left: "clamp(0.5rem, var(--pin-x), 100% - 18.5rem)",
-          top: "clamp(0.5rem, var(--pin-y) + 1rem, 100% - 3.5rem)",
-        }}
+        style={{ left: "var(--note-x)", top: "var(--note-y)" }}
       >
         <Input
           ref={field}
@@ -328,7 +395,10 @@ function ModelPin({
           maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
           disabled={send.pending}
           value={note}
-          onChange={(event) => markup.setNote(0, event.target.value)}
+          onChange={(event) => {
+            pictureId.current = null;
+            markup.setNote(0, event.target.value);
+          }}
         />
         <Button
           type="submit"

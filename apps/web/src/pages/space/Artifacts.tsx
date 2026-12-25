@@ -781,6 +781,19 @@ function PreviewPane({
       className="flex min-w-0 flex-1 flex-col"
     >
       <header className="flex items-center gap-3 border-b border-border px-6 py-3">
+        <IconTooltip label={t`Show list`}>
+          <Link
+            to="/app/artifacts"
+            aria-label={t`Show list`}
+            className={buttonVariants({
+              variant: "outline",
+              size: "icon",
+              className: "text-muted-foreground md:hidden",
+            })}
+          >
+            <List size={15} strokeWidth={1.9} />
+          </Link>
+        </IconTooltip>
         <div className="min-w-0 flex-1">
           <SectionHeading as="h2" variant="title" className="truncate">
             {state.status === "ready" ? state.artifact.name : null}
@@ -844,7 +857,7 @@ function PreviewPane({
                 size="icon"
                 aria-label={maximized ? t`Show list` : t`Maximize`}
                 onClick={onToggleMaximize}
-                className="text-muted-foreground"
+                className="text-muted-foreground max-md:hidden"
               >
                 {maximized ? (
                   <Minimize2 size={15} strokeWidth={1.9} />

@@ -257,11 +257,10 @@ describe("attachment helpers", () => {
   });
 
   it("types 3D files by name, whatever type was reported", () => {
-    const models = { stl: "model/stl", glb: "model/gltf-binary" };
+    const models = { stl: "model/stl", glb: "model/gltf-binary", obj: "model/obj" };
     for (const [extension, mimeType] of Object.entries(models)) {
-      expect(inferAttachmentMimeType(`Part.${extension.toUpperCase()}`, "text/plain")).toBe(
-        mimeType,
-      );
+      for (const reported of ["text/plain", "application/x-tgif"])
+        expect(inferAttachmentMimeType(`Part.${extension.toUpperCase()}`, reported)).toBe(mimeType);
       expect(attachmentExtensionForMimeType(mimeType)).toBe(`.${extension}`);
     }
   });

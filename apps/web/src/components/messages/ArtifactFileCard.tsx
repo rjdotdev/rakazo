@@ -12,6 +12,7 @@ import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   CopyTextFallback,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -32,6 +33,11 @@ import {
 } from "../../lib/pages/artifact-open";
 import { AttachmentPlaybackPausedContext } from "../../lib/pages/attachment-playback-context";
 import { selectFilePreviewContents } from "../../lib/pages/file-preview-selection";
+import {
+  DARWIN_WINDOW_CONTROLS_WIDTH_PX,
+  desktopBridge,
+  windowChromeKind,
+} from "../../lib/platform/desktop";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import { errorText } from "../../lib/query/user-error";
 import { useNearViewport } from "../../lib/use-near-viewport";
@@ -192,7 +198,12 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
           showCloseButton={false}
           initialFocus={closeButton}
           finalFocus={previewButton}
-          className="flex h-[min(88vh,900px)] w-[min(960px,94vw)] flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+          className={cn(
+            "flex flex-col gap-0 overflow-hidden p-0 sm:max-w-none",
+            isAttachmentModelMimeType(props.mimeType)
+              ? "app-no-drag pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] top-0 left-0 h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none ring-0"
+              : "h-[min(88vh,900px)] w-[min(960px,94vw)]",
+          )}
         >
           <FilePreview
             {...props}
@@ -267,7 +278,15 @@ function FilePreview({
 
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5">
+      <header
+        className="flex h-14 shrink-0 items-center gap-1 border-b border-border px-5"
+        style={
+          // A model fills the window, so its name starts after the macOS window controls.
+          isAttachmentModelMimeType(mimeType) && windowChromeKind(desktopBridge()) === "darwin"
+            ? { paddingLeft: DARWIN_WINDOW_CONTROLS_WIDTH_PX + 20 }
+            : undefined
+        }
+      >
         <DialogTitle className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
           {name}
         </DialogTitle>

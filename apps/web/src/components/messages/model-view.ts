@@ -19,19 +19,20 @@ import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { ModelCut } from "./model-file";
-import { cutOutline, cutPlane, hitModel, meshesIn, modelTriangles, readModel } from "./model-file";
+import { cutOutline, cutPlane, hitModel, meshesIn, modelParts, readModel } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
 /** Room the zoom, cut and reset buttons take below the axes. */
 const AXES_BOTTOM = 160;
 const PIN_RADIUS = 12;
+const HIDDEN_PIN_OPACITY = 0.35;
 
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 
 /** Draws a model file in `frame`, to turn and zoom; rejects a file that cannot be shown. */
 export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
   const model = await readModel(bytes, mimeType);
-  const triangles = modelTriangles(model);
+  const parts = modelParts(model);
   const bounds = new Box3().setFromObject(model, true);
   const { center, radius } = bounds.getBoundingSphere(new Sphere());
   if (!(radius > 0 && radius < Number.POSITIVE_INFINITY)) throw new Error("Model has no surface");
@@ -84,10 +85,13 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   axes.setLabels("X", "Y", "Z");
   let cut: ModelCut | null = null;
   let onDraw: (() => void) | null = null;
-  const draw = () => {
+  const paintView = () => {
     renderer.clear();
     renderer.render(scene, camera);
     axes.render(renderer);
+  };
+  const draw = () => {
+    paintView();
     onDraw?.();
   };
   const resize = () => {
@@ -119,9 +123,17 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
 
   const size = bounds.getSize(new Vector3());
   const digits = Math.max(0, 4 - Math.ceil(Math.log10(Math.max(size.x, size.y, size.z))));
-  const project = (point: Vector3) => {
+  /** Where a pin goes on the canvas, faint when the model or the cut hides its spot. */
+  const pinAt = (point: Vector3) => {
     const { x, y } = point.clone().project(camera);
-    return [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight] as const;
+    const towards = point.clone().sub(camera.position).normalize();
+    const caster = new Raycaster(camera.position, towards);
+    const seen = hitModel(model, caster, cut && cutPlane(cut));
+    return {
+      x: ((x + 1) / 2) * canvas.clientWidth,
+      y: ((1 - y) / 2) * canvas.clientHeight,
+      opacity: seen && seen.distanceTo(point) < radius / 200 ? 1 : HIDDEN_PIN_OPACITY,
+    };
   };
 
   return {
@@ -134,7 +146,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       cut = next;
       cutting.value = Boolean(cut);
       for (const material of materials) material.clippingPlanes = cut ? [cutPlane(cut)] : null;
-      const lines = cut ? cutOutline(triangles, cut) : [];
+      const lines = cut ? cutOutline(parts, cut) : [];
       outline.visible = lines.length > 0;
       if (lines.length) {
         outline.geometry.dispose();
@@ -152,9 +164,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       caster.setFromCamera(place, camera);
       return hitModel(model, caster, cut && cutPlane(cut));
     },
-    /** Tells `moved` where `point` is on the canvas, now and whenever the view changes. */
-    follow(point: Vector3, moved: (x: number, y: number) => void) {
-      onDraw = () => moved(...project(point));
+    /** Tells `moved` how to show a pin at `point`, now and whenever the view changes. */
+    follow(point: Vector3, moved: (pin: ReturnType<typeof pinAt>) => void) {
+      onDraw = () => moved(pinAt(point));
       onDraw();
       return () => {
         onDraw = null;
@@ -162,7 +174,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     },
     /** The view as shown, with the numbered pin at `point`. */
     async picture(point: Vector3): Promise<Blob> {
-      draw();
+      paintView();
       const copy = document.createElement("canvas");
       copy.width = canvas.width;
       copy.height = canvas.height;
@@ -171,7 +183,8 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       paint.fillRect(0, 0, copy.width, copy.height);
       paint.drawImage(canvas, 0, 0);
       paint.scale(renderer.getPixelRatio(), renderer.getPixelRatio());
-      const [x, y] = project(point);
+      const { x, y, opacity } = pinAt(point);
+      paint.globalAlpha = opacity;
       paint.beginPath();
       paint.arc(x, y, PIN_RADIUS, 0, Math.PI * 2);
       paint.fillStyle = IMAGE_MARK_COLOR;
