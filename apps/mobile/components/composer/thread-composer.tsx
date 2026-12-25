@@ -40,6 +40,7 @@ import { readComposerDraft, writeComposerDraft } from "../../lib/composer/compos
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
+import { useBackPress } from "../../lib/native/use-back-press";
 import type { ComposerSnapshot } from "../../lib/thread/send/thread-feedback";
 import { GlassSurface } from "../native/glass-surface";
 import { NativeSymbol } from "../native/native-symbol";
@@ -103,6 +104,8 @@ type ThreadComposerProps = {
   attachFrom: (source: string) => void;
   /** False when the text could not be attached; it then stays in the box. */
   attachText: (text: string) => boolean;
+  /** The chat is the screen in front, so Android's Back is for it. */
+  focused: boolean;
   send: () => Promise<void>;
   startVoiceCall: () => Promise<void>;
   allowSideChat?: boolean;
@@ -130,6 +133,7 @@ export function ThreadComposer({
   attachActions,
   attachFrom,
   attachText,
+  focused,
   send,
   startVoiceCall,
   onSlashAction,
@@ -157,6 +161,7 @@ export function ThreadComposer({
   const [wrapped, setWrapped] = useState(false);
   const [tall, setTall] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  useBackPress(expanded && focused, () => setExpanded(false));
   const [longPaste, setLongPaste] = useState<LongPaste | "restored" | null>(null);
   const draftRef = useRef(saved.text);
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });

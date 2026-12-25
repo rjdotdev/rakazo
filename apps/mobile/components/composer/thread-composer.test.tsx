@@ -33,6 +33,7 @@ vi.mock("../../lib/api/api", () => ({
 const files = vi.hoisted(() => new Map<string, string>());
 const disk = vi.hoisted(() => ({ writes: 0, full: false, moveFails: false }));
 const appState = vi.hoisted(() => ({ listeners: new Set<(state: string) => void>() }));
+const back = vi.hoisted(() => ({ press: null as (() => boolean) | null }));
 vi.mock("expo-file-system", () => {
   const path = (parts: unknown[]) => parts.map(String).join("/");
   class Directory {
@@ -107,6 +108,16 @@ vi.mock("react-native", () => {
       addEventListener: (_type: string, listener: (state: string) => void) => {
         appState.listeners.add(listener);
         return { remove: () => appState.listeners.delete(listener) };
+      },
+    },
+    BackHandler: {
+      addEventListener: (_type: string, listener: () => boolean) => {
+        back.press = listener;
+        return {
+          remove: () => {
+            back.press = null;
+          },
+        };
       },
     },
     useWindowDimensions: () => dimensions,
@@ -303,6 +314,7 @@ const props: Omit<ComponentProps<typeof ThreadComposer>, "ref"> = {
   attachActions: [],
   attachFrom: vi.fn(),
   attachText: vi.fn(() => true),
+  focused: true,
   send: vi.fn(async () => {}),
   startVoiceCall: vi.fn(async () => {}),
   onSlashAction: vi.fn(),
@@ -1670,6 +1682,22 @@ describe("thread composer isolation", () => {
     expect(field()).toBe(mounted);
     expect(field().value).toBe("ask @Helper now");
     expect(JSON.parse(field().dataset.mentions!)).toEqual(["@Helper"]);
+  });
+
+  it("closes the full screen on Back and on a send, and leaves Back alone behind another screen", () => {
+    type("long");
+    rows(3);
+    expect(back.press).toBeNull();
+    press("Expand");
+    render({ focused: false });
+    expect(back.press).toBeNull();
+    render();
+    act(() => void back.press!());
+    expect(field().value).toBe("long");
+    press("Expand");
+    act(() => composer.current!.reset());
+    expect(container.querySelector('[aria-label="Collapse"]')).toBeNull();
+    expect(back.press).toBeNull();
   });
 
   it("closes the full screen on a send", () => {
