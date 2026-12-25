@@ -171,7 +171,7 @@ export function computerBrowserPicker(
 export function setupScriptText() {
   return {
     label: t`Setup script`,
-    detail: t`Runs on every bot computer each time it starts. Bots can read it, so leave out passwords and keys. Docker computers have no root, so apt install fails there. Log: /tmp/rakazo-setup-script.log`,
+    detail: t`Runs on every bot computer each time it starts. Bots can read it, so leave out passwords and keys. Docker computers have no root, so apt install fails there.`,
     failed: t`Could not save setup script`,
   };
 }

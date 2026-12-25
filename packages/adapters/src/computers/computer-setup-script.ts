@@ -7,13 +7,7 @@ const LAUNCH_TIMEOUT_MS = 15_000;
 const LOG = "/tmp/rakazo-setup-script.log";
 const LOCK = "/tmp/rakazo-setup-script.lock";
 
-const RUN = [
-  `: >${LOG}`,
-  // Past 1 MB the output is read and dropped, so a noisy script neither fills the disk nor stops.
-  'timeout --kill-after=10s 30m bash -lc "$1" ' +
-    `> >(trap "" TERM; { head -c 1000000; exec cat >/dev/null; } >>${LOG}) 2>&1`,
-  `echo "Setup script ended with status $?" >>${LOG}`,
-].join("\n");
+const RUN = `timeout --kill-after=10s 30m bash -lc "$1" >${LOG} 2>&1`;
 
 // It opens no background-work marker, so it never keeps the computer awake. A start while the last
 // run is still going leaves that run alone; -o keeps services the script starts from holding the lock.

@@ -346,7 +346,7 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
   state.setupScript = "";
   queryClient.clear();
   await render();
-  await press(container.querySelector('[data-row="Setup script: Off"] button')!);
+  await press(container.querySelector('[data-row="Setup script"] button')!);
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/space/setup-script",
     params: { spaceId: "space-other" },

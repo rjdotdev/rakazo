@@ -165,7 +165,7 @@ start working before it finishes. It never runs on a person's own computer.
 
 - It runs as the bots' own user, so bots can read it. Keep passwords and keys out of it. Docker
   computers have no root: `apt install` fails there, while `uv tool install` works.
-- It stops after 30 minutes. Its output goes to `/tmp/rakazo-setup-script.log` (first 1 MB).
+- It stops after 30 minutes. Its output goes to `/tmp/rakazo-setup-script.log`.
 - It does not keep the computer awake. Sleep can cut a long install off; it starts again at the
   next start, so let it skip what is already installed.
 

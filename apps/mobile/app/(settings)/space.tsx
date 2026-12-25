@@ -60,11 +60,7 @@ export default function SpaceSettings() {
     onFailed: () => Alert.alert(t`Could not change browser`),
   });
   const picker = browser && computerBrowserPicker(browser, changeBrowser);
-  const {
-    data: setupScript,
-    error: setupScriptError,
-    refetch: refetchSetupScript,
-  } = useQuery(
+  const { data: setupScript } = useQuery(
     { ...rpcQuery("spaceSettings/setupScript", undefined, space), enabled: isSpace },
     queryClient,
   );
@@ -103,8 +99,7 @@ export default function SpaceSettings() {
       void refetch();
       void refetchComputerSize();
       void refetchBrowser();
-      void refetchSetupScript();
-    }, [isSpace, refetch, refetchComputerSize, refetchBrowser, refetchSetupScript]),
+    }, [isSpace, refetch, refetchComputerSize, refetchBrowser]),
   );
 
   if (!isSpace) return null;
@@ -220,21 +215,10 @@ export default function SpaceSettings() {
           <SettingsRow
             accessibilityRole="button"
             title={setupScriptText().label}
-            value={setupScript.script ? t`On` : t`Off`}
             chevron="right"
             onPress={() =>
               router.push({ pathname: "/space/setup-script", params: { spaceId: space } })
             }
-          />
-        </SettingsGroup>
-      ) : setupScript === undefined && setupScriptError ? (
-        <SettingsGroup>
-          <SettingsRow
-            accessibilityRole="button"
-            title={setupScriptText().label}
-            value={t`Retry`}
-            detail={errorText(setupScriptError, t`Could not load`)}
-            onPress={() => void refetchSetupScript()}
           />
         </SettingsGroup>
       ) : null}
