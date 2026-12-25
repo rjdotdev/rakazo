@@ -5,17 +5,14 @@ const HOUR_MS = 3_600_000;
 /** iOS counts calendar time from 2001. */
 const APPLE_EPOCH_SECONDS = 978_307_200;
 
+type NewEvent = { title: string | undefined; startDate: Date; endDate: Date; allDay: boolean };
+
 type Phone = {
   os: string;
   locale: string;
   openURL: (url: string) => unknown;
   copy: (text: string) => unknown;
-  createEvent: (event: {
-    title: string | undefined;
-    startDate: Date;
-    endDate: Date;
-    allDay: boolean;
-  }) => unknown;
+  createEvent: (event: NewEvent) => unknown;
   /** Puts text in the message box; null where the chat is not with one bot. */
   offer: ((text: string) => void) | null;
   failed: () => void;
@@ -77,6 +74,20 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
       ...(offer ? [action(t`Call with Bot`, () => offer(t`Call ${value}`))] : []),
     ],
   };
+}
+
+/** Opens the phone's event editor, asking for calendar access first where it needs that. */
+export async function openEventEditor(
+  event: NewEvent,
+  calendar: {
+    requestCalendarPermissionsAsync: () => Promise<{ granted: boolean }>;
+    createEventInCalendarAsync: (event: NewEvent) => Promise<unknown>;
+  },
+  needsAccess: boolean,
+  refused: () => void,
+) {
+  if (needsAccess && !(await calendar.requestCalendarPermissionsAsync()).granted) return refused();
+  await calendar.createEventInCalendarAsync(event);
 }
 
 /** Everyone the link writes to, hidden copies too, so none goes unseen. */

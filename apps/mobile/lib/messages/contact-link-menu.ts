@@ -7,7 +7,7 @@ import { useDateLocale } from "../i18n/i18n";
 import { useResolvedAppearance } from "../native/native";
 import { iosAtLeast } from "../native/native-controls";
 import { useThreadReadOnly } from "../thread/thread-read-only";
-import { contactLinkMenu } from "./contact-link-actions";
+import { contactLinkMenu, openEventEditor } from "./contact-link-actions";
 import { presentMessageActionSheet } from "./message-action-sheet";
 
 /** Opens the menu for a phone number, email address or date in a bot's message. */
@@ -28,20 +28,18 @@ export function useContactLinkMenu(oneBot: boolean) {
           locale,
           openURL: (target) => Linking.openURL(target),
           copy: (text) => Clipboard.setStringAsync(text),
-          createEvent: async (event) => {
-            const calendar = await import("expo-calendar/legacy");
-            // Before iOS 17 the event editor opens only with calendar access.
-            if (
-              Platform.OS === "ios" &&
-              !iosAtLeast(17) &&
-              !(await calendar.requestCalendarPermissionsAsync()).granted
-            )
-              return Alert.alert(
-                t`Calendar access is off`,
-                t`Allow calendar access for this app in Settings, then try again.`,
-              );
-            await calendar.createEventInCalendarAsync(event);
-          },
+          createEvent: async (event) =>
+            openEventEditor(
+              event,
+              await import("expo-calendar/legacy"),
+              // From iOS 17 on, and on Android, the editor needs no calendar access.
+              Platform.OS === "ios" && !iosAtLeast(17),
+              () =>
+                Alert.alert(
+                  t`Calendar access is off`,
+                  t`Allow calendar access for this app in Settings, then try again.`,
+                ),
+            ),
           offer,
           failed,
         },

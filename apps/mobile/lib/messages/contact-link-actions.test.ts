@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { contactLinkMenu } from "./contact-link-actions";
+import { contactLinkMenu, openEventEditor } from "./contact-link-actions";
 
 function open(url: string, options: { os?: string; oneBot?: boolean; title?: string } = {}) {
   const phone = {
@@ -92,6 +92,26 @@ it("gives each platform an event on only the marked day", async () => {
   expect(android.openURL).toHaveBeenCalledWith(
     `content://com.android.calendar/time/${day.getTime()}`,
   );
+});
+
+it("asks for calendar access only where the event editor needs it, and stops when refused", async () => {
+  const event = {
+    title: "Dentist visit",
+    startDate: new Date(),
+    endDate: new Date(),
+    allDay: true,
+  };
+  const add = async (needsAccess: boolean, granted: boolean) => {
+    const ask = vi.fn(async () => ({ granted }));
+    const create = vi.fn(async () => undefined);
+    const refused = vi.fn();
+    const calendar = { requestCalendarPermissionsAsync: ask, createEventInCalendarAsync: create };
+    await openEventEditor(event, calendar, needsAccess, refused);
+    return [ask, create, refused].map((call) => call.mock.calls.length);
+  };
+  expect(await add(false, false)).toEqual([0, 1, 0]);
+  expect(await add(true, true)).toEqual([1, 1, 0]);
+  expect(await add(true, false)).toEqual([1, 0, 1]);
 });
 
 it("reports an action that fails, and has no menu for a date that does not exist", async () => {
