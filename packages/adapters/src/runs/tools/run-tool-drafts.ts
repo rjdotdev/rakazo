@@ -54,7 +54,7 @@ export async function readDraftFacts(
   if (!paths.length) return undefined;
   const read = connectorFileReader(ctx, call);
   const files: OutgoingDraftFile[] = [];
-  const hashes: string[] = [];
+  const hashes: Record<string, string> = {};
   let size = 0;
   for (const path of paths) {
     try {
@@ -63,21 +63,21 @@ export async function readDraftFacts(
       if (draft && size > DRAFT_FILES_MAX_BYTES)
         throw new Error("The attached files are too large to send together.");
       files.push(file);
-      hashes.push(file.hash);
+      hashes[path] = file.hash;
     } catch (error) {
       // A computer that fails to start stops the run, which then tries again.
       ctx.context.signal.throwIfAborted();
       // The upload reads it again and stops the send.
       if (approved) return undefined;
       if (draft) return { error: error instanceof Error ? error.message : String(error) };
-      hashes.push("");
+      hashes[path] = "";
     }
   }
   card.fileHashes = hashes;
-  if (draft && paths.length === attached.length) card.draftFacts = { ...card.draftFacts, files };
+  if (draft) card.draftFacts = { ...card.draftFacts, files };
   if (!approved) return undefined;
   const shown = await loadShownFiles(ctx.deps.prisma, ctx.run, effect.id);
-  if (hashes.join() === shown?.join()) return undefined;
+  if (paths.every((path) => hashes[path] === shown?.[path])) return undefined;
   card.reviewReason = FILE_CHANGED;
   restoreOccurrence(ctx, call);
   return "changed";
@@ -179,21 +179,18 @@ export async function recordShownFiles(
 }
 
 /**
- * Reads the files a connector uploads. When the person approved an email that attached them, each
- * has to be the file its card was made for, in the same order; any other stops the call before it
- * sends.
+ * Reads the files a connector uploads. When the person approved an email that attached one, it
+ * has to be the file its card was made for; any other stops the call before it sends.
  */
 export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   const read = connectorFileReader(ctx, call);
   const effect = call.applied?.effect;
   let shown: ReturnType<typeof loadShownFiles> | undefined;
-  let next = 0;
   return async (path: string): Promise<ComputerFile> => {
     if (effect?.status !== "approved") return read(path);
     shown ??= loadShownFiles(ctx.deps.prisma, ctx.run, effect.id);
-    const hashes = await shown;
-    if (!hashes) return read(path);
-    const expected = hashes[next++];
+    const expected = (await shown)?.[path];
+    if (expected === undefined) return read(path);
     const file = await bestEffort("read an approved email file", read(path));
     if (file && draftFile(file).hash === expected) return file;
     throw new Error(DRAFT_FILE_CHANGED);

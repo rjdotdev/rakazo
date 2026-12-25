@@ -75,8 +75,8 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
   /** What a draft card shows that its arguments alone do not say. */
   draftFacts?: Pick<OutgoingDraft, "files" | "signature">;
-  /** Hashes of the files an email attaches, kept with its card to check again before sending. */
-  fileHashes?: string[];
+  /** By path, the hash of each file an email attaches, to check again before sending. */
+  fileHashes?: Record<string, string>;
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.

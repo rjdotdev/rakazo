@@ -38,8 +38,8 @@ const checkpointRequest = z.object({
   introEffects: z
     .array(z.object({ id: z.string(), kind: z.string(), idempotencyKey: z.string() }))
     .optional(),
-  /** By effect, the hash of each file an email's approval card was made for; "" when unreadable. */
-  shownFiles: z.record(z.string(), z.array(z.string())).optional(),
+  /** By effect and path, the hash of each file an email's card was made for; "" when unreadable. */
+  shownFiles: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
 type CheckpointRun = { id: string; spaceId: string };
@@ -61,7 +61,7 @@ export async function loadShownFiles(
   prisma: Pick<PrismaClient, "externalEffect">,
   run: CheckpointRun,
   effectId: string,
-): Promise<string[] | undefined> {
+): Promise<Record<string, string> | undefined> {
   return (await loadCheckpointRequest(prisma, run)).shownFiles?.[effectId];
 }
 
@@ -70,7 +70,7 @@ export async function saveShownFiles(
   tx: Prisma.TransactionClient,
   run: CheckpointRun,
   effectId: string,
-  hashes: string[],
+  hashes: Record<string, string>,
 ): Promise<void> {
   const saved = await loadCheckpointRequest(tx, run);
   const request = { ...saved, shownFiles: { ...saved.shownFiles, [effectId]: hashes } };

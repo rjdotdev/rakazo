@@ -103,7 +103,7 @@ describe("draft card facts", () => {
   ])("keeps the full approval card, but remembers the file, for %j", async (extra) => {
     const { draft, options } = await card({ ...email, ...extra });
     expect(draft).toBeUndefined();
-    expect(options.fileHashes).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
+    expect(options.fileHashes).toEqual({ "a.pdf": expect.stringMatching(/^[a-f0-9]{64}$/) });
   });
 
   it("shows a signature the bot asked for or the schema turns on, never an unstated default", async () => {

@@ -552,6 +552,13 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       ],
     },
     {
+      email: "sent after another app's file",
+      tools: [
+        { tool_slug: "GOOGLEDRIVE_UPLOAD_FILE", arguments: { attachment: ["reports/notes.txt"] } },
+        { tool_slug: SEND, arguments: { ...full, attachment: ["reports/q4.pdf"] } },
+      ],
+    },
+    {
       email: "that is a reply",
       tools: [
         {
