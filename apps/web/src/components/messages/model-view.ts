@@ -15,11 +15,8 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { ViewHelper } from "three/addons/helpers/ViewHelper.js";
-import { LineMaterial } from "three/addons/lines/LineMaterial.js";
-import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
-import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
 import type { ModelCut } from "./model-file";
-import { cutOutline, cutPlane, hitModel, meshesIn, modelTriangles, readModel } from "./model-file";
+import { cutPlane, hitModel, meshesIn, readModel } from "./model-file";
 
 const FIELD_OF_VIEW = 40;
 /** Room the zoom, cut and reset buttons take below the axes. */
@@ -31,7 +28,7 @@ export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 /** Draws a model file in `frame`, to turn and zoom; rejects a file that cannot be shown. */
 export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeType: string) {
   const model = await readModel(bytes, mimeType);
-  const triangles = modelTriangles(model);
+  model.updateMatrixWorld(true);
   const bounds = new Box3().setFromObject(model, true);
   const { center, radius } = bounds.getBoundingSphere(new Sphere());
   if (!(radius > 0 && radius < Number.POSITIVE_INFINITY)) throw new Error("Model has no surface");
@@ -50,32 +47,26 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
   const light = new DirectionalLight(0xffffff, 2.4);
   light.position.set(-0.25, 1, 1);
   camera.add(light, light.target);
-  const outline = new LineSegments2(
-    new LineSegmentsGeometry(),
-    new LineMaterial({ color: 0xe08a2e, linewidth: 2.5 }),
-  );
-  outline.visible = false;
-  const scene = new Scene().add(
-    model,
-    camera,
-    outline,
-    new HemisphereLight(0xffffff, 0x8088a0, 0.8),
-  );
+  const scene = new Scene().add(model, camera, new HemisphereLight(0xffffff, 0x8088a0, 0.8));
 
   // Seen through the cut, the inside of a closed surface is what a solid's cut face covers, so
   // painting it flat fills the face without building one.
-  const cutting = { value: false };
+  // The cut's edge is orange, capped in width so surfaces nearly level with the cut stay plain.
   const materials = new Set(meshesIn(model).flatMap(({ material }) => material));
   for (const material of materials) {
     material.side = DoubleSide;
     // Bare metal is black without surroundings to reflect.
     if (material instanceof MeshStandardMaterial) material.metalness = 0;
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.cutting = cutting;
-      shader.fragmentShader = `uniform bool cutting;\n${shader.fragmentShader.replace(
+      shader.fragmentShader = shader.fragmentShader.replace(
         "#include <dithering_fragment>",
-        "#include <dithering_fragment>\nif (cutting && !gl_FrontFacing) gl_FragColor = vec4(0.76, 0.8, 0.88, 1.0);",
-      )}`;
+        `#include <dithering_fragment>
+#if NUM_CLIPPING_PLANES > 0
+  if (!gl_FrontFacing) gl_FragColor = vec4(0.76, 0.8, 0.88, 1.0);
+  float toCut = clippingPlanes[0].w - dot(vClipPosition, clippingPlanes[0].xyz);
+  if (toCut < min(2.0 * fwidth(toCut), 0.006 * length(vClipPosition))) gl_FragColor = vec4(0.88, 0.54, 0.18, 1.0);
+#endif`,
+      );
     };
   }
 
@@ -132,14 +123,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
     resetView: () => controls.reset(),
     setCut(next: ModelCut | null) {
       cut = next;
-      cutting.value = Boolean(cut);
       for (const material of materials) material.clippingPlanes = cut ? [cutPlane(cut)] : null;
-      const lines = cut ? cutOutline(triangles, cut) : [];
-      outline.visible = lines.length > 0;
-      if (lines.length) {
-        outline.geometry.dispose();
-        outline.geometry = new LineSegmentsGeometry().setPositions(lines);
-      }
       draw();
     },
     /** The visible spot at a place on the canvas, in pixels from its top left corner. */
