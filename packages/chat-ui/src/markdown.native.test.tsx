@@ -335,11 +335,11 @@ async function pressLink(url: string) {
   });
 }
 
-/** The style the native view gives this URL: it tries the longest pattern first. */
+/** The style the native view gives this URL: the first variant whose pattern matches. */
 function variantFor(url: string) {
-  return Object.entries(nativeProps().markdownStyle?.linkVariants ?? {})
-    .sort(([a], [b]) => b.length - a.length)
-    .find(([pattern]) => new RegExp(pattern).test(url))?.[1];
+  return Object.entries(nativeProps().markdownStyle?.linkVariants ?? {}).find(([pattern]) =>
+    new RegExp(pattern).test(url),
+  )?.[1];
 }
 
 const image = (url: string, placement: MarkdownImageOccurrence["placement"] = "inline") => ({

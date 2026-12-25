@@ -15,16 +15,27 @@ describe("publicTaskView", () => {
       ],
       [
         { id: "m1", blocks: [{ kind: "text", text: "First" }, { kind: "progress" }] },
-        { id: "m2", blocks: [{ kind: "text", text: " Second [+1 415](phone:+1415) " }] },
+        { id: "m2", blocks: [{ kind: "text", text: " Second " }] },
       ],
     );
     expect(view).toMatchObject({
       status: "completed",
-      output: "First\n\nSecond +1 415",
+      output: "First\n\nSecond",
       question: null,
       error: null,
       updated_at: later.toISOString(),
     });
+  });
+
+  it("gives marked phone numbers and dates as their words and keeps other links", () => {
+    const text =
+      'Call [+1 415](phone:+1415) by [Friday](event:2026-12-18 "Dentist visit"), see [docs](https://example.test).';
+    const view = publicTaskView(
+      task,
+      [{ status: "completed", updatedAt: at }],
+      [{ id: "m1", blocks: [{ kind: "text", text }] }],
+    );
+    expect(view.output).toBe("Call +1 415 by Friday, see [docs](https://example.test).");
   });
 
   it("shows what a waiting task asks", () => {
