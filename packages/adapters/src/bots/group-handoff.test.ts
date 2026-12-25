@@ -132,6 +132,20 @@ describe("group handoff ownership", () => {
     );
   });
 
+  it("limits whoever takes over comments on a page to the same parts of it", async () => {
+    const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "Plan" }];
+    const comments = { kind: "page_edit", pageId: "page-1", version: 1, spots };
+    const { deps, messageCreate } = harness([comments, { kind: "text", text: "Shorter" }]);
+    await handoffToGroupBot(deps as never, run, "group-1", { bot_id: "bot-b", message: "Do it" });
+    expect(messageCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          blocks: [comments, expect.objectContaining({ kind: "handoff" })],
+        }),
+      }),
+    );
+  });
+
   it("does not hand off from an attempt a newer claim superseded", async () => {
     const { deps, runCreate, tx } = harness([{ kind: "text", text: "user request" }]);
     tx.run.findUnique.mockResolvedValue({

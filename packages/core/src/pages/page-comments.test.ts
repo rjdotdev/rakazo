@@ -1,11 +1,14 @@
 import { expect, it } from "vitest";
 import {
   followPageComments,
+  pageComment,
   pageCommentPick,
   pageCommentPlaces,
   pageCommentsMessage,
   pageEditInput,
+  pageEditProgress,
   pageScrollTop,
+  withPageComment,
 } from "./page-comments.js";
 import { changedPageMarks, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
@@ -118,4 +121,50 @@ it("outlines the commented block as a whole and other new blocks by their innerm
   expect(starts([before[1]!])).toEqual([10, 57]);
   expect(starts([])).toEqual([15, 57]);
   expect(changedPageMarks(before, before)).toEqual([]);
+});
+
+it("keeps one message to one page and at most 64 comments, replacing the one it edits", () => {
+  const at = (start: number, on = page) =>
+    pageComment(on, { spot: { ...spot, start, end: start + 5 } }, ` note ${start} `);
+  const cited = comment({ pick: undefined, text: "Cited" });
+  const first = at(0);
+  expect(first.comment).toBe("note 0");
+  expect(withPageComment([first, cited], at(200), first)).toEqual({
+    citations: [at(200), cited],
+  });
+  const full = Array.from({ length: 64 }, (_, index) => at(index));
+  expect(withPageComment([...full, cited], at(100))).toEqual({ full: true });
+  expect(withPageComment(full, { ...at(3), comment: "new" })).toMatchObject({
+    citations: { 3: { comment: "new" }, length: 64 },
+  });
+  expect(withPageComment([first], at(0, { id: "p2", title: "Budget" }))).toEqual({
+    otherPage: "Plan",
+  });
+});
+
+it("follows the turn the newest comments started, to its reply", () => {
+  const asked = {
+    role: "user",
+    runId: "run-1" as string | undefined,
+    blocks: [{ kind: "page_edit" as const, pageId: "p1", version: 1, spots: [spot] }],
+  };
+  const said = (text: string, runId = "run-1") => ({
+    role: "bot",
+    runId,
+    blocks: [{ kind: "text" as const, text }],
+  });
+  const later = { role: "user", runId: "run-2", blocks: [{ kind: "text" as const, text: "Hi" }] };
+  const run = { id: "run-1", botId: "bot-1" };
+  expect(pageEditProgress([asked], [run], "p1")).toEqual({ run });
+  expect(pageEditProgress([asked], [run], "p2")).toBeNull();
+  expect(pageEditProgress([asked, said("Done.")], [], "p1")).toEqual({ reply: said("Done.") });
+  // Stopped or failed: nothing was said, and the chat shows why.
+  expect(pageEditProgress([asked], [], "p1")).toBeNull();
+  expect(pageEditProgress([asked, said("Done."), later], [], "p1")).toBeNull();
+  // Waiting behind another turn, the message does not name its own.
+  const waiting = { ...asked, runId: undefined };
+  expect(pageEditProgress([waiting], [{ ...run, id: "run-0" }], "p1")).toMatchObject({
+    run: { id: "run-0" },
+  });
+  expect(pageEditProgress([waiting, later], [{ ...run, id: "run-2" }], "p1")).toBeNull();
 });

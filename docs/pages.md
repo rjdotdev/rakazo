@@ -22,6 +22,29 @@ Ticks and notes you add on a page stay there for you, on every device. Each pers
 shared with keeps their own, and the bot can read yours when you ask about them. On a page opened
 from a link, they last until it reloads.
 
+## Comment on a page
+
+Point at what you want changed instead of describing it. On a page you own, choose **Comment** at
+the top right, or press Cmd/Ctrl+Shift+C on a computer.
+
+1. Click a chart, table, heading or any other block. You can also select a few words and choose
+   **Comment**.
+2. Write what should change and press Enter. The words stay on the block until you send them.
+3. Comment on as many parts as you like, up to 64. They wait in the message box. Open the list
+   there, or select a comment on the page, to edit or remove it.
+4. Send your next message. Your comments go with it, with or without other text.
+
+On a phone, tap **Comment**, tap a block, save your comment and send them all from the page.
+
+The bot changes only the parts you picked. Numbers, text or data that another part of the page
+uses too stay as they are, and the bot tells you when your request needs more than you picked. If
+the bot is busy, your comments wait for their own turn. If the page changes first and a part you
+commented on is gone, pick it again or remove the comment.
+
+Comments wait in the window where you wrote them and are gone after a reload. On a phone they are
+gone when you close the page. Only the page's owner can comment this way, from the chat the page
+belongs to. Anyone else can [review the page](#review-a-page).
+
 ## Live data
 
 A table, chart or card can show data from your connected apps and refresh it. The bot saves the

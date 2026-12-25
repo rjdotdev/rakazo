@@ -138,10 +138,10 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       },
     });
   }
-  const claim = (runId: string) =>
+  const claim = (runId: string, chat = threadId) =>
     runAsTenant(owner, () =>
       claimSteering(prisma, {
-        threadId,
+        threadId: chat,
         botId,
         runId,
         leaseOwner: "worker-1",
@@ -264,6 +264,17 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     await send({ botId: undefined, groupId: group.id, pageEdit: commentOn("First") });
     const runs = await system.run.findMany({ where: { threadId: group.thread!.id } });
     expect(runs.map((run) => run.botId)).toEqual([botId]);
+
+    // While it works on them, it takes neither more comments nor what comes after.
+    await system.run.update({
+      where: { id: runs[0]!.id },
+      data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
+    });
+    const toGroup = { botId: undefined, groupId: group.id };
+    await send({ ...toGroup, pageEdit: commentOn("Second") });
+    await send({ ...toGroup, text: "After", mentions: [{ kind: "bot", id: botId }] });
+    expect(await claim(runs[0]!.id, group.thread!.id)).toEqual([]);
+    expect(await system.steeringMessage.count({ where: { botId, claimedAt: null } })).toBe(2);
   });
 
   it("sends nothing until AI data sharing is allowed", async () => {
