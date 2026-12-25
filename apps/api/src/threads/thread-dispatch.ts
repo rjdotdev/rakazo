@@ -8,7 +8,7 @@ import type {
 import {
   cancelThreadRuns,
   finishThreadStop,
-  hasHandedOnWork,
+  hasDelegatedWork,
   isStopMessage,
   notifyMemberMessage,
 } from "@rakazo/adapters";
@@ -433,7 +433,7 @@ export async function sendThreadMessage(
           !routineRuns.length &&
           !input.replyQuotes &&
           isStopMessage(input) &&
-          (activeRuns.length > 0 || (await hasHandedOnWork(tx, actor, target.threadId)));
+          (activeRuns.length > 0 || (await hasDelegatedWork(tx, actor, target.threadId)));
         const reserveSourceRun = wakeBot && activeRuns.length === 0 && !stopping;
         const message = await createThreadMessageInTransaction(
           tx,
@@ -575,7 +575,10 @@ export async function sendThreadMessage(
           });
           const runs = active ? [active] : [];
           if (stopping) {
-            const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
+            const stop = await cancelThreadRuns(actor, target, {
+              botId: target.botId,
+              always: !active,
+            })(tx);
             return {
               message,
               alertUserIds,
@@ -716,7 +719,7 @@ export async function sendThreadMessage(
             select: { id: true, taskId: true, botId: true, status: true, userId: true },
           })
         : null;
-      if (working || (stopRequested && (await hasHandedOnWork(tx, actor, target.threadId)))) {
+      if (working || (stopRequested && (await hasDelegatedWork(tx, actor, target.threadId)))) {
         const botId = working?.botId ?? memberBotIds[0]!;
         const runs = working ? [working] : [];
         await touchGroupUpdatedAt(tx, target.groupId);
@@ -741,7 +744,11 @@ export async function sendThreadMessage(
           },
         });
         // Steering is cleared for the members locked above, not the earlier snapshot.
-        const stop = await cancelThreadRuns(actor, { ...target, memberBotIds }, { botId })(tx);
+        const stop = await cancelThreadRuns(
+          actor,
+          { ...target, memberBotIds },
+          { botId, always: !working },
+        )(tx);
         return { message, runs, routineRuns, eventSeq: event.seq, stop };
       }
       if (input.noModel) {

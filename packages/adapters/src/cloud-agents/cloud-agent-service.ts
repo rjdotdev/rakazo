@@ -4,10 +4,13 @@ import { cloudAgentBlockFromPayload } from "@rakazo/core";
 import type { CloudAgent, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
+  assertRunCanWriteHistory,
   createThreadMessageInTransaction,
+  readJsonColumn,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { z } from "zod";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
 import type {
@@ -65,6 +68,19 @@ export async function cloudAgentFor(
 
 export function cloudAgentBlock(agent: CloudAgent) {
   return cloudAgentBlockFromPayload({ ...agent, agentId: agent.id });
+}
+
+/**
+ * Which run asked for each follow-up, by generation. It takes the place of the launch request,
+ * which is used up by then. An older release leaves its follow-ups out.
+ */
+export function followUpAskers(agent: Pick<CloudAgent, "id" | "launchRequest">) {
+  return readJsonColumn(
+    z.record(z.string(), z.string()),
+    agent.launchRequest,
+    { table: "cloud_agents", column: "launchRequest", id: agent.id },
+    { fallback: {} },
+  );
 }
 
 /** Queue an intent only after scope and owner checks. The worker owns remote I/O. */
@@ -187,18 +203,24 @@ export async function executeCloudAgentTool(
         return { error: "Wait for the current cloud agent operation to finish." };
       }
       const { id: _id, ...followup } = cloudAgentReplySchema.parse(args);
-      const updated = await deps.prisma.cloudAgent.updateMany({
-        where: { id: agent.id, version: agent.version },
-        data: {
-          followup,
-          followupDispatchedAt: null,
-          status: "running",
-          generation: { increment: 1 },
-          version: { increment: 1 },
-          nextPollAt: new Date(),
-          errorCount: 0,
-        },
-      });
+      const updated = await deps.prisma.$transaction(async (tx) => {
+        // Stop holds this chat while it looks for work the run handed on.
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${run.threadId} FOR UPDATE`;
+        await assertRunCanWriteHistory(tx, run.id, { lease: runLeaseFor(deps, run.id) });
+        return tx.cloudAgent.updateMany({
+          where: { id: agent.id, version: agent.version },
+          data: {
+            launchRequest: { ...followUpAskers(agent), [agent.generation + 1]: run.id },
+            followup,
+            followupDispatchedAt: null,
+            status: "running",
+            generation: { increment: 1 },
+            version: { increment: 1 },
+            nextPollAt: new Date(),
+            errorCount: 0,
+          },
+        });
+      }, THREAD_LOCK_TRANSACTION_OPTIONS);
       if (!updated.count) return { error: "Cloud agent changed; check its status and try again." };
     } else if (name === "cloud_agent_cancel") {
       await deps.prisma.cloudAgent.update({
@@ -222,7 +244,7 @@ export async function executeCloudAgentTool(
 
 /** The row is the outbox; queue failure leaves recoverable intent for the reconciler. */
 export async function enqueueCloudAgent(
-  deps: Pick<CloudAgentDeps, "jobs">,
+  deps: { jobs: Pick<JobPublisher, "enqueue"> },
   agentId: string,
   availableAt?: Date,
 ) {

@@ -60,7 +60,7 @@ export async function currentBotMessageHop(
 }
 
 export async function loadBotMessageContext(
-  prisma: Pick<PrismaClient, "message" | "run">,
+  prisma: PrismaClient,
   sourceMessageId: string | null | undefined,
 ) {
   if (!sourceMessageId) return undefined;

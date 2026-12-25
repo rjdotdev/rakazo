@@ -15,12 +15,14 @@ import {
   withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { enqueueCloudAgent } from "../../cloud-agents/cloud-agent-service.js";
 import { screenLeaseIdForRun } from "../../computers/computer-execution-lease.js";
 import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import { wakeRun } from "../wakeups/wake-run.js";
-import { handedOnWork } from "./handed-on-work.js";
+import { startNextRunWaitingOnChat } from "./chat-wait.js";
+import { findDelegatedWork } from "./delegated-work.js";
 
 type StopTarget =
   | { kind: "bot"; botId: string; threadId: string }
@@ -92,7 +94,7 @@ export async function stopThreadRuns(
 export function cancelThreadRuns(
   actor: Pick<Actor, "spaceId" | "userId">,
   target: StopTarget,
-  note?: { botId: string },
+  note?: { botId: string; always?: boolean },
   scope?: StopScope,
 ) {
   // Background helpers this chat started work in threads of their own.
@@ -114,13 +116,19 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const handedOn = scope
-      ? { runs: [], agents: [] }
-      : await handedOnWork(tx, actor, target.threadId);
-    const handedOnIds = handedOn.runs.map((run) => run.id);
-    for (const threadId of [...new Set(handedOn.runs.map((run) => run.threadId))].sort()) {
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    let handedOn: Awaited<ReturnType<typeof findDelegatedWork>> = { runs: [], agents: [] };
+    const locked = new Set([target.threadId]);
+    // Handing work on locks the sender's chat, so once every chat found is locked nothing is added.
+    for (let unlocked = scope ? [] : [target.threadId]; unlocked.length; ) {
+      handedOn = await findDelegatedWork(tx, actor, target.threadId);
+      const found = [...handedOn.runs, ...handedOn.agents].map((work) => work.threadId);
+      unlocked = [...new Set(found)].filter((threadId) => !locked.has(threadId)).sort();
+      for (const threadId of unlocked) {
+        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+        locked.add(threadId);
+      }
     }
+    const handedOnIds = handedOn.runs.map((run) => run.id);
     const where = {
       ...(handedOnIds.length ? { OR: [work, { id: { in: handedOnIds } }] } : work),
       status: runStatusSources("cancelled"),
@@ -149,7 +157,7 @@ export function cancelThreadRuns(
     }
     for (const { id, generation } of handedOn.agents) {
       await tx.cloudAgent.updateMany({
-        where: { id, status: "running" },
+        where: { id, generation, status: "running" },
         // The agent's next poll cancels it. A generation already woken for starts no turn.
         data: {
           cancelRequested: true,
@@ -207,7 +215,7 @@ export function cancelThreadRuns(
     ];
     const notes = [
       ...routineNotes,
-      ...(note && (handedOn.agents.length || cancelled.some((run) => !named(run)))
+      ...(note && (note.always || handedOn.agents.length || cancelled.some((run) => !named(run)))
         ? [{ botId: note.botId, text: STOPPED_BY_MESSAGE_NOTE }]
         : []),
     ];
@@ -238,7 +246,8 @@ export function cancelThreadRuns(
     }
     // A person's message waiting on a handed-on run still gets its turn in that chat.
     const continuationRunIds: string[] = [];
-    for (const run of cancelled.filter((run) => handedOnIds.includes(run.id))) {
+    const handedOnRuns = cancelled.filter((run) => handedOnIds.includes(run.id));
+    for (const run of handedOnRuns) {
       const next = await continueUnansweredSteering(tx, run);
       if (next) continuationRunIds.push(next);
     }
@@ -249,6 +258,8 @@ export function cancelThreadRuns(
       leases,
       eventSeqs,
       continuationRunIds,
+      handedOnRuns,
+      agents: handedOn.agents,
       stoppedHelpers: cancelled.filter((run) => run.trigger === BACKGROUND_HELPER_TRIGGER),
     };
   };
@@ -269,11 +280,14 @@ export async function finishThreadStop(
     leases,
     eventSeqs,
     continuationRunIds,
+    handedOnRuns,
+    agents,
     stoppedHelpers,
   }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
 ) {
   // The events are durable; subscribers refetch from their persisted cursor.
   for (const [threadId, seq] of eventSeqs) await deps.events.notify(threadId, seq);
+  for (const { id } of agents) await enqueueCloudAgent(deps, id);
   if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   for (const helper of stoppedHelpers) {
     await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
@@ -324,4 +338,5 @@ export async function finishThreadStop(
   );
   await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
   await Promise.all(continuationRunIds.map((runId) => wakeRun(deps.jobs, runId)));
+  await Promise.all(handedOnRuns.map((run) => startNextRunWaitingOnChat(deps, run)));
 }

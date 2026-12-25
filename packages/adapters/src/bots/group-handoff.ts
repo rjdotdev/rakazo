@@ -12,7 +12,7 @@ import {
   renderGroupMembersContext,
   resolveBotAddress,
 } from "@rakazo/core";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   appendEventInTransaction,
   assertRunCanWriteHistory,
@@ -21,6 +21,7 @@ import {
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -53,7 +54,7 @@ export async function handoffToGroupBot(
     return { error: `message must contain 1 to ${BOT_MESSAGE_MAX_LENGTH} characters` } as const;
   }
   if (text.length > BOT_MESSAGE_MAX_LENGTH) return { error: BOT_MESSAGE_TOO_LONG } as const;
-  const committed = await deps.prisma.$transaction(async (tx) => {
+  const handOff = async (tx: Prisma.TransactionClient) => {
     try {
       await lockSpaceGroup(tx, run, groupId);
     } catch (error) {
@@ -265,7 +266,11 @@ export async function handoffToGroupBot(
       inGroup,
       groupName: group.name,
     } as const;
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  };
+  // It locks two chats, so it can meet a Stop that locks them the other way round.
+  const committed = await withTransactionRetry(() =>
+    deps.prisma.$transaction(handOff, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
   if ("error" in committed) return committed;
   await deps.events.notify(committed.threadId, committed.eventSeq);
   await wakeRun(deps.jobs, committed.runId);

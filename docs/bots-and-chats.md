@@ -43,8 +43,9 @@ the bot hides it until you restore the bot; bots people already made from it sta
 ## Talk to it
 
 Type in the composer and press Enter. You can keep chatting while a bot works, and **Stop** ends
-the current run. It also stops the work this chat handed to other bots for you and the coding agents
-it started; typing **stop** does the same, even after the bot has replied.
+the current run. It also stops the work this chat handed to other bots for you, whatever they handed
+on in turn, and the coding agents any of them started. Typing **stop** does the same, even after the
+bot has replied.
 
 - **Attach file** adds files and images. If the bot's model can't read images, you can still
   send the picture as a file for the bot to work with.
