@@ -57,20 +57,8 @@ export function orderEffectChange(
   };
 }
 
-/** The answered card with what was picked, by name and title only. */
-export function orderBlockChange(ask: Ask, { card, shipTo }: OrderChange): Partial<Ask> {
-  const { order, text } = ask;
-  if (!order) return {};
-  return {
-    order: {
-      ...order,
-      ...(card && { card: { name: card.name, title: card.title } }),
-      ...(shipTo && {
-        shipTo: { name: shipTo.name, title: shipTo.title, onPage: false },
-        changed: true as const,
-      }),
-    },
-    // Apps that don't draw the order read the card's name in the title.
-    ...(card && order.card && { text: text.replace(order.card.title, () => card.title) }),
-  };
+/** The answered card names the saved card it was paid with. */
+export function orderBlockChange({ order }: Ask, { card, shipTo }: OrderChange): Partial<Ask> {
+  if (!order || !card || shipTo) return {};
+  return { order: { ...order, card: { name: card.name, title: card.title } } };
 }

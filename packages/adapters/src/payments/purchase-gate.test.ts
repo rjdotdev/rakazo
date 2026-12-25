@@ -27,7 +27,7 @@ function contextWith(
     bot: { id: "b" },
     context: { signal: new AbortController().signal },
     providers: { browser: { purchaseCheck: check } },
-    state: { walletHosts: new Set<string>() },
+    state: { walletHosts: new Set<string>(), effects: {} },
     secrets: [],
     computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({ id: "c" }) },
     ...overrides,

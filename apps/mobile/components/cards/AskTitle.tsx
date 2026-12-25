@@ -50,7 +50,6 @@ export function AskTitle({
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
-  const site = block.order?.site;
   const menu =
     onAnswer &&
     block.status !== "answered" &&
@@ -70,9 +69,7 @@ export function AskTitle({
           ? t`Send email?`
           : block.instructionUpdate
             ? t`Update instructions?`
-            : block.order?.card
-              ? t`Pay on ${site}?`
-              : plainAskTitle(block.text ?? "")}
+            : plainAskTitle(block.text ?? "")}
       </Text>
       {menu ? <ApprovalMenu block={block} onAnswer={onAnswer} /> : null}
     </View>

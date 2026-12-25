@@ -454,7 +454,7 @@ function isExpiredResult(result: unknown): boolean {
 }
 
 /** The person picked another address on a payment card instead of refusing the payment. */
-function isOrderChange(result: unknown): boolean {
+export function isOrderChange(result: unknown): result is { error: string } {
   return (
     typeof result === "object" &&
     result !== null &&

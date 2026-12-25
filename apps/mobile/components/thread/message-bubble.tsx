@@ -54,7 +54,6 @@ import { RoutineApprovalDetail } from "../cards/routine-approval-detail";
 import {
   formatApprovalAnswer,
   isSettledApproval,
-  paymentStatus,
   SettledApprovalRow,
 } from "../cards/SettledApprovalRow";
 import { ToolQuestionCard } from "../cards/ToolQuestionCard";
@@ -607,7 +606,9 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                           ? t`Dismissed`
                           : t`Allowed once`
                         : askBlock.receipt
-                          ? paymentStatus(askBlock.answer, askBlock.order)
+                          ? askBlock.answer === "deny"
+                            ? t`Cancelled. Nothing was charged.`
+                            : t`Approved`
                           : formatApprovalAnswer(
                               askBlock.answer,
                               askBlock.actions,

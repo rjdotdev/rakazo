@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
+import { approvalCardExpires, orderItemDetail, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -16,6 +16,7 @@ import {
   catalogApprovalInnerArgs,
   catalogApprovalMatchesLiveRoute,
   catalogApprovalRequest,
+  isOrderChange,
 } from "../../approvals/approval-effect.js";
 import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js";
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
@@ -662,6 +663,9 @@ export async function prepareToolRequest(
     }
   }
   if (PURCHASE_CHECKED_TOOLS.has(name)) {
+    // Read first: the page or a saved item may have changed since, and would key another request.
+    const changed = await changedOrder(ctx, executionId);
+    if (changed) return changed;
     // The approval is written here from what the page says; a model-supplied one is dropped, and an
     // approved replay keeps the one the user saw.
     const {
@@ -732,7 +736,7 @@ export async function prepareToolRequest(
         ? await savedAddress(ctx, String(rest.shipTo).trim())
         : undefined;
     if (shipTo && "error" in shipTo) return shipTo;
-    const detected = approved ?? (await detectPurchase(ctx, name, rest, shipTo?.address));
+    const detected = approved ?? (await detectPurchase(ctx, name, rest));
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
     const purchase = detected;
@@ -763,30 +767,15 @@ export async function prepareToolRequest(
           : purchaseCardSummary(purchase);
       }
     }
-    if (request.fleetSummary && (request.cardUse || (purchase && shipTo))) {
-      const { cardUse, fleetSummary } = request;
+    const { cardUse, fleetSummary } = request;
+    if (purchase && fleetSummary && (cardUse || shipTo)) {
       request.fleetSummary = {
         ...fleetSummary,
-        lines: [
-          ...fleetSummary.lines,
-          ...(purchase && shipTo
-            ? [
-                `Ship to: ${shipTo.title}${purchase.addressShown ? "" : " (address not found on the page)"}`,
-              ]
-            : []),
-        ],
+        lines: [...(shipTo ? [`Ship to: ${shipTo.title}`] : []), ...fleetSummary.lines],
         order: {
           botId: ctx.bot.id,
-          site: purchase?.site ?? new URL(cardUse!.site).host,
           ...(cardUse && { card: { name: cardUse.card, title: cardUse.title } }),
-          ...(purchase &&
-            shipTo && {
-              shipTo: {
-                name: shipTo.name,
-                title: shipTo.title,
-                onPage: purchase.addressShown === true,
-              },
-            }),
+          ...(shipTo && { shipTo }),
         },
       };
     }
@@ -822,16 +811,27 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
 }
 
-/** The saved contact an order ships to, with the lines its checkout page should show. */
+/** What the person chose on this resumed call's payment card, when that was another address. */
+async function changedOrder(ctx: RunContext, executionId: string) {
+  const pending = ctx.state.effects.restoredPending;
+  if (!pending || pending.executionId !== executionId) return undefined;
+  const { fingerprint, occurrence } = pending;
+  const effect = await ctx.deps.prisma.externalEffect.findUnique({
+    where: { idempotencyKey: occurrence ? `${fingerprint}:${occurrence}` : fingerprint },
+    select: { result: true },
+  });
+  return isOrderChange(effect?.result) ? effect.result : undefined;
+}
+
+/** The saved contact the bot says an order ships to. */
 async function savedAddress(ctx: RunContext, name: string) {
   const [item] = await listVaultItems(ctx.deps.prisma, ctx.deps.secretStore, ctx.run, name);
-  const { line1, postalCode } = item?.preview?.contact ?? {};
-  if (!item || !line1)
+  if (!item || !orderItemDetail("contact", item.preview))
     return refusal(
       "contact_not_found",
       "shipTo names no saved contact with an address. Check list_secrets.",
     );
-  return { name, title: item.title, address: [line1, ...(postalCode ? [postalCode] : [])] };
+  return { name, title: item.title };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

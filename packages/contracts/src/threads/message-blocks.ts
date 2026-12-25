@@ -129,27 +129,22 @@ const SavedItemChoice = z.object({ name: BotSecretName, title: z.string() });
  */
 export const AskOrder = z.object({
   botId: Id,
-  site: z.string(),
   card: SavedItemChoice.optional(),
-  /** `onPage`: the checkout page shows this contact's address. */
-  shipTo: SavedItemChoice.extend({ onPage: z.boolean() }).optional(),
-  /** Answered with another address, so nothing was paid and the bot updates the checkout. */
-  changed: z.literal(true).optional(),
+  /** Named by the bot; the checkout page is not checked for it. */
+  shipTo: SavedItemChoice.optional(),
 });
 export type AskOrder = z.infer<typeof AskOrder>;
 
 const OrderAnswer = z.strictObject({
-  order: z.strictObject({
-    /** `savedAt`: when the card the person was shown was last saved. */
-    card: z.strictObject({ name: BotSecretName, savedAt: z.string() }).optional(),
-    shipTo: BotSecretName.optional(),
-  }),
+  order: z
+    .strictObject({
+      /** `savedAt`: when the card the person was shown was last saved. */
+      card: z.strictObject({ name: BotSecretName, savedAt: z.string() }).optional(),
+      shipTo: BotSecretName.optional(),
+    })
+    .refine(({ card, shipTo }) => card || shipTo),
 });
 export type OrderPick = z.infer<typeof OrderAnswer>["order"];
-
-export function orderAnswer(order: OrderPick): string {
-  return JSON.stringify({ order });
-}
 
 /** Another card or address picked on a payment card, or nothing for any other answer. */
 export function orderPickOf(answer: string): OrderPick | undefined {

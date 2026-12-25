@@ -1,10 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AskOrder } from "@rakazo/contracts";
-import type { OrderChoice, PickedOrder } from "@rakazo/core";
-import { orderChoices, withCurrentChoice } from "@rakazo/core";
-import { typeScale } from "@rakazo/ui-tokens";
+import type { PickedOrder } from "@rakazo/core";
+import { orderRow } from "@rakazo/core";
 import { useQuery } from "@tanstack/react-query";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import { MenuPicker } from "../ui/menu-picker";
@@ -29,32 +28,23 @@ export function OrderRows({
     { ...rpcQuery("vault/list", {}), enabled: Boolean(onPick) },
     queryClient,
   );
-  const { card, shipTo } = order;
-  const row = (
-    label: string,
-    current: { name: string; title: string },
-    pick: OrderChoice | undefined,
-    type: "card" | "contact",
-    choose: (choice: OrderChoice) => void,
-  ) => {
-    const choices = withCurrentChoice(orderChoices(data, type, order.botId), current);
+  const row = (key: "card" | "shipTo", label: string) => {
+    const found = orderRow(data, order, key, picked);
+    if (!found) return null;
+    const { choices, value, title, pick } = found;
     return onPick && choices.length > 1 ? (
       <MenuPicker
         plain
         label={label}
         disabled={disabled}
-        value={pick?.name ?? current.name}
+        value={value}
         choices={choices.map((choice) => ({ key: choice.name, label: choice.label }))}
-        onChange={(name) => {
-          const choice = choices.find((entry) => entry.name === name);
-          if (choice) choose(choice);
-        }}
+        onChange={(name) => onPick(pick(name))}
       />
     ) : (
-      <ReceiptRow name={label} amount={current.title} />
+      <ReceiptRow name={label} amount={title} />
     );
   };
-  const moved = order.changed || (picked.shipTo && picked.shipTo.name !== shipTo?.name);
   return (
     <View
       style={{
@@ -65,21 +55,8 @@ export function OrderRows({
         borderTopColor: tokens.border,
       }}
     >
-      {shipTo
-        ? row(t`Ship to`, shipTo, picked.shipTo, "contact", (choice) =>
-            onPick?.({ ...picked, shipTo: choice }),
-          )
-        : null}
-      {shipTo && !shipTo.onPage && !moved ? (
-        <Text style={{ color: tokens.mutedForeground, ...typeScale.caption }}>
-          {t`Address not found on the page`}
-        </Text>
-      ) : null}
-      {card
-        ? row(t`Pay with`, card, picked.card, "card", (choice) =>
-            onPick?.({ ...picked, card: choice }),
-          )
-        : null}
+      {row("shipTo", t`Ship to`)}
+      {row("card", t`Pay with`)}
     </View>
   );
 }

@@ -5,62 +5,65 @@ import type {
   OrderPick,
   VaultPreview,
 } from "@rakazo/contracts";
-import { cardExpired, cardTitle, orderAnswer } from "@rakazo/contracts";
+import { cardExpired, cardTitle } from "@rakazo/contracts";
 
-export type OrderChoice = { name: string; label: string; savedAt: string };
+type OrderChoice = { name: string; label: string; savedAt: string };
 
 /** What tells a saved card or address apart, or nothing when no order can use it. */
 export function orderItemDetail(
   type: "card" | "contact",
   preview: VaultPreview | undefined,
-  now = new Date(),
 ): string | undefined {
   const { card, contact } = preview ?? {};
-  if (type === "card") return card && !cardExpired(card, now) ? cardTitle(card) : undefined;
+  if (type === "card") return card && !cardExpired(card, new Date()) ? cardTitle(card) : undefined;
   return contact?.line1
     ? [contact.line1, contact.line2, contact.city].filter(Boolean).join(", ")
     : undefined;
 }
 
-/** The saved cards or addresses a payment card offers: those its bot may use, as it could pay with. */
-export function orderChoices(
+/** What differs from the order as the bot asked it. */
+export type PickedOrder = { card?: OrderChoice; shipTo?: OrderChoice };
+
+/** A row's menu: the saved items its bot may use, and always the one the bot named. */
+export function orderRow(
   items: readonly BotSecretMetadata[],
-  type: "card" | "contact",
-  botId: string,
-  now?: Date,
-): OrderChoice[] {
-  return items.flatMap(({ name, title, updatedAt, auth, policy, allBots, botIds, preview }) => {
-    if (auth?.type !== type || policy === "off") return [];
-    if (allBots === false && !botIds?.includes(botId)) return [];
-    const detail = orderItemDetail(type, preview, now);
+  order: AskOrder,
+  key: "card" | "shipTo",
+  picked: PickedOrder,
+) {
+  const current = order[key];
+  if (!current) return undefined;
+  const type = key === "card" ? "card" : "contact";
+  const choices: OrderChoice[] = items.flatMap((item) => {
+    const { name, title, updatedAt, allBots, botIds } = item;
+    if (item.auth?.type !== type || item.policy === "off") return [];
+    if (allBots === false && !botIds?.includes(order.botId)) return [];
+    const detail = orderItemDetail(type, item.preview);
     if (!detail) return [];
     return [{ name, label: title === detail ? title : `${title} · ${detail}`, savedAt: updatedAt }];
   });
+  if (!choices.some(({ name }) => name === current.name))
+    choices.unshift({ name: current.name, label: current.title, savedAt: "" });
+  return {
+    choices,
+    value: picked[key]?.name ?? current.name,
+    title: picked[key]?.label ?? current.title,
+    // Choosing what the bot asked for again is no change.
+    pick: (name: string): PickedOrder => ({
+      ...picked,
+      [key]: choices.find((entry) => entry.name === name && name !== current.name),
+    }),
+  };
 }
-
-/** The menu for a row: what may be picked, and always what is chosen now, such as an expired card. */
-export function withCurrentChoice(
-  choices: readonly OrderChoice[],
-  current: { name: string; title: string },
-): readonly OrderChoice[] {
-  return choices.some((choice) => choice.name === current.name)
-    ? choices
-    : [{ name: current.name, label: current.title, savedAt: "" }, ...choices];
-}
-
-export type PickedOrder = { card?: OrderChoice; shipTo?: OrderChoice };
 
 /** The answer for what was picked, or nothing when the order is as the bot asked it. */
-export function pickedOrderAnswer(order: AskOrder, picked: PickedOrder): string | undefined {
-  const pick: OrderPick = {
-    ...(picked.card &&
-      picked.card.name !== order.card?.name && {
-        card: { name: picked.card.name, savedAt: picked.card.savedAt },
-      }),
-    ...(picked.shipTo &&
-      picked.shipTo.name !== order.shipTo?.name && { shipTo: picked.shipTo.name }),
+export function pickedOrderAnswer({ card, shipTo }: PickedOrder): string | undefined {
+  if (!card && !shipTo) return undefined;
+  const order: OrderPick = {
+    ...(card && { card: { name: card.name, savedAt: card.savedAt } }),
+    ...(shipTo && { shipTo: shipTo.name }),
   };
-  return pick.card || pick.shipTo ? orderAnswer(pick) : undefined;
+  return JSON.stringify({ order });
 }
 
 /** What the pay button charges, when the page says so in one clear amount. */

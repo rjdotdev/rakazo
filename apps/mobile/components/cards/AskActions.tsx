@@ -76,12 +76,11 @@ export function AskActions({
   const [customDraft, setCustomDraft] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [pickedOrder, setPickedOrder] = useState<PickedOrder>({});
-  const orderAnswer = order && pickedOrderAnswer(order, pickedOrder);
+  const orderAnswer = pickedOrderAnswer(pickedOrder);
   const amount = payAmount(receipt);
   const paymentLabel = (id: string) => {
     if (id === "deny") return t`Cancel`;
-    if (pickedOrder.shipTo && pickedOrder.shipTo.name !== order?.shipTo?.name)
-      return t`Update order`;
+    if (pickedOrder.shipTo) return t`Update order`;
     return amount ? t`Pay ${amount}` : t`Pay`;
   };
   const selection = askSelection(picked, customOpen ? customDraft : undefined);

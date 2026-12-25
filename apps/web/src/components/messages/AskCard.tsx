@@ -7,6 +7,7 @@ import {
   AGENT_IMPORT_ASK_ACTION_ID,
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
+  orderPickOf,
 } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
 import {
@@ -232,7 +233,15 @@ function PromptAskCard({
   const result =
     block.status === "answered" ? (block.selectedIds ? block : block.answer) : acceptedAnswer;
   const otherAnswer = typeof result === "object" ? result.otherAnswer : undefined;
-  const displayedAnswer = typeof result === "string" ? result : undefined;
+  // The order just sent, until the block holds its answer.
+  const sentOrder = typeof result === "string" ? orderPickOf(result) : undefined;
+  const displayedAnswer = sentOrder
+    ? sentOrder.shipTo
+      ? "deny"
+      : "allow"
+    : typeof result === "string"
+      ? result
+      : undefined;
   const approvalActions = isApprovalAskBlock(block) ? block.actions : undefined;
   // The import option opens the importer instead of answering, so it has no place once answered
   // or inside a multi-select checkbox card.
@@ -291,15 +300,11 @@ function PromptAskCard({
   }
 
   const { instructionUpdate, settingsUpdate, routineUpdate, order, receipt } = block;
-  const orderAnswer = order && pickedOrderAnswer(order, pickedOrder);
-  const shipsElsewhere = Boolean(
-    order?.changed || (pickedOrder.shipTo && pickedOrder.shipTo.name !== order?.shipTo?.name),
-  );
+  const orderAnswer = pickedOrderAnswer(pickedOrder);
   const amount = payAmount(receipt);
-  const site = order?.site;
   const paymentLabel = (id: string) => {
     if (id === "deny") return t`Cancel`;
-    if (shipsElsewhere) return t`Update order`;
+    if (pickedOrder.shipTo) return t`Update order`;
     return amount ? t`Pay ${amount}` : t`Pay`;
   };
   const menuAnswers = approvalMenuAnswers(block);
@@ -474,8 +479,6 @@ function PromptAskCard({
             </span>
           ) : block.instructionUpdate ? (
             <Trans>Update instructions?</Trans>
-          ) : order?.card ? (
-            t`Pay on ${site}?`
           ) : (
             <ChatMarkdown>{block.text}</ChatMarkdown>
           )}
@@ -617,7 +620,7 @@ function PromptAskCard({
       {order ? (
         <OrderRows
           order={order}
-          picked={pickedOrder}
+          picked={answered && (!sentOrder || sentOrder.shipTo) ? {} : pickedOrder}
           onPick={canAnswer && !answered ? setPickedOrder : undefined}
           disabled={submitting}
         />
@@ -806,7 +809,6 @@ function PromptAskCard({
         <ChatCardStatus
           checked={
             displayedAnswer !== "deny" &&
-            !shipsElsewhere &&
             approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !==
               "cancelled"
           }
@@ -818,11 +820,9 @@ function PromptAskCard({
                 ? t`Dismissed`
                 : t`Allowed once`
               : receipt
-                ? shipsElsewhere
-                  ? t`Updating the order. Nothing was charged.`
-                  : displayedAnswer === "deny"
-                    ? t`Cancelled. Nothing was charged.`
-                    : t`Approved`
+                ? displayedAnswer === "deny"
+                  ? t`Cancelled. Nothing was charged.`
+                  : t`Approved`
                 : formatAnsweredState(
                     displayedAnswer,
                     Boolean(approvalActions),

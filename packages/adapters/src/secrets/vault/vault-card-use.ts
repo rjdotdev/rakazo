@@ -139,11 +139,12 @@ export function requestedCardUse(
 /** The approval card for typing a saved card, with the purchase the same call presses, if any. */
 export function cardUseSummary(use: VaultCardUse, purchase?: PurchaseApproval): FleetCardSummary {
   const host = new URL(use.site).host;
-  const paying = purchase ? purchaseCardSummary(purchase) : undefined;
+  if (!purchase) return { onceOnly: true, title: `Pay with ${use.title} on ${host}?`, lines: [] };
+  const paying = purchaseCardSummary(purchase);
   return {
-    onceOnly: true,
-    title: `Pay with ${use.title} on ${host}?`,
-    lines: paying?.lines ?? [],
-    ...(paying?.receipt ? { receipt: paying.receipt } : {}),
+    ...paying,
+    // Where the card is typed, which can be another site's frame on the page that charges it.
+    title: `Pay on ${host}?`,
+    lines: [`Pay with: ${use.title}`, ...paying.lines],
   };
 }

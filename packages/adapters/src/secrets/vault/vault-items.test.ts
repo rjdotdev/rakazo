@@ -380,6 +380,7 @@ describe("approving a saved card", () => {
       items: [{ name: "Bananas × 6", amount: "$3.00" }],
     };
     expect(cardUseSummary(use, purchase).lines).toEqual([
+      "Pay with: Visa ·· 4242",
       'Button: "Place order"',
       "Bananas × 6: $3.00",
       "Total on the page: $9.00",

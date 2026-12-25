@@ -1370,13 +1370,12 @@ describe("a payment card with a saved card and address", () => {
   const block: AskBlock = {
     kind: "ask",
     approvalEffectId: "effect-1",
-    text: "Pay with Everyday on shop.example.test?",
+    text: "Pay on shop.example.test?",
     receipt: { items: [], amount: "$20.00", amountSource: "page" },
     order: {
       botId: "bot-1",
-      site: "shop.example.test",
       card: { name: "visa", title: "Everyday" },
-      shipTo: { name: "home", title: "Home", onPage: false },
+      shipTo: { name: "home", title: "Home" },
     },
     status: "pending",
     actions: [
@@ -1431,7 +1430,6 @@ describe("a payment card with a saved card and address", () => {
   it("pays with another saved card, offering only those its bot can pay with", async () => {
     await show();
     expect(container.textContent).toContain("Pay on shop.example.test?");
-    expect(container.textContent).toContain("Address not found on the page");
     expect(button("Cancel")).toBeDefined();
     expect((await options("Pay with")).map((entry) => entry.textContent)).toEqual([
       "Everyday · Visa ·· 4242",
@@ -1455,9 +1453,26 @@ describe("a payment card with a saved card and address", () => {
     expect(container.textContent).toContain("Nothing was charged.");
   });
 
+  it("says how it was answered, not what was picked here", async () => {
+    await show();
+    await pick("Ship to", "Office · 9 Work Road");
+    await act(async () => button("Cancel")!.click());
+    expect(container.textContent).toContain("Cancelled. Nothing was charged.");
+    expect(container.textContent).not.toContain("Office");
+    // Paid on the phone while another address was picked here.
+    await act(async () => root.render(null));
+    await show();
+    await pick("Ship to", "Office · 9 Work Road");
+    await show({ ...block, status: "answered", answer: "allow" });
+    expect(container.textContent).toContain("Approved");
+    expect(container.textContent).not.toMatch(/Office|Nothing was charged/);
+  });
+
   it("answers as before when nothing is changed", async () => {
     await show({ ...block, order: { ...block.order!, shipTo: undefined } });
     expect(menu("Ship to")).toBeNull();
+    await pick("Pay with", "Spare · Visa ·· 1111");
+    await pick("Pay with", "Everyday · Visa ·· 4242");
     await act(async () => button("Pay $20.00")!.click());
     expect(onAnswer.mock.calls).toEqual([["allow"]]);
   });

@@ -7,8 +7,8 @@ import {
   relabelVaultItem,
   storeBotSecret,
 } from "@rakazo/adapters";
-import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { encodeCardSecret, encodeContactSecret, orderAnswer } from "@rakazo/contracts";
+import type { Actor, MessageBlock, OrderPick } from "@rakazo/contracts";
+import { encodeCardSecret, encodeContactSecret } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -23,6 +23,7 @@ import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
 import { handleRpcError } from "../rpc-errors.js";
 
+const orderAnswer = (order: OrderPick) => JSON.stringify({ order });
 const databaseUrl = process.env.DATABASE_URL;
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(databaseUrl);
 
@@ -180,15 +181,14 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     });
     const block: MessageBlock = {
       kind: "ask",
-      text: "Pay with Visa ·· 4242 on shop.example.test?",
+      text: "Pay on shop.example.test?",
       status: "pending",
       approvalEffectId: effectId,
       receipt: { items: [], amount: "$20.00", amountSource: "page" },
       order: {
         botId,
-        site: "shop.example.test",
         card: { name: "visa", title: "Visa ·· 4242" },
-        shipTo: { name: "home", title: "Home", onPage: true },
+        shipTo: { name: "home", title: "Home" },
       },
       actions: [
         { id: "allow", label: "Allow once" },
@@ -249,7 +249,6 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     expect(await waiting.block()).toMatchObject({
       status: "answered",
       answer: "allow",
-      text: "Pay with Amex ·· 0005 on shop.example.test?",
       order: { card: { name: "amex", title: "Amex ·· 0005" }, shipTo: { name: "home" } },
     });
   });
@@ -299,8 +298,14 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     expect(await waiting.block()).toMatchObject({
       status: "answered",
       answer: "deny",
-      order: { changed: true, shipTo: { name: "office", onPage: false }, card: { name: "amex" } },
+      order: { shipTo: { name: "home" }, card: { name: "visa" } },
     });
+  });
+
+  it("takes an empty choice for no answer", async () => {
+    const waiting = await waitingCard();
+    expect((await waiting.answer('{"order":{}}')).status).toBeGreaterThanOrEqual(400);
+    await expectWaiting(waiting);
   });
 
   it("refuses a contact without an address", async () => {
@@ -345,7 +350,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     ];
     expect(read.map(({ status }) => status)).toEqual([200, 200]);
     // The member does read the card itself.
-    expect(read[0]!.body).toContain("Pay with Visa");
+    expect(read[0]!.body).toContain("Pay on shop.example.test?");
     for (const { body } of read)
       for (const secret of ["amex", "0005", "old_card", "office", "Work Road", "First Street"])
         expect(body).not.toContain(secret);
