@@ -11,13 +11,18 @@ vi.mock("./model-view", () => ({ openModelView }));
 
 import { ModelViewer, placeNote } from "./ModelViewer";
 
+let redraw = () => {};
 const view = {
   canvas: document.createElement("canvas"),
   bounds: new Box3(new Vector3(0, 0, 0), new Vector3(10, 10, 34)),
   format: (value: number) => value.toFixed(2),
-  setCut: vi.fn(),
+  setCut: vi.fn(() => redraw()),
   hit: vi.fn(),
-  follow: vi.fn((_point: Vector3, _moved: (pin: { x: number; y: number }) => void) => () => {}),
+  follow: vi.fn((_point: Vector3, moved: (x: number, y: number) => void) => {
+    redraw = () => moved(1, 1);
+    redraw();
+    return () => {};
+  }),
   picture: vi.fn(async () => new Blob(["picture"])),
   dispose: vi.fn(),
 };
@@ -35,7 +40,7 @@ beforeEach(async () => {
       const { clientNonce } = Object.fromEntries(
         new URL(request, "https://app.example").searchParams,
       );
-      upload(clientNonce, new Headers(init?.headers).get("x-rakazo-file-name"));
+      await upload(clientNonce, new Headers(init?.headers).get("x-rakazo-file-name"));
       const sent = upload.mock.calls.map(([nonce]) => nonce);
       const first = sent.indexOf(clientNonce);
       return Response.json({ id: `picture-${first + 1}`, replayed: first < sent.length - 1 });
@@ -50,12 +55,13 @@ beforeEach(async () => {
     return Response.json({ json: { taskId: "task" } });
   });
   openModelView.mockResolvedValue(view);
-  view.hit.mockReturnValue(new Vector3(1, 2, 17));
+  view.hit.mockReset().mockImplementation(() => new Vector3(1, 2, 17));
   container = document.createElement("div");
   document.body.append(container, view.canvas);
   root = createRoot(container);
 });
 afterEach(() => {
+  redraw = () => {};
   act(() => root.unmount());
   container.remove();
   vi.clearAllMocks();
@@ -93,14 +99,6 @@ const write = (value: string) =>
   });
 
 const lost = { defined: false, code: "INTERNAL_SERVER_ERROR", status: 500, message: "" };
-const imagesRefused = {
-  defined: false,
-  code: "CONFLICT",
-  status: 409,
-  message: "",
-  data: { reason: "model_image_input_unsupported" },
-};
-
 it("sends the pin with its place and cut, and a failed send again with the same picture", async () => {
   await show({ source });
   await press("Cross-section");
@@ -129,30 +127,42 @@ it("sends the pin with its place and cut, and a failed send again with the same 
   expect(onSent).toHaveBeenCalledOnce();
 });
 
-it("stores a new picture for a send tried again from another side", async () => {
+it.each([
+  { change: "a turned view", make: () => act(async () => redraw()) },
+  { change: "a moved cut", make: () => press("Cross-section") },
+  { change: "a moved pin", make: () => clickModel() },
+  { change: "a new note", make: () => write("Thinner here") },
+])("stores a new picture for a send tried again with $change", async ({ make }) => {
   await show({ source });
   await clickModel();
   await write("Thicker here");
   send.mockReturnValueOnce(lost);
   await press("Send");
-  await act(async () => view.follow.mock.lastCall![1]({ x: 1, y: 1 }));
+  await make();
   await press("Send");
   const [first, second] = upload.mock.calls;
   expect(second![0]).not.toBe(first![0]);
   expect(second![1]).not.toBe(first![1]);
 });
 
-it("removes the picture of a pin the bot's model refuses, unless an earlier try stored it", async () => {
+it.each([
+  { which: "removes a new picture", tries: 0, removed: 1 },
+  { which: "keeps a picture an earlier try may have posted", tries: 1, removed: 0 },
+])("$which when the viewer closes before the message goes out", async ({ tries, removed }) => {
   await show({ source });
   await clickModel();
   await write("Thicker here");
-  send.mockReturnValueOnce(imagesRefused);
+  if (tries) {
+    send.mockReturnValueOnce(lost);
+    await press("Send");
+  }
+  const storing = deferred<void>();
+  upload.mockReturnValueOnce(storing.promise);
   await press("Send");
-  expect(remove).toHaveBeenCalledExactlyOnceWith("picture-1");
-  send.mockReturnValueOnce(lost).mockReturnValueOnce(imagesRefused);
-  await press("Send");
-  await press("Send");
-  expect(remove).toHaveBeenCalledOnce();
+  await act(async () => root.render(null));
+  await act(async () => storing.resolve());
+  expect(send).toHaveBeenCalledTimes(tries);
+  expect(remove).toHaveBeenCalledTimes(removed);
 });
 
 it.each([

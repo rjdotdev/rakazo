@@ -6,8 +6,7 @@ import {
   IMAGE_MARK_EDGE_COLOR,
   IMAGE_MARK_NOTE_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { isImageInputConfirmation, newClientId } from "@rakazo/core";
-import { bestEffort } from "@rakazo/logging/best-effort";
+import { newClientId } from "@rakazo/core";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { ArrowLeftRight, ArrowUp, Box, Minus, Plus, RotateCcw, Slice } from "lucide-react";
 import type { CSSProperties, ReactElement, RefObject } from "react";
@@ -266,11 +265,7 @@ function ModelPin({
     save: (clientNonce: string, rpc) => {
       const at = point!.toArray().map(view.format);
       const spots = [...AXES.map((axis, index) => `${axis} ${at[index]}`), ...(cut ? [cut] : [])];
-      // An earlier try may have posted a picture it stored, so only a new one is ever removed.
-      let stored = false;
-      const remove = async (input: { artifactId: string }) => {
-        if (stored) await rpc.artifacts.remove(input);
-      };
+      let storedBefore = false;
       return markup.send(
         clientNonce,
         {
@@ -291,23 +286,14 @@ function ModelPin({
               },
               boundSpaceId === undefined ? selectedSpaceId() : boundSpaceId,
             );
-            stored = !uploaded.replayed;
+            storedBefore = Boolean(uploaded.replayed);
             return uploaded;
           },
-          send: async (input) => {
-            try {
-              return await rpc.threads.send(input);
-            } catch (error) {
-              // Any other failure may come after the message was saved.
-              if (isImageInputConfirmation(error))
-                await bestEffort(
-                  "remove the picture of a refused pin",
-                  remove({ artifactId: input.artifactIds!.at(-1)! }),
-                );
-              throw error;
-            }
+          send: (input) => rpc.threads.send(input),
+          // An earlier try may have posted a picture it stored.
+          remove: async (input) => {
+            if (!storedBefore) await rpc.artifacts.remove(input);
           },
-          remove,
         },
         ` (${spots.join(", ")})`,
       );
@@ -346,13 +332,12 @@ function ModelPin({
   }, [point]);
   useLayoutEffect(() => {
     if (!point) return;
-    return view.follow(point, (pin) => {
+    return view.follow(point, (x, y) => {
       pictureId.current = null;
-      const at = placeNote(pin, box.current!, controls.current!);
+      const at = placeNote({ x, y }, box.current!, controls.current!);
       const { style } = layer.current!;
-      style.setProperty("--pin-x", `${pin.x}px`);
-      style.setProperty("--pin-y", `${pin.y}px`);
-      style.setProperty("--pin-opacity", `${pin.opacity}`);
+      style.setProperty("--pin-x", `${x}px`);
+      style.setProperty("--pin-y", `${y}px`);
       style.setProperty("--note-x", `${at.left}px`);
       style.setProperty("--note-y", `${at.top}px`);
     });
@@ -362,7 +347,6 @@ function ModelPin({
   const pinned: CSSProperties = {
     left: "var(--pin-x)",
     top: "var(--pin-y)",
-    opacity: "var(--pin-opacity)",
     backgroundColor: IMAGE_MARK_COLOR,
     borderColor: IMAGE_MARK_EDGE_COLOR,
     color: IMAGE_MARK_EDGE_COLOR,

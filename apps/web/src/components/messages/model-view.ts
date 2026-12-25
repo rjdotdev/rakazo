@@ -25,7 +25,6 @@ const FIELD_OF_VIEW = 40;
 /** Room the zoom, cut and reset buttons take below the axes. */
 const AXES_BOTTOM = 160;
 const PIN_RADIUS = 12;
-const HIDDEN_PIN_OPACITY = 0.35;
 
 export type ModelView = Awaited<ReturnType<typeof openModelView>>;
 
@@ -123,17 +122,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
 
   const size = bounds.getSize(new Vector3());
   const digits = Math.max(0, 4 - Math.ceil(Math.log10(Math.max(size.x, size.y, size.z))));
-  /** Where a pin goes on the canvas, faint when the model or the cut hides its spot. */
-  const pinAt = (point: Vector3) => {
+  const project = (point: Vector3) => {
     const { x, y } = point.clone().project(camera);
-    const towards = point.clone().sub(camera.position).normalize();
-    const caster = new Raycaster(camera.position, towards);
-    const seen = hitModel(model, caster, cut && cutPlane(cut));
-    return {
-      x: ((x + 1) / 2) * canvas.clientWidth,
-      y: ((1 - y) / 2) * canvas.clientHeight,
-      opacity: seen && seen.distanceTo(point) < radius / 200 ? 1 : HIDDEN_PIN_OPACITY,
-    };
+    return [((x + 1) / 2) * canvas.clientWidth, ((1 - y) / 2) * canvas.clientHeight] as const;
   };
 
   return {
@@ -164,9 +155,9 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       caster.setFromCamera(place, camera);
       return hitModel(model, caster, cut && cutPlane(cut));
     },
-    /** Tells `moved` how to show a pin at `point`, now and whenever the view changes. */
-    follow(point: Vector3, moved: (pin: ReturnType<typeof pinAt>) => void) {
-      onDraw = () => moved(pinAt(point));
+    /** Tells `moved` where `point` is on the canvas, now and whenever the view changes. */
+    follow(point: Vector3, moved: (x: number, y: number) => void) {
+      onDraw = () => moved(...project(point));
       onDraw();
       return () => {
         onDraw = null;
@@ -183,8 +174,7 @@ export async function openModelView(frame: HTMLElement, bytes: Uint8Array, mimeT
       paint.fillRect(0, 0, copy.width, copy.height);
       paint.drawImage(canvas, 0, 0);
       paint.scale(renderer.getPixelRatio(), renderer.getPixelRatio());
-      const { x, y, opacity } = pinAt(point);
-      paint.globalAlpha = opacity;
+      const [x, y] = project(point);
       paint.beginPath();
       paint.arc(x, y, PIN_RADIUS, 0, Math.PI * 2);
       paint.fillStyle = IMAGE_MARK_COLOR;
