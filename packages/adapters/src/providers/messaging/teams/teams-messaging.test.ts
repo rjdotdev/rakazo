@@ -104,6 +104,7 @@ describe("Teams messaging", () => {
         getById: vi.fn(async () => ({ name: "Marketing" })),
         getConversations: vi.fn(async () => [{ id: channel }]),
       },
+      conversations: { getMembers: vi.fn(async () => [{ name: "Ada" }, { name: "Ben" }]) },
     };
     adapter.app.apiFor = () => rooms;
     const sendTo = vi.fn(async (_target: { conversationId: string }, _activity: unknown) => ({
@@ -203,10 +204,11 @@ describe("Teams messaging", () => {
         null,
         "Marketing / General",
         "Marketing / General",
-        null,
+        "Ada, Ben",
         "Launch",
       ]);
       expect(rooms.teams.getById).toHaveBeenCalledTimes(2);
+      expect(rooms.conversations.getMembers).toHaveBeenCalledTimes(1);
     } finally {
       await surface.shutdown();
     }

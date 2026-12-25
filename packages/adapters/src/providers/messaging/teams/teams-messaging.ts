@@ -7,13 +7,16 @@ import {
   stringField,
 } from "../../../messaging/messaging-platform-descriptor.js";
 
-/** The Teams connector calls that name a channel. They need no Microsoft Graph permission. */
+/** The Teams connector calls that name a room. They need no Microsoft Graph permission. */
 interface TeamsRoomApi {
   teams: {
     getById(teamId: string): Promise<{ name?: string }>;
     getConversations(teamId: string): Promise<Array<{ id?: string; name?: string }>>;
   };
+  conversations: { getMembers(conversationId: string): Promise<Array<{ name?: string }>> };
 }
+
+const GROUP_CHAT_NAME_MEMBERS = 4;
 
 /**
  * Single-tenant credentials keep enterprise installations scoped to their tenant, so every room
@@ -66,9 +69,8 @@ export const teamsMessaging = defineMessagingPlatform({
         };
         const room = roomId(conversationId);
         const known = names.get(room);
-        const teamId = teamOfChannel.get(room);
-        if (known || !roomApi || !teamId) return known ?? null;
-        const name = await channelLabel(roomApi(serviceUrl), room, teamId);
+        if (known || !roomApi) return known ?? null;
+        const name = await roomName(roomApi(serviceUrl), room, teamOfChannel.get(room));
         if (name) names.set(room, name);
         return name;
       },
@@ -101,12 +103,17 @@ function roomId(conversationId: string): string {
   return conversationId.split(";", 1)[0]!;
 }
 
-/** "Team / Channel". */
-async function channelLabel(
+/** "Team / Channel", or the first members of a group chat. */
+async function roomName(
   api: TeamsRoomApi,
   room: string,
-  teamId: string,
+  teamId: string | undefined,
 ): Promise<string | null> {
+  if (!teamId) {
+    const members = await api.conversations.getMembers(room);
+    const named = members.flatMap(({ name }) => (name ? [name] : []));
+    return named.slice(0, GROUP_CHAT_NAME_MEMBERS).join(", ") || null;
+  }
   const [team, channels] = await Promise.all([
     api.teams.getById(teamId),
     api.teams.getConversations(teamId),

@@ -15,6 +15,7 @@ import {
   withRollupHours,
   withSenderMode,
 } from "@rakazo/core";
+import { roomListeningNote } from "@rakazo/i18n/room-listening";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useContext, useRef, useState } from "react";
@@ -29,6 +30,7 @@ import { CallKeyboardContext } from "../../lib/calls/call-keyboard-context";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { useScreenHeader } from "../../lib/navigation/screen-header";
+import { openExternalUrl } from "../../lib/platform/open-url";
 import { formRead, queryClient, rpcQuery, useSave } from "../../lib/query/query";
 
 /** Reply mode, instructions, and automated-sender handling for one team chat room. */
@@ -53,6 +55,10 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     ),
     queryClient,
   );
+  const requestsUrl = useQuery(
+    rpcQuery("externalConversations/asks", { externalConversationId: conversationId }),
+    queryClient,
+  ).data?.webUrl;
   const reads = [spacesQuery, botsQuery, choicesQuery];
   const room = spacesQuery.data?.current.externalConversations.find(
     (candidate) => candidate.id === conversationId,
@@ -145,7 +151,17 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <SettingsGroup>
+      {requestsUrl ? (
+        <SettingsGroup>
+          <SettingsRow
+            accessibilityRole="button"
+            title={t`Requests`}
+            chevron="right"
+            onPress={() => void openExternalUrl(requestsUrl)}
+          />
+        </SettingsGroup>
+      ) : null}
+      <SettingsGroup footer={roomListeningNote(conversation.provider, listening)}>
         {botChoices.length > 1 ? (
           <MenuPickerMenu
             label={t`Bot`}
