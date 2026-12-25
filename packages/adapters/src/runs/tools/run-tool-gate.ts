@@ -239,13 +239,16 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault || reviewOnly;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  const mandatoryInAnyRun = paying || explicitApproval;
+  // A web page watch keeps reading an address, and what it reads starts runs, so a person agrees.
+  const pageWatch = watch?.kind === "webpage";
+  const mandatoryInAnyRun = paying || explicitApproval || pageWatch;
   // Outside text may have asked for these, so an Always allow rule saved for calls the owner asked
   // for does not skip them; they still go through the approval mode.
   const ignoresAllowRules = Boolean(request.ignoresAllowRules);
   // No allow rule skips these, and without them the tool needs no approval, so "Always allow"
   // on their card would save a rule that never takes effect.
-  const asksEveryTime = ignoresAllowRules && !toolRequiresApproval(name, viaConnector);
+  const asksEveryTime =
+    (pageWatch || ignoresAllowRules) && !toolRequiresApproval(name, viaConnector);
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
