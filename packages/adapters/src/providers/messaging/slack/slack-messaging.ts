@@ -6,6 +6,7 @@ import type {
   MessagingInboundMessage,
   MessagingOutbound,
 } from "@rakazo/adapter-kit";
+import { getLogger } from "@rakazo/logging";
 import type { Adapter } from "chat";
 import { convertEmojiPlaceholders } from "chat";
 import { boundInboundMarkdown } from "../../../messaging/chat-sdk-surface.js";
@@ -81,6 +82,10 @@ export const slackMessaging = defineMessagingPlatform({
           // A workspace connected before `chat:write.customize` was requested refuses the name,
           // not the message. Reconnecting may keep the same token, so it is tried again hourly.
           if (slackPlatformError(error) !== "missing_scope") throw error;
+          if (!nameRefusedUntil)
+            getLogger().warn(
+              "Slack replies post under the app's name until the workspace is reconnected with chat:write.customize",
+            );
           nameRefusedUntil = Date.now() + 60 * 60_000;
           return postMessage(plain);
         });

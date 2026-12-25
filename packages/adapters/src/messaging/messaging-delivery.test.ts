@@ -300,11 +300,15 @@ function createPrisma(world: World, jobs: ReturnType<typeof createJobs>) {
   let outboundIds = 0;
   const messageView = (message: MessageRecord) => {
     const replyTo = world.messages.find((candidate) => candidate.id === message.replyToMessageId);
+    const { userId, conversationBotId } = world.threads.find(
+      (thread) => thread.id === message.threadId,
+    )!;
     return {
       ...message,
       thread: {
-        userId: world.threads.find((thread) => thread.id === message.threadId)!.userId,
+        userId,
         spaceId: "ws-1",
+        externalConversation: conversationBotId ? { botId: conversationBotId } : null,
       },
       replyTo: replyTo ? { id: replyTo.id, runId: replyTo.runId, blocks: replyTo.blocks } : null,
     };
@@ -2311,9 +2315,9 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
-  it("names the bot that wrote each message, but not on a notice or a group post", async () => {
+  it("posts as the bot that wrote the message, else the conversation's, and never a group post", async () => {
     const t = setup();
-    addRun(t.world, { replies: [text("m-1", "Done.")] });
+    addRun(t.world, { threadId: "thread-slack", replies: [text("m-1", "Done.")] });
     Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
     await t.delivery.record(threadLane(teamThread), [
       { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
@@ -2327,7 +2331,7 @@ describe("deliverRun for team chat", () => {
     ]);
     expect(requests(t).map((request) => request.botName)).toEqual([
       "Helper",
-      undefined,
+      "Assistant",
       undefined,
       "Helper",
       undefined,
@@ -2849,6 +2853,7 @@ describe("delegated team-chat replies", () => {
       {
         threadId: "slack:C1:1700.1",
         idempotencyKey: "team-chat-run:run-c",
+        botName: "Assistant",
         body: "Flight 1: $120\n\nFlight 1 is the cheapest.",
       },
     ]);

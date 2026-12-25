@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type * as SlackAdapterModule from "@chat-adapter/slack";
 import type { AdapterContext, MessagingInboundMessage } from "@rakazo/adapter-kit";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
+import { getLogger } from "@rakazo/logging";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatSdkMessagingSurface } from "../../../messaging/chat-sdk-surface.js";
 import { messagingPlatformsFromEnv } from "../../../messaging/messaging-platforms.js";
@@ -457,26 +458,34 @@ describe("Slack thread broadcasts, links and deletes", () => {
       ]);
     }));
 
-  it("posts without the name where its scope is missing, trying it again an hour later", () =>
+  it("posts without the name where its scope is missing, warning once, until it is granted", () =>
     withSurface(async (surface) => {
+      const warn = vi.spyOn(getLogger(), "warn").mockImplementation(() => undefined);
       vi.useFakeTimers({ toFake: ["Date"] });
       try {
         slack.refuseName = true;
         const sent = { handle: "1700000000.000002" };
         await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
         await expect(surface.sendToThread(reply, context)).resolves.toEqual(sent);
+        vi.setSystemTime(Date.now() + 60 * 60_000);
+        await surface.sendToThread(reply, context);
         slack.refuseName = false;
         vi.setSystemTime(Date.now() + 60 * 60_000);
         await surface.sendToThread(reply, context);
         expect(requests("chat.postMessage").map((request) => request.params.username)).toEqual([
+          // Refused then plain, plain, refused then plain an hour on, then accepted.
           "Renewals Bot",
           undefined,
+          undefined,
+          "Renewals Bot",
           undefined,
           "Renewals Bot",
         ]);
+        expect(warn).toHaveBeenCalledTimes(1);
       } finally {
         slack.refuseName = false;
         vi.useRealTimers();
+        warn.mockRestore();
       }
     }));
 
