@@ -38,7 +38,7 @@ export function workingFallback(
     case "list_alarms":
       return t`Checking the alarms on your phone`;
     case "cancel_alarm":
-      return t`Cancelling the alarm on your phone`;
+      return t`Canceling the alarm on your phone`;
     default:
       return t`Putting it together`;
   }
