@@ -1,3 +1,4 @@
+/// <reference path="./sucrase-parser.d.ts" />
 import type { PageCollectionBinding, PageLiveBinding, PageWidgetLayout } from "@rakazo/contracts";
 import {
   PAGE_COLLECTIONS_MAX,
@@ -8,7 +9,10 @@ import {
   PageLiveBindingSchema,
   WidgetLayoutSchema,
 } from "@rakazo/contracts";
+import { PAGE_LIBRARIES, pageLibrariesHeader } from "@rakazo/core/page-viewer";
 import { transform } from "sucrase";
+import { parse } from "sucrase/dist/parser/index.js";
+import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
 
 export { widgetValues } from "./widget.js";
 
@@ -73,6 +77,34 @@ function declaredObject(source: string): Record<string, unknown> | null {
   return declared && typeof declared === "object" && !Array.isArray(declared)
     ? (declared as Record<string, unknown>)
     : null;
+}
+
+/** The page with new snapshots for sources it already declares; everything else stays as it is. */
+export function replaceSourceData(
+  source: string,
+  data: Record<string, unknown>,
+  asOf: string,
+): string {
+  const declared = declaredObject(source) ?? {};
+  const next = { ...declared };
+  for (const [id, snapshot] of Object.entries(data)) {
+    if (!Object.hasOwn(declared, id))
+      throw new Error(`The page declares no source "${id}" in its page-sources comment.`);
+    const entry = declared[id];
+    // Readers prefer value over snapshot, so an old one would hide the new data.
+    const { value: _value, ...rest } = (entry && typeof entry === "object" ? entry : {}) as Record<
+      string,
+      unknown
+    >;
+    next[id] = { ...rest, snapshot, asOf };
+  }
+  return source.replace(SOURCES_PRAGMA, (comment, old: string) => {
+    // One line stays one line and an indented block stays indented, so an approval card shows
+    // only what changed.
+    const json = JSON.stringify(next, null, old.trim().includes("\n") ? 2 : 0);
+    // "*/" inside a value would end the comment early.
+    return comment.replace(`${old}*/`, () => `${json.replaceAll("*/", "*\\/")}\n*/`);
+  });
 }
 
 function checkSourceId(id: string) {
@@ -165,14 +197,30 @@ export function declaredSources(source: string): string {
   return `globalThis.__rakazoPageSources=${JSON.stringify(visible)};`;
 }
 
+/** The libraries a page's import statements name, read from the compiler's own tokens. */
+function importedLibraries(source: string) {
+  const { tokens } = parse(source, true, false, false);
+  const modules = new Set<string>();
+  let importing = false;
+  for (const token of tokens) {
+    if (token.type === TokenType._import) importing = true;
+    else if (importing && token.type === TokenType.string) {
+      modules.add(source.slice(token.start + 1, token.end - 1));
+      importing = false;
+    }
+  }
+  return PAGE_LIBRARIES.filter((name) => modules.has(name));
+}
+
 /**
  * The page as the viewer runs it, compiled here so the viewer ships without the compiler. Its
- * sources are declared on the first line, so error line numbers still match the source, and a
- * page that cannot compile becomes code that throws, which the viewer shows as the page's error.
+ * libraries and sources are declared on the first line, so error line numbers still match the
+ * source, and a page that cannot compile becomes code that throws, which the viewer shows as the
+ * page's error.
  */
 export function pageViewerCode(source: string, compiled?: string): string {
   try {
-    return `"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
+    return `${pageLibrariesHeader(importedLibraries(source))}"use strict";${declaredSources(source)}${compiled ?? compilePageSource(source)}`;
   } catch (error) {
     return `throw new Error(${JSON.stringify(error instanceof Error ? error.message : String(error))});`;
   }

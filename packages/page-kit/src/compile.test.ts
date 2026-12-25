@@ -1,3 +1,5 @@
+import { createContext, runInContext } from "node:vm";
+import { PAGE_LIBRARIES, pageRuntimePath } from "@rakazo/core/page-viewer";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   declaredSources,
@@ -5,8 +7,10 @@ import {
   pageLiveBindings,
   pageViewerCode,
   pageWidget,
+  replaceSourceData,
   widgetValues,
 } from "./compile.js";
+import { buildPageLibrary } from "./runtime-build.js";
 
 /** Runs viewer code the way the runtime's factory does, with only `exports` and `require`. */
 function run(code: string) {
@@ -60,6 +64,46 @@ describe("pageViewerCode", () => {
   });
 });
 
+describe("page libraries", () => {
+  it("asks for the libraries a page imports, not ones its text mentions", () => {
+    const path = (imports: string) =>
+      pageRuntimePath(pageViewerCode(`${imports}\nexport default () => "import d3 from 'd3'";`));
+    expect(path("import React from 'react';")).toBe(pageRuntimePath(""));
+    expect(path("import * as THREE from 'three';\nimport { scaleLinear } from \"d3\";")).toBe(
+      `${pageRuntimePath("")}?libraries=d3,three`,
+    );
+  });
+
+  it("builds libraries that run in a browser whose policy refuses code made from text", async () => {
+    const viewer = createContext({}, { codeGeneration: { strings: false, wasm: false } });
+    for (const name of PAGE_LIBRARIES) runInContext(await buildPageLibrary(name), viewer);
+    const result = runInContext(
+      `const { d3, three } = RakazoPageLibraries;
+      const rows = d3.csvParse("x,y\\n1,2\\n,4\\n5", (row) => (row.x ? { x: +row.x, y: row.y } : null));
+      JSON.stringify({
+        rows,
+        columns: rows.columns,
+        tsv: d3.tsvParse("a\\tb\\n1\\t2", null),
+        custom: d3.dsvFormat(";").parse("a;b\\n1;2"),
+        empty: d3.csvParse(""),
+        length: new three.Vector3(3, 4, 0).length(),
+      })`,
+      viewer,
+    );
+    expect(JSON.parse(result)).toEqual({
+      rows: [
+        { x: 1, y: "2" },
+        { x: 5, y: "" },
+      ],
+      columns: ["x", "y"],
+      tsv: [{ a: "1", b: "2" }],
+      custom: [{ a: "1", b: "2" }],
+      empty: [],
+      length: 5,
+    });
+  });
+});
+
 describe("page widgets", () => {
   const sales = {
     snapshot: { rows: [{ total: 0, note: "internal" }] },
@@ -109,5 +153,41 @@ describe("page lists", () => {
   it("refuses a declaration it does not understand", () => {
     const source = `/* page-sources {"deals":{"collection":"a","allow":["drop"]}} */`;
     expect(() => pageCollectionBindings(source)).toThrow('Source "deals"');
+  });
+});
+
+describe("replaceSourceData", () => {
+  const layout = 'export default function App() {\n  return <Page title="Sales" />;\n}\n';
+  const asOf = "2026-11-02T09:00:00.000Z";
+  const live = { tool: "x.read", args: { k: 1 }, refreshSeconds: 60 };
+
+  it.each([
+    ["\n", 0],
+    [" ", 0],
+    ["\n", 2],
+    [" ", 2],
+  ])("replaces only the data and its date after %j at indent %i", (gap, indent) => {
+    const page = (sources: object) =>
+      `/* page-sources${gap}${JSON.stringify(sources, null, indent)}\n*/\n${layout}`;
+    const other = { snapshot: [1, 2], asOf: "2026-01-02" };
+    const sales = { value: "old", snapshot: "older", asOf: "2026-01-02", live };
+    const next = replaceSourceData(
+      page({ sales, count: 43, other }),
+      { sales: "$& **/*.ts", count: 44 },
+      asOf,
+    );
+    const refreshed = {
+      sales: { snapshot: "$& **/*.ts", asOf, live },
+      count: { snapshot: 44, asOf },
+    };
+    expect(next).toBe(page({ ...refreshed, other }).replace("**/*.ts", "**\\/*.ts"));
+    expect(pageLiveBindings(next)).toEqual({ sales: live });
+  });
+
+  it.each(["missing", "constructor", "__proto__"])("refuses undeclared source %s", (id) => {
+    const data = JSON.parse(`{"${id}":1}`);
+    const declared = `/* page-sources\n{"sales":{"snapshot":1}}\n*/\n${layout}`;
+    expect(() => replaceSourceData(declared, data, asOf)).toThrow(`no source "${id}"`);
+    expect(() => replaceSourceData(layout, data, asOf)).toThrow(`no source "${id}"`);
   });
 });
