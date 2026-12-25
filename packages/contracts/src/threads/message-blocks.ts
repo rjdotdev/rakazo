@@ -129,9 +129,18 @@ const SavedItemChoice = z.object({ name: BotSecretName, title: z.string() });
  */
 export const AskOrder = z.object({
   botId: Id,
+  /** The page that charges, or the only one known when a card is typed before the call that pays. */
+  site: z.string(),
+  /** Where the card is typed, when that is another site's frame on the page. */
+  cardSite: z.string().optional(),
   card: SavedItemChoice.optional(),
-  /** Named by the bot; the checkout page is not checked for it. */
-  shipTo: SavedItemChoice.optional(),
+  /**
+   * Named by the bot. `onPage`: whether the checkout page shows this contact's address, which never
+   * says that the order ships there; absent when the page was not searched for it.
+   */
+  shipTo: SavedItemChoice.extend({ onPage: z.boolean().optional() }).optional(),
+  /** Answered with another address, so nothing was paid and the bot updates the checkout. */
+  changed: z.literal(true).optional(),
 });
 export type AskOrder = z.infer<typeof AskOrder>;
 

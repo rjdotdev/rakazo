@@ -51,6 +51,9 @@ export function OrderRows({
   return (
     <div className="mt-3 space-y-1 border-t border-border pt-2.5 text-body-lg">
       {row("shipTo", t`Ship to`)}
+      {order.shipTo?.onPage === false && !picked.shipTo ? (
+        <p className="text-body-sm text-muted-foreground">{t`Address not found on the page`}</p>
+      ) : null}
       {row("card", t`Pay with`)}
     </div>
   );

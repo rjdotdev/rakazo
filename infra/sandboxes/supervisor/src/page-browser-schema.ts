@@ -32,6 +32,7 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
     desktop: z.boolean().optional(),
     enter: z.boolean().optional(),
     unplaced: z.boolean().optional(),
+    address: z.array(z.string().max(200)).max(2).optional(),
     points: z
       .array(z.object({ x: z.number().finite(), y: z.number().finite() }))
       .max(24)

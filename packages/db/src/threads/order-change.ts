@@ -1,4 +1,5 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { AskOrder, MessageBlock } from "@rakazo/contracts";
+import { cardPaymentTitle } from "@rakazo/core";
 import { z } from "zod";
 import type { Prisma } from "../database/client.js";
 import { JsonObject, readJsonColumn } from "../database/json-column.js";
@@ -57,8 +58,17 @@ export function orderEffectChange(
   };
 }
 
-/** The answered card names the saved card it was paid with. */
+/** The answered card with what was picked, by name and title only. */
 export function orderBlockChange({ order }: Ask, { card, shipTo }: OrderChange): Partial<Ask> {
-  if (!order || !card || shipTo) return {};
-  return { order: { ...order, card: { name: card.name, title: card.title } } };
+  if (!order) return {};
+  const picked: AskOrder = {
+    ...order,
+    ...(card && { card: { name: card.name, title: card.title } }),
+    ...(shipTo && { shipTo: { name: shipTo.name, title: shipTo.title }, changed: true }),
+  };
+  return {
+    order: picked,
+    // Apps that don't draw the order read the card's name in the title.
+    ...(picked.card && { text: cardPaymentTitle({ ...picked, card: picked.card }) }),
+  };
 }

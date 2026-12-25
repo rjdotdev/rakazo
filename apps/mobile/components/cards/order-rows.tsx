@@ -2,8 +2,9 @@ import { useLingui } from "@lingui/react/macro";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
 import { orderRow } from "@rakazo/core";
+import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
 import { MenuPicker } from "../ui/menu-picker";
@@ -57,6 +58,11 @@ export function OrderRows({
       }}
     >
       {row("shipTo", t`Ship to`)}
+      {order.shipTo?.onPage === false && !picked.shipTo ? (
+        <Text style={{ color: tokens.mutedForeground, ...typeScale.caption }}>
+          {t`Address not found on the page`}
+        </Text>
+      ) : null}
       {row("card", t`Pay with`)}
     </View>
   );

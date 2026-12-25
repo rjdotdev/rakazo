@@ -1077,6 +1077,7 @@ class PageBrowser:
         if not isinstance(actions, list) or len(actions) > 24:
             raise RuntimeError("Expected up to 24 actions")
         site = self.purchases().site()
+        address = args.get("address")
         steps: list[int] = []
         first: dict[str, Any] | None = None
         for index, step in enumerate(actions):
@@ -1100,10 +1101,12 @@ class PageBrowser:
             dialog = self.open_dialog()
             if dialog:
                 return dialog
+        shown = self.purchases().shows_lines(address) if first and address else None
         purchase = {"steps": steps, "label": first.get("label", ""), "amount": first.get("amount", ""),
                     "amountFrom": first.get("amountFrom", "page"), "reason": first.get("reason"),
                     **({"total": first["total"]} if first and first.get("total") else {}),
-                    **({"items": first["items"]} if first and first.get("items") else {})} if first else None
+                    **({"items": first["items"]} if first and first.get("items") else {}),
+                    **({"addressShown": shown} if shown is not None else {})} if first else None
         return {"ok": True, "url": "", "title": "", **self.purchases().where(), "site": site, "purchase": purchase}
 
     # -- commands ---------------------------------------------------------------------------------
@@ -2382,6 +2385,13 @@ PURCHASE_HELPERS = r"""
       return { purchase: control && (typed || !control.matches(":disabled")) ? purchaseOf(control, frame) : null,
         inFrame, scroll: [window.pageXOffset, window.pageYOffset], frames: hasFrames() };
     },
+    // Whether the page's text or fields show every one of these lines, whatever their case and punctuation.
+    showsLines(lines) {
+      const plain = (text) => ` ${tidy(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+      const fields = deepInputs().filter((el) => el.type !== "password" && seen(el)).map((el) => el.value);
+      const page = plain([document.body?.innerText || "", ...fields].join(" "));
+      return lines.every((line) => plain(line).trim() !== "" && page.includes(plain(line)));
+    },
     // The same for a node the browser found at a spot inside a frame of this process.
     purchaseOfNode(node, frame = false) {
       const control = node instanceof Element ? pressedControl(node) : null;
@@ -2468,6 +2478,14 @@ class Purchases:
         found = page_secrets.eval_json(self.client, self.session,
                                        "({url: location.href, title: (document.title || '').slice(0, 200)})")
         return {key: str(found.get(key) or "") for key in ("url", "title")} if isinstance(found, dict) else {}
+
+    def shows_lines(self, lines: list[str]) -> bool | None:
+        """Whether the top page shows every one of these address lines, or None when it can't be searched."""
+        try:
+            found = self.ask(self.session, None, f"showsLines({json.dumps(lines)})")
+        except Exception:  # noqa: BLE001
+            return None
+        return found if isinstance(found, bool) else None
 
     def site(self) -> str:
         """The top page's host. Each check starts here, in the world of the document the tab shows now: an

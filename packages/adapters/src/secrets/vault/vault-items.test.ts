@@ -380,12 +380,15 @@ describe("approving a saved card", () => {
       items: [{ name: "Bananas × 6", amount: "$3.00" }],
     };
     expect(cardUseSummary(use, purchase).lines).toEqual([
-      "Pay with: Visa ·· 4242",
       'Button: "Place order"',
       "Bananas × 6: $3.00",
       "Total on the page: $9.00",
       "The button label, items and total are read from the page. The bot has not checked them.",
     ]);
+    // Older apps draw only the title and the receipt, so the title names the card and both sites.
+    expect(cardUseSummary({ ...use, site: "https://pay.example.test" }, purchase).title).toBe(
+      "Pay with Visa ·· 4242 on shop.example.test through pay.example.test?",
+    );
     expect(vaultCardUseOf(use)).toEqual(use);
     expect(vaultCardUseOf({ ...use, site: "http://shop.example.test" })).toBeUndefined();
     expect(vaultCardUseOf({ ...use, card: "Visa Card" })).toBeUndefined();

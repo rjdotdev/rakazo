@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, orderItemDetail, textEditsGiven } from "@rakazo/core";
+import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -41,6 +41,7 @@ import { canonicalToolEvents } from "../../routines/routine-triggers.js";
 import { listVaultItems } from "../../secrets/bot-secrets.js";
 import type { VaultCardUse, VaultLoginUse } from "../../secrets/vault/vault-card-use.js";
 import {
+  cardUseSites,
   cardUseSummary,
   loginUseSummary,
   requestedCardUse,
@@ -736,7 +737,7 @@ export async function prepareToolRequest(
         ? await savedAddress(ctx, String(rest.shipTo).trim())
         : undefined;
     if (shipTo && "error" in shipTo) return shipTo;
-    const detected = approved ?? (await detectPurchase(ctx, name, rest));
+    const detected = approved ?? (await detectPurchase(ctx, name, rest, shipTo?.address));
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
     const purchase = detected;
@@ -768,14 +769,31 @@ export async function prepareToolRequest(
       }
     }
     const { cardUse, fleetSummary } = request;
-    if (purchase && fleetSummary && (cardUse || shipTo)) {
+    // A contact named on a call that pays nothing is not asked about yet.
+    const address = purchase && shipTo;
+    if (fleetSummary && (cardUse || address)) {
+      const onPage = purchase?.addressShown;
       request.fleetSummary = {
         ...fleetSummary,
-        lines: [...(shipTo ? [`Ship to: ${shipTo.title}`] : []), ...fleetSummary.lines],
+        lines: [
+          ...(address
+            ? [
+                `Ship to: ${address.title}${onPage === false ? " (address not found on the page)" : ""}`,
+              ]
+            : []),
+          ...fleetSummary.lines,
+        ],
         order: {
           botId: ctx.bot.id,
+          ...(cardUse ? cardUseSites(cardUse, purchase) : { site: purchase?.site ?? "" }),
           ...(cardUse && { card: { name: cardUse.card, title: cardUse.title } }),
-          ...(shipTo && { shipTo }),
+          ...(address && {
+            shipTo: {
+              name: address.name,
+              title: address.title,
+              ...(onPage !== undefined && { onPage }),
+            },
+          }),
         },
       };
     }
@@ -823,15 +841,16 @@ async function changedOrder(ctx: RunContext, executionId: string) {
   return isOrderChange(effect?.result) ? effect.result : undefined;
 }
 
-/** The saved contact the bot says an order ships to. */
+/** The saved contact the bot says an order ships to, with the lines its checkout page should show. */
 async function savedAddress(ctx: RunContext, name: string) {
   const [item] = await listVaultItems(ctx.deps.prisma, ctx.deps.secretStore, ctx.run, name);
-  if (!item || !orderItemDetail("contact", item.preview))
+  const { line1, postalCode } = item?.preview?.contact ?? {};
+  if (!item || !line1)
     return refusal(
       "contact_not_found",
       "shipTo names no saved contact with an address. Check list_secrets.",
     );
-  return { name, title: item.title };
+  return { name, title: item.title, address: [line1, ...(postalCode ? [postalCode] : [])] };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

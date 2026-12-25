@@ -835,14 +835,16 @@ describe("prepareToolRequest: a saved login that asks first", () => {
         summary: asked.fleetSummary,
       });
       expect(block).toMatchObject({
-        // Where the card is typed, not the page around it.
-        text: "Pay on pay.example.test?",
+        // The shop, and the other site whose frame takes the card.
+        text: "Pay with Visa ·· 4242 on shop.example.test through pay.example.test?",
         order: {
           botId: "bot-1",
+          site: "shop.example.test",
+          cardSite: "pay.example.test",
           card: { name: "visa", title: "Visa ·· 4242" },
           shipTo: { name: "home" },
         },
-        detail: expect.stringMatching(/^Ship to: .+\nPay with: Visa ·· 4242\n/),
+        detail: expect.stringMatching(/^Ship to: .+\nButton: "Pay"\n/),
       });
       expect(JSON.stringify(block)).not.toContain("First Street");
       expect(
@@ -875,6 +877,51 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(next.purchase).toMatchObject({ amount: "$25.00" });
     });
 
+    it.each([
+      ["shows", true],
+      ["lacks", false],
+      ["was not searched for", undefined],
+    ])("says when the page %s the address", async (_how, addressShown) => {
+      const { db, ctx, request } = await setup();
+      await storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope: owner,
+        destination: { name: "home", origin: "", auth: { type: "contact" } },
+        plaintext: '{"name":"Sam","line1":"1 First Street","postalCode":"10001"}',
+      });
+      const purchaseCheck = vi.fn(async () => ({
+        purchase: {
+          steps: [0],
+          site: "shop.example.test",
+          label: "Pay",
+          amount: "$20.00",
+          addressShown,
+        },
+      }));
+      const paying = {
+        ...ctx(),
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const asked = request({ actions: [{ kind: "click", ref: "e2" }], shipTo: "home" });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      expect(purchaseCheck).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ address: ["1 First Street", "10001"] }),
+        expect.anything(),
+      );
+      expect(asked.fleetSummary?.order?.shipTo).toEqual({
+        name: "home",
+        title: "Sam",
+        ...(addressShown !== undefined && { onPage: addressShown }),
+      });
+      // What an app that does not draw the order shows.
+      expect(asked.fleetSummary?.lines.join().includes("address not found on the page")).toBe(
+        addressShown === false,
+      );
+    });
+
     it("leaves the card for a saved card as it was", async () => {
       const { ctx, request } = await setup();
       const paying = request({
@@ -892,6 +939,12 @@ describe("prepareToolRequest: a saved login that asks first", () => {
         onceOnly: true,
         title: "Pay with Visa ·· 4242 on shop.example.test?",
         lines: [],
+        // The page that pays comes next, so another card is picked here.
+        order: {
+          botId: "bot-1",
+          site: "shop.example.test",
+          card: { name: "visa", title: "Visa ·· 4242" },
+        },
       });
     });
   });

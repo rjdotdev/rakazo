@@ -148,8 +148,9 @@ it("pays with another saved card, or sends another address back to the bot", asy
   const onAnswer = vi.fn(async (_answer: unknown) => undefined);
   const order: AskOrder = {
     botId: "bot-1",
+    site: "shop.example.test",
     card: { name: "visa", title: "Everyday" },
-    shipTo: { name: "home", title: "Home" },
+    shipTo: { name: "home", title: "Home", onPage: false },
   };
   await act(async () =>
     root.render(
@@ -174,11 +175,13 @@ it("pays with another saved card, or sends another address back to the bot", asy
         .click(),
     );
   expect(labels()).toEqual(["Pay $20.00", "Cancel"]);
+  expect(container.textContent).toContain("Address not found on the page");
   await press("Pay $20.00");
   await press("Spare · Visa ·· 1111");
   await press("Pay $20.00");
   await press("Office · 9 Work Road");
   expect(labels()).toEqual(["Update order", "Cancel"]);
+  expect(container.textContent).not.toContain("Address not found on the page");
   await press("Update order");
   await press("Cancel");
   const card = { name: "spare", savedAt: "2026-12-01T00:00:00.000Z" };

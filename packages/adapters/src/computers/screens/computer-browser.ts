@@ -260,6 +260,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
       enter: request.enter,
       points: request.points,
       unplaced: request.unplaced,
+      address: request.address,
     };
     let live = await this.runLive(computer, probe, context);
     // A busy page often answers the next probe; the probe presses nothing, so one retry is safe.
@@ -287,6 +288,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
           reason?: unknown;
           total?: unknown;
           items?: unknown;
+          addressShown?: unknown;
         }
       | null
       | undefined;
@@ -305,6 +307,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
         amountSource: found.amountFrom === "button" ? "button" : "page",
         ...(typeof found.total === "string" && found.total ? { total: found.total } : {}),
         ...(Array.isArray(found.items) ? { items: found.items.filter(isPurchaseItem) } : {}),
+        ...(typeof found.addressShown === "boolean" ? { addressShown: found.addressShown } : {}),
       },
     };
   }

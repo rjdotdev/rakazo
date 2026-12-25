@@ -21,6 +21,7 @@ export function isSettledApprovalBlock(
     outgoingDraft?: unknown;
     routineUpdate?: unknown;
     receipt?: unknown;
+    order?: unknown;
     instructionUpdate?: unknown;
     settingsUpdate?: unknown;
   },
@@ -32,6 +33,7 @@ export function isSettledApprovalBlock(
     !block.outgoingDraft &&
     !block.routineUpdate &&
     !block.receipt &&
+    !block.order &&
     !block.instructionUpdate &&
     !block.settingsUpdate
   );

@@ -181,14 +181,15 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     });
     const block: MessageBlock = {
       kind: "ask",
-      text: "Pay on shop.example.test?",
+      text: "Pay with Visa ·· 4242 on shop.example.test?",
       status: "pending",
       approvalEffectId: effectId,
       receipt: { items: [], amount: "$20.00", amountSource: "page" },
       order: {
         botId,
+        site: "shop.example.test",
         card: { name: "visa", title: "Visa ·· 4242" },
-        shipTo: { name: "home", title: "Home" },
+        shipTo: { name: "home", title: "Home", onPage: true },
       },
       actions: [
         { id: "allow", label: "Allow once" },
@@ -249,6 +250,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     expect(await waiting.block()).toMatchObject({
       status: "answered",
       answer: "allow",
+      text: "Pay with Amex ·· 0005 on shop.example.test?",
       order: { card: { name: "amex", title: "Amex ·· 0005" }, shipTo: { name: "home" } },
     });
   });
@@ -298,7 +300,13 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     expect(await waiting.block()).toMatchObject({
       status: "answered",
       answer: "deny",
-      order: { shipTo: { name: "home" }, card: { name: "visa" } },
+      order: { changed: true, card: { name: "amex" } },
+    });
+    // Nothing is known yet about the new address on the page.
+    const block = await waiting.block();
+    expect(block?.kind === "ask" && block.order?.shipTo).toEqual({
+      name: "office",
+      title: "Sam",
     });
   });
 
@@ -328,6 +336,12 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     });
   });
 
+  it("pays as asked for an older app, which answers without a choice", async () => {
+    const waiting = await waitingCard();
+    expect(await waiting.answer("allow")).toMatchObject({ status: 200 });
+    expect(await waiting.effect()).toMatchObject({ status: "approved", request });
+  });
+
   it("shows another member none of the owner's other items and takes no answer from them", async () => {
     const waiting = await waitingCard();
     const picked = orderAnswer({ card: { name: "amex", savedAt: await savedAt("amex") } });
@@ -344,7 +358,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     ];
     expect(read.map(({ status }) => status)).toEqual([200, 200]);
     // The member does read the card itself.
-    expect(read[0]!.body).toContain("Pay on shop.example.test?");
+    expect(read[0]!.body).toContain("Pay with Visa");
     for (const { body } of read)
       for (const secret of ["amex", "0005", "old_card", "office", "Work Road", "First Street"])
         expect(body).not.toContain(secret);

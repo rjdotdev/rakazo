@@ -19,6 +19,7 @@ type Helper = {
     frame?: boolean,
     typed?: boolean,
   ) => { purchase: Purchase; inFrame: boolean; scroll: number[] };
+  showsLines: (lines: string[]) => boolean;
   purchaseOfNode: (node: Element, frame?: boolean) => Purchase;
 };
 
@@ -703,6 +704,15 @@ describe("a click on the screen", () => {
     target = "pay";
     pay.insertAdjacentHTML("beforebegin", "<button disabled>Pay $5.00</button>");
     expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
+  });
+
+  it("finds an address in the page's text or fields only when every line is there", () => {
+    const { helper } = page(`<p>Ship to: 1 First Street, Springfield</p>
+      <input aria-label="ZIP" value="10001"><input type="password" value="77777">`);
+    expect(helper.showsLines(["1 first  street", "10001"])).toBe(true);
+    expect(helper.showsLines(["1 First Street", "10002"])).toBe(false);
+    expect(helper.showsLines(["First Str"])).toBe(false);
+    expect(helper.showsLines(["77777"])).toBe(false);
   });
 
   it("follows a label to the control it presses", () => {

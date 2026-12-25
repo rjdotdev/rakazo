@@ -565,6 +565,9 @@ class FakePurchases:
     def where(self):
         return {"url": "https://shop.example.test/pay", "title": "Pay"}
 
+    def shows_lines(self, lines):
+        return lines == ["1 First Street", "10001"]
+
     def click(self, box, scrolled):
         # A box below a 713-pixel viewport is out of view, and once scrolled to, what the page shows decides.
         if box.get("ref") in FakePurchases.offscreen or box.get("y", 0) >= 713:
@@ -784,6 +787,19 @@ class PurchaseTest(unittest.TestCase):
         self.assertEqual((result["ok"], result["completed"], result["uncertain"], result["error"]),
                          (False, 0, False, helper.DISABLED))
         self.assertEqual(browser.actions(), [])
+
+    def test_purchase_check_says_whether_the_page_shows_the_address(self):
+        for lines, shown in ((["1 First Street", "10001"], True), (["9 Work Road"], False)):
+            result = page(pays(FakeAgentBrowser())).purchase_check(
+                {"actions": [{"kind": "click", "ref": "e8"}], "address": lines})
+            self.assertIs(result["purchase"]["addressShown"], shown)
+        result = page(pays(FakeAgentBrowser())).purchase_check({"actions": [{"kind": "click", "ref": "e8"}]})
+        self.assertNotIn("addressShown", result["purchase"])
+        # A page that cannot be searched says neither.
+        with patch.object(FakePurchases, "shows_lines", return_value=None):
+            result = page(pays(FakeAgentBrowser())).purchase_check(
+                {"actions": [{"kind": "click", "ref": "e8"}], "address": ["9 Work Road"]})
+        self.assertNotIn("addressShown", result["purchase"])
 
     def test_one_card_approves_one_purchase_click_of_a_batch(self):
         browser = pays(pays(FakeAgentBrowser(), "e7"), "e8")

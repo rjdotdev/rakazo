@@ -22,7 +22,6 @@ import {
   isQuestionAskBlock,
   isSecretAskBlock,
   isSettledApprovalBlock,
-  payAmount,
   pickedOrderAnswer,
   receiptItems,
   resolveAskChoice,
@@ -31,6 +30,7 @@ import {
   toggleAskChoice,
 } from "@rakazo/core";
 import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { paymentActionLabel, paymentStatus, paymentTitle } from "@rakazo/i18n/payment-card";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
@@ -301,12 +301,6 @@ function PromptAskCard({
 
   const { instructionUpdate, settingsUpdate, routineUpdate, order, receipt } = block;
   const orderAnswer = pickedOrderAnswer(pickedOrder);
-  const amount = payAmount(receipt);
-  const paymentLabel = (id: string) => {
-    if (id === "deny") return t`Cancel`;
-    if (pickedOrder.shipTo) return t`Update order`;
-    return amount ? t`Pay ${amount}` : t`Pay`;
-  };
   const menuAnswers = approvalMenuAnswers(block);
   const standing = menuAnswers.map((id) => ({
     id,
@@ -479,6 +473,8 @@ function PromptAskCard({
             </span>
           ) : block.instructionUpdate ? (
             <Trans>Update instructions?</Trans>
+          ) : order?.card ? (
+            paymentTitle(order)
           ) : (
             <ChatMarkdown>{block.text}</ChatMarkdown>
           )}
@@ -620,7 +616,7 @@ function PromptAskCard({
       {order ? (
         <OrderRows
           order={order}
-          picked={answered && (!sentOrder || sentOrder.shipTo) ? {} : pickedOrder}
+          picked={answered && !sentOrder ? {} : pickedOrder}
           onPick={canAnswer && !answered ? setPickedOrder : undefined}
           disabled={submitting}
         />
@@ -820,9 +816,7 @@ function PromptAskCard({
                 ? t`Dismissed`
                 : t`Allowed once`
               : receipt
-                ? displayedAnswer === "deny"
-                  ? t`Cancelled. Nothing was charged.`
-                  : t`Approved`
+                ? paymentStatus(displayedAnswer, Boolean(order?.changed || sentOrder?.shipTo))
                 : formatAnsweredState(
                     displayedAnswer,
                     Boolean(approvalActions),
@@ -874,7 +868,7 @@ function PromptAskCard({
                 )
               ) : (
                 (routineUpdate && routineApprovalActionLabel(action.id)) ||
-                (receipt && paymentLabel(action.id)) ||
+                (receipt && paymentActionLabel(action.id, receipt, Boolean(pickedOrder.shipTo))) ||
                 approvalActionLabel(action.id, action.label, action.outcome, block.site)
               )}
             </Button>

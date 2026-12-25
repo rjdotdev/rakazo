@@ -7,11 +7,11 @@ import {
   askOptionLetter,
   askSelection,
   inlineCustomAskAnswer,
-  payAmount,
   pickedOrderAnswer,
   resolveAskChoice,
   toggleAskChoice,
 } from "@rakazo/core";
+import { paymentActionLabel } from "@rakazo/i18n/payment-card";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import { mobileRadius, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
@@ -77,12 +77,6 @@ export function AskActions({
   const [picked, setPicked] = useState<string[]>([]);
   const [pickedOrder, setPickedOrder] = useState<PickedOrder>({});
   const orderAnswer = pickedOrderAnswer(pickedOrder);
-  const amount = payAmount(receipt);
-  const paymentLabel = (id: string) => {
-    if (id === "deny") return t`Cancel`;
-    if (pickedOrder.shipTo) return t`Update order`;
-    return amount ? t`Pay ${amount}` : t`Pay`;
-  };
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
@@ -185,7 +179,7 @@ export function AskActions({
             );
           const label =
             (routineUpdate && routineApprovalActionLabel(action.id)) ||
-            (receipt && paymentLabel(action.id)) ||
+            (receipt && paymentActionLabel(action.id, receipt, Boolean(pickedOrder.shipTo))) ||
             askActionLabel(action, { approval, site });
           if (approval)
             return (

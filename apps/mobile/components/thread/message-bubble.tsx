@@ -12,6 +12,7 @@ import {
   productOffset,
   userMentionTargets,
 } from "@rakazo/core";
+import { paymentStatus } from "@rakazo/i18n/payment-card";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { memo, useMemo, useState } from "react";
@@ -606,9 +607,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                           ? t`Dismissed`
                           : t`Allowed once`
                         : askBlock.receipt
-                          ? askBlock.answer === "deny"
-                            ? t`Cancelled. Nothing was charged.`
-                            : t`Approved`
+                          ? paymentStatus(askBlock.answer, Boolean(askBlock.order?.changed))
                           : formatApprovalAnswer(
                               askBlock.answer,
                               askBlock.actions,

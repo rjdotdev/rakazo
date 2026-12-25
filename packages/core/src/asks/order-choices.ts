@@ -1,13 +1,19 @@
-import type {
-  AskOrder,
-  AskReceipt,
-  BotSecretMetadata,
-  OrderPick,
-  VaultPreview,
-} from "@rakazo/contracts";
+import type { AskOrder, BotSecretMetadata, OrderPick, VaultPreview } from "@rakazo/contracts";
 import { cardExpired, cardTitle } from "@rakazo/contracts";
 
 type OrderChoice = { name: string; label: string; savedAt: string };
+
+/**
+ * The title of a card payment as the message holds it, for apps that don't draw the order: it names
+ * the saved card, and both sites when the card is typed into another site's frame.
+ */
+export function cardPaymentTitle({
+  site,
+  cardSite,
+  card,
+}: Pick<AskOrder, "site" | "cardSite"> & { card: { title: string } }): string {
+  return `Pay with ${card.title} on ${cardSite ? `${site} through ${cardSite}` : site}?`;
+}
 
 /** What tells a saved card or address apart, or nothing when no order can use it. */
 export function orderItemDetail(
@@ -69,9 +75,4 @@ export function pickedOrderAnswer({ card, shipTo }: PickedOrder): string | undef
     ...(shipTo && { shipTo: shipTo.name }),
   };
   return JSON.stringify({ order });
-}
-
-/** What the pay button charges, when the page says so in one clear amount. */
-export function payAmount(receipt: AskReceipt | undefined): string {
-  return receipt?.amount && receipt.amount !== "?" ? receipt.amount : "";
 }

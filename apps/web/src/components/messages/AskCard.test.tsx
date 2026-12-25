@@ -1370,10 +1370,11 @@ describe("a payment card with a saved card and address", () => {
   const block: AskBlock = {
     kind: "ask",
     approvalEffectId: "effect-1",
-    text: "Pay on shop.example.test?",
+    text: "Pay with Everyday on shop.example.test?",
     receipt: { items: [], amount: "$20.00", amountSource: "page" },
     order: {
       botId: "bot-1",
+      site: "shop.example.test",
       card: { name: "visa", title: "Everyday" },
       shipTo: { name: "home", title: "Home" },
     },
@@ -1451,6 +1452,47 @@ describe("a payment card with a saved card and address", () => {
     await act(async () => button("Update order")!.click());
     expect(onAnswer.mock.calls).toEqual([[JSON.stringify({ order: { shipTo: "office" } })]]);
     expect(container.textContent).toContain("Nothing was charged.");
+    expect(container.textContent).toContain("Updating the order.");
+    expect(container.textContent).toContain("Office");
+    // The same once the message holds the answer.
+    await act(async () => root.render(null));
+    const shipTo = { name: "office", title: "Office" };
+    const order = { ...block.order!, shipTo, changed: true as const };
+    await show({ ...block, status: "answered", answer: "deny", order });
+    expect(container.textContent).toContain("Office");
+    expect(container.textContent).toContain("Updating the order. Nothing was charged.");
+  });
+
+  it("warns only while the page lacks the address asked about", async () => {
+    const warning = "Address not found on the page";
+    const shownOnPage = (onPage?: boolean) =>
+      show({ ...block, order: { ...block.order!, shipTo: { ...block.order!.shipTo!, onPage } } });
+    await shownOnPage(true);
+    expect(container.textContent).not.toContain(warning);
+    await shownOnPage();
+    expect(container.textContent).not.toContain(warning);
+    await shownOnPage(false);
+    expect(container.textContent).toContain(warning);
+    expect(button("Pay $20.00")!.hasAttribute("disabled")).toBe(false);
+    await pick("Ship to", "Office · 9 Work Road");
+    expect(container.textContent).not.toContain(warning);
+  });
+
+  it("names the shop and the site whose frame takes the card", async () => {
+    await show({ ...block, order: { ...block.order!, cardSite: "pay.example.test" } });
+    expect(container.textContent).toContain("Pay on shop.example.test through pay.example.test?");
+    expect(container.textContent).not.toContain("Pay with Everyday");
+  });
+
+  it("offers another card where it is typed before the page that pays", async () => {
+    await show({ ...block, receipt: undefined, order: { ...block.order!, shipTo: undefined } });
+    await pick("Pay with", "Spare · Visa ·· 1111");
+    await act(async () => button("Allow once")!.click());
+    const picked = { order: { card: { name: "spare", savedAt } } };
+    expect(onAnswer.mock.calls).toEqual([[JSON.stringify(picked)]]);
+    // The card that was sent, never the one it replaced.
+    expect(container.textContent).toContain("Spare");
+    expect(container.textContent).not.toContain("Everyday");
   });
 
   it("says how it was answered, not what was picked here", async () => {
