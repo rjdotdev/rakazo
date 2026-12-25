@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
 import { useState } from "react";
+import type { TextInputProps } from "react-native";
 import { Alert, Modal, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { lengthLimitMessage, promptText } from "../../lib/dialogs/text-prompt";
 import { native, useMobileTokens } from "../../lib/native/native";
@@ -9,12 +10,14 @@ import { NativeSymbol } from "../native/native-symbol";
 
 /**
  * Edits one line of text: the system prompt on iOS (Alert.prompt is iOS-only), a small dialog
- * elsewhere. `ask` opens it on a value; Save hands back the trimmed text.
+ * elsewhere. `ask` opens it on a value; Save hands back the trimmed text. The system prompt takes
+ * `keyboardType` but has no autofill.
  */
 export function useTextEditDialog(
   label: string,
   maxLength: number,
   saveLabel?: string,
+  input?: Pick<TextInputProps, "keyboardType" | "autoComplete">,
 ): {
   ask: (value: string, onCommit: (next: string) => void) => void;
   dialog: ReactNode;
@@ -40,6 +43,7 @@ export function useTextEditDialog(
       message,
       value,
       saveLabel,
+      keyboardType: input?.keyboardType,
       onSave: (next) => commit(next ?? value, onCommit),
     });
   }
@@ -64,6 +68,7 @@ export function useTextEditDialog(
               value={asked.draft}
               onChangeText={(draft) => setAsked({ ...asked, draft })}
               maxLength={maxLength}
+              {...input}
               onSubmitEditing={() => commit(asked.draft, asked.onCommit)}
               style={{ minHeight: 44, color: tokens.foreground }}
             />

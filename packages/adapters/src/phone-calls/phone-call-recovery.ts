@@ -72,7 +72,10 @@ export async function recoverPhoneMedia(
   }
 }
 
-/** Serialize renewal with the hangup transaction that cancels the recovery job. */
+/**
+ * Serialize renewal with the hangup and takeover transactions that cancel the recovery job. During
+ * a takeover its own job watches the call.
+ */
 export function renewPhoneCallRecovery(
   { prisma, jobs }: { prisma: PrismaClient; jobs: JobPublisher },
   callId: string,
@@ -80,7 +83,7 @@ export function renewPhoneCallRecovery(
   return runAsSystem("renew phone call recovery", () =>
     prisma.$transaction(async (tx) => {
       const [call] = await tx.$queryRaw<{ active: boolean }[]>`
-        SELECT (status <> 'ended' AND "endReason" IS NULL AND NOT "userHangupPending") AS active
+        SELECT (status <> ALL(${["ended", ...TAKEN_OVER]}) AND "endReason" IS NULL AND NOT "userHangupPending") AS active
         FROM phone_calls WHERE id = ${callId} FOR UPDATE`;
       if (call?.active) await jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt()));
       return !!call;

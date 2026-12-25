@@ -896,7 +896,7 @@ export class PhoneCallService {
     const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
     const added = await this.addLines(call, [{ speaker: "user", text, atMs }], "user");
     // The call may have ended since it was read.
-    if (!added) throw new ClientError("CONFLICT", "The call has ended or its transcript is full.");
+    if (!added) throw new ClientError("CONFLICT", "The AI on this call cannot take messages now.");
     await this.signal(call.id);
   }
 
@@ -956,7 +956,7 @@ export class PhoneCallService {
       });
       return;
     }
-    if (live.status === "ringing" || TAKEN_OVER.includes(call.status)) {
+    if (live.status === "ringing") {
       await renewPhoneCallRecovery(this.deps, callId);
       return;
     }

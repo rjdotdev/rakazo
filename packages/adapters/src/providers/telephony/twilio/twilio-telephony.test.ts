@@ -124,12 +124,18 @@ describe("TwilioTelephonyProvider", () => {
       [400, { code: 21220 }],
     ]);
     const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
-    const ring = { from: "+15550001111", to: "+15550002222", introduction: "Hold & wait", stepUrl };
+    const spoken = (text: string) => ({ text, language: "es-MX" });
+    const ring = {
+      from: "+15550001111",
+      to: "+15550002222",
+      introduction: spoken("Hold & wait"),
+      stepUrl,
+    };
     await twilio.ringUser(CALL, ring, signal);
     await expect(twilio.ringUser(CALL, ring, signal)).rejects.toMatchObject({ status: 400 });
     expect(requests[0]).toMatchObject({ url: `${BASE}Calls/${CALL}.json`, method: "POST" });
     expect(requests[0]!.form.get("Twiml")).toBe(
-      "<Response><Say>Hold &amp; wait</Say>" +
+      '<Response><Say language="es-MX">Hold &amp; wait</Say>' +
         `<Dial answerOnBridge="true" callerId="+15550001111" action="${stepUrl}">` +
         `<Number url="${stepUrl}">+15550002222</Number></Dial></Response>`,
     );
@@ -145,12 +151,14 @@ describe("TwilioTelephonyProvider", () => {
     expect(read(`CallSid=${CALL}&DialCallStatus=completed`)).toBe("finished");
     expect(read("Digits=1", stepUrl.replace("call-1", "call-2"))).toBe("invalid");
 
-    expect(twilio.joinResponse({ ask: "Press 1" }).body).toMatch(/<\/Gather><Hangup\/>/);
+    expect(twilio.joinResponse({ ask: spoken("Press 1") }).body).toMatch(
+      /finishOnKey="".*<\/Gather><Hangup\/>/,
+    );
     expect(twilio.joinResponse("join").body).not.toContain("Hangup");
     expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
     // The far end hears that the assistant is back before the stream resumes.
-    expect(twilio.joinResponse({ ...stream, say: "Back & ready" }).body).toContain(
-      "<Response><Say>Back &amp; ready</Say><Connect><Stream",
+    expect(twilio.joinResponse({ ...stream, say: spoken("Back & ready") }).body).toContain(
+      '<Response><Say language="es-MX">Back &amp; ready</Say><Connect><Stream',
     );
   });
 

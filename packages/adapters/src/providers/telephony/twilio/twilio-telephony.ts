@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   PhoneCallObservation,
   PhoneJoinReply,
+  PhoneSpokenLine,
   PhoneStreamTarget,
   PlacePhoneCallRequest,
   TelephonyProvider,
@@ -117,13 +118,13 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
 
   async ringUser(
     externalId: string,
-    request: { from: string; to: string; introduction: string; stepUrl: string },
+    request: { from: string; to: string; introduction: PhoneSpokenLine; stepUrl: string },
     signal: AbortSignal,
   ) {
     const url = escapeXml(request.stepUrl);
     await this.updateCall(
       externalId,
-      `<Response><Say>${escapeXml(request.introduction)}</Say>` +
+      `<Response>${sayTwiml(request.introduction)}` +
         `<Dial answerOnBridge="true" callerId="${escapeXml(request.from)}" action="${url}">` +
         `<Number url="${url}">${escapeXml(request.to)}</Number></Dial></Response>`,
       signal,
@@ -181,9 +182,10 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     if (reply === "join") return twimlResponse("<Response/>");
     if (reply === "hang_up") return twimlResponse("<Response><Hangup/></Response>");
     if ("url" in reply) return twimlResponse(streamTwiml(reply, reply.say));
-    // The key press posts back to the same URL. Voicemail presses none and is hung up.
+    // Any key posts back to the same URL, even #, which by default only submits earlier digits.
+    // Voicemail presses none and is hung up.
     return twimlResponse(
-      `<Response><Gather numDigits="1" timeout="10"><Say loop="2">${escapeXml(reply.ask)}</Say></Gather><Hangup/></Response>`,
+      `<Response><Gather numDigits="1" finishOnKey="" timeout="10">${sayTwiml(reply.ask).repeat(2)}</Gather><Hangup/></Response>`,
     );
   }
 
@@ -276,7 +278,11 @@ function twimlResponse(twiml: string) {
   return { contentType: "text/xml", body: `<?xml version="1.0" encoding="UTF-8"?>${twiml}` };
 }
 
-function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: string) {
+function sayTwiml({ text, language }: PhoneSpokenLine) {
+  return `<Say language="${escapeXml(language)}">${escapeXml(text)}</Say>`;
+}
+
+function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: PhoneSpokenLine) {
   const target = new URL(url);
   if (target.protocol !== "wss:" || target.search || target.hash) {
     throw new Error("A phone media stream needs a wss URL without a query string");
@@ -284,7 +290,7 @@ function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: string) {
   const values = Object.entries(parameters)
     .map(([name, value]) => `<Parameter name="${escapeXml(name)}" value="${escapeXml(value)}"/>`)
     .join("");
-  const spoken = say ? `<Say>${escapeXml(say)}</Say>` : "";
+  const spoken = say ? sayTwiml(say) : "";
   return `<Response>${spoken}<Connect><Stream url="${escapeXml(url)}">${values}</Stream></Connect></Response>`;
 }
 

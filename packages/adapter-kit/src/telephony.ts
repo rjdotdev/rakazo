@@ -30,12 +30,18 @@ export interface PhoneCallObservation {
 /** Where a user being rung into a live call stands: picked up, pressed a key to join, or done. */
 export type PhoneJoinStep = "answered" | "accepted" | "finished";
 
+/** Text the provider speaks itself, with the language tag of the voice to use. */
+export interface PhoneSpokenLine {
+  text: string;
+  language: string;
+}
+
 /** What happens next: ask for a key press, join them, end that leg, or speak and resume a stream. */
 export type PhoneJoinReply =
-  | { ask: string }
+  | { ask: PhoneSpokenLine }
   | "join"
   | "hang_up"
-  | (PhoneStreamTarget & { say: string });
+  | (PhoneStreamTarget & { say: PhoneSpokenLine });
 
 /** One message from a call's media socket, in provider-neutral form. */
 export type PhoneMediaEvent =
@@ -82,7 +88,7 @@ export interface TelephonyProvider {
    */
   ringUser(
     externalId: string,
-    request: { from: string; to: string; introduction: string; stepUrl: string },
+    request: { from: string; to: string; introduction: PhoneSpokenLine; stepUrl: string },
     signal: AbortSignal,
   ): Promise<void>;
   /** Checks and reads a post to `stepUrl`; `url` is the full URL the provider was given. */

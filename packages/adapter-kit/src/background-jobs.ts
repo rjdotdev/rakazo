@@ -36,6 +36,8 @@ export interface BackgroundJobPayloads {
    * process, or settle it when the call already ended.
    */
   "phone_call.recover": { callId: string };
+  /** The user's phone rings or they are on the line, so no process holds the call's audio. */
+  "phone_call.takeover": { callId: string; ring: string; externalId: string };
   /** Retry termination independently of the media lease, which postpones recovery. */
   "phone_call.hangup": { callId: string };
   /** Wake the thread once the media holder finishes writing the final transcript. */
@@ -317,6 +319,11 @@ const payloadSchemas = {
     releaseAnswerKey: z.uuid().optional(),
   }),
   "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.takeover": z.object({
+    callId: z.uuid(),
+    ring: z.string().min(1),
+    externalId: z.string().min(1),
+  }),
   "phone_call.hangup": z.object({ callId: z.uuid() }),
   "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
   // The member whose turn asked for it, who pays; older jobs name only the thread.

@@ -1,4 +1,4 @@
-import type { BackgroundJob } from "../background-jobs.js";
+import type { BackgroundJob, BackgroundJobPayloads } from "../background-jobs.js";
 
 export function phoneCallRecoverJobKey(callId: string): string {
   return `phone_call.recover:${callId}`;
@@ -11,6 +11,19 @@ export function phoneCallRecoverJob(callId: string, availableAt: Date): Backgrou
     payload: { callId },
     availableAt,
     replaceKey: phoneCallRecoverJobKey(callId),
+  };
+}
+
+/** Watches a takeover from the moment the user's phone rings until the AI is back or the call ends. */
+export function phoneCallTakeoverJob(
+  payload: BackgroundJobPayloads["phone_call.takeover"],
+  availableAt: Date,
+): BackgroundJob {
+  return {
+    name: "phone_call.takeover",
+    payload,
+    availableAt,
+    replaceKey: `phone_call.takeover:${payload.callId}`,
   };
 }
 

@@ -1,5 +1,6 @@
-import { randomBytes } from "node:crypto";
-import type { PhoneJoinReply, PhoneJoinStep } from "@rakazo/adapter-kit";
+import { randomBytes, randomUUID } from "node:crypto";
+import type { BackgroundJobPayloads, PhoneJoinReply, PhoneJoinStep } from "@rakazo/adapter-kit";
+import { phoneCallRecoverJobKey, phoneCallTakeoverJob } from "@rakazo/adapter-kit";
 import { ClientError, callableNumber, errorStatus } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
@@ -8,30 +9,26 @@ import { USER_JOINED_NOTE, USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
 import { appendPhoneCallLines, changePhoneCallCard } from "./phone-call-cards.js";
 import { hashToken } from "./phone-call-identity.js";
-import { renewPhoneCallRecovery, TAKEN_OVER } from "./phone-call-recovery.js";
+import {
+  hangUpProviderCall,
+  phoneCallRecoverAt,
+  renewPhoneCallRecovery,
+  TAKEN_OVER,
+} from "./phone-call-recovery.js";
 import type { PhoneCallActor, PhoneCallService } from "./phone-call-service.js";
 import { NO_PENDING_HANGUP, PHONE_CALL_ROUTES } from "./phone-call-service.js";
+import { takeoverLine } from "./phone-call-takeover-lines.js";
 
-const INTRODUCTION = "Please hold while I connect you with the person this call is for.";
-const RETURN = "They could not join the call. The assistant is back on the line. Please go ahead.";
-const JOIN_PROMPT = "Your assistant has a phone call for you to join. Press 1 to join.";
-const NOT_NOW = "This call cannot be taken over right now.";
+const NOT_NOW = "This call cannot be taken over right now. Try again in a moment.";
 const MAX_RINGS = 3;
+/** Longer than any ring: the introduction, 30 seconds of ringing and the prompt to press a key. */
+const RING_MS = 90_000;
 
-type TakeoverCall = { id: string; threadId: string; connectedAt: Date | null };
-
-/**
- * Where the provider reports each step of a takeover. It signs the whole URL, so the call and the
- * status to go back to can be trusted.
- */
-export function phoneTakeoverUrl(
-  { deps }: PhoneCallService,
-  callId: string,
-  onHold: boolean,
-): string {
+/** Where the provider reports each step of a ring. It signs the whole URL, so it can be trusted. */
+export function phoneTakeoverUrl({ deps }: PhoneCallService, callId: string, ring: string): string {
   const url = new URL(PHONE_CALL_ROUTES.takeOver, deps.publicOrigin);
   url.searchParams.set("call", callId);
-  if (onHold) url.searchParams.set("hold", "1");
+  url.searchParams.set("ring", ring);
   return url.href;
 }
 
@@ -44,53 +41,68 @@ export async function takeOverPhoneCall(
 ): Promise<void> {
   const to = callableNumber(phone);
   if ("error" in to) throw new ClientError("BAD_REQUEST", to.error);
-  const call = await runAsSystem("find the call to take over", () =>
-    service.deps.prisma.phoneCall.findFirst({
-      where: { id: callId, userId: actor.userId, spaceId: actor.spaceId },
-      select: {
-        id: true,
-        threadId: true,
-        status: true,
-        externalId: true,
-        connectedAt: true,
-        line: { select: { number: true } },
-      },
-    }),
-  );
+  const call = await findCall(service, {
+    id: callId,
+    userId: actor.userId,
+    spaceId: actor.spaceId,
+  });
   if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
-  const { status, externalId, line } = call;
-  const live = status === "connected" || status === "on_hold";
-  if (
-    !live ||
-    !externalId ||
-    !line ||
-    // Matching the status just read lets only one of two taps ring the phone.
-    !(await change(service, call, { status }, { status: "ringing_user" }, countRing))
-  )
+  const { status, streamTokenHash, externalId, line } = call;
+  if ((status !== "connected" && status !== "on_hold") || !externalId || !line)
     throw new ClientError("CONFLICT", NOT_NOW);
+  const { jobs } = service.deps;
+  // Names this ring and the status to go back to. It fills `streamTokenHash` until the ring ends,
+  // so no media stream opens meanwhile and the steps of an earlier ring no longer match.
+  const ring = `${status}:${randomUUID()}`;
+  const started = await change(service, call, {
+    // Matching what was just read lets only one of two taps ring the phone. A process moving the
+    // AI's audio to a new stream would replace the ring, so that finishes first.
+    from: {
+      status,
+      streamTokenHash,
+      OR: [{ handoverUntil: null }, { handoverUntil: { lte: new Date() } }],
+    },
+    data: { status: "ringing_user", streamTokenHash: ring },
+    card: countRing,
+    alongside: async (tx, shown) => {
+      // Rings are counted on the card, so none starts once clearing the chat removed it.
+      if (!shown) throw new ClientError("CONFLICT", NOT_NOW);
+      await jobs.cancelIn(tx, phoneCallRecoverJobKey(callId));
+      const watch = { callId, ring, externalId };
+      await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, new Date(Date.now() + RING_MS)));
+    },
+  });
+  if (!started) throw new ClientError("CONFLICT", NOT_NOW);
   try {
     await service.telephony.ringUser(
       externalId,
       {
         from: line.number,
         to: to.number,
-        introduction: INTRODUCTION,
-        stepUrl: phoneTakeoverUrl(service, callId, status === "on_hold"),
+        introduction: takeoverLine("hold", farLanguage(call)),
+        stepUrl: phoneTakeoverUrl(service, callId, ring),
       },
       AbortSignal.timeout(15_000),
     );
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
-    // Without a clear refusal the phone may have rung, so that ring still counts.
-    const refused = (errorStatus(error) ?? 500) < 500;
-    await change(service, call, { status: "ringing_user" }, { status }, (block) => ({
-      status,
-      takeover: undefined,
-      takeoverRings: (block.takeoverRings ?? 0) - (refused ? 1 : 0),
-    }));
+    // Without a clear refusal the phone may be ringing: its steps or the takeover job settle it.
+    if ((errorStatus(error) ?? 500) >= 500) return;
+    const back = await change(service, call, {
+      from: { status: "ringing_user", streamTokenHash: ring },
+      data: { status, streamTokenHash },
+      card: ({ takeoverRings = 1 }) => ({
+        status,
+        takeover: undefined,
+        takeoverRings: takeoverRings - 1,
+      }),
+    });
+    await renewPhoneCallRecovery(service.deps, callId);
     throw new ClientError(
       "CONFLICT",
-      "Your phone could not be called. The AI is still on the call. Try again.",
+      back
+        ? "Your phone could not be called. The AI is still on the call. Try again."
+        : "The call has ended.",
     );
   }
 }
@@ -109,52 +121,107 @@ export async function phoneTakeoverStep(
   service: PhoneCallService,
   callId: string,
   step: PhoneJoinStep,
-  onHold: boolean,
+  ring: string,
 ): Promise<PhoneJoinReply> {
-  if (step === "answered") return { ask: JOIN_PROMPT };
-  const call = await runAsSystem("find a call being taken over", () =>
-    service.deps.prisma.phoneCall.findUnique({
-      where: { id: callId },
-      select: { id: true, threadId: true, connectedAt: true },
-    }),
-  );
+  const call = await findCall(service, { id: callId, streamTokenHash: ring });
   if (!call) return "hang_up";
+  if (step === "answered")
+    return call.status === "ringing_user"
+      ? { ask: takeoverLine("join", call.user.locale) }
+      : "hang_up";
   if (step === "accepted") {
-    const joined = await change(
-      service,
-      call,
-      { status: { in: TAKEN_OVER } },
-      { status: "with_user" },
-      () => ({ takeover: "joined" }),
-      USER_JOINED_NOTE,
-    );
+    const joined = await change(service, call, {
+      from: { status: { in: TAKEN_OVER }, streamTokenHash: ring },
+      data: { status: "with_user" },
+      card: () => ({ takeover: "joined" }),
+      note: USER_JOINED_NOTE,
+    });
     return joined ? "join" : "hang_up";
   }
   // Only a key press joins them. The provider reports voicemail as an answered call too.
   const token = randomBytes(32).toString("base64url");
-  const status = onHold ? "on_hold" : "connected";
-  const resumed = await change(
-    service,
-    call,
-    { status: { notIn: ["ended", "with_user"] } },
-    { status, streamTokenHash: hashToken(token) },
-    () => ({ status, takeover: "missed" }),
-    USER_MISSED_NOTE,
-  );
+  const status = ring.startsWith("on_hold:") ? "on_hold" : "connected";
+  const resumed = await change(service, call, {
+    from: { status: "ringing_user", streamTokenHash: ring },
+    data: { status, streamTokenHash: hashToken(token) },
+    card: () => ({ status, takeover: "missed" }),
+    note: USER_MISSED_NOTE,
+  });
   if (!resumed) return "hang_up";
   // The recover job must not redirect the call before the new stream starts.
   await renewPhoneCallRecovery(service.deps, callId);
-  return { say: RETURN, url: service.streamUrl(), parameters: { callId, token } };
+  return {
+    say: takeoverLine("back", farLanguage(call)),
+    url: service.streamUrl(),
+    parameters: { callId, token },
+  };
 }
 
-/** Moves the call and its card together. Returns false when the call was no longer in `from`. */
+/**
+ * Stands in for the recover job while no process holds the call's audio: ends a ring nobody
+ * reported on, then watches the call for as long as the user is on it.
+ */
+export async function watchPhoneTakeover(
+  service: PhoneCallService,
+  watch: BackgroundJobPayloads["phone_call.takeover"],
+): Promise<void> {
+  const { callId, ring, externalId } = watch;
+  const call = await findCall(service, { id: callId });
+  // Deleted with its bot, thread, user or Space.
+  if (!call) return hangUpProviderCall(service.telephony, externalId);
+  if (call.streamTokenHash !== ring || call.status === "ended") return;
+  // Settles a call the provider already ended.
+  await service.recover(callId);
+  const reply = await phoneTakeoverStep(service, callId, "finished", ring);
+  if (typeof reply !== "string" && "url" in reply)
+    await service.telephony.redirectCall(externalId, reply, AbortSignal.timeout(15_000));
+  else await service.deps.jobs.enqueue(phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
+}
+
+type TakeoverCall = NonNullable<Awaited<ReturnType<typeof findCall>>>;
+
+function findCall({ deps }: PhoneCallService, where: Prisma.PhoneCallWhereInput) {
+  return runAsSystem("find a call to take over", () =>
+    deps.prisma.phoneCall.findFirst({
+      where,
+      select: {
+        id: true,
+        threadId: true,
+        status: true,
+        streamTokenHash: true,
+        externalId: true,
+        connectedAt: true,
+        language: true,
+        line: { select: { number: true } },
+        user: { select: { locale: true } },
+      },
+    }),
+  );
+}
+
+/** A call stores a language only when it is not the user's own. */
+function farLanguage({ language, user }: TakeoverCall): string | null {
+  return language ?? user.locale;
+}
+
+/** Moves the call and its card together. Returns false when the call no longer matched `from`. */
 async function change(
   { deps }: PhoneCallService,
   call: TakeoverCall,
-  from: Pick<Prisma.PhoneCallWhereInput, "status">,
-  data: Prisma.PhoneCallUpdateManyMutationInput,
-  card: (block: PhoneCallBlock) => Partial<PhoneCallBlock>,
-  note?: string,
+  {
+    from,
+    data,
+    card,
+    note,
+    alongside,
+  }: {
+    from: Prisma.PhoneCallWhereInput;
+    data: Prisma.PhoneCallUpdateManyMutationInput;
+    card: (block: PhoneCallBlock) => Partial<PhoneCallBlock>;
+    note?: string;
+    /** More writes of the same transaction; `shown` is false once the card is gone. */
+    alongside?: (tx: Prisma.TransactionClient, shown: boolean) => Promise<unknown>;
+  },
 ): Promise<boolean> {
   const changed = await runAsSystem("change who is on a phone call", () =>
     deps.prisma.$transaction(async (tx) => {
@@ -178,8 +245,7 @@ async function change(
         ...card(block),
         lines: Math.max(block.lines, length),
       }));
-      // Rings are counted on the card, so none starts once clearing the chat removed it.
-      if (!shown && data.status === "ringing_user") throw new ClientError("CONFLICT", NOT_NOW);
+      await alongside?.(tx, shown !== null);
       return shown;
     }, THREAD_LOCK_TRANSACTION_OPTIONS),
   );

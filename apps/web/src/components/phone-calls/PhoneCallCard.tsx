@@ -21,7 +21,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, ChevronDown, PhoneOff, PhoneOutgoing } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
@@ -161,9 +161,12 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
   const { t } = useLingui();
   const id = useId();
   const [phone, setPhone] = useState("");
+  const field = useRef<HTMLInputElement>(null);
   const takeOver = useSave({
     save: (_, rpc) => rpc.phoneCalls.takeOver({ callId, phone }),
     onSaved: onClose,
+    // The clicked button was disabled while it ran, which dropped the focus.
+    onFailed: () => field.current?.focus(),
   });
   const ready = phone.trim() !== "" && !takeOver.pending;
   return (
@@ -191,6 +194,7 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
             <Trans>Your phone number</Trans>
           </FieldLabel>
           <Input
+            ref={field}
             id={id}
             type="tel"
             autoComplete="tel"

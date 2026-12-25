@@ -11,6 +11,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { readPhoneCallLines } from "./phone-call-readers.js";
+import { TAKEN_OVER } from "./phone-call-recovery.js";
 
 export type PhoneCallBlock = Extract<MessageBlock, { kind: "phone_call" }>;
 
@@ -86,8 +87,8 @@ export async function changePhoneCallCard(
 
 /**
  * Appends lines to the call's transcript, keeping at most PHONE_CALL_MAX_LINES. Returns its
- * length and how many of the lines fit; user guidance stops when the call ends. The
- * transcript is sealed content, so it is read and written whole under the row lock.
+ * length and how many of the lines fit; user guidance stops when the call ends or the user takes
+ * it over. The transcript is sealed content, so it is read and written whole under the row lock.
  */
 export async function appendPhoneCallLines(
   tx: Prisma.TransactionClient,
@@ -109,7 +110,14 @@ export async function appendPhoneCallLines(
     },
   });
   if (!call) return { length: 0, added: 0 };
-  if (source === "user" && (call.status === "ended" || call.endReason || call.userHangupPending)) {
+  const guidance = lines.some((line) => line.speaker === "user");
+  if (
+    source === "user" &&
+    (call.status === "ended" ||
+      call.endReason ||
+      call.userHangupPending ||
+      (guidance && TAKEN_OVER.includes(call.status)))
+  ) {
     return { length: readPhoneCallLines(call).length, added: 0 };
   }
   // Check after taking the row lock. A queued batch may have outlived its media owner.

@@ -1,13 +1,16 @@
+import type { PhoneJoinStep } from "@rakazo/adapter-kit";
 import { clearThread, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import { hashToken } from "./phone-call-identity.js";
 import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-recovery.js";
-import { phoneTakeoverStep, takeOverPhoneCall } from "./phone-call-takeover.js";
+import { phoneTakeoverStep, takeOverPhoneCall, watchPhoneTakeover } from "./phone-call-takeover.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 const PHONE = "(415) 555-0123";
+const refusal = () => Object.assign(new Error("refused"), { status: 400 });
+const lostAnswer = () => new Error("timed out");
 
 postgres("taking over a phone call (PostgreSQL)", () => {
   const db = phoneCallFixture();
@@ -16,7 +19,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
 
   async function connected() {
     const run = await seed();
-    const { calls, telephony } = service();
+    const { calls, telephony, jobs } = service();
     const callId = await placed(calls, run);
     const externalId = (await row(callId)).externalId!;
     await calls.observe({ externalId, status: "answered" });
@@ -24,16 +27,22 @@ postgres("taking over a phone call (PostgreSQL)", () => {
       fixture(() =>
         db.prisma.run.count({ where: { threadId: run.threadId, trigger: "phone_call" } }),
       );
+    // The open ring's id sits where the media stream's token hash otherwise does.
+    const ring = async () => (await row(callId)).streamTokenHash;
     return {
       run,
       calls,
+      jobs,
       callId,
       externalId,
       wakes,
       dialed: telephony.calls.get(externalId)!,
       takeOver: (actor = run) => takeOverPhoneCall(calls, actor, callId, PHONE),
-      step: (step: "accepted" | "finished", onHold = false) =>
-        phoneTakeoverStep(calls, callId, step, onHold),
+      ring,
+      step: async (step: PhoneJoinStep, of?: string) =>
+        phoneTakeoverStep(calls, callId, step, of ?? (await ring())),
+      watch: async (of?: string) =>
+        watchPhoneTakeover(calls, { callId, ring: of ?? (await ring()), externalId }),
     };
   }
 
@@ -44,6 +53,9 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(dialed.rang).toEqual([{ from: dialed.from, to: "+14155550123" }]);
     expect(await card(run, callId)).toMatchObject({ status: "connected", takeover: "ringing" });
     await expect(calls.say(run, callId, "Hello")).rejects.toMatchObject({ code: "CONFLICT" });
+    // A message sent as they tapped: nobody would hear it.
+    const late = { speaker: "user", text: "Hello", atMs: 0 } as const;
+    expect(await calls.addLines({ ...run, id: callId }, [late], "user")).toBe(0);
 
     expect(await step("accepted")).toBe("join");
     expect(await card(run, callId)).toMatchObject({ takeover: "joined", lines: 1 });
@@ -64,8 +76,9 @@ postgres("taking over a phone call (PostgreSQL)", () => {
   });
 
   it("gives the call back to the AI when nobody pressed a key", async () => {
-    const { run, calls, callId, takeOver, step } = await connected();
+    const { run, calls, callId, takeOver, ring, step } = await connected();
     await takeOver();
+    const first = await ring();
     // Voicemail answers, hears the prompt and is hung up: only the end of the ring follows.
     const reply = await step("finished");
     if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
@@ -76,24 +89,23 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     });
     expect(await card(run, callId)).toMatchObject({ takeover: "missed", lines: 1 });
 
-    // A key press handled after the ring already ended must not mark them as on the line.
-    expect(await step("accepted")).toBe("hang_up");
+    // Late callbacks of a ring that ended change neither the call nor the next ring.
+    expect(await step("accepted", first)).toBe("hang_up");
     expect((await row(callId)).status).toBe("connected");
-
     await takeOver();
+    for (const late of ["answered", "accepted", "finished"] as const)
+      expect(await step(late, first)).toBe("hang_up");
+    expect((await row(callId)).status).toBe("ringing_user");
     expect((await card(run, callId))?.takeover).toBe("ringing");
   });
 
   it("puts a held call back on hold when nobody pressed a key", async () => {
-    const { run, calls, callId, takeOver, step } = await connected();
+    const { run, callId, takeOver, step } = await connected();
     await fixture(() =>
       db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
     );
-    const ring = vi.spyOn(calls.telephony, "ringUser");
     await takeOver();
-    expect(new URL(ring.mock.lastCall![1].stepUrl).searchParams.get("hold")).toBe("1");
-    ring.mockRestore();
-    await step("finished", true);
+    await step("finished");
     expect((await row(callId)).status).toBe("on_hold");
     expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
   });
@@ -103,11 +115,13 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     await fixture(() =>
       db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
     );
+    const before = await row(callId);
     const warn = vi.spyOn(getLogger(), "warn");
-    vi.spyOn(calls.telephony, "ringUser").mockRejectedValueOnce(new Error("refused"));
+    vi.spyOn(calls.telephony, "ringUser").mockRejectedValueOnce(refusal());
     const failed = await takeOver().catch((error: unknown) => error);
     expect(failed).toMatchObject({ code: "CONFLICT" });
-    expect((await row(callId)).status).toBe("on_hold");
+    // With its old token the AI's stream can still reconnect.
+    expect(await row(callId)).toEqual(before);
     const shown = await card(run, callId);
     expect(shown?.status).toBe("on_hold");
     expect(shown?.takeover).toBeUndefined();
@@ -120,11 +134,10 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const { run, calls, callId, dialed, takeOver, step } = await connected();
     const warn = vi.spyOn(getLogger(), "warn").mockReturnValue(undefined);
     const ring = vi.spyOn(calls.telephony, "ringUser");
-    ring.mockRejectedValueOnce(Object.assign(new Error("refused"), { status: 400 }));
+    ring.mockRejectedValueOnce(refusal());
     await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
-    // The provider's answer was lost, but the phone rang.
-    ring.mockRejectedValueOnce(new Error("timed out"));
-    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    ring.mockRejectedValueOnce(lostAnswer());
+    await takeOver();
     ring.mockRestore();
     warn.mockRestore();
     await step("finished");
@@ -142,11 +155,111 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await card(run, callId)).toMatchObject({ status: "connected", takeover: "missed" });
   });
 
-  it("rings nobody once clearing the chat removed the card", async () => {
-    const { run, callId, dialed, takeOver } = await connected();
-    await fixture(() => clearThread(db.prisma, run));
+  it.each(["a crash before dialing", "a lost answer"])(
+    "brings the AI back after %s",
+    async (gap) => {
+      const { run, calls, jobs, callId, externalId, dialed, takeOver, ring, watch } =
+        await connected();
+      await fixture(() =>
+        db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
+      );
+      const dial = vi.spyOn(calls.telephony, "ringUser");
+      if (gap === "a lost answer") {
+        dial.mockRejectedValueOnce(lostAnswer());
+        await takeOver();
+      } else {
+        dial.mockReturnValueOnce(new Promise(() => undefined));
+        void takeOver();
+        await vi.waitFor(() => expect(dial).toHaveBeenCalled());
+      }
+      expect(await card(run, callId)).toMatchObject({ takeover: "ringing" });
+      const open = await ring();
+      expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          name: "phone_call.takeover",
+          payload: { callId, ring: open, externalId },
+        }),
+      );
+
+      await watch();
+      const back = await row(callId);
+      expect(back.status).toBe("on_hold");
+      expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
+      expect(dialed.redirects).toHaveLength(1);
+      expect(hashToken(dialed.redirects[0]!.parameters.token!)).toBe(back.streamTokenHash);
+      // The job may run again, or outlive its ring.
+      await watch(open);
+      expect(dialed.redirects).toHaveLength(1);
+    },
+  );
+
+  it("joins a user whose ring the provider never confirmed, and watches their call", async () => {
+    const { calls, jobs, callId, dialed, takeOver, step, watch } = await connected();
+    vi.spyOn(calls.telephony, "ringUser").mockRejectedValueOnce(lostAnswer());
+    await takeOver();
+    expect(await step("accepted")).toBe("join");
+    await watch();
+    expect((await row(callId)).status).toBe("with_user");
+    expect(dialed.redirects).toEqual([]);
+    expect(jobs.enqueue).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "phone_call.takeover" }),
+    );
+  });
+
+  it("hangs up when the call was deleted while the user was on it", async () => {
+    const { callId, dialed, takeOver, ring, step, watch } = await connected();
+    await takeOver();
+    await step("accepted");
+    const joined = await ring();
+    await fixture(() => db.prisma.phoneCall.delete({ where: { id: callId } }));
+    await watch(joined);
+    expect(dialed.status).toBe("completed");
+  });
+
+  it("speaks the call's language to the far end and the app's to the user", async () => {
+    const { run, calls, callId, takeOver, step } = await connected();
+    await fixture(async () => {
+      await db.prisma.phoneCall.update({ where: { id: callId }, data: { language: "Spanish" } });
+      await db.prisma.user.update({ where: { id: run.userId }, data: { locale: "fr" } });
+    });
+    const dial = vi.spyOn(calls.telephony, "ringUser");
+    await takeOver();
+    expect(dial.mock.lastCall![1].introduction.language).toBe("es-MX");
+    dial.mockRestore();
+    expect(await step("answered")).toMatchObject({ ask: { language: "fr-CA" } });
+    expect(await step("finished")).toMatchObject({ say: { language: "es-MX" } });
+  });
+
+  it("says the call ended when it was hung up before the ring was refused", async () => {
+    const { run, calls, callId, takeOver } = await connected();
+    vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+      await calls.end(run, callId);
+      throw refusal();
+    });
+    await expect(takeOver()).rejects.toThrow("The call has ended.");
+  });
+
+  it("rings nobody while the AI's audio moves to a new stream", async () => {
+    const { callId, dialed, takeOver } = await connected();
+    const moving = (handoverUntil: Date) =>
+      fixture(() => db.prisma.phoneCall.update({ where: { id: callId }, data: { handoverUntil } }));
+    await moving(new Date(Date.now() + 60_000));
     await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(dialed.rang).toEqual([]);
+    await moving(new Date(0));
+    await takeOver();
+    expect(dialed.rang).toHaveLength(1);
+  });
+
+  it("finishes a ring but starts none once clearing the chat removed the card", async () => {
+    const { run, callId, dialed, takeOver, watch } = await connected();
+    await takeOver();
+    await fixture(() => clearThread(db.prisma, run));
+    await watch();
+    expect((await row(callId)).status).toBe("connected");
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(dialed.rang).toHaveLength(1);
     expect((await row(callId)).status).toBe("connected");
   });
 
@@ -176,7 +289,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
   });
 
   it.each(["ringing", "joined"] as const)("never brings the AI back while %s", async (state) => {
-    const { calls, callId, externalId, dialed, takeOver, step, wakes } = await connected();
+    const { calls, callId, externalId, dialed, takeOver, step, watch, wakes } = await connected();
     await takeOver();
     if (state === "joined") await step("accepted");
     await withLease(
@@ -189,11 +302,13 @@ postgres("taking over a phone call (PostgreSQL)", () => {
         expect(await calls.redirect(callId, externalId, { lease })).toBe(false);
       },
     );
-    // After a restart only the recover job is left. It watches, and settles a lost callback.
+    // A recover job that was already running leaves the call alone.
     await calls.recover(callId);
     expect(dialed.redirects).toEqual([]);
+    // The takeover job settles a call whose last callback was lost.
     dialed.status = "completed";
-    await calls.recover(callId);
+    await watch();
+    expect(dialed.redirects).toEqual([]);
     expect(await row(callId)).toMatchObject({ status: "ended", wakePending: false });
     expect(await wakes()).toBe(1);
   });

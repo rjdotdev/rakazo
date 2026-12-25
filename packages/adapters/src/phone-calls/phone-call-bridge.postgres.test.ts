@@ -887,7 +887,8 @@ postgres("phone call bridge (PostgreSQL)", () => {
     // Dialing the user replaces the stream.
     socket.receive({ event: "stop" });
     await bridge.drain();
-    const reply = await phoneTakeoverStep(calls, callId, "finished", false);
+    const { streamTokenHash: ring } = await db.row(callId);
+    const reply = await phoneTakeoverStep(calls, callId, "finished", ring);
     if (typeof reply === "string" || !("url" in reply)) throw new Error("The AI was not resumed");
     const next = makeBridge();
     const replacement = new FakeSocket();
@@ -913,7 +914,7 @@ postgres("phone call bridge (PostgreSQL)", () => {
       vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
         ringing.resolve();
         await refuse.promise;
-        throw new Error("refused");
+        throw Object.assign(new Error("refused"), { status: 400 });
       });
       const taken = takeOverPhoneCall(calls, run, callId, "415 555 0123");
       const refused = expect(taken).rejects.toMatchObject({ code: "CONFLICT" });

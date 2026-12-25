@@ -50,10 +50,15 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     onFailed: (error) => Alert.alert(t`Could not end the call`, errorText(error)),
   });
   const takeOver = useSave({
-    save: (phone: string, send) => send("phoneCalls/takeOver", { callId: block.callId, phone }),
+    save: (phone: string, send) =>
+      // The server waits up to 15 seconds for the phone network.
+      send("phoneCalls/takeOver", { callId: block.callId, phone }, { timeoutMs: 20_000 }),
     onFailed: (error) => Alert.alert(t`Could not take over the call`, errorText(error)),
   });
-  const askPhone = useTextEditDialog(t`Your phone number`, PHONE_NUMBER_MAX_CHARS, t`Take over`);
+  const askPhone = useTextEditDialog(t`Your phone number`, PHONE_NUMBER_MAX_CHARS, t`Take over`, {
+    keyboardType: "phone-pad",
+    autoComplete: "tel",
+  });
   const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
