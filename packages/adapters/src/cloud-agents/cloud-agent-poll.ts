@@ -1,23 +1,12 @@
-import { posix } from "node:path";
 import type {
   AdapterContext,
   BackgroundJobPayloads,
-  CloudAgentFile,
   CloudAgentProvider,
   CloudAgentSnapshot,
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
-import type { CloudAgentMissingFiles, MessageBlock } from "@rakazo/contracts";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
-import {
-  cloudAgentHttpsUrl,
-  deadlineSignal,
-  inferAttachmentMimeType,
-  mapConcurrent,
-  ResponseTooLargeError,
-  truncatePlainText,
-  withAbort,
-} from "@rakazo/core";
+import type { MessageBlock } from "@rakazo/contracts";
+import { cloudAgentHttpsUrl, deadlineSignal } from "@rakazo/core";
 import type { CloudAgent, HeldLease } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -30,30 +19,19 @@ import {
   withLease,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { GENERATED_VIDEO_MAX_BYTES } from "../media/media-generation-provider.js";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { cloudAgentWakePrompt } from "../runs/wakeups/wakes.prompt.js";
-import { attachWorkspaceFileToThread } from "../storage/thread-artifacts.js";
 import { CloudAgentPermissionDenied } from "./cloud-agent-factory.js";
+import type { CopiedFiles } from "./cloud-agent-files.js";
+import { saveFiles } from "./cloud-agent-files.js";
 import type { CloudAgentDeps } from "./cloud-agent-service.js";
 import { cloudAgentBlock, cloudAgentFor, enqueueCloudAgent } from "./cloud-agent-service.js";
 import { cloudAgentLaunchSchema, cloudAgentPromptSchema } from "./cloud-agent-tools.js";
 
 const FOLLOWUP_SETTLE_MS = 5 * 60_000;
 const LEASE_MS = 90_000;
-/** A demo video outlasts one status check, so copying files has its own limit. */
-const FILES_MS = 2 * 60_000;
-const MAX_FILES = 10;
-/** One stalled file leaves room for the rest, and each file being copied is held in memory. */
-const FILES_AT_ONCE = 3;
-/** What a card has room to name. */
-const MISSING_NAMES = 3;
-const MISSING_NAME_LENGTH = 40;
-
 type Polled = CloudAgent & { lease: HeldLease };
-type FileBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
-type CopiedFiles = { files: FileBlock[]; missing?: CloudAgentMissingFiles };
 
 /** Reconcile one persisted intent. A lease serializes remote mutations across workers. */
 export async function pollCloudAgent(
@@ -333,99 +311,6 @@ function startedData(provider: CloudAgentProvider, snapshot: CloudAgentSnapshot)
   return provider.files && snapshot.status !== "cancelled" ? { ...data, status: "running" } : data;
 }
 
-/** Copy the files an ended run's report names, and say which could not be copied. */
-async function saveFiles(
-  deps: CloudAgentDeps,
-  agent: Polled,
-  provider: CloudAgentProvider,
-  snapshot: CloudAgentSnapshot,
-  card: { id: string; runId: string | null; thread: { groupId: string | null } },
-): Promise<CopiedFiles | undefined> {
-  const { artifacts } = deps;
-  const { runId } = card;
-  if (!artifacts || !runId || !provider.files || !snapshot.report) return;
-  if (snapshot.status === "running" || snapshot.status === "cancelled") return;
-  // A stop pressed after the run's end was recorded finds its files already shown.
-  if (agent.status !== "running") return;
-  const { spaceId, userId, botId } = agent;
-  const owner = { operationId: agent.id, spaceId, userId, botId };
-  const signal = deadlineSignal(FILES_MS, agent.lease.signal);
-  const named = await provider
-    .files(snapshot.id, snapshot.report, { ...owner, traceId: agent.id, signal })
-    .catch((error: unknown) => {
-      if (agent.errorCount < 3 && !(error instanceof CloudAgentRequestRejected)) throw error;
-      getLogger().warn("cloud agent files not listed");
-      return undefined;
-    });
-  if (!named) return { files: [], missing: { names: [] } };
-  const rank = (type: string) =>
-    type.startsWith("image/") ? 0 : type.startsWith("video/") ? 1 : 2;
-  const files = named
-    .flatMap((file) => {
-      const type = inferAttachmentMimeType(file.path);
-      const maxBytes =
-        type === "video/mp4"
-          ? GENERATED_VIDEO_MAX_BYTES
-          : (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
-      return type && !file.ambiguous && (file.size ?? 0) <= maxBytes
-        ? [{ file, type, maxBytes }]
-        : [];
-    })
-    .sort((a, b) => rank(a.type) - rank(b.type))
-    .slice(0, MAX_FILES);
-  // Downloads overlap but saves take turns, so a chat cleared during one save stops the rest.
-  let saving: Promise<unknown> = Promise.resolve();
-  const copied = new Set<CloudAgentFile>();
-  const saved = await mapConcurrent(files, FILES_AT_ONCE, async ({ file, maxBytes }) => {
-    try {
-      const bytes = await file.read(maxBytes).catch((error: unknown) => {
-        if (error instanceof ResponseTooLargeError) throw error;
-        return file.read(maxBytes);
-      });
-      const attached = saving.then(() =>
-        attachWorkspaceFileToThread(
-          { ...deps, artifacts, maxUploadSizeBytes: maxBytes },
-          {
-            ...owner,
-            groupId: card.thread.groupId ?? undefined,
-            runId,
-            filePath: file.path,
-            bytes,
-            onAttached: async (tx) => {
-              // A save that outlasts the limit is not shown, so it must not be kept either.
-              signal.throwIfAborted();
-              // Clearing a private chat deletes the run that marks its files private.
-              await tx.message.findUniqueOrThrow({ where: { id: card.id }, select: { id: true } });
-            },
-          },
-        ),
-      );
-      saving = Promise.allSettled([attached]);
-      const { block } = await withAbort(attached, signal);
-      copied.add(file);
-      return [block];
-    } catch {
-      // The error can hold a signed link, so only the failure is logged.
-      getLogger().warn("cloud agent file not copied");
-      return [];
-    }
-  });
-  const missing = named.filter((file) => !copied.has(file));
-  return {
-    files: saved.flat(),
-    ...(missing.length ? { missing: missingFiles(missing) } : {}),
-  };
-}
-
-function missingFiles(files: CloudAgentFile[]): CloudAgentMissingFiles {
-  const names = files.slice(0, MISSING_NAMES).map(({ path }) => {
-    const name = posix.basename(path);
-    const cut = truncatePlainText(name, MISSING_NAME_LENGTH);
-    return cut === name ? name : `${cut}…`;
-  });
-  return { count: files.length, names };
-}
-
 function rejectedStatus(error: CloudAgentRequestRejected) {
   return error.reason === "expired" ? "expired" : "failed";
 }
@@ -490,8 +375,11 @@ async function finishPoll(
       !terminal && (detached || data.cancelRequested === true || agent.cancelRequested);
     const nextPollAt = terminal ? null : new Date(Date.now() + 5_000);
     await assertLeaseHeld(tx, agent.lease);
+    const copied = files.length > 0 || missing !== undefined;
     const updated = await tx.cloudAgent.updateMany({
-      where: fence(agent),
+      // Under this lease only a stop can have changed a running agent, and a run that has ended
+      // keeps the files copied meanwhile.
+      where: terminal && copied ? { id: agent.id } : fence(agent),
       data: {
         ...data,
         cancelRequested,

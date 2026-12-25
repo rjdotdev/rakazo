@@ -530,6 +530,21 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       return { h, id, end, message, names };
     }
 
+    type StoredBlock = {
+      kind: string;
+      name?: string;
+      status?: string;
+      missingFiles?: { count?: number; names: string[] };
+    };
+    /** The blocks of each of the chat's messages, oldest first. */
+    const chat = async (h: Awaited<ReturnType<typeof setup>>) =>
+      (
+        await asSystem(prisma).message.findMany({
+          where: { threadId: h.thread.id },
+          orderBy: { seq: "asc" },
+        })
+      ).map((row) => row.blocks as StoredBlock[]);
+
     it("shows them with the card, pictures then videos, in the update that wakes the bot", async () => {
       const { h, id, end, message, names } = await launched();
       await end(
@@ -559,14 +574,6 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
           String(input).includes(part) ? new Response(null, { status }) : h.wire.fetch(input, init),
       });
 
-    it("ends the run without a file that cannot be read", async () => {
-      const { h, id, end, names } = await launched();
-      h.connection.provider = failing(h, "broken.png", 500);
-      await end(["broken.png", "shot.png"]);
-      expect(await names()).toEqual(["cloud_agent", "shot.png"]);
-      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
-    });
-
     it("lists the files again after a passing error", async () => {
       const { h, id, end, names } = await launched();
       const { provider } = h.connection;
@@ -579,19 +586,61 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await h.wakes()).toHaveLength(1);
     });
 
+    const unlisted = { names: [] };
     it.each([
-      [500, 4],
-      [404, 1],
-    ])("finishes without files when listing keeps answering %i", async (status, polls) => {
-      const { h, id, end, names } = await launched();
-      h.connection.provider = failing(h, "/artifacts", status);
-      await end(["shot.png"]);
-      for (let poll = 1; poll < polls; poll += 1) {
-        expect((await h.state(id)).status).toBe("running");
+      ["keeps failing", 500, 4, unlisted],
+      ["is refused", 400, 1, unlisted],
+      ["finds nothing", 404, 1, undefined],
+    ])(
+      "ends each run without files when listing them %s",
+      async (_label, status, polls, missing) => {
+        const { h, id, end } = await launched();
+        h.connection.provider = failing(h, "/artifacts", status);
+        const finish = async () => {
+          await end(["shot.png"]);
+          for (let poll = 1; poll < polls; poll += 1) {
+            expect((await h.state(id)).status).toBe("running");
+            await h.poll(id);
+          }
+          expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
+        };
+        await finish();
+        await h.tool("reply", { id, prompt: "Again" });
         await h.poll(id);
-      }
-      expect(await h.state(id)).toMatchObject({ status: "finished", nextPollAt: null });
-      expect(await names()).toEqual(["cloud_agent"]);
+        await finish();
+        const lines = (await chat(h)).map((blocks) => blocks.map((block) => block.missingFiles));
+        expect(lines).toEqual(missing ? [[missing], [missing]] : [[undefined]]);
+        expect(await h.wakes()).toHaveLength(2);
+      },
+    );
+
+    it("does not wait as long as a refused listing asks", async () => {
+      const { h, id, end } = await launched();
+      h.connection.provider = new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (input, init) =>
+          String(input).includes("/artifacts")
+            ? new Response(null, { status: 429, headers: { "Retry-After": "900" } })
+            : h.wire.fetch(input, init),
+      });
+      await end(["shot.png"]);
+      const { status, nextPollAt } = await h.state(id);
+      expect(status).toBe("running");
+      expect(nextPollAt!.getTime()).toBeLessThan(Date.now() + 60_000);
+    });
+
+    it("names files of one name after their folders", async () => {
+      const { h, end, names } = await launched();
+      await end(["home.png", "before/home.png", "after/Home.png", "shot.png"]);
+      expect(await names()).toEqual([
+        "cloud_agent",
+        "home.png",
+        "before home.png",
+        "after Home.png",
+        "shot.png",
+      ]);
+      const saved = await asSystem(prisma).artifact.findMany({ where: { spaceId: h.id } });
+      expect(saved.map((file) => file.version)).toEqual([1, 1, 1, 1]);
     });
 
     it("posts a follow-up's files once each at the end of the chat, even after a stop", async () => {
@@ -648,16 +697,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       artifacts: { "artifacts/shot.png": bytes },
     };
     const posted = async (h: Awaited<ReturnType<typeof setup>>) =>
-      (
-        await asSystem(prisma).message.findMany({
-          where: { threadId: h.thread.id },
-          orderBy: { seq: "asc" },
-        })
-      ).flatMap((row) =>
-        (row.blocks as Array<{ kind: string; name?: string }>).map(
-          (block) => block.name ?? block.kind,
-        ),
-      );
+      (await chat(h)).flat().map((block) => block.name ?? block.kind);
     const ended = { status: "finished", nextPollAt: null, cancelRequested: false };
 
     it("shows the files of a run that ended before its lost launch was recovered", async () => {
@@ -722,7 +762,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
           });
         else await h.tool("cancel", { id });
         await end(["shot.png"]);
-        if (copying) await h.poll(id);
+        expect(h.deps.artifacts.put).toHaveBeenCalledOnce();
         expect(await h.state(id)).toMatchObject(ended);
         expect(await posted(h)).toEqual(["cloud_agent", "shot.png"]);
         expect(await h.wakes()).toHaveLength(2);
@@ -852,6 +892,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       await h.poll(id);
       expect(await names()).toEqual(["cloud_agent", "shot.png"]);
       expect(missingOf(await message())[0]).toEqual({ count: 1, names: [shown] });
+      expect(await h.state(id)).toMatchObject(ended);
       expect(await h.wakes()).toHaveLength(1);
     });
 
@@ -864,13 +905,6 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       });
     });
 
-    it("gives no number when the files could not be listed", async () => {
-      const { h, end, message } = await launched();
-      h.connection.provider = failing(h, "/artifacts", 404);
-      await end(["shot.png"]);
-      expect(missingOf(await message())).toEqual([{ names: [] }]);
-    });
-
     it("keeps each run's missing files apart, a follow-up's after its own files", async () => {
       const { h, id, end, message } = await launched();
       await end(["first.webm"]);
@@ -879,11 +913,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       const first = { count: 1, names: ["first.webm"] };
       expect((await message()).blocks).toMatchObject([{ status: "running", missingFiles: first }]);
       await end(["second.svg", "shot.png"]);
-      const rows = await asSystem(prisma).message.findMany({
-        where: { threadId: h.thread.id },
-        orderBy: { seq: "asc" },
-      });
-      expect(rows.map((row) => row.blocks)).toMatchObject([
+      expect(await chat(h)).toMatchObject([
         [{ kind: "cloud_agent", status: "finished", missingFiles: first }],
         [{ kind: "image", name: "shot.png" }],
         [
@@ -901,18 +931,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     it("keeps every missing-files line through a late stop and another follow-up", async () => {
       const { h, id, end } = await launched();
       const lines = async () =>
-        (
-          await asSystem(prisma).message.findMany({
-            where: { threadId: h.thread.id },
-            orderBy: { seq: "asc" },
-          })
-        ).map((row) => {
-          const [block] = row.blocks as Array<{
-            status: string;
-            missingFiles?: { names: string[] };
-          }>;
-          return [block!.status, ...(block!.missingFiles?.names ?? [])];
-        });
+        (await chat(h)).map(([block]) => [block!.status, ...(block!.missingFiles?.names ?? [])]);
       const stop = async () => {
         await h.tool("cancel", { id });
         await h.poll(id);
