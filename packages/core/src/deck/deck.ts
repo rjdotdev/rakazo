@@ -23,7 +23,6 @@ export type PlacedSlide = { background: string; rtl: boolean; shapes: DeckShape[
 type Look = {
   background: string;
   ink: string;
-  muted: string;
   accent: string;
   panel: string;
   cover: { background: string; ink: string; muted: string; shapes: (Box & { color: string })[] };
@@ -33,7 +32,6 @@ const LOOKS: Record<DeckStyle, Look> = {
   Clean: {
     background: "FFFFFF",
     ink: "1B2430",
-    muted: "4A5666",
     accent: "1F5FD0",
     panel: "EEF3FB",
     cover: {
@@ -47,7 +45,6 @@ const LOOKS: Record<DeckStyle, Look> = {
   Bold: {
     background: "141B34",
     ink: "FFFFFF",
-    muted: "C9D1EA",
     accent: "FFB23E",
     panel: "232D52",
     cover: {
@@ -61,7 +58,6 @@ const LOOKS: Record<DeckStyle, Look> = {
   Warm: {
     background: "FBF5EC",
     ink: "3A2A20",
-    muted: "6A5546",
     accent: "B4492D",
     panel: "F1E4D2",
     cover: {
