@@ -9,11 +9,19 @@ import { useAttachmentDrag } from "./attachment-drag";
 let root: Root;
 let drag: ReturnType<typeof useAttachmentDrag>;
 const onMove = vi.fn();
+let rowTop = 500;
+const row = {
+  current: {
+    measureInWindow: (done: (x: number, y: number, width: number, height: number) => void) =>
+      done(0, rowTop, 0, 0),
+  },
+};
 
 function Probe({ ids }: { ids: string[] }) {
   drag = useAttachmentDrag(
     ids.map((id) => ({ id })),
     onMove,
+    row,
   );
   return null;
 }
@@ -62,6 +70,19 @@ it("makes room while a file is dragged and moves it once, at the drop", () => {
   expect(onMove).not.toHaveBeenCalled();
   act(() => drag.end(true, 390, 0));
   expect(onMove).toHaveBeenCalledExactlyOnceWith("a", "c");
+});
+
+it("keeps the dragged file in place on screen when the row grows upward", () => {
+  render(["a", "wide", "c"]);
+  act(() => void drag.start(50, 20));
+  expect(drag.held?.y).toBe(0);
+  rowTop -= 43;
+  move(120);
+  expect(drag.held?.y).toBe(43);
+  act(() => drag.end(false, 120, 0));
+  // Picked up again, it starts from where the row is now.
+  act(() => void drag.start(50, 20));
+  expect(drag.held?.y).toBe(0);
 });
 
 it.each([

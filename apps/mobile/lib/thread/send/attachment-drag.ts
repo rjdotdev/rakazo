@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import type { LayoutRectangle } from "react-native";
+import type { RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import type { LayoutRectangle, ViewInstance } from "react-native";
 
 type Place = LayoutRectangle & { id: string };
 type Drag = {
@@ -29,6 +30,7 @@ export function moveAttachment<T extends { id: string }>(
 export function useAttachmentDrag<T extends { id: string }>(
   attachments: readonly T[],
   onMove: (id: string, targetId: string) => void,
+  row: RefObject<Pick<ViewInstance, "measureInWindow"> | null>,
 ) {
   const frames = useRef(new Map<string, LayoutRectangle>());
   const ids = attachments.map(({ id }) => id).join();
@@ -36,6 +38,12 @@ export function useAttachmentDrag<T extends { id: string }>(
   const latest = useRef<Drag | null>(null);
   const [shown, setShown] = useState<Drag | null>(null);
   const drag = shown?.ids === ids ? shown : null;
+  // The row grows upward over the closed box, which would carry the dragged file off the finger.
+  const firstTop = useRef(0);
+  const [top, setTop] = useState(0);
+  useLayoutEffect(() => {
+    if (drag) row.current?.measureInWindow((_, y) => setTop(y));
+  });
   function show(next: Drag | null) {
     latest.current = next;
     setShown(next);
@@ -50,8 +58,13 @@ export function useAttachmentDrag<T extends { id: string }>(
       (place) =>
         x >= place.x && x <= place.x + place.width && y >= place.y && y <= place.y + place.height,
     );
-    if (held) show({ id: held.id, targetId: held.id, places, ids });
-    return Boolean(held);
+    if (!held) return false;
+    row.current?.measureInWindow((_, y) => {
+      firstTop.current = y;
+      setTop(y);
+    });
+    show({ id: held.id, targetId: held.id, places, ids });
+    return true;
   }
   /** Aims at the place whose centre is nearest to the dragged file's. */
   function move(x: number, y: number) {
@@ -72,10 +85,11 @@ export function useAttachmentDrag<T extends { id: string }>(
     show(null);
     if (dropped && last?.ids === ids && last.targetId !== last.id) onMove(last.id, last.targetId);
   }
+  const from = drag?.places.find(({ id }) => id === drag.id);
   return {
     files: drag ? moveAttachment(attachments, drag.id, drag.targetId) : attachments,
-    /** The dragged file's place when the drag began. */
-    held: drag?.places.find(({ id }) => id === drag.id),
+    /** Where the dragged file was picked up, which stays put on screen when the row moves. */
+    held: from && { ...from, y: from.y + firstTop.current - top },
     measured: (id: string, frame: LayoutRectangle) => frames.current.set(id, frame),
     start,
     move,

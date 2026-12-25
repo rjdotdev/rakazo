@@ -4,7 +4,7 @@ import { replyAttachment } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useRef, useState } from "react";
-import type { AccessibilityActionEvent, ScrollViewInstance } from "react-native";
+import type { AccessibilityActionEvent, ScrollViewInstance, ViewInstance } from "react-native";
 import {
   I18nManager,
   Image,
@@ -274,7 +274,8 @@ function AttachmentRow({
 }) {
   const finger = useSharedValue({ x: 0, y: 0 });
   const rowWidth = useRef(0);
-  const { files, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove);
+  const row = useRef<ViewInstance>(null);
+  const { files, held, measured, start, move, end } = useAttachmentDrag(attachments, onMove, row);
   function pickUp(x: number, y: number) {
     if (start(x, y)) hapticImpact();
   }
@@ -299,6 +300,7 @@ function AttachmentRow({
   return (
     <GestureDetector gesture={pan}>
       <View
+        ref={row}
         onLayout={(event) => {
           rowWidth.current = event.nativeEvent.layout.width;
         }}
@@ -308,6 +310,8 @@ function AttachmentRow({
           alignItems: "center",
           gap: 8,
           marginTop: 12,
+          // The dragged file stays in sight when the message box moves under the finger.
+          zIndex: 1,
         }}
       >
         {files.map((attachment, index) => (

@@ -270,6 +270,39 @@ it("refuses oversized text without encoding all of it", () => {
   expect(attachText("aé")).toBe(true);
 });
 
+it("drops the notice about kept text once the message empties, but not one about files", async () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  attachText("too long");
+  expect(attachments.attachmentNotice).toContain("Kept in the message");
+  act(() => attachments.messageEmptied());
+  expect(attachments.attachmentNotice).toBeNull();
+
+  vi.mocked(pickDocuments).mockResolvedValueOnce({
+    attachments: [],
+    skipped: [{ name: "big.zip", reason: "over 25 MB" }],
+  });
+  await act(async () => attachments.attachFrom("file"));
+  act(() => attachments.messageEmptied());
+  expect(attachments.attachmentNotice).toContain("Skipped");
+});
+
+it("keeps the notice about an early paste when the bot's chat has loaded, not in another chat", () => {
+  const show = (botId: string, threadKey: string) =>
+    act(() => root.render(<Probe botId={botId} draftScope={scopes[threadKey]} />));
+  const scope = { apiBase: "https://example.test", userId: "user-10" };
+  const scopes = Object.fromEntries(
+    ["bot:a", "bot:a:thread-1", "bot:b"].map((threadKey) => [threadKey, { ...scope, threadKey }]),
+  );
+  show("a", "bot:a");
+  act(() => attachments.keepEarlyPaste());
+  const notice = "Kept in the message: pasted-text.txt (chat still loading)";
+  expect(attachments.attachmentNotice).toBe(notice);
+  show("a", "bot:a:thread-1");
+  expect(attachments.attachmentNotice).toBe(notice);
+  show("b", "bot:b");
+  expect(attachments.attachmentNotice).toBeNull();
+});
+
 it("refuses text over the size limit", () => {
   act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
   expect(attachText("four")).toBe(false);

@@ -1813,6 +1813,41 @@ describe("thread composer isolation", () => {
   });
 
   it.each([
+    ["a letter", (shown: string) => `${shown}y`, "Hiy"],
+    ["Backspace", (shown: string) => shown.slice(0, -1), "Hi"],
+  ])(
+    "attaches a long paste once and keeps %s pressed before it left the field",
+    (_, press, kept) => {
+      const attachText = vi.fn(() => true);
+      render({ attachText });
+      type("Hi");
+      select(2);
+      const paste = "x".repeat(10_002);
+      const shown = `Hi${paste}`;
+      // Pressed before the paste is attached, then again before the field shows the draft without it.
+      act(() => {
+        input.change(shown);
+        input.change(press(shown));
+      });
+      expect(field().value).toBe(kept);
+      type(press(shown));
+      select(10_004);
+      expect(attachText).toHaveBeenCalledExactlyOnceWith(paste);
+      expect(field().value).toBe(kept);
+      type("Hi there");
+      expect(field().value).toBe("Hi there");
+    },
+  );
+
+  it("says so when a long paste comes before the chat is known", () => {
+    const onEarlyPaste = vi.fn();
+    render({ sending: true, onEarlyPaste });
+    type("x".repeat(10_001));
+    expect(onEarlyPaste).toHaveBeenCalledOnce();
+    expect(field().value).toHaveLength(10_001);
+  });
+
+  it.each([
     ["it cannot be attached", { attachText: () => false }],
     ["the chat is not known yet", { sending: true }],
   ])("leaves a long paste in the box when %s", (_, changes) => {
