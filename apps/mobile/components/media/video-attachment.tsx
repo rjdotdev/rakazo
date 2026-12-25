@@ -15,7 +15,7 @@ import { GlassIconButton } from "../native/glass-icon-button";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
 /** Dark enough for white marks on a frame of any colour. */
-const OVER_FRAME = withAlpha(pageKitPalette.shared.mask, 0.6);
+const OVER_FRAME = String(withAlpha(pageKitPalette.shared.mask, 0.6));
 
 type VideoAttachmentProps = {
   target: MobileArtifactTarget;
