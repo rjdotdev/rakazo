@@ -6,6 +6,7 @@ import type {
 import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
+  hasTeamRooms,
   mentionEditFileKey,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
@@ -358,7 +359,8 @@ export class TeamChatBridge {
           const claimed = await tx.externalMessage.updateMany({
             where: {
               id: existing.id,
-              ...(history ? { engagementReason: "thread_history" } : unanswered),
+              // The reason is stored encrypted, so it cannot be matched here.
+              ...(history ? { kind: "ambient", status: "ignored" } : unanswered),
             },
             data: live,
           });
@@ -498,7 +500,7 @@ export class TeamChatBridge {
         externalConversation: {
           provider: this.deps.providerId,
           workspaceId: message.workspaceId,
-          externalKey: message.conversationKey,
+          externalKey: await this.roomKey(message),
         },
       },
       select: { id: true },
@@ -565,22 +567,33 @@ export class TeamChatBridge {
     return this.target;
   }
 
+  /** A Teams room is kept per bot owner: another owner's bot starts its own, without this history. */
+  private async roomKey(message: TeamChatInboundMessage): Promise<string> {
+    if (!hasTeamRooms(this.deps.providerId)) return message.conversationKey;
+    const { spaceId, userId } = await this.loadTarget();
+    return `${spaceId}:${userId}:${message.conversationKey}`;
+  }
+
   private async upsertConversation(message: TeamChatInboundMessage) {
     const target = await this.loadTarget();
+    const externalKey = await this.roomKey(message);
     const conversation = await this.deps.prisma.externalConversation.upsert({
       where: {
         spaceId: target.spaceId,
-        botId: target.id,
+        // The server's channel bot takes over the rooms its owner's earlier one answered in.
+        ...(this.deps.workspaceId
+          ? { botId: target.id }
+          : { OR: [{ botId: target.id }, { userId: target.userId }] }),
         provider_workspaceId_externalKey: {
           provider: this.deps.providerId,
           workspaceId: message.workspaceId,
-          externalKey: message.conversationKey,
+          externalKey,
         },
       },
       create: {
         provider: this.deps.providerId,
         workspaceId: message.workspaceId,
-        externalKey: message.conversationKey,
+        externalKey,
         conversationId: message.conversationId,
         displayName: message.conversationName,
         participantNames: message.participantNames ?? [],
@@ -590,6 +603,7 @@ export class TeamChatBridge {
         thread: { create: { spaceId: target.spaceId, userId: target.userId } },
       },
       update: {
+        botId: target.id,
         conversationId: message.conversationId,
         ...(message.conversationName ? { displayName: message.conversationName } : {}),
         ...(message.participantNames?.length ? { participantNames: message.participantNames } : {}),

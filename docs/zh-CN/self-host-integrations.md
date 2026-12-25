@@ -127,7 +127,7 @@ Photon 通过 API 的出站流接收消息，因此不需要公开 URL。如要�
 
 一个服务器注册服务多个个人绑定用户；它不会把部署绑定到一个 Rakazo 账号、Space 或机器人。回复使用每个用户的已绑定会话，服务器重启后也一样。不支持按用户地址发起新私聊。不需要 Microsoft Graph 历史权限。
 
-要在频道和群聊中回复，请在 API 上把 `TEAM_CHAT_BOT_ID` 设为负责所有房间的机器人 ID；未设置时会丢弃那里的消息。以后更改该 ID 不会迁移已有房间，新机器人不会在其中回复。Teams 默认只发送提及机器人的消息；要接收所有消息，请在应用包中添加 `ChannelMessage.Read.Group`（频道）和 `ChatMessage.Read.Chat`（群聊）权限，并由团队或群聊所有者在安装时同意。
+要在频道和群聊中回复，请在 API 上把 `TEAM_CHAT_BOT_ID` 设为负责所有房间的机器人 ID；未设置时会丢弃那里的消息。以后更改该 ID 时，同一所有者的新机器人会接管已有房间；其他所有者的机器人会重新开始，不带之前的记录。Teams 默认只发送提及机器人的消息；要接收所有消息，请在应用包中添加 `ChannelMessage.Read.Group`（频道）和 `ChatMessage.Read.Chat`（群聊）权限，并由团队或群聊所有者在安装时同意。
 
 安装时的 **Permissions needed**，请在 Teams 管理中心检查应用对相关用户是否可用。Developer Portal 预览或个人包上传，还要检查实际分配给该用户的策略中的 **Teams apps → Setup policies → Upload custom apps**。单独的测试用户策略可以启用预览，而不改变组织默认值。变更可能需要几小时。管理员已发布到组织 catalog 时，请安装组织 catalog 版本；Developer Portal 预览是另一条上传路径。
 

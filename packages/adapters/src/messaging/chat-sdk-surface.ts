@@ -179,6 +179,8 @@ export interface MessagingPlatform extends MessagingPlatformDescriptor {
    * which is still the group's own conversation.
    */
   normalizeThreadId?: (threadId: string, raw: unknown) => string;
+  /** Whether a message starts its thread, so nothing in it is older. `threadId` is the adapter's own. */
+  startsThread?: (threadId: string, messageId: string) => boolean;
   /** User-facing transport carried by the raw message when it differs from the provider. */
   transport?: (raw: unknown) => string | null;
   /**
@@ -289,10 +291,11 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       chat.onNewMention(deliver);
       chat.onSubscribedMessage(deliver);
       chat.onNewMessage(/(?:)/, deliver);
-      // Slack sends no app_mention for an edit, so an edit that adds the bot's mention arrives
-      // only here. It goes on as that message's mention, under the message's own id.
+      // An edit that adds the bot's mention arrives only here. It goes on as that message's
+      // mention, under the message's own id, so one already answered is not answered again.
+      // Teams does not send what the message said before.
       chat.onMessageUpdated(async (thread, message, previous) => {
-        if (thread.isDM || message.isMention !== true || previous?.isMention !== false) return;
+        if (thread.isDM || !message.isMention || previous?.isMention) return;
         await send(thread, message, true);
       });
     }
@@ -495,6 +498,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     if (!mounted) return [];
     await this.ensureInitialized();
     const adapterThreadId = toAdapterThreadId(mounted, threadId);
+    if (mounted.platform.startsThread?.(adapterThreadId, options.before)) return [];
     const fetched = await raceWithSignal(
       mounted.platform.adapter.fetchMessages(adapterThreadId, {
         limit: options.limit + 1,

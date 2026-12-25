@@ -1,6 +1,7 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { toHistory } from "../../runtime/pi/pi-runtime-history.js";
+import { userProgressClientNonce } from "../lifecycle/user-progress.js";
 import { readThreadHistory } from "./run-assembly-history.js";
 
 type ReadHistoryInput = Parameters<typeof readThreadHistory>;
@@ -139,10 +140,11 @@ function chatMessage(
 }
 
 async function conversationHistory(
-  messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string }>,
+  messages: Array<ReturnType<typeof chatMessage> & { toolHistory?: string; clientNonce?: string }>,
   options: {
     replaysToolHistory?: boolean;
     externalConversationId?: string | null;
+    provider?: string;
     sourceMessageId?: string;
     storedSourceSeq?: number;
     transcriptSeq?: number;
@@ -191,6 +193,7 @@ async function conversationHistory(
             options.externalConversationId === undefined
               ? "conversation"
               : options.externalConversationId,
+          externalConversation: { provider: options.provider ?? "slack" },
           historyCompactionSummary: "Summary",
           historyCompactedUpToSeq: options.compactedUpToSeq ?? null,
         },
@@ -327,6 +330,46 @@ describe("team-chat conversation history", () => {
       { helperWake: true },
     );
     expect(history.map((message) => message.seq)).toEqual([1, 2, 3, 5, 6]);
+  });
+
+  it("reads what another run kept from a Teams room only on Slack, where the room saw it", async () => {
+    // Ada's run-2 is waiting: 2 what it wrote before asking, 3 its question. 4 is an earlier reply
+    // with a step nobody in the room saw. Ben's run-1 then asks what the bot is waiting for.
+    const kept = [
+      chatMessage(1, "user", "run-2"),
+      {
+        ...chatMessage(2, "bot", "run-2", [{ kind: "text", text: "Dana gets a 9% rise." }]),
+        clientNonce: userProgressClientNonce("run-2", 0),
+      },
+      chatMessage(3, "bot", "run-2", [
+        {
+          kind: "ask",
+          text: "Email dana@example.test?",
+          detail: "Dana, the price rises",
+          status: "pending",
+          actions: [{ id: "yes", label: "Send to Dana" }],
+        },
+      ]),
+      chatMessage(4, "bot", "run-3", [
+        { kind: "steps", steps: [{ label: "Send email", count: 1, note: "Asking about Dana" }] },
+        { kind: "text", text: "All sent." },
+      ]),
+      chatMessage(5, "user", "run-1"),
+      // What this run asked itself stays: it needs the answer.
+      chatMessage(6, "bot", "run-1", [
+        { kind: "ask", text: "Which day?", status: "answered", answer: "Friday" },
+      ]),
+    ];
+    const read = async (provider: string) =>
+      (await conversationHistory(kept, { provider, sourceMessageId: "message-5" })).history;
+    const teams = await read("teams");
+    expect(teams.map(({ content }) => content)).toEqual([
+      "Message 1",
+      "All sent.",
+      "Message 5",
+      expect.stringContaining("Which day?"),
+    ]);
+    expect(JSON.stringify(await read("slack"))).toContain("dana@example.test");
   });
 
   it("finds a request that fell out of the loaded window", async () => {

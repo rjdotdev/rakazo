@@ -466,7 +466,11 @@ describePostgres("team-chat conversation previews (PostgreSQL)", () => {
       "listForSpaces",
       () =>
         runAsSystem("space navigation across the member's Spaces", () =>
-          createExternalConversationRepos(prisma).listForSpaces([spaceA, spaceB], userId),
+          createExternalConversationRepos(prisma).listForSpaces(
+            [spaceA, spaceB],
+            userId,
+            "https://app.example.test",
+          ),
         ),
     );
     const perConversation = new Map<string, number>();
@@ -510,7 +514,11 @@ describePostgres("team-chat conversation previews (PostgreSQL)", () => {
     const { result, messageRowCount, messageStatements, externalRowCount, external } =
       await measured("listForSpaces empty", () =>
         runAsSystem("space navigation across the member's Spaces", () =>
-          createExternalConversationRepos(prisma).listForSpaces([], userId),
+          createExternalConversationRepos(prisma).listForSpaces(
+            [],
+            userId,
+            "https://app.example.test",
+          ),
         ),
       );
     expect(result).toEqual([]);

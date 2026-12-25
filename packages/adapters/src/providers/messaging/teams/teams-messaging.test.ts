@@ -97,6 +97,8 @@ describe("Teams messaging", () => {
       app: { apiFor: unknown; sendTo: unknown };
       bridgeAdapter: { getWebhookOptions: () => unknown };
       handleMessageActivity(ctx: unknown): Promise<void>;
+      handleMessageUpdateActivity(ctx: unknown): Promise<void>;
+      graphReader: { fetchMessages: unknown };
     };
     initialize.mockRestore();
     const rooms = {
@@ -111,15 +113,19 @@ describe("Teams messaging", () => {
       id: "sent-1",
     }));
     adapter.app.sendTo = sendTo;
-    const receive = async (received: object) => {
+    const fetchMessages = vi.fn(async () => ({ messages: [] }));
+    adapter.graphReader.fetchMessages = fetchMessages;
+    const receive = async (received: { type: string }) => {
       const pending: Promise<unknown>[] = [];
       adapter.bridgeAdapter.getWebhookOptions = () => ({
         waitUntil: (task: Promise<unknown>) => pending.push(task),
       });
-      await adapter.handleMessageActivity({ activity: received });
+      if (received.type === "messageUpdate")
+        await adapter.handleMessageUpdateActivity({ activity: received });
+      else await adapter.handleMessageActivity({ activity: received });
       await Promise.all(pending);
     };
-    return { surface, events, rooms, sendTo, receive };
+    return { surface, events, rooms, sendTo, receive, fetchMessages };
   }
 
   it("answers a channel mention in its own thread and a group chat in the chat", async () => {
@@ -181,6 +187,53 @@ describe("Teams messaging", () => {
         ["1700000000003", "ambient", true],
         ["1700000000004", "ambient", false],
       ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("takes an edit that mentions it as that message's mention, and no other edit", async () => {
+    const { surface, events, receive } = await mounted();
+    const edit = (overrides: object) =>
+      post("1700000000001", {
+        type: "messageUpdate",
+        timestamp: "2026-12-25T10:00:00.000Z",
+        channelData: { eventType: "editMessage", channel: { id: channel } },
+        ...overrides,
+      });
+    try {
+      await receive(edit({ text: "hello", entities: [] }));
+      await receive(edit({ channelData: { eventType: "undeleteMessage" } }));
+      await receive(edit({}));
+      expect(events).toMatchObject([
+        { handle: "1700000000001", kind: "mention", editId: "2026-12-25T10:00:00.000Z" },
+      ]);
+    } finally {
+      await surface.shutdown();
+    }
+  });
+
+  it("asks Teams for earlier messages only when a message does not start its thread", async () => {
+    const { surface, events, receive, fetchMessages } = await mounted();
+    const history = (event: MessagingInboundMessage) =>
+      surface.fetchThreadHistory(
+        event.threadId,
+        { before: event.handle, limit: 50 },
+        {
+          operationId: "op",
+          traceId: "op",
+          spaceId: "",
+          userId: "",
+          signal: new AbortController().signal,
+        },
+      );
+    try {
+      await receive(post("1700000000001"));
+      await receive(post("1700000000001", { id: "1700000000002" }));
+      await history(events[0]!);
+      expect(fetchMessages).not.toHaveBeenCalled();
+      await history(events[1]!);
+      expect(fetchMessages).toHaveBeenCalledOnce();
     } finally {
       await surface.shutdown();
     }

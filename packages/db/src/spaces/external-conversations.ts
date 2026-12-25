@@ -1,5 +1,5 @@
 import type { Actor, ExternalConversation, ExternalConversationPolicy } from "@rakazo/contracts";
-import { AutomatedSenderPoliciesSchema } from "@rakazo/contracts";
+import { AutomatedSenderPoliciesSchema, externalConversationAsksPath } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import { visibleBotWhere } from "../bots/bot-access.js";
@@ -18,7 +18,11 @@ interface ExternalBotSenderRow {
 
 export function createExternalConversationRepos(prisma: PrismaClient) {
   return {
-    async listForSpaces(spaceIds: string[], userId: string): Promise<ExternalConversation[]> {
+    async listForSpaces(
+      spaceIds: string[],
+      userId: string,
+      webOrigin: string,
+    ): Promise<ExternalConversation[]> {
       if (spaceIds.length === 0) return [];
       const memberships =
         typeof prisma.spaceMember?.findMany === "function"
@@ -52,6 +56,7 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           id: true,
           spaceId: true,
           botId: true,
+          userId: true,
           provider: true,
           displayName: true,
           participantNames: true,
@@ -122,6 +127,12 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           preview: previewFromBlocks(conversation.thread.messages[0]?.blocks),
           unread: unreadFor(conversation.thread),
           updatedAt: conversation.updatedAt.toISOString(),
+          ...(conversation.userId === userId && {
+            requestsUrl: new URL(
+              externalConversationAsksPath(conversation.id, conversation.spaceId),
+              webOrigin,
+            ).href,
+          }),
         };
       });
     },

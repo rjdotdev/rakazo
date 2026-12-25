@@ -19,6 +19,7 @@ import { latestEndedDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
 import { runRecallQuery } from "../../memory/recall-query.js";
 import { PARTIAL_REPLY_NOTE } from "../../messaging/automated-messages.prompt.js";
+import { hasTeamRooms } from "../../messaging/team-chat/team-chat-messaging.js";
 import {
   historyWindowSize,
   selectCompactedHistory,
@@ -86,6 +87,25 @@ function historyTurn(
     return { runId, kind: "approval" } as const;
 }
 
+/**
+ * Another run's message as a Teams room saw it, or nothing. What was kept from the room (a request
+ * to the owner, the words before it, the steps taken) stays out, or this run could repeat it there.
+ */
+function asTeamRoomSaw<
+  T extends Pick<
+    Awaited<RunRecords["messages"]>[number],
+    "id" | "role" | "clientNonce" | "blocks" | "toolHistory"
+  >,
+>(message: T): T[] {
+  if (message.role !== "bot") return [message];
+  if (isUserProgressClientNonce(message.clientNonce)) return [];
+  if (isPartialReplyClientNonce(message.clientNonce)) return [];
+  const blocks = storedMessageBlocks(message).filter(({ kind }) =>
+    ["text", "products", "page"].includes(kind),
+  );
+  return blocks.length ? [{ ...message, blocks, toolHistory: null }] : [];
+}
+
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
   const { deps, run } = hold;
   const {
@@ -121,8 +141,7 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
           })
         ).historyCompactedUpToSeq
       : null;
-  const readable =
-    cursor == null ? [...messages] : messages.filter((message) => message.seq > cursor);
+  let readable = cursor == null ? [...messages] : messages.filter(({ seq }) => seq > cursor);
   if (thread.sideChatOfMessageId && historyReach === "all" && !nonOwnerChatRun) {
     const anchor = await deps.prisma.message.findUniqueOrThrow({
       where: { id: thread.sideChatOfMessageId },
@@ -162,6 +181,12 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
     (message.runId === null || !request.runIds.includes(message.runId));
   // A summary written past the request would bring those later turns back in.
   const summaryReadable = request === null || (thread.historyCompactedUpToSeq ?? 0) <= request.seq;
+  if (thread.externalConversation && hasTeamRooms(thread.externalConversation.provider)) {
+    const own = request?.runIds ?? [run.id];
+    readable = readable.flatMap((message) =>
+      message.runId && own.includes(message.runId) ? [message] : asTeamRoomSaw(message),
+    );
+  }
   // Group threads and spaces several people share: who wrote each message, so the model can
   // tell the bots and the people apart. A personal space's direct chat stays plain turns.
   const people = await loadSpacePeople(

@@ -69,6 +69,8 @@ export const ExternalConversationSchema = z.object({
   preview: z.string(),
   unread: z.boolean(),
   updatedAt: z.string(),
+  /** The web page answering what its runs wait on, only for the member who linked it. */
+  requestsUrl: z.string().optional(),
 });
 export type ExternalConversation = z.infer<typeof ExternalConversationSchema>;
 
@@ -81,6 +83,4 @@ export function externalConversationAsksPath(externalConversationId: string, spa
 export const ExternalConversationAsksSchema = z.object({
   title: z.string(),
   messages: z.array(ThreadMessageSchema),
-  /** The page that answers them, for a client without its own; an older server leaves it out. */
-  webUrl: z.string().optional(),
 });

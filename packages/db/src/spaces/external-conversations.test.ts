@@ -23,6 +23,7 @@ describe("createExternalConversationRepos", () => {
         id: "ext-1",
         spaceId: "space-1",
         botId: "bot-1",
+        userId: "user-1",
         provider: "slack",
         displayName: "launch",
         participantNames: ["Ada"],
@@ -62,13 +63,17 @@ describe("createExternalConversationRepos", () => {
       $queryRaw: queryRaw,
     } as never);
 
-    await expect(repos.listForSpaces(["space-1"], "user-1")).resolves.toEqual([
+    const origin = "https://app.example.test";
+    const [colleagues] = await repos.listForSpaces(["space-1"], "user-2", origin);
+    expect(colleagues).not.toHaveProperty("requestsUrl");
+    await expect(repos.listForSpaces(["space-1"], "user-1", origin)).resolves.toEqual([
       expect.objectContaining({
         id: "ext-1",
         threadId: "thread-1",
         preview: "Latest",
         unread: true,
         automatedSenders: [{ id: "B1", name: "Pager" }],
+        requestsUrl: `${origin}/app/c/ext-1?space=space-1`,
       }),
     ]);
     expect(findMany).toHaveBeenCalledWith(
@@ -86,7 +91,9 @@ describe("createExternalConversationRepos", () => {
       externalConversation: { findMany: vi.fn() },
       $queryRaw: queryRaw,
     } as never);
-    await expect(repos.listForSpaces([], "user-1")).resolves.toEqual([]);
+    await expect(repos.listForSpaces([], "user-1", "https://app.example.test")).resolves.toEqual(
+      [],
+    );
     expect(queryRaw).not.toHaveBeenCalled();
   });
 

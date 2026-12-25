@@ -263,6 +263,64 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
     for (const record of stored.rows) expect(record.content).toMatch(/^rkz1:/);
   });
 
+  it("answers a mention that thread history brought in before it arrived", async () => {
+    const conversationKey = `channel:late-${randomUUID()}`;
+    const late = message({ conversationKey });
+    const root = `Ev-${randomUUID()}`;
+    const received = await runAsSystem("teamchat late mention", async () => {
+      await bridge(teamChat(), undefined, async () => [{ ...late, kind: "ambient" }]).receive(
+        message({ conversationKey, replyThreadId: root }),
+      );
+      await bridge().receive(late);
+      return bridge().receive(late);
+    });
+    const answered = await row(received.externalMessageId);
+    expect({ kind: answered.kind, status: answered.status }).toEqual({
+      kind: "mention",
+      status: "running",
+    });
+    expect(continued.filter((id) => id === answered.runId)).toHaveLength(1);
+  });
+
+  it("moves a Teams room to its owner's new channel bot and starts another owner's afresh", async () => {
+    const strangerAddress = `teamchat-${randomUUID()}@example.test`;
+    const stranger = await runAsSystem("another owner", () =>
+      provisionMessagingIdentity(db.prisma, { provider: "email", address: strangerAddress }),
+    );
+    const second = await system.bot.create({
+      data: {
+        spaceId: identity.spaceId,
+        userId: identity.userId,
+        name: "Second",
+        color: "#111111",
+      },
+    });
+    try {
+      const conversationKey = `19:${randomUUID()}@thread.tacv2`;
+      const ask = (botId: string) =>
+        runAsSystem("teams room", () =>
+          new TeamChatBridge({
+            prisma: system,
+            teamChat: teamChat(),
+            jobs,
+            providerId: "teams",
+            botId,
+          }).receive(message({ workspaceId: "tenant-1", conversationKey })),
+        );
+      const first = await ask(identity.botId);
+      const moved = await ask(second.id);
+      expect(moved).toMatchObject({ threadId: first.threadId, botId: second.id });
+      const other = await ask(stranger.botId);
+      expect(other).toMatchObject({ spaceId: stranger.spaceId, botId: stranger.botId });
+      expect(other.threadId).not.toBe(first.threadId);
+      expect(await ask(identity.botId)).toMatchObject({ threadId: first.threadId });
+    } finally {
+      await system.messagingIdentity.deleteMany({ where: { address: strangerAddress } });
+      await system.organization.deleteMany({ where: { id: stranger.spaceId } });
+      await system.user.deleteMany({ where: { id: stranger.userId } });
+    }
+  });
+
   it("schedules the end of routine routing as a job that hands the message to the agent", async () => {
     const before = Date.now();
     const deferred = await runAsSystem("teamchat routing", () =>

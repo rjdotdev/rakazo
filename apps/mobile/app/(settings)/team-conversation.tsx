@@ -55,10 +55,6 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     ),
     queryClient,
   );
-  const requestsUrl = useQuery(
-    rpcQuery("externalConversations/asks", { externalConversationId: conversationId }),
-    queryClient,
-  ).data?.webUrl;
   const reads = [spacesQuery, botsQuery, choicesQuery];
   const room = spacesQuery.data?.current.externalConversations.find(
     (candidate) => candidate.id === conversationId,
@@ -110,6 +106,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
     ) : null;
   }
   const { conversation, roomBot: currentBot, botChoices } = loaded;
+  const { requestsUrl } = conversation;
   const bot = botsQuery.data?.find((candidate) => candidate.id === botEdit) ?? currentBot;
   const mode = modeEdit ?? listenMode(conversation.teamChatAmbientEnabled);
   const rules = rulesEdit === undefined ? conversation.teamChatRules || null : rulesEdit;

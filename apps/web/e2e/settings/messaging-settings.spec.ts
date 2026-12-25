@@ -153,6 +153,7 @@ test("messaging settings show linked chat apps, channels, connections, and team 
         preview: "Ship Friday?",
         unread: false,
         updatedAt: new Date().toISOString(),
+        requestsUrl: `https://app.example.test/app/c/clexternal000000000000001?space=${current.id}`,
       };
       current.externalConversations = [conversation];
       for (const space of payload.json?.spaces ?? []) {

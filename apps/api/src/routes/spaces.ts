@@ -612,7 +612,11 @@ async function memberSpaceNavigation(
     repos.listSpaceBotsForSpaces(inactiveSpaceIds, actor.userId),
     groupRepos.listSpaceGroupsForSpaces(inactiveSpaceIds, actor.userId),
     repos.listBotSectionsForSpaces(spaceIds),
-    createExternalConversationRepos(deps.prisma).listForSpaces(spaceIds, actor.userId),
+    createExternalConversationRepos(deps.prisma).listForSpaces(
+      spaceIds,
+      actor.userId,
+      deps.env.webOrigin,
+    ),
     // Active-only navigation lists miss archived content in other spaces; count any
     // bot/group in the actor's spaces (including another member's) so a shared
     // non-empty space cannot look empty for onboarding redirects.

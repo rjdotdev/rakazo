@@ -424,8 +424,8 @@ permissions are needed.
 
 To answer in channels and group chats, set `TEAM_CHAT_BOT_ID` on the API to the ID of the bot that
 answers in all of them; without it, messages there are dropped. Its owner sees each room under
-**Settings → Messaging**. Changing the ID later does not move existing rooms, and the new bot does
-not answer in them. The same variable selects the channel bot for a static Slack configuration.
+**Settings → Messaging**. If you change the ID later, the new bot takes over the rooms when it has
+the same owner; another owner's bot starts each room without its earlier history. The same variable selects the channel bot for a static Slack configuration.
 
 Teams sends the bot only messages that mention it. For **Every message**, also add the
 resource-specific permissions `ChannelMessage.Read.Group` (channels) and `ChatMessage.Read.Chat`

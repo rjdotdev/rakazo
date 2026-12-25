@@ -890,12 +890,14 @@ export function MessagingSettingsPanel({
                       {conversation.displayName || t`External conversation`}
                       <Meta>{providerLabel(conversation.provider)}</Meta>
                     </span>
-                    <Link
-                      className={buttonVariants({ size: "sm", variant: "ghost" })}
-                      to={externalConversationAsksPath(conversation.id, conversation.spaceId)}
-                    >
-                      <Trans>Requests</Trans>
-                    </Link>
+                    {conversation.requestsUrl ? (
+                      <Link
+                        className={buttonVariants({ size: "sm", variant: "ghost" })}
+                        to={externalConversationAsksPath(conversation.id, conversation.spaceId)}
+                      >
+                        <Trans>Requests</Trans>
+                      </Link>
+                    ) : null}
                     <Button
                       size="sm"
                       variant="ghost"

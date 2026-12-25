@@ -49,6 +49,8 @@ export const teamsMessaging = defineMessagingPlatform({
       roomApi = teams.roomApi;
       return teams;
     });
+    const decode = (threadId: string) =>
+      adapter.decodeThreadId(threadId) as { conversationId: string; serviceUrl: string };
     return {
       provider: "teams",
       capabilities: { direct: true, groups: true, receipt: "typing", teamRooms: true },
@@ -63,10 +65,7 @@ export const teamsMessaging = defineMessagingPlatform({
         );
       },
       fetchChannelName: async (threadId) => {
-        const { conversationId, serviceUrl } = adapter.decodeThreadId(threadId) as {
-          conversationId: string;
-          serviceUrl: string;
-        };
+        const { conversationId, serviceUrl } = decode(threadId);
         const room = roomId(conversationId);
         const known = names.get(room);
         if (known || !roomApi) return known ?? null;
@@ -74,6 +73,8 @@ export const teamsMessaging = defineMessagingPlatform({
         if (name) names.set(room, name);
         return name;
       },
+      startsThread: (threadId, messageId) =>
+        decode(threadId).conversationId.endsWith(`;messageid=${messageId}`),
       enrichTeamRoom: (raw, base) => {
         const activity = asRecord(raw) ?? {};
         const conversationId = stringField(asRecord(activity.conversation) ?? {}, "id");

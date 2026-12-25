@@ -11,7 +11,7 @@ import TeamConversationSettings from "../../app/(settings)/team-conversation";
 import { rpc } from "../api/api";
 import { queryClient, rpcQuery } from "../query/query";
 
-const webUrl = "https://app.example.test/app/c/room-1?space=space-1";
+const requestsUrl = "https://app.example.test/app/c/room-1?space=space-1";
 const back = vi.fn();
 const alert = vi.hoisted(() => vi.fn());
 const navigation = vi.hoisted(() => ({ options: {} as Record<string, unknown> }));
@@ -165,7 +165,6 @@ beforeEach(() => {
       ];
     }
     if (path === "externalConversations/botChoices") return [];
-    if (path === "externalConversations/asks") return { title: "#launch", messages: [], webUrl };
     if (path === "spaces/list") {
       return {
         current: {
@@ -179,6 +178,7 @@ beforeEach(() => {
               teamChatRules: null,
               automatedSenderPolicies: {},
               automatedSenders: [{ id: "B_GITHUB", name: "GitHub" }],
+              requestsUrl,
             },
             {
               id: "room-2",
@@ -229,13 +229,15 @@ async function save(times = 1) {
   await act(async () => headerRoot.unmount());
   return enabled;
 }
-it("opens the page that answers the room's requests, also before one is waiting", async () => {
+it("opens the page that answers the room's requests, only for the person who linked it", async () => {
+  const requests = () =>
+    [...container.querySelectorAll("button")].find((button) => button.textContent === "Requests");
   await render();
-  const requests = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Requests",
-  );
-  await act(async () => requests?.click());
-  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(webUrl);
+  await act(async () => requests()?.click());
+  expect(openExternalUrl).toHaveBeenCalledExactlyOnceWith(requestsUrl);
+  route.conversationId = "room-2";
+  await render();
+  expect(requests()).toBeUndefined();
 });
 
 const pinned = {

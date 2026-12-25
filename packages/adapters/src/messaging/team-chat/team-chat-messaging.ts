@@ -70,10 +70,7 @@ export function resolveMessagingThreadId(
 }
 
 /** Whether a provider's rooms are `teamRooms`; Teams' are, also while it is not connected here. */
-export function hasTeamRooms(
-  provider: string,
-  platform: MessagingPlatformDescriptor | undefined,
-): boolean {
+export function hasTeamRooms(provider: string, platform?: MessagingPlatformDescriptor): boolean {
   return platform?.capabilities.teamRooms ?? provider === "teams";
 }
 
