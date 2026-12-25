@@ -15,7 +15,6 @@ const items: ProductItem[] = [
     orderHref: "https://shop.example.test/orders/7",
   },
 ];
-const checkedAt = "2026-12-24T08:00:00.000Z";
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -31,11 +30,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const render = (shipment: Shipment, updated = false) =>
-  act(() =>
-    root.render(
-      <ShipmentCard items={items} checkedAt={checkedAt} shipment={shipment} updated={updated} />,
-    ),
-  );
+  act(() => root.render(<ShipmentCard items={items} shipment={shipment} updated={updated} />));
 const links = () => [...container.querySelectorAll("a")].map((a) => [a.textContent, a.href]);
 
 it("shows the order's status and opens its links through the link confirmation", () => {
@@ -47,12 +42,9 @@ it("shows the order's status and opens its links through the link confirmation",
     carrier: "Parcel Post",
     trackingHref,
   });
-  for (const text of ["In transit", "Dec 29", "Parcel Post", "Trail Supply", "TS-1042", "Checked"])
+  for (const text of ["In transit", "Dec 29", "Parcel Post", "Trail Supply", "TS-1042"])
     expect(container.textContent).toContain(text);
-  expect(links()).toEqual([
-    ["Track package", trackingHref],
-    ["View order", items[0]!.orderHref],
-  ]);
+  expect(links()).toEqual([["Track package", trackingHref]]);
   const click = new MouseEvent("click", { button: 0, bubbles: true, cancelable: true });
   act(() => container.querySelector("a")!.dispatchEvent(click));
   expect(click.defaultPrevented).toBe(true);
@@ -61,11 +53,11 @@ it("shows the order's status and opens its links through the link confirmation",
   );
 });
 
-it("says a stage is unknown, and offers no stored link that is not HTTPS", () => {
-  render({ trackingHref: "javascript:alert(1)" });
-  expect(container.textContent).toContain("Status unknown");
+it("shows no date it was not given, and no stored link that is not HTTPS", () => {
+  render({ stage: "ordered", trackingHref: "javascript:alert(1)" });
+  expect(container.textContent).toContain("Ordered");
   expect(container.textContent).not.toContain("Expected");
-  expect(links().map(([label]) => label)).toEqual(["View order"]);
+  expect(links()).toEqual([]);
 });
 
 it("shows a cancelled order with no arrival date or progress", () => {

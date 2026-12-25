@@ -16,9 +16,7 @@ import {
 } from "@rakazo/db";
 import type { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { deleteSpentRoutine } from "../routines/routine-end.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
-import { cancelScheduleFromTool } from "../tools/schedule-tools.js";
 import { MessagingSendError } from "./chat-sdk-surface.js";
 import { MessagingDelivery } from "./messaging-delivery.js";
 import type { OutboundLane } from "./messaging-outbound-queue.js";
@@ -561,53 +559,6 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       expect(await job(messagingReplyJobKey(run.id))).toBeUndefined();
     },
   );
-
-  it("delivers the last reply of a repeating routine that cancels itself, then removes it", async () => {
-    const routine = await system.routine.create({
-      data: {
-        ...identity,
-        name: "Track TS-1042",
-        prompt: "Check the order",
-        crons: ["0 9 * * *"],
-        active: true,
-        nextRunAt: new Date(Date.now() + 86_400_000),
-      },
-    });
-    const run = await dmRun("running", "interim progress");
-    const lease = { leaseOwner: "worker", leaseFence: 1 };
-    await system.run.update({
-      where: { id: run.id },
-      data: { ...lease, trigger: "routine", routineId: routine.id },
-    });
-    const attempt = await system.attempt.create({
-      data: { runId: run.id, fence: 1, status: "running" },
-    });
-    const deps = { prisma: system, jobs, events: { notify: vi.fn(async () => undefined) } };
-    await cancelScheduleFromTool(deps as unknown as Parameters<typeof cancelScheduleFromTool>[0], {
-      ...identity,
-      ownRoutineId: routine.id,
-      name: routine.name,
-    });
-    await runAsSystem("complete cancelled routine fixture", () =>
-      finalizeRun(db.prisma, {
-        ...identity,
-        ...lease,
-        runId: run.id,
-        taskId: run.taskId,
-        attemptId: attempt.id,
-        outcome: "completed",
-        blocks: [{ kind: "text", text: "Your order arrived" }],
-      }),
-    );
-    await deleteSpentRoutine(deps as unknown as Parameters<typeof deleteSpentRoutine>[0], {
-      ...identity,
-      routineId: routine.id,
-    });
-    await expect(system.routine.count({ where: { id: routine.id } })).resolves.toBe(0);
-    const { messaging, sent } = surface();
-    await delivery(messaging).deliverRun(run.id);
-    expect(sent).toEqual(["Your order arrived"]);
-  });
 
   it("schedules a backup for every chat run's reply as the run ends, which a direct delivery removes", async () => {
     const run = await dmRun("running", "the answer");

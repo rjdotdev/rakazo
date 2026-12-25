@@ -90,8 +90,6 @@ import {
 import {
   ORDER_TRACKING_EVAL_CASES,
   ORDER_TRACKING_FIXTURE_VERSION,
-  ORDER_TRACKING_JUDGE_CALIBRATION,
-  ORDER_TRACKING_JUDGE_VERSION,
 } from "../evals/suites/order-tracking.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
@@ -261,10 +259,6 @@ async function main() {
     "order-tracking": {
       cases: ORDER_TRACKING_EVAL_CASES,
       fixtureVersion: ORDER_TRACKING_FIXTURE_VERSION,
-      judge: {
-        version: ORDER_TRACKING_JUDGE_VERSION,
-        calibration: ORDER_TRACKING_JUDGE_CALIBRATION,
-      },
     },
     "routine-mode": ROUTINE_MODE_SUITE,
     memory: {

@@ -136,119 +136,58 @@ export const hotelCards: MessageBlock = {
 };
 
 const shipmentCard = (
-  order: { store: string; site: string; items: [title: string, photo: string][] },
+  store: string,
+  site: string,
+  items: [title: string, photo: string][],
   shipment: Shipment,
 ): MessageBlock => ({
   kind: "products",
-  items: order.items.map(([title, photo]) => ({
+  items: items.map(([title, photo]) => ({
     title,
-    store: order.store,
-    orderHref: `https://${order.site}/orders/1`,
+    store,
+    orderHref: `https://${site}/orders/1`,
     images: [productPhoto(photo)],
   })),
   shipment,
 });
-const hoursAgo = (hours: number) => ({
-  createdAt: new Date(Date.now() - hours * 3_600_000).toISOString(),
-});
 
-const trailOrder = {
-  store: "Trail Supply",
-  site: "trailsupply.example.test",
-  items: [
-    ["Trail tumbler 30 oz with straw lid", "tumbler-1"],
-    ["Metro travel mug 16 oz", "mug-1"],
-    ["Summit insulated flask 32 oz", "flask-1"],
-  ] as [string, string][],
-};
-const trackingHref = "https://parcelpost.example.test/track/1";
+const trailOrder = (shipment: Omit<Shipment, "orderNumber">) =>
+  shipmentCard(
+    "Trail Supply",
+    "trailsupply.example.test",
+    [
+      ["Trail tumbler 30 oz with straw lid", "tumbler-1"],
+      ["Metro travel mug 16 oz", "mug-1"],
+      ["Summit insulated flask 32 oz", "flask-1"],
+    ],
+    { orderNumber: "TS-1042", ...shipment },
+  );
 
-// The gallery's shipment scenario: an order whose first card folds under its next check, one with
-// nothing known yet, one out for delivery, one delivered and one cancelled.
-type Bot<M> = (blocks: MessageBlock[], extra?: { createdAt: string }) => M;
-const shipmentChat = <M>(user: (text: string) => M, bot: Bot<M>) => [
-  user("I ordered a tumbler, a mug and a flask from Trail Supply, order TS-1042."),
-  bot([shipmentCard(trailOrder, { orderNumber: "TS-1042", stage: "ordered" })], hoursAgo(26)),
-  bot(
-    [
-      { kind: "text", text: "Your Trail Supply order has shipped with Parcel Post." },
-      shipmentCard(trailOrder, {
-        orderNumber: "TS-1042",
-        stage: "in_transit",
-        arrival: "2026-12-29",
-        carrier: "Parcel Post",
-        trackingHref,
-      }),
-    ],
-    hoursAgo(6),
-  ),
-  bot(
-    [
-      shipmentCard(
-        {
-          store: "Summit Gear",
-          site: "summitgear.example.test",
-          items: [["Summit insulated flask 32 oz", "flask-2"]],
-        },
-        { orderNumber: "SG-88-20417" },
-      ),
-    ],
-    hoursAgo(5),
-  ),
-  bot(
-    [
-      shipmentCard(
-        {
-          store: "Metro Goods",
-          site: "metrogoods.example.test",
-          items: [["Metro travel mug 16 oz", "mug-2"]],
-        },
-        {
-          orderNumber: "M-5531",
-          stage: "out_for_delivery",
-          arrival: "2026-12-24",
-          carrier: "City Couriers",
-          trackingHref,
-        },
-      ),
-    ],
-    hoursAgo(3),
-  ),
-  bot(
-    [
-      shipmentCard(
-        {
-          store: "Camp Co",
-          site: "campco.example.test",
-          items: [["Pocket thermos 12 oz", "thermos-1"]],
-        },
-        {
-          orderNumber: "1042",
-          stage: "delivered",
-          arrival: "2026-12-23",
-          carrier: "Parcel Post",
-          trackingHref,
-        },
-      ),
-    ],
-    hoursAgo(2),
-  ),
-  bot(
-    [
-      shipmentCard(
-        {
-          store: "Peak Outfitters",
-          site: "peakoutfitters.example.test",
-          items: [["Trail tumbler 30 oz with straw lid", "tumbler-2"]],
-        },
-        { orderNumber: "PO-7710", stage: "cancelled", arrival: "2026-12-30" },
-      ),
-    ],
-    hoursAgo(1),
-  ),
+// The gallery's shipment scenario: an order whose first card folds under its next check, and a
+// cancelled one.
+const shipmentChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Can you track my Trail Supply order TS-1042?"),
+  bot([trailOrder({ stage: "ordered" })]),
+  bot([
+    { kind: "text", text: "Your Trail Supply order has shipped with Parcel Post." },
+    trailOrder({
+      stage: "in_transit",
+      arrival: "2026-12-29",
+      carrier: "Parcel Post",
+      trackingHref: "https://parcelpost.example.test/track/1",
+    }),
+  ]),
+  bot([
+    shipmentCard(
+      "Peak Outfitters",
+      "peakoutfitters.example.test",
+      [["Trail tumbler 30 oz with straw lid", "tumbler-2"]],
+      { orderNumber: "PO-7710", stage: "cancelled", arrival: "2026-12-30" },
+    ),
+  ]),
 ];
 
-export const productChats = <M>(user: (text: string) => M, bot: Bot<M>) => [
+export const productChats = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
   { id: "restock", label: "Restock", messages: restockChat(user, bot) },
   { id: "shipments", label: "Shipments", messages: shipmentChat(user, bot) },
 ];

@@ -619,7 +619,6 @@ export const MessageView = memo(function MessageView({
                     items={block.items}
                     shipment={block.shipment}
                     updated={isPageSuperseded?.(message.id, block) ?? false}
-                    checkedAt={message.createdAt}
                     offset={productOffset(blocks, i)}
                     target={artifactTarget}
                   />

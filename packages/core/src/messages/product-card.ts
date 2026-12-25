@@ -88,11 +88,11 @@ const SHIPMENT_PROGRESS = {
   out_for_delivery: 0.85,
   delivered: 1,
   cancelled: undefined,
-} satisfies Record<NonNullable<Shipment["stage"]>, number | undefined>;
+} satisfies Record<Shipment["stage"], number | undefined>;
 
 const MAX_SHIPMENT_PHOTOS = 4;
 
-/** What a shipment card shows of an order; no progress when its stage is unknown or it is cancelled. */
+/** What a shipment card shows of an order; no progress when it is cancelled. */
 export function shipmentCard(items: readonly ProductItem[], shipment: Shipment) {
   return {
     store: items[0] && productStoreName(items[0]),
@@ -103,6 +103,6 @@ export function shipmentCard(items: readonly ProductItem[], shipment: Shipment) 
     ),
     orderHref: items.map((item) => productLinkHref(item.orderHref)).find(Boolean),
     trackingHref: productLinkHref(shipment.trackingHref),
-    progress: shipment.stage && SHIPMENT_PROGRESS[shipment.stage],
+    progress: SHIPMENT_PROGRESS[shipment.stage],
   };
 }

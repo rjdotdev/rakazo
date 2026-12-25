@@ -14,8 +14,6 @@ function stageLabel(stage: Shipment["stage"]): string {
       return t`Delivered`;
     case "cancelled":
       return t`Cancelled`;
-    case undefined:
-      return t`Status unknown`;
   }
 }
 

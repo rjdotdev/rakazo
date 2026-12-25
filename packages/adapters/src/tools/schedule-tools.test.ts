@@ -475,12 +475,7 @@ describe("schedule tool persistence", () => {
         'An active routine named "Morning joke" (routine-1) is already scheduled. Do not create it again; update or cancel it to change it.',
     });
     expect(findMany).toHaveBeenCalledWith({
-      where: {
-        spaceId: "ws-1",
-        botId: "bot-1",
-        active: true,
-        OR: [{ endsAt: null }, { endsAt: { gt: expect.any(Date) } }],
-      },
+      where: { spaceId: "ws-1", botId: "bot-1", active: true },
       select: { id: true, name: true, threadId: true, memberUserId: true },
     });
     expect(create).not.toHaveBeenCalled();

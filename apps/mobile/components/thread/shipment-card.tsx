@@ -7,7 +7,6 @@ import {
 } from "@rakazo/chat-ui/native";
 import type { ProductItem, Shipment } from "@rakazo/contracts";
 import { pageCardSuperseded, shipmentCard } from "@rakazo/core";
-import { formatRelativeTime } from "@rakazo/i18n/activity";
 import { shipmentLabels } from "@rakazo/i18n/shipment";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
@@ -22,7 +21,7 @@ import type { MessageActionProps } from "./message-bubble";
 import { StoreMark } from "./products-block";
 
 type StageIcon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
-const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, StageIcon>> = {
+const STAGE_ICONS: Partial<Record<Shipment["stage"], StageIcon>> = {
   ordered: { ios: "shippingbox", android: "cube-outline" },
   in_transit: { ios: "truck.box", android: { material: "truck-outline" } },
   out_for_delivery: { ios: "house", android: "home-outline" },
@@ -33,13 +32,11 @@ const STAGE_ICONS: Partial<Record<NonNullable<Shipment["stage"]>, StageIcon>> = 
 export function ShipmentCard({
   items,
   shipment,
-  checkedAt,
   messageId,
   actionProps,
 }: {
   items: readonly ProductItem[];
   shipment: Shipment;
-  checkedAt: string | undefined;
   messageId: string;
   actionProps: MessageActionProps;
 }) {
@@ -55,7 +52,7 @@ export function ShipmentCard({
   const photos = card.photos.filter((src) => remoteImageRenders(src, loadRemote, false));
   const { orderNumber, carrier, stage } = shipment;
   const labels = shipmentLabels(shipment, dateLocaleForUi());
-  const icon = stage && STAGE_ICONS[stage];
+  const icon = STAGE_ICONS[stage];
   const ink = { color: tokens.foreground };
   const quiet = { color: tokens.mutedForeground };
   const surface = [styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }];
@@ -136,30 +133,15 @@ export function ShipmentCard({
         <Text numberOfLines={2} style={[styles.detail, ink]}>
           {card.titles}
         </Text>
-        {checkedAt && (
-          <Text style={[styles.checked, quiet]}>
-            {t`Checked ${ph({ when: formatRelativeTime(checkedAt, dateLocaleForUi()) })}`}
-          </Text>
-        )}
       </Pressable>
-      {(trackingHref || orderHref) && (
-        <View style={styles.actions}>
-          {trackingHref && (
-            <NativeActionButton
-              label={t`Track package`}
-              prominence="secondary"
-              fill
-              onPress={() => open(trackingHref)}
-            />
-          )}
-          {orderHref && (
-            <NativeActionButton
-              label={t`View order`}
-              prominence="secondary"
-              fill
-              onPress={() => open(orderHref)}
-            />
-          )}
+      {trackingHref && (
+        <View style={styles.action}>
+          <NativeActionButton
+            label={t`Track package`}
+            prominence="secondary"
+            fill
+            onPress={() => open(trackingHref)}
+          />
         </View>
       )}
     </View>
@@ -187,7 +169,6 @@ const styles = StyleSheet.create({
   stage: { ...typeScale.cardTitle, fontWeight: fontWeight.semibold },
   store: { ...typeScale.secondary, fontWeight: fontWeight.semibold },
   detail: typeScale.secondary,
-  checked: typeScale.caption,
   progress: { flexDirection: "row", alignItems: "center", gap: 10 },
   carrier: { flexShrink: 1, maxWidth: "50%" },
   track: { flex: 1, height: 4, borderRadius: 2, overflow: "hidden" },
@@ -196,5 +177,5 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   photos: { flexDirection: "row", gap: 8 },
   photo: { width: 60, height: 60, borderRadius: 10 },
-  actions: { gap: 8, paddingHorizontal: 16, paddingBottom: 16 },
+  action: { paddingHorizontal: 16, paddingBottom: 16 },
 });

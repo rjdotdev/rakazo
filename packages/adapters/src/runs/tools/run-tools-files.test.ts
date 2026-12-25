@@ -414,7 +414,7 @@ describe("show_products", () => {
       ])
         await ship({
           items: [{ title: "Mug", images: [] }],
-          shipment: { carrier: "Post synthetic-secret-value", trackingHref },
+          shipment: { stage: "ordered", carrier: "Post synthetic-secret-value", trackingHref },
         });
       for (const [, , , blocks] of vi.mocked(publishMessage).mock.calls)
         expect(blocks[0]).toMatchObject({

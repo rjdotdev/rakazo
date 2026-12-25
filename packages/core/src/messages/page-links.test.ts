@@ -141,7 +141,7 @@ describe("pageCardSuperseded", () => {
       {
         kind: "products" as const,
         items: [{ title: "Mug", images: [], store }],
-        shipment: { orderNumber },
+        shipment: { orderNumber, stage: "ordered" as const },
       },
     ],
   });

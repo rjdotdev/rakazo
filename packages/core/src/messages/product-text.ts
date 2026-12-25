@@ -26,7 +26,7 @@ function shipmentTextLine({ stage, arrival, ...shipment }: Shipment, links: bool
   const order = flatProductText(shipment.orderNumber);
   const tracking = links && flatProductText(shipment.trackingHref);
   const details = [
-    stage?.replaceAll("_", " ") ?? "status unknown",
+    stage.replaceAll("_", " "),
     arrival && stage !== "cancelled" && (stage === "delivered" ? arrival : `arrives ${arrival}`),
     flatProductText(shipment.carrier),
     order && `order ${order}`,

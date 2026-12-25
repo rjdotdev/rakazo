@@ -310,7 +310,6 @@ export const taskTools: ToolHandlers = {
       botId: target.botId,
       visible: await routineVisibilityFor(ctx, target.botId),
       ...(target.groupThreadId ? { threadId: target.groupThreadId } : {}),
-      ownRoutineId: run.trigger === "routine" ? run.routineId : null,
       routineId: args.routineId ? String(args.routineId) : undefined,
       name: args.name ? String(args.name) : undefined,
     });

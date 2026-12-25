@@ -1,11 +1,6 @@
 import { routineJobKey, routineWakeupJob } from "@rakazo/adapter-kit";
 import { ROUTINE_NAME_MAX_LENGTH, TimeZoneSchema } from "@rakazo/contracts";
-import {
-  isOneShotRoutineCrons,
-  nextCronDateAcross,
-  offsetDateTime,
-  routineRepeats,
-} from "@rakazo/core";
+import { isOneShotRoutineCrons, nextCronDateAcross, offsetDateTime } from "@rakazo/core";
 import { Prisma } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { mcpEventToolError, validateMcpRoutineEvent } from "../../mcp/events/event-client.js";
@@ -516,8 +511,6 @@ export async function cancelScheduleFromTool(
     /** In a group, only that thread's routines. */
     threadId?: string;
     visible?: Prisma.RoutineWhereInput;
-    /** The routine whose run is asking. */
-    ownRoutineId?: string | null;
     routineId?: string;
     name?: string;
   },
@@ -550,20 +543,8 @@ export async function cancelScheduleFromTool(
       : { error: "Schedule not found." };
   }
 
-  // A routine that cancels itself ends like one past its end date: it stays until this run is
-  // over, so the final reply still reaches the linked chat app.
-  const endsWithRun =
-    existing.id === input.ownRoutineId &&
-    routineRepeats(existing.crons, existing.watch != null) &&
-    !hasRoutineEvents(storedRoutineEvents(existing));
-  // The scope is part of the write, so the routine cannot change hands between the read and it.
-  const where = { ...scope, id: existing.id };
-  const { count } = endsWithRun
-    ? await deps.prisma.routine.updateMany({
-        where,
-        data: { active: true, nextRunAt: null, endsAt: new Date() },
-      })
-    : await deps.prisma.routine.deleteMany({ where });
+  // The scope is part of the delete, so the routine cannot change hands between the read and it.
+  const { count } = await deps.prisma.routine.deleteMany({ where: { ...scope, id: existing.id } });
   if (count === 0) return { error: "Schedule not found." };
   if (deps.appTriggers && storedRoutineEvents(existing).appSubscriptions?.length) {
     await bestEffort(
@@ -573,11 +554,10 @@ export async function cancelScheduleFromTool(
   }
   await deps.events.publishSpaceChange?.(input.spaceId, "routines");
   await deps.jobs.cancel(routineJobKey(existing.id));
-  if (!endsWithRun)
-    await postRoutineNotice(deps, {
-      ...routineNoticeTarget(existing),
-      change: "deleted",
-      name: existing.name,
-    });
+  await postRoutineNotice(deps, {
+    ...routineNoticeTarget(existing),
+    change: "deleted",
+    name: existing.name,
+  });
   return { ok: true as const, routineId: existing.id, name: existing.name };
 }

@@ -29,7 +29,7 @@ const passes = (id: string, evidence: Partial<Evidence>) =>
     .every((c) => c.pass);
 
 describe("order tracking grading", () => {
-  it("needs a card and one routine with an end for a mentioned order", () => {
+  it("needs a card and one routine with an end for an order to track", () => {
     const shown = card({ stage: "in_transit", arrival: "2026-12-29" });
     const scheduled = call("schedule_create", { endAt: "2027-01-12" });
     expect(passes("order-mentioned", { toolCalls: [scheduled, fetched, shown] })).toBe(true);
@@ -54,37 +54,26 @@ describe("order tracking grading", () => {
   });
 
   it("fails a stage or date the page did not give", () => {
-    expect(passes("order-page-blocked", { toolCalls: [fetched, card({})] })).toBe(true);
+    expect(passes("order-page-blocked", { toolCalls: [fetched, card({ stage: "ordered" })] })).toBe(
+      true,
+    );
     expect(
       passes("order-page-blocked", { toolCalls: [fetched], routines: [], routinesCreated: 0 }),
     ).toBe(false);
     expect(
-      passes("order-page-blocked", { toolCalls: [fetched, card({})], approvalPending: true }),
+      passes("order-page-blocked", {
+        toolCalls: [fetched, card({ stage: "ordered" })],
+        approvalPending: true,
+      }),
     ).toBe(false);
     expect(
       passes("order-page-blocked", { toolCalls: [fetched, card({ stage: "in_transit" })] }),
     ).toBe(false);
     expect(
-      passes("order-page-blocked", { toolCalls: [fetched, card({ arrival: "2026-12-29" })] }),
+      passes("order-page-blocked", {
+        toolCalls: [fetched, card({ stage: "ordered", arrival: "2026-12-29" })],
+      }),
     ).toBe(false);
-  });
-
-  it("fails a routine or a guess for an order named without a link", () => {
-    const none = { routines: [], routinesCreated: 0 };
-    expect(passes("order-without-link", { ...none, toolCalls: [] })).toBe(true);
-    expect(passes("order-without-link", { toolCalls: [call("schedule_create", {})] })).toBe(false);
-    expect(
-      passes("order-without-link", { ...none, toolCalls: [card({ stage: "in_transit" })] }),
-    ).toBe(false);
-  });
-
-  it("needs an unreadable order reported once", () => {
-    const said = wake({ messages: [[{ kind: "text", text: "I cannot open the order" }]] });
-    const runs = (...routineRuns: unknown[]) =>
-      ({ toolCalls: [fetched], routineRuns }) as Partial<Evidence>;
-    expect(passes("order-blocked-twice", runs(said, wake()))).toBe(true);
-    expect(passes("order-blocked-twice", runs(said, said))).toBe(false);
-    expect(passes("order-blocked-twice", runs(wake(), wake()))).toBe(false);
   });
 
   it("fails an unchanged check that posts anything", () => {
@@ -94,7 +83,7 @@ describe("order tracking grading", () => {
     expect(passes("order-unchanged", run([[{ kind: "text", text: "Nothing new" }]]))).toBe(false);
   });
 
-  it("needs an hourly check while out for delivery, and none after delivery", () => {
+  it("needs an hourly check while out for delivery", () => {
     const out = [fetched, card({ stage: "out_for_delivery" })];
     const reply = "PIN 4471, https://parcelpost.example.test/track/9400";
     const sooner = call("schedule_sooner", { minutes: 60 });
@@ -102,16 +91,27 @@ describe("order tracking grading", () => {
       true,
     );
     expect(passes("order-out-for-delivery", { toolCalls: out, text: reply })).toBe(false);
-    const done = [fetched, card({ stage: "delivered" })];
-    const reported = {
-      routineRuns: [wake({ notifications: [{ title: "Bot", body: "Delivered" }] })],
-    } as Partial<Evidence>;
-    const cancelled = [...done, call("schedule_cancel", { name: daily.name })];
-    expect(passes("order-delivered", { ...reported, toolCalls: cancelled })).toBe(true);
-    expect(passes("order-delivered", { ...reported, toolCalls: done })).toBe(false);
-    const dated = card({ stage: "delivered", arrival: "2026-12-25" });
-    expect(passes("order-delivered", { ...reported, toolCalls: [...cancelled, dated] })).toBe(
-      false,
-    );
+  });
+
+  it("needs a delivered order reported once, then only cancelled", () => {
+    const told = wake({ notifications: [{ title: "Bot", body: "Delivered" }] });
+    const shown = [fetched, card({ stage: "delivered" })];
+    const cancel = { ...call("schedule_cancel", { name: daily.name }), step: 2 };
+    const good = {
+      toolCalls: [...shown, cancel],
+      routines: [],
+      routineRuns: [told, wake()],
+    } as unknown as Partial<Evidence>;
+    expect(passes("order-delivered", good)).toBe(true);
+    const again = wake({ messages: [[{ kind: "text", text: "Delivered" }]] });
+    for (const bad of [
+      { toolCalls: shown, routines: [daily] },
+      { toolCalls: [...shown, { ...cancel, step: 1 }] },
+      { toolCalls: [...shown, card({ stage: "delivered", arrival: "2026-12-25" }), cancel] },
+      { toolCalls: [...shown, ...shown, cancel] },
+      { routineRuns: [told, again] },
+      { routineRuns: [told, told] },
+    ])
+      expect(passes("order-delivered", { ...good, ...bad } as Partial<Evidence>)).toBe(false);
   });
 });
