@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import { playbackTime } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
 import type { PressableProps } from "react-native";
 import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
@@ -129,9 +130,4 @@ export function AudioAttachment({
       ) : null}
     </Pressable>
   );
-}
-
-function playbackTime(seconds: number): string {
-  const total = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }

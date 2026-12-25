@@ -3,7 +3,7 @@ import { ph, t as translate } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown } from "@rakazo/chat-ui/web";
 import { artifactPreviewKind, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { fileSizeParts } from "@rakazo/core";
+import { fileSizeParts, playbackTime } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
@@ -464,6 +464,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
   const near = useNearViewport(frame);
   const video = useRef<HTMLVideoElement>(null);
   const startedSrc = useRef<string>(null);
+  const [duration, setDuration] = useState(0);
   const [playRequested, setPlayRequested] = useState(false);
   const controls = playRequested && state.status === "ready";
   const preload = useEffectEvent(() => void loadMedia());
@@ -514,6 +515,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
             aria-label={name}
             aria-hidden={controls ? undefined : true}
             onError={playbackFailed}
+            onLoadedMetadata={(event) => setDuration(event.currentTarget.duration)}
             className="absolute inset-0 h-full w-full object-contain aria-hidden:pointer-events-none"
           />
         ) : null}
@@ -522,24 +524,26 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         ) : (
           <IconTooltip label={t`Play ${name}`}>
             <Button
-              variant="secondary"
+              variant={state.status === "ready" ? "floating" : "secondary"}
               size="icon-lg"
               aria-label={t`Play ${name}`}
-              className={
-                state.status === "ready" ? "relative bg-background hover:bg-card" : undefined
-              }
+              className="relative"
               onClick={play}
             >
               <Play />
             </Button>
           </IconTooltip>
         )}
+        {state.status === "ready" && !controls && Number.isFinite(duration) && duration > 0 ? (
+          <span className="pointer-events-none absolute end-2 bottom-2 rounded-md bg-black/60 px-1.5 py-0.5 text-label text-white tabular-nums">
+            {playbackTime(duration)}
+          </span>
+        ) : null}
         <div className="absolute end-2 top-2">
           <IconTooltip label={t`Download ${name}`}>
             <Button
-              variant="secondary"
+              variant={state.status === "ready" ? "floating" : "secondary"}
               size="icon"
-              className={state.status === "ready" ? "bg-background hover:bg-card" : undefined}
               aria-label={t`Download ${name}`}
               onClick={() => void onDownload(state.status === "ready" ? state.src : undefined)}
             >

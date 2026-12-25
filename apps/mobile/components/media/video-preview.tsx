@@ -16,12 +16,14 @@ export function VideoPreview({
   autoPlay,
   preview,
   onError,
+  onDuration,
 }: {
   uri: string;
   name: string;
   autoPlay?: boolean;
   preview?: boolean;
   onError?: () => void;
+  onDuration?: (seconds: number) => void;
 }) {
   const { t } = useLingui();
   const styles = useThemedStyles(createStyles);
@@ -34,7 +36,14 @@ export function VideoPreview({
   }
   return (
     <Suspense fallback={null}>
-      <VideoPlayer uri={uri} name={name} autoPlay={autoPlay} preview={preview} onError={onError} />
+      <VideoPlayer
+        uri={uri}
+        name={name}
+        autoPlay={autoPlay}
+        preview={preview}
+        onError={onError}
+        onDuration={onDuration}
+      />
     </Suspense>
   );
 }

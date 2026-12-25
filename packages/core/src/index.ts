@@ -189,6 +189,7 @@ export {
   localDayOfIso,
   offsetDateTime,
   parseLocalDate,
+  playbackTime,
   validTimezoneOrUtc,
   wallClock,
   zonedDateTime,

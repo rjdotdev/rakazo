@@ -1,9 +1,12 @@
 import { useLingui } from "@lingui/react/macro";
+import { playbackTime } from "@rakazo/core";
+import { pageKitPalette } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
 import { useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { PressableProps, ViewInstance } from "react-native";
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";
+import { withAlpha } from "../../lib/appearance/ripple";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { openMobileArtifact, playableArtifactUri } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
@@ -32,11 +35,18 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   const [state, setState] = useState<
     { status: "idle" | "loading" | "error" } | { status: "ready"; uri: string }
   >({ status: "idle" });
+  const [duration, setDuration] = useState(0);
   const [playRequested, setPlayRequested] = useState(false);
   const loading = useRef(false);
   const frame = useRef<ViewInstance>(null);
   const viewport = useContext(ThreadMediaViewportContext);
   const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
+  // On a frame of any colour the buttons need an edge and a fill of their own.
+  const onFrame = {
+    borderWidth: 1,
+    borderColor: tokens.glassStroke,
+    backgroundColor: tokens.glassFill,
+  };
   async function loadVideo() {
     if (loading.current) return;
     loading.current = true;
@@ -88,6 +98,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
               autoPlay={playing}
               preview={!playing}
               onError={() => setState({ status: "error" })}
+              onDuration={setDuration}
             />
           </View>
         ) : null}
@@ -100,11 +111,15 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
                 accessibilityLabel={t`Play ${name}`}
                 ios="play.fill"
                 android="play"
+                fallbackStyle={onFrame}
                 onPress={play}
               />
             )}
           </View>
         )}
+        {duration > 0 && state.status === "ready" && !playing ? (
+          <Text style={styles.duration}>{playbackTime(duration)}</Text>
+        ) : null}
         <View style={styles.share}>
           <GlassIconButton
             accessibilityActions={accessibilityActions}
@@ -112,6 +127,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             onAccessibilityAction={onAccessibilityAction}
             ios="square.and.arrow.up"
             android="share-social-outline"
+            fallbackStyle={onFrame}
             onPress={() =>
               void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
                 Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),
@@ -133,5 +149,18 @@ const styles = StyleSheet.create({
   attachment: { width: 320, maxWidth: "100%", gap: 4 },
   frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16 },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
+  duration: {
+    position: "absolute",
+    bottom: 8,
+    end: 8,
+    overflow: "hidden",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    backgroundColor: withAlpha(pageKitPalette.shared.mask, 0.6),
+    color: pageKitPalette.shared.onColor,
+    fontSize: 12,
+    fontVariant: ["tabular-nums"],
+  },
   share: { position: "absolute", top: 4, end: 4 },
 });
