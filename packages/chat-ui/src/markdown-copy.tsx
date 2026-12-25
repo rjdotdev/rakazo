@@ -8,6 +8,7 @@ export type MarkdownCopy = {
   locale?: string;
   /** Shared confirmation for every copy button. */
   copied: string;
+  wrapLines: string;
   copyCode: string;
   copyDiagramSource: string;
   /** Scrollable regions and the expanded dialog's title. */
@@ -28,6 +29,7 @@ export type MarkdownCopy = {
 
 export const defaultMarkdownCopy: MarkdownCopy = {
   copied: "Copied",
+  wrapLines: "Wrap lines",
   copyCode: "Copy code",
   copyDiagramSource: "Copy diagram source",
   table: "Table",

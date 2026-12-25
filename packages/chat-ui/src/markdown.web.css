@@ -221,6 +221,11 @@
   unicode-bidi: normal;
 }
 
+.rk-chat-markdown .rk-chat-markdown-pre-wrapped code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .rk-chat-markdown .rk-chat-markdown-pre-wrap pre {
   margin: 0;
 }
@@ -256,12 +261,25 @@
   cursor: pointer;
 }
 
+.rk-chat-markdown-actions {
+  position: absolute;
+  top: 0.5em;
+  right: 0.5em;
+  display: flex;
+  gap: 0.25em;
+}
+
+.rk-chat-markdown-actions .rk-chat-markdown-copy {
+  position: static;
+}
+
 .rk-chat-markdown-pre-wrap:hover .rk-chat-markdown-copy,
 .rk-chat-markdown-copy:focus-visible {
   opacity: 1;
 }
 
-.rk-chat-markdown-copy:hover {
+.rk-chat-markdown-copy:hover,
+.rk-chat-markdown-copy[aria-pressed="true"] {
   background: var(--accent);
   color: var(--foreground);
 }

@@ -112,3 +112,24 @@ it("Copy rows drops an earlier Copied confirmation when the next copy fails", as
   expect(document.querySelector('[role="dialog"] textarea')).not.toBeNull();
   expect(container.querySelector('button[aria-label="Copied"]')).toBeNull();
 });
+
+it("toggles wrapping per code block without changing the copied text, and not on prose", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const markdown = "```ts\nconst a = 1;\n```\n\n```text\nPlain prose.\n```";
+  await act(async () => root.render(<ChatMarkdown>{markdown}</ChatMarkdown>));
+  const toggles = container.querySelectorAll<HTMLButtonElement>('button[aria-label="Wrap lines"]');
+  expect(toggles).toHaveLength(1);
+  const pre = container.querySelector("pre");
+
+  await act(async () => toggles[0]?.click());
+  expect(toggles[0]?.getAttribute("aria-pressed")).toBe("true");
+  expect(pre?.className).toBe("rk-chat-markdown-pre-wrapped");
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Copy code"]')?.click(),
+  );
+  expect(writeText).toHaveBeenCalledWith("const a = 1;");
+
+  await act(async () => toggles[0]?.click());
+  expect(pre?.className).toBe("");
+});

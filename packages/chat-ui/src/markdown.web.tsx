@@ -33,10 +33,8 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  CopyTextFallback,
-  useCopyText,
 } from "@rakazo/ui-web";
-import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
+import { GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
   closeUnterminatedFence,
@@ -59,6 +57,7 @@ import {
   sanitizeMarkdownUrl,
   useLinkFavicon,
 } from "./markdown";
+import { CodeBlock, CopyButton } from "./markdown-code.web";
 import { useMarkdownCopy } from "./markdown-copy";
 import { InReplyAnchor } from "./markdown-in-reply-link.web";
 import { useMarkdownLinkCopy, useMarkdownLinkTrust } from "./markdown-link-prompt";
@@ -126,48 +125,6 @@ function setMarkdownDirection() {
     };
     walk(tree);
   };
-}
-
-function CopyButton({ read, label }: { read: () => string; label: string }) {
-  const copy = useMarkdownCopy();
-  const [copied, copyText, copyFailed, resetCopy, failedText] = useCopyText();
-
-  return (
-    <>
-      <button
-        type="button"
-        className="rk-chat-markdown-copy"
-        onClick={() => copyText(read())}
-        aria-label={copied ? copy.copied : label}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />}
-      </button>
-      <CopyTextFallback
-        open={copyFailed}
-        onOpenChange={resetCopy}
-        text={failedText}
-        label={label}
-      />
-    </>
-  );
-}
-
-function CodeBlock({
-  copyable,
-  prose,
-  ...props
-}: React.ComponentPropsWithoutRef<"pre"> & { copyable: boolean; prose: boolean }) {
-  const copy = useMarkdownCopy();
-  const preRef = useRef<HTMLPreElement>(null);
-  // The parser ends a fence's code with a newline the author didn't write.
-  const readCode = useCallback(() => (preRef.current?.textContent ?? "").replace(/\n$/, ""), []);
-
-  return (
-    <div className="rk-chat-markdown-pre-wrap">
-      <pre {...props} className={prose ? "rk-chat-markdown-pre-prose" : undefined} ref={preRef} />
-      {copyable ? <CopyButton read={readCode} label={copy.copyCode} /> : null}
-    </div>
-  );
 }
 
 /** Original markdown while streaming, before any display-only closing fence is appended. */
