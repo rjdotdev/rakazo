@@ -657,17 +657,16 @@ export class TeamChat {
     const latest = evaluated.at(-1);
     if (!latest || latest.createdAt.getTime() + this.debounceMs > now.getTime()) return;
     const judged = evaluated.slice(-AMBIENT_CONTEXT_MESSAGES);
-    // A person answers their own bot without a mention, so what it asked is part of the question.
-    const earlier = await this.deps.prisma.externalMessage.findMany({
+    // A person answers their own bot without a mention, so what it said just before is shown too.
+    const [before] = await this.deps.prisma.externalMessage.findMany({
       where: {
         externalConversationId: conversation.id,
         externalConversation: { externalKey: { startsWith: PERSONAL_CONVERSATION_KEY } },
         replyThreadId: latest.replyThreadId,
-        senderIsBot: true,
         providerEventId: { lt: judged[0]?.providerEventId },
       },
       orderBy: { providerEventId: "desc" },
-      take: 5,
+      take: 1,
     });
     const actionable = judged.findLast(
       (message) => message.senderIsBot && senderPolicies[message.senderId]?.mode === "action",
@@ -684,7 +683,7 @@ export class TeamChat {
             channelId: conversation.conversationId,
             channelName: conversation.displayName ?? undefined,
             rules,
-            messages: [...earlier.reverse(), ...judged].map((message) => ({
+            messages: [...(before?.senderIsBot ? [before] : []), ...judged].map((message) => ({
               eventId: message.providerEventId,
               senderId: message.senderId,
               senderName: message.senderName,

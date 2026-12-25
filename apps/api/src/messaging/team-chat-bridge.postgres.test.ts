@@ -842,7 +842,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       ].map((post) =>
         message({ ...post, eventId: handle(), workspaceId, kind: "ambient", replyThreadId }),
       ) as [TeamChatInboundMessage, TeamChatInboundMessage];
-      const { id: conversationId, thread } = await system.externalConversation.findUniqueOrThrow({
+      const { thread } = await system.externalConversation.findUniqueOrThrow({
         where: { id: first.externalConversationId },
         include: { thread: true },
       });
@@ -880,25 +880,6 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       expect(times(lees, answer.content)).toBe(1);
       expect(times(lees, "Slack message from Iris:")).toBe(1);
 
-      // The bot's question comes first, but not the tag, which already has its answer.
-      const decide = vi.fn(async (_input: { messages: Array<{ content: string }> }) => ({
-        act: false,
-      }));
-      const chat = new TeamChat({
-        prisma: system,
-        events,
-        jobs,
-        judge: { decide },
-        isInstallationActive: async () => true,
-        ambientDebounceMs: 0,
-      });
-      await chat.ambientJob(conversationId);
-      expect(decide.mock.calls[0]?.[0].messages.map(({ content }) => content)).toEqual([
-        answer.content,
-        since.content,
-        yes.content,
-      ]);
-
       // The channel's bot already knew this thread, but heard none of it. It reads it for a mention.
       const channel = await system.thread.findFirstOrThrow({
         where: { externalConversationId: channelId },
@@ -910,6 +891,43 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       const channels = await read(channel.id);
       expect(times(channels, "Slack message from Scout:")).toBe(1);
       expect(times(channels, "Slack message from Iris:")).toBe(1);
+    });
+
+    it("shows the judge a bot's question only when nobody wrote after it", async () => {
+      const lee = await person();
+      const decide = vi.fn(async (_input: { messages: Array<{ content: string }> }) => ({
+        act: false,
+      }));
+      const chat = new TeamChat({
+        prisma: system,
+        events,
+        jobs,
+        judge: { decide },
+        isInstallationActive: async () => true,
+        ambientDebounceMs: 0,
+      });
+      const judgedAfter = async (replyThreadId: string, between?: "untagged" | "tagged") => {
+        await deliver(lee.from, { handle: handle(), replyThreadId });
+        const line = { workspaceId, kind: "ambient" as const, replyThreadId };
+        const history = [
+          message({ ...line, eventId: handle(), senderIsBot: true, content: "Shall I book it?" }),
+        ];
+        if (between === "untagged")
+          history.push(message({ ...line, eventId: handle(), content: "Lunch at noon?" }));
+        if (between === "tagged") await deliver(lee.from, { handle: handle(), replyThreadId });
+        const yes = { handle: handle(), replyThreadId, content: "yes, works for me" };
+        const { externalConversationId } = await deliver(
+          lee.from,
+          { ...yes, kind: "ambient" },
+          history,
+        );
+        await chat.ambientJob(externalConversationId);
+        return decide.mock.lastCall?.[0].messages.map(({ content }) => content);
+      };
+      expect(await judgedAfter("1700.4")).toEqual(["Shall I book it?", "yes, works for me"]);
+      expect(await judgedAfter("1700.5", "untagged")).toEqual(["yes, works for me"]);
+      expect(await judgedAfter("1700.6", "tagged")).toEqual(["yes, works for me"]);
+      expect(decide).toHaveBeenCalledTimes(3);
     });
 
     it("answers a tag that a later message's thread history recorded first", async () => {
