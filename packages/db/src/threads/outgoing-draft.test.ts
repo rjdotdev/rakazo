@@ -190,7 +190,7 @@ describe("editOutgoingDraft", () => {
       ...draft,
       keys: { ...draft.keys, bcc: "bcc", signature: "include_signature" },
       bcc: ["books@example.test"],
-      files: [{ name: "q4.pdf", hash }],
+      files: [{ name: "q4.pdf", size: 3, hash }],
       signature: true,
     } satisfies OutgoingDraft;
     const effect = {

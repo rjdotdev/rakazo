@@ -361,8 +361,8 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(card.draft).toMatchObject({
       bcc: ["archive@example.test"],
       files: [
-        { name: "notes.txt", hash: hashOf("notes") },
-        { name: "q4.pdf", hash: hashOf("first version") },
+        { name: "notes.txt", size: 5, hash: hashOf("notes") },
+        { name: "q4.pdf", size: 13, hash: hashOf("first version") },
       ],
       signature: true,
     });
@@ -464,35 +464,32 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(await mail.cards()).toHaveLength(2);
   }, 60_000);
 
-  it.each(["the bot", "a background helper"])(
-    "asks on the team chat page with an ordinary card for an email from %s",
-    async (sender) => {
-      const steps = [sendsEmail, ends(/logId/)];
-      const mail = await draftedEmail(sender === "the bot" ? steps : byHelper(steps), true);
-      const page = { externalConversationId: mail.conversationId };
-      const { messages } = await mail.rpc<{ messages: ThreadMessage[] }>(
-        "externalConversations/asks",
-        page,
-      );
-      const [ask] = messages.flatMap(({ blocks }) =>
-        blocks.flatMap((block) => (block.kind === "ask" ? [block] : [])),
-      );
-      expect(ask?.outgoingDraft).toBeUndefined();
-      expect(ask?.actions).toContainEqual({ id: "allow", label: "Allow once" });
-      for (const listed of ["archive@example.test", ...FILES])
-        expect(ask?.detail).toContain(listed);
-      await mail.rpc("externalConversations/answer", {
-        ...page,
-        runId: mail.runId,
-        messageId: messages[0]!.id,
-        answer: "allow",
-      });
-      await mail.runIs("completed");
-      expect(mail.mail.uploads).toEqual(["notes", "first version"]);
-      expect(mail.mail.sent).toMatchObject([{ bcc: ["archive@example.test"] }]);
-    },
-    60_000,
-  );
+  it("asks again on the team chat page about a changed file a background helper attached", async () => {
+    const steps = [sendsEmail, ends(/logId/)];
+    const mail = await draftedEmail(byHelper(steps), true);
+    const page = { externalConversationId: mail.conversationId };
+    const send = (messageId: string, answer: string) =>
+      mail.rpc("externalConversations/answer", { ...page, runId: mail.runId, messageId, answer });
+    mail.disk.content = "second version";
+    await send(mail.card.id, editedAnswer(mail.card.draft));
+    const next = await newCard(mail);
+    expect(next.draft).toMatchObject({
+      values: { body },
+      bcc: ["books@example.test", "legal@example.test"],
+      files: [{ hash: hashOf("notes") }, { hash: hashOf("second version") }],
+    });
+    expect(next.draft.signature).toBeUndefined();
+    const { messages } = await mail.rpc<{ messages: ThreadMessage[] }>(
+      "externalConversations/asks",
+      page,
+    );
+    expect(messages.map(({ id }) => id)).toEqual([next.id]);
+    await send(next.id, unedited(next.draft));
+    await mail.runIs("completed");
+    expect(steps).toEqual([]);
+    expect(mail.mail.uploads).toEqual(["notes", "second version"]);
+    expect(mail.mail.sent).toHaveLength(1);
+  }, 60_000);
 
   it("shows the new card after a worker dies between Send and that card", async () => {
     const mail = await draftedEmail([sendsEmail, ends(/logId/)]);

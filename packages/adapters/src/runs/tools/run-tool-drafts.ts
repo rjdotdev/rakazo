@@ -107,6 +107,7 @@ const isComputerPath = (value: unknown): value is string =>
 function draftFile({ name, content }: ComputerFile): OutgoingDraftFile {
   return {
     name: markHiddenCharacters(name),
+    size: content.byteLength,
     hash: createHash("sha256").update(content).digest("hex"),
   };
 }

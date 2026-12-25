@@ -246,7 +246,6 @@ export async function createRunContext(
       channelId,
       historySearchBeforeSeq,
       conversationThreadId: conversationThread.id,
-      teamChat: Boolean(conversationThread.externalConversationId),
       myChatsAllowed,
       voiceCall,
       callEndRun,

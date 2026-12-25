@@ -742,7 +742,7 @@ export async function gateToolCall(
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
       ctx.source.ownerStartedRun &&
-      !(ctx.source.messagingChannelRun || ctx.source.teamChat) &&
+      !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
   };
   const draft = await readDraftFiles(ctx, call, card, needsApproval);

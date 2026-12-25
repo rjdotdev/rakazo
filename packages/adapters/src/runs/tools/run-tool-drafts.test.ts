@@ -49,7 +49,10 @@ describe("draft card details", () => {
     });
     expect(draft).toMatchObject({
       bcc: ["books@example.test"],
-      files: [{ name: "a.pdf" }, { name: "b.pdf" }],
+      files: [
+        { name: "a.pdf", size: 3 },
+        { name: "b.pdf", size: 3 },
+      ],
     });
   });
 

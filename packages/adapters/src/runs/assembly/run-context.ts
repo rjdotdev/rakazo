@@ -349,8 +349,6 @@ export interface RunSource {
   /** See historyMyChatsAllowed; claimed outside steering still revokes it per call. */
   myChatsAllowed: boolean;
   conversationThreadId?: string;
-  /** The owner answers this run's cards on the team chat's approvals page. */
-  teamChat: boolean;
   voiceCall: boolean;
   callEndRun: boolean;
   callClientNonce: string | null;

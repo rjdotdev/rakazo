@@ -5,6 +5,7 @@ import {
   outgoingDraftPresentation,
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
+import { formatFileSize } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -32,7 +33,7 @@ export function OutgoingDraftCard({
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const [values, setValues] = useState(draft.values);
@@ -167,6 +168,7 @@ export function OutgoingDraftCard({
             color={tokens.mutedForeground}
           />
           <Text style={[body, styles.fileName]}>{file.name}</Text>
+          <Text style={caption}>{formatFileSize(file.size, i18n.locale)}</Text>
         </View>
       ))}
       {open && runId ? (
