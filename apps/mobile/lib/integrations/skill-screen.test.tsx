@@ -16,8 +16,16 @@ vi.mock("../spaces/organizations", () => ({
 }));
 vi.mock("../../components/settings/settings-group", () => ({
   SettingsGroup: ({ children }: { children: ReactNode }) => children,
-  SettingsRow: ({ title, onPress }: { title: string; onPress: () => void }) => (
-    <button type="button" onClick={onPress}>
+  SettingsRow: ({
+    title,
+    disabled,
+    onPress,
+  }: {
+    title: string;
+    disabled?: boolean;
+    onPress: () => void;
+  }) => (
+    <button type="button" disabled={disabled} onClick={onPress}>
       {title}
     </button>
   ),
@@ -507,7 +515,8 @@ it("keeps Save disabled when a refresh started before the update returns old tex
   expect(headerSave().save?.disabled).toBe(true);
 });
 
-it("shows the rolled back text in the skill screen underneath", async () => {
+/** Opens the history over the skill's editor, where the bot's edit can be rolled back once. */
+async function renderWithHistory() {
   mocks.params = { id: own.id };
   let undone = false;
   mocks.rpc.mockImplementation(async (proc: string) => {
@@ -524,7 +533,8 @@ it("shows the rolled back text in the skill screen underneath", async () => {
           createdAt: new Date(0).toISOString(),
           undone,
           canToggle: true,
-          diff: "+ after",
+          hiddenChanges: 2,
+          lines: [{ kind: "added", text: "after" }],
         },
       ];
     throw new Error(`Unexpected ${proc}`);
@@ -538,8 +548,13 @@ it("shows the rolled back text in the skill screen underneath", async () => {
     ),
   );
   await settle();
+}
+
+it("shows the rolled back text in the skill screen underneath", async () => {
+  await renderWithHistory();
   await type(`${own.content}x`);
   await type(own.content);
+  expect(container.textContent).toContain("2 changed lines not shown");
   await act(async () => button("Roll back").click());
   await settle();
   expect(mocks.rpc).toHaveBeenCalledWith(
@@ -550,4 +565,15 @@ it("shows the rolled back text in the skill screen underneath", async () => {
   expect(editor().value).toBe("before");
   expect(headerSave().save?.disabled).toBe(true);
   expect(button("Redo")).toBeTruthy();
+});
+
+it("opens the history with unsaved text and keeps it across a roll back", async () => {
+  await renderWithHistory();
+  await type("my draft");
+  expect(button("See edit history").disabled).toBe(false);
+  await act(async () => button("Roll back").click());
+  await settle();
+  expect(button("Redo")).toBeTruthy();
+  expect(editor().value).toBe("my draft");
+  expect(headerSave().save?.disabled).toBe(false);
 });

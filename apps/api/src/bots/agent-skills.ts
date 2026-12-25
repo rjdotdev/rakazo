@@ -18,7 +18,6 @@ import {
   buildSkillMd,
   ClientError,
   findSkillByName,
-  instructionUpdateDiff,
   isSkillReadOnly,
   mergeBuiltinSkills,
   parseSkillMd,
@@ -27,11 +26,11 @@ import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
   assertNameFreeWhereAvailable,
-  availableInSpace,
   availableSkillsIn,
   IsolationError,
   isUniqueViolation,
   JsonObject,
+  loadMessageAuthors,
   lockOwner,
   managedOrganizationId,
   Prisma,
@@ -50,6 +49,7 @@ import {
   signalCapabilitiesChange,
   signalSpaceCapabilities,
 } from "../spaces/organization-capabilities.js";
+import { diffSkillLines } from "./skill-diff.js";
 
 type AgentSkillRow = {
   id: string;
@@ -303,6 +303,7 @@ export function createAgentSkillsService(
                   path: file.path,
                   before,
                   after: file.content,
+                  userId: actor.userId,
                 }),
           },
         });
@@ -319,13 +320,14 @@ export function createAgentSkillsService(
     return skill;
   }
 
-  /** The actor's own skill, with its edits newest first. */
+  /** A skill the actor may change, with its edits newest first. */
   async function skillEdits(actor: Actor, skillId: string) {
     const skill = await prisma.agentSkill.findFirst({
-      where: { id: skillId, ...availableInSpace(actor) },
-      select: { content: true, files: true, edits: true },
+      where: { id: skillId, ...(await availableSkillsIn(prisma, actor)) },
+      select: { content: true, files: true, organizationId: true, edits: true },
     });
     if (!skill) throw new IsolationError();
+    if (skill.organizationId) await requireManagedOrganizationId(prisma, actor);
     return { skill, edits: readSkillEdits(skillId, skill.edits) };
   }
 
@@ -502,6 +504,7 @@ export function createAgentSkillsService(
                     path: null,
                     before: existing.content,
                     after: resolved.content,
+                    userId: actor.userId,
                   }),
             },
           });
@@ -587,19 +590,20 @@ export function createAgentSkillsService(
     async history(actor: Actor, skillId: string): Promise<AgentSkillEdit[]> {
       const { skill, edits } = await skillEdits(actor, skillId);
       const latestByBot = edits.find((edit) => edit.botName)?.id;
+      const members = await loadMessageAuthors(
+        prisma,
+        edits.map((edit) => edit.userId),
+      );
       return edits.map((edit) => ({
         id: edit.id,
         path: edit.path,
-        botName: edit.botName,
+        editorName: edit.botName ?? members.get(edit.userId ?? "")?.name,
         createdAt: edit.createdAt,
         undone: edit.undone,
         canToggle:
           edit.id === latestByBot &&
           textAt(skill, edit.path) === (edit.undone ? edit.before : edit.after),
-        // With nothing before it, the diff is the plain new text.
-        diff: edit.before?.trim()
-          ? instructionUpdateDiff(edit.before, edit.after ?? "")
-          : `+ ${(edit.after ?? "").replaceAll("\n", "\n+ ")}`,
+        ...diffSkillLines(edit.before, edit.after),
       }));
     },
 
@@ -610,6 +614,8 @@ export function createAgentSkillsService(
       const { skillId, editId, undone } = input;
       const edit = (await skillEdits(actor, skillId)).edits.find((row) => row.botName);
       if (edit?.id !== editId) throw skillChangedSince();
+      // A retry of a request that got through.
+      if (edit.undone === undone) return service.get(actor, { skillId });
       const [content, expected] = undone ? [edit.before, edit.after] : [edit.after, edit.before];
       const reapply = { editId, undone, expected };
       return edit.path === null

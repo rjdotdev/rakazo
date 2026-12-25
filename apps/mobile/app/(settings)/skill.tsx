@@ -159,12 +159,12 @@ function SkillEditor({ id }: { id?: string }) {
           style={styles.editor}
         />
       )}
-      {skill && !readOnly && !skill.organization ? (
+      {skill && !readOnly ? (
         <SettingsGroup>
           <SettingsRow
             title={t`See edit history`}
             chevron="right"
-            disabled={busy || edited !== null}
+            disabled={busy}
             onPress={() => router.push({ pathname: "/skill/changes", params: { id: skill.id } })}
           />
         </SettingsGroup>

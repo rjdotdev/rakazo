@@ -14,7 +14,11 @@ const api = vi.hoisted(() => ({
   setEditUndone: vi.fn(),
 }));
 vi.mock("../../components/integrations/space-availability", () => ({
-  AvailabilityControl: () => null,
+  AvailabilityControl: ({ onChanged }: { onChanged: () => void }) => (
+    <button type="button" onClick={onChanged}>
+      Change availability
+    </button>
+  ),
   AvailabilityLabel: () => null,
   reachesOtherSpaces: () => false,
   useOwnSpaces: () => [],
@@ -53,7 +57,8 @@ const edit: AgentSkillEdit = {
   createdAt: new Date(0).toISOString(),
   undone: false,
   canToggle: true,
-  diff: "+ two",
+  hiddenChanges: 2,
+  lines: [{ kind: "added", text: "two" }],
 };
 
 let container: HTMLDivElement;
@@ -96,8 +101,18 @@ async function press(label: string) {
   await act(flush);
 }
 const editor = () => container.querySelector("textarea")!;
-it("shows the saved text in the editor after Back", async () => {
+async function write(text: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      editor(),
+      text,
+    );
+    editor().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+async function rollBack() {
   await press("See edit history");
+  expect(container.textContent).toContain("2 changed lines not shown");
   await press("Roll back");
   expect(api.setEditUndone.mock.calls[0]?.[0]).toEqual({
     skillId: "skill-1",
@@ -105,5 +120,49 @@ it("shows the saved text in the editor after Back", async () => {
     undone: true,
   });
   await press("Back");
+}
+
+it("shows the rolled back text in the editor", async () => {
+  await rollBack();
   expect(editor().value).toBe("one");
+});
+
+it("shows the bot's newer text in the editor after its history", async () => {
+  await press("See edit history");
+  api.get.mockResolvedValue(skill("three"));
+  await press("Back");
+  expect(editor().value).toBe("three");
+});
+
+it("keeps unsaved text across a roll back", async () => {
+  await write("my draft");
+  await rollBack();
+  expect(editor().value).toBe("my draft");
+});
+
+it("closes untouched text that could not be reloaded after its history, and keeps unsaved text", async () => {
+  await press("See edit history");
+  api.get.mockRejectedValue(new Error("offline"));
+  await press("Back");
+  expect(container.textContent).toContain("Could not load skill");
+  expect(editor()).toBeNull();
+
+  api.get.mockResolvedValue(skill("two"));
+  await press("weekly-review");
+  await write("my draft");
+  await press("See edit history");
+  api.get.mockRejectedValue(new Error("offline"));
+  await press("Back");
+  expect(container.textContent).toContain("Could not load skill");
+  expect(editor().value).toBe("my draft");
+});
+
+it("brings only untouched text up to date after changing where the skill is available", async () => {
+  api.get.mockResolvedValue(skill("three"));
+  await press("Change availability");
+  expect(editor().value).toBe("three");
+  await write("my draft");
+  api.get.mockResolvedValue(skill("four"));
+  await press("Change availability");
+  expect(editor().value).toBe("my draft");
 });

@@ -128,8 +128,9 @@ const StoredSkillEdit = z.object({
   /** Null before a file was added, and after it was removed. */
   before: z.string().nullable(),
   after: z.string().nullable(),
-  /** Set when a bot made the edit. */
+  /** Set when a bot made the edit, else `userId` is. */
   botName: z.string().optional(),
+  userId: z.string().optional(),
   undone: z.boolean(),
   createdAt: z.string(),
 });
@@ -152,7 +153,7 @@ export async function lockSkillEdits(
 
 export function addSkillEdit(
   edits: StoredSkillEdit[],
-  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName">,
+  edit: Pick<StoredSkillEdit, "path" | "before" | "after" | "botName" | "userId">,
 ): StoredSkillEdit[] {
   if (edit.before === edit.after) return edits;
   const added = { ...edit, id: randomUUID(), undone: false, createdAt: new Date().toISOString() };

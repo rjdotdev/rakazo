@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AgentSkillEdit } from "@rakazo/contracts";
 import { useQuery } from "@tanstack/react-query";
@@ -64,23 +65,29 @@ function SkillChanges({ id }: { id: string }) {
       ) : null}
       {history.data.length === 0 ? <Text style={styles.empty}>{t`No changes yet`}</Text> : null}
       {history.data.map((edit) => (
-        <SettingsGroup key={edit.id} label={edit.botName ?? t`You`}>
+        <SettingsGroup key={edit.id} label={edit.editorName || t`Member`}>
           <View style={styles.facts}>
             <Text style={styles.path}>{edit.path ?? "SKILL.md"}</Text>
             <Text style={styles.fact}>{formatActivityRelativeTime(edit.createdAt)}</Text>
             {edit.undone ? <Text style={styles.fact}>{t`Rolled back`}</Text> : null}
+            {edit.hiddenChanges ? (
+              <Text style={styles.fact}>
+                {t`${plural(edit.hiddenChanges, { one: "# changed line not shown", other: "# changed lines not shown" })}`}
+              </Text>
+            ) : null}
           </View>
           <View style={styles.lines}>
-            {edit.diff.split("\n").map((line, index) => (
+            {edit.lines.map((line, index) => (
               <Text
                 key={index}
                 style={[
                   styles.line,
-                  line.startsWith("+") && styles.added,
-                  line.startsWith("-") && styles.removed,
+                  line.kind === "added" && styles.added,
+                  line.kind === "removed" && styles.removed,
+                  line.kind === "gap" && styles.gap,
                 ]}
               >
-                {line}
+                {line.kind === "gap" ? "…" : `${MARKS[line.kind]} ${line.text}`}
               </Text>
             ))}
           </View>
@@ -98,6 +105,8 @@ function SkillChanges({ id }: { id: string }) {
     </SettingsScreen>
   );
 }
+
+const MARKS = { same: " ", added: "+", removed: "−" } as const;
 
 function createStyles() {
   const colors = mobileTokens();
@@ -117,6 +126,7 @@ function createStyles() {
     },
     added: { backgroundColor: withAlpha(colors.success, 0.15) },
     removed: { backgroundColor: withAlpha(colors.destructive, 0.15) },
+    gap: { color: native.secondaryLabel, backgroundColor: native.fill },
     action: { padding: 12 },
     empty: { color: native.secondaryLabel, fontSize: 15, textAlign: "center" },
     error: { color: colors.destructive, fontSize: 13 },

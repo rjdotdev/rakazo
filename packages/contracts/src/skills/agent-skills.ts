@@ -135,13 +135,15 @@ export const AgentSkillEditSchema = z.object({
   id: Id,
   /** The changed file, or null for the skill's own document. */
   path: z.string().nullable(),
-  /** Absent when the member made the edit. */
-  botName: z.string().optional(),
+  /** The bot or member who made it. Absent when the member is unknown. */
+  editorName: z.string().optional(),
   createdAt: z.string(),
   undone: z.boolean(),
   /** The bot's latest change, while nothing has replaced its text since. */
   canToggle: z.boolean(),
-  /** One line of text per line, each starting with "+", "-", " " or, for lines left out, "…". */
-  diff: z.string(),
+  /** Changed lines left out of `lines` because the edit is long. */
+  hiddenChanges: z.number().int(),
+  /** Changed lines with a few around them; a gap stands for the lines left out. */
+  lines: z.array(z.object({ kind: z.enum(["same", "added", "removed", "gap"]), text: z.string() })),
 });
 export type AgentSkillEdit = z.infer<typeof AgentSkillEditSchema>;
