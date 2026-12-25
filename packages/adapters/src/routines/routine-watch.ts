@@ -879,7 +879,8 @@ export async function tickRoutineWatch(
         : watch.kind === "restock"
           ? routineRestockNote(watch.variant, outcome.state.detail)
           : routineWatchNote(
-              describeRoutineWatch(watch),
+              // The run may open the page, so it needs to know which one.
+              watch.kind === "webpage" ? `web page ${watch.url}` : describeRoutineWatch(watch),
               outcome.state.detail,
               watch.kind === "tool" || watch.kind === "webpage",
             ),
