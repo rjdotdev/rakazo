@@ -145,16 +145,16 @@ export async function takeKeptControls(
   tx: Prisma.TransactionClient,
   { spaceId, userId }: { spaceId: string; userId: string },
   botId: string,
-  removedEventId: string,
+  eventId: string,
 ) {
-  const where = { spaceId, botId, removedEventId };
+  const where = { spaceId, botId, removedEventIds: { has: eventId } };
   const session = await tx.meetingSession.findFirst({
     where,
     orderBy: { createdAt: "desc" },
     select: { userId: true, speechChoice: true, cameraOff: true },
   });
   if (!session) return;
-  await tx.meetingSession.updateMany({ where, data: { removedEventId: null } });
+  await tx.meetingSession.updateMany({ where, data: { removedEventIds: [] } });
   return keptMeetingControls(session, userId);
 }
 
@@ -283,8 +283,8 @@ export async function removeCalendarBooking(
 ) {
   // Marked first, so the next booking finds the owner's choices even if this removal fails.
   await prisma.meetingSession.updateMany({
-    where: { id: booking.sessionId },
-    data: { removedEventId: booking.eventId },
+    where: { id: booking.sessionId, NOT: { removedEventIds: { has: booking.eventId } } },
+    data: { removedEventIds: { push: booking.eventId } },
   });
   if (provider.schedulesPerSession) {
     await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {

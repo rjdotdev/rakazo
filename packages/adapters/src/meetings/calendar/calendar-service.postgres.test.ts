@@ -334,7 +334,25 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         prisma.meetingCalendarConnection.findFirstOrThrow({ where: first }),
       );
       await runAsTenant(first, () => service.setAutoJoin(first, botId, true));
+      // Both calendars lose the shared bot, and the first one removed books it again.
+      await runAsSystem("mute the shared bot", () =>
+        prisma.meetingSession.updateMany({
+          where: { spaceId, externalId: emulator.scheduled(firstReview.id), closedAt: null },
+          data: { speechChoice: "muted", cameraOff: true },
+        }),
+      );
+      for (const days of [21, 0]) {
+        const at = (time: number) => new Date(time + days * 24 * 60 * 60_000).toISOString();
+        for (const { id, startsAt, endsAt } of [firstReview, secondReview])
+          emulator.revision(id, { start_time: at(startsAt), end_time: at(endsAt) });
+        for (const { id } of [firstCalendar, secondCalendar]) await service.sync(id);
+        expect(Boolean(emulator.scheduled(firstReview.id))).toBe(days === 0);
+      }
       const waiting = emulator.scheduled(secondReview.id);
+      const rebooked = await runAsSystem("read the shared bot booked again", () =>
+        prisma.meetingSession.findFirstOrThrow({ where: { spaceId, externalId: waiting } }),
+      );
+      expect(rebooked).toMatchObject({ speechChoice: "muted", cameraOff: true });
       expect(waiting).toBeTruthy();
       expect(emulator.scheduled(firstReview.id)).toBe(waiting);
       clock = new Date(secondReview.startsAt + 60_000);
