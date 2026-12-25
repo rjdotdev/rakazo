@@ -10,13 +10,7 @@ import {
   SandboxUnresponsiveError,
 } from "@rakazo/adapter-kit";
 import type { ComputerSize } from "@rakazo/contracts";
-import {
-  abortableDelay,
-  anySignal,
-  deadlineSignal,
-  isAbortError,
-  isRetryableError,
-} from "@rakazo/core";
+import { abortableDelay, anySignal, deadlineSignal, isRetryableError } from "@rakazo/core";
 import { parseScreenLeaseId } from "@rakazo/core/node/screen-lease";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -47,6 +41,7 @@ import {
   claimAutoRecovery,
   damageRecovery,
   failedProvision,
+  isCancellation,
   needsOriginalDisk,
   needsWorkspaceRestore,
   provisionRollback,
@@ -994,12 +989,4 @@ export async function replaceComputer(
 ): Promise<ComputerRef> {
   await retireComputer(deps, computerId, mode, context, onProgress, options);
   return provisionComputer(deps, computerId, context, controlHolder, onProgress);
-}
-
-function isCancellation(error: unknown, signal: AbortSignal) {
-  return (
-    error === signal.reason ||
-    isAbortError(error) ||
-    (error instanceof Error && error.message === "command aborted")
-  );
 }

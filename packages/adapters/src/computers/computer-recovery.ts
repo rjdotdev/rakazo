@@ -1,7 +1,7 @@
 import type { ComputerRef } from "@rakazo/adapter-kit";
 import type { ComputerState } from "@rakazo/contracts";
 import { COMPUTER_RECOVERY_REQUIRED_ERROR } from "@rakazo/contracts";
-import { RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
+import { isAbortError, RELEASED_CONTROL, stoppedComputer } from "@rakazo/core";
 import type { PrismaClient, runsOnComputer, ThreadEvents } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { mayHaveRefusedSaveOnDisk } from "./computer-disk.js";
@@ -272,4 +272,12 @@ export async function recoverAbandonedBoot(
     );
   }
   return true;
+}
+
+export function isCancellation(error: unknown, signal: AbortSignal) {
+  return (
+    error === signal.reason ||
+    isAbortError(error) ||
+    (error instanceof Error && error.message === "command aborted")
+  );
 }
