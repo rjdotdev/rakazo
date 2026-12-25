@@ -6,7 +6,7 @@ import { Button, buttonVariants, Collapsible, CollapsibleContent, cn } from "@ra
 import { ChevronDown, Phone, PhoneIncoming, PhoneMissed } from "lucide-react";
 import { Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { callClock } from "../../lib/calls/call-session";
-import { MoneyCard } from "../../pages/shell/chat/money/money-text";
+import { MoneyCard } from "../../pages/shell/chat/money/lazy-money-card";
 import { BuiCard } from "../ai/primitives";
 
 export function VoiceChatCard({

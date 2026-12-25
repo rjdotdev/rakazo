@@ -83,7 +83,7 @@ import {
   McpApprovalCard,
 } from "./message-cards";
 import { MessageHoverActions } from "./message-hover-actions";
-import { MoneyCard } from "./money/money-text";
+import { MoneyCard } from "./money/lazy-money-card";
 import { RoutineEventRow } from "./routine-event-row";
 
 const ProductMessage = lazyComponent(() =>

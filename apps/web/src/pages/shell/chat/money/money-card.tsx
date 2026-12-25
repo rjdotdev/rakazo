@@ -162,8 +162,14 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
             active={active === null ? null : Math.min(active, PART_COLORS.length)}
             className="size-full"
           />
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-heading3">
+            {/* A long total shrinks to stay inside the ring. */}
+            <div
+              className="font-semibold tabular-nums"
+              style={{ fontSize: `min(1em, ${240 / shown.total.length}px)` }}
+            >
+              {shown.total}
+            </div>
             {shown.change && (
               <div className="text-label text-muted-foreground">
                 {t`${shown.change.percent} from ${shown.change.from}`}

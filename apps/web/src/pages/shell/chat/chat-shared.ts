@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { previewMessageText as previewText } from "@rakazo/core";
-import { moneyText } from "./money/money-text";
+import { moneyText } from "./money/lazy-money-card";
 
 export type PendingAttachment = {
   id: string;

@@ -51,6 +51,9 @@ const shortDate = (date: string, locale: string) =>
 const rangeText = ({ from, to }: Dates, locale: string) =>
   from === to ? shortDate(from, locale) : `${shortDate(from, locale)} – ${shortDate(to, locale)}`;
 
+/** Keeps a date or an amount whole and in its own order inside text that runs the other way. */
+const isolated = (text: string) => `\u2068${text.replace(/\s/g, "\u00A0")}\u2069`;
+
 const isFullMonth = ({ from, to }: Dates) =>
   from.endsWith("-01") && from.slice(0, 7) === to.slice(0, 7) && nextDay(to).endsWith("-01");
 
@@ -62,8 +65,7 @@ function transactionRows(
   return transactions.map(({ name, amount, date, account }) => {
     const minor = minorUnits(amount, currency);
     const shown = formatMinorAmount(Math.abs(minor), currency, locale);
-    // Isolated and unbroken, so the day stays beside its month, in Arabic too.
-    const day = `\u2068${shortDate(date, locale).replace(/\s/g, "\u00A0")}\u2069`;
+    const day = isolated(shortDate(date, locale));
     return {
       name,
       detail: account ? `${account} · ${day}` : day,
@@ -172,7 +174,7 @@ export function moneySpending(
       : undefined,
     cardRows: toRows(cardCategories),
     rows: toRows(categories),
-    pending: period.pending ? money(minorUnits(period.pending, currency)) : undefined,
+    pending: period.pending ? isolated(money(minorUnits(period.pending, currency))) : undefined,
     largest: transactionRows(period.largest ?? [], currency, locale),
   };
 }

@@ -173,7 +173,18 @@ function SpendingDetails({
       <View style={styles.ring}>
         <Ring rows={shown.cardRows} size={220} />
         <View style={[StyleSheet.absoluteFill, styles.centered]}>
-          <Text style={[styles.ringTotal, { color: tokens.foreground }]}>{shown.total}</Text>
+          {/* A long total shrinks to stay inside the ring. */}
+          <Text
+            style={[
+              styles.ringTotal,
+              {
+                color: tokens.foreground,
+                fontSize: Math.min(typeScale.title.fontSize, 250 / shown.total.length),
+              },
+            ]}
+          >
+            {shown.total}
+          </Text>
           {shown.change && (
             <Text style={muted}>{t`${shown.change.percent} from ${shown.change.from}`}</Text>
           )}

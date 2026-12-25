@@ -7,7 +7,7 @@ import {
   truncatedPlainText,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
-import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/money-text";
+import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/lazy-money-card";
 
 const ANNOUNCED_CHARS = 200;
 const REPEAT_GAP_MS = 100;

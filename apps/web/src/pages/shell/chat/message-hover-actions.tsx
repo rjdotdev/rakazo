@@ -47,7 +47,7 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
 import { useMessagePins } from "./message-pins";
-import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/money-text";
+import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/lazy-money-card";
 
 type MessageHoverActionsProps = {
   markdown?: { original: boolean; toggle: () => void };
