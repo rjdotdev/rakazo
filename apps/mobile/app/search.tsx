@@ -410,7 +410,7 @@ function createStyles() {
       fontWeight: "600",
     },
     empty: { color: native.secondaryLabel, fontSize: 16, paddingHorizontal: 20, paddingTop: 28 },
-    failure: { alignItems: "flex-start", gap: 12, paddingHorizontal: 20, paddingTop: 28 },
+    failure: { gap: 12, paddingHorizontal: 20, paddingTop: 28 },
     error: { color: tokens.destructive, fontSize: 14 },
   });
 }
