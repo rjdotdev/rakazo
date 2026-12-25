@@ -489,7 +489,7 @@ export async function searchHistory(
               : kind === "tool_work"
                 ? TOOL_WORK
                 : // A reply can be only tool steps or cards; search indexes the steps and products too.
-                  Prisma.sql`m.role = 'bot' AND jsonb_path_exists(m.blocks, '$[*] ? (@.kind == "text" || @.kind == "steps" || @.kind == "products" || @.kind == "money")')`,
+                  Prisma.sql`m.role = 'bot' AND jsonb_path_exists(m.blocks, '$[*] ? (@.kind == "text" || @.kind == "money" || @.kind == "steps" || @.kind == "products")')`,
         ),
         " OR ",
       )})`
