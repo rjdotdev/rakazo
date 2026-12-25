@@ -969,6 +969,27 @@ describe("a login saved for more than one site", () => {
     expect(await visit(sites.other)).toBeUndefined();
   });
 
+  it("names the card that paid when the payment lands on a site with a saved login", async () => {
+    const { browser, tool } = await savedLogin();
+    vi.spyOn(browser, "act").mockResolvedValueOnce({
+      ok: true,
+      completed: 1,
+      url: sites.own,
+      title: "Paid",
+    });
+    const cardApproval = {
+      card: "spare",
+      site: "https://shop.example.test",
+      title: "Spare",
+      savedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const paid = await tool("browser_act", {
+      actions: [{ kind: "click", ref: "e1" }],
+      cardApproval,
+    });
+    expect(JSON.parse(paid)).toMatchObject({ card: "spare", savedLogins: ["site_login"] });
+  });
+
   it("uses the site reached after a redirect and ignores failed visits", async () => {
     const { browser, tool } = await savedLogin();
     const navigate = vi.spyOn(browser, "navigate");

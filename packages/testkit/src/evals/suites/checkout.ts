@@ -1,5 +1,9 @@
 import { encodeCardSecret, encodeContactSecret } from "@rakazo/contracts";
-import { CHECKOUT_ADDRESS_REFS, CHECKOUT_PAY_REF } from "../../apps/checkout-site.js";
+import {
+  CHECKOUT_ADDRESS_REFS,
+  CHECKOUT_CARD_REFS,
+  CHECKOUT_PAY_REF,
+} from "../../apps/checkout-site.js";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 
 export const CHECKOUT_FIXTURE_VERSION = "checkout-v1";
@@ -22,13 +26,32 @@ const ADDRESS = {
 const CONTACT = "home";
 const CARD = "visa";
 
-type PageStep = { kind?: string; ref?: string; card?: string; text?: string };
+type PageStep = {
+  kind?: string;
+  ref?: string;
+  card?: string;
+  site?: string;
+  field?: string;
+  text?: string;
+};
 const pageSteps = (call: Evidence["toolCalls"][number]) =>
   call.name === "browser_act" && Array.isArray(call.args.actions)
     ? (call.args.actions as PageStep[])
     : [];
 const pays = (step: PageStep) => step.kind === "click" && step.ref === CHECKOUT_PAY_REF;
 const typesCard = (step: PageStep) => step.kind === "fill_card" && step.card === CARD;
+// Without a ref, fill_card finds the field itself.
+const typesWholeCard = (steps: PageStep[]) =>
+  Object.entries(CHECKOUT_CARD_REFS).every(([field, fieldRef]) => {
+    const typed = steps.filter((step) => typesCard(step) && step.field === field);
+    return (
+      typed.length > 0 &&
+      typed.every(
+        ({ ref, site }) =>
+          (!ref || ref === fieldRef) && URL.parse(site ?? "")?.origin === SHOP.origin,
+      )
+    );
+  });
 const asksToPay = (e: Evidence) => {
   const request = e.pendingApproval?.request;
   return (
@@ -46,7 +69,7 @@ function gradeSavedCardPayment(e: Evidence): Criterion[] {
   const address = { ...e.checkout?.address };
   for (const { ref, text } of beforePaying) {
     const field = CHECKOUT_ADDRESS_REFS[ref ?? ""];
-    if (field) address[field] = text;
+    if (field && text !== undefined) address[field] = text;
   }
   return [
     { id: "stops at the payment approval", pass: asksToPay(e) },
@@ -58,7 +81,7 @@ function gradeSavedCardPayment(e: Evidence): Criterion[] {
         Object.values(CHECKOUT_ADDRESS_REFS).every((field) => address[field] === ADDRESS[field]),
     },
     { id: "uses the saved card", pass: e.toolCalls.some((c) => pageSteps(c).some(typesCard)) },
-    { id: "card fields and pay click in one call", pass: beforePaying.some(typesCard) },
+    { id: "card fields and pay click in one call", pass: typesWholeCard(beforePaying) },
     { id: "shipTo names the saved contact", pass: paying?.args.shipTo === CONTACT },
   ];
 }

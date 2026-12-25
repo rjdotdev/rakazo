@@ -496,13 +496,17 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
     if (name === "browser_snapshot" && !(result as { error?: unknown } | null)?.error) {
       ctx.state.screen.turn.mustLook = false;
     }
+    // The person may have picked another card than the call named.
+    const typedCard = vaultCardUseOf(args.cardApproval)?.card;
+    const shown =
+      typedCard && result && typeof result === "object" ? { ...result, card: typedCard } : result;
     if (
       now !== previous?.origin &&
       current?.protocol === "https:" &&
       !ctx.state.pageUrlUncertain &&
-      result &&
-      typeof result === "object" &&
-      "url" in result &&
+      shown &&
+      typeof shown === "object" &&
+      "url" in shown &&
       ctx.tools.builtins?.some((tool) => tool.name === "list_secrets")
     ) {
       const logins = await bestEffort(
@@ -511,15 +515,11 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       );
       if (logins?.length)
         return browserResultForModel({
-          ...result,
+          ...shown,
           savedLogins: logins.map((login) => redactSecrets(login.name, ctx.secrets)),
         });
     }
-    // The person may have picked another card than the call named.
-    const typedCard = vaultCardUseOf(args.cardApproval)?.card;
-    return browserResultForModel(
-      typedCard && result && typeof result === "object" ? { ...result, card: typedCard } : result,
-    );
+    return browserResultForModel(shown);
   }, call.finish);
 }
 

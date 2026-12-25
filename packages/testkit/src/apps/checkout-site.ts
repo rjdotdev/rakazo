@@ -33,6 +33,8 @@ export const CHECKOUT_ADDRESS_REFS: Record<string, AddressField> = {
   e3: "city",
   e4: "postalCode",
 };
+/** The card field each of the page's card boxes takes, as fill_card names it. */
+export const CHECKOUT_CARD_REFS = { number: "e5", expiry: "e6", cvc: "e7" };
 export const CHECKOUT_PAY_REF = "e8";
 
 const LABELS: Record<string, string> = {
