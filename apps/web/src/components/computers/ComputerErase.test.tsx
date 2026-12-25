@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { i18n } from "@lingui/core";
+import { deferred } from "@rakazo/core/test-async";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -25,14 +27,17 @@ vi.mock("../../lib/query/rpc", () => {
 const status = { computerId: "computer-1", eraseBots: ["Atlas", "Scout"] };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+let client: QueryClient;
 beforeEach(() => {
   i18n.activate("en");
   host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host, new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  root = createRoot(host, client);
   computer.status.mockReset().mockResolvedValue(status);
   computer.erase.mockReset().mockResolvedValue(status);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await act(() => root.unmount());
   host.remove();
 });
@@ -81,20 +86,56 @@ it("keeps the dialog open with the failure, then erases when pressed again", asy
   });
 });
 
-it("erases the bot's current computer after a switch", async () => {
-  const current = { ...status, computerId: "computer-2" };
-  computer.status.mockResolvedValueOnce(status).mockResolvedValue(current);
-  computer.erase.mockImplementation(async ({ expectedComputerId }) => {
-    if (expectedComputerId !== "computer-2") throw new Error("The computer changed");
-    return current;
+it("asks about the computer it reads on the press, and a later status changes nothing", async () => {
+  const fresh = deferred<typeof status>();
+  const moved = { computerId: "computer-2", eraseBots: ["Atlas", "Marlow"] };
+  computer.status
+    .mockResolvedValueOnce(status)
+    .mockReturnValueOnce(fresh.promise)
+    .mockResolvedValue(moved);
+  await act(async () => root.render(<ComputerErase botId="bot-1" />));
+  await vi.waitFor(() => expect(host.querySelector("button")).not.toBeNull());
+  await click("Erase computer", host);
+  expect(host.textContent).toContain("Checking…");
+  expect(dialog()).toBeNull();
+  await act(async () => fresh.resolve({ computerId: "computer-1", eraseBots: ["Fern"] }));
+  await vi.waitFor(() => expect(dialog()?.textContent).toContain("used by Fern,"));
+
+  await act(async () => client.invalidateQueries());
+  await vi.waitFor(() => expect(computer.status).toHaveBeenCalledTimes(3));
+  expect(dialog()?.textContent).toContain("used by Fern,");
+  await click("Erase", dialog()!);
+  expect(computer.erase).toHaveBeenCalledExactlyOnceWith({
+    botId: "bot-1",
+    expectedComputerId: "computer-1",
   });
+});
+
+it("says why no question opens when it may no longer be erased or the read fails", async () => {
+  const toastError = vi.spyOn(toast, "error");
+  computer.status
+    .mockResolvedValueOnce(status)
+    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockResolvedValue({ computerId: "computer-2" });
+  await act(async () => root.render(<ComputerErase botId="bot-1" />));
+  await vi.waitFor(() => expect(host.querySelector("button")).not.toBeNull());
+  await click("Erase computer", host);
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("Could not reach the server"));
+  await click("Erase computer", host);
+  await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith("You can't erase this computer."));
+  expect(dialog()).toBeNull();
+});
+
+it("names the bot that is using the computer, and otherwise says what is left to do", async () => {
+  computer.erase
+    .mockRejectedValueOnce(
+      Object.assign(new Error("Computer is busy"), { data: { busyBotName: "Marlow" } }),
+    )
+    .mockRejectedValueOnce(Object.assign(new Error("Internal server error"), { status: 500 }));
   await open();
-  await vi.waitFor(async () => {
-    await click("Erase", dialog()!);
-    expect(computer.erase).toHaveBeenLastCalledWith({
-      botId: "bot-1",
-      expectedComputerId: "computer-2",
-    });
-  });
-  await vi.waitFor(() => expect(dialog()).toBeNull());
+  const failure = () => dialog()?.querySelector('[role="alert"]')?.textContent;
+  await click("Erase", dialog()!);
+  await vi.waitFor(() => expect(failure()).toBe("Marlow is using it"));
+  await click("Erase", dialog()!);
+  await vi.waitFor(() => expect(failure()).toBe("Could not erase everything. Try again."));
 });

@@ -644,6 +644,35 @@ describe("LocalAgentHomeStore with Go's read-only module cache", () => {
 
   // Root removes read-only directories without making them writable first.
   it.skipIf(process.getuid?.() === 0)(
+    "skips a directory that vanished while it makes the tree writable, but not one it may not open",
+    async () => {
+      const { root, store } = await fixture();
+      // In a read-only directory, so the first delete leaves it.
+      const seed = async (botId: string) => {
+        const home = path.join(root, "homes", botId);
+        const target = path.join(home, "read-only/directory");
+        await mkdir(target, { recursive: true });
+        await chmod(path.dirname(target), 0o555);
+        return { home, target };
+      };
+      const denied = await seed("denied");
+      const refusal = Object.assign(new Error("Access denied"), { code: "EACCES" });
+      hooks.beforeOpen = async (target) => {
+        if (target === denied.target) throw refusal;
+      };
+      await expect(store.remove("denied")).rejects.toBe(refusal);
+
+      const vanishing = await seed("vanishing");
+      hooks.beforeOpen = async (target) => {
+        if (target === vanishing.target) await rm(target, { recursive: true });
+      };
+      await store.remove("vanishing");
+      await expect(stat(vanishing.home)).rejects.toThrow();
+    },
+  );
+
+  // Root removes read-only directories without making them writable first.
+  it.skipIf(process.getuid?.() === 0)(
     "stops at a directory swapped for a link while it makes the tree writable",
     async () => {
       const { root, store, home } = await fixture();

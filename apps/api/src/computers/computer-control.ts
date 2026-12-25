@@ -4,10 +4,12 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { ComputerExecutionLease } from "@rakazo/adapters";
 import {
   acquireComputerExecutionLease,
+  announceComputerStatus,
   anotherPersonHoldsControl,
   botForMember,
   ComputerBusyError,
   clearInactiveUserComputerControl,
+  computerReplacementRuns,
   controlLeaseExpiresAt,
   endTeachingWithLease,
   enqueueTakeoverContinuation,
@@ -19,11 +21,11 @@ import {
   isSandboxPausedError,
   memberComputerFor,
   needsOriginalDisk,
+  provisionComputer,
   RemoteDiskAgentHomeStore,
   recoverAbandonedBoot,
   releaseComputerControlLease,
   releaseComputerExecutionLease,
-  replaceComputer,
   retireComputer,
   revokeOnResume,
   sandboxAllowanceUsedUp,
@@ -260,6 +262,7 @@ export async function computerStatus(
 /**
  * The names of every bot that loses its files when this person erases the bot's computer, or
  * null when they may not. Only a Space owner may erase a Team Computer, and owners see every bot.
+ * A private bot works on each member's own computer, so it loses nothing on the Team Computer.
  */
 async function erasableComputerBots(
   prisma: PrismaClient,
@@ -273,7 +276,11 @@ async function erasableComputerBots(
   if (computer.scope === "team") {
     if (!(await isSpaceOwner(prisma, actor))) return null;
     const bots = await prisma.bot.findMany({
-      where: { computerId: computer.id, spaceId: actor.spaceId },
+      where: {
+        computerId: computer.id,
+        spaceId: actor.spaceId,
+        conversationMode: { not: "private" },
+      },
       select: { name: true },
       orderBy: { name: "asc" },
     });
@@ -460,21 +467,24 @@ export function assertComputerRepairTarget(computerId: string, expectedComputerI
 export async function runComputerReplace(
   deps: RouterDeps,
   context: { actor: Actor },
-  mode: "recover" | "reset" | "update" | "erase",
+  mode: "reset" | "erase",
   { botId, expectedComputerId }: { botId: string; expectedComputerId?: string },
 ): Promise<ComputerStatus> {
   const bot = await getComputerBot(deps, context.actor, botId);
   if (!bot.computer) throw new IsolationError();
   assertComputerRepairTarget(bot.computer.id, expectedComputerId);
-  // Stopping, resetting or updating would end someone else's control of the screen.
+  // Resetting or erasing would end someone else's control of the screen.
   assertNotAnotherPersonsControl(bot.computer, context.actor);
-  if (mode === "update" && !sandboxKindCapabilities(bot.computer.kind).inPlaceUpdate) {
-    throw new ORPCError("BAD_REQUEST", {
-      message: "Computer update is not available on this device",
+  if (mode === "erase") {
+    if (!(await erasableComputerBots(deps.prisma, context.actor, bot)))
+      throw new ClientError("FORBIDDEN", "You can't erase this computer.");
+    // Whoever may erase a computer sees every bot that works on it, so the refusal names it.
+    const run = await deps.prisma.run.findFirst({
+      where: { ...computerReplacementRuns(), AND: [runsOnComputer(bot.computer)] },
+      select: { bot: { select: { name: true } } },
     });
+    if (run) throw new ComputerBusyError(undefined, { busyBotName: run.bot.name });
   }
-  if (mode === "erase" && !(await erasableComputerBots(deps.prisma, context.actor, bot)))
-    throw new ClientError("FORBIDDEN", "You can't erase this computer.");
   const manualRunId = `${mode}:${randomUUID()}`;
   const lease = await acquireComputerExecutionLease(deps.prisma, {
     computerId: bot.computer.id,
@@ -486,23 +496,18 @@ export async function runComputerReplace(
       ...computerContext(context.actor, bot.id, mode),
       screenLeaseId: screenLeaseIdForRun(lease, manualRunId),
     };
-    const options = {
+    await retireComputer(deps, bot.computer.id, mode, replaceContext, undefined, {
       handBackIdleTakeover: true,
       requireAssignedBot: Boolean(expectedComputerId),
-    };
-    // An erased computer stays off; its next start is a new, empty one.
+    });
+    // An erased computer stays off until it is next used.
     if (mode === "erase") {
-      await retireComputer(deps, bot.computer.id, mode, replaceContext, undefined, options);
-    } else {
-      await replaceComputer(
-        deps,
-        bot.computer.id,
-        mode,
-        replaceContext,
-        "none",
-        undefined,
-        options,
+      await bestEffort(
+        "announce erased computer",
+        announceComputerStatus(deps, bot.computer, "suspended"),
       );
+    } else {
+      await provisionComputer(deps, bot.computer.id, replaceContext);
       scheduleComputerSleep(deps.jobs, bot.computer.id);
     }
   } finally {

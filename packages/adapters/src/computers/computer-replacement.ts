@@ -17,7 +17,7 @@ import {
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
-import { bestEffort, getLogger } from "@rakazo/logging";
+import { getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
@@ -32,7 +32,6 @@ import {
   failedReplacementState,
   needsOriginalDisk,
 } from "./computer-recovery.js";
-import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
@@ -367,12 +366,10 @@ export async function retireComputer(
         getLogger().warn("computer.screen_release_failed", { "computer.id": computerId });
       }
       try {
-        await (mode === "recover" || mode === "erase"
-          ? deps.sandbox.destroy(oldRef, context, {
-              discardUnsaved: true,
-              ...(mode === "erase" && { requireRemoval: true }),
-            })
-          : deps.sandbox.destroy(oldRef, context));
+        await deps.sandbox.destroy(oldRef, context, {
+          discardUnsaved: mode === "recover" || mode === "erase",
+          requireRemoval: mode === "erase",
+        });
       } catch (error) {
         // Recover too: dropping the reference would orphan a sandbox that may still run.
         if (!isSandboxGoneError(error)) throw error;
@@ -382,9 +379,6 @@ export async function retireComputer(
       if (deps.home instanceof RemoteDiskAgentHomeStore)
         await deps.home.revokeActiveMountToken(existing.homeKey, context);
       await removeAgentHome(deps.home, existing.homeKey, deps.dataDir);
-      await runAsSystem("forget an erased computer's saved versions", () =>
-        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
-      );
     }
     const stopped = await deps.prisma.computer.updateMany({
       where: {
@@ -413,12 +407,12 @@ export async function retireComputer(
     if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
-    if (mode === "erase")
-      await bestEffort(
-        "announce erased computer",
-        announceComputerStatus(deps, existing, "suspended"),
-      );
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
+    // Last, so a failed erase keeps every saved version until the current save is gone too.
+    if (mode === "erase")
+      await runAsSystem("forget an erased computer's saved versions", () =>
+        deps.prisma.computerHomeVersion.deleteMany({ where: { computerId } }),
+      );
   } catch (error) {
     const failedState = failedReplacementState(previousState, phase, retained);
     if (!failedState) throw error;

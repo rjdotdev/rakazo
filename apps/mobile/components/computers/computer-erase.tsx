@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { eraseComputerWarning } from "@rakazo/i18n/computer-usage";
+import { eraseComputerError, eraseComputerWarning } from "@rakazo/i18n/computer-usage";
 import type { ReactElement } from "react";
 import { useState } from "react";
 import { Alert } from "react-native";
@@ -26,32 +26,40 @@ export function useComputerEraseRows(botId: string | undefined): ReactElement[] 
       rpcQuery("computer/homeVersions", { botId }, spaceId).queryKey,
     ],
     onSaved: () => Alert.alert(t`Computer erased`),
-    onFailed: (error) => Alert.alert(t`Could not erase computer`, errorText(error)),
+    onFailed: (error) => Alert.alert(eraseComputerError(error)),
+  });
+  // The question names what the computer holds now, not what it held when the screen opened.
+  const ask = useSave({
+    target: spaceId ? { scope: "space", spaceId } : undefined,
+    save: (botId: string, send) => send("computer/status", { botId }),
+    write: (status, _, set) => set(read.queryKey, () => status),
+    onSaved: ({ computerId, eraseBots }, botId) => {
+      if (!computerId || !eraseBots) return Alert.alert(t`You can't erase this computer.`);
+      Alert.alert(t`Erase computer?`, eraseComputerWarning(eraseBots, i18n.locale), [
+        { text: t`Cancel`, style: "cancel" },
+        {
+          text: t`Erase`,
+          style: "destructive",
+          onPress: () => erase.run({ botId, expectedComputerId: computerId }),
+        },
+      ]);
+    },
+    onFailed: (error) => Alert.alert(errorText(error)),
   });
 
-  const computerId = data?.computerId;
-  if (!botId || !data?.eraseBots || !computerId) return [];
-  const warning = eraseComputerWarning(data.eraseBots, i18n.locale);
+  if (!botId || !data?.computerId || !data.eraseBots) return [];
+  const pending = ask.pending || erase.pending;
 
   return [
     <SettingsRow
       key="erase"
       accessibilityRole="button"
-      accessibilityState={{ disabled: erase.pending }}
-      disabled={erase.pending}
-      dimmed={erase.pending}
+      accessibilityState={{ disabled: pending }}
+      disabled={pending}
+      dimmed={pending}
       destructive
-      title={erase.pending ? t`Erasing…` : t`Erase computer`}
-      onPress={() =>
-        Alert.alert(t`Erase computer?`, warning, [
-          { text: t`Cancel`, style: "cancel" },
-          {
-            text: t`Erase`,
-            style: "destructive",
-            onPress: () => erase.run({ botId, expectedComputerId: computerId }),
-          },
-        ])
-      }
+      title={erase.pending ? t`Erasing…` : ask.pending ? t`Checking…` : t`Erase computer`}
+      onPress={() => ask.run(botId)}
     />,
   ];
 }

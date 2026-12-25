@@ -87,6 +87,7 @@ export function handleRpcError(
     const answer = new ORPCError(error.code, {
       status: clientErrorStatus(error.kind),
       message: error.message,
+      data: error.details,
       cause: error,
     });
     // An outage the caller is told to wait out is still reported, unless its thrower logged it.

@@ -63,7 +63,7 @@ import { useSideInsets } from "../lib/layout/side-insets";
 import { connectableCliChoices, connectableCliHref } from "../lib/models/model-connection-request";
 import { native, useMobileTokens } from "../lib/native/native";
 import { useScreenHeader } from "../lib/navigation/screen-header";
-import { formRead, rpcQuery, useSave } from "../lib/query/query";
+import { formRead, refreshRpcQueries, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { notifyConversationCleared } from "../lib/thread/conversation-cleared";
 import { deviceVoices, setVoiceForBot, voiceForBot, voiceLabel } from "../lib/voice/bot-voices";
@@ -437,6 +437,8 @@ function BotSettings() {
           { timeoutMs: COMPUTER_LIFECYCLE_TIMEOUT_MS },
         );
         reads.patch({ computerMode });
+        void refreshRpcQueries("computer/status");
+        void refreshRpcQueries("computer/homeVersions");
       }
       // Use key presence so clearing description to "" still persists.
       if (Object.keys(update).length > 1) {

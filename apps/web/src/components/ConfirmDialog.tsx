@@ -54,7 +54,7 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {children}
         {error ? (
-          <p role="alert" className="text-body text-destructive">
+          <p role="alert" className="text-center text-body text-destructive sm:text-left">
             {error}
           </p>
         ) : null}

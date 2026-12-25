@@ -753,7 +753,11 @@ async function makeWritable(directory: string, root?: string) {
     await handle.close();
   }
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) await makeWritable(path.join(directory, entry.name), tree);
+    if (!entry.isDirectory()) continue;
+    await makeWritable(path.join(directory, entry.name), tree).catch((error: unknown) => {
+      // The first delete stops at an error while it is still deleting other directories.
+      if (!isMissing(error)) throw error;
+    });
   }
 }
 

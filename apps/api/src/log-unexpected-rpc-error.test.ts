@@ -57,6 +57,15 @@ describe("logUnexpectedRpcError", () => {
     });
   });
 
+  it("sends the details a client error carries for the caller", () => {
+    const refusal = new ClientError("CONFLICT", "Computer is busy", "COMPUTER_BUSY", {
+      details: { busyBotName: "Atlas" },
+    });
+    expect(() => handleRpcError(refusal, ["computer", "erase"])).toThrow(
+      expect.objectContaining({ code: "COMPUTER_BUSY", data: { busyBotName: "Atlas" } }),
+    );
+  });
+
   it("completes a request the provider outage answered with 503 as a warning", async () => {
     const sink = createTestSink();
     const logger = createLogger({ service: "rakazo-api", sinks: [sink] });

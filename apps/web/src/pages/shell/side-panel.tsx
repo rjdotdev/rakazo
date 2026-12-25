@@ -1,12 +1,14 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Bot, Group, ThreadSnapshot } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
+import { useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { ComponentProps, Dispatch, ReactNode, SetStateAction } from "react";
 import { memo, Suspense } from "react";
 import { ErrorBoundary, SectionLoadFailed } from "../../components/ErrorBoundary";
 import { forgetUnsavedDrafts } from "../../lib/composer/composer-draft";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
+import { useSpaceQueries } from "../../lib/query/query";
 import type { createSpaceRpc } from "../../lib/query/rpc";
 import type { RoutineEditor as RoutineEditorComponent } from "../routines/RoutineEditor";
 import type { RoutineList } from "../routines/RoutineList";
@@ -92,6 +94,8 @@ export const ShellSidePanel = memo(function ShellSidePanel({
   onOverlays: (overlays: boolean) => void;
 }) {
   const { t } = useLingui();
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
   const open = Boolean(panel && (active || activeGroup) && (panel !== "helper" || helperPanel));
   const botView = panel === "routines" || panel === "pages" || panel === "settings" ? panel : null;
 
@@ -234,6 +238,13 @@ export const ShellSidePanel = memo(function ShellSidePanel({
                         botId: active.id,
                         mode: computerMode,
                       });
+                      // Its settings show the other computer from here on.
+                      const input = { botId: active.id };
+                      for (const read of [
+                        queries.computer.status.queryKey({ input }),
+                        queries.computer.homeVersions.queryKey({ input }),
+                      ])
+                        void queryClient.invalidateQueries({ queryKey: read });
                     }
                     const updated = await rpc.bots.update({ botId: active.id, ...patch });
                     setBots((current) =>

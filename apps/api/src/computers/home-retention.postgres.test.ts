@@ -6,18 +6,12 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import { EmailRecipientRejectedError } from "@rakazo/adapter-kit";
 import { EmailEmulator, ObjectAgentHomeStore, PrismaAgentHomeRecords } from "@rakazo/adapters";
 import { deferred } from "@rakazo/core/test-async";
-import type { PrismaClient, SpaceKeyRecord, SpaceKeyStore } from "@rakazo/db";
-import {
-  asSystem,
-  ContentKeyRing,
-  createDb,
-  LeaseLostError,
-  LocalKeyProvider,
-  withLease,
-} from "@rakazo/db";
+import type { PrismaClient } from "@rakazo/db";
+import { asSystem, createDb, LeaseLostError, withLease } from "@rakazo/db";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryObjectStorage } from "../../../../packages/adapters/src/storage/object-storage.test-support.js";
 import { deletionDates, homeRetentionSweep } from "./home-retention.js";
+import { memoryKeyRing } from "./memory-key-ring.test-support.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -86,7 +80,11 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     docker = `${id}-docker`;
     root = await mkdtemp(path.join(tmpdir(), "rakazo-retention-"));
     storage = new MemoryObjectStorage();
-    home = new ObjectAgentHomeStore(root, storage, new PrismaAgentHomeRecords(system, ring()));
+    home = new ObjectAgentHomeStore(
+      root,
+      storage,
+      new PrismaAgentHomeRecords(system, memoryKeyRing()),
+    );
     email = new EmailEmulator();
     errors = [];
     syncBilling = async () => {};
@@ -671,18 +669,3 @@ describePostgres("saved home retention (PostgreSQL)", () => {
     expect(sent()).toHaveLength(1);
   });
 });
-
-function ring() {
-  const keys: SpaceKeyRecord[] = [];
-  const store: SpaceKeyStore = {
-    forSpace: async (spaceId) => keys.filter((row) => row.spaceId === spaceId),
-    byId: async (keyId) => keys.find((row) => row.id === keyId),
-    insert: async (record) => {
-      keys.push(record);
-      return record;
-    },
-    rowContext: async () => undefined,
-    sampleByMasterKey: async () => [],
-  };
-  return new ContentKeyRing(new LocalKeyProvider([{ id: "k1", key: randomBytes(32) }]), store);
-}

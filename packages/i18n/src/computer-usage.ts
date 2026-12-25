@@ -9,8 +9,9 @@ import type {
   RpcOutput,
 } from "@rakazo/contracts";
 import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
-import { computerUpdateNeedsAttention } from "@rakazo/core";
+import { computerUpdateNeedsAttention, displayName } from "@rakazo/core";
 import { nameList } from "./bots/name-list.js";
+import { errorText } from "./user-error.js";
 
 export function computerUpdateLabels(): Record<ComputerUpdate["stage"], string> {
   return {
@@ -41,6 +42,16 @@ export function computerRecoveryMessage(update: ComputerUpdate) {
 export function eraseComputerWarning(bots: string[], locale: string) {
   const names = nameList(bots, locale);
   return t`This permanently deletes everything on the computer used by ${names}, including website sign-ins and files left by bots that used it before. Chats stay.`;
+}
+
+/** Why an erase failed, naming the bot that is using the computer when the server says which. */
+export function eraseComputerError(error: unknown) {
+  const data = error && typeof error === "object" && "data" in error ? error.data : undefined;
+  const busy = data && typeof data === "object" && "busyBotName" in data ? data.busyBotName : "";
+  const name = displayName(typeof busy === "string" ? busy : "", "");
+  return name
+    ? t`${name} is using it`
+    : errorText(error, t`Could not erase everything. Try again.`);
 }
 
 export function tierComputerDescription(offer: NonNullable<BillingStatus["byokTiers"]>[number]) {

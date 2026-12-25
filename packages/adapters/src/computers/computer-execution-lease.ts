@@ -131,8 +131,9 @@ export async function hasLiveForeignRunLease(
 }
 
 export class ComputerBusyError extends ClientError {
-  constructor(message = "Computer is busy") {
-    super("CONFLICT", message, COMPUTER_BUSY_ERROR);
+  /** Pass `busyBotName` only to someone who may see that bot. */
+  constructor(message = "Computer is busy", details?: { busyBotName: string }) {
+    super("CONFLICT", message, COMPUTER_BUSY_ERROR, { details });
     this.name = "ComputerBusyError";
   }
 }

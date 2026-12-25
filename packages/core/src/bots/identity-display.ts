@@ -158,6 +158,7 @@ export function displayIdentityResult(
   if (procedure === "computer/status")
     return fields(result, {
       busyBotName: (name) => (name === null ? null : label(labels.bot)(name)),
+      eraseBots: list(label(labels.bot)),
     });
   return result;
 }
