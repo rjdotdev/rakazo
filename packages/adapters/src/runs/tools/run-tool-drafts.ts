@@ -4,13 +4,11 @@ import type { OutgoingDraft, OutgoingDraftFile } from "@rakazo/contracts";
 import { markHiddenCharacters } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { storedMessageBlocks } from "@rakazo/db";
-import { bestEffort } from "@rakazo/logging";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import { outgoingDraftTarget } from "../../approvals/approval-ask.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { connectorFileReader } from "./run-tools-files.js";
-import { DRAFT_FILE_CHANGED } from "./run-tools-files.prompt.js";
 
 const FILE_CHANGED =
   "An attached file changed, so this email was not sent. Check the new file and send again.";
@@ -48,8 +46,8 @@ export async function readDraftFiles(
   } catch (error) {
     // A computer that fails to start stops the run, which then tries again.
     ctx.context.signal.throwIfAborted();
-    // The upload reads it again and stops the send.
-    if (approved) return undefined;
+    // The approval is used up, so a later card cannot send this email.
+    if (approved) await call.claimOrReturn("approved");
     return { error: error instanceof Error ? error.message : String(error) };
   }
   card.draftFiles = files;
@@ -68,25 +66,6 @@ export async function takeBackApproval(
     await tx.externalEffect.update({ where: { id, status }, data: { status: "intended" } });
 }
 
-/**
- * Reads the files a connector uploads. When the person approved a card that listed them, each has
- * to be the file the card showed, in the same order; any other stops the call before it sends.
- */
-export function approvedFileReader(ctx: RunContext, call: ToolCall) {
-  const read = connectorFileReader(ctx, call);
-  let shown: ReturnType<typeof shownFiles> | undefined;
-  let next = 0;
-  return async (path: string): Promise<ComputerFile> => {
-    shown ??= shownFiles(ctx, call);
-    const files = await shown;
-    if (!files) return read(path);
-    const expected = files[next++];
-    const file = await bestEffort("read an approved email file", read(path));
-    if (file && draftFile(file).hash === expected?.hash) return file;
-    throw new Error(DRAFT_FILE_CHANGED);
-  };
-}
-
 async function shownFiles(ctx: RunContext, call: ToolCall): Promise<OutgoingDraft["files"]> {
   const messages = await ctx.deps.prisma.message.findMany({
     where: { runId: ctx.runId, role: "bot" },
@@ -97,8 +76,8 @@ async function shownFiles(ctx: RunContext, call: ToolCall): Promise<OutgoingDraf
     if (block.kind === "ask" && block.approvalEffectId === call.applied?.effect.id)
       return block.outgoingDraft?.files;
   }
-  // Approved on a card that cannot be found: no file matches an empty list, so nothing is sent.
-  return call.applied?.effect.status === "approved" ? [] : undefined;
+  // Approved on a card that cannot be found: no file matches an empty list, so a new card asks.
+  return [];
 }
 
 const isComputerPath = (value: unknown): value is string =>
