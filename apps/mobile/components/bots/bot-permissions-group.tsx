@@ -28,7 +28,7 @@ export function BotPermissionsGroup({
   onCrossSpaceCommunicationChange: (value: boolean) => void;
   fleetManagement: boolean;
   onFleetManagementChange: (value: boolean) => void;
-  bot: Pick<Bot, "id" | "spaceId">;
+  bot: Pick<Bot, "id" | "name" | "spaceId">;
   disabled: boolean;
 }) {
   const { t } = useLingui();
@@ -71,7 +71,7 @@ export function BotPermissionsGroup({
         onPress={() =>
           router.push({
             pathname: "/approvals",
-            params: { spaceId: bot.spaceId, botId: bot.id },
+            params: { spaceId: bot.spaceId, botId: bot.id, name: bot.name },
           })
         }
         title={t`Approval rules`}

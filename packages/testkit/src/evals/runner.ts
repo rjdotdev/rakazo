@@ -81,6 +81,7 @@ export type EvalApp = {
   toolLoopDiagnostics?: readonly DiagnosticToolObservation[];
   toolCallObservations?: readonly ObservedToolCall[];
   toolLists?: readonly ObservedToolList[];
+  cloudAgents?: () => NonNullable<Evidence["cloudAgents"]>;
   backgroundFailures?: () => Array<{ name: string; count: number }>;
   stop: () => Promise<void>;
 };
@@ -1269,6 +1270,9 @@ export async function runTrial(
       // arrives as a reply; a bot may use the same words to explain an error.
       if (isUnknownModelNotice(lastText)) throw new EvalFailure("provider", lastText);
     }
+    if (scenario.cloudAgent && handles.awaitIdle) {
+      await withinDeadline(handles.awaitIdle(), deadline);
+    }
     let delegation: Evidence["delegation"];
     if (scenario.delegation) {
       if (!handles.awaitIdle)
@@ -1428,6 +1432,7 @@ export async function runTrial(
       messages: lastMessages,
       ...(site ? { site: structuredClone(site.state) } : {}),
       ...(checkout ? { checkout: structuredClone(checkout.state) } : {}),
+      ...(scenario.cloudAgent ? { cloudAgents: handles.cloudAgents?.() ?? [] } : {}),
       ...(delegation ? { delegation } : {}),
       ...(historySummary ? { historySummary } : {}),
       replies,
@@ -1497,6 +1502,9 @@ export async function runTrial(
         "final-response": lastText,
         ...(lastMessages.length > 1 ? { "final-messages": JSON.stringify(lastMessages) } : {}),
         ...(delegation ? { delegation: JSON.stringify(delegation) } : {}),
+        ...(evidence.cloudAgents?.length
+          ? { "cloud-agents": JSON.stringify(evidence.cloudAgents) }
+          : {}),
         ...(scenario.history && replies.length > 1
           ? Object.fromEntries(replies.map((reply, index) => [`turn-${index + 1}-response`, reply]))
           : {}),

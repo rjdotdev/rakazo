@@ -22,6 +22,8 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   spaceId: undefined as string | undefined,
   botId: undefined as string | undefined,
+  name: undefined as string | undefined,
+  title: undefined as string | undefined,
   selectedSpace: "space-selected",
   settings: { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false },
   rules: [] as Rule[],
@@ -59,12 +61,14 @@ vi.mock("../api/session", () => ({ currentSessionGeneration: () => 1 }));
 vi.mock("../platform/app-foreground", () => ({ useAppForeground: () => true }));
 vi.mock("expo-router", () => ({
   useFocusEffect: (effect: () => undefined | (() => void)) => useEffect(effect, [effect]),
-  useLocalSearchParams: () => ({ spaceId: state.spaceId, botId: state.botId }),
+  useLocalSearchParams: () => ({ spaceId: state.spaceId, botId: state.botId, name: state.name }),
   useNavigation: () => ({
     setOptions: (options: {
+      title?: string;
       unstable_headerRightItems?: () => typeof state.headerItems;
       headerSearchBarOptions?: typeof state.search;
     }) => {
+      if (options.title) state.title = options.title;
       if (options.unstable_headerRightItems)
         state.headerItems = options.unstable_headerRightItems();
       if (options.headerSearchBarOptions) state.search = options.headerSearchBarOptions;
@@ -218,6 +222,8 @@ beforeEach(() => {
   queryClient.clear();
   state.spaceId = undefined;
   state.botId = undefined;
+  state.name = undefined;
+  state.title = undefined;
   state.selectedSpace = "space-selected";
   state.settings = { mode: "ask", enabled: false, skipApprovals: false, checkerAvailable: false };
   state.rules = [];
@@ -303,12 +309,12 @@ it("moves and removes rules, keeping legacy category rules removable only", asyn
 
 it("offers Ask and Block, not Allow, for a tool a person approves every time", async () => {
   state.rules = [
-    rule({ id: "space", effect: "require_approval", matchValue: "set_child_instructions" }),
+    rule({ id: "space", effect: "require_approval", matchValue: "suggest_approval_rule" }),
   ];
   await render();
-  expect(menuButton("Set child instructions", "Always ask")).toBeDefined();
-  expect(menuButton("Set child instructions", "Blocked")).toBeDefined();
-  expect(menuButton("Set child instructions", "Always allow")).toBeUndefined();
+  expect(menuButton("Suggest approval rule", "Always ask")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Blocked")).toBeDefined();
+  expect(menuButton("Suggest approval rule", "Always allow")).toBeUndefined();
 });
 
 it("dims every rule but blocks in Never ask, where only blocks apply", async () => {
@@ -360,6 +366,15 @@ it("edits only one bot's rules when opened with one, and can add every site", as
     { scope, effect: "require_approval", matchKind: "site", matchValue: "*" },
     pinnedTo("space-1"),
   );
+});
+
+it("names the bot whose rules it lists, and says when there are none", async () => {
+  state.spaceId = "space-1";
+  state.botId = "bot-1";
+  state.name = "Milo";
+  await render();
+  expect(state.title).toBe("Rules for Milo");
+  expect(container.textContent).toContain("No rules yet");
 });
 
 it("says why one bot's Ask rule waits in Never ask", async () => {

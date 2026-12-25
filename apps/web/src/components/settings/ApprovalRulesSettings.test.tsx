@@ -87,6 +87,8 @@ vi.mock("@rakazo/ui-web", async () => {
       );
     },
     SectionHeading: ({ children }: { children?: ReactNode }) => <h3>{children}</h3>,
+    Skeleton: () => <div data-skeleton />,
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
     toast: { error: toastError },
     Popover: Plain,
     PopoverTrigger: Trigger,
@@ -146,6 +148,7 @@ const button = (container: HTMLElement, name: string, within = "") =>
   );
 
 const group = (effect: string) => `[data-testid="approval-rules-${effect}"]`;
+const row = (rule: string) => `[aria-label="${rule}"]`;
 const pickerItems = (container: HTMLElement) =>
   [...container.querySelectorAll("[data-picker-item]")].map((item) => item.textContent);
 
@@ -212,13 +215,80 @@ it("adds every site to one bot's own rules, without a mode", async () => {
     await act(async () => button(container, "Every site")?.click());
     expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
     await vi.waitFor(() =>
-      expect(container.querySelector(group("require_approval"))?.textContent).toContain(
-        "Every site",
+      expect(button(container, "Ask", row("Every site"))?.getAttribute("aria-pressed")).toBe(
+        "true",
       ),
     );
     expect(pickerItems(container)).not.toContain("Every site");
     await act(async () => root.unmount());
   } finally {
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps one bot's rules in one order, so a switched rule stays in its row", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const shell = { id: "s", effect: "deny", matchKind: "tool", matchValue: "shell" };
+  rpcMock.approvalRules.list.mockResolvedValue([
+    { id: "w", effect: "always_allow", matchKind: "tool", matchValue: "write_file" },
+    shell,
+    { id: "e", effect: "require_approval", matchKind: "site", matchValue: "*" },
+  ]);
+  rpcMock.approvalRules.set.mockResolvedValue({ ...shell, id: "s2", effect: "always_allow" });
+  rpcMock.autoReview.get.mockResolvedValue({ ...settings, mode: "never", skipApprovals: true });
+  const { container, root } = await render({ botId: "bot-1" });
+  const order = () =>
+    [...container.querySelectorAll('[aria-label^="Remove"]')].map((node) =>
+      node.getAttribute("aria-label"),
+    );
+  const faded = () =>
+    [...container.querySelectorAll("[data-unused]")].map((node) =>
+      node.querySelector('[aria-label^="Remove"]')?.getAttribute("aria-label"),
+    );
+  try {
+    await vi.waitFor(() =>
+      expect(order()).toEqual(["Remove Every site", "Remove Shell", "Remove Write file"]),
+    );
+    expect(faded()).toEqual(["Remove Every site", "Remove Write file"]);
+    const pressed = button(container, "Allow", row("Shell"))!;
+    await act(async () => pressed.click());
+    await vi.waitFor(() => expect(pressed.getAttribute("aria-pressed")).toBe("true"));
+    expect(button(container, "Allow", row("Shell"))).toBe(pressed);
+    expect(order()).toEqual(["Remove Every site", "Remove Shell", "Remove Write file"]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("says what did not load and reads it again", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.approvalRules.list.mockResolvedValue([
+    { id: "s", effect: "deny", matchKind: "tool", matchValue: "shell" },
+  ]);
+  rpcMock.approvalRules.list.mockRejectedValueOnce({});
+  rpcMock.autoReview.get.mockResolvedValue(settings);
+  rpcMock.autoReview.get.mockRejectedValueOnce({}).mockRejectedValueOnce({});
+  const { container, root } = await render({ botId: "bot-1" });
+  try {
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Could not load approval rules"),
+    );
+    expect(button(container, "Add rule")?.disabled).toBe(true);
+    await act(async () => button(container, "Retry")?.click());
+    await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
+    // Only the mode is missing now, and the rules stay usable.
+    await vi.waitFor(() =>
+      expect(container.textContent).toContain("Could not load the approval mode"),
+    );
+    expect(container.textContent).not.toContain("Could not load approval rules");
+    expect(button(container, "Add rule")?.disabled).toBe(false);
+    await act(async () => button(container, "Retry")?.click());
+    await vi.waitFor(() => expect(button(container, "Retry")).toBeUndefined());
+  } finally {
+    await act(async () => root.unmount());
     container.remove();
     vi.unstubAllGlobals();
   }
@@ -302,7 +372,7 @@ it("offers Ask and Block, not Allow, for a tool a person approves every time", a
       id: "s",
       effect: "require_approval",
       matchKind: "tool",
-      matchValue: "set_child_instructions",
+      matchValue: "suggest_approval_rule",
     },
   ]);
   rpcMock.autoReview.get.mockResolvedValue(settings);

@@ -6,32 +6,16 @@ import { approvalMenuAnswers, isApprovalAskBlock } from "@rakazo/core";
 import { allowEverySiteLabel } from "@rakazo/i18n/approval-action";
 import { paymentTitle } from "@rakazo/i18n/payment-card";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
-import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useRouter } from "expo-router";
 import type { TextProps } from "react-native";
 import { Alert, Text, View } from "react-native";
-import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { plainAskTitle } from "../../lib/cards/ask-title";
+import { openApprovalSettings } from "../../lib/cards/open-approval-settings";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
-import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeSymbol } from "../native/native-symbol";
 
 const APPROVAL_SETTINGS = "approval-settings";
-
-/** The card's answers save to the Space's own approvals when it keeps its own. */
-async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
-  const spaceId = selectedSpaceId();
-  const overrides = await bestEffort(
-    "read the Space's own settings",
-    queryClient.fetchQuery(rpcQuery("spaceSettings/overrides")),
-  );
-  router.push({
-    pathname: "/approvals",
-    params: spaceId && overrides?.includes("confirmations") ? { spaceId } : {},
-  });
-}
 
 /**
  * An ask card's title. A pending approval has a menu beside it with a routine's Always allow,
@@ -39,11 +23,14 @@ async function openApprovalSettings(router: ReturnType<typeof useRouter>) {
  */
 export function AskTitle({
   block,
+  bot,
   muted,
   textProps,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  /** Whose card it is. */
+  bot: { id: string; name?: string };
   muted: boolean;
   textProps: TextProps;
   /** Given while the viewer can answer the card. */
@@ -74,20 +61,21 @@ export function AskTitle({
               ? paymentTitle(block.order)
               : plainAskTitle(block.text ?? "")}
       </Text>
-      {menu ? <ApprovalMenu block={block} onAnswer={onAnswer} /> : null}
+      {menu ? <ApprovalMenu block={block} bot={bot} onAnswer={onAnswer} /> : null}
     </View>
   );
 }
 
 function ApprovalMenu({
   block,
+  bot,
   onAnswer,
 }: {
   block: Extract<MessageBlock, { kind: "ask" }>;
+  bot: { id: string; name?: string };
   onAnswer: (answer: string) => Promise<void>;
 }) {
   const { t } = useLingui();
-  const router = useRouter();
   const appearance = useResolvedAppearance();
   const tokens = useMobileTokens();
   const items = [
@@ -108,7 +96,7 @@ function ApprovalMenu({
       colorScheme={appearance}
       onPressAction={({ nativeEvent }) =>
         nativeEvent.event === APPROVAL_SETTINGS
-          ? void openApprovalSettings(router)
+          ? void openApprovalSettings(block, bot)
           : onAnswer(nativeEvent.event).catch((error: unknown) =>
               Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`)),
             )

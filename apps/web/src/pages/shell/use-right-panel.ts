@@ -9,6 +9,10 @@ import {
   writeRightPanelState,
 } from "./right-panel-state";
 
+/** The part of a bot's settings to unfold and bring into view, newly asked for at `at`. */
+type SettingsSection = "model" | "rules";
+export type SettingsFocus = { section: SettingsSection; at: number };
+
 /** The panel beside the chat. Each chat remembers its own; see `useRightPanelRestore`. */
 export function useRightPanel({
   searchParams,
@@ -17,7 +21,7 @@ export function useRightPanel({
   searchParams: URLSearchParams;
   setSearchParams: SetURLSearchParams;
 }) {
-  const [modelFocusRequest, setModelFocusRequest] = useState(0);
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocus | null>(null);
   const [panel, setPanelState] = useState<Panel>(null);
   const [panelCoversChat, setPanelCoversChat] = useState(false);
   const [panelOverlays, setPanelOverlays] = useState(false);
@@ -34,7 +38,7 @@ export function useRightPanel({
     pendingPanelRestore.current = null;
     pendingExplicitPanel.current = panelStorageKeyRef.current === null;
     setRestoredPanelKey(panelStorageKeyRef.current);
-    setModelFocusRequest(0);
+    setSettingsFocus(null);
     setPanelState(next);
     const currentSearch = panelSearch.current;
     if (currentSearch.searchParams.has("routine")) {
@@ -74,8 +78,8 @@ export function useRightPanel({
     setPanelOverlays,
     dismissPanel,
     openPanelInChat,
-    modelFocusRequest,
-    setModelFocusRequest,
+    settingsFocus,
+    setSettingsFocus,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,
@@ -119,6 +123,7 @@ export function useRightPanelRestore({
   const {
     panel,
     setPanelState,
+    setSettingsFocus,
     restoredPanelKey,
     setRestoredPanelKey,
     panelStorageKeyRef,
@@ -174,6 +179,7 @@ export function useRightPanelRestore({
       restoreRoutine(routine ?? null);
     }
     pendingPanelRestore.current = null;
+    setSettingsFocus(null);
     setPanelState(next);
     setRestoredPanelKey(panelStorageKey);
   }, [panelStorageKey, activeId, routinesBotId, routines, searchParams]);
@@ -195,7 +201,12 @@ export function chatSettingsOpener(
   openSpaceChat: (spaceId: string, path: string) => void,
   navigate: (path: string) => void,
 ) {
-  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+  return function openChatSettings(
+    kind: "bot" | "group",
+    id: string,
+    spaceId = currentSpaceId,
+    section?: SettingsSection,
+  ) {
     const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
     const nextPanel = kind === "bot" ? "settings" : "group-settings";
     const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
@@ -204,6 +215,9 @@ export function chatSettingsOpener(
       openSpaceChat(spaceId, path);
       return;
     }
-    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    if (destKey && destKey === rightPanel.panelStorageKeyRef.current)
+      rightPanel.setPanel(nextPanel);
+    else rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    if (section) rightPanel.setSettingsFocus({ section, at: Date.now() });
   };
 }

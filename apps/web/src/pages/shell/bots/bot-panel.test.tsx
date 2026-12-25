@@ -243,12 +243,18 @@ const onSave = vi.fn(
 );
 const onExport = vi.fn(async () => undefined);
 
-async function render(description = "Billing", overrides: Partial<Bot> = {}, focusModel = 0) {
+async function render(
+  description = "Billing",
+  overrides: Partial<Bot> = {},
+  focusModel = 0,
+  focusRules = 0,
+) {
   await act(async () => {
     root.render(
       <QueryClientProvider client={queryClient}>
         <BotSettings
           focusModel={focusModel}
+          focusRules={focusRules}
           bot={bot(description, overrides)}
           onSave={onSave}
           onExport={onExport}
@@ -985,6 +991,20 @@ it("focuses the model control for a model deep link", async () => {
   await render("", {}, 1);
   expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
   expect(document.activeElement?.id.endsWith("-model")).toBe(true);
+});
+
+it("opens Settings at the approval rules once for each request", async () => {
+  const scrollIntoView = vi.fn();
+  HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  await render("", {}, 0, 1);
+  expect(settingsButton().getAttribute("aria-expanded")).toBe("true");
+  expect(scrollIntoView).toHaveBeenCalledOnce();
+  // Folding and reopening Settings by hand leaves the page where it is.
+  await openSettings();
+  await openSettings();
+  expect(scrollIntoView).toHaveBeenCalledOnce();
+  await render("", {}, 0, 2);
+  expect(scrollIntoView).toHaveBeenCalledTimes(2);
 });
 
 it("saves inline name edits on blur and on Enter", async () => {

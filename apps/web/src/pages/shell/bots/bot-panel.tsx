@@ -107,6 +107,7 @@ export function BotSettings({
   onClear,
   onConnectProvider,
   focusModel = 0,
+  focusRules = 0,
 }: {
   bot: Bot;
   view?: BotPanelView;
@@ -115,6 +116,7 @@ export function BotSettings({
   computer?: ReactNode;
   routines?: Omit<ComponentProps<typeof RoutineList>, "preview">;
   focusModel?: number;
+  focusRules?: number;
   onSave: (patch: {
     name?: string;
     description?: string;
@@ -143,15 +145,16 @@ export function BotSettings({
   const { t } = useLingui();
   const ids = useId();
   const modelRef = useRef<HTMLDivElement>(null);
-  // A model deep link opens Settings, then focuses the model once Settings is shown: a control
-  // inside a hidden section cannot take focus.
-  const modelFocusPending = useRef(false);
+  const rulesRef = useRef<HTMLDivElement>(null);
+  // A link to the model or the approval rules opens Settings, then goes there once Settings is
+  // shown: a control inside a hidden section cannot take focus.
+  const focusPending = useRef(false);
   useEffect(() => {
-    if (focusModel && view === "settings") {
-      modelFocusPending.current = true;
+    if ((focusModel || focusRules) && view === "settings") {
+      focusPending.current = true;
       setSettingsOpen(true);
     }
-  }, [view, focusModel]);
+  }, [view, focusModel, focusRules]);
   const [name, setName] = useState(bot.name);
   const savedNameRef = useRef(bot.name);
   const [description, setDescription] = useState(bot.description);
@@ -210,11 +213,19 @@ export function BotSettings({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
   useEffect(() => {
-    if (!settingsOpen || !modelFocusPending.current) return;
-    modelFocusPending.current = false;
+    if (!settingsOpen || !focusPending.current) return;
+    focusPending.current = false;
+    if (focusRules) {
+      // While the panel still slides open, its narrow width wraps everything above the rules.
+      const sliding = rulesRef.current?.closest("aside")?.getAnimations() ?? [];
+      void Promise.allSettled(sliding.map((animation) => animation.finished)).then(() =>
+        rulesRef.current?.scrollIntoView(),
+      );
+      return;
+    }
     modelRef.current?.scrollIntoView?.({ block: "nearest" });
     modelRef.current?.querySelector<HTMLElement>('[id$="-model"]')?.focus();
-  }, [settingsOpen, view, focusModel]);
+  }, [settingsOpen, view, focusModel, focusRules]);
   const [claimingEmail, setClaimingEmail] = useState(false);
   const [voiceId, setVoiceId] = useState(bot.voiceId ?? "");
   const [modelKey, setModelKey] = useState(botModelKey(bot));
@@ -909,7 +920,11 @@ export function BotSettings({
               }}
               disabled={saving || !canEdit}
             />
-            {settingsOpen ? <ApprovalRulesSettings key={bot.id} scope={{ botId: bot.id }} /> : null}
+            {settingsOpen ? (
+              <div ref={rulesRef}>
+                <ApprovalRulesSettings scope={{ botId: bot.id }} />
+              </div>
+            ) : null}
             {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
             {canManageAccess && settingsOpen ? (
               <BotAccessSection

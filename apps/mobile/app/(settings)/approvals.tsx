@@ -19,6 +19,7 @@ import {
   SettingsRow,
 } from "../../components/settings/settings-group";
 import { SettingsScreen } from "../../components/settings/settings-screen";
+import { EmptyState } from "../../components/ui/empty-state";
 import { LoadFailure } from "../../components/ui/load-failure";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
@@ -36,7 +37,11 @@ type RuleAction = ActionApprovalRule["effect"] | "remove";
  * member's own rules for that bot.
  */
 export default function ApprovalRules() {
-  const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
+  const { spaceId, botId, name } = useLocalSearchParams<{
+    spaceId?: string;
+    botId?: string;
+    name?: string;
+  }>();
   const target = useMemo(() => settingsTarget(spaceId), [spaceId]);
   const scope = botId ? { botId } : target.scope;
   const { t } = useLingui();
@@ -102,6 +107,7 @@ export default function ApprovalRules() {
 
   const canAdd = rules !== null && !loadError;
   useScreenHeader({
+    title: name && t`Rules for ${name}`,
     action: canAdd
       ? {
           label: t`Add rule`,
@@ -144,6 +150,7 @@ export default function ApprovalRules() {
       {botId && mode === "never" ? (
         <SettingsFooter>{t`Only Block rules apply in Never ask.`}</SettingsFooter>
       ) : null}
+      {rules?.length === 0 ? <EmptyState message={t`No rules yet`} /> : null}
       {groups.map(({ effect, title: groupTitle }) => (
         <SettingsGroup key={effect} label={groupTitle}>
           {rules

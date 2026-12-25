@@ -50,20 +50,36 @@ test("a bot's own approval rules allow it every site and stay out of the account
   await rules.getByRole("button", { name: "Add rule" }).click();
   await captureScreenshot(page, testInfo, "bot-approval-rule-picker");
   await page.getByRole("option", { name: "Every site" }).click();
-  await rules.getByRole("group", { name: "Every site" }).getByText("Allow").click();
-  const allowed = rules.getByTestId("approval-rules-always_allow");
-  await expect(allowed).toContainText("Every site");
+  const everySite = rules.getByRole("group", { name: "Every site" });
+  const allow = everySite.getByRole("button", { name: "Allow" });
+  await allow.click();
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
   await rules.getByRole("button", { name: "Add rule" }).click();
   await page.getByRole("option", { name: "Create space" }).click();
-  await expect(rules.getByTestId("approval-rules-require_approval")).toContainText("Create space");
-  await allowed.scrollIntoViewIfNeeded();
+  const createSpace = rules.getByRole("group", { name: "Create space" });
+  await expect(createSpace.getByRole("button", { name: "Ask" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await everySite.scrollIntoViewIfNeeded();
   await captureScreenshot(page, testInfo, "bot-approval-rules-light");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.evaluate(() => document.documentElement.classList.add("dark"));
   await captureScreenshot(page, testInfo, "bot-approval-rules-dark");
 
+  // Folding Settings away and back shows the same one section.
+  const settings = page.getByTestId("bot-settings-advanced").getByRole("button", {
+    name: "Settings",
+    exact: true,
+  });
+  await settings.click();
+  await expect(rules).toHaveCount(0);
+  await settings.click();
+  await expect(rules).toHaveCount(1);
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
+
   await page.reload();
   await openBotSettings(page);
-  await expect(allowed).toContainText("Every site");
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
   expect(await rpc(page, "approvalRules/list", { scope: "account" })).toEqual([]);
 });
