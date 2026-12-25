@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import { setupScriptText } from "@rakazo/i18n/computer-usage";
-import { Button, Textarea } from "@rakazo/ui-web";
+import { setupScriptSaveError, setupScriptText } from "@rakazo/i18n/computer-usage";
+import { Button, Textarea, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Notice } from "../../components/Notice";
@@ -19,7 +19,7 @@ export function SpaceSetupScriptSetting() {
     stale: [read.queryKey],
     save: (script: string, rpc) => rpc.spaceSettings.setSetupScript({ script }),
     onSaved: () => setDraft(null),
-    failed: text.failed,
+    onFailed: (error, script) => toast.error(setupScriptSaveError(error, script)),
   });
   if (data === undefined && error)
     return (
@@ -45,20 +45,7 @@ export function SpaceSetupScriptSetting() {
   const script = draft ?? data.script;
   return (
     <SettingsGroup>
-      <SettingsRow
-        label={text.label}
-        labelFor={id}
-        description={text.detail}
-        control={
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-label={t`Save setup script`}
-            disabled={change.pending || script === data.script}
-            onClick={() => change.run(script)}
-          >{t`Save`}</Button>
-        }
-      >
+      <SettingsRow label={text.label} labelFor={id} description={text.detail}>
         <Textarea
           id={id}
           aria-describedby={`${id}-description`}
@@ -70,6 +57,15 @@ export function SpaceSetupScriptSetting() {
           disabled={change.pending}
           onChange={(event) => setDraft(event.target.value)}
         />
+        <div className="mt-2 flex justify-end">
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={t`Save setup script`}
+            disabled={change.pending || script === data.script}
+            onClick={() => change.run(script)}
+          >{t`Save`}</Button>
+        </div>
       </SettingsRow>
     </SettingsGroup>
   );

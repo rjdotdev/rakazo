@@ -14,11 +14,19 @@ const LOG = "/tmp/rakazo-setup-script.log";
 export const STOP_SETUP_SCRIPT =
   "for _ in 1 2 3; do kill -KILL $(grep -lsz '^RAKAZO_SETUP_SCRIPT=' /proc/[0-9]*/environ | cut -d/ -f3) 2>/dev/null || true; done";
 
+const RUN = [
+  `: >${LOG}`,
+  // Past 1 MB the output is read and dropped, so a noisy script neither fills the disk nor stops.
+  'timeout --kill-after=10s 30m bash -lc "$1" ' +
+    `> >({ head -c 1000000; exec cat >/dev/null; } >>${LOG}) 2>&1`,
+  `echo "Setup script ended with status $?" >>${LOG}`,
+].join("\n");
+
 // It opens no background-work marker, so it never keeps the computer awake.
 const LAUNCH = [
   "cd /tmp",
   STOP_SETUP_SCRIPT,
-  `RAKAZO_SETUP_SCRIPT=1 setsid timeout --kill-after=10s 30m bash -lc "$1" </dev/null >${LOG} 2>&1 &`,
+  'RAKAZO_SETUP_SCRIPT=1 setsid bash -c "$1" rakazo-setup-script "$2" </dev/null >/dev/null 2>&1 &',
 ].join("\n");
 
 /** Starts the Space's setup script on a managed Linux computer without waiting for it to finish. */
@@ -35,7 +43,7 @@ export async function launchSetupScript(
     for await (const event of sandbox.execute(
       computer,
       {
-        argv: ["bash", "-c", LAUNCH, "rakazo-setup-script", script],
+        argv: ["bash", "-c", LAUNCH, "rakazo-setup-script", RUN, script],
         timeoutMs: LAUNCH_TIMEOUT_MS,
         unsetEnv: ["DISPLAY"],
         outsideWorkspace: true,

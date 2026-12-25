@@ -151,7 +151,7 @@ export function spacesRoutes(ctx: RouterContext) {
           await requireSpaceOwner(deps.prisma, actor);
           await deps.prisma.space.update({
             where: { id: actor.spaceId },
-            data: { computerSetupScript: input.script.trim() ? input.script : null },
+            data: { computerSetupScript: input.script.trim() && input.script },
           });
           return { ok: true as const };
         },

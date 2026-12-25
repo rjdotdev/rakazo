@@ -233,7 +233,10 @@ export async function provisionComputer(
     const running = await confirmedRunning(deps.sandbox, ref, context);
     timings.providerReadyMs += Math.round(performance.now() - checking);
     observedStopped = running === false;
-    if (running === undefined && (browser || existing.hasOptionalBrowser || setupScript)) {
+    if (
+      running === undefined &&
+      (browser || existing.hasOptionalBrowser || setupScript !== undefined)
+    ) {
       // Check before connect can wake the guest. A failed probe alone cannot authorize closing live tabs.
       observedStopped =
         (await bestEffort("check stopped computer", deps.sandbox.isStopped?.(ref, context))) ===
@@ -751,7 +754,11 @@ export async function provisionComputer(
       existing.state === "running" ? "gone" : "reconciled",
     );
     // The Space owner cannot reach a member's private computer.
-    if (setupScript && existing.scope !== "member" && (startedComputer || observedStopped))
+    if (
+      setupScript !== undefined &&
+      existing.scope !== "member" &&
+      (startedComputer || observedStopped)
+    )
       await launchSetupScript(deps.sandbox, ref, setupScript, context);
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };

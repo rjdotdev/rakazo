@@ -54,6 +54,17 @@ export const ARCHIVE_TOLERATED_ERRORS = [
   "file changed as we read it",
 ];
 
+/** Whether `stderr` holds only `reasons`, so a failed `find` or `tar` just skipped such entries. */
+export function reportsOnly(stderr: string, reasons: readonly string[]): boolean {
+  const lines = stderr.split("\n").filter(Boolean);
+  const endsWithAny = (line: string, endings: readonly string[]) =>
+    endings.some((ending) => line.endsWith(ending));
+  return (
+    lines.some((line) => endsWithAny(line, reasons)) &&
+    lines.every((line) => endsWithAny(line, [...reasons, TAR_FAILURE_SUMMARY]))
+  );
+}
+
 /** `grep` arguments matching a line that ends with any of `errors`. */
 export function grepLineEndings(errors: readonly string[]): string {
   return errors.map((error) => `-e ${shellQuote(`${error}$`)}`).join(" ");

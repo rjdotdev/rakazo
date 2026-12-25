@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { setupScriptText } from "@rakazo/i18n/computer-usage";
+import { setupScriptSaveError, setupScriptText } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -28,13 +28,12 @@ function SetupScriptEditor({ spaceId }: { spaceId: string }) {
   const read = rpcQuery("spaceSettings/setupScript", undefined, spaceId);
   const { data, error, refetch } = useQuery(formRead(read), queryClient);
   const [draft, setDraft] = useState<string | null>(null);
-  const saveFailure = (failure: Error) => errorText(failure, text.failed);
   const save = useSave({
     target: settingsTarget(spaceId),
     stale: [read.queryKey],
     save: (script: string, send) => send("spaceSettings/setSetupScript", { script }),
     onSaved: () => router.back(),
-    onFailed: (failure) => announceToScreenReader(saveFailure(failure)),
+    onFailed: (failure, script) => announceToScreenReader(setupScriptSaveError(failure, script)),
     closesScreen: true,
   });
   const script = draft ?? data?.script ?? "";
@@ -70,7 +69,7 @@ function SetupScriptEditor({ spaceId }: { spaceId: string }) {
           <Text style={styles.secondary}>{text.detail}</Text>
           {save.error ? (
             <Text accessibilityRole="alert" style={styles.error}>
-              {saveFailure(save.error)}
+              {setupScriptSaveError(save.error, script)}
             </Text>
           ) : null}
         </>

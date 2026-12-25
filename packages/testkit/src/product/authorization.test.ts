@@ -138,6 +138,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       rpc(app, cookie, "spaceSettings/setSetupScript", { script }, spaceId);
 
     expect(await read(cookie)).toEqual({ script: "" });
+    expect((await planComputerStart(db, computerId!)).setupScript).toBeUndefined();
     await save("uv tool install ruff\n");
     expect((await planComputerStart(db, computerId!)).setupScript).toBe("uv tool install ruff\n");
 
@@ -154,7 +155,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
 
     await save(" \n");
     expect(await read(cookie)).toEqual({ script: "" });
-    expect((await planComputerStart(db, computerId!)).setupScript).toBeUndefined();
+    expect((await planComputerStart(db, computerId!)).setupScript).toBe("");
   });
 
   it("hides a bot's browser routing setting when its paired computer is revoked", async () => {

@@ -26,7 +26,13 @@ import {
 } from "../screens/computer-support.js";
 import { sandboxCommandArgv } from "./sandbox-command-environment.js";
 import { abortedCommandEvents } from "./sandbox-command-events.js";
-import { FIND_ENTRY_FORMAT, parseFindEntries } from "./workspace-shell.js";
+import {
+  ARCHIVE_TOLERATED_ERRORS,
+  FIND_ENTRY_FORMAT,
+  parseFindEntries,
+  reportsOnly,
+  VANISHED_ENTRY_ERROR,
+} from "./workspace-shell.js";
 
 /** The published computer image's user home, which is also the portable workspace. */
 export const COMPUTER_IMAGE_WORKSPACE = "/home/rakazo";
@@ -409,7 +415,11 @@ export class ExecComputer {
       ],
       context,
     );
-    if (listing.code !== 0) {
+    // A file that vanishes during the save, as an install can remove one, is left out.
+    if (
+      listing.code !== 0 &&
+      !(listing.code === 1 && reportsOnly(listing.stderr, [VANISHED_ENTRY_ERROR]))
+    ) {
       throw new Error(listing.stderr || "could not list computer workspace");
     }
     const names = listing.stdout
@@ -475,7 +485,8 @@ export class ExecComputer {
         10_000,
       );
     }
-    if (code !== 0) throw new Error(stderr || "could not export computer workspace");
+    if (code !== 0 && !(code <= 2 && reportsOnly(stderr, ARCHIVE_TOLERATED_ERRORS)))
+      throw new Error(stderr || "could not export computer workspace");
     reader.finish();
   }
 

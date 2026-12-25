@@ -180,7 +180,7 @@ describe("SpaceSettingsPanel", () => {
     });
     await click("Save setup script");
     await act(flush);
-    expect(toastError).toHaveBeenCalled();
+    expect(toastError).toHaveBeenLastCalledWith("Could not save setup script. offline");
     expect(box.value).toBe("echo two");
     await click("Save setup script");
     await act(flush);
@@ -188,6 +188,25 @@ describe("SpaceSettingsPanel", () => {
     expect(box.value).toBe("echo two");
     expect((button("Save setup script") as HTMLButtonElement).disabled).toBe(true);
     client.spaceSettings.setupScript.mockImplementation(async () => null);
+  });
+
+  it("names the limit when the setup script is too long to save", async () => {
+    client.spaceSettings.setupScript.mockResolvedValueOnce({ script: "" });
+    client.spaceSettings.setSetupScript.mockRejectedValueOnce(new Error("Input validation failed"));
+    await render({});
+    await act(flush);
+    const box = container.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        box,
+        "x".repeat(10_001),
+      );
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Save setup script");
+    await act(flush);
+    expect(toastError).toHaveBeenLastCalledWith("Setup script must be 10000 characters or fewer");
+    expect(box.value).toHaveLength(10_001);
   });
 
   it.each([null, "Support "])(

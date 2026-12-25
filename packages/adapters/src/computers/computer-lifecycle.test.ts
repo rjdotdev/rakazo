@@ -40,6 +40,7 @@ import {
   screenLeaseIdForRun,
   waitForRunComputerLease,
 } from "./computer-lifecycle.js";
+import { STOP_SETUP_SCRIPT } from "./computer-setup-script.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import {
   SandboxPausedError,
@@ -2654,11 +2655,11 @@ describe("Team Computer wake", () => {
     },
   );
 
-  function withSetupScript() {
+  function withSetupScript(setupScript = "uv tool install ruff") {
     vi.mocked(planComputerStart).mockResolvedValueOnce({
       size: "standard",
       trial: false,
-      setupScript: "uv tool install ruff",
+      setupScript,
     });
   }
   const launches = (harness: ReturnType<typeof wakeHarness>) =>
@@ -2695,6 +2696,16 @@ describe("Team Computer wake", () => {
     withSetupScript();
     await boot(paused);
     expect(launches(paused)).toHaveLength(1);
+  });
+
+  it("stops what the last run left behind once the script is cleared", async () => {
+    const harness = wakeHarness("stopped");
+    withSetupScript("");
+    await boot(harness);
+    const stops = harness.execute.mock.calls.filter(([, request]) =>
+      request.argv.some((arg) => arg.includes(STOP_SETUP_SCRIPT)),
+    );
+    expect(stops).toHaveLength(1);
   });
 
   it.each(["desktop", "wuying"] as const)("never launches the setup script on %s", async (kind) => {

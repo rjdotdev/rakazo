@@ -39,6 +39,58 @@ describe("reading a file with a size limit", () => {
   });
 });
 
+describe("exporting a home while its files change", () => {
+  const exportHome = async (failing: "find" | "tar", code: number, stderr: string) => {
+    const exec: RawExec = async function* (_computer, command) {
+      const tool = command.includes("tar")
+        ? "tar"
+        : command.some((arg) => arg.includes("-printf"))
+          ? "find"
+          : "other";
+      if (tool === "find") yield { type: "stdout", data: Buffer.from("kept.txt\0gone.txt\0") };
+      if (tool === "tar") {
+        for (const data of encodeTarEntry("kept.txt", Buffer.from("kept"))) {
+          yield { type: "stdout", data };
+        }
+        yield { type: "stdout", data: Buffer.alloc(1024) };
+      }
+      if (tool === failing) yield { type: "stderr", data: Buffer.from(stderr) };
+      yield { type: "exit", code: tool === failing ? code : 0 };
+    };
+    const context = { signal: new AbortController().signal } as AdapterContext;
+    const files = [];
+    const computer = new ExecComputer(exec, "test");
+    for await (const file of computer.exportWorkspace({ id: "computer-1" } as ComputerRef, context))
+      files.push(file.path);
+    return files;
+  };
+  const summary = "tar: Exiting with failure status due to previous errors\n";
+
+  it.each([
+    ["find", 1, "find: './tmp.1': No such file or directory\n"],
+    ["tar", 2, `tar: gone.txt: Cannot stat: No such file or directory\n${summary}`],
+    ["tar", 1, "tar: kept.txt: file changed as we read it\n"],
+  ] as const)(
+    "saves the rest when %s exits %i for a vanished or changed file",
+    async (tool, code, stderr) => {
+      expect(await exportHome(tool, code, stderr)).toEqual(["kept.txt"]);
+    },
+  );
+
+  it.each([
+    ["find", 1, "find: './private': Permission denied\n"],
+    [
+      "tar",
+      2,
+      `tar: gone.txt: Cannot stat: No such file or directory\ntar: a: Cannot open: Permission denied\n${summary}`,
+    ],
+    ["tar", 1, ""],
+    ["tar", 137, "tar: gone.txt: Cannot stat: No such file or directory\n"],
+  ] as const)("still fails when %s exits %i for anything else", async (tool, code, stderr) => {
+    await expect(exportHome(tool, code, stderr)).rejects.toThrow();
+  });
+});
+
 describe("workspace archive packets", () => {
   it("reads a large file without repeatedly copying its accumulated bytes", () => {
     const content = Buffer.alloc(8 * 1024 * 1024, 173);

@@ -1,5 +1,5 @@
 import { i18n } from "@lingui/core";
-import { t } from "@lingui/core/macro";
+import { ph, t } from "@lingui/core/macro";
 import type {
   BillingStatus,
   ComputerBrowser,
@@ -8,8 +8,14 @@ import type {
   ComputerUpdate,
   RpcOutput,
 } from "@rakazo/contracts";
-import { AWAKE_HOURS, COMPUTER_SIZE_SPECS, computerSizeUsageRate } from "@rakazo/contracts";
+import {
+  AWAKE_HOURS,
+  COMPUTER_SETUP_SCRIPT_MAX_LENGTH,
+  COMPUTER_SIZE_SPECS,
+  computerSizeUsageRate,
+} from "@rakazo/contracts";
 import { computerUpdateNeedsAttention } from "@rakazo/core";
+import { errorText } from "./user-error.js";
 
 export function computerUpdateLabels(): Record<ComputerUpdate["stage"], string> {
   return {
@@ -171,9 +177,17 @@ export function computerBrowserPicker(
 export function setupScriptText() {
   return {
     label: t`Setup script`,
-    detail: t`Runs on every bot computer each time it starts, except in chats that are private per member. Bots can read it, so leave out passwords and keys. Some computers, like Docker ones, have no root, so apt install fails there.`,
-    failed: t`Could not save setup script`,
+    detail: t`Runs on every bot computer each time it starts, except for bots set to Private per member. Bots can read it, so leave out passwords and keys. Some computers, like Docker ones, have no root, so apt install fails there. Log: /tmp/rakazo-setup-script.log`,
   };
+}
+
+export function setupScriptSaveError(error: unknown, script: string) {
+  if (script.length > COMPUTER_SETUP_SCRIPT_MAX_LENGTH)
+    return t`Setup script must be ${ph({ max: COMPUTER_SETUP_SCRIPT_MAX_LENGTH })} characters or fewer`;
+  const reason = errorText(error, "");
+  return reason
+    ? t`Could not save setup script. ${ph({ reason })}`
+    : t`Could not save setup script`;
 }
 
 export function awakeChoices(until: string | null) {

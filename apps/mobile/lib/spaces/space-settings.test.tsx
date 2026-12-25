@@ -346,7 +346,7 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
   state.setupScript = "";
   queryClient.clear();
   await render();
-  await press(container.querySelector('[data-row="Setup script"] button')!);
+  await press(container.querySelector('[data-row="Setup script: Off"] button')!);
   expect(state.push).toHaveBeenCalledWith({
     pathname: "/space/setup-script",
     params: { spaceId: "space-other" },
@@ -362,6 +362,18 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
     );
     box.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+    if (proc === "spaceSettings/setSetupScript") throw new Error("offline");
+    return respond(proc, input);
+  });
+  await act(async () => state.header.mock.lastCall![0].action.onPress());
+  await act(flush);
+  expect(state.announce).toHaveBeenLastCalledWith("Could not save setup script. offline");
+  expect(container.textContent).toContain("Could not save setup script. offline");
+  expect(box.value).toBe("echo hi");
+  state.rpc.mockImplementation(respond);
+
   await act(async () => state.header.mock.lastCall![0].action.onPress());
   await act(flush);
   expect(state.rpc).toHaveBeenCalledWith(
@@ -370,6 +382,33 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
     spaceContext,
   );
   expect(state.back).toHaveBeenCalledOnce();
+});
+
+it("refreshes the setup script row on return, and retries one that failed to load", async () => {
+  const row = () => container.querySelector('[data-row^="Setup script"]');
+  state.setupScript = "";
+  queryClient.clear();
+  await render();
+  expect(row()?.getAttribute("data-row")).toBe("Setup script: Off");
+  state.setupScript = "echo hi";
+  state.focusCount += 1;
+  await render();
+  expect(row()?.getAttribute("data-row")).toBe("Setup script: On");
+
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
+    if (proc === "spaceSettings/setupScript") throw new Error("offline");
+    return respond(proc, input);
+  });
+  act(() => root.unmount());
+  queryClient.clear();
+  root = createRoot(container);
+  await render();
+  await vi.waitFor(() => expect(row()?.getAttribute("data-row")).toBe("Setup script: Retry"));
+  state.rpc.mockImplementation(respond);
+  await press(row()!.querySelector("button")!);
+  await act(flush);
+  expect(row()?.getAttribute("data-row")).toBe("Setup script: On");
 });
 
 it("sizes the Space's computers like the account's until a size is chosen for it", async () => {

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type {
@@ -24,15 +24,40 @@ const sandbox = {
   },
 } as unknown as SandboxProvider;
 
+const LOG = "/tmp/rakazo-setup-script.log";
+const context = { signal: new AbortController().signal } as AdapterContext;
+const start = (script: string) =>
+  launchSetupScript(sandbox, { kind: "docker" } as ComputerRef, script, context);
+
+it.runIf(process.platform === "linux")(
+  "keeps the first 1 MB of output while a noisy script finishes, then its exit status",
+  async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "setup-script-"));
+    const status = (code: number) => `Setup script ended with status ${code}\n`;
+    const ended = (code: number) =>
+      vi.waitFor(async () => expect(await readFile(LOG, "utf8")).toContain(status(code)), 10_000);
+    try {
+      await start(`head -c 3000000 /dev/zero | tr '\\0' x; echo done > ${dir}/done; exit 3`);
+      await ended(3);
+      expect(await readFile(path.join(dir, "done"), "utf8")).toBe("done\n");
+      expect((await stat(LOG)).size).toBe(1_000_000 + status(3).length);
+
+      // The alarm its time limit raises, without waiting for it.
+      await start("kill -ALRM $PPID; sleep 60");
+      await ended(124);
+    } finally {
+      await run(["bash", "-c", STOP_SETUP_SCRIPT]);
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
 it.runIf(process.platform === "linux")(
   "replaces the last run and stops everything it left writing",
   async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "setup-script-"));
     const read = (name: string) => readFile(path.join(dir, name), "utf8").catch(() => "");
-    const launch = (script: string) =>
-      launchSetupScript(sandbox, { kind: "docker" } as ComputerRef, `cd ${dir}; ${script}`, {
-        signal: new AbortController().signal,
-      } as AdapterContext);
+    const launch = (script: string) => start(`cd ${dir}; ${script}`);
     const write = (name: string) => `while :; do echo x >> ${name}; sleep 0.02; done`;
     try {
       await launch(`setsid bash -c '${write("left")}' & trap '' TERM; ${write("slow")}`);
@@ -49,6 +74,10 @@ it.runIf(process.platform === "linux")(
       const last = await read("again");
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(await read("again")).toBe(last);
+      // Nothing is left, the reader of its output included.
+      expect(
+        await run(["bash", "-c", "! grep -lsz '^RAKAZO_SETUP_SCRIPT=' /proc/[0-9]*/environ"]),
+      ).toBe(0);
     } finally {
       await run(["bash", "-c", STOP_SETUP_SCRIPT]);
       await rm(dir, { recursive: true, force: true });

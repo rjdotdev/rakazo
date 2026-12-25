@@ -327,6 +327,7 @@ export async function planComputerStart(
   size: ComputerSize;
   trial: boolean;
   browser?: ComputerBrowser;
+  /** Empty once the owner clears it, so the next start still stops the last run. */
   setupScript?: string;
 }> {
   const computer = await prisma.computer.findUnique({
@@ -360,7 +361,7 @@ export async function planComputerStart(
   const { computerBrowser: browser, computerSetupScript: setupScript } = computer.space;
   return {
     ...(browser ? { browser: ComputerBrowserSchema.safeParse(browser).data } : {}),
-    ...(setupScript ? { setupScript } : {}),
+    ...(setupScript !== null ? { setupScript } : {}),
     size: effectiveComputerSize(chosen, allowedComputerSizes(computer.space.organization)),
     trial: computer.space.organization?.billing?.status === "trialing",
   };
