@@ -580,6 +580,7 @@ export async function saveTurnCheckpoint(
   saved.pendingWorkspaceSave = pendingWorkspaceSave ?? ctx.computer.checkpoint.pendingTarget();
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
+  if (ctx.state.typedCards) saved.typedCards = [...ctx.state.typedCards];
   if (reply) saved.reply = reply;
   if (ctx.source?.deferredDiscovery) saved.deferredDiscovery = true;
   const blob = ctx.state.locationSecrets
@@ -725,6 +726,7 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
+    if (saved.typedCards) ctx.state.typedCards = new Map(saved.typedCards);
     const { reply } = ctx.state;
     restoreReply(reply, saved.reply, ctx.runId);
     if (typeof saved.pendingWorkspaceSave === "string")

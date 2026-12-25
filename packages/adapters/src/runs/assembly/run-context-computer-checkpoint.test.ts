@@ -265,6 +265,17 @@ it("keeps a location call paired without persisting the fix or echoes in a pause
   ]);
 });
 
+it("still knows which saved card it typed after another approval paused the turn", async () => {
+  const attempt = () => Object.assign(fixture([tool("browser_act")]), { deps: {} });
+  const typing = attempt();
+  const typedCards = new Map([["shop.example.test", "Everyday"]]);
+  typing.state.typedCards = typedCards;
+  await saveTurnCheckpoint(typing, checkpoint("browser_act"));
+  const resumed = attempt();
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect(resumed.state.typedCards).toEqual(typedCards);
+});
+
 it("carries a deferred save through another turn checkpoint until it is flushed", async () => {
   const turn = checkpoint("browser_act");
   const attempt = () => Object.assign(fixture([tool("browser_act")]), { deps: {} });

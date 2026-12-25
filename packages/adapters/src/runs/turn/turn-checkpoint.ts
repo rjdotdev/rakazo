@@ -63,6 +63,8 @@ export interface TurnCheckpoint {
   foundConnectorTools?: [id: string, connectorId: string][];
   /** The instructions the saved system prompt was built from; own writes resume guarding on it. */
   ownInstructionsBaseline?: string;
+  /** The saved cards the turn typed, by site, for the payment cards it asks with once resumed. */
+  typedCards?: [host: string, title: string][];
   /** Executor-assigned occurrences include canonical arguments and the paused call. */
   effectOccurrences?: Array<{ executionId: string; fingerprint: string; occurrence: number }>;
   /** Tool calls the turn made before it was saved; the resumed turn counts on from here. */
