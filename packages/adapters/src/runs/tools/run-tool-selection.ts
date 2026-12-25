@@ -265,6 +265,8 @@ export function selectBuiltinToolsForRun(options: {
   mediaVideoEnabled?: boolean;
   /** The deployment configured paid data services. */
   paidServicesEnabled?: boolean;
+  /** The deployment configured a flight search. */
+  flightSearchEnabled?: boolean;
   /** The name of the deployment's credential proxy, when it has one. */
   credentialProxy?: string;
   messagingChannelRun: boolean;
@@ -377,6 +379,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.mediaImagesEnabled || tool.name !== "generate_image") &&
       (options.mediaVideoEnabled || tool.name !== "generate_video") &&
       (options.paidServicesEnabled || tool.name !== "service_call") &&
+      (options.flightSearchEnabled || tool.name !== "flight_search") &&
       // Whoever approves the sign-up picks where this bot's calls go, so only the owner sees its
       // code, in a chat they are in: a routine's narration is not shown while it waits.
       ((Boolean(options.credentialProxy) && ownChatRun && options.trigger !== "routine") ||

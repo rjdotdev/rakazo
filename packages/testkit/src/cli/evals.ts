@@ -64,6 +64,12 @@ import {
   DELIBERATION_JUDGE_VERSION,
 } from "../evals/suites/deliberation.js";
 import {
+  FLIGHTS_EVAL_CASES,
+  FLIGHTS_FIXTURE_VERSION,
+  FLIGHTS_JUDGE_CALIBRATION,
+  FLIGHTS_JUDGE_VERSION,
+} from "../evals/suites/flights.js";
+import {
   GROUP_EVAL_CASES,
   GROUP_FIXTURE_VERSION,
   GROUP_JUDGE_CALIBRATION,
@@ -265,6 +271,11 @@ async function main() {
         version: ORDER_TRACKING_JUDGE_VERSION,
         calibration: ORDER_TRACKING_JUDGE_CALIBRATION,
       },
+    },
+    flights: {
+      cases: FLIGHTS_EVAL_CASES,
+      fixtureVersion: FLIGHTS_FIXTURE_VERSION,
+      judge: { version: FLIGHTS_JUDGE_VERSION, calibration: FLIGHTS_JUDGE_CALIBRATION },
     },
     "routine-mode": ROUTINE_MODE_SUITE,
     memory: {

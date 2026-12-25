@@ -7,6 +7,7 @@ import type {
   CredentialProxyProvider,
   CredentialProxySession,
   CredentialProxySignUp,
+  FlightSearchProvider,
   MediaGenerationProvider,
   PaidServiceProvider,
   SandboxProvider,
@@ -238,6 +239,8 @@ export interface RunState {
   toolRefusals?: Map<string, ToolRefusal>;
   /** Consecutive `computer_act`/`browser_act` batches over the action limit, this one included. */
   overLimitActionCalls: number;
+  /** Paid flight searches this attempt started. */
+  flightSearches?: number;
   /**
    * Whether outside content has entered the run. A run someone else started begins tainted,
    * and so does a later attempt, including one with restored untrusted tool results. It only
@@ -382,6 +385,7 @@ export interface RunProviders {
   /** Where this run's images and videos come from. */
   media: RunMediaSources;
   paidServices: PaidServiceProvider | undefined;
+  flights: FlightSearchProvider | undefined;
   /** Adds kept keys to the HTTPS calls of shell commands, for bots whose vault holds a credential. */
   credentialProxy: CredentialProxyProvider | undefined;
   browser: BrowserProvider;

@@ -198,6 +198,25 @@ const show = (items: unknown[], secrets: string[] = []) =>
 
 describe("show_products", () => {
   beforeEach(() => vi.mocked(publishMessage).mockReset());
+  it("refuses a fare the bot wrote itself", async () => {
+    const segment = {
+      carrier: "KLM",
+      from: "JFK",
+      to: "LHR",
+      departs: "2027-02-09T09:00:00",
+      arrives: "2027-02-09T21:00:00",
+    };
+    const flight = {
+      outbound: { segments: [segment] },
+      passengers: 1,
+      fares: [{ price: { amount: 1, currency: "USD" } }],
+    };
+    await expect(show([{ title: "JFK to LHR", images, flight }])).resolves.toMatchObject({
+      error: expect.stringContaining("flight"),
+    });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+
   it("drops unsafe URLs before publishing", async () => {
     expect(
       await show([

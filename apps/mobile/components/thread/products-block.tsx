@@ -16,7 +16,7 @@ import {
   productRestockCard,
   productStoreName,
 } from "@rakazo/core";
-import { productBuyText } from "@rakazo/i18n/product-buy";
+import { flightPickText, productBuyText } from "@rakazo/i18n/product-buy";
 import { restockNotifyText } from "@rakazo/i18n/restock-notify";
 import type { ColorTokens } from "@rakazo/ui-tokens";
 import { darkTokens, fontWeight, typeScale } from "@rakazo/ui-tokens";
@@ -37,6 +37,7 @@ import { ComposerOfferContext } from "../../lib/composer/composer-offer";
 import { useMobileTokens } from "../../lib/native/native";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
+import { FlightCard } from "./flight-card";
 import type { MessageActionProps } from "./message-bubble";
 import { ThreadCartContext } from "./thread-cart-context";
 
@@ -105,6 +106,17 @@ export function ProductsBlockView({
         contentContainerStyle={[styles.strip, { paddingEnd: bleed }]}
       >
         {items.map((item, index) => {
+          const { flight } = item;
+          if (flight)
+            return (
+              <FlightCard
+                key={`${item.title}-${index}`}
+                flight={flight}
+                width={cardWidth}
+                actionProps={actionProps}
+                onPick={readOnly ? undefined : (fare) => offerText(flightPickText(flight, fare))}
+              />
+            );
           const entryId = cartItems?.entryId(messageId, offset + index);
           return (
             <ProductCard

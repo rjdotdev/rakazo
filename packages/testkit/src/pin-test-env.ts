@@ -52,6 +52,8 @@ if (!process.env.VERIFY_PROVIDERS) {
   delete process.env.MEDIA_GENERATION_API_KEY;
   process.env.PAID_SERVICES_PROVIDER = "disabled";
   delete process.env.PAID_SERVICES_API_KEY;
+  process.env.FLIGHTS_PROVIDER = "disabled";
+  delete process.env.FLIGHTS_API_KEY;
   process.env.CREDENTIAL_PROXY_PROVIDER = "disabled";
   delete process.env.CURSOR_API_KEY;
   process.env.WAKEUP_DRIVER = "memory";

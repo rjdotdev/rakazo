@@ -8,7 +8,7 @@ import {
   useLinkFavicon,
   useLinkPrompt,
 } from "@rakazo/chat-ui/web";
-import type { ProductItem } from "@rakazo/contracts";
+import type { Flight, FlightFare, ProductItem } from "@rakazo/contracts";
 import {
   productLinkHref,
   productListingTarget,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import type { ReactNode, RefObject, UIEvent } from "react";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FlightCard } from "./flight-card";
 
 /** Whether the row can scroll toward each side, and which way its start faces. */
 type RowEdges = { start: boolean; end: boolean; rtl: boolean };
@@ -37,6 +38,7 @@ export function ProductsBlockView({
   onBuy,
   onBuyFromCart,
   onNotifyRestock,
+  onPickFlight,
   inCart,
   onCart,
 }: {
@@ -46,6 +48,8 @@ export function ProductsBlockView({
   onBuyFromCart?: (index: number) => void;
   /** Offers to watch a sold-out item; absent where the reader cannot write in the chat. */
   onNotifyRestock?: (item: ProductItem) => void;
+  /** Drafts a picked flight; absent where the reader cannot write in the chat. */
+  onPickFlight?: (flight: Flight, fare: FlightFare) => void;
   /** Whether the item at this position is in the chat's cart. */
   inCart?: (index: number) => boolean;
   /** Adds or removes the item at this position; absent where the cart cannot change now. */
@@ -105,25 +109,37 @@ export function ProductsBlockView({
       <div data-testid="product-cards" className="relative">
         <ul
           ref={row}
-          aria-label={t`Products`}
+          aria-label={items[0]?.flight ? t`Flights` : t`Products`}
           onScroll={measure}
           style={{ maskImage: edgeFade(edges) }}
           className="flex list-none snap-x snap-mandatory gap-4 overflow-x-auto [scrollbar-width:none]"
         >
-          {items.map((item, index) => (
-            <ProductCard
-              key={`${item.title}-${index}`}
-              item={item}
-              index={index}
-              loads={loads}
-              onBuy={onBuy}
-              onBuyFromCart={onBuyFromCart && (() => onBuyFromCart(index))}
-              onNotifyRestock={onNotifyRestock}
-              inCart={inCart?.(index) ?? false}
-              onCart={onCart && ((next) => onCart(index, next))}
-              showsCart={Boolean(inCart)}
-            />
-          ))}
+          {items.map((item, index) => {
+            const key = `${item.title}-${index}`;
+            const { flight } = item;
+            if (flight)
+              return (
+                <FlightCard
+                  key={key}
+                  flight={flight}
+                  onPick={onPickFlight && ((fare) => onPickFlight(flight, fare))}
+                />
+              );
+            return (
+              <ProductCard
+                key={key}
+                item={item}
+                index={index}
+                loads={loads}
+                onBuy={onBuy}
+                onBuyFromCart={onBuyFromCart && (() => onBuyFromCart(index))}
+                onNotifyRestock={onNotifyRestock}
+                inCart={inCart?.(index) ?? false}
+                onCart={onCart && ((next) => onCart(index, next))}
+                showsCart={Boolean(inCart)}
+              />
+            );
+          })}
         </ul>
         {edges.start && (
           <ArrowButton

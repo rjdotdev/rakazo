@@ -1,4 +1,4 @@
-import type { MessageBlock, Shipment } from "@rakazo/contracts";
+import type { Flight, MessageBlock, Shipment } from "@rakazo/contracts";
 
 // Served by the dev server, so product cards show real photos without reaching the web.
 // Cards load only https photos; the spec serves this host from the gallery's own files.
@@ -187,7 +187,98 @@ const shipmentChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]
   ]),
 ];
 
+type FlightFixture = [
+  carrier: string,
+  number: string,
+  route: string,
+  departs: string,
+  arrives: string,
+];
+const flightLeg = (minutes: number, ...flights: FlightFixture[]): Flight["outbound"] => ({
+  minutes,
+  segments: flights.map(([carrier, number, route, departs, arrives]) => ({
+    carrier,
+    number,
+    from: route.slice(0, 3),
+    to: route.slice(4),
+    departs: `2027-02-${departs}:00`,
+    arrives: `2027-02-${arrives}:00`,
+    cabin: "economy",
+  })),
+});
+const flightCards = (flights: Omit<Flight, "passengers" | "checkedAt">[]): MessageBlock => ({
+  kind: "products",
+  items: flights.map((flight) => ({
+    title: flight.outbound.segments.map((segment) => segment.number).join(", "),
+    images: [],
+    flight: { ...flight, passengers: 2, checkedAt: new Date(Date.now() - 3_600_000).toISOString() },
+  })),
+});
+const overnight = flightLeg(410, ["Harbor Air", "HA182", "JFK-LHR", "09T23:20", "10T11:10"]);
+const partner = flightLeg(420, ["Cloudline", "CL2503", "JFK-LHR", "09T21:25", "10T09:25"]);
+Object.assign(partner.segments[0]!, { operatedBy: "Northwind Atlantic", cabin: "business" });
+const connecting = flightLeg(
+  1095,
+  ["Fjord Airways", "FA916", "JFK-CPH", "09T17:45", "10T07:10"],
+  ["Fjord Airways", "FA527", "CPH-LHR", "10T15:20", "10T17:00"],
+);
+connecting.segments[0]!.cabin = "premium_economy";
+
+// The gallery's flights scenario: a round trip with returns to choose from, mixed cabins, another
+// operating airline and a fare without a confirmed price, then a one-way flight.
+const flightChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Find us flights from New York to London, February 9 to 16."),
+  bot([
+    { kind: "text", text: "Harbor Air is the only nonstop with an evening departure." },
+    flightCards([
+      {
+        outbound: overnight,
+        fares: [
+          {
+            inbound: flightLeg(505, ["Harbor Air", "HA2220", "LHR-JFK", "16T07:25", "16T10:50"]),
+            price: { amount: 791, currency: "USD" },
+            bags: { carryOn: 1, checked: 0 },
+          },
+          {
+            inbound: flightLeg(
+              739,
+              ["Emerald Air", "EA159", "LHR-DUB", "16T12:10", "16T13:35"],
+              ["Emerald Air", "EA107", "DUB-JFK", "16T16:35", "16T19:29"],
+            ),
+            price: { amount: 827, currency: "USD" },
+          },
+        ],
+      },
+      {
+        outbound: connecting,
+        fares: [
+          {
+            inbound: flightLeg(520, ["Fjord Airways", "FA500", "LHR-JFK", "16T06:40", "16T10:20"]),
+            price: { amount: 668, currency: "USD" },
+          },
+        ],
+      },
+      {
+        outbound: partner,
+        fares: [
+          { inbound: flightLeg(520, ["Cloudline", "CL1681", "LHR-JFK", "16T08:55", "16T12:35"]) },
+        ],
+      },
+    ]),
+  ]),
+  user("And only the way there?"),
+  bot([
+    flightCards([
+      {
+        outbound: overnight,
+        fares: [{ price: { amount: 402, currency: "USD" }, bags: { carryOn: 1, checked: 2 } }],
+      },
+    ]),
+  ]),
+];
+
 export const productChats = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
   { id: "restock", label: "Restock", messages: restockChat(user, bot) },
   { id: "shipments", label: "Shipments", messages: shipmentChat(user, bot) },
+  { id: "flights", label: "Flights", messages: flightChat(user, bot) },
 ];

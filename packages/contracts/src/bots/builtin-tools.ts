@@ -59,6 +59,7 @@ export const BUILTIN_TOOL_NAMES = [
   "suggest_team_learning",
   "web_search",
   "web_fetch",
+  "flight_search",
   "service_call",
   "cloud_agent_launch",
   "cloud_agent_status",
