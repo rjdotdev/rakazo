@@ -163,7 +163,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
   const { snapshot } = thread;
   const botsSidebarDensity = botsSidebarDensityPreference.use();
   const rightPanel = useRightPanel({ searchParams, setSearchParams });
-  const { panel, setPanel, setSettingsFocus } = rightPanel;
+  const { panel, setPanel } = rightPanel;
   const [peerConversation, setPeerConversation] = usePreloadRecoveryState<{
     peerBotId: string;
     peerBotName: string;
@@ -373,10 +373,7 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openAgentImport,
   } = useShellSettings({
     approvalOverrides: () => queryClient.fetchQuery(queries.spaceSettings.overrides.queryOptions()),
-    openBotRules: (botId) => {
-      openChatSettings("bot", botId);
-      setSettingsFocus({ section: "rules", at: Date.now() });
-    },
+    openBotRules: (botId) => openChatSettings("bot", botId, undefined, "rules"),
     overlay,
     setOverlay,
     searchParams,
@@ -669,7 +666,6 @@ function SpaceShell({ inbox }: { inbox: ReturnType<typeof useInboxNavigation> })
     openChatSettings,
     setPanel,
     onDismissPanel: () => rightPanel.dismissPanel(computerOpen, Boolean(helper.panel)),
-    setSettingsFocus,
   };
   const transcriptProps: React.ComponentProps<typeof Transcript> = {
     sideChats: sideChats.receipts,

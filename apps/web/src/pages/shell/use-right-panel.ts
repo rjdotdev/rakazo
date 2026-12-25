@@ -10,7 +10,8 @@ import {
 } from "./right-panel-state";
 
 /** The part of a bot's settings to unfold and bring into view, newly asked for at `at`. */
-export type SettingsFocus = { section: "model" | "rules"; at: number };
+type SettingsSection = "model" | "rules";
+export type SettingsFocus = { section: SettingsSection; at: number };
 
 /** The panel beside the chat. Each chat remembers its own; see `useRightPanelRestore`. */
 export function useRightPanel({
@@ -200,7 +201,12 @@ export function chatSettingsOpener(
   openSpaceChat: (spaceId: string, path: string) => void,
   navigate: (path: string) => void,
 ) {
-  return function openChatSettings(kind: "bot" | "group", id: string, spaceId = currentSpaceId) {
+  return function openChatSettings(
+    kind: "bot" | "group",
+    id: string,
+    spaceId = currentSpaceId,
+    section?: SettingsSection,
+  ) {
     const destKey = userId && spaceId ? rightPanelStorageKey(userId, spaceId, kind, id) : null;
     const nextPanel = kind === "bot" ? "settings" : "group-settings";
     const path = kind === "bot" ? `/app/${id}` : `/app/g/${id}`;
@@ -209,6 +215,9 @@ export function chatSettingsOpener(
       openSpaceChat(spaceId, path);
       return;
     }
-    rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    if (destKey && destKey === rightPanel.panelStorageKeyRef.current)
+      rightPanel.setPanel(nextPanel);
+    else rightPanel.openPanelInChat(destKey, nextPanel, () => navigate(path));
+    if (section) rightPanel.setSettingsFocus({ section, at: Date.now() });
   };
 }

@@ -24,7 +24,7 @@ import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
-import type { SettingsFocus } from "../use-right-panel";
+import type { chatSettingsOpener } from "../use-right-panel";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
 import type { useComposerActions } from "./use-composer-actions";
@@ -67,7 +67,6 @@ export function ChatComposerArea({
   startSideChat,
   setPanel,
   onDismissPanel,
-  setSettingsFocus,
 }: {
   composer: ReturnType<typeof useComposerActions>;
   inGroup: boolean;
@@ -99,11 +98,10 @@ export function ChatComposerArea({
     spaceId?: string | null,
     provider?: string | null,
   ) => void;
-  openChatSettings: (kind: "bot" | "group", id: string) => void;
+  openChatSettings: ReturnType<typeof chatSettingsOpener>;
   startSideChat?: (question: string, clientNonce?: string) => Promise<boolean>;
   setPanel: (panel: Panel) => void;
   onDismissPanel?: ComposerProps["onDismissPanel"];
-  setSettingsFocus: (focus: SettingsFocus) => void;
 }) {
   const { t } = useLingui();
   const [diagnosing, setDiagnosing] = useState(false);
@@ -136,14 +134,9 @@ export function ChatComposerArea({
   const replyTargetName = replyTarget ? authorOf(replyTarget) : undefined;
   const openModels = () => {
     // A group's failed run belongs to one member; change that bot's model.
-    const failedBotId = inGroup && composer.displayedRunError ? activeSnapshot?.run?.botId : null;
-    if (active && !inGroup) {
-      setPanel("settings");
-      setSettingsFocus({ section: "model", at: Date.now() });
-    } else if (failedBotId) {
-      openChatSettings("bot", failedBotId);
-      setSettingsFocus({ section: "model", at: Date.now() });
-    } else openSettings("models");
+    const botId = inGroup ? composer.displayedRunError && activeSnapshot?.run?.botId : active?.id;
+    if (botId) openChatSettings("bot", botId, undefined, "model");
+    else openSettings("models");
   };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
     if (isDiagnoseCommand(text) && !composer.activePendingAttachments.length) {
