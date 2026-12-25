@@ -1,6 +1,7 @@
 import { LifecycleEmailKind } from "@rakazo/contracts";
 import { z } from "zod";
 import type { DevSandboxTemplateTarget, UnreferencedMachine } from "./computers.js";
+import { phoneCallJobSchemas } from "./jobs/phone-calls.js";
 import type { TransactionalEmail } from "./notifications.js";
 
 // Persisted by the seat_sync_backup migration. Existing jobs and leases must keep these keys.
@@ -334,14 +335,7 @@ const payloadSchemas = {
     callId: z.string().min(1),
     releaseAnswerKey: z.uuid().optional(),
   }),
-  "phone_call.recover": z.object({ callId: z.uuid() }),
-  "phone_call.takeover": z.object({
-    callId: z.uuid(),
-    ring: z.string().min(1),
-    externalId: z.string().min(1),
-  }),
-  "phone_call.hangup": z.object({ callId: z.uuid() }),
-  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
+  ...phoneCallJobSchemas,
   // The member whose turn asked for it, who pays; older jobs name only the thread.
   "history.compact": z.object({
     threadId: z.string().min(1),

@@ -1,4 +1,16 @@
+import { z } from "zod";
 import type { BackgroundJob, BackgroundJobPayloads } from "../background-jobs.js";
+
+export const phoneCallJobSchemas = {
+  "phone_call.recover": z.object({ callId: z.uuid() }),
+  "phone_call.takeover": z.object({
+    callId: z.uuid(),
+    ring: z.string().min(1),
+    externalId: z.string().min(1),
+  }),
+  "phone_call.hangup": z.object({ callId: z.uuid() }),
+  "phone_call.wake": z.object({ callId: z.uuid(), threadId: z.string().min(1) }),
+};
 
 export function phoneCallRecoverJobKey(callId: string): string {
   return `phone_call.recover:${callId}`;
