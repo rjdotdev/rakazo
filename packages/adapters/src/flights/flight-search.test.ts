@@ -115,6 +115,34 @@ describe("flight_search", () => {
     ]);
   });
 
+  it("sends the hours and airlines asked for, and return hours only for a round trip", async () => {
+    const wishes = {
+      excludedAirlines: ["b6"],
+      departureHours: { earliest: 6, latest: 11, arrivalEarliest: 14, arrivalLatest: 20 },
+      returnHours: { earliest: 15, latest: 21, arrivalEarliest: 17, arrivalLatest: 23 },
+    };
+    const { search, fetch } = setup({ body: roundTrip });
+    await search({ ...ROUND_TRIP, ...wishes });
+    expect(sent(fetch)).toMatchObject({
+      airlines_exclude: ["B6"],
+      departure_time_range: {
+        earliest_hour: 6,
+        latest_hour: 11,
+        arrival_earliest_hour: 14,
+        arrival_latest_hour: 20,
+      },
+      return_time_range: {
+        earliest_hour: 15,
+        latest_hour: 21,
+        arrival_earliest_hour: 17,
+        arrival_latest_hour: 23,
+      },
+    });
+    const single = setup({ body: oneWay });
+    await single.search({ ...ONE_WAY, ...wishes });
+    expect(sent(single.fetch)).not.toHaveProperty("return_time_range");
+  });
+
   it("reads the cabin from each flight and the bags only when the source names them", async () => {
     const mixed = setup({ body: mixedCabins });
     await mixed.search({ origin: "DEL", destination: "BOM", departureDate: "2027-02-09" });
@@ -160,7 +188,11 @@ describe("flight_search", () => {
 
   it.each([
     [400, badAirport, "supported 3-letter airport"],
-    [401, badKey, "could not be searched now"],
+    [401, badKey, "not set up correctly"],
+    [402, { error: { code: "payment_required", message: "Pay." } }, "allowance is used up"],
+    [429, { error: { code: "monthly_spend_limit_reached", message: "Limit." } }, "used up"],
+    [429, { error: { code: "rate_limited", message: "Slow down." } }, "could not be searched now"],
+    [424, { error: { code: "upstream", message: "No." } }, "could not be searched now"],
     [503, "<html>", "could not be searched now"],
     [200, { itineraries: [{ changed: true }], observed_at: null }, "could not be searched now"],
   ])("tells the bot what to do after a %s answer, without a retry", async (status, body, text) => {

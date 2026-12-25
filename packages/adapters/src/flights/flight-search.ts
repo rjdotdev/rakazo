@@ -2,7 +2,11 @@ import type { AdapterContext, FlightSearchProvider } from "@rakazo/adapter-kit";
 import type { ProductItem } from "@rakazo/contracts";
 import { z } from "zod";
 import { flightItem, groupFlights } from "./flight-options.js";
-import { FLIGHT_SEARCH_LIMIT_REACHED, flightResultText } from "./flight-search.prompt.js";
+import {
+  FLIGHT_SEARCH_LIMIT_REACHED,
+  flightRefusalText,
+  flightResultText,
+} from "./flight-search.prompt.js";
 import { flightSearchArgs } from "./flight-search.tool-definition.js";
 
 /** Each search costs the deployment money. */
@@ -26,7 +30,7 @@ export async function searchFlightsFromTool(
   run.flightSearches = searches + 1;
   const request = parsed.data;
   const result = await provider.search(request, context);
-  if (result.outcome === "refused") return { error: result.message };
+  if (result.outcome === "refused") return { error: flightRefusalText(result) };
   const { adults, children = 0, infantsInSeat = 0, infantsOnLap = 0 } = request;
   const flights = groupFlights(result.itineraries, {
     passengers: adults + children + infantsInSeat + infantsOnLap,

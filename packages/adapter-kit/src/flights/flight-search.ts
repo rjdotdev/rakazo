@@ -1,6 +1,14 @@
 import type { FlightCabin, FlightFare, FlightLeg } from "@rakazo/contracts";
 import type { AdapterContext } from "../types.js";
 
+/** Whole hours on the airport's clock, 0 to 23; the last hour is included. */
+export type FlightHours = {
+  earliest?: number;
+  latest?: number;
+  arrivalEarliest?: number;
+  arrivalLatest?: number;
+};
+
 export type FlightSearchRequest = {
   origin: string;
   destination: string;
@@ -16,16 +24,21 @@ export type FlightSearchRequest = {
   country?: string;
   maxStops?: number;
   airlines?: string[];
-  /** Whole hours the outbound leaves in, 0 to 23; the last hour is included. */
-  departureHours?: { earliest?: number; latest?: number };
+  excludedAirlines?: string[];
+  departureHours?: FlightHours;
+  returnHours?: FlightHours;
 };
 
 export type FlightItinerary = FlightFare & { outbound: FlightLeg };
 
 export type FlightSearchResult =
   | { outcome: "found"; itineraries: FlightItinerary[]; checkedAt?: string }
-  /** The message is safe to show the agent. */
-  | { outcome: "refused"; message: string };
+  | {
+      outcome: "refused";
+      reason: "invalid_input" | "not_configured" | "limit_reached" | "unavailable";
+      /** Safe to show the agent. */
+      message?: string;
+    };
 
 /** Live fares. A price is given only when the source verified it and says when. */
 export interface FlightSearchProvider {

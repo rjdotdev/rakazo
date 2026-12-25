@@ -7,8 +7,23 @@ const place = z
   .trim()
   .toUpperCase()
   .regex(/^[A-Z]{3}$/);
+const airlines = z
+  .array(
+    z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z0-9]{2,3}$/),
+  )
+  .max(20);
 const people = z.number().int().min(0).max(9);
 const hour = z.number().int().min(0).max(23);
+const hours = z.strictObject({
+  earliest: hour.optional(),
+  latest: hour.optional(),
+  arrivalEarliest: hour.optional(),
+  arrivalLatest: hour.optional(),
+});
 
 export const flightSearchArgs = z.strictObject({
   origin: place.describe("Airport or city code, such as JFK or LON."),
@@ -28,21 +43,10 @@ export const flightSearchArgs = z.strictObject({
     .optional()
     .describe("Country the person buys in, such as GB. Sets the currency; US when omitted."),
   maxStops: z.number().int().min(0).max(2).optional().describe("Each way."),
-  airlines: z
-    .array(
-      z
-        .string()
-        .trim()
-        .toUpperCase()
-        .regex(/^[A-Z0-9]{2,3}$/),
-    )
-    .max(20)
-    .optional()
-    .describe("Only these airline codes."),
-  departureHours: z
-    .strictObject({ earliest: hour.optional(), latest: hour.optional() })
-    .optional()
-    .describe("Local hours the outbound flight leaves in."),
+  airlines: airlines.optional().describe("Only these airline codes."),
+  excludedAirlines: airlines.optional(),
+  departureHours: hours.optional().describe("Local hours of the outbound flight."),
+  returnHours: hours.optional().describe("Local hours of the return flight."),
 });
 
 export const flightSearchTool: ConnectorTool = {
