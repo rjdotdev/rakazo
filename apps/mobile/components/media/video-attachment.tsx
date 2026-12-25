@@ -116,7 +116,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             )}
           </View>
         )}
-        {duration > 0 && state.status === "ready" && !playing ? (
+        {state.status === "ready" && !playing && Number.isFinite(duration) && duration > 0 ? (
           <Text style={styles.duration}>{playbackTime(duration)}</Text>
         ) : null}
         <View style={styles.share}>
