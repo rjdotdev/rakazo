@@ -256,9 +256,7 @@ export function ThreadComposer({
   }
   useImperativeHandle(ref, () => ({
     dictationPending: recording || sendAfterDictation,
-    stopDictation: () => {
-      if (recording) dictation.toggle();
-    },
+    stopDictation: () => void (recording && dictation.toggle()),
     focus: () => inputRef.current?.focus(),
     snapshot: (appendReply) => {
       const text = appendReply === undefined ? draftRef.current : withReply(appendReply);
