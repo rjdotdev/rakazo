@@ -118,7 +118,7 @@ function ModelControls({
         size="icon"
         aria-label={label}
         aria-pressed={pressed}
-        className="bg-background shadow-sm hover:bg-card aria-pressed:ring-2 aria-pressed:ring-primary"
+        className="bg-background shadow-sm hover:bg-card aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-inset"
         onClick={onClick}
       >
         {icon}
