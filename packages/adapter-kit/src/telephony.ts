@@ -5,6 +5,8 @@ export interface PhoneStreamTarget {
   url: string;
   /** Returned unchanged in the stream's `start` event. Keep each under 400 characters. */
   parameters: Record<string, string>;
+  /** Spoken to the far end first. */
+  say?: PhoneSpokenLine;
 }
 
 export interface PlacePhoneCallRequest {
@@ -27,8 +29,11 @@ export interface PhoneCallObservation {
   durationSeconds?: number;
 }
 
-/** Where a user being rung into a live call stands: picked up, pressed a key to join, or done. */
-export type PhoneJoinStep = "answered" | "accepted" | "finished";
+/**
+ * Where a user being rung into a live call stands: picked up, pressed a key to join, done, or done
+ * because the network could not reach the number.
+ */
+export type PhoneJoinStep = "answered" | "accepted" | "finished" | "unreachable";
 
 /** Text the provider speaks itself, with the language tag of the voice to use. */
 export interface PhoneSpokenLine {
@@ -36,12 +41,16 @@ export interface PhoneSpokenLine {
   language: string;
 }
 
-/** What happens next: ask for a key press, join them, end that leg, or speak and resume a stream. */
+/**
+ * What happens next: ask for a key press, join them, end that leg, keep the far end on the line
+ * until the call is redirected, or resume a stream.
+ */
 export type PhoneJoinReply =
   | { ask: PhoneSpokenLine }
   | "join"
   | "hang_up"
-  | (PhoneStreamTarget & { say: PhoneSpokenLine });
+  | "wait"
+  | PhoneStreamTarget;
 
 /** One message from a call's media socket, in provider-neutral form. */
 export type PhoneMediaEvent =

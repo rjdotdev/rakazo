@@ -3,7 +3,7 @@ import { clearThread, withLease } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
-import { hashToken } from "./phone-call-identity.js";
+import { hashToken, returnToken } from "./phone-call-identity.js";
 import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-recovery.js";
 import {
   phoneTakeoverStep,
@@ -98,8 +98,9 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await step("accepted", first)).toBe("hang_up");
     expect((await row(callId)).status).toBe("connected");
     await takeOver();
-    for (const late of ["answered", "accepted", "finished"] as const)
+    for (const late of ["answered", "accepted"] as const)
       expect(await step(late, first)).toBe("hang_up");
+    expect(await step("finished", first)).toBe("wait");
     expect((await row(callId)).status).toBe("ringing_user");
     expect((await card(run, callId))?.takeover).toBe("ringing");
   });
@@ -142,10 +143,9 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     ring.mockRejectedValueOnce(refusal());
     await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
     ring.mockRejectedValueOnce(lostAnswer());
-    await takeOver();
+    await expect(takeOver()).rejects.toMatchObject({ code: "CONFLICT" });
     ring.mockRestore();
     warn.mockRestore();
-    await step("finished");
     for (let missed = 0; missed < 2; missed++) {
       await takeOver();
       await step("finished");
@@ -160,50 +160,62 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect(await card(run, callId)).toMatchObject({ status: "connected", takeover: "missed" });
   });
 
-  it.each(["a crash before dialing", "a lost answer"])(
-    "brings the AI back after %s",
-    async (gap) => {
-      const { run, calls, jobs, callId, externalId, dialed, takeOver, ring, watch } =
-        await connected();
-      await fixture(() =>
-        db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
-      );
-      const dial = vi.spyOn(calls.telephony, "ringUser");
-      if (gap === "a lost answer") {
-        dial.mockRejectedValueOnce(lostAnswer());
-        await takeOver();
-      } else {
-        dial.mockReturnValueOnce(new Promise(() => undefined));
-        void takeOver();
-        await vi.waitFor(() => expect(dial).toHaveBeenCalled());
-      }
-      expect(await card(run, callId)).toMatchObject({ takeover: "ringing" });
-      const open = await ring();
-      expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          name: "phone_call.takeover",
-          payload: { callId, ring: open, externalId },
-        }),
-      );
+  it("brings the AI back after a crash before dialing", async () => {
+    const { run, calls, jobs, callId, externalId, dialed, takeOver, ring, watch } =
+      await connected();
+    await fixture(() =>
+      db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
+    );
+    const dial = vi.spyOn(calls.telephony, "ringUser");
+    dial.mockReturnValueOnce(new Promise(() => undefined));
+    void takeOver();
+    await vi.waitFor(() => expect(dial).toHaveBeenCalled());
+    expect(await card(run, callId)).toMatchObject({ takeover: "ringing" });
+    const open = await ring();
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "phone_call.takeover",
+        payload: { callId, ring: open, externalId },
+      }),
+    );
 
-      await watch();
-      const back = await row(callId);
-      expect(back.status).toBe("on_hold");
-      expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
-      expect(dialed.redirects).toHaveLength(1);
-      expect(hashToken(dialed.redirects[0]!.parameters.token!)).toBe(back.streamTokenHash);
-      // The job may run again, or outlive its ring.
-      await watch(open);
-      expect(dialed.redirects).toHaveLength(1);
-    },
-  );
+    await watch();
+    const back = await row(callId);
+    expect(back.status).toBe("on_hold");
+    expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
+    expect(dialed.redirects).toHaveLength(1);
+    expect(hashToken(dialed.redirects[0]!.parameters.token!)).toBe(back.streamTokenHash);
+    // The job may run again, or outlive its ring.
+    await watch(open);
+    expect(dialed.redirects).toHaveLength(1);
+  });
 
-  it("joins a user whose ring the provider never confirmed, and watches their call", async () => {
-    const { calls, jobs, callId, dialed, takeOver, step, watch } = await connected();
+  it.each([1, 2])("brings the AI back at once when %i provider requests fail", async (failures) => {
+    const { run, calls, jobs, callId, dialed, takeOver } = await connected();
     vi.spyOn(calls.telephony, "ringUser").mockRejectedValueOnce(lostAnswer());
+    if (failures === 2)
+      vi.spyOn(calls.telephony, "redirectCall").mockRejectedValueOnce(lostAnswer());
+    await expect(takeOver()).rejects.toThrow("The AI is still on the call. Try again.");
+    expect(await card(run, callId)).toMatchObject({ takeover: "unreachable", takeoverRings: 1 });
+    expect(await row(callId)).toMatchObject({
+      status: "connected",
+      streamTokenHash: hashToken(returnToken(callId)),
+    });
+    expect(dialed.redirects).toHaveLength(2 - failures);
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: "phone_call.recover" }),
+    );
+  });
+
+  it("keeps a user who joined before the ring request failed, and watches their call", async () => {
+    const { calls, jobs, callId, dialed, takeOver, step, watch } = await connected();
+    vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
+      expect(await step("accepted")).toBe("join");
+      throw lostAnswer();
+    });
     await takeOver();
-    expect(await step("accepted")).toBe("join");
     await watch();
     expect((await row(callId)).status).toBe("with_user");
     expect(dialed.redirects).toEqual([]);
@@ -231,6 +243,8 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const dial = vi.spyOn(calls.telephony, "ringUser");
     await takeOver();
     expect(dial.mock.lastCall![1].introduction.language).toBe("es-MX");
+    // The provider may sign the address decoded, so nothing in it needs encoding.
+    expect(dial.mock.lastCall![1].stepUrl).not.toContain("%");
     dial.mockRestore();
     expect(await step("answered")).toMatchObject({ ask: { language: "fr-CA" } });
     expect(await step("finished")).toMatchObject({ say: { language: "es-MX" } });
@@ -247,10 +261,13 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     await stop();
     const back = await row(callId);
     expect(back.status).toBe("connected");
-    expect(hashToken(dialed.redirects[0]!.parameters.token!)).toBe(back.streamTokenHash);
+    const resumed = dialed.redirects[0]!;
+    expect(hashToken(resumed.parameters.token!)).toBe(back.streamTokenHash);
+    expect(resumed.say?.text).toContain("The assistant is back");
     expect(await card(run, callId)).toMatchObject({ takeover: "missed", takeoverRings: 1 });
-    for (const late of ["accepted", "finished"] as const)
-      expect(await step(late, stopped)).toBe("hang_up");
+    expect(await step("accepted", stopped)).toBe("hang_up");
+    // The ring ended by itself in the same moment: both answers open the same stream.
+    expect(await step("finished", stopped)).toEqual(resumed);
     await expect(stop()).rejects.toMatchObject({ code: "CONFLICT" });
     expect(await row(callId)).toEqual(back);
 
@@ -260,13 +277,33 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     expect((await row(callId)).status).toBe("with_user");
   });
 
-  it("says the call ended when it was hung up before the ring was refused", async () => {
+  it("brings the AI back when the ring ends after the provider failed to stop it", async () => {
+    const { run, calls, callId, takeOver, ring, step } = await connected();
+    await takeOver();
+    const failed = await ring();
+    vi.spyOn(calls.telephony, "redirectCall").mockRejectedValueOnce(lostAnswer());
+    await expect(stopRingingUser(calls, run, callId)).rejects.toThrow("timed out");
+    expect(await step("accepted", failed)).toBe("hang_up");
+    expect(await step("finished", failed)).toMatchObject({
+      parameters: { token: returnToken(callId) },
+    });
+    expect(await row(callId)).toMatchObject({
+      status: "connected",
+      streamTokenHash: hashToken(returnToken(callId)),
+    });
+  });
+
+  it.each([
+    ["The call has ended.", "ended"],
+    ["The AI is still on the call.", "stopped"],
+  ])("says %s when the call was %s before the ring was refused", async (message, by) => {
     const { run, calls, callId, takeOver } = await connected();
     vi.spyOn(calls.telephony, "ringUser").mockImplementationOnce(async () => {
-      await calls.end(run, callId);
+      if (by === "ended") await calls.end(run, callId);
+      else await stopRingingUser(calls, run, callId);
       throw refusal();
     });
-    await expect(takeOver()).rejects.toThrow("The call has ended.");
+    await expect(takeOver()).rejects.toThrow(message);
   });
 
   it("rings nobody while the AI's audio moves to a new stream", async () => {

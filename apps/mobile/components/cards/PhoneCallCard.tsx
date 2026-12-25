@@ -12,7 +12,7 @@ import {
   phoneCallTakenOver,
 } from "@rakazo/i18n/phone-call";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -39,6 +39,10 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const live = phoneCallLive(block);
+  const liveNow = useRef(live);
+  useEffect(() => {
+    liveNow.current = live;
+  }, [live]);
   const seconds = useSecondsSince(
     block.takeover === "joined" ? "joined" : block.status,
     block.status === "connected" || block.status === "on_hold",
@@ -52,9 +56,13 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
   });
   const takeOver = useSave({
     save: (phone: string, send) =>
-      // The server waits up to 15 seconds for the phone network.
+      // The server waits up to 16 seconds for the phone network.
       send("phoneCalls/takeOver", { callId: block.callId, phone }, { timeoutMs: 20_000 }),
-    onFailed: (error, phone) => askPhone(phone, errorText(error, t`Could not take over the call`)),
+    onFailed: (error, phone) => {
+      const title = t`Could not take over the call`;
+      if (liveNow.current) askPhone(phone, errorText(error, title));
+      else Alert.alert(title, errorText(error));
+    },
   });
   const phoneDialog = useTextEditDialog(
     t`Your US or Canadian phone number`,
@@ -70,6 +78,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       send("phoneCalls/stopRinging", { callId: block.callId }, { timeoutMs: 20_000 }),
     onFailed: (error) => Alert.alert(t`Could not stop ringing`, errorText(error)),
   });
+  const ringing = block.takeover === "ringing";
   const missed = phoneCallMissedLine(block);
   const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   function confirmEnd() {
@@ -143,26 +152,23 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       {open && block.lines > 0 ? <PhoneCallTranscript block={block} /> : null}
       {live && !readOnly ? (
         <View style={styles.actions}>
-          {phoneCallCanTakeOver(block) ? (
+          {ringing || phoneCallCanTakeOver(block) ? (
             <NativeActionButton
-              label={t`Take over`}
+              label={ringing ? t`Stop ringing` : t`Take over`}
               prominence="secondary"
               size="compact"
               fill={false}
-              busy={takeOver.pending}
-              onPress={() =>
-                askPhone("", t`Your phone rings. Answer and press 1 to join in place of the AI.`)
-              }
-            />
-          ) : block.takeover === "ringing" ? (
-            <NativeActionButton
-              label={t`Stop ringing`}
-              prominence="secondary"
-              size="compact"
-              fill={false}
-              // Until the phone network has the ring there is nothing to stop.
+              // A ring can be stopped once the phone network has it, and until Stop is answered
+              // it could still end a new ring.
               busy={takeOver.pending || stopRinging.pending}
-              onPress={() => stopRinging.run()}
+              onPress={() =>
+                ringing
+                  ? stopRinging.run()
+                  : askPhone(
+                      "",
+                      t`Your phone rings. Answer and press 1 to join in place of the AI.`,
+                    )
+              }
             />
           ) : null}
           <NativeActionButton

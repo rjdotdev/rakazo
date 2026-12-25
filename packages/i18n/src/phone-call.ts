@@ -27,12 +27,16 @@ export function phoneCallCanTakeOver(
   );
 }
 
-/** What the card says once the user did not join. */
+/** What the card says once the user did not join or could not be reached. */
 export function phoneCallMissedLine(block: PhoneCallBlock): string | undefined {
-  if (!phoneCallLive(block) || block.takeover !== "missed") return undefined;
-  return phoneCallCanTakeOver(block)
+  const { takeover } = block;
+  if (!phoneCallLive(block) || (takeover !== "missed" && takeover !== "unreachable"))
+    return undefined;
+  if (!phoneCallCanTakeOver(block))
+    return t`Your phone was already called three times. The AI is still on the call.`;
+  return takeover === "missed"
     ? t`You did not join, so the AI is still on the call.`
-    : t`Your phone was already called three times. The AI is still on the call.`;
+    : t`Your phone could not be reached, so the AI is still on the call.`;
 }
 
 /**

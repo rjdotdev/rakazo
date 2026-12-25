@@ -22,6 +22,7 @@ import {
 } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, ChevronDown, PhoneOff, PhoneOutgoing } from "lucide-react";
+import type { RefObject } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorDetails } from "../../lib/query/user-error";
@@ -45,11 +46,13 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     closesScreen: true,
     onSaved: () => setConfirmOpen(false),
   });
+  const heading = useRef<HTMLDivElement>(null);
   const [takeOverOpen, setTakeOverOpen] = useState(false);
   const stopRinging = useSave({
     save: (_, rpc) => rpc.phoneCalls.stopRinging({ callId: block.callId }),
     failed: t`Could not stop ringing`,
   });
+  const ringing = block.takeover === "ringing";
   const missed = phoneCallMissedLine(block);
   const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   return (
@@ -58,7 +61,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       data-call-status={block.status}
       className="flex w-full max-w-[440px] flex-col gap-2 px-4 py-3"
     >
-      <div className="flex items-center gap-3">
+      <div ref={heading} tabIndex={-1} className="flex items-center gap-3">
         {live ? (
           <PhoneOutgoing className="size-4 shrink-0 text-success" aria-hidden="true" />
         ) : (
@@ -124,20 +127,16 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
       ) : null}
       {live ? (
         <div className="flex justify-end gap-2">
-          {phoneCallCanTakeOver(block) ? (
-            <Button variant="secondary" size="sm" onClick={() => setTakeOverOpen(true)}>
-              <Trans>Take over</Trans>
-            </Button>
-          ) : block.takeover === "ringing" ? (
-            // The same element as Take over, so the focus its window gives back stays.
+          {ringing || phoneCallCanTakeOver(block) ? (
             <Button
               variant="secondary"
               size="sm"
               focusableWhenDisabled
+              // Until Stop is answered it could still end a new ring.
               disabled={stopRinging.pending}
-              onClick={() => stopRinging.run()}
+              onClick={() => (ringing ? stopRinging.run() : setTakeOverOpen(true))}
             >
-              <Trans>Stop ringing</Trans>
+              {ringing ? <Trans>Stop ringing</Trans> : <Trans>Take over</Trans>}
             </Button>
           ) : null}
           <Button
@@ -153,7 +152,11 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         </div>
       ) : null}
       {takeOverOpen && live ? (
-        <PhoneCallTakeOver callId={block.callId} onClose={() => setTakeOverOpen(false)} />
+        <PhoneCallTakeOver
+          callId={block.callId}
+          heading={heading}
+          onClose={() => setTakeOverOpen(false)}
+        />
       ) : null}
       {confirmOpen ? (
         <ConfirmDialog
@@ -170,14 +173,26 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
 }
 
 /** Asks which phone to ring. The number is used once and never kept. */
-function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () => void }) {
+function PhoneCallTakeOver({
+  callId,
+  heading,
+  onClose,
+}: {
+  callId: string;
+  heading: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
   const { t } = useLingui();
   const id = useId();
   const [phone, setPhone] = useState("");
   const field = useRef<HTMLInputElement>(null);
+  const rings = useRef(false);
   const takeOver = useSave({
     save: (_, rpc) => rpc.phoneCalls.takeOver({ callId, phone }),
-    onSaved: onClose,
+    onSaved: () => {
+      rings.current = true;
+      onClose();
+    },
     // The clicked button was disabled while it ran, which dropped the focus.
     onFailed: () => field.current?.focus(),
   });
@@ -195,6 +210,8 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
       }
       onCancel={onClose}
       onConfirm={() => takeOver.run()}
+      // The button it came from now stops the ring, which a second Enter must not do.
+      finalFocus={() => (rings.current ? heading.current : true)}
     >
       <form
         onSubmit={(event) => {

@@ -47,7 +47,8 @@ export function statusCallbackObservation(params: URLSearchParams) {
 
 /** The dial result carries DialCallStatus and a key press Digits; the first fetch has neither. */
 export function joinStep(params: URLSearchParams): PhoneJoinStep {
-  if (params.has("DialCallStatus")) return "finished";
+  const dialed = params.get("DialCallStatus");
+  if (dialed) return dialed === "failed" ? "unreachable" : "finished";
   return params.get("Digits") === "1" ? "accepted" : "answered";
 }
 

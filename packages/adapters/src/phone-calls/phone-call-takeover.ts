@@ -1,5 +1,10 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import type { BackgroundJobPayloads, PhoneJoinReply, PhoneJoinStep } from "@rakazo/adapter-kit";
+import { randomUUID } from "node:crypto";
+import type {
+  BackgroundJobPayloads,
+  PhoneJoinReply,
+  PhoneJoinStep,
+  PhoneStreamTarget,
+} from "@rakazo/adapter-kit";
 import { phoneCallRecoverJobKey, phoneCallTakeoverJob } from "@rakazo/adapter-kit";
 import { PHONE_CALL_MAX_RINGS } from "@rakazo/contracts";
 import { ClientError, callableNumber, errorStatus } from "@rakazo/core";
@@ -9,7 +14,7 @@ import { bestEffort, getLogger } from "@rakazo/logging";
 import { USER_JOINED_NOTE, USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
 import { appendPhoneCallLines, changePhoneCallCard } from "./phone-call-cards.js";
-import { hashToken } from "./phone-call-identity.js";
+import { hashToken, returnToken } from "./phone-call-identity.js";
 import {
   hangUpProviderCall,
   phoneCallRecoverAt,
@@ -23,6 +28,8 @@ import { takeoverLine } from "./phone-call-takeover-lines.js";
 const NOT_NOW = "This call cannot be taken over right now. Try again in a moment.";
 /** Longer than any ring: the introduction, 30 seconds of ringing and the prompt to press a key. */
 const RING_MS = 90_000;
+/** Ringing the phone and, if that fails, bringing the AI back fit in one request of the app. */
+const PROVIDER_MS = 8_000;
 
 /** Where the provider reports each step of a ring. It signs the whole URL, so it can be trusted. */
 export function phoneTakeoverUrl({ deps }: PhoneCallService, callId: string, ring: string): string {
@@ -48,7 +55,7 @@ export async function takeOverPhoneCall(
   const { jobs } = service.deps;
   // Names this ring and the status to go back to. It fills `streamTokenHash` until the ring ends,
   // so no media stream opens meanwhile and the steps of an earlier ring no longer match.
-  const ring = `${status}:${randomUUID()}`;
+  const ring = `${status}.${randomUUID()}`;
   const started = await change(service, call, {
     // Matching what was just read lets only one of two taps ring the phone. A process moving the
     // AI's audio to a new stream would replace the ring, so that finishes first.
@@ -77,25 +84,34 @@ export async function takeOverPhoneCall(
         introduction: takeoverLine("hold", farLanguage(call)),
         stepUrl: phoneTakeoverUrl(service, callId, ring),
       },
-      AbortSignal.timeout(15_000),
+      AbortSignal.timeout(PROVIDER_MS),
     );
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
-    // Without a clear refusal the phone may be ringing: its steps or the takeover job settle it.
-    if ((errorStatus(error) ?? 500) >= 500) return;
-    const back = await change(service, call, {
-      from: { status: "ringing_user", streamTokenHash: ring },
-      data: { status, streamTokenHash },
-      card: ({ takeoverRings = 1 }) => ({
-        status,
-        takeover: undefined,
-        takeoverRings: takeoverRings - 1,
-      }),
-    });
-    await renewPhoneCallRecovery(service.deps, callId);
+    if ((errorStatus(error) ?? 500) < 500) {
+      await change(service, call, {
+        from: { status: "ringing_user", streamTokenHash: ring },
+        data: { status, streamTokenHash },
+        card: ({ takeoverRings = 1 }) => ({
+          status,
+          takeover: undefined,
+          takeoverRings: takeoverRings - 1,
+        }),
+      });
+      await renewPhoneCallRecovery(service.deps, callId);
+    } else {
+      // Without a clear refusal the phone may ring all the same, so the ring counts.
+      const ended = await bestEffort(
+        "end a ring that failed to start",
+        endRing(service, { callId, ring, externalId }, "unreachable"),
+      );
+      // They joined, stopped it or hung up meanwhile.
+      if (ended === false) return;
+    }
+    const live = await findCall(service, { id: callId, status: { not: "ended" } });
     throw new ClientError(
       "CONFLICT",
-      back
+      live
         ? "Your phone could not be called. The AI is still on the call. Try again."
         : "The call has ended.",
     );
@@ -118,7 +134,7 @@ export async function stopRingingUser(
   callId: string,
 ): Promise<void> {
   const { externalId, streamTokenHash: ring } = await findOwnCall(service, actor, callId);
-  if (!externalId || !(await endRing(service, { callId, ring, externalId })))
+  if (!externalId || !(await endRing(service, { callId, ring, externalId }, "missed")))
     throw new ClientError("CONFLICT", "Your phone is not ringing.");
 }
 
@@ -129,48 +145,77 @@ export async function phoneTakeoverStep(
   step: PhoneJoinStep,
   ring: string,
 ): Promise<PhoneJoinReply> {
+  if (step === "finished" || step === "unreachable") {
+    const back = await closeRing(service, callId, ring, step === "finished" ? "missed" : step);
+    if (back) return back;
+    const now = await findCall(service, {
+      id: callId,
+      status: { not: "ended" },
+      ...NO_PENDING_HANGUP,
+    });
+    // The user was on the call and hung up, or the call is ending.
+    if (!now || now.streamTokenHash === ring) return "hang_up";
+    // An old ring must not end the call: the AI is back, or a newer ring redirects the call.
+    return now.streamTokenHash === hashToken(returnToken(callId))
+      ? returnStream(service, now)
+      : "wait";
+  }
   const call = await findCall(service, { id: callId, streamTokenHash: ring });
   if (!call) return "hang_up";
   if (step === "answered")
     return call.status === "ringing_user"
       ? { ask: takeoverLine("join", call.user.locale) }
       : "hang_up";
-  if (step === "accepted") {
-    const joined = await change(service, call, {
-      from: { status: { in: TAKEN_OVER }, streamTokenHash: ring },
-      data: { status: "with_user" },
-      card: () => ({ takeover: "joined" }),
-      note: USER_JOINED_NOTE,
-    });
-    return joined ? "join" : "hang_up";
-  }
-  // Only a key press joins them. The provider reports voicemail as an answered call too.
-  const token = randomBytes(32).toString("base64url");
-  const status = ring.startsWith("on_hold:") ? "on_hold" : "connected";
-  const resumed = await change(service, call, {
-    from: { status: "ringing_user", streamTokenHash: ring },
-    data: { status, streamTokenHash: hashToken(token) },
-    card: () => ({ status, takeover: "missed" }),
-    note: USER_MISSED_NOTE,
+  const joined = await change(service, call, {
+    from: { status: { in: TAKEN_OVER }, streamTokenHash: ring },
+    data: { status: "with_user" },
+    card: () => ({ takeover: "joined" }),
+    note: USER_JOINED_NOTE,
   });
-  if (!resumed) return "hang_up";
-  // The recover job must not redirect the call before the new stream starts.
-  await renewPhoneCallRecovery(service.deps, callId);
+  return joined ? "join" : "hang_up";
+}
+
+/** Where the AI comes back to the call, which the far end hears first. */
+function returnStream(service: PhoneCallService, call: TakeoverCall): PhoneStreamTarget {
   return {
     say: takeoverLine("back", farLanguage(call)),
     url: service.streamUrl(),
-    parameters: { callId, token },
+    parameters: { callId: call.id, token: returnToken(call.id) },
   };
 }
 
-/** Ends an open ring as missed and points the call at the AI. False when it was not open. */
+/** Gives the call of an open ring back to the AI. Undefined when the ring was not open. */
+async function closeRing(
+  service: PhoneCallService,
+  callId: string,
+  ring: string,
+  takeover: "missed" | "unreachable",
+): Promise<PhoneStreamTarget | undefined> {
+  const call = await findCall(service, { id: callId, streamTokenHash: ring });
+  if (!call) return undefined;
+  const status = ring.startsWith("on_hold.") ? "on_hold" : "connected";
+  // Only a key press joins them. The provider reports voicemail as an answered call too.
+  const closed = await change(service, call, {
+    from: { status: "ringing_user", streamTokenHash: ring },
+    data: { status, streamTokenHash: hashToken(returnToken(callId)) },
+    card: () => ({ status, takeover }),
+    note: USER_MISSED_NOTE,
+  });
+  if (!closed) return undefined;
+  // The recover job must not redirect the call before the new stream starts.
+  await renewPhoneCallRecovery(service.deps, callId);
+  return returnStream(service, call);
+}
+
+/** Closes an open ring and points the call at the AI. False when the ring was not open. */
 async function endRing(
   service: PhoneCallService,
   { callId, ring, externalId }: BackgroundJobPayloads["phone_call.takeover"],
+  takeover: "missed" | "unreachable",
 ): Promise<boolean> {
-  const reply = await phoneTakeoverStep(service, callId, "finished", ring);
-  if (typeof reply === "string" || !("url" in reply)) return false;
-  await service.telephony.redirectCall(externalId, reply, AbortSignal.timeout(15_000));
+  const back = await closeRing(service, callId, ring, takeover);
+  if (!back) return false;
+  await service.telephony.redirectCall(externalId, back, AbortSignal.timeout(PROVIDER_MS));
   return true;
 }
 
@@ -189,7 +234,7 @@ export async function watchPhoneTakeover(
   if (call.streamTokenHash !== ring || call.status === "ended") return;
   // Settles a call the provider already ended.
   await service.recover(callId);
-  if (!(await endRing(service, watch)))
+  if (!(await endRing(service, watch, "missed")))
     await service.deps.jobs.enqueue(phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
 }
 

@@ -181,7 +181,9 @@ export class TwilioTelephonyProvider implements TelephonyProvider {
     // A document that ends without hanging up connects the two sides.
     if (reply === "join") return twimlResponse("<Response/>");
     if (reply === "hang_up") return twimlResponse("<Response><Hangup/></Response>");
-    if ("url" in reply) return twimlResponse(streamTwiml(reply, reply.say));
+    // Longer than any ring: by then something redirected the call.
+    if (reply === "wait") return twimlResponse('<Response><Pause length="120"/></Response>');
+    if ("url" in reply) return twimlResponse(streamTwiml(reply));
     // Any key posts back to the same URL, even #, which by default only submits earlier digits.
     // Voicemail presses none and is hung up.
     return twimlResponse(
@@ -282,7 +284,7 @@ function sayTwiml({ text, language }: PhoneSpokenLine) {
   return `<Say language="${escapeXml(language)}">${escapeXml(text)}</Say>`;
 }
 
-function streamTwiml({ url, parameters }: PhoneStreamTarget, say?: PhoneSpokenLine) {
+function streamTwiml({ url, parameters, say }: PhoneStreamTarget) {
   const target = new URL(url);
   if (target.protocol !== "wss:" || target.search || target.hash) {
     throw new Error("A phone media stream needs a wss URL without a query string");

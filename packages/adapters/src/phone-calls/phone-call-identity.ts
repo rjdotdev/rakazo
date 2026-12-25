@@ -1,4 +1,5 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { resolveEncryptionKey } from "@rakazo/core/node/secrets-guard";
 
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
@@ -9,6 +10,16 @@ export function phoneCallTokenMatches(token: string, storedHash: string): boolea
   const given = Buffer.from(hashToken(token), "hex");
   const stored = Buffer.from(storedHash, "hex");
   return given.length === stored.length && timingSafeEqual(given, stored);
+}
+
+/**
+ * The media secret the AI comes back with after a takeover. It is the same each time, so every
+ * answer that brings the AI back opens the same stream, in whatever order they arrive.
+ */
+export function returnToken(callId: string): string {
+  return createHmac("sha256", resolveEncryptionKey())
+    .update(`phone-call-return:${callId}`)
+    .digest("base64url");
 }
 
 /** The call's id, derived from the approved tool call so a retried step finds the same call. */

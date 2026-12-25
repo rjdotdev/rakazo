@@ -122,6 +122,7 @@ describe("TwilioTelephonyProvider", () => {
     const { twilio, requests } = provider([
       [200, { sid: CALL, status: "in-progress" }],
       [400, { code: 21220 }],
+      [200, { sid: CALL, status: "in-progress" }],
     ]);
     const stepUrl = "https://rakazo.example/api/phone-calls/events/take-over?call=call-1";
     const spoken = (text: string) => ({ text, language: "es-MX" });
@@ -149,6 +150,7 @@ describe("TwilioTelephonyProvider", () => {
     expect(read(`CallSid=${CALL}&Digits=2`)).toBe("answered");
     // Twilio reports a screened voicemail as completed too.
     expect(read(`CallSid=${CALL}&DialCallStatus=completed`)).toBe("finished");
+    expect(read(`CallSid=${CALL}&DialCallStatus=failed`)).toBe("unreachable");
     expect(read("Digits=1", stepUrl.replace("call-1", "call-2"))).toBe("invalid");
 
     expect(twilio.joinResponse({ ask: spoken("Press 1") }).body).toMatch(
@@ -157,7 +159,8 @@ describe("TwilioTelephonyProvider", () => {
     expect(twilio.joinResponse("join").body).not.toContain("Hangup");
     expect(twilio.joinResponse("hang_up").body).toContain("<Hangup/>");
     // The far end hears that the assistant is back before the stream resumes.
-    expect(twilio.joinResponse({ ...stream, say: spoken("Back & ready") }).body).toContain(
+    await twilio.redirectCall(CALL, { ...stream, say: spoken("Back & ready") }, signal);
+    expect(requests.at(-1)!.form.get("Twiml")).toContain(
       '<Response><Say language="es-MX">Back &amp; ready</Say><Connect><Stream',
     );
   });
