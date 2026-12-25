@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Agent } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type {
@@ -9,6 +10,7 @@ import type {
   ModelCallObserver,
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
+import { OPENAI_COMPATIBLE_PROVIDER_ID } from "@rakazo/contracts";
 import { MODEL_IMAGE_INPUT_ERROR, normalizeRunError } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
 import { deliverFinishedShells } from "../../computers/sandbox/shell-command-stream.js";
@@ -46,13 +48,12 @@ import {
   thinkingLevelFor,
 } from "./pi-runtime-models.js";
 import { createTurnOutput } from "./pi-runtime-output.js";
-import { captureTurnTranscript } from "./pi-runtime-transcript.js";
+import { captureTurnTranscript, captureVisibleHistoryPrefix } from "./pi-runtime-transcript.js";
 import { preparePiTurn } from "./pi-runtime-turn.js";
 import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
 import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
-import { RunChecklist } from "./tools/checklist.js";
 import {
   COMPUTER_MODE_TOOLS,
   computerTarget,
@@ -264,10 +265,6 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           : undefined;
         const host: ToolHost = {
-          checklist:
-            request.checklist && (!saved || saved.checklist)
-              ? new RunChecklist(saved?.checklist)
-              : undefined,
           queue,
           context,
           modelFetch: this.modelFetch,
@@ -413,6 +410,30 @@ export class PiAgentRuntime implements AgentRuntime {
             let accepted = false;
             if (prepared.hasCurrentImages && !target.model.input.includes("image")) {
               throw new Error(MODEL_IMAGE_INPUT_ERROR);
+            }
+            // Scope the session after fallback selects the connection, independently of history.
+            const config = target.config;
+            if (
+              config.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
+              config.cacheCapabilities?.sessionAffinity
+            ) {
+              const sessionId = createHash("sha256")
+                .update(
+                  JSON.stringify([
+                    context?.spaceId,
+                    context?.userId,
+                    request.threadId,
+                    request.botId,
+                    config.connectionId,
+                    config.baseUrl,
+                  ]),
+                )
+                .digest("hex");
+              options = {
+                ...options,
+                sessionId,
+                headers: { "x-session-id": sessionId, ...options?.headers },
+              };
             }
             return withPiThinkingActivity(
               reliableModelStream(
@@ -675,8 +696,7 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
-              const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
-              if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
+              if (next) agent.steer({ role: "user", content: next.content, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A
             // follow-up waits until the model stops and then costs one model turn each.
@@ -754,11 +774,7 @@ export class PiAgentRuntime implements AgentRuntime {
             turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
-          return {
-            ...checkpoint,
-            checklist: host.checklist?.state,
-            cacheProof: contextPolicy.checkpointProof(),
-          };
+          return { ...checkpoint, cacheProof: contextPolicy.checkpointProof() };
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
@@ -891,6 +907,19 @@ export class PiAgentRuntime implements AgentRuntime {
           getLogger().info("model.turn_transcript_skipped", {
             reason: budgetExceeded ? "budget" : "tool-terminated",
           });
+        }
+        if (
+          request.onVisibleTurnCache &&
+          request.sourceMessageId &&
+          !host.pausePending &&
+          !budgetExceeded
+        ) {
+          const hint = captureVisibleHistoryPrefix(
+            sentContext?.context.messages,
+            request.sourceMessageId,
+            contextPolicy.turnCache(),
+          );
+          if (hint) request.onVisibleTurnCache(hint);
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {

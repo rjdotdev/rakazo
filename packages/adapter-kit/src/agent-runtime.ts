@@ -236,6 +236,10 @@ export interface AgentRunRequest {
    * connection has not set an explicit retention mode (for routines whose next run is 6–55m away).
    */
   preferLongAnthropicCache?: boolean;
+  /** Verified visible-history prefix hint (digests only) for non-tool-replaying runs. */
+  visibleTurnCache?: string;
+  /** Called with a visible-history prefix hint after a non-tool-replaying run finishes. */
+  onVisibleTurnCache?: (hint: string) => void;
   history: Array<{
     id?: string;
     createdAt?: string;
@@ -293,8 +297,6 @@ export interface AgentRunRequest {
   resumeFromCheckpoint?: string;
   /** Opaque runtime transcript, persisted only on the server. */
   turnCheckpoint?: string;
-  /** Offer a checklist scoped to this run. */
-  checklist?: boolean;
   /** Cheap per-call capture; serialize only when persisting that call’s human pause. */
   onCheckpoint?: (capture: () => string, executionId: string) => Promise<void>;
   /**
