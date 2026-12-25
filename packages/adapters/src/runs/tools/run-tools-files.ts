@@ -97,7 +97,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   };
 }
 
-export async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
+async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
   const threadId = ctx.source.conversationThreadId;
   if (!threadId || threadId === ctx.thread.id) return ctx.thread.groupId ?? undefined;
   const conversation = await ctx.deps.prisma.thread.findFirst({
@@ -650,15 +650,14 @@ export const fileTools: ToolHandlers = {
 };
 
 /**
- * Saves a file and posts it, after any `earlier` files, with the call's result. They commit
- * together, so a retry cannot post twice.
+ * Saves a file and posts it with the call's result. They commit together, so a retry cannot post
+ * twice.
  */
 export async function postFile(
   ctx: RunContext,
   call: ToolCall,
   file: { path: string; bytes: Uint8Array; name?: string; description?: string },
   result: (artifactId: string) => object,
-  earlier: AttachmentBlock[] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
   // Background runs post no message (publishMessage drops attachment blocks).
@@ -679,7 +678,7 @@ export async function postFile(
             tx,
             run,
             "bot",
-            [...earlier, messageBlockForArtifact(artifact)],
+            [messageBlockForArtifact(artifact)],
             run.trigger === "bot_message" ? false : undefined,
             undefined,
             false,

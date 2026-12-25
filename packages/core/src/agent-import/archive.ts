@@ -281,7 +281,7 @@ function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
 
 let crcTable: Uint32Array | undefined;
 
-export function crc32(bytes: Uint8Array): number {
+function crc32(bytes: Uint8Array): number {
   if (!crcTable) {
     crcTable = new Uint32Array(256);
     for (let index = 0; index < 256; index += 1) {

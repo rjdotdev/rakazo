@@ -144,15 +144,13 @@ postgres("make_deck (PostgreSQL)", () => {
   const title = { layout: "title", title: "Garden plan" };
   const slides = [title, { layout: "bullets", title: "Why", bullets: ["The roof is empty"] }];
 
-  it("posts one message with a sample of each style", async () => {
+  it("posts one picture with a sample of each style", async () => {
     expect(await makeDeck({ title: "Garden", slides })).toEqual({
       ok: true,
       samples: ["Clean", "Bold", "Warm"],
     });
     expect((await state()).messages).toEqual([
-      ["Clean", "Bold", "Warm"].map((style) =>
-        expect.objectContaining({ kind: "image", name: `Slide sample ${style}.png` }),
-      ),
+      [expect.objectContaining({ kind: "image", name: "Slide samples.png" })],
     ]);
   });
 
@@ -233,6 +231,19 @@ postgres("make_deck (PostgreSQL)", () => {
   it("asks for a style where nobody can pick one", async () => {
     expect(await makeDeck({ title: "A", slides }, { trigger: "tickets" })).toMatchObject({
       error: expect.stringContaining("pass one"),
+    });
+  });
+
+  it("refuses a deck a person uploaded, which can hold their edits", async () => {
+    const { artifactId } = await makeDeck({ title: "Sent", style: "Clean", slides });
+    const upload = await fixture(async () => {
+      const { id: _, ...sent } = await prisma.artifact.findUniqueOrThrow({
+        where: { id: artifactId },
+      });
+      return prisma.artifact.create({ data: { ...sent, name: "Edited.pptx", runId: null } });
+    });
+    expect(await makeDeck({ artifactId: upload.id })).toMatchObject({
+      error: expect.stringContaining("edited since"),
     });
   });
 

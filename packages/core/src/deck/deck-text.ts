@@ -15,24 +15,12 @@ const BOLD =
   "278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584"
     .split(" ")
     .map(Number);
-// Common punctuation; both weights take the bold width.
-const PUNCTUATION: Record<string, number> = {
-  "‘": 278,
-  "’": 278,
-  "“": 500,
-  "”": 500,
-  "–": 556,
-  "€": 556,
-  "•": 350,
-  "·": 333,
-  ß: 611,
-};
 
 /** Never narrower than the drawn text, except by the spare width fitText keeps. */
 export function textWidth(text: string, size: number, bold: boolean): number {
   let width = 0;
   for (const char of text.normalize("NFD")) {
-    const known = (bold ? BOLD : REGULAR)[char.codePointAt(0)! - 32] ?? PUNCTUATION[char];
+    const known = (bold ? BOLD : REGULAR)[char.codePointAt(0)! - 32];
     if (known !== undefined) width += known;
     // NFD splits a Korean syllable into letters; its first letter counts for the whole.
     else if (/[\p{Mark}\p{Default_Ignorable_Code_Point}\u1160-\u11ff]/u.test(char)) continue;

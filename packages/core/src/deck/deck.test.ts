@@ -69,13 +69,14 @@ describe("placeDeck", () => {
   });
 });
 
+const picture = {
+  mimeType: "image/png" as const,
+  bytes: Uint8Array.of(1, 2, 3),
+  width: 4,
+  height: 3,
+};
+
 describe("deck file", () => {
-  const picture = {
-    mimeType: "image/png" as const,
-    bytes: Uint8Array.of(1, 2, 3),
-    width: 4,
-    height: 3,
-  };
   const deck: Deck = {
     style: "Bold",
     slides: DeckSlidesSchema.parse([
@@ -110,19 +111,12 @@ describe("deck file", () => {
     expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["141B34", "FFFFFF", "FFFFFF"]);
   });
 
-  it("reads nothing from a file changed outside make_deck", async () => {
-    const parts = unzipSync(await write());
-    const slide = "ppt/slides/slide3.xml";
-    const edited = strToU8(strFromU8(parts[slide]!).replace("Soil", "Loam"));
-    expect(readDeckFile(zipSync({ ...parts, [slide]: edited }))).toBeUndefined();
-  });
-
   it("reads nothing from another file or an oversized data part", async () => {
     const parts = unzipSync(await write());
     const { "customXml/item1.xml": data, ...others } = parts;
     expect(readDeckFile(zipSync(others))).toBeUndefined();
     expect(readDeckFile(strToU8("not a zip"))).toBeUndefined();
-    const padded = strFromU8(data!).replace("</deck>", `${" ".repeat(3 * 1024 * 1024)}</deck>`);
+    const padded = strFromU8(data!).replace("</deck>", `${" ".repeat(51 * 1024 * 1024)}</deck>`);
     expect(
       readDeckFile(zipSync({ ...parts, "customXml/item1.xml": strToU8(padded) })),
     ).toBeUndefined();
@@ -134,25 +128,23 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
     { layout: "title", title: "Garden & план", text: "屋上庭園" },
     bullets("ग्राहक"),
   );
-  const svg = deckSampleSvg(slides, "Clean");
+  const svg = deckSampleSvg([{ name: "Clean", slides }]);
   expect(svg).toContain("Garden &amp; план");
   expect(svg).not.toContain("屋");
   // Marks take no width: four letters at 22 points.
   expect(svg).toMatch(/width="88" [^>]*opacity="0.5"/);
-  // Mobile crops pictures of other proportions.
-  expect(svg).toContain('width="960" height="1440"');
 });
 
 it("writes and draws Hebrew and Arabic slides from the right", async () => {
   const deck: Deck = {
     style: "Clean",
-    slides: [{ layout: "bullets", title: "תוכנית", bullets: ["הגג ריק."], right: ["CRM"] }],
+    slides: [{ layout: "picture", title: "תוכנית", bullets: ["הגג ריק."], picture: "map" }],
   };
   const { slides } = placeDeck(deck);
-  const [first, second] = textShapes(slides[0]!.shapes).slice(1);
-  expect(first!.x).toBeGreaterThan(second!.x);
-  expect(deckSampleSvg(slides, "Clean").match(/direction="rtl"/g)).toHaveLength(5);
-  const file = unzipSync(await writeDeckFile("Plan", deck, slides, {}));
+  const [text, beside] = slides[0]!.shapes.slice(-2);
+  expect(text!.x).toBeGreaterThan(beside!.x);
+  expect(deckSampleSvg([{ name: "Clean", slides }]).match(/direction="rtl"/g)).toHaveLength(3);
+  const file = unzipSync(await writeDeckFile("Plan", deck, slides, { map: picture }));
   const xml = strFromU8(file["ppt/slides/slide1.xml"]!);
-  expect(xml.match(/<a:pPr rtl="1" {2}algn="r"/g)).toHaveLength(3);
+  expect(xml.match(/<a:pPr rtl="1" {2}algn="r"/g)).toHaveLength(2);
 });

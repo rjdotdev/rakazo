@@ -365,21 +365,7 @@
       "development": "./src/plot/chart-runtime.ts",
       "default": "./src/plot/chart-runtime.ts"
     },
-    "./deck": {
-      "types": "./src/deck/deck.ts",
-      "development": "./src/deck/deck.ts",
-      "default": "./src/deck/deck.ts"
-    },
-    "./deck-file": {
-      "types": "./src/deck/deck-file.ts",
-      "development": "./src/deck/deck-file.ts",
-      "default": "./src/deck/deck-file.ts"
-    },
-    "./deck-sample": {
-      "types": "./src/deck/deck-sample.ts",
-      "development": "./src/deck/deck-sample.ts",
-      "default": "./src/deck/deck-sample.ts"
-    },
+    "./deck/*": "./src/deck/*.ts",
     "./plot-catalog": {
       "types": "./src/plot/plot-catalog.ts",
       "development": "./src/plot/plot-catalog.ts",
