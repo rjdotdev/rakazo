@@ -62,8 +62,8 @@ export async function attachWorkspaceFileToThread(
     name?: string;
     description?: string;
     /**
-     * The first version's id when this changes a file: it is saved as "Plan v2.pptx". Null for a
-     * new file. Either way a name another file has becomes the next free one, "Plan 2.pptx".
+     * The first version's id when this changes a file of this chat: it is saved as "Plan v2.pptx".
+     * Null for a new file: a name another file has becomes the next free one, "Plan 2.pptx".
      * Unset, a file joins the versions of any file with its name.
      */
     versionOf?: string | null;
@@ -112,28 +112,27 @@ export async function attachWorkspaceFileToThread(
     }
     const last = rows.at(-1)!;
     last.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
-    const { name: stem, ext } = path.posix.parse(last.name);
+    const ext = path.posix.extname(last.name);
+    const stem = last.name.slice(0, last.name.length - ext.length);
     // Concurrent runs in one thread contend for its sequence counters when onAttached posts
     // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
+    const { versionOf } = input;
     const saveAs = (name: string) =>
       withTransactionRetry(() =>
         withResolvedArtifactVersion(
           deps.prisma,
-          { ...owner, name },
+          { ...owner, name: `${name}${ext}`, versionOf },
           async (tx, version) => {
-            const { versionOf } = input;
             const change = version.version > 1;
-            if (change && versionOf !== undefined && version.rootArtifactId !== versionOf)
-              return undefined;
+            if (change && versionOf === null) return undefined;
             const earlier: Artifact[] = [];
             for (const row of rows.slice(0, -1)) {
               const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
-            const savedName =
-              change && versionOf ? name.replace(/(\.\w+)?$/, ` v${version.version}$1`) : name;
+            const saved = change && versionOf ? `${name} v${version.version}` : name;
             const artifact = await tx.artifact.create({
-              data: { ...last, name: savedName, ...version },
+              data: { ...last, name: `${saved}${ext}`, ...version },
             });
             await input.onAttached?.(tx, artifact, earlier);
             mayHaveCommitted = true;
@@ -144,8 +143,8 @@ export async function attachWorkspaceFileToThread(
           THREAD_LOCK_TRANSACTION_OPTIONS,
         ),
       );
-    let saved = await saveAs(last.name);
-    for (let n = 2; !saved; n += 1) saved = await saveAs(`${stem} ${n}${ext}`);
+    let saved = await saveAs(stem);
+    for (let n = 2; !saved; n += 1) saved = await saveAs(`${stem} ${n}`);
     return saved;
   };
   const row = await save().catch(async (error) => {

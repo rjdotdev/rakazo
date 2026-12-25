@@ -46,7 +46,7 @@ import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
+import { loadTeamChatReply, sentFiles } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
@@ -669,7 +669,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
 
   /**
    * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
-   * its message came from with where the owner answers it in the app.
+   * its message came from with where the owner answers it in the app. The files posted before a
+   * request go first, under the keys the final reply uses, as it can be about them.
    */
   private async recordTeamChatAsks(run: {
     id: string;
@@ -696,7 +697,11 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    const rows = waiting.flatMap((reply) => {
+    const files = await this.teamChatFiles(
+      { silent: false, files: sentFiles(waiting) },
+      conversation.provider,
+    );
+    const asked = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const body = extractText(asks, new Set(), { asks: true, appUrl });
       const key = `external-message:${message.id}:ask:${reply.id}`;
@@ -708,7 +713,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         sourceMessageId: reply.id,
       }));
     });
-    if (rows.length === 0) return undefined;
+    if (asked.length === 0) return undefined;
+    const rows = [...teamChatFileRows(files, `external-message:${message.id}`, threadId), ...asked];
     const lane = { identityId: null, threadId };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       // The run the message started holds it while it records, so a final reply that claims it
@@ -792,7 +798,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * 1:1 path, so a provider this process has not loaded yet still gets its files.
    */
   private async teamChatFiles(
-    reply: TeamChatReply | undefined,
+    reply: Pick<TeamChatReply, "silent" | "files"> | undefined,
     provider: string,
   ): Promise<TeamChatReply["files"]> {
     if (reply?.silent || !reply?.files.length) return [];

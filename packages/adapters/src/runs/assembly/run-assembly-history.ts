@@ -62,7 +62,7 @@ function historyTurn(
   const { blocks, intact } = readMessageBlocks(message);
   if (!intact || !blocks.length) return;
   const files = blocks.flatMap((block) =>
-    block.kind === "file" || block.kind === "image" ? [block.name] : [],
+    block.kind === "file" || block.kind === "image" ? [block.artifactId] : [],
   );
   if (files.length === blocks.length) return { runId, kind: "outbound", files } as const;
   if (blocks.length !== 1) return;

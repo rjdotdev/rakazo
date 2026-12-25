@@ -80,7 +80,7 @@ export function wrapText(
   return { lines: [...lines, current.trimEnd()], tooWide };
 }
 
-/** The largest size at which the paragraphs fit the box, or the lines they take and may take. */
+/** The largest size at which the paragraphs fit the box, or how much of them fits at the smallest. */
 export function fitText(
   texts: string[],
   box: { w: number; h: number },
@@ -88,14 +88,18 @@ export function fitText(
   { bold = false, bulleted = false }: { bold?: boolean; bulleted?: boolean },
 ):
   | { size: number; gap: number; paragraphs: { text: string; lines: string[] }[] }
-  | { lines: number; most: number } {
-  let over = { lines: 0, most: 0 };
+  | { lines: number; most: number; whole: number } {
+  let over = { lines: 0, most: 0, whole: 0 };
   for (const size of sizes) {
     const width = box.w - (bulleted ? bulletIndent(size) : 0);
     const checked = texts.map((text) => wrapText(text, width * CHECKED_WIDTH, size, bold));
     const lines = checked.reduce((sum, { lines }) => sum + lines.length, 0);
-    const most = Math.floor((box.h - (texts.length - 1) * paragraphGap(size)) / lineHeight(size));
-    if (lines <= most && !checked.some(({ tooWide }) => tooWide))
+    let bottom = -paragraphGap(size);
+    const cut = checked.findIndex(({ lines }) => {
+      bottom += paragraphGap(size) + lines.length * lineHeight(size);
+      return bottom > box.h;
+    });
+    if (cut < 0 && !checked.some(({ tooWide }) => tooWide))
       return {
         size,
         // Spare height goes between the paragraphs, up to about a line.
@@ -105,7 +109,11 @@ export function fitText(
         ),
         paragraphs: texts.map((text) => ({ text, lines: wrapText(text, width, size, bold).lines })),
       };
-    over = { lines, most };
+    over = {
+      lines,
+      most: Math.floor(box.h / lineHeight(size)),
+      whole: cut < 0 ? texts.length : cut,
+    };
   }
   return over;
 }

@@ -97,7 +97,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   };
 }
 
-async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
+export async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
   const threadId = ctx.source.conversationThreadId;
   if (!threadId || threadId === ctx.thread.id) return ctx.thread.groupId ?? undefined;
   const conversation = await ctx.deps.prisma.thread.findFirst({
@@ -606,7 +606,12 @@ export const fileTools: ToolHandlers = {
       return call.finish({ error: redactSecrets(error, ctx.secrets), ...pathResult });
     };
     let shown: ReturnType<typeof attachedText> = {};
-    const result = (artifactId: string) => ({ ok: true, artifactId, ...pathResult, ...shown });
+    const result = ({ id }: { id: string }) => ({
+      ok: true,
+      artifactId: id,
+      ...pathResult,
+      ...shown,
+    });
     try {
       let bytes: Uint8Array;
       if (screenshot) {
@@ -660,7 +665,7 @@ export async function postFile(
     AttachInput,
     "name" | "description" | "versionOf"
   >,
-  result: (artifactId: string, name: string) => object,
+  result: (saved: { id: string; name: string }, earlier: { id: string; name: string }[]) => object,
   earlier: { filePath: string; bytes: Uint8Array }[] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
@@ -669,39 +674,36 @@ export async function postFile(
   const background = isBackgroundRunTrigger(run.trigger);
   const lease = runLeaseFor(deps, run.id);
   let committed: Awaited<ReturnType<typeof persistMessageInTransaction>> | undefined;
-  const saved = await saveWorkspaceFile(
+  let posted: object | undefined;
+  await saveWorkspaceFile(
     ctx,
     call,
     filePath,
     bytes,
     { botId: bot.id, groupId: await artifactGroupId(ctx) },
     { ...meta, earlier },
-    background
-      ? undefined
-      : async (tx, artifact, before) => {
-          committed = await persistMessageInTransaction(
-            tx,
-            run,
-            "bot",
-            [...before, artifact].map(messageBlockForArtifact),
-            run.trigger === "bot_message" ? false : undefined,
-            undefined,
-            false,
-            lease,
-          );
-          if (
-            call.applied &&
-            !(await call.persistEffectResult(result(artifact.id, artifact.name), tx))
-          ) {
-            throw new AttachmentEffectChangedError();
-          }
-        },
+    async (tx, artifact, before) => {
+      posted = result(artifact, before);
+      if (background) return;
+      committed = await persistMessageInTransaction(
+        tx,
+        run,
+        "bot",
+        [...before, artifact].map(messageBlockForArtifact),
+        run.trigger === "bot_message" ? false : undefined,
+        undefined,
+        false,
+        lease,
+      );
+      if (call.applied && !(await call.persistEffectResult(posted, tx))) {
+        throw new AttachmentEffectChangedError();
+      }
+    },
   );
   if (committed)
     await deps.events
       .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
       .catch((error) => getLogger().error("thread message realtime notification", error));
-  const posted = result(saved.artifactId, saved.block.name);
   return background ? call.finish(posted) : posted;
 }
 

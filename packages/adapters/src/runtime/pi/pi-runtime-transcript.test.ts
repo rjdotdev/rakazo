@@ -1115,27 +1115,22 @@ describe("stored turn safety", () => {
     expect(other).not.toContain("Page text");
   });
 
-  it("leaves a sent file's marker out of the bot's replayed replies, as its call names the file", () => {
+  describe("a sent file's marker", () => {
     const marker = "[file: Plan.pptx (application/pdf, 9 bytes)]";
-    const steps = [
-      {
-        label: "Making slides",
-        tool: "make_deck",
-        count: 1,
-        calls: [{ result: "Plan.pptx sent" }],
-      },
-    ];
-    const replay = (reply: object) =>
+    const sent = '{"ok":true,"artifactId":"plan-1"}';
+    const step = (tool: string, call: object) => ({ label: tool, tool, count: 1, calls: [call] });
+    const replay = (reply: object, between: AgentRunRequest["history"] = []) =>
       JSON.stringify(
         toHistory(
           [
-            { id: "ask", role: "user", content: "Make slides." },
+            { id: "ask", role: "user", content: "Send Plan.pptx, artifactId plan-1." },
             {
               id: "file",
               role: "assistant",
               content: marker,
-              turn: { runId: "own", kind: "outbound", files: ["Plan.pptx"] },
+              turn: { runId: "own", kind: "outbound", files: ["plan-1"] },
             },
+            ...between,
             {
               id: "reply",
               role: "assistant",
@@ -1146,17 +1141,54 @@ describe("stored turn safety", () => {
           ],
           "",
           undefined,
-          new Set(["make_deck"]),
+          new Set(["make_deck", "shell"]),
         ),
       );
-    for (const reply of [
-      { transcript: turn("make_deck", "Plan.pptx sent") },
-      { segments: [{ steps }, { text: "Done." }] },
-    ]) {
-      expect(replay(reply)).toContain("Plan.pptx sent");
-      expect(replay(reply)).not.toContain(marker);
-    }
-    expect(replay({})).toContain(marker);
+    const message = { id: "second", role: "user" as const, content: "And hurry." };
+
+    it("is left out of the bot's replayed replies when a shown result names the file", () => {
+      for (const reply of [
+        { transcript: turn("make_deck", sent) },
+        { segments: [{ steps: [step("make_deck", { result: sent })] }, { text: "Done." }] },
+      ]) {
+        expect(replay(reply)).toContain("artifactId");
+        expect(replay(reply)).not.toContain(marker);
+      }
+    });
+
+    const batch = step("make_deck", { viaCodeMode: true, result: sent });
+    it.each<[string, object, AgentRunRequest["history"]?]>([
+      ["a reply without its steps", {}],
+      [
+        "a batch and a look at a picture",
+        { segments: [{ steps: [batch, step("shell", { result: "[image not kept]" })] }] },
+      ],
+      ["a batch and a second message", { segments: [{ steps: [batch] }] }, [message]],
+      [
+        "a batch whose connector is no longer offered",
+        {
+          transcript: turn("gone_batch", sent),
+          segments: [{ steps: [step("gone_batch", { result: "[result not kept]" })] }],
+        },
+      ],
+      [
+        "45 calls and a second message",
+        {
+          transcript: turn("make_deck", sent),
+          segments: [
+            {
+              steps: [
+                ...Array.from({ length: 44 }, () => step("shell", { result: "ok" })),
+                step("make_deck", { result: sent }),
+              ],
+            },
+          ],
+        },
+        [message],
+      ],
+    ])("stays after %s", (_scene, reply, between) => {
+      expect(replay(reply, between)).toContain(marker);
+    });
   });
 
   it("replays a turn without the usage its own request recorded", () => {

@@ -34,6 +34,8 @@ export async function resolveNextArtifactVersion(
     groupId?: string | null;
     memberUserId?: string | null;
     name: string;
+    /** The first version's id: the next version of that file, whatever its name and bot. */
+    versionOf?: string | null;
   },
 ): Promise<{ rootArtifactId: string | null; version: number }> {
   const name = storedArtifactName(params.name);
@@ -46,25 +48,27 @@ export async function resolveNextArtifactVersion(
     memberUserId !== null
       ? Prisma.sql`"memberUserId" = ${memberUserId}`
       : Prisma.sql`"memberUserId" IS NULL`;
+  const family = Prisma.sql`COALESCE("artifacts"."rootArtifactId", "artifacts"."id")`;
   // Literal case-insensitive equality: Prisma's insensitive `equals` compiles to ILIKE, where `_`
   // and `%` act as wildcards and can merge distinct filenames into one version family.
-  // A family's later versions can have names of their own, so its first file's name counts most
-  // and the newest version is looked up in the whole family.
+  // A later version can have a name of its own, so the newest is looked up in the whole family.
   const [previous] = await prisma.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
     SELECT "id", "rootArtifactId", (
-      SELECT max(family."version") FROM "artifacts" family
-      WHERE COALESCE(family."rootArtifactId", family."id") =
-        COALESCE("artifacts"."rootArtifactId", "artifacts"."id")
+      SELECT max(member."version") FROM "artifacts" member
+      WHERE COALESCE(member."rootArtifactId", member."id") = ${family}
     ) AS "version"
     FROM "artifacts"
     WHERE "spaceId" = ${params.spaceId}
-      AND "botId" = ${params.botId}
       AND ${groupFilter}
       AND ${memberFilter}
-      AND lower("name") = lower(${name})
+      AND ${
+        params.versionOf
+          ? Prisma.sql`${family} = ${params.versionOf}`
+          : Prisma.sql`"botId" = ${params.botId} AND lower("name") = lower(${name})`
+      }
       AND "standalone" = false
       AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
-    ORDER BY "rootArtifactId" IS NOT NULL, "version" DESC, "createdAt" DESC
+    ORDER BY "version" DESC, "createdAt" DESC
     LIMIT 1
   `);
   if (!previous) return { rootArtifactId: null, version: 1 };
@@ -91,6 +95,7 @@ export async function withResolvedArtifactVersion<T>(
     groupId?: string | null;
     memberUserId?: string | null;
     name: string;
+    versionOf?: string | null;
   },
   attempt: (db: Prisma.TransactionClient, version: ArtifactVersionWrite) => Promise<T>,
   options?: { timeout?: number },

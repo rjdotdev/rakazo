@@ -93,20 +93,33 @@ postgres("make_deck (PostgreSQL)", () => {
   });
   const makeDeck = async (
     args: Record<string, unknown>,
-    { fence = 1, trigger = "user_message", asUser = userId } = {},
+    {
+      fence = 1,
+      trigger = "user_message",
+      asUser = userId,
+      inRun = run,
+      groupId = null as string | null,
+      privateMemberUserId = null as string | null,
+      maxUploadSizeBytes = ATTACHMENT_MAX_BYTES,
+    } = {},
   ) => {
     const deps = withRunLease(
-      { prisma, artifacts: store, events: createThreadEvents(prisma) } as unknown as ExecutorDeps,
-      run.id,
+      {
+        prisma,
+        artifacts: store,
+        events: createThreadEvents(prisma),
+        maxUploadSizeBytes,
+      } as unknown as ExecutorDeps,
+      inRun.id,
       { owner: "worker-1", fence },
     );
     const ctx = {
       deps,
-      run: { ...run, userId: asUser, trigger },
-      runId: run.id,
-      bot: { id: run.botId },
-      thread: { id: run.threadId, groupId: null },
-      privateMemberUserId: null,
+      run: { ...inRun, userId: asUser, trigger },
+      runId: inRun.id,
+      bot: { id: inRun.botId },
+      thread: { id: inRun.threadId, groupId },
+      privateMemberUserId,
       context: context(),
       source: {},
       secrets: ["hunter2-secret"],
@@ -149,8 +162,10 @@ postgres("make_deck (PostgreSQL)", () => {
   it("posts one message with a sample of each style", async () => {
     expect(await makeDeck({ title: "Garden", slides })).toEqual({
       ok: true,
-      styles: ["Clean", "Bold", "Warm"],
-      files: ["Slide sample Clean.png", "Slide sample Bold.png", "Slide sample Warm.png"],
+      samples: ["Clean", "Bold", "Warm"].map((style) => ({
+        style,
+        artifactId: expect.any(String),
+      })),
     });
     expect((await state()).messages).toEqual([
       ["Clean", "Bold", "Warm"].map((style) =>
@@ -195,12 +210,13 @@ postgres("make_deck (PostgreSQL)", () => {
       images: { roof: photoId },
     });
     const read = await makeDeck({ artifactId: first.artifactId });
-    expect(read).toMatchObject({ title: "Garden.pptx", style: "Warm", slides: withPicture });
+    expect(read).toMatchObject({ name: "Garden.pptx", style: "Warm", slides: withPicture });
 
     const changed = [{ ...title, title: "Garden plan 2027" }, withPicture[1]];
     const second = await makeDeck({ artifactId: first.artifactId, slides: changed });
     expect(second).toMatchObject({ name: "Garden v2.pptx", slides: 2 });
     expect(await makeDeck({ artifactId: second.artifactId })).toMatchObject({
+      name: "Garden v2.pptx",
       style: "Warm",
       slides: changed,
     });
@@ -238,6 +254,9 @@ postgres("make_deck (PostgreSQL)", () => {
     expect(
       await makeDeck({ title: "A", style, slides: [{ ...title, text: "hunter2-secret" }] }),
     ).toMatchObject({ error: expect.stringContaining("secret") });
+    expect(
+      await makeDeck({ title: "A", style, slides }, { maxUploadSizeBytes: 9_000 }),
+    ).toMatchObject({ problems: [expect.stringContaining("use fewer or smaller pictures")] });
     const lost = { error: expect.any(String) };
     expect(await makeDeck({ title: "A", style, slides }, { fence: 0 })).toMatchObject(lost);
     expect(await makeDeck({ title: "A", slides }, { fence: 0 })).toMatchObject(lost);
@@ -275,7 +294,7 @@ postgres("make_deck (PostgreSQL)", () => {
 
   it("gives a new deck a free name, and each change its version's name", async () => {
     const make = (name: string) => makeDeck({ title: name, style: "Clean", slides });
-    const [first, second] = [await make("Q1.5: plan"), await make("Q1.5: plan")];
+    const [first, second] = [await make("Q1.5: plan"), await make("Q1.5: plan..")];
     const change = ({ artifactId }: { artifactId: string }) => makeDeck({ artifactId, slides });
     const changes = [await change(second), await change(second)];
     changes.push(await change(changes[0]!));
@@ -302,10 +321,107 @@ postgres("make_deck (PostgreSQL)", () => {
     ]);
   });
 
-  it("does not open another person's deck", async () => {
-    const { artifactId } = await makeDeck({ title: "Mine", style: "Clean", slides });
-    expect(await makeDeck({ artifactId }, { asUser: `${id}-other` })).toEqual({
-      error: "No chat file with that artifactId.",
+  describe("in a chat with others", () => {
+    const other = `${id}-other`;
+    const refused = { error: "No chat file with that artifactId." };
+    const change = (deck: { artifactId: string }, as: Parameters<typeof makeDeck>[1]) =>
+      makeDeck({ artifactId: deck.artifactId, slides }, as);
+    const saved = ({ artifactId }: { artifactId: string }) =>
+      fixture(() => prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } }));
+    const startRun = (thread: { groupId?: string; memberBotId?: string }, botId = run.botId) =>
+      fixture(async () => {
+        const memberUserId = thread.memberBotId ? other : undefined;
+        const existing = thread.groupId
+          ? await prisma.thread.findUnique({ where: { groupId: thread.groupId } })
+          : null;
+        const { id: threadId } =
+          existing ??
+          (await prisma.thread.create({ data: { spaceId, userId, memberUserId, ...thread } }));
+        const task = await prisma.task.create({
+          data: { spaceId, userId, botId, threadId, prompt: "Deck", status: "running" },
+        });
+        return prisma.run.create({
+          data: {
+            spaceId,
+            userId,
+            botId,
+            threadId,
+            taskId: task.id,
+            status: "running",
+            trigger: "user_message",
+            leaseOwner: "worker-1",
+            leaseFence: 1,
+          },
+          select: { id: true, spaceId: true, userId: true, threadId: true, botId: true },
+        });
+      });
+    const startGroup = async (name: string) => {
+      const { id: groupId } = await fixture(() =>
+        prisma.chatGroup.create({ data: { spaceId, userId, name } }),
+      );
+      return { groupId, inRun: await startRun({ groupId }) };
+    };
+
+    beforeAll(() =>
+      fixture(() =>
+        prisma.user.create({ data: { id: other, name: "Other", email: `${other}@rakazo.test` } }),
+      ),
+    );
+    afterAll(() => fixture(() => prisma.user.delete({ where: { id: other } })));
+
+    it("changes a deck someone else asked for in this chat, in its own history", async () => {
+      const deck = await makeDeck({ title: "Shared", style: "Clean", slides });
+      expect(await saved(await change(deck, { asUser: other }))).toMatchObject({
+        name: "Shared v2.pptx",
+        rootArtifactId: deck.artifactId,
+      });
+    });
+
+    it("joins the history of a deck another bot of the group made", async () => {
+      const group = await startGroup("Garden");
+      const deck = await makeDeck({ title: "Beds", style: "Clean", slides }, group);
+      const { id: botId } = await fixture(() =>
+        prisma.bot.create({ data: { spaceId, userId, name: "Second", color: "ink" } }),
+      );
+      const inRun = await startRun({ groupId: group.groupId }, botId);
+      const second = await change(deck, { ...group, inRun, asUser: other });
+      expect(await saved(second)).toMatchObject({
+        name: "Beds v2.pptx",
+        version: 2,
+        rootArtifactId: deck.artifactId,
+      });
+      expect(await saved(await change(second, group))).toMatchObject({
+        name: "Beds v3.pptx",
+        version: 3,
+        rootArtifactId: deck.artifactId,
+      });
+    });
+
+    it("keeps another person's decks from other chats out of reach", async () => {
+      const [here, elsewhere] = [await startGroup("Here"), await startGroup("Elsewhere")];
+      const memberChat = {
+        inRun: await startRun({ memberBotId: run.botId }),
+        asUser: other,
+        privateMemberUserId: other,
+      };
+      const deck = { title: "Kept", style: "Clean", slides };
+      const inGroup = await makeDeck(deck, elsewhere);
+      const inOwnChat = await makeDeck(deck);
+      const inMemberChat = await makeDeck(deck, memberChat);
+      expect(await change(inGroup, { ...here, asUser: other })).toEqual(refused);
+      expect(await change(inOwnChat, { ...here, asUser: other })).toEqual(refused);
+      expect(await change(inMemberChat, here)).toEqual(refused);
+      expect(await change(inMemberChat, { ...here, asUser: other })).toEqual(refused);
+      expect(await change(inOwnChat, memberChat)).toEqual(refused);
+    });
+
+    it("saves a deck from another chat of the same person as a new file here", async () => {
+      const deck = await makeDeck({ title: "Own", style: "Clean", slides });
+      expect(await saved(await change(deck, await startGroup("Copy")))).toMatchObject({
+        name: "Own.pptx",
+        version: 1,
+        rootArtifactId: null,
+      });
     });
   });
 });

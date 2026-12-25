@@ -266,7 +266,7 @@ export interface AgentRunRequest {
     transcript?: string;
     /**
      * Groups a stored reply with its own progress, approvals and published tool outputs. `files`
-     * names the files of a message that holds nothing else.
+     * holds the artifact ids of a message with nothing but files.
      */
     turn?: {
       runId: string;

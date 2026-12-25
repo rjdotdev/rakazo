@@ -1,4 +1,4 @@
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
 import type { Deck } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
@@ -11,7 +11,7 @@ import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-de
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { postFile, settledByOtherAttempt } from "./run-tools-files.js";
+import { artifactGroupId, postFile, settledByOtherAttempt } from "./run-tools-files.js";
 import {
   parsePageImageSources,
   preparePageImages,
@@ -48,7 +48,7 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
   if (previous && !input.data.slides && !input.data.style && !Object.keys(images).length)
-    return call.finish({ artifactId, title: previous.title, ...previous.deck });
+    return call.finish({ artifactId, name: previous.name, ...previous.deck });
   const slides = input.data.slides ?? previous?.deck.slides;
   if (!slides) return call.finish({ error: "A new deck needs slides." });
   const name = (previous?.title ?? title)?.replace(/\.pptx$/i, "");
@@ -70,33 +70,53 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
       error: REFUSED,
       problems: missing.map((name) => `Picture ${name} is not in images.`),
     });
-  const file = {
-    path: `${name.replace(/[\\/:*?"<>|\s]+/g, " ").trim() || "Slides"}.pptx`,
-    bytes: await writeDeckFile(name, deck, placed.slides, pictures.ready),
-    versionOf: previous?.rootId ?? null,
-  };
-  return postFile(ctx, call, file, (id, saved) => ({
+  const bytes = await writeDeckFile(name, deck, placed.slides, pictures.ready);
+  if (bytes.byteLength > maxBytes(ctx))
+    return call.finish({
+      error: REFUSED,
+      problems: [
+        `The file is over ${attachmentSizeLabel(maxBytes(ctx))}: use fewer or smaller pictures.`,
+      ],
+    });
+  const stem = name.replace(/[\\/:*?"<>|\s]+/g, " ").replace(/^ |[ .]+$/g, "") || "Slides";
+  const file = { path: `${stem}.pptx`, bytes, versionOf: previous?.versionOf ?? null };
+  return postFile(ctx, call, file, (saved) => ({
     ok: true,
-    artifactId: id,
-    name: saved,
+    artifactId: saved.id,
+    name: saved.name,
     slides: slides.length,
   }));
 }
 
+const maxBytes = (ctx: RunContext) => ctx.deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
+
+/** A deck this person can reach, or one made in this same chat, whoever asked for it. */
 async function savedDeck(ctx: RunContext, artifactId: string) {
-  const row = await ctx.deps.prisma.artifact.findFirst({
-    where: reachableFiles(ctx, [artifactId]),
+  const { run } = ctx;
+  const { prisma } = ctx.deps;
+  const row = await prisma.artifact.findFirst({
+    where: { id: artifactId, spaceId: run.spaceId },
     select: {
       id: true,
       name: true,
       storageKey: true,
       size: true,
+      groupId: true,
+      memberUserId: true,
+      runId: true,
       rootArtifact: { select: { id: true, name: true } },
     },
   });
-  if (!row) return { error: "No chat file with that artifactId." };
+  const madeHere =
+    row?.runId &&
+    (await prisma.run.count({ where: { id: row.runId, threadId: run.threadId } })) > 0;
+  if (
+    !row ||
+    !(madeHere || (await prisma.artifact.count({ where: reachableFiles(ctx, [artifactId]) })))
+  )
+    return { error: "No chat file with that artifactId." };
   const saved =
-    row.size <= (ctx.deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)
+    row.size <= maxBytes(ctx)
       ? readDeckFile(await ctx.deps.artifacts!.get(row.storageKey, ctx.context))
       : undefined;
   if (!saved)
@@ -104,8 +124,11 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
       error:
         "This file was not made with make_deck or was edited since; make a new deck from its current content.",
     };
-  const { id: rootId, name: title } = row.rootArtifact ?? row;
-  return { ...saved, rootId, title };
+  const root = row.rootArtifact ?? row;
+  const savedHere =
+    row.groupId === ((await artifactGroupId(ctx)) ?? null) &&
+    row.memberUserId === ctx.privateMemberUserId;
+  return { ...saved, name: row.name, title: root.name, versionOf: savedHere ? root.id : null };
 }
 
 async function postSamples(
@@ -117,6 +140,9 @@ async function postSamples(
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
   const shown = slides.slice(0, SAMPLE_SLIDES);
+  const looks = DECK_STYLES.map((style) => ({ style, ...placeDeck({ style, slides: shown }) }));
+  const { problems } = looks[0]!;
+  if (problems.length) return call.finish({ error: REFUSED, problems });
   const pictures = await deckPictures(ctx, call, shown, images, {});
   if ("problems" in pictures) return call.finish({ error: REFUSED, problems: pictures.problems });
   const { default: sharp } = await import("sharp");
@@ -126,17 +152,25 @@ async function postSamples(
       .toBuffer();
   const hasGlyph = await installedGlyphs();
   const samples: { filePath: string; bytes: Uint8Array }[] = [];
-  for (const style of DECK_STYLES) {
-    const placed = placeDeck({ style, slides: shown });
-    if (placed.problems.length) return call.finish({ error: REFUSED, problems: placed.problems });
-    const svg = deckSampleSvg(placed.slides, style, hasGlyph, pictures.ready);
+  for (const { style, slides } of looks) {
+    const svg = deckSampleSvg(slides, style, hasGlyph, pictures.ready);
     const bytes = await plotSvgToPng(svg);
     samples.push({ filePath: `Slide sample ${style}.png`, bytes });
   }
-  const files = samples.map(({ filePath }) => filePath);
   const { filePath: path, bytes } = samples.pop()!;
-  const result = () => ({ ok: true, styles: DECK_STYLES, files });
-  return postFile(ctx, call, { path, bytes }, result, samples);
+  return postFile(
+    ctx,
+    call,
+    { path, bytes },
+    (last, earlier) => ({
+      ok: true,
+      samples: [...earlier, last].map(({ id }, index) => ({
+        style: DECK_STYLES[index],
+        artifactId: id,
+      })),
+    }),
+    samples,
+  );
 }
 
 const pictureNames = (slides: Deck["slides"]) =>

@@ -2396,6 +2396,61 @@ describe("deliverRun for team chat", () => {
     ]);
   });
 
+  it.each(["completed", "failed"])(
+    "sends the files a question is about before it, and not again once the run has %s",
+    async (status) => {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "sample.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      const question = { kind: "ask", text: "Which one?", status: "pending" };
+      const replies: Reply[] = [
+        { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "sample.png" }] },
+        { id: "m-2", blocks: [question] },
+      ];
+      teamChatRun(t.world, { status: "waiting_input", replies });
+      await t.delivery.deliverRun("run-1");
+      const asked = [
+        ["external-message:em-1:file:art-1", "m-1"],
+        ["external-message:em-1:ask:m-2", "m-2"],
+      ];
+      const sent = () => t.world.outbound.map((row) => [row.idempotencyKey, row.sourceMessageId]);
+      expect(sent()).toEqual(asked);
+
+      t.world.runs[0]!.status = status;
+      t.world.messages.push({ ...t.world.messages.at(-1)!, ...text("m-3", "Done."), seq: 99 });
+      await t.delivery.deliverRun("run-1");
+      expect(sent().slice(0, 2)).toEqual(asked);
+      expect(sent().filter(([key]) => key!.includes(":file:"))).toHaveLength(1);
+      expect(sent()).toHaveLength(3);
+    },
+  );
+
+  it("sends no file and no question to an outside contact of a business chat", async () => {
+    const t = setup();
+    const file = { kind: "image", artifactId: "art-1", name: "sample.png" };
+    const question = { kind: "ask", text: "Which one?", status: "pending" };
+    teamChatRun(t.world, {
+      status: "waiting_input",
+      replies: [
+        { id: "m-1", blocks: [file] },
+        { id: "m-2", blocks: [question] },
+      ],
+    });
+    t.world.externalMessages[0]!.externalConversation = {
+      id: "conv-1",
+      provider: "slack",
+      conversationId: "telegram:biz:connection-1:42",
+    };
+    await t.delivery.deliverRun("run-1");
+    expect(t.world.outbound).toEqual([]);
+  });
+
   it("sends the files the run attached after the reply, once", async () => {
     const t = setup();
     t.world.artifacts.push({

@@ -31,6 +31,9 @@ export async function writeDeckFile(
   file.defineLayout({ name: "deck", width: SLIDE.w / 72, height: SLIDE.h / 72 });
   file.layout = "deck";
   file.title = title;
+  file.subject = title;
+  file.author = "Rakazo";
+  file.company = "Rakazo";
   for (const { background, rtl, shapes } of placed) {
     const slide = file.addSlide();
     slide.background = { color: background };

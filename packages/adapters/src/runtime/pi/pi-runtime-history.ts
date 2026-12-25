@@ -38,7 +38,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 11;
+export const HISTORY_FORMAT_VERSION = 12;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -325,6 +325,16 @@ function matchTurn(
   return { first, interim: interim.reverse() };
 }
 
+/**
+ * Whether the results the model is shown name every file of a message that holds nothing else. Its
+ * marker would then only teach the bot to write one, as it sits in the bot's own past reply.
+ */
+function showsFiles(messages: Message[], { turn }: HistoryEntry): boolean {
+  if (!turn?.files) return false;
+  const results = JSON.stringify(messages.filter(({ role }) => role === "toolResult"));
+  return turn.files.every((artifactId) => results.includes(artifactId));
+}
+
 /** Keep published updates after the cached input. Only progress can repeat narration. */
 function withUpdates(messages: Message[], interim: HistoryEntry[]) {
   if (!interim.length) return messages;
@@ -348,7 +358,10 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       return true;
     });
   const notes = interim
-    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
+    .filter(
+      (m) =>
+        !showsFiles(messages, m) && (m.turn?.kind !== "progress" || !narrated(m.content.trim())),
+    )
     .map((m) => m.content);
   if (!notes.length) return messages;
   const content = [...reply.content];
@@ -519,17 +532,6 @@ export function speakerText(speaker: string, text: string): string {
 }
 
 /**
- * Whether the reply a file was sent with replays the call that names it. The file's own marker
- * would then sit in the bot's past replies, where it learns to write one.
- */
-function namedByItsCall({ turn }: HistoryEntry, history: AgentRunRequest["history"]): boolean {
-  if (!turn?.files) return false;
-  const reply = history.find((m) => m.turn?.kind === "reply" && m.turn.runId === turn.runId);
-  const replayed = `${reply?.transcript}${JSON.stringify(reply?.segments)}`;
-  return turn.files.every((name) => replayed.includes(name));
-}
-
-/**
  * Replays stored messages with their real roles. This bot's own replies are assistant turns,
  * with any tool steps as tool calls and results when `toolCalls` is set;
  * a message with a `speaker` (another bot, or the human in a group) is a user turn that starts
@@ -563,10 +565,7 @@ export function toHistory(
     }
   }
   const prior = history.filter(
-    (message, index) =>
-      index !== duplicatePromptIndex &&
-      !isEmptySystemNotice(message) &&
-      !(offered.size > 0 && namedByItsCall(message, history)),
+    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
   if (visibleTurnCache) {
@@ -580,7 +579,7 @@ export function toHistory(
       stored.prefixes.set(parsed.promptId, parsed.cache);
     }
   }
-  return stored.prior.flatMap((m, index): HistoryMessage[] => {
+  const replayed = stored.prior.map((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
     const common = {
@@ -655,6 +654,13 @@ export function toHistory(
         ...common,
       },
     ];
+  });
+  return replayed.flatMap((messages, index) => {
+    const { turn } = stored.prior[index]!;
+    const reply = turn?.files
+      ? stored.prior.findIndex((m) => m.turn?.kind === "reply" && m.turn.runId === turn.runId)
+      : -1;
+    return showsFiles(replayed[reply] ?? [], stored.prior[index]!) ? [] : messages;
   });
 }
 

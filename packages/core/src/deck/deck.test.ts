@@ -31,7 +31,7 @@ describe("placeDeck", () => {
       if (problems.length) {
         expect(problems).toEqual([
           expect.stringMatching(
-            /^Slide 2: the bullet list does not fit; it takes \d+ lines and 15 fit/,
+            /^Slide 2: the bullet list does not fit; only the first 4 of its 5 bullets fit/,
           ),
         ]);
         break;
@@ -54,6 +54,45 @@ describe("placeDeck", () => {
     const [some, more, most] = [bullets(sentence, 4), bullets(sentence, 7), bullets(sentence, 9)];
     expect([sizes(some), sizes(more), sizes(most)]).toEqual([[28], [24], [22]]);
     expect(sizes(some, more, most)).toEqual([24, 24, 22]);
+  });
+
+  it("says how much would fit, and where the rest can go", () => {
+    const table = (count: number): Deck["slides"][number] => ({
+      layout: "table",
+      title: "Cost",
+      rows: Array.from({ length: count }, () => ["Soil", "40"]),
+    });
+    const list = (count: number) => ({
+      layout: "bullets" as const,
+      title: "Why",
+      bullets: Array<string>(count).fill("Open"),
+    });
+    expect(place(list(12), { ...list(12), right: list(12).bullets }, table(13)).problems).toEqual(
+      [],
+    );
+    expect(place(list(45), { ...list(5), right: list(13).bullets }, table(14)).problems).toEqual([
+      expect.stringMatching(/the bullet list .* first 12 of its 45 bullets fit.* right \(/),
+      expect.stringMatching(/the right column .* first 12 of its 13 bullets fit.* another slide/),
+      expect.stringMatching(/the table .* 13 rows fit/),
+    ]);
+    expect(place(bullets("Open and close on time. ".repeat(80), 1)).problems).toEqual([
+      expect.stringMatching(/it takes \d+ lines and 17 fit/),
+    ]);
+  });
+
+  it("shows tables with about as much text in one size", () => {
+    const table = (cell: string, count: number): Deck["slides"][number] => ({
+      layout: "table",
+      title: "Cost",
+      rows: Array.from({ length: count }, () => [cell, "40"]),
+    });
+    const sizes = (...deck: Deck["slides"]) =>
+      place(...deck).slides.flatMap(({ shapes }) =>
+        shapes.flatMap((shape) => (shape.kind === "table" ? [shape.size] : [])),
+      );
+    const [small, more, full] = [table("Soil", 3), table("Soil", 11), table("Soil", 13)];
+    expect([sizes(small), sizes(more), sizes(full)]).toEqual([[20], [16], [12]]);
+    expect(sizes(small, more, full)).toEqual([16, 16, 12]);
   });
 
   it("counts a Korean syllable once", () => {
@@ -117,6 +156,13 @@ describe("deck file", () => {
         `<a:rPr[^>]*><a:solidFill><a:srgbClr val="(\\w+)"/>(?:(?!<a:t>).)*<a:t>${text}<`,
       ).exec(xml)?.[1];
     expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["141B34", "FFFFFF", "FFFFFF"]);
+  });
+
+  it("names the product as its author", async () => {
+    const parts = unzipSync(await write());
+    const properties = ["core", "app"].map((name) => strFromU8(parts[`docProps/${name}.xml`]!));
+    expect(properties[0]).toMatch(/creator>Rakazo<.*lastModifiedBy>Rakazo</s);
+    expect(properties.join("")).not.toContain("PptxGenJS");
   });
 
   it("reads nothing from a file changed outside make_deck", async () => {

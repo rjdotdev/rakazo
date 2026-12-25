@@ -109,8 +109,12 @@ const BODY_SIZES = [
   [22, 20],
   [18, 16],
 ];
-const TABLE_SIZES = [20, 18, 16, 14, 12];
+const TABLE_SIZES = [
+  [20, 18, 16],
+  [14, 12],
+];
 export const CELL_MARGIN = { x: 8, y: 5 };
+const rowHeight = (lines: number, size: number) => lines * lineHeight(size) + 2 * CELL_MARGIN.y;
 
 /**
  * Puts each slide's words and pictures in fixed boxes that never overlap. The same placement
@@ -133,16 +137,22 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
         color: string;
         align?: "top" | "middle" | "bottom";
         bulleted?: boolean;
+        advice?: string;
       },
     ) => {
       const { bold = false, bulleted = false, align = "top", color } = options;
+      const { advice = "shorten it or continue on another slide" } = options;
       const fit = fitText(texts, box, sizes, { bold, bulleted });
       if ("most" in fit) {
         problem(
           part,
-          fit.lines > fit.most
-            ? `it takes ${fit.lines} lines and ${fit.most} fit, counting every wrapped line, so shorten it or continue on another slide`
-            : "one word is wider than its box, so shorten that word",
+          fit.whole === texts.length
+            ? "one word is wider than its box, so shorten that word"
+            : `${
+                fit.whole
+                  ? `only the first ${fit.whole} of its ${texts.length} bullets fit`
+                  : `it takes ${fit.lines} lines and ${fit.most} fit`
+              }, counting every wrapped line, so ${advice}`,
         );
         return;
       }
@@ -182,19 +192,31 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       if (slide.right) {
         text("left column", LEFT_BOX, slide.bullets, sizes, body);
         text("right column", RIGHT_BOX, slide.right, sizes, body);
-      } else text("bullet list", BODY_BOX, slide.bullets, sizes, body);
+      } else
+        text("bullet list", BODY_BOX, slide.bullets, sizes, {
+          ...body,
+          advice: "shorten it, move some to right (a second column) or continue on another slide",
+        });
     } else if (slide.layout === "picture") {
       if (slide.bullets) text("bullet list", LEFT_BOX, slide.bullets, sizes, body);
       const box = slide.bullets ? RIGHT_BOX : BODY_BOX;
       shapes.push({ kind: "picture", ...box, name: slide.picture });
     } else {
-      const table = placeTable(slide.rows, look);
+      const table = placeTable(slide.rows, look, TABLE_SIZES.flat());
       if (table) shapes.push(table);
-      else problem("table", "shorten its cells, use fewer columns or continue on another slide");
+      else
+        problem(
+          "table",
+          `${Math.floor(BODY_BOX.h / rowHeight(1, Math.min(...TABLE_SIZES.flat())))} rows fit, header included, if every cell takes one line, so shorten its cells, use fewer columns or continue on another slide`,
+        );
     }
     return { background: look.background, shapes };
   });
   evenOutBullets(placed.map(({ shapes }) => shapes));
+  evenOutTables(
+    placed.flatMap(({ shapes }) => shapes),
+    look,
+  );
   const rtl = readsFromRight(placed.flatMap(({ shapes }) => shapes));
   return {
     slides: placed.map(({ background, shapes }) => ({
@@ -231,6 +253,22 @@ function evenOutBullets(slides: DeckShape[][]) {
   }
 }
 
+/** Tables with about as much text share one size too. */
+function evenOutTables(shapes: DeckShape[], look: Look) {
+  const tables = shapes.flatMap((shape) =>
+    shape.kind === "table"
+      ? [{ shape, rows: shape.rows.map(({ cells }) => cells.map(({ text }) => text)) }]
+      : [],
+  );
+  for (const sizes of TABLE_SIZES) {
+    const alike = tables.filter(({ shape }) => sizes.includes(shape.size));
+    const placed = sizes
+      .map((size) => alike.map(({ rows }) => placeTable(rows, look, [size])))
+      .find((all) => all.every(Boolean));
+    for (const [index, { shape }] of alike.entries()) Object.assign(shape, placed![index]);
+  }
+}
+
 /** Where a picture sits in its box: whole and centered. */
 export function pictureInBox(box: Box, picture: { width: number; height: number }): Box {
   const scale = Math.min(box.w / picture.width, box.h / picture.height);
@@ -239,7 +277,7 @@ export function pictureInBox(box: Box, picture: { width: number; height: number 
   return { x: box.x + (box.w - w) / 2, y: box.y + (box.h - h) / 2, w, h };
 }
 
-function placeTable(rows: string[][], look: Look): DeckShape | undefined {
+function placeTable(rows: string[][], look: Look, sizes: number[]): DeckShape | undefined {
   // Each column gets at least half an equal share, and the rest by its longest cell.
   const longest = rows[0]!.map((_, column) =>
     Math.max(...rows.map((row) => Math.min(row[column]!.length, 60)), 4),
@@ -248,7 +286,7 @@ function placeTable(rows: string[][], look: Look): DeckShape | undefined {
   const colW = longest.map((length) =>
     Math.floor(BODY_BOX.w * (0.5 / longest.length + (0.5 * length) / total)),
   );
-  for (const size of TABLE_SIZES) {
+  for (const size of sizes) {
     let tooWide = false;
     let spareLines = false;
     const placed = rows.map((row, index) => {
@@ -269,7 +307,7 @@ function placeTable(rows: string[][], look: Look): DeckShape | undefined {
           fill: bold ? look.accent : index % 2 ? look.panel : look.background,
         };
       });
-      return { h: most * lineHeight(size) + 2 * CELL_MARGIN.y, cells };
+      return { h: rowHeight(most, size), cells };
     });
     const h = placed.reduce((sum, row) => sum + row.h, 0);
     // Large text is not worth a row with an empty line kept for a wider font.

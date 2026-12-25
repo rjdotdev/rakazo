@@ -8,6 +8,17 @@ const Completion = z.object({ explicitSilence: z.boolean().optional() });
 
 export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatReply>>>;
 
+/** The files a run's messages hold, in order. */
+export function sentFiles(rows: { id: string; blocks: unknown }[]) {
+  return rows.flatMap((row) =>
+    storedMessageBlocks(row).flatMap((block) =>
+      block.kind === "image" || block.kind === "file"
+        ? [{ messageId: row.id, artifactId: block.artifactId }]
+        : [],
+    ),
+  );
+}
+
 /**
  * A run's final reply, led by the product cards the bot showed earlier in the run, with the run's
  * pages, each once with its newest card, wherever in the run it was shown, and the files it
@@ -26,12 +37,10 @@ export async function loadTeamChatReply(
   if (!reply) return undefined;
   const products: MessageBlock[] = [];
   const pages = new Map<string, MessageBlock>();
-  const files: Array<{ messageId: string; artifactId: string }> = [];
+  const files = sentFiles(rows);
   for (const row of rows)
     for (const block of storedMessageBlocks(row)) {
       if (block.kind === "products" && row !== reply) products.push(block);
-      if (block.kind === "image" || block.kind === "file")
-        files.push({ messageId: row.id, artifactId: block.artifactId });
       if (block.kind === "page") {
         pages.delete(block.pageId);
         pages.set(block.pageId, block);
