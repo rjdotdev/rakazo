@@ -911,7 +911,10 @@ export function ArtifactImage({
           className="h-48 w-60 max-w-full rounded-2xl"
         />
       ) : (
-        <div className="rounded-2xl bg-muted px-4 py-3 text-body text-muted-foreground">{name}</div>
+        // As tall as the picture can get, so its arrival cannot push the newest message out of view.
+        <div className="flex h-48 w-60 max-w-full items-end rounded-2xl bg-muted p-2 text-label break-words text-muted-foreground">
+          {name}
+        </div>
       )}
       {src && open && !openImage ? (
         <ImageLightbox
