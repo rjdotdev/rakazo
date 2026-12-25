@@ -32,10 +32,13 @@ export function workingFallback(
     case "user_computer_shell":
       return t`Last step · Command`;
     case "set_alarm":
+      return t`Setting the alarm on your phone`;
     case "start_timer":
+      return t`Starting the timer on your phone`;
     case "list_alarms":
+      return t`Checking the alarms on your phone`;
     case "cancel_alarm":
-      return t`Checking with your phone`;
+      return t`Cancelling the alarm on your phone`;
     default:
       return t`Putting it together`;
   }

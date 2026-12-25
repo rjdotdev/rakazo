@@ -20,7 +20,7 @@ export function timerSeconds(input: { hours?: number; minutes?: number; seconds?
 
 export const PhoneAlarmActions = {
   /** `date` is the day the owner approves; the phone sets nothing if it would ring on another. */
-  set_alarm: z.strictObject({ date: z.iso.date(), time, label }),
+  set_alarm: z.strictObject({ date: z.iso.date("Write date as YYYY-MM-DD."), time, label }),
   start_timer: z
     .strictObject({ ...duration, label })
     .refine((input) => seconds.safeParse(timerSeconds(input)).success, {

@@ -11,7 +11,7 @@ const descriptions: Record<keyof typeof PhoneAlarmActions, string> = {
   list_alarms:
     "List the alarms and timers bots set on the owner's iPhone, by id with their time or length. Android cannot list them.",
   cancel_alarm:
-    "Cancel an alarm or timer a bot set on the owner's iPhone. Use the id from setting it or from list_alarms. If several match, ask the owner which one. alarm is its name and time in the owner's words, such as Wake up, 07:00, for them to approve. On Android the owner stops it in their Clock app.",
+    "Cancel an alarm or timer a bot set on the owner's iPhone. Use the id from setting it or from list_alarms. If several match, ask the owner which one. alarm is its name and its HH:MM time or its length, such as Wake up, 07:00, for them to approve. On Android the owner stops it in their Clock app.",
 };
 
 export const phoneAlarmTools: ConnectorTool[] = Object.entries(PhoneAlarmActions).map(

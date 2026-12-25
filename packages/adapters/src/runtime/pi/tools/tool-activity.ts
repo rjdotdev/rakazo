@@ -1,5 +1,4 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { PhoneAlarmActions } from "@rakazo/contracts";
 import { batchActions, humanizeToolName } from "@rakazo/core";
 import { FIND_TOOL, USE_TOOL } from "../../../tools/builtin.tool-definition.js";
 import { sanitizeSensitiveText } from "../pi-runtime-errors.js";
@@ -88,7 +87,10 @@ export function describeToolActivity(
     return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";
-  if (Object.hasOwn(PhoneAlarmActions, toolName)) return "Checking with your phone";
+  if (toolName === "set_alarm") return "Setting the alarm on your phone";
+  if (toolName === "start_timer") return "Starting the timer on your phone";
+  if (toolName === "list_alarms") return "Checking the alarms on your phone";
+  if (toolName === "cancel_alarm") return "Cancelling the alarm on your phone";
   if (toolName === "web_search") return "Searching the web";
   if (toolName === "web_fetch") return pageActivity("Reading", record.url);
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;
