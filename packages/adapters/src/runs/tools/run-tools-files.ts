@@ -29,7 +29,6 @@ import {
   stripDirectionalControls,
 } from "@rakazo/core";
 import { messageReplyPreview } from "@rakazo/core/message-quote";
-import type { Artifact, Prisma } from "@rakazo/db";
 import { loadRunSourceAttachmentMessages, storedMessageBlocks } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { z } from "zod";
@@ -80,6 +79,7 @@ import { captureBotScreen, recordComputerAction } from "./run-tools-computer.js"
 import { attachFileNotFoundError, attachFileOutsideHomeError } from "./run-tools-files.prompt.js";
 import { chatOrComputerFile } from "./run-tools-page-images.js";
 
+type AttachInput = Parameters<typeof attachWorkspaceFileToThread>[1];
 export type AttachmentBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
 
 /** Rolls back the attachment when another attempt took ownership of its result. */
@@ -97,7 +97,7 @@ function runWorkspace(ctx: RunContext, call: ToolCall): RunWorkspace {
   };
 }
 
-export async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
+async function artifactGroupId(ctx: RunContext): Promise<string | undefined> {
   const threadId = ctx.source.conversationThreadId;
   if (!threadId || threadId === ctx.thread.id) return ctx.thread.groupId ?? undefined;
   const conversation = await ctx.deps.prisma.thread.findFirst({
@@ -651,14 +651,14 @@ export const fileTools: ToolHandlers = {
 
 /**
  * Saves a file and posts it, after any `earlier` files, with the call's result. They commit
- * together, so a retry cannot post twice.
+ * together, so a retry cannot post twice and a failure leaves no file behind.
  */
 export async function postFile(
   ctx: RunContext,
   call: ToolCall,
   file: { path: string; bytes: Uint8Array; name?: string; description?: string },
   result: (artifactId: string) => object,
-  earlier: AttachmentBlock[] = [],
+  earlier: { filePath: string; bytes: Uint8Array }[] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
   // Background runs post no message (publishMessage drops attachment blocks).
@@ -671,15 +671,15 @@ export async function postFile(
     file.path,
     file.bytes,
     { botId: bot.id, groupId: await artifactGroupId(ctx) },
-    { name: file.name, description: file.description },
+    { name: file.name, description: file.description, earlier },
     background
       ? undefined
-      : async (tx, artifact) => {
+      : async (tx, artifact, before) => {
           committed = await persistMessageInTransaction(
             tx,
             run,
             "bot",
-            [...earlier, messageBlockForArtifact(artifact)],
+            [...before, artifact].map(messageBlockForArtifact),
             run.trigger === "bot_message" ? false : undefined,
             undefined,
             false,
@@ -806,8 +806,8 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: { name?: string; description?: string } = {},
-  onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>,
+  meta: Pick<AttachInput, "name" | "description" | "earlier"> = {},
+  onAttached?: AttachInput["onAttached"],
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;
   if (!deps.artifacts) throw new Error("artifact storage unavailable");
@@ -827,8 +827,7 @@ export async function saveWorkspaceFile(
       filePath,
       bytes,
       operationId: call.executionId,
-      name: meta.name,
-      description: meta.description,
+      ...meta,
       onAttached,
     },
   );

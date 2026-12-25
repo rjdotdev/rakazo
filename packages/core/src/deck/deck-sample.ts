@@ -8,10 +8,12 @@ const GAP = 120;
 // The server's font is wider than the file's Arial, so its letters are drawn smaller to keep the
 // file's lines.
 const SCALE = { regular: 0.86, bold: 0.82 };
-// Scripts the server's only font can draw; a line with any other is drawn as a bar, not as
-// broken squares.
+// The server's only font has no emoji, so lines are drawn without them.
+const EMOJI =
+  /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f)(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
+// Scripts that font can draw; a line with any other is drawn as a bar, not as broken squares.
 const DRAWABLE =
-  /^(?:(?![\u3000-\u303f\uff00-\uffef]|\p{Emoji_Presentation})[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}])*$/u;
+  /^(?:(?![\u3000-\u303f\uff00-\uffef])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}])*$/u;
 
 /** One style's sample as an SVG: the slides under each other, with the style's name below. */
 export function deckSampleSvg(slides: PlacedSlide[], name: string): string {
@@ -25,13 +27,14 @@ export function deckSampleSvg(slides: PlacedSlide[], name: string): string {
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */
 function drawLine(
-  line: string,
+  words: string,
   x: number,
   top: number,
   size: number,
   { bold, color }: { bold: boolean; color: string },
   rtl: boolean,
 ): string {
+  const line = words.replace(EMOJI, "");
   const height = lineHeight(size);
   const width = textWidth(line, size, bold);
   if (!DRAWABLE.test(line))

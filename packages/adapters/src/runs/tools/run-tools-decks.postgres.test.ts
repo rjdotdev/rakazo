@@ -225,9 +225,9 @@ postgres("make_deck (PostgreSQL)", () => {
     expect(
       await makeDeck({ title: "A", style, slides: [{ ...title, text: "hunter2-secret" }] }),
     ).toMatchObject({ error: expect.stringContaining("secret") });
-    expect(await makeDeck({ title: "A", style, slides }, { fence: 0 })).toMatchObject({
-      error: expect.any(String),
-    });
+    const lost = { error: expect.any(String) };
+    expect(await makeDeck({ title: "A", style, slides }, { fence: 0 })).toMatchObject(lost);
+    expect(await makeDeck({ title: "A", slides }, { fence: 0 })).toMatchObject(lost);
     expect(await state()).toEqual(before);
   });
 

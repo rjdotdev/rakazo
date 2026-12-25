@@ -31,7 +31,7 @@ describe("placeDeck", () => {
       if (problems.length) {
         expect(problems).toEqual([
           expect.stringMatching(
-            /^Slide 2: the bullets does not fit; it takes \d+ lines and 15 fit/,
+            /^Slide 2: the bullet list does not fit; it takes \d+ lines and 15 fit/,
           ),
         ]);
         break;
@@ -131,11 +131,11 @@ describe("deck file", () => {
 
 it("draws a sample's text, or a bar where the server's font has no letters", () => {
   const { slides } = place(
-    { layout: "title", title: "Garden & план", text: "屋上庭園" },
+    { layout: "title", title: "Garden & план 👩🏽‍💻❤️", text: "屋上庭園" },
     bullets("ग्राहक"),
   );
   const svg = deckSampleSvg(slides, "Clean");
-  expect(svg).toContain("Garden &amp; план");
+  expect(svg).toContain(">Garden &amp; план <");
   expect(svg).not.toContain("屋");
   // Marks take no width: four letters at 22 points.
   expect(svg).toMatch(/width="88" [^>]*opacity="0.5"/);
@@ -143,16 +143,32 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
   expect(svg).toContain('width="960" height="1440"');
 });
 
-it("writes and draws Hebrew and Arabic slides from the right", async () => {
+it("writes and draws a deck mostly in Hebrew or Arabic from the right", async () => {
   const deck: Deck = {
     style: "Clean",
-    slides: [{ layout: "bullets", title: "תוכנית", bullets: ["הגג ריק."], right: ["CRM"] }],
+    slides: [
+      { layout: "bullets", title: "CRM", bullets: ["הגג של הבניין ריק."], right: ["CRM"] },
+      {
+        layout: "table",
+        title: "עלות",
+        rows: [
+          ["פריט", "מחיר"],
+          ["אדמה", "600"],
+        ],
+      },
+    ],
   };
   const { slides } = placeDeck(deck);
   const [first, second] = textShapes(slides[0]!.shapes).slice(1);
   expect(first!.x).toBeGreaterThan(second!.x);
-  expect(deckSampleSvg(slides, "Clean").match(/direction="rtl"/g)).toHaveLength(5);
+  const svg = deckSampleSvg(slides, "Clean");
+  expect(svg.match(/direction="rtl"/g)).toHaveLength(10);
+  expect(svg.indexOf("מחיר")).toBeLessThan(svg.indexOf("פריט"));
   const file = unzipSync(await writeDeckFile("Plan", deck, slides, {}));
-  const xml = strFromU8(file["ppt/slides/slide1.xml"]!);
-  expect(xml.match(/<a:pPr rtl="1" {2}algn="r"/g)).toHaveLength(3);
+  const [text, table] = [1, 2].map((n) => strFromU8(file[`ppt/slides/slide${n}.xml`]!));
+  expect(text!.match(/<a:pPr rtl="1" {2}algn="r"/g)).toHaveLength(3);
+  expect(table!.indexOf("מחיר")).toBeLessThan(table!.indexOf("פריט"));
+
+  const oneWord = place(bullets("Revenue grew"), { ...bullets("Costs fell"), title: "תוכנית" });
+  expect(oneWord.slides.map(({ rtl }) => rtl)).toEqual([false, false]);
 });

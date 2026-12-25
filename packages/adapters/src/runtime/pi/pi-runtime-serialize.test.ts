@@ -19,6 +19,11 @@ describe("serializeToolResult", () => {
     },
   );
 
+  it("keeps every slide of a long deck", () => {
+    const deck = { slides: Array(30).fill({ layout: "title", title: "x".repeat(500) }) };
+    expect(JSON.parse(serializeToolResult(deck, "current", "make_deck", {}))).toEqual(deck);
+  });
+
   it.each(["current", "retrieval"] as const)(
     "keeps a full child read and its version with %s context",
     (strategy) => {

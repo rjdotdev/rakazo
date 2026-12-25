@@ -11,13 +11,7 @@ import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-de
 import { plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import type { AttachmentBlock } from "./run-tools-files.js";
-import {
-  artifactGroupId,
-  postFile,
-  saveWorkspaceFile,
-  settledByOtherAttempt,
-} from "./run-tools-files.js";
+import { postFile, settledByOtherAttempt } from "./run-tools-files.js";
 import {
   parsePageImageSources,
   preparePageImages,
@@ -96,20 +90,17 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
 async function postSamples(ctx: RunContext, call: ToolCall, slides: Deck["slides"]) {
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
-  const samples: { path: string; bytes: Uint8Array }[] = [];
+  const samples: { filePath: string; bytes: Uint8Array }[] = [];
   for (const style of DECK_STYLES) {
     const placed = placeDeck({ style, slides: slides.slice(0, SAMPLE_SLIDES) });
     if (placed.problems.length)
       return call.finish({ error: "Nothing was sent.", problems: placed.problems });
     const bytes = await plotSvgToPng(deckSampleSvg(placed.slides, style));
-    samples.push({ path: `Slide sample ${style}.png`, bytes });
+    samples.push({ filePath: `Slide sample ${style}.png`, bytes });
   }
-  const last = samples.pop()!;
-  const blocks: AttachmentBlock[] = [];
-  const owner = { botId: ctx.bot.id, groupId: await artifactGroupId(ctx) };
-  for (const { path, bytes } of samples)
-    blocks.push((await saveWorkspaceFile(ctx, call, path, bytes, owner)).block);
-  return postFile(ctx, call, last, () => ({ ok: true, samples: DECK_STYLES }), blocks);
+  const { filePath: path, bytes } = samples.pop()!;
+  const result = () => ({ ok: true, samples: DECK_STYLES });
+  return postFile(ctx, call, { path, bytes }, result, samples);
 }
 
 /** Every picture the slides name: newly given ones, or the ones the deck already holds. */

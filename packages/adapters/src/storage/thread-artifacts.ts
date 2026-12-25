@@ -27,6 +27,7 @@ import {
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   privateMemberOfRun,
+  resolveNextArtifactVersion,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
@@ -60,10 +61,95 @@ export async function attachWorkspaceFileToThread(
     operationId: string;
     name?: string;
     description?: string;
+    /** Files always saved with this one: in its transaction, before it, under its name's lock. */
+    earlier?: { filePath: string; bytes: Uint8Array }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
-    onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>;
+    onAttached?: (
+      tx: Prisma.TransactionClient,
+      artifact: Artifact,
+      earlier: Artifact[],
+    ) => Promise<void>;
   },
 ): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
+  const files = [...(input.earlier ?? []), input].map((file) => attachmentFile(deps, file));
+
+  const context = {
+    operationId: input.operationId,
+    traceId: input.operationId,
+    spaceId: input.spaceId,
+    userId: input.userId,
+    botId: input.botId,
+    signal: new AbortController().signal,
+  };
+  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
+  const owner = {
+    spaceId: input.spaceId,
+    botId: input.botId,
+    groupId: input.groupId,
+    memberUserId,
+  };
+  // Once the callback returns, a lost commit response can hide a committed row.
+  let mayHaveCommitted = false;
+  const rows: Prisma.ArtifactUncheckedCreateInput[] = [];
+  const save = async () => {
+    for (const { bytes, ...file } of files) {
+      const stored = await deps.artifacts.put({ ...file, bytes }, context);
+      rows.push({
+        ...owner,
+        ...file,
+        userId: input.userId,
+        runId: input.runId,
+        size: bytes.byteLength,
+        hash: createHash("sha256").update(bytes).digest("hex"),
+        storageKey: stored.id,
+      });
+    }
+    const last = rows.at(-1)!;
+    last.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
+    // Concurrent runs in one thread contend for its sequence counters when onAttached posts
+    // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
+    return withTransactionRetry(() =>
+      withResolvedArtifactVersion(
+        deps.prisma,
+        { ...owner, name: last.name },
+        async (tx, version) => {
+          const earlier: Artifact[] = [];
+          for (const row of rows.slice(0, -1)) {
+            const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
+            earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
+          }
+          const artifact = await tx.artifact.create({ data: { ...last, ...version } });
+          await input.onAttached?.(tx, artifact, earlier);
+          mayHaveCommitted = true;
+          return artifact;
+        },
+        // onAttached may post a message, which waits for the thread row; a snapshot read can
+        // hold it longer than Prisma's default budget, and an expired transaction is not retried.
+        THREAD_LOCK_TRANSACTION_OPTIONS,
+      ),
+    );
+  };
+  const row = await save().catch(async (error) => {
+    if (mayHaveCommitted) throw error;
+    await Promise.all(
+      rows.map(({ storageKey }) =>
+        deps.artifacts.remove(storageKey, context).catch(() => undefined),
+      ),
+    );
+    throw error;
+  });
+  await bestEffort(
+    "artifacts space change signal",
+    deps.events?.publishSpaceChange?.(input.spaceId, "artifacts"),
+  );
+  return { artifactId: row.id, block: messageBlockForArtifact(row) };
+}
+
+/** The name, type and bytes a file is stored with, once it is known to be allowed. */
+function attachmentFile(
+  deps: { maxUploadSizeBytes?: number },
+  input: { filePath: string; bytes: Uint8Array; name?: string },
+): { name: string; mimeType: string; bytes: Uint8Array } {
   const fileName = path.posix.basename(input.filePath.replace(/\\/g, "/")) || input.filePath;
   const mimeType = inferAttachmentMimeType(fileName);
   if (!mimeType) {
@@ -80,70 +166,7 @@ export async function attachWorkspaceFileToThread(
       `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,
     );
   }
-
-  const context = {
-    operationId: input.operationId,
-    traceId: input.operationId,
-    spaceId: input.spaceId,
-    userId: input.userId,
-    botId: input.botId,
-    signal: new AbortController().signal,
-  };
-  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
-  const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
-  const hash = createHash("sha256").update(input.bytes).digest("hex");
-  // Once the callback returns, a lost commit response can hide a committed row.
-  let mayHaveCommitted = false;
-  // Concurrent runs in one thread contend for its sequence counters when onAttached posts
-  // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
-  const row = await withTransactionRetry(() =>
-    withResolvedArtifactVersion(
-      deps.prisma,
-      {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        groupId: input.groupId,
-        memberUserId,
-        name,
-      },
-      async (tx, { rootArtifactId, version }) => {
-        const artifact = await tx.artifact.create({
-          data: {
-            spaceId: input.spaceId,
-            userId: input.userId,
-            botId: input.botId,
-            groupId: input.groupId,
-            runId: input.runId,
-            memberUserId,
-            name,
-            description:
-              input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null,
-            mimeType,
-            size: input.bytes.byteLength,
-            hash,
-            storageKey: stored.id,
-            rootArtifactId,
-            version,
-          },
-        });
-        await input.onAttached?.(tx, artifact);
-        mayHaveCommitted = true;
-        return artifact;
-      },
-      // onAttached may post a message, which waits for the thread row; a snapshot read can
-      // hold it longer than Prisma's default budget, and an expired transaction is not retried.
-      THREAD_LOCK_TRANSACTION_OPTIONS,
-    ),
-  ).catch(async (error) => {
-    if (mayHaveCommitted) throw error;
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
-    throw error;
-  });
-  await bestEffort(
-    "artifacts space change signal",
-    deps.events?.publishSpaceChange?.(input.spaceId, "artifacts"),
-  );
-  return { artifactId: row.id, block: messageBlockForArtifact(row) };
+  return { name, mimeType, bytes: input.bytes };
 }
 
 /** A file a private chat's run makes is that member's alone. */

@@ -20,6 +20,30 @@ export type DeckShape =
     } & Box);
 export type PlacedSlide = { background: string; rtl: boolean; shapes: DeckShape[] };
 
+/** Whether most letters of the whole deck are Hebrew or Arabic. */
+function readsFromRight(shapes: DeckShape[]): boolean {
+  const text = shapes
+    .flatMap((shape) => {
+      if (shape.kind === "text") return shape.paragraphs;
+      return shape.kind === "table" ? shape.rows.flatMap((row) => row.cells) : [];
+    })
+    .map((part) => part.text)
+    .join("");
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const fromRight = letters.filter((letter) =>
+    /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(letter),
+  );
+  return fromRight.length > letters.length / 2;
+}
+
+/** The library cannot reverse a table's columns, so its cells are given in reverse order. */
+function mirror(shape: DeckShape): DeckShape {
+  const x = SLIDE.w - shape.x - shape.w;
+  if (shape.kind !== "table") return { ...shape, x };
+  const rows = shape.rows.map((row) => ({ ...row, cells: row.cells.toReversed() }));
+  return { ...shape, x, rows, colW: shape.colW.toReversed() };
+}
+
 type Look = {
   background: string;
   ink: string;
@@ -89,15 +113,8 @@ export const CELL_MARGIN = { x: 8, y: 5 };
 export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; problems: string[] } {
   const look = LOOKS[style];
   const problems: string[] = [];
-  const placed = slides.map((slide, index): PlacedSlide => {
+  const placed = slides.map((slide, index) => {
     const shapes: DeckShape[] = [];
-    // The library cannot reverse a table's columns, so they keep their order.
-    const rtl = /[\p{Script=Hebrew}\p{Script=Arabic}]/u.test(slide.title);
-    const done = (background: string): PlacedSlide => ({
-      background,
-      rtl,
-      shapes: rtl ? shapes.map((shape) => ({ ...shape, x: SLIDE.w - shape.x - shape.w })) : shapes,
-    });
     const problem = (part: string, advice: string) =>
       problems.push(`Slide ${index + 1}: the ${part} does not fit; ${advice}.`);
     const text = (
@@ -144,7 +161,7 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
         text("text", { x: 80, y: 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
           color: colors.muted,
         });
-      return done(plain ? look.panel : cover.background);
+      return { background: plain ? look.panel : cover.background, shapes };
     }
 
     shapes.push({ kind: "rect", ...look.mark, color: look.accent });
@@ -158,9 +175,9 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       if (slide.right) {
         text("left column", LEFT_BOX, slide.bullets, BODY_SIZES, body);
         text("right column", RIGHT_BOX, slide.right, BODY_SIZES, body);
-      } else text("bullets", BODY_BOX, slide.bullets, BODY_SIZES, body);
+      } else text("bullet list", BODY_BOX, slide.bullets, BODY_SIZES, body);
     } else if (slide.layout === "picture") {
-      if (slide.bullets) text("bullets", LEFT_BOX, slide.bullets, BODY_SIZES, body);
+      if (slide.bullets) text("bullet list", LEFT_BOX, slide.bullets, BODY_SIZES, body);
       const box = slide.bullets ? RIGHT_BOX : BODY_BOX;
       shapes.push({ kind: "picture", ...box, name: slide.picture });
     } else {
@@ -168,9 +185,17 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       if (table) shapes.push(table);
       else problem("table", "shorten its cells or split the slide");
     }
-    return done(look.background);
+    return { background: look.background, shapes };
   });
-  return { slides: placed, problems };
+  const rtl = readsFromRight(placed.flatMap(({ shapes }) => shapes));
+  return {
+    slides: placed.map(({ background, shapes }) => ({
+      background,
+      rtl,
+      shapes: rtl ? shapes.map(mirror) : shapes,
+    })),
+    problems,
+  };
 }
 
 function placeTable(rows: string[][], look: Look): DeckShape | undefined {

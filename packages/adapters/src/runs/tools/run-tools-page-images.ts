@@ -32,7 +32,7 @@ export function parsePageImageSources(value: unknown): PageImageSources | string
     sources[name] = source.trim();
   }
   if (Object.keys(sources).length > PAGE_IMAGES_MAX)
-    return `A page shows at most ${PAGE_IMAGES_MAX} images.`;
+    return `At most ${PAGE_IMAGES_MAX} images can be used.`;
   return sources;
 }
 
