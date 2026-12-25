@@ -24,6 +24,7 @@ const RUN = [
   `exec >>${LOG} 2>&1`,
   // The reader writes the last output first, unless a service the script left keeps it open.
   "timeout 5 tail --pid=$! -s 0.1 -f /dev/null",
+  `[ -z "$(tail -c 1 ${LOG})" ] || echo`,
   'echo "Setup script ended with status $status"',
 ].join("\n");
 

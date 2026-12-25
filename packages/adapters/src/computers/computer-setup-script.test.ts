@@ -40,7 +40,7 @@ it.runIf(process.platform === "linux")(
       await start(`head -c 3000000 /dev/zero | tr '\\0' x; echo done > ${dir}/done; exit 3`);
       await ended(3);
       expect(await readFile(path.join(dir, "done"), "utf8")).toBe("done\n");
-      expect((await stat(LOG)).size).toBe(1_000_000 + status(3).length);
+      expect((await stat(LOG)).size).toBe(1_000_000 + `\n${status(3)}`.length);
 
       // The alarm its time limit raises, without waiting for it.
       await start("kill -ALRM $PPID; sleep 60");
@@ -57,11 +57,11 @@ it.runIf(process.platform === "linux")(
   async () => {
     const log = () => readFile(LOG, "utf8");
     try {
-      await start("echo first; sleep 3; seq 2000; (sleep 60 &); exit 4");
+      await start("echo first; sleep 3; seq 2000; printf end; (sleep 60 &); exit 4");
       await vi.waitFor(async () => expect(await log()).toBe("first\n"), 2_000);
       await vi.waitFor(async () => expect(await log()).toContain("ended with"), 15_000);
       expect((await log()).split("\n").slice(-3)).toEqual([
-        "2000",
+        "end",
         "Setup script ended with status 4",
         "",
       ]);
