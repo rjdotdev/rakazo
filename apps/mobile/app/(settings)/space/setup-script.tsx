@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { COMPUTER_SETUP_SCRIPT_MAX_LENGTH } from "@rakazo/contracts";
 import { setupScriptText } from "@rakazo/i18n/computer-usage";
 import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -60,7 +59,7 @@ function SetupScriptEditor({ spaceId }: { spaceId: string }) {
             onChangeText={setDraft}
             accessibilityLabel={text.label}
             editable={!save.pending}
-            maxLength={COMPUTER_SETUP_SCRIPT_MAX_LENGTH}
+            keyboardType="ascii-capable"
             multiline
             autoCapitalize="none"
             autoCorrect={false}

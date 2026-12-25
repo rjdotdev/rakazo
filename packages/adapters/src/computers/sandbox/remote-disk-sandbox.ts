@@ -20,6 +20,7 @@ import { quiesceBrowserProfilesCommand, shellQuote } from "@rakazo/core/node/des
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
 import { cancelComputerRunWork, probeBackgroundWork, providerKeepsHome } from "../computer-idle.js";
+import { STOP_SETUP_SCRIPT } from "../computer-setup-script.js";
 import { manageComputerWorkspaceDirectories } from "../computer-workspace.js";
 import {
   isSandboxGoneError,
@@ -130,7 +131,7 @@ const RELEASE_WORKSPACE_HOLDERS_PY = [
 ].join("\n");
 
 /**
- * Quiesces Chromium profiles, terminates any stray workspace holders, and runs the provider's
+ * Stops the setup script, quiesces Chromium profiles, terminates any stray workspace holders, and runs the provider's
  * clean unmount script from `/` with `outsideWorkspace: true` so provider command wrappers never
  * hold the mountpoint busy and writes flush cleanly.
  */
@@ -138,6 +139,7 @@ const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
   'script="$1"',
   'workspace="$2"',
   "cd /",
+  STOP_SETUP_SCRIPT,
   `workspace="$workspace" bash -c ${shellQuote(
     quiesceBrowserProfilesCommand({
       homeDir: "/tmp",

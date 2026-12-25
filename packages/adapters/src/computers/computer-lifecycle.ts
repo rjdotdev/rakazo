@@ -750,7 +750,8 @@ export async function provisionComputer(
       runningSince,
       existing.state === "running" ? "gone" : "reconciled",
     );
-    if (setupScript && (startedComputer || observedStopped))
+    // The Space owner cannot reach a member's private computer.
+    if (setupScript && existing.scope !== "member" && (startedComputer || observedStopped))
       await launchSetupScript(deps.sandbox, ref, setupScript, context);
     logProvisioned(ref, replacement ? "create" : ref.started ? "resume" : "reuse");
     return { ...ref, startSize: size, ...(trial ? { trial: true } : {}) };

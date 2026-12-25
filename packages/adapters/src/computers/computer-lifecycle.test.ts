@@ -2704,6 +2704,13 @@ describe("Team Computer wake", () => {
     expect(launches(harness)).toHaveLength(0);
   });
 
+  it("never launches the setup script on a member's private computer", async () => {
+    const harness = wakeHarness("stopped", undefined, {}, { scope: "member" });
+    withSetupScript();
+    await boot(harness);
+    expect(launches(harness)).toHaveLength(0);
+  });
+
   it.each(["fails", "throws", "hangs"])(
     "starts the computer when the setup script launch %s",
     async (how) => {

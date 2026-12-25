@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import { COMPUTER_SETUP_SCRIPT_MAX_LENGTH } from "@rakazo/contracts";
 import { setupScriptText } from "@rakazo/i18n/computer-usage";
 import { Button, Textarea } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -67,7 +66,6 @@ export function SpaceSetupScriptSetting() {
           dir="ltr"
           spellCheck={false}
           autoCapitalize="none"
-          maxLength={COMPUTER_SETUP_SCRIPT_MAX_LENGTH}
           value={script}
           disabled={change.pending}
           onChange={(event) => setDraft(event.target.value)}

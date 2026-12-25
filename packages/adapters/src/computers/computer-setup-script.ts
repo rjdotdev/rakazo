@@ -1,19 +1,24 @@
 import type { AdapterContext, ComputerRef, SandboxProvider } from "@rakazo/adapter-kit";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { withAbort } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
 
 const LAUNCH_TIMEOUT_MS = 15_000;
 const LOG = "/tmp/rakazo-setup-script.log";
-const LOCK = "/tmp/rakazo-setup-script.lock";
 
-const RUN = `timeout --kill-after=10s 30m bash -lc "$1" >${LOG} 2>&1`;
+/**
+ * Kills the last run and everything it left running, found by the variable they inherit. It must
+ * run before a home is unmounted, or the script goes on writing to the local folder underneath.
+ * The repeats catch processes started during the search.
+ */
+export const STOP_SETUP_SCRIPT =
+  "for _ in 1 2 3; do kill -KILL $(grep -lsz '^RAKAZO_SETUP_SCRIPT=' /proc/[0-9]*/environ | cut -d/ -f3) 2>/dev/null || true; done";
 
-// It opens no background-work marker, so it never keeps the computer awake. A start while the last
-// run is still going leaves that run alone; -o keeps services the script starts from holding the lock.
+// It opens no background-work marker, so it never keeps the computer awake.
 const LAUNCH = [
   "cd /tmp",
-  `setsid flock -n -o ${LOCK} bash -c "$1" rakazo-setup-script "$2" </dev/null >/dev/null 2>&1 &`,
+  STOP_SETUP_SCRIPT,
+  `RAKAZO_SETUP_SCRIPT=1 setsid timeout --kill-after=10s 30m bash -lc "$1" </dev/null >${LOG} 2>&1 &`,
 ].join("\n");
 
 /** Starts the Space's setup script on a managed Linux computer without waiting for it to finish. */
@@ -25,12 +30,12 @@ export async function launchSetupScript(
 ): Promise<void> {
   const { runsOnUserMachine, nativeShell } = sandboxKindCapabilities(computer.kind);
   if (runsOnUserMachine || nativeShell) return;
-  const signal = deadlineSignal(LAUNCH_TIMEOUT_MS, context.signal);
+  const signal = AbortSignal.timeout(LAUNCH_TIMEOUT_MS);
   const launch = async () => {
     for await (const event of sandbox.execute(
       computer,
       {
-        argv: ["bash", "-c", LAUNCH, "rakazo-setup-script", RUN, script],
+        argv: ["bash", "-c", LAUNCH, "rakazo-setup-script", script],
         timeoutMs: LAUNCH_TIMEOUT_MS,
         unsetEnv: ["DISPLAY"],
         outsideWorkspace: true,
@@ -41,5 +46,5 @@ export async function launchSetupScript(
         throw new Error(`Setup script launch exited ${event.code}`);
     }
   };
-  await bestEffort("launch the setup script", withAbort(launch(), signal), context.signal);
+  await bestEffort("launch the setup script", withAbort(launch(), signal));
 }
