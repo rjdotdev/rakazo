@@ -323,7 +323,7 @@ describe.skipIf(!enabled)("per-bot access control & edit roles (PostgreSQL)", ()
       await bobs.set({ scope: { botId }, effect: "always_allow", ...everySite });
     });
     const [rule, ...others] = await runRules(bob);
-    expect(rule).toMatchObject({ effect: "always_allow" });
+    expect(rule).toMatchObject({ effect: "always_allow", forBot: true });
     expect(others).toEqual([]);
     expect(await runRules(bob, otherBot)).toEqual([]);
     expect(await runRules(carol)).toEqual([]);

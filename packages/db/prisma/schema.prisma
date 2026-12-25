@@ -984,8 +984,7 @@ model ActionApprovalRule {
   @@map("action_approval_rules")
 }
 
-/// One member's rules for one bot. Each replaces the account or Space rule for the same target,
-/// unless that one blocks.
+/// One member's rules for one bot, added to the account or Space copy that applies.
 model BotActionApprovalRule {
   id         String      @id @default(cuid())
   spaceId    String

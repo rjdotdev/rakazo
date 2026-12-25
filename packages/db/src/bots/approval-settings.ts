@@ -5,7 +5,13 @@ import {
   connectionToolRuleValue,
   ScopedBatchAction,
 } from "@rakazo/contracts";
-import { approvalRuleTargetKey, ClientError, toolAllowsStandingApproval } from "@rakazo/core";
+import type { ActionApprovalRule } from "@rakazo/core";
+import {
+  approvalRuleTargetKey,
+  botRulesDecide,
+  ClientError,
+  toolAllowsStandingApproval,
+} from "@rakazo/core";
 import * as z from "zod";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
@@ -156,29 +162,18 @@ function botRules(scope: Scope, { botId }: { botId: string }) {
   return { spaceId: scope.spaceId, botId, userId: scope.userId };
 }
 
-/**
- * The rules a bot's run follows. The member's own rule for the bot replaces the account's or
- * Space's for the same target, unless that one blocks.
- */
+/** Every rule for a run: the copy that applies in the Space, then the member's rules for the bot. */
 export async function listRunApprovalRules(
   prisma: ConfirmationsClient,
   { botId, ...scope }: Scope & { botId: string | undefined },
-) {
-  const [rules, own] = await Promise.all([
+): Promise<Array<ActionApprovalRule & { id: string }>> {
+  const [rules, forBot] = await Promise.all([
     listApprovalRules(prisma, scope),
     botId === undefined ? [] : listApprovalRules(prisma, scope, { botId }),
   ]);
-  const key = (rule: { matchKind: string; matchValue: string }) =>
-    `${rule.matchKind}:${approvalRuleTargetKey(rule.matchKind, rule.matchValue)}`;
-  const replaced = new Set(own.map(key));
-  const kept = rules.flatMap((rule) => {
-    if (rule.effect === "deny" || !replaced.has(key(rule))) return [rule];
-    // An every-site Allow covers only fetches, so the Ask it replaces still covers paid requests.
-    return rule.effect === "require_approval" && key(rule) === `site:${ANY_SITE_RULE_VALUE}`
-      ? [{ ...rule, onlyTool: "paid_request" }]
-      : [];
-  });
-  return [...kept, ...own];
+  return [...rules, ...forBot.map((rule) => ({ ...rule, forBot: true }))] as Array<
+    ActionApprovalRule & { id: string }
+  >;
 }
 
 /** Gives a new bot the member's own rules for another, or only those with `effect`. */
@@ -417,13 +412,35 @@ export async function saveAutoReviewPreference(
   }
 }
 
+type StandingApproval = {
+  site: string | undefined;
+  tools: NonNullable<ReturnType<typeof storedBatchActions>>;
+};
+
+/** Whether the bot's own rules would still decide something this Always allow covers. */
+export async function botRulesOutrank(
+  tx: ConfirmationsTx,
+  { botId, ...scope }: Scope & { botId: string },
+  { site, tools }: StandingApproval,
+) {
+  // Held until the answer commits, so a bot rule cannot be saved between this read and the write.
+  await lockSpaceSettings(tx, scope);
+  const rules = (await listApprovalRules(tx, scope, { botId })) as ActionApprovalRule[];
+  const matchKind = site ? "site" : "tool";
+  return (site ? [site] : tools).some(
+    (matchValue) =>
+      typeof matchValue === "string" &&
+      botRulesDecide(rules, [{ effect: "always_allow", matchKind, matchValue }], {
+        matchKind,
+        matchValue,
+      }),
+  );
+}
+
 export async function saveStandingApprovals(
   tx: ConfirmationsTx,
   scope: Scope,
-  standingApproval: {
-    site: string | undefined;
-    tools: NonNullable<ReturnType<typeof storedBatchActions>>;
-  },
+  standingApproval: StandingApproval,
 ) {
   const { site, tools } = standingApproval;
   // Saved where the member's confirmations apply in this Space: the account or its override.

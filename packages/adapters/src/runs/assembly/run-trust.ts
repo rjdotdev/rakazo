@@ -65,7 +65,7 @@ export function createRunTrustLoaders(
       botId,
     }).then((rules) => {
       if (rules.some((rule) => rule.effect === "always_allow")) approvalRulesPromise = undefined;
-      return rules as ActionApprovalRule[];
+      return rules;
     });
     return approvalRulesPromise;
   };

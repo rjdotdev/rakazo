@@ -583,12 +583,8 @@ export async function gateToolCall(
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
     // A standing rule from this card would allow attachments without changing screen permissions.
-    // Nor would one change an Ask rule the member has for this bot alone.
-    onceOnly:
-      asksEveryTime ||
-      explicitApproval ||
-      attachesScreenshot ||
-      decisiveActionApprovalRules(approvalResolved).some((rule) => "botId" in rule),
+    onceOnly: asksEveryTime || explicitApproval || attachesScreenshot,
+    botAsks: decisiveActionApprovalRules(approvalResolved).filter((rule) => rule.forBot),
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
@@ -677,11 +673,10 @@ export async function gateToolCall(
 function blockingRuleSuffix(resolved: ReturnType<typeof resolveActionApprovalForTools>): string {
   const labels = decisiveActionApprovalRules(resolved).map((rule) => {
     const value = rule.matchValue.trim().replace(/\s+/g, " ");
-    return JSON.stringify(
-      approvalRuleLabel(
-        rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
-      ),
+    const label = approvalRuleLabel(
+      rule.matchKind === "connection_tool" ? rule : { ...rule, matchValue: value },
     );
+    return `${JSON.stringify(label)}${rule.forBot ? " (in this bot's settings)" : ""}`;
   });
   if (labels.length === 0) return "";
   return ` by the saved ${labels.length === 1 ? "rule" : "rules"} ${labels.join(", ")}`;

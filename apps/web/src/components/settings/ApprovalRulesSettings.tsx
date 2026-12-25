@@ -185,6 +185,11 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
             }
           />
         </div>
+        {forBot && autoReview?.mode === "never" ? (
+          <p className="text-body-sm text-muted-foreground">
+            <Trans>Only Block rules apply in Never ask.</Trans>
+          </p>
+        ) : null}
         <div className="space-y-6">
           {groups.map(({ effect, title }) => {
             const matching = rules.filter((rule) => rule.effect === effect);

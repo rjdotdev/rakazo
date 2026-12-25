@@ -1,15 +1,16 @@
-import type { ActionApprovalRule } from "@rakazo/contracts";
 import {
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
 } from "@rakazo/contracts";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   approvalModeFromPreference,
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRuleLabel,
   appToolApprovalKey,
+  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   ClientError,
   connectorToolApprovalIdentity,
@@ -238,22 +239,21 @@ export async function prepareApprovalRuleSuggestion(
   const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
-  // The bot follows its own rule, so changing the account's would not do what the card says. A
-  // block still wins.
-  if (change !== "block") {
-    const own = await listApprovalRules(deps.prisma, scope, { botId: ctx.bot.id });
-    if (rulesFor(own, matchKind, names).length > 0)
-      return {
-        code: "approval_rule_bot_rule",
-        error: `The user has a rule for ${label} for this bot alone. Tell them to change it under Approval rules in this bot's settings.`,
-      };
-  }
   // A rule under the action's plain name also covers any other app's action of that name, so
   // changing it here would change more than the card shows.
   if (shown.some((rule) => rule.matchValue.toLowerCase() !== matchValue.toLowerCase()))
     return {
       code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
+    };
+  const botRules = (await listApprovalRules(deps.prisma, scope, {
+    botId: ctx.bot.id,
+  })) as ActionApprovalRule[];
+  const ruleTarget = { matchKind, matchValue, names } as const;
+  if (effect && botRulesDecide(botRules, [{ effect, matchKind, matchValue }], ruleTarget))
+    return {
+      code: "approval_rule_bot_rule",
+      error: `The user has a rule for this bot alone that decides ${label}, so this change would not do what its card says. Tell them to change it under Approval rules in this bot's settings.`,
     };
   const now = currentEffect(shown);
   const mode = preference ? approvalModeFromPreference(preference) : undefined;
@@ -275,7 +275,7 @@ export async function prepareApprovalRuleSuggestion(
     summary: {
       title: cardTitle(change, label),
       lines: [
-        `Now: ${NOW[now]}`,
+        `Now: ${botRulesDecide(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
@@ -323,6 +323,16 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
         preference &&
         approvalModeFromPreference(preference) === "never" &&
         (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
+      )
+        throw new ApprovalRulesChangedError();
+      const botRules = await listApprovalRules(tx, scope, { botId: ctx.bot.id });
+      if (
+        effect &&
+        botRulesDecide(botRules as ActionApprovalRule[], [{ effect, matchKind, matchValue }], {
+          matchKind,
+          matchValue,
+          names,
+        })
       )
         throw new ApprovalRulesChangedError();
       if (effect)

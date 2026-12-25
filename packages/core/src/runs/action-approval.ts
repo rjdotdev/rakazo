@@ -130,13 +130,11 @@ const COMPOUND_CONNECTOR_ACTION_PATTERN = /[_-](and|or|then)[_-]/i;
 const EMAIL_CONNECTOR_SLUGS = new Set(["gmail", "outlook", "microsoft_outlook"]);
 const PURCHASE_CONNECTOR_SLUGS = new Set(["stripe", "shopify", "paypal", "square"]);
 
+/** `forBot` marks a rule saved for this bot alone, which wins between equally specific rules. */
 export type ActionApprovalRule = Pick<
   StoredActionApprovalRule,
   "effect" | "matchKind" | "matchValue"
-> & {
-  /** An every-site rule narrowed to one tool, when a bot's own rule replaces the rest of it. */
-  onlyTool?: string;
-};
+> & { forBot?: boolean };
 
 export function connectorKindFromToolName(toolName: string, connectorKinds: string[] = []): string {
   const normalizedTool = toolName.toLowerCase();
@@ -390,7 +388,6 @@ function siteRuleCovers(
 ): boolean {
   const value = rule.matchValue.toLowerCase();
   if (value !== ANY_SITE_RULE_VALUE) return value === site;
-  if (rule.onlyTool) return rule.onlyTool === toolName;
   return rule.effect !== "always_allow" || toolName === "web_fetch";
 }
 
@@ -470,6 +467,13 @@ function ruleSpecificity(rule: ActionApprovalRule): number {
   }
 }
 
+/** The most specific rules, once no block matched; between equals the bot's own win. */
+function decidingRules(matching: ActionApprovalRule[]): ActionApprovalRule[] {
+  const highestSpecificity = Math.max(...matching.map(ruleSpecificity));
+  const winners = matching.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
+  return winners.some((rule) => rule.forBot) ? winners.filter((rule) => rule.forBot) : winners;
+}
+
 export type ActionApprovalSource =
   | "require_approval"
   | "always_allow"
@@ -499,7 +503,8 @@ export function decisiveActionApprovalRules(
 /**
  * Deterministic rule resolution. A block always wins, so a narrower allow cannot punch through it.
  * Otherwise the most specific rule decides, and `site`, the destination of an outbound fetch,
- * beats a rule for the tool.
+ * beats a rule for the tool. Between equally specific rules, the bot's own decides, except that it
+ * never lets a paid request reach a site the other rules ask about.
  */
 export function resolveActionApprovalDetail(input: {
   toolName: string;
@@ -559,9 +564,11 @@ export function resolveActionApprovalDetail(input: {
       decisiveRules: staleAllows,
     };
   }
-  const highestSpecificity = Math.max(...matchingRules.map(ruleSpecificity));
-  const winners = matchingRules.filter((rule) => ruleSpecificity(rule) === highestSpecificity);
-  const askingRules = winners.filter((rule) => rule.effect === "require_approval");
+  const asking = (rules: ActionApprovalRule[]) =>
+    decidingRules(rules).filter((rule) => rule.effect === "require_approval");
+  let askingRules = asking(matchingRules);
+  if (askingRules.length === 0 && input.toolName === "paid_request" && input.site)
+    askingRules = asking(matchingRules.filter((rule) => !rule.forBot));
   if (askingRules.length > 0) {
     return {
       decision: "ask",

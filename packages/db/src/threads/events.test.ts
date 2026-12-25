@@ -3189,6 +3189,7 @@ describe("answerRunInput approvals", () => {
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
           upsert: vi.fn().mockResolvedValue({ id: "rule-1" }),
         },
+        botActionApprovalRule: { findMany: async () => [] },
         userActionApprovalRule: {
           findMany: vi
             .fn()
@@ -3348,6 +3349,7 @@ describe("answerRunInput approvals", () => {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      botActionApprovalRule: { findMany: async () => [] },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -3398,9 +3400,10 @@ describe("answerRunInput approvals", () => {
     );
   });
 
-  async function answerScopedApproval(answer: string, emailRecipients?: string[]) {
+  async function answerScopedApproval(answer: string, emailRecipients?: string[], botAsk?: string) {
+    const queryRaw = vi.fn().mockResolvedValue([{ id: "thread-1" }]);
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ id: "thread-1" }]),
+      $queryRaw: queryRaw,
       message: {
         findFirst: vi.fn().mockResolvedValue({
           id: "message-1",
@@ -3433,7 +3436,7 @@ describe("answerRunInput approvals", () => {
         findFirst: vi.fn().mockResolvedValue({
           id: "effect-1",
           status: "intended",
-          kind: emailRecipients ? "send_email" : "installed__install-1__resume",
+          kind: botAsk ?? (emailRecipients ? "send_email" : "installed__install-1__resume"),
           request: { executionId: "exec-1" },
           batchActions: null,
         }),
@@ -3446,6 +3449,13 @@ describe("answerRunInput approvals", () => {
         findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
       },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(null) },
+      botActionApprovalRule: {
+        // Seen only under the lock every rule write takes, so none can land after this read.
+        findMany: async () =>
+          botAsk && queryRaw.mock.calls.some(([sql]) => String(sql).includes("space_members"))
+            ? [{ effect: "require_approval", matchKind: "tool", matchValue: botAsk }]
+            : [],
+      },
       userActionApprovalRule: {
         findMany: vi.fn().mockResolvedValue([]),
         deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -3483,6 +3493,18 @@ describe("answerRunInput approvals", () => {
     expect(tx.actionApprovalRule.upsert).not.toHaveBeenCalled();
     return tx;
   }
+
+  it("records Allow once when the bot's own Ask rule was added after the card", async () => {
+    const tx = await answerScopedApproval("always", undefined, "shell");
+    expect(tx.externalEffect.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "approved" } }),
+    );
+    expect(tx.message.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { blocks: [expect.objectContaining({ status: "answered", answer: "allow" })] },
+      }),
+    );
+  });
 
   it.each(["allow", "always", "deny"])(
     "scopes a recipient decision to the send or mailbox (%s)",
