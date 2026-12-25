@@ -14,6 +14,9 @@ import { ThreadMediaViewportContext } from "../../lib/thread/scroll/thread-media
 import { GlassIconButton } from "../native/glass-icon-button";
 import { VideoPreview, videoPlayerAvailable } from "./video-preview";
 
+/** Dark enough for white marks on a frame of any colour. */
+const OVER_FRAME = withAlpha(pageKitPalette.shared.mask, 0.6);
+
 type VideoAttachmentProps = {
   target: MobileArtifactTarget;
   artifactId: string;
@@ -41,12 +44,6 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
   const frame = useRef<ViewInstance>(null);
   const viewport = useContext(ThreadMediaViewportContext);
   const { accessibilityActions, onAccessibilityAction, ...touchProps } = pressableProps ?? {};
-  // On a frame of any colour the buttons need an edge and a fill of their own.
-  const onFrame = {
-    borderWidth: 1,
-    borderColor: tokens.glassStroke,
-    backgroundColor: tokens.glassFill,
-  };
   async function loadVideo() {
     if (loading.current) return;
     loading.current = true;
@@ -83,7 +80,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
       <Pressable
         {...touchProps}
         accessible={false}
-        style={[styles.frame, { backgroundColor: tokens.secondary }]}
+        style={[styles.frame, { backgroundColor: tokens.secondary, borderColor: tokens.border }]}
       >
         {state.status === "ready" ? (
           <View
@@ -111,7 +108,9 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
                 accessibilityLabel={t`Play ${name}`}
                 ios="play.fill"
                 android="play"
-                fallbackStyle={onFrame}
+                color={pageKitPalette.shared.onColor}
+                tint={OVER_FRAME}
+                fallbackStyle={{ backgroundColor: OVER_FRAME }}
                 onPress={play}
               />
             )}
@@ -127,7 +126,11 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
             onAccessibilityAction={onAccessibilityAction}
             ios="square.and.arrow.up"
             android="share-social-outline"
-            fallbackStyle={onFrame}
+            fallbackStyle={{
+              borderWidth: 1,
+              borderColor: tokens.glassStroke,
+              backgroundColor: tokens.glassFill,
+            }}
             onPress={() =>
               void openMobileArtifact(target, artifactId, name, mimeType).catch((error) =>
                 Alert.alert(t`Could not share file`, errorText(error, t`Try again.`)),
@@ -147,7 +150,7 @@ function InlineVideo({ target, artifactId, mimeType, name, pressableProps }: Vid
 
 const styles = StyleSheet.create({
   attachment: { width: 320, maxWidth: "100%", gap: 4 },
-  frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16 },
+  frame: { aspectRatio: 16 / 9, overflow: "hidden", borderRadius: 16, borderWidth: 1 },
   placeholder: { flex: 1, alignItems: "center", justifyContent: "center" },
   duration: {
     position: "absolute",
@@ -157,7 +160,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     paddingHorizontal: 6,
     paddingVertical: 2,
-    backgroundColor: withAlpha(pageKitPalette.shared.mask, 0.6),
+    backgroundColor: OVER_FRAME,
     color: pageKitPalette.shared.onColor,
     fontSize: 12,
     fontVariant: ["tabular-nums"],

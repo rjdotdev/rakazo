@@ -502,7 +502,7 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
     <>
       <div
         ref={frame}
-        className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl bg-muted"
+        className="relative grid aspect-video place-items-center overflow-hidden rounded-2xl border border-border bg-muted"
       >
         {state.status === "ready" ? (
           // biome-ignore lint/a11y/useMediaCaption: Attachment playback has no caption track supplied by the author.
@@ -524,10 +524,14 @@ function VideoArtifactPreview({ onDownload, ...props }: PlayableArtifactProps) {
         ) : (
           <IconTooltip label={t`Play ${name}`}>
             <Button
-              variant={state.status === "ready" ? "floating" : "secondary"}
+              variant="secondary"
               size="icon-lg"
               aria-label={t`Play ${name}`}
-              className="relative"
+              className={
+                state.status === "ready"
+                  ? "relative rounded-full bg-black/60 text-white hover:bg-black/75"
+                  : undefined
+              }
               onClick={play}
             >
               <Play />
