@@ -8,7 +8,7 @@ import type {
   MeetingProvider,
 } from "@rakazo/adapter-kit";
 import { MeetingJoinRejected } from "@rakazo/adapter-kit";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MeetingControlChange } from "@rakazo/contracts";
 import {
   hasLeftMeeting,
   MEETING_LEFT_STATUSES,
@@ -19,6 +19,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { changeMeetingControls, readMeetingControls } from "./meeting-controls.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import {
   meetingTranscriptArtifact,
@@ -62,7 +63,7 @@ function workKey(sessionId: string, action: JobAction) {
 }
 
 export class MeetingService {
-  private readonly providerId: string | undefined;
+  readonly providerId: string | undefined;
 
   constructor(
     private readonly deps: {
@@ -118,6 +119,11 @@ export class MeetingService {
       take: 50,
     });
     const enabled = this.enabled(actor.spaceId);
+    const controls = await this.controls(
+      actor,
+      botId,
+      rows.filter((row) => !row.closedAt).map((row) => row.id),
+    );
     return {
       enabled,
       setupRequired: enabled
@@ -132,8 +138,20 @@ export class MeetingService {
         createdAt: row.createdAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
+        controls: controls.get(row.id),
       })),
     };
+  }
+
+  controls(actor: Pick<Actor, "spaceId" | "userId">, botId: string, ids: string[]) {
+    return readMeetingControls(this.deps, actor, botId, ids);
+  }
+
+  async control(actor: Actor, sessionId: string, change: MeetingControlChange) {
+    if (!(await changeMeetingControls(this.deps, actor, sessionId, change))) {
+      await this.session(actor, sessionId);
+      throw new ClientError("CONFLICT", "The bot is no longer in this meeting.");
+    }
   }
 
   async join(actor: Actor, botId: string, input: string, shareTranscript = false) {
@@ -793,7 +811,7 @@ export class MeetingService {
       throw new ClientError("FORBIDDEN", "Meetings are unavailable in this Space.");
   }
 
-  private async notify(spaceId: string, artifactsChanged = false) {
+  async notify(spaceId: string, artifactsChanged = false) {
     const meetings = this.deps.events.publishSpaceChange?.(spaceId, "meetings");
     if (artifactsChanged) {
       await Promise.all([meetings, this.deps.events.publishSpaceChange?.(spaceId, "artifacts")]);

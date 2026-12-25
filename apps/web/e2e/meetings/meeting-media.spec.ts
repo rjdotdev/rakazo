@@ -27,46 +27,7 @@ mediaTest.use({ launchOptions: { args: ["--autoplay-policy=no-user-gesture-requi
 mediaTest(
   "the branded meeting page captures audio, plays a reply and interrupts it",
   async ({ page, media }, testInfo) => {
-    await page.addInitScript(() => {
-      const probe = window as MeetingAudioProbe;
-      probe.inputFrames = 0;
-      probe.playbackStarted = 0;
-      probe.playbackStopped = 0;
-      window.AudioWorkletNode = class extends AudioWorkletNode {
-        constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
-          super(...args);
-          probe.workletReady = true;
-          this.port.addEventListener("message", () => {
-            probe.inputFrames++;
-          });
-        }
-      };
-      const { start, stop } = AudioBufferSourceNode.prototype;
-      AudioBufferSourceNode.prototype.start = function (...args) {
-        probe.playbackStarted++;
-        return start.apply(this, args);
-      };
-      AudioBufferSourceNode.prototype.stop = function (...args) {
-        probe.playbackStopped++;
-        return stop.apply(this, args);
-      };
-      navigator.mediaDevices.getUserMedia = async () => {
-        const context = new AudioContext();
-        const microphone = context.createMediaStreamDestination();
-        const gain = context.createGain();
-        const sound = context.createOscillator();
-        gain.gain.value = 0;
-        sound.connect(gain).connect(microphone);
-        sound.start();
-        await context.resume();
-        probe.speak = (volume = 0.2) => {
-          const present = context.currentTime;
-          gain.gain.setValueAtTime(volume, present);
-          gain.gain.setValueAtTime(0, present + 0.52);
-        };
-        return microphone.stream;
-      };
-    });
+    await page.addInitScript(probeMeetingAudio);
 
     await page.goto(media.url());
     await expect(page.getByRole("heading", { name: "Atlas · Rakazo" })).toBeVisible();
@@ -155,6 +116,82 @@ mediaTest(
     expect(media.received).toHaveLength(4);
   },
 );
+
+mediaTest(
+  "a mute stops the reply at once, an unmute lets it speak again, and a hidden tile keeps its voice",
+  async ({ page, media }, testInfo) => {
+    await page.addInitScript(probeMeetingAudio);
+    await page.goto(media.url());
+    const tile = page.getByRole("heading", { name: "Atlas · Rakazo" });
+    await expect(tile).toBeVisible();
+    const speakUntilReply = (count: number) =>
+      expect(async () => {
+        await page.evaluate(() => (window as MeetingAudioProbe).speak?.());
+        await page.waitForFunction(
+          (target) => (window as MeetingAudioProbe).playbackStarted === target,
+          count,
+          { timeout: 3_000 },
+        );
+      }).toPass();
+    await page.waitForFunction(() => (window as MeetingAudioProbe).workletReady === true);
+    await speakUntilReply(1);
+    await media.change({ voice: false });
+    await page.waitForFunction(() => (window as MeetingAudioProbe).playbackStopped === 1);
+    await expect(tile).toBeVisible();
+
+    await page.evaluate(() => {
+      (window as MeetingAudioProbe).workletReady = false;
+    });
+    await media.change({ voice: true, cameraOff: true });
+    await expect(tile).toBeHidden();
+    await page.waitForFunction(() => (window as MeetingAudioProbe).workletReady === true);
+    await speakUntilReply(2);
+    await captureScreenshot(page, testInfo, "meeting-agent-camera-off");
+    await media.change({ cameraOff: false });
+    await expect(tile).toBeVisible();
+  },
+);
+
+function probeMeetingAudio() {
+  const probe = window as MeetingAudioProbe;
+  probe.inputFrames = 0;
+  probe.playbackStarted = 0;
+  probe.playbackStopped = 0;
+  window.AudioWorkletNode = class extends AudioWorkletNode {
+    constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+      super(...args);
+      probe.workletReady = true;
+      this.port.addEventListener("message", () => {
+        probe.inputFrames++;
+      });
+    }
+  };
+  const { start, stop } = AudioBufferSourceNode.prototype;
+  AudioBufferSourceNode.prototype.start = function (...args) {
+    probe.playbackStarted++;
+    return start.apply(this, args);
+  };
+  AudioBufferSourceNode.prototype.stop = function (...args) {
+    probe.playbackStopped++;
+    return stop.apply(this, args);
+  };
+  navigator.mediaDevices.getUserMedia = async () => {
+    const context = new AudioContext();
+    const microphone = context.createMediaStreamDestination();
+    const gain = context.createGain();
+    const sound = context.createOscillator();
+    gain.gain.value = 0;
+    sound.connect(gain).connect(microphone);
+    sound.start();
+    await context.resume();
+    probe.speak = (volume = 0.2) => {
+      const present = context.currentTime;
+      gain.gain.setValueAtTime(volume, present);
+      gain.gain.setValueAtTime(0, present + 0.52);
+    };
+    return microphone.stream;
+  };
+}
 
 // The worklet emits 1,024 mono samples per frame. The two fixture tones have
 // distinct peak magnitudes and a full gap, so PCM establishes their order.

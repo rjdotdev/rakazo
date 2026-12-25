@@ -1,12 +1,14 @@
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
+import { keptMeetingControls } from "../meeting-controls.js";
+import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarRule } from "./calendar-rules.js";
 import {
   calendarLink,
-  isInternalMeeting,
+  invitedAudience,
   matchCalendarRule,
   meetingBookingKey,
   pendingRemovalDigest,
@@ -86,6 +88,60 @@ export async function syncScheduledTranscriptSharing(
   });
 }
 
+type BookingDetails = ReturnType<typeof invitedAudience> & {
+  shareTranscript: boolean;
+  seriesId: string | null;
+};
+
+export function bookingChanged(
+  previous: BookingDetails & { withdrawn: boolean },
+  { internalMeeting, largeMeeting, shareTranscript, seriesId }: BookingDetails,
+) {
+  return (
+    previous.internalMeeting !== internalMeeting ||
+    previous.largeMeeting !== largeMeeting ||
+    previous.shareTranscript !== shareTranscript ||
+    previous.seriesId !== seriesId ||
+    previous.withdrawn
+  );
+}
+
+export async function dropFinishedBookings(
+  db: PrismaClient,
+  connectionId: string,
+  past: string[],
+  lease: HeldLease,
+) {
+  await db.$transaction(async (tx) => {
+    await assertLeaseHeld(tx, lease);
+    const unfinished = await tx.meetingSession.findMany({
+      where: { id: { in: past }, OR: [{ closedAt: null }, { status: "processing" }] },
+      select: { id: true },
+    });
+    await tx.meetingCalendarBooking.deleteMany({
+      where: {
+        connectionId,
+        sessionId: { in: past, notIn: unfinished.map(({ id }) => id) },
+      },
+    });
+  });
+}
+
+export function priorBookedSession(db: PrismaClient, id: string) {
+  return db.meetingSession.findFirst({
+    where: { id },
+    select: {
+      userId: true,
+      botId: true,
+      activeKey: true,
+      closedAt: true,
+      status: true,
+      speechChoice: true,
+      cameraOff: true,
+    },
+  });
+}
+
 export async function reconcileBookingOwner(
   tx: Prisma.TransactionClient,
   sessionId: string,
@@ -94,7 +150,7 @@ export async function reconcileBookingOwner(
   await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
   const session = await tx.meetingSession.findFirst({
     where: { id: sessionId, status: "scheduled", receivedAt: null },
-    select: { userId: true, spaceId: true },
+    select: { userId: true, spaceId: true, speechChoice: true, cameraOff: true },
   });
   if (!session) return syncScheduledTranscriptSharing(tx, sessionId);
   const remaining = await tx.meetingCalendarBooking.findMany({
@@ -134,7 +190,10 @@ export async function reconcileBookingOwner(
   const active = new Set(members.map(({ userId }) => userId));
   const owner = bookers.find(({ userId }) => active.has(userId));
   if (owner) {
-    await tx.meetingSession.update({ where: { id: sessionId }, data: owner });
+    await tx.meetingSession.update({
+      where: { id: sessionId },
+      data: { ...owner, ...keptMeetingControls(session, owner.userId) },
+    });
     await syncScheduledTranscriptSharing(tx, sessionId);
   }
 }
@@ -144,9 +203,10 @@ export async function reconcileStartedBooking(
   provider: MeetingCalendarProvider,
   connection: { id: string; spaceId: string; userId: string },
   calendarId: string,
-  booking: Booking & { internalMeeting: boolean },
+  booking: Booking & { internalMeeting: boolean; largeMeeting: boolean },
   members: ReadonlySet<string>,
   lease: HeldLease,
+  meetings?: Pick<MeetingService, "notify">,
 ) {
   const session = await db.meetingSession.findFirst({
     where: { id: booking.sessionId, OR: [{ closedAt: null }, { status: "processing" }] },
@@ -181,12 +241,16 @@ export async function reconcileStartedBooking(
     link &&
     session.activeKey ===
       meetingBookingKey(connection.spaceId, session.botId, link.key, event.startsAt);
-  const internalMeeting = Boolean(sameCall && isInternalMeeting(event.participantEmails, members));
-  if (booking.internalMeeting !== internalMeeting) {
+  const audience = invitedAudience(sameCall ? event.participantEmails : undefined, members);
+  if (
+    booking.internalMeeting !== audience.internalMeeting ||
+    booking.largeMeeting !== audience.largeMeeting
+  ) {
     await db.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      await tx.meetingCalendarBooking.updateMany({ where, data: { internalMeeting } });
+      await tx.meetingCalendarBooking.updateMany({ where, data: audience });
     });
+    await meetings?.notify(connection.spaceId);
   }
   // A live call keeps taking notes even if its invitation changes.
   if (!checkSelection) return false;

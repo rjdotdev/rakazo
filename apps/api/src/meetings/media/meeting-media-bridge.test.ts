@@ -35,7 +35,11 @@ describe("meeting media bridge", () => {
     // Recall delivers meeting audio to getUserMedia through a blob: worker.
     expect(page.headers.get("content-security-policy")).toContain("worker-src 'self' blob:;");
     expect(await page.text()).toContain('alt="Rakazo"');
-    expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: true });
+    expect(await (await session()).json()).toEqual({
+      botName: "Atlas",
+      voice: true,
+      cameraOff: false,
+    });
 
     const response = await turn();
     expect(response.status).toBe(200);
@@ -77,6 +81,7 @@ describe("meeting media bridge", () => {
     expect(await (await session(`Bearer ${token}`)).json()).toEqual({
       botName: "Atlas",
       voice: false,
+      cameraOff: false,
     });
     expect((await session(`Bearer ${token.replace(".camera.", ".voice.")}`)).status).toBe(401);
 
@@ -88,6 +93,37 @@ describe("meeting media bridge", () => {
     expect(response.status).toBe(401);
     expect(emulator.readinessChecks).toBe(0);
     expect(emulator.received).toHaveLength(0);
+  });
+
+  it("signals a mute during the call, refuses speech until the unmute, and keeps the tile apart", async () => {
+    const { emulator, app, session, turn, headers } = fixture();
+    const changes = await app.request(`${MEETING_MEDIA_PATH}/changes`, { headers });
+    const lines = changes.body!.pipeThrough(new TextDecoderStream()).getReader();
+    expect((await lines.read()).value).toBe("changed\n");
+    const replying = deferred<void>();
+    const reply = deferred<void>();
+    emulator.beforeReply(async () => {
+      replying.resolve();
+      await reply.promise;
+    });
+    const interrupted = turn();
+    await replying.promise;
+    await emulator.change({ voice: false });
+    expect((await lines.read()).value).toBe("changed\n");
+    reply.resolve();
+    expect((await interrupted).status).toBe(401);
+    expect((await turn()).status).toBe(401);
+    expect(emulator.received).toHaveLength(1);
+    expect(await (await session()).json()).toMatchObject({ voice: false, cameraOff: false });
+
+    await emulator.change({ voice: true, cameraOff: true });
+    expect((await lines.read()).value).toBe("changed\n");
+    expect(await (await session()).json()).toMatchObject({ voice: true, cameraOff: true });
+    expect((await turn()).status).toBe(200);
+    await lines.cancel();
+
+    emulator.revoke();
+    expect((await app.request(`${MEETING_MEDIA_PATH}/changes`, { headers })).status).toBe(401);
   });
 
   it("cancels a stalled authenticated upload at the turn deadline", async () => {
@@ -173,7 +209,11 @@ describe("meeting media bridge", () => {
     const { emulator, session, turn } = fixture();
     emulator.setVoiceAvailable(false);
 
-    expect(await (await session()).json()).toEqual({ botName: "Atlas", voice: false });
+    expect(await (await session()).json()).toEqual({
+      botName: "Atlas",
+      voice: false,
+      cameraOff: false,
+    });
     expect((await turn()).status).toBe(403);
     expect(emulator.received).toHaveLength(0);
   });
@@ -187,15 +227,21 @@ describe("meeting media bridge", () => {
       await vi.waitFor(() => expect(emulator.readinessChecks).toBe(1));
       emulator.setVoiceAvailable(true);
       await vi.advanceTimersByTimeAsync(500);
-      expect(await (await pending).json()).toEqual({ botName: "Atlas", voice: true });
+      expect(await (await pending).json()).toEqual({
+        botName: "Atlas",
+        voice: true,
+        cameraOff: false,
+      });
     } finally {
       vi.useRealTimers();
     }
   });
 
   it("keeps the same microphone grant usable after a temporary connection failure", async () => {
-    const { emulator, turn } = fixture();
+    const { emulator, session, turn } = fixture();
     emulator.setVoiceAvailable("retry");
+    // Unknown is not a refusal, so a page that already listens keeps listening.
+    expect(await (await session()).json()).toMatchObject({ voice: null });
     expect((await turn()).status).toBe(204);
     expect(emulator.received).toHaveLength(0);
     emulator.setVoiceAvailable(true);

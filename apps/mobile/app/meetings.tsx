@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
+import type { MeetingControlChange } from "@rakazo/contracts";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import {
   meetingDestination,
@@ -7,6 +8,8 @@ import {
   showCalendarStatusRetry,
 } from "@rakazo/core";
 import {
+  meetingControlActions,
+  meetingControlNotes,
   meetingLinkNotice,
   meetingPlatformLabel,
   meetingSetup,
@@ -16,7 +19,7 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, StyleSheet, Text } from "react-native";
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text } from "react-native";
 import { InPersonMeeting } from "../components/meetings/in-person-meeting";
 import { NativeActionButton } from "../components/native/native-action-button";
 import {
@@ -104,6 +107,12 @@ function AccountMeetings() {
   const leave = useSave({
     save: (id: string, send) => send("meetings/leave", { id }),
     stale: [read.queryKey],
+  });
+  const control = useSave({
+    save: (input: { id: string } & MeetingControlChange, send) => send("meetings/control", input),
+    stale: [read.queryKey],
+    onFailed: (cause) =>
+      Alert.alert(t`Could not update the bot in this meeting`, errorText(cause, t`Try again.`)),
   });
   const busy = join.pending || leave.pending;
   const error = join.error ?? leave.error ?? list.error;
@@ -211,12 +220,14 @@ function AccountMeetings() {
       ) : null}
       {!list.error && list.data?.meetings.length ? (
         <SettingsGroup accessibilityLabel={t`Recent meetings`}>
-          {list.data.meetings.map((meeting) => {
+          {list.data.meetings.flatMap((meeting) => {
             const canRead = meeting.transcriptAvailable;
             const canLeave = canLeaveMeeting(meeting.status);
             const time =
               canRead || !canLeave ? meetingTime(meeting.createdAt, dateLocale) : undefined;
-            return (
+            const { controls } = meeting;
+            const notes = controls && meetingControlNotes(controls).join(" ");
+            return [
               <SettingsRow
                 key={meeting.id}
                 title={meetingPlatformLabel(meeting.platform)}
@@ -245,8 +256,18 @@ function AccountMeetings() {
                     />
                   ) : undefined
                 }
-              />
-            );
+              />,
+              ...(notes ? [<SettingsRow key={`${meeting.id}:notes`} title={notes} />] : []),
+              ...(controls ? meetingControlActions(controls) : []).map(({ label, change }) => (
+                <SettingsRow
+                  key={`${meeting.id}:${label}`}
+                  title={label}
+                  tinted
+                  disabled={control.pending}
+                  onPress={() => control.run({ id: meeting.id, ...change })}
+                />
+              )),
+            ];
           })}
         </SettingsGroup>
       ) : null}

@@ -1,5 +1,7 @@
 import { once } from "node:events";
 import { serve } from "@hono/node-server";
+import { InMemoryRealtimeFanout } from "@rakazo/adapters";
+import { followSpaceChanges, publishSpaceChange } from "@rakazo/db";
 import { Hono } from "hono";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import type { MeetingMediaSession } from "./meeting-media-bridge.js";
@@ -29,6 +31,7 @@ export function createMeetingMediaEmulator(publicOrigin: string) {
     botId: "emulator-bot",
     botName: "Atlas",
     voice: true,
+    cameraOff: false,
     admitted: true,
   };
   const received: Uint8Array[] = [];
@@ -38,11 +41,14 @@ export function createMeetingMediaEmulator(publicOrigin: string) {
   let readinessChecks = 0;
   let beforeReply: (() => Promise<void>) | undefined;
 
+  const realtime = new InMemoryRealtimeFanout();
+
   const bridge = createMeetingMediaBridge({
     signingSecret: "meeting-emulator-secret",
     publicOrigin,
     loadSession: async (sessionId) =>
       !revoked && sessionId === DEMO_MEDIA_SESSION ? session : null,
+    followChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
     voiceReady: async () => {
       readinessChecks++;
       return voiceAvailable;
@@ -69,6 +75,11 @@ export function createMeetingMediaEmulator(publicOrigin: string) {
     session,
     get readinessChecks() {
       return readinessChecks;
+    },
+    /** Apply an owner's change and signal it, as the meeting service does. */
+    change: async (patch: Partial<MeetingMediaSession>) => {
+      Object.assign(session, patch);
+      await publishSpaceChange(realtime, session.actor.spaceId, "meetings");
     },
     revoke: () => {
       revoked = true;

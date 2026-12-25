@@ -11,12 +11,16 @@ import {
   visibleBotWhere,
 } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import type { keptMeetingControls } from "../meeting-controls.js";
 import { parseMeetingUrl } from "../meeting-link.js";
 
 // An empty digest keeps the provider cancellation retryable even after a session closes.
 export const pendingRemovalDigest = "";
 
 type Owner = { spaceId: string; userId: string };
+
+/** From this many people on the invitation, the owner is asked before the bot speaks. */
+const LARGE_MEETING_INVITEES = 10;
 
 export type CalendarRule = { scope: string; targetId: string; botId: string | null };
 
@@ -518,12 +522,26 @@ export function isInternalMeeting(
   );
 }
 
+/** The people a booking's invitation puts the bot in front of. */
+export function invitedAudience(
+  emails: readonly string[] | undefined,
+  members: ReadonlySet<string>,
+) {
+  return {
+    internalMeeting: isInternalMeeting(emails, members),
+    // An organizer is often listed again among the attendees.
+    largeMeeting:
+      new Set(emails?.map((email) => email.trim().toLowerCase())).size >= LARGE_MEETING_INVITEES,
+  };
+}
+
 export type CalendarReservation = {
   expiresAt: Date;
-  internalMeeting: boolean;
+  audience: ReturnType<typeof invitedAudience>;
   configDigest: string;
   key: string;
   linkedSessionId?: string;
+  controls?: ReturnType<typeof keptMeetingControls>;
 };
 
 /** Keep the database query independent of the number of untrusted calendar invitees. */

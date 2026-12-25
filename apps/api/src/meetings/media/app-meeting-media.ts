@@ -1,31 +1,28 @@
+import type { RealtimeFanout } from "@rakazo/adapter-kit";
+import type { MeetingService } from "@rakazo/adapters";
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
-import { memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
+import { meetingSpeech } from "@rakazo/core";
+import { followSpaceChanges, memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 
 type MediaDeps = Parameters<typeof createMeetingMedia>[0];
 
-export function meetingSpeechAllowed(
-  bot: { speakInInternalMeetings: boolean; speakInExternalMeetings: boolean },
-  bookings: readonly { internalMeeting: boolean }[],
-) {
-  // A pasted link has no booking. Every calendar sharing a bot must agree it is internal.
-  return bookings.length > 0 && bookings.every((booking) => booking.internalMeeting)
-    ? bot.speakInInternalMeetings
-    : bot.speakInExternalMeetings;
-}
-
 export function appMeetingMedia(
-  deps: Omit<MediaDeps, "signingSecret" | "publicOrigin" | "loadSession" | "voiceReady"> & {
+  deps: Omit<
+    MediaDeps,
+    "signingSecret" | "publicOrigin" | "loadSession" | "voiceReady" | "followChanges"
+  > & {
     config: NonNullable<ReturnType<typeof configuredMeetingMedia>>;
-    providerId: string;
-    enabled: (spaceId: string) => boolean;
+    meetings: Pick<MeetingService, "enabled" | "providerId">;
+    realtime: RealtimeFanout;
     billingEnabled: boolean;
   },
 ) {
-  const { prisma, config, providerId, enabled } = deps;
+  const { prisma, config, meetings, realtime } = deps;
   return createMeetingMedia({
     ...deps,
     ...config,
+    followChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
     voiceReady: async ({ actor, botId }, signal) =>
       (!deps.billingEnabled ||
         (await runAsTenant(actor, () => memberHasModelAccess(prisma, actor)))) &&
@@ -35,7 +32,7 @@ export function appMeetingMedia(
         const row = await prisma.meetingSession.findFirst({
           where: {
             id,
-            provider: providerId,
+            provider: meetings.providerId,
             status: { in: ["scheduled", "joining", "waiting", "joined"] },
             closedAt: null,
             expiresAt: { gt: new Date() },
@@ -49,13 +46,15 @@ export function appMeetingMedia(
             spaceId: true,
             botId: true,
             scheduledFor: true,
+            speechChoice: true,
+            cameraOff: true,
             bot: {
               select: { name: true, speakInInternalMeetings: true, speakInExternalMeetings: true },
             },
             status: true,
           },
         });
-        if (!row || !enabled(row.spaceId)) return null;
+        if (!row || !meetings.enabled(row.spaceId)) return null;
         const member = await prisma.spaceMember.findUnique({
           where: { spaceId_userId: { spaceId: row.spaceId, userId: row.userId } },
           select: { id: true },
@@ -64,13 +63,14 @@ export function appMeetingMedia(
         const bookings =
           config.voice &&
           row.scheduledFor &&
-          row.bot.speakInInternalMeetings !== row.bot.speakInExternalMeetings
+          (row.bot.speakInInternalMeetings || row.bot.speakInExternalMeetings)
             ? await prisma.meetingCalendarBooking.findMany({
                 where: { sessionId: id },
-                select: { internalMeeting: true },
+                select: { internalMeeting: true, largeMeeting: true },
               })
             : [];
-        return { ...row, voice: config.voice && meetingSpeechAllowed(row.bot, bookings) };
+        const voice = config.voice && meetingSpeech(row.bot, row, bookings)?.state === "on";
+        return { ...row, voice };
       });
       if (!session) return null;
       const actor = {
@@ -85,6 +85,7 @@ export function appMeetingMedia(
         botName: session.bot.name,
         admitted: session.status === "joined",
         voice: session.voice,
+        cameraOff: session.cameraOff,
       };
     },
   });

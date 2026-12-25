@@ -664,8 +664,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
       resolveModel: executor.resolveModel,
       config: meetingMediaConfig,
       billingEnabled: modelCreditsEnabled,
-      providerId: meetingProvider.describe().id,
-      enabled: (spaceId) => meetings.enabled(spaceId),
+      meetings,
+      realtime,
     });
   const pluginMarketplace = createPluginMarketplace(
     pluginMarketplaceRead,

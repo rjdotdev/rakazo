@@ -4155,6 +4155,9 @@ model MeetingSession {
   attendees    String?   @db.Text
   shareTranscript Boolean @default(false)
   sharedArtifact Artifact?
+  /// "muted", or the widest MeetingAudience the owner lets the bot speak to. Null until they choose.
+  speechChoice String?
+  cameraOff    Boolean   @default(false)
   error        String?
   requestedAt  DateTime?
   receivedAt   DateTime?
@@ -4301,6 +4304,7 @@ model MeetingCalendarRule {
 
 model MeetingCalendarBooking {
   internalMeeting Boolean @default(false)
+  largeMeeting    Boolean @default(false)
   connectionId String
   connection   MeetingCalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   eventId      String

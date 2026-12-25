@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/react/macro";
 import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import {
+  meetingControlActions,
   meetingLinkNotice,
   meetingPlatformLabel,
   meetingStatusLabel,
@@ -18,6 +19,7 @@ import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
 import { InPersonMeeting } from "./in-person-meeting";
 import { MeetingCalendar } from "./meeting-calendar";
+import { MeetingControlRow, useMeetingControl } from "./meeting-controls";
 import { MeetingSetup } from "./meeting-setup";
 import { MeetingTranscript } from "./meeting-transcript";
 import { canRecordMeeting } from "./recording-support";
@@ -52,6 +54,7 @@ export default function MeetingsDialog({
     save: (id: string, rpc) => rpc.meetings.leave({ id }),
     stale: [read.queryKey],
   });
+  const control = useMeetingControl([read.queryKey]);
   const busy = join.pending || leave.pending;
   const activeTranscript = list.error
     ? undefined
@@ -163,41 +166,51 @@ export default function MeetingsDialog({
                 const platform = meetingPlatformLabel(meeting.platform);
                 const time = canRead || !canLeave ? meetingTime(meeting.createdAt) : "";
                 return (
-                  <li key={meeting.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <p className="font-medium">{platform}</p>
-                      {!canLeave ? (
-                        <p className="text-body-sm text-muted-foreground">{time}</p>
-                      ) : null}
-                      {canRead || meeting.error ? null : (
-                        <p role="status" className="text-body-sm text-muted-foreground">
-                          {meetingStatusLabel(meeting.status)}
-                        </p>
-                      )}
-                      {meeting.error ? (
-                        <p className="text-body-sm text-destructive">{meeting.error}</p>
+                  <li key={meeting.id} className="py-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-medium">{platform}</p>
+                        {!canLeave ? (
+                          <p className="text-body-sm text-muted-foreground">{time}</p>
+                        ) : null}
+                        {canRead || meeting.error ? null : (
+                          <p role="status" className="text-body-sm text-muted-foreground">
+                            {meetingStatusLabel(meeting.status)}
+                          </p>
+                        )}
+                        {meeting.error ? (
+                          <p className="text-body-sm text-destructive">{meeting.error}</p>
+                        ) : null}
+                      </div>
+                      {canRead ? (
+                        <Button
+                          variant="ghost"
+                          aria-label={t`View transcript: ${platform}, ${time}`}
+                          onClick={() => select(meeting.id)}
+                        >
+                          <Trans>View transcript</Trans>
+                          <ChevronRight className="size-4 rtl:rotate-180" />
+                        </Button>
+                      ) : canLeave ? (
+                        <Button
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => {
+                            join.reset();
+                            leave.run(meeting.id);
+                          }}
+                        >
+                          <Trans>Leave meeting</Trans>
+                        </Button>
                       ) : null}
                     </div>
-                    {canRead ? (
-                      <Button
-                        variant="ghost"
-                        aria-label={t`View transcript: ${platform}, ${time}`}
-                        onClick={() => select(meeting.id)}
-                      >
-                        <Trans>View transcript</Trans>
-                        <ChevronRight className="size-4 rtl:rotate-180" />
-                      </Button>
-                    ) : canLeave ? (
-                      <Button
-                        variant="outline"
-                        disabled={busy}
-                        onClick={() => {
-                          join.reset();
-                          leave.run(meeting.id);
-                        }}
-                      >
-                        <Trans>Leave meeting</Trans>
-                      </Button>
+                    {meeting.controls ? (
+                      <MeetingControlRow
+                        controls={meeting.controls}
+                        actions={meetingControlActions(meeting.controls)}
+                        disabled={control.pending}
+                        onChange={(change) => control.run({ id: meeting.id, ...change })}
+                      />
                     ) : null}
                   </li>
                 );

@@ -4,13 +4,14 @@ import {
   meetingMediaPageUrl,
   meetingMediaSignature,
 } from "@rakazo/adapters/meeting-media";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, SpaceChangeKind } from "@rakazo/contracts";
 import { isAbortError, isTimeoutError, pollUntil, requestDeadline } from "@rakazo/core";
 import { timingSafeStringEqual } from "@rakazo/core/node/secrets-guard";
 import { getLogger } from "@rakazo/logging";
 import type { Hono } from "hono";
 import * as z from "zod";
 import { parseJson, readBoundedBody, readBoundedBytes } from "../../http/http-body.js";
+import { HEARTBEAT, withHeartbeats } from "../../routes/shared.js";
 import { MAX_MEETING_AUDIO_BYTES, meetingAudioWav } from "./meeting-audio.js";
 import { meetingBrand } from "./meeting-brand.js";
 import {
@@ -33,8 +34,9 @@ export interface MeetingMediaSession {
   actor: Actor;
   botId: string;
   botName: string;
-  /** Whether this deployment has enabled voice for the camera page. */
+  /** Whether the bot may speak now: the deployment, its settings and the owner all allow it. */
   voice: boolean;
+  cameraOff: boolean;
   admitted: boolean;
 }
 
@@ -45,6 +47,7 @@ export function createMeetingMediaBridge(deps: {
   publicOrigin: string;
   /** Revalidate session access without resolving speech connections. */
   loadSession: (sessionId: string) => Promise<MeetingMediaSession | null>;
+  followChanges: (spaceId: string, signal: AbortSignal) => AsyncGenerator<SpaceChangeKind>;
   voiceReady: (session: MeetingMediaSession, signal: AbortSignal) => Promise<boolean | "retry">;
   respond: (
     session: ActiveSession,
@@ -124,12 +127,47 @@ export function createMeetingMediaBridge(deps: {
                 intervalMs: 500,
                 timeoutMs: 3_000,
                 signal: request.signal,
-                onTimeout: () => ({ ready: false }),
+                // Not known yet, so a page that already listens keeps listening.
+                onTimeout: () => ({ ready: null }),
               },
             )
           ).ready;
         if (voice && !(await authenticate(request))?.voice) return c.body(null, 401, NO_STORE);
-        return c.json({ botName: session.botName, voice }, 200, NO_STORE);
+        const { botName, cameraOff } = session;
+        return c.json({ botName, voice, cameraOff }, 200, NO_STORE);
+      });
+      // A line of text tells the page to read its session again, and an empty line is a heartbeat.
+      app.get(`${MEETING_MEDIA_PATH}/changes`, async (c) => {
+        const request = c.req.raw;
+        const session = await authenticate(request);
+        if (!session) return c.body(null, 401, NO_STORE);
+        const frames = withHeartbeats(
+          {
+            signal: request.signal,
+            stillAuthorized: async () => Boolean(await authenticate(request)),
+          },
+          (signal) => deps.followChanges(session.actor.spaceId, signal),
+          (kind) => kind === "meetings",
+        );
+        const encoder = new TextEncoder();
+        const body = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            const next = await frames.next();
+            if (next.done) controller.close();
+            else controller.enqueue(encoder.encode(next.value === HEARTBEAT ? "\n" : "changed\n"));
+          },
+          async cancel() {
+            await frames.return(undefined);
+          },
+        });
+        return new Response(body, {
+          headers: {
+            ...NO_STORE,
+            "content-type": "text/plain; charset=utf-8",
+            // A buffering proxy would hold back a mute.
+            "x-accel-buffering": "no",
+          },
+        });
       });
       app.post(`${MEETING_MEDIA_PATH}/status`, async (c) => {
         const session = await authenticate(c.req.raw);

@@ -7,6 +7,7 @@ import {
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
+  meetingControlActions,
   meetingPlatformLabel,
 } from "@rakazo/i18n/meeting";
 import {
@@ -33,6 +34,7 @@ import { connectMeetingCalendar } from "../../../lib/integrations/meeting-calend
 import { useSave, useSpaceQueries } from "../../../lib/query/query";
 import { errorDetails } from "../../../lib/query/user-error";
 import { useEventListener } from "../../../lib/use-event-listener";
+import { MeetingControlRow, useMeetingControl } from "./meeting-controls";
 import { MeetingSetup } from "./meeting-setup";
 
 type Selection = { eventId: string; action: MeetingCalendarAction };
@@ -103,6 +105,7 @@ export function MeetingCalendar({
       }
     },
   });
+  const control = useMeetingControl([read.queryKey]);
   const statusRetry = showCalendarStatusRetry(availability);
   if (!available && !statusRetry)
     return availability.data && !availability.error ? <MeetingSetup reason="calendar" /> : null;
@@ -188,44 +191,67 @@ export function MeetingCalendar({
                     const status = meetingCalendarStatusLabel(event) ?? t`Choose`;
                     const actions = meetingCalendarActions(event);
                     const sharingNotice = meetingCalendarSharingNotice(actions);
+                    const { session } = event;
+                    const controls = session ? meetingControlActions(session.controls) : [];
                     return (
-                      <li key={event.id} className="flex items-center justify-between gap-4 py-2">
-                        <div className="min-w-0">
-                          <div className="truncate font-medium">{title}</div>
-                          <div className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
-                            <time dateTime={new Date(event.startsAt).toISOString()}>
-                              {formatter.format(event.startsAt)}
-                            </time>
-                            <span>{meetingPlatformLabel(event.platform)}</span>
+                      <li key={event.id} className="py-2">
+                        <div className="flex items-center justify-between gap-4">
+                          <div className="min-w-0">
+                            <div className="truncate font-medium">{title}</div>
+                            <div className="flex flex-wrap gap-x-2 text-label text-muted-foreground">
+                              <time dateTime={new Date(event.startsAt).toISOString()}>
+                                {formatter.format(event.startsAt)}
+                              </time>
+                              <span>{meetingPlatformLabel(event.platform)}</span>
+                            </div>
                           </div>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              disabled={save.pending}
+                              aria-label={t`${title}, ${status}`}
+                              render={<Button variant="outline" size="sm" />}
+                            >
+                              {status}
+                              <ChevronDown className="size-3" />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-max">
+                              <DropdownMenuGroup>
+                                {sharingNotice ? (
+                                  <DropdownMenuLabel className="max-w-52 whitespace-normal">
+                                    {sharingNotice}
+                                  </DropdownMenuLabel>
+                                ) : null}
+                                {actions.map((action) => (
+                                  <DropdownMenuItem
+                                    key={action}
+                                    onClick={() => save.run({ action, eventId: event.id })}
+                                  >
+                                    {meetingCalendarActionLabel(action)}
+                                  </DropdownMenuItem>
+                                ))}
+                              </DropdownMenuGroup>
+                              {controls
+                                .filter(({ answer }) => !answer)
+                                .map(({ label, change }) => (
+                                  <DropdownMenuItem
+                                    key={label}
+                                    disabled={control.pending}
+                                    onClick={() => control.run({ id: session!.id, ...change })}
+                                  >
+                                    {label}
+                                  </DropdownMenuItem>
+                                ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
                         </div>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            disabled={save.pending}
-                            aria-label={t`${title}, ${status}`}
-                            render={<Button variant="outline" size="sm" />}
-                          >
-                            {status}
-                            <ChevronDown className="size-3" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-max">
-                            <DropdownMenuGroup>
-                              {sharingNotice ? (
-                                <DropdownMenuLabel className="max-w-52 whitespace-normal">
-                                  {sharingNotice}
-                                </DropdownMenuLabel>
-                              ) : null}
-                              {actions.map((action) => (
-                                <DropdownMenuItem
-                                  key={action}
-                                  onClick={() => save.run({ action, eventId: event.id })}
-                                >
-                                  {meetingCalendarActionLabel(action)}
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuGroup>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        {session ? (
+                          <MeetingControlRow
+                            controls={session.controls}
+                            actions={controls.filter(({ answer }) => answer)}
+                            disabled={control.pending}
+                            onChange={(change) => control.run({ id: session.id, ...change })}
+                          />
+                        ) : null}
                       </li>
                     );
                   })}

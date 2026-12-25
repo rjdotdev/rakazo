@@ -26,6 +26,9 @@ export function meetingRoutes({ authed, deps }: RouterContext) {
       leave: authed.meetings.leave.handler(({ input, context }) =>
         requireMeetings().leave(context.actor, input.id),
       ),
+      control: authed.meetings.control.handler(({ input: { id, ...change }, context }) =>
+        requireMeetings().control(context.actor, id, change),
+      ),
       transcript: authed.meetings.transcript.handler(async ({ input, context }) => {
         const { turns, artifactAvailable, attendees, attendeesComplete } =
           await requireMeetings().transcript(context.actor, input.id);

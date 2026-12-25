@@ -550,6 +550,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["meetings/list", { botId: "missing-bot" }],
       ["meetings/join", { botId: "missing-bot", url: "https://meet.google.com/abc-defg-hij" }],
       ["meetings/leave", { id: "missing-meeting" }],
+      ["meetings/control", { id: "missing-meeting", cameraOff: true }],
       ["meetings/transcript", { id: "missing-meeting" }],
       ["meetings/shareTranscript", { id: "missing-meeting" }],
       ["meetings/deleteTranscript", { id: "missing-meeting" }],

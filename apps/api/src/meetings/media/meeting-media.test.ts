@@ -2,7 +2,7 @@ import type { AgentRunRequest, AgentRuntime, VoiceProvider } from "@rakazo/adapt
 import { ModelAccountError, VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, UnavailableModelForAuthError } from "@rakazo/adapters";
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
-import { MISSING_MODEL_RUN_ERROR } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, meetingSpeechAllowed } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { Hono } from "hono";
@@ -17,7 +17,6 @@ import {
 } from "../../calls/voice.js";
 import type { DeploymentVoice } from "../../voice/deployment-config.js";
 import { hasDeploymentVoiceConsent } from "../../voice/deployment-consent.js";
-import { meetingSpeechAllowed } from "./app-meeting-media.js";
 import { MEETING_SAMPLE_RATE, meetingAudioWav } from "./meeting-audio.js";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
 import { meetingTone } from "./meeting-media.test-support.js";
@@ -89,8 +88,10 @@ function fixture(modelText: string) {
       botId: "emulator-bot",
       botName: "Atlas",
       voice: true,
+      cameraOff: false,
       admitted: true,
     }),
+    followChanges: async function* () {},
   });
   const app = new Hono();
   media.mount(app);
@@ -116,8 +117,8 @@ function fixture(modelText: string) {
 
 describe("live meeting voice", () => {
   it("checks the corresponding speech permission across all copies of a call", () => {
-    const internal = { internalMeeting: true };
-    const external = { internalMeeting: false };
+    const internal = { internalMeeting: true, largeMeeting: false };
+    const external = { internalMeeting: false, largeMeeting: false };
     for (const speakInInternalMeetings of [true, false]) {
       for (const speakInExternalMeetings of [true, false]) {
         const bot = { speakInInternalMeetings, speakInExternalMeetings };

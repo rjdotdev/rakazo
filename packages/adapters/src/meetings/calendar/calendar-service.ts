@@ -12,6 +12,7 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
+import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
@@ -23,7 +24,10 @@ import type { MeetingCalendarAccountVault } from "./calendar-accounts.js";
 import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
 import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
+  bookingChanged,
   displaceAutomaticBooking,
+  dropFinishedBookings,
+  priorBookedSession,
   reconcileBookingOwner,
   reconcileStartedBooking,
   removeCalendarBooking,
@@ -34,7 +38,7 @@ import type { CalendarReservation } from "./calendar-rules.js";
 import {
   activeCalendarRules,
   eligibleCalendarLink,
-  isInternalMeeting,
+  invitedAudience,
   matchCalendarRule,
   meetingBookingKey,
   meetingOrganizationMembers,
@@ -69,7 +73,7 @@ type Connection = Owner & {
 export interface MeetingCalendarOptions {
   prisma: PrismaClient;
   jobs: JobPublisher;
-  meetings?: Pick<MeetingService, "prepareLeave">;
+  meetings?: Pick<MeetingService, "prepareLeave" | "controls" | "notify">;
   provider: MeetingCalendarProvider;
   webOrigin: string;
   enabled: (spaceId: string) => boolean;
@@ -127,7 +131,8 @@ export class MeetingCalendarService {
     ]);
     const rules = await activeCalendarRules(prisma, actor, storedRules);
     const automatic = rules.find((rule) => rule.scope === "calendar")?.botId;
-    const scheduled = new Set(bookings.map((booking) => booking.eventId));
+    const scheduled = new Map(bookings.map((booking) => [booking.eventId, booking.sessionId]));
+    const controls = await this.options.meetings?.controls(actor, botId, [...scheduled.values()]);
     for await (const event of provider.listEvents(
       connection.externalCalendarId,
       this.upcomingWindow(),
@@ -145,6 +150,8 @@ export class MeetingCalendarService {
             : rule.scope === "series"
               ? "series"
               : "once";
+      const sessionId = scheduled.get(event.id);
+      const owned = sessionId && controls?.get(sessionId);
       events.push({
         id: event.id,
         title: event.title,
@@ -155,6 +162,7 @@ export class MeetingCalendarService {
         selection,
         ...(rule?.scope === "calendar" && rule.botId === botId && { automatic: true }),
         scheduled: scheduled.has(event.id),
+        ...(owned && { session: { id: sessionId, controls: owned } }),
       });
     }
     events.sort((first, second) => first.startsAt - second.startsAt);
@@ -467,16 +475,13 @@ export class MeetingCalendarService {
               if (event.startsAt <= this.now()) continue;
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
-              const internalMeeting = isInternalMeeting(event.participantEmails, members);
+              const audience = invitedAudience(event.participantEmails, members);
               const configDigest = createHmac("sha256", this.options.oauthStateKey)
                 .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString()]))
                 .digest("base64url");
-              const reservation = { internalMeeting, configDigest, expiresAt, key };
+              const reservation: CalendarReservation = { audience, configDigest, expiresAt, key };
               if (previous) {
-                const prior = await prisma.meetingSession.findFirst({
-                  where: { id: previous.sessionId },
-                  select: { botId: true, activeKey: true, closedAt: true, status: true },
-                });
+                const prior = await priorBookedSession(prisma, previous.sessionId);
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
                   await this.skipIfSelected(
@@ -494,12 +499,9 @@ export class MeetingCalendarService {
                   previous.linked &&
                   previous.configDigest === configDigest
                 ) {
-                  if (
-                    previous.internalMeeting !== internalMeeting ||
-                    previous.shareTranscript !== rule.shareTranscript ||
-                    previous.seriesId !== event.seriesId ||
-                    previous.withdrawn
-                  )
+                  const { shareTranscript } = rule;
+                  const { seriesId } = event;
+                  if (bookingChanged(previous, { ...audience, shareTranscript, seriesId }))
                     await this.reserve(
                       connection,
                       event,
@@ -510,6 +512,9 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
+                // A moved meeting is booked again, with the owner's choices for it.
+                if (prior?.botId === bot.id)
+                  reservation.controls = keptMeetingControls(prior, connection.userId);
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
@@ -662,6 +667,7 @@ export class MeetingCalendarService {
                 booking,
                 members,
                 lease,
+                this.options.meetings,
               ).catch((error: unknown) => {
                 lease.signal.throwIfAborted();
                 retries.set(booking.eventId, error);
@@ -670,21 +676,7 @@ export class MeetingCalendarService {
               else if (cancel === false) past.push(booking.sessionId);
             }
           }
-          if (past.length) {
-            await prisma.$transaction(async (tx) => {
-              await assertLeaseHeld(tx, lease);
-              const unfinished = await tx.meetingSession.findMany({
-                where: { id: { in: past }, OR: [{ closedAt: null }, { status: "processing" }] },
-                select: { id: true },
-              });
-              await tx.meetingCalendarBooking.deleteMany({
-                where: {
-                  connectionId,
-                  sessionId: { in: past, notIn: unfinished.map(({ id }) => id) },
-                },
-              });
-            });
-          }
+          if (past.length) await dropFinishedBookings(prisma, connectionId, past, lease);
           await this.publishChanges(connection, events, lease);
           await pruneOccurrenceRules(
             this.options,
@@ -791,7 +783,7 @@ export class MeetingCalendarService {
     event: MeetingCalendarEvent,
     botId: string,
     platform: MeetingJoinRequest["platform"],
-    { internalMeeting, configDigest, expiresAt, key, linkedSessionId }: CalendarReservation,
+    { audience, configDigest, controls, expiresAt, key, linkedSessionId }: CalendarReservation,
     lease: HeldLease,
     candidates?: AdmissionCandidates,
   ) {
@@ -847,6 +839,7 @@ export class MeetingCalendarService {
                 activeKey: key,
                 expiresAt,
                 scheduledFor: startsAt,
+                ...controls,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },
@@ -860,7 +853,7 @@ export class MeetingCalendarService {
             });
           }
           const booking = {
-            internalMeeting,
+            ...audience,
             sessionId: id,
             seriesId: event.seriesId,
             withdrawn: false,

@@ -490,6 +490,8 @@ export function botsRoutes(ctx: RouterContext) {
           existing,
           input.notifyOnFinish,
         );
+        const speechChanged =
+          (input.speakInInternalMeetings ?? input.speakInExternalMeetings) !== undefined;
         const writesShared =
           Object.values(data).some((value) => value !== undefined) ||
           input.expectedInstructions !== undefined ||
@@ -510,8 +512,7 @@ export function botsRoutes(ctx: RouterContext) {
               botProfileLabelsChanged({ ...input, avatarSet }) ||
               input.expectedSettings !== undefined ||
               input.dailyCheckIns !== undefined ||
-              input.speakInInternalMeetings !== undefined ||
-              input.speakInExternalMeetings !== undefined ||
+              speechChanged ||
               input.replyMode !== undefined ||
               modeChange,
             expectedInstructions: input.expectedInstructions,
@@ -544,6 +545,7 @@ export function botsRoutes(ctx: RouterContext) {
           });
           if (!updated) throw new ClientError("CONFLICT", "Avatar changed. Open the editor again.");
           if (modelPatch) await resumeQuotaWait(deps, context.actor, input.botId);
+          if (speechChanged) await deps.events.publishSpaceChange?.(existing.spaceId, "meetings");
         }
         if (ownMute && !writesShared)
           await setBotNotifyFor(

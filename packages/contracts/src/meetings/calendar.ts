@@ -1,6 +1,6 @@
 import { oc } from "@orpc/contract";
 import { z } from "zod";
-import { MeetingPlatformSchema } from "./meetings.js";
+import { MeetingControlsSchema, MeetingPlatformSchema } from "./meetings.js";
 
 export const MEETING_CALENDAR_CALLBACK_PATH = "/api/meetings/calendar/oauth/callback";
 export const MEETING_CALENDAR_RETURN_PARAM = "meeting-calendar";
@@ -35,6 +35,8 @@ const MeetingCalendarOccurrenceSchema = z.object({
   selection: z.enum(["none", "once", "series", "skipped", "another_bot"]),
   scheduled: z.boolean(),
   quotaReached: z.boolean().optional(),
+  /** Set once the bot is booked for this meeting and the caller owns the booking. */
+  session: z.object({ id: z.string(), controls: MeetingControlsSchema }).optional(),
 });
 
 export type MeetingCalendarOccurrence = z.infer<typeof MeetingCalendarOccurrenceSchema>;

@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type { RpcOutput } from "@rakazo/contracts";
+import type { MeetingControlChange, RpcOutput } from "@rakazo/contracts";
 import {
   MeetingCalendarAccountSchema,
   MeetingCalendarOAuthErrorSchema,
@@ -11,11 +11,13 @@ import {
   meetingCalendarActions,
   meetingCalendarSharingNotice,
   meetingCalendarStatusLabel,
+  meetingControlActions,
+  meetingControlNotes,
   meetingPlatformLabel,
 } from "@rakazo/i18n/meeting";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Platform, ScrollView } from "react-native";
+import { ActivityIndicator, Alert, ScrollView } from "react-native";
 import {
   SettingsFooter,
   SettingsGroup,
@@ -25,9 +27,10 @@ import {
 } from "../components/settings/settings-group";
 import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
+import { resolveMobileAppearance } from "../lib/appearance/appearance";
 import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
-import { showIOSActionSheet } from "../lib/native/ios-action-sheet";
+import { presentMessageActionSheet } from "../lib/messages/message-action-sheet";
 import { useScreenHeader } from "../lib/navigation/screen-header";
 import { rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
@@ -37,7 +40,8 @@ type Action =
   | { kind: "autoJoin"; enabled: boolean }
   | { kind: "connect" | "disconnect" }
   | ({ kind: "connectAccount" } & Account)
-  | { kind: MeetingCalendarAction; eventId: string };
+  | { kind: MeetingCalendarAction; eventId: string }
+  | ({ kind: "control"; id: string } & MeetingControlChange);
 type UpcomingEvent = RpcOutput<"meetingCalendar/upcoming">["events"][number];
 
 export default function MeetingCalendarScreen() {
@@ -95,6 +99,12 @@ export default function MeetingCalendarScreen() {
           });
         case "disconnect":
           return send("meetingCalendar/disconnect", {});
+        case "control":
+          return send("meetings/control", {
+            id: action.id,
+            speech: action.speech,
+            cameraOff: action.cameraOff,
+          });
         case "skip":
           return send("meetingCalendar/skip", { botId, eventId: action.eventId });
         case "removeSeries":
@@ -108,7 +118,13 @@ export default function MeetingCalendarScreen() {
           });
       }
     },
-    onFailed: (cause) => Alert.alert(t`Could not update calendar`, errorText(cause, t`Try again.`)),
+    onFailed: (cause, { kind }) =>
+      Alert.alert(
+        kind === "control"
+          ? t`Could not update the bot in this meeting`
+          : t`Could not update calendar`,
+        errorText(cause, t`Try again.`),
+      ),
   });
   useScreenHeader({ title: t`Auto-join` });
   const sideInsets = useSideInsets();
@@ -118,39 +134,24 @@ export default function MeetingCalendarScreen() {
   });
 
   function pick(event: UpcomingEvent, title: string) {
-    const availableActions = meetingCalendarActions(event);
-    const message = meetingCalendarSharingNotice(availableActions);
-    const actions = availableActions.map((kind) => ({
-      kind,
-      label: meetingCalendarActionLabel(kind),
-    }));
-    const dispatch = (kind: MeetingCalendarAction) => save.run({ kind, eventId: event.id });
-    if (Platform.OS === "ios") {
-      showIOSActionSheet(
-        {
-          title,
-          message,
-          options: [...actions.map(({ label }) => label), t`Cancel`],
-          cancelButtonIndex: actions.length,
-        },
-        (index) => {
-          const action = actions[index];
-          if (action) dispatch(action.kind);
-        },
-      );
-    } else {
-      // Android alerts fit three buttons. Back or tapping outside cancels a full menu.
-      const buttons = actions.map(({ label, kind }) => ({
-        text: label,
-        onPress: () => dispatch(kind),
-      }));
-      Alert.alert(
-        title,
-        message,
-        buttons.length === 3 ? buttons : [{ text: t`Cancel`, style: "cancel" }, ...buttons],
-        { cancelable: true },
-      );
-    }
+    const actions = meetingCalendarActions(event);
+    const { session } = event;
+    presentMessageActionSheet({
+      title: [title, meetingCalendarSharingNotice(actions)].filter(Boolean).join("\n"),
+      actions: [
+        ...(session ? meetingControlActions(session.controls) : []).map(({ label, change }) => ({
+          text: label,
+          onPress: () => save.run({ kind: "control", id: session!.id, ...change }),
+        })),
+        ...actions.map((kind) => ({
+          text: meetingCalendarActionLabel(kind),
+          onPress: () => save.run({ kind, eventId: event.id }),
+        })),
+      ],
+      cancel: t`Cancel`,
+      more: t`More`,
+      colorScheme: resolveMobileAppearance(),
+    });
   }
 
   return (
@@ -221,7 +222,12 @@ export default function MeetingCalendarScreen() {
                   <SettingsRow
                     key={event.id}
                     title={title}
-                    detail={`${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`}
+                    detail={[
+                      `${format.format(event.startsAt)} (${meetingPlatformLabel(event.platform)})`,
+                      event.session && meetingControlNotes(event.session.controls).join(" "),
+                    ]
+                      .filter(Boolean)
+                      .join("\n")}
                     value={value}
                     chevron="right"
                     disabled={save.pending}

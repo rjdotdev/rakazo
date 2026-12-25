@@ -60,8 +60,14 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
     const provider = new MeetingEmulator();
     const leave = vi.spyOn(provider, "leave");
     const left = () => leave.mock.calls.map(([id]) => id);
+    const meetings = new MeetingService({
+      prisma,
+      jobs,
+      provider,
+      events: createThreadEvents(prisma),
+    });
     const service = new MeetingCalendarService({
-      meetings: new MeetingService({ prisma, jobs, provider, events: createThreadEvents(prisma) }),
+      meetings,
       prisma,
       provider: emulator.provider,
       jobs,
@@ -200,6 +206,31 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       clock = now;
 
       await runAsTenant(second, () => service.setAutoJoin(second, botId, true));
+      const booked = () =>
+        runAsTenant(second, () =>
+          prisma.meetingSession.findFirstOrThrow({
+            where: { ...second, externalId: emulator.scheduled(secondReview.id), closedAt: null },
+          }),
+        );
+      const muted = await booked();
+      await runAsTenant(second, () =>
+        prisma.meetingSession.update({
+          where: { id: muted.id },
+          data: { speechChoice: "muted", cameraOff: true },
+        }),
+      );
+      for (const minutes of [15, 0]) {
+        const start = new Date(secondReview.startsAt + minutes * 60_000).toISOString();
+        emulator.revision(secondReview.id, { start_time: start });
+        await service.sync(secondCalendar.id);
+        const moved = await booked();
+        expect(moved.id).not.toBe(muted.id);
+        expect(moved).toMatchObject({
+          scheduledFor: new Date(start),
+          speechChoice: "muted",
+          cameraOff: true,
+        });
+      }
       const live = emulator.scheduled(secondReview.id);
       const invitation = {
         summary: "Design review",
@@ -259,8 +290,11 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           ],
         },
       });
+      const notify = vi.spyOn(meetings, "notify");
       await service.sync(secondCalendar.id);
       expect((await audience()).internalMeeting).toBe(false);
+      // The call and the owner's open screens learn about the guest.
+      expect(notify).toHaveBeenCalledExactlyOnceWith(spaceId);
       expect(left()).not.toContain(live);
       await runAsTenant(second, () => service.setAutoJoin(second, botId, false));
       await service.sync(cleanupJob.payload.connectionId);
