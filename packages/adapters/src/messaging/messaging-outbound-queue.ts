@@ -20,6 +20,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { isLinkedChat } from "../threads/linked-chat-thread.js";
 import { MessagingSendError, providerOfThreadId } from "./chat-sdk-surface.js";
+import { messageBotName } from "./message-bot-name.js";
 import {
   applyMessagingOutboundStatus,
   lockDeliveryHandle,
@@ -750,6 +751,7 @@ export class MessagingOutboundQueue {
           body: row.body,
           idempotencyKey: row.idempotencyKey,
           ...(attachment ? { attachment } : {}),
+          botName: await messageBotName(this.deps.prisma, row.sourceMessageId),
         },
         context,
       );
@@ -802,6 +804,7 @@ export class MessagingOutboundQueue {
         body: row.body,
         idempotencyKey: row.idempotencyKey,
         ...(attachment ? { attachment } : {}),
+        botName: group ? undefined : await messageBotName(this.deps.prisma, row.sourceMessageId),
       },
       context,
     );

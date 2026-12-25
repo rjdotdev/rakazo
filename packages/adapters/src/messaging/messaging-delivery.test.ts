@@ -2311,6 +2311,29 @@ describe("deliverRun for team chat", () => {
     expect(sendJobs(t)).toEqual([]);
   });
 
+  it("names the bot that wrote each message, but not on a notice or a group post", async () => {
+    const t = setup();
+    addRun(t.world, { replies: [text("m-1", "Done.")] });
+    Object.assign(t.world.messages.at(-1)!, { botId: "bot-2" });
+    await t.delivery.record(threadLane(teamThread), [
+      { ...post(teamThread, "Done."), kind: "team", sourceMessageId: "m-1" },
+      { ...post(teamThread, "Could not finish."), kind: "team", sourceMessageId: "src-run-1" },
+      { ...post(teamThread, "Alice's agent: Done."), sourceMessageId: "m-1" },
+    ]);
+    const direct = { kind: "dm", identityId: "mi-1", body: "Done." };
+    await t.delivery.record(dm, [
+      { ...direct, idempotencyKey: "msg:m-1", sourceMessageId: "m-1" },
+      { ...direct, idempotencyKey: "linked" },
+    ]);
+    expect(requests(t).map((request) => request.botName)).toEqual([
+      "Helper",
+      undefined,
+      undefined,
+      "Helper",
+      undefined,
+    ]);
+  });
+
   it.each([false, true])(
     "delivers product cards to a team thread with trailing text: %s",
     async (trailingText) => {
