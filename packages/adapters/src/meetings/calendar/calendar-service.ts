@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import type {
   JobPublisher,
   MeetingCalendarEvent,
@@ -20,12 +20,17 @@ import {
   meetingUtcDayStart,
 } from "../meeting-service.js";
 import type { MeetingCalendarAccountVault } from "./calendar-accounts.js";
-import { CalendarAuthorization, signCalendarConnectionRef } from "./calendar-authorization.js";
+import {
+  CalendarAuthorization,
+  matchCalendarConnectionRef,
+  signCalendarConnectionRef,
+} from "./calendar-authorization.js";
 import type { AdmissionCandidates, Booking } from "./calendar-bookings.js";
 import {
   bookingChanged,
   displaceAutomaticBooking,
   dropFinishedBookings,
+  lockConnectedCalendar,
   markRemovedBooking,
   priorBookedSession,
   reconcileBookingOwner,
@@ -38,11 +43,13 @@ import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
 import {
   activeCalendarRules,
+  bookingDigests,
   eligibleCalendarLink,
   invitedAudience,
   matchCalendarRule,
   meetingBookingKey,
   meetingOrganizationMembers,
+  nextCalendarRefresh,
   pendingRemovalDigest,
   privateSeriesEvents,
   pruneOccurrenceRules,
@@ -206,7 +213,7 @@ export class MeetingCalendarService {
       throw new ClientError("CONFLICT", "Connect a calendar first.");
     const backup = this.backup(connection.id);
     await this.options.prisma.$transaction(async (tx) => {
-      if (!(await this.lockConnectedCalendar(tx, connection.id)))
+      if (!(await lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
       await saveAutoJoin(tx, actor, connection.id, botId, enabled);
       await refreshWithdrawals(tx, actor, connection.id, this.now());
@@ -244,7 +251,7 @@ export class MeetingCalendarService {
     const backup = this.backup(connection.id);
     await prisma.$transaction(async (tx) => {
       // Serialize choices with disconnect and scheduling.
-      if (!(await this.lockConnectedCalendar(tx, connection.id)))
+      if (!(await lockConnectedCalendar(tx, connection.id)))
         throw new ClientError("CONFLICT", "This calendar is disconnecting.");
       await saveCalendarSelection(
         tx,
@@ -334,7 +341,7 @@ export class MeetingCalendarService {
       if (!connection) {
         const signal = deadlineSignal(8_000);
         const remote = await provider.getConnection(calendarId, signal);
-        const id = this.matchConnectionRef(remote?.connectionRef);
+        const id = matchCalendarConnectionRef(this.options.oauthStateKey, remote?.connectionRef);
         if (!remote || !id) return;
         connection = await prisma.meetingCalendarConnection.findFirst({
           where: { id, provider: provider.id, externalCalendarId: null },
@@ -481,11 +488,13 @@ export class MeetingCalendarService {
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
               const audience = invitedAudience(event.participantEmails, members);
-              const page = this.options.liveVoice ? ["voice"] : [];
-              const configDigest = createHmac("sha256", this.options.oauthStateKey)
-                .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString(), ...page]))
-                .digest("base64url");
+              const { configDigest, compare } = bookingDigests(
+                this.options.oauthStateKey,
+                [link.url, bot.name, event.startsAt.toISOString()],
+                this.options.liveVoice,
+              );
               const reservation: CalendarReservation = { audience, configDigest, expiresAt, key };
+              let addsVoice = false;
               if (previous) {
                 const prior = await priorBookedSession(prisma, previous.sessionId, connection);
                 // Only cancellation of this bot's own session overrides its selection.
@@ -500,14 +509,10 @@ export class MeetingCalendarService {
                   await remove(previous);
                   continue;
                 }
-                if (
-                  prior?.activeKey === key &&
-                  previous.linked &&
-                  previous.configDigest === configDigest
-                ) {
-                  const { shareTranscript } = rule;
-                  const { seriesId } = event;
-                  if (bookingChanged(previous, { ...audience, shareTranscript, seriesId }))
+                const kept = prior?.activeKey === key && previous.linked;
+                const sent = kept ? compare(previous.configDigest) : "changed";
+                if (sent === "same") {
+                  if (bookingChanged(previous, reservation, rule, event))
                     await this.reserve(
                       connection,
                       event,
@@ -521,6 +526,12 @@ export class MeetingCalendarService {
                 // Removing the old time can hand its session to another booker, who has not answered.
                 reservation.answer = prior?.botId === bot.id ? prior.answer : null;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
+                // The provider already has this bot, so its booking stands until the new page is in.
+                addsVoice = sent === "lacks voice";
+                if (addsVoice) {
+                  reservation.configDigest = previous.configDigest;
+                  reservation.linkedSessionId = previous.sessionId;
+                }
               }
 
               const admitted = await this.reserve(
@@ -560,6 +571,12 @@ export class MeetingCalendarService {
               try {
                 externalId = await scheduleBooking(prisma, provider, event, key, request, lease);
               } catch (error) {
+                if (addsVoice) {
+                  lease.signal.throwIfAborted();
+                  if (!(error instanceof MeetingCalendarScheduleRejected))
+                    retries.set(event.id, error);
+                  continue;
+                }
                 if (!(error instanceof MeetingCalendarScheduleRejected)) throw error;
                 // An edit can be refused once the participant is joining. Keep its reservation.
                 if (error.existingReservation) {
@@ -583,7 +600,7 @@ export class MeetingCalendarService {
               }
               const cancelled = await prisma.$transaction(async (tx) => {
                 await assertLeaseHeld(tx, lease);
-                const connected = await this.lockConnectedCalendar(tx, connectionId);
+                const connected = await lockConnectedCalendar(tx, connectionId);
                 await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
                 const session = await tx.meetingSession.findFirst({
                   where: { id: sessionId },
@@ -631,7 +648,7 @@ export class MeetingCalendarService {
                 }
                 await tx.meetingCalendarBooking.update({
                   where: { connectionId_eventId: { connectionId, eventId: event.id } },
-                  data: { linked: true, shareTranscript: latest.shareTranscript },
+                  data: { linked: true, configDigest, shareTranscript: latest.shareTranscript },
                 });
                 await reconcileBookingOwner(tx, sessionId, this.now());
                 const availableAt = new Date(event.startsAt.getTime() - ADMISSION_RECHECK_MS);
@@ -698,12 +715,8 @@ export class MeetingCalendarService {
   }
 
   private async scheduleCalendarRefresh(connectionId: string) {
-    // Sparse backup for missed webhooks, with a stable per-calendar phase so
-    // all connections on a deployment do not refresh together.
     const interval = this.options.provider.refreshIntervalMs ?? CALENDAR_REFRESH_MS;
-    const phase = createHash("sha256").update(connectionId).digest().readUInt32BE() % interval;
-    const after = this.now().getTime() + 60_000;
-    const time = Math.ceil((after - phase) / interval) * interval + phase;
+    const time = nextCalendarRefresh(connectionId, this.now(), interval);
     await this.options.jobs.enqueue({
       ...this.backup(connectionId),
       availableAt: new Date(time),
@@ -802,14 +815,17 @@ export class MeetingCalendarService {
         prisma.$transaction(async (tx) => {
           await assertLeaseHeld(tx, lease);
           await assertLeaseHeld(tx, admission);
-          if (!(await this.lockConnectedCalendar(tx, connection.id))) return null;
+          if (!(await lockConnectedCalendar(tx, connection.id))) return null;
           const rule = await selectedCalendarRule(tx, connection, event);
           if (rule?.botId !== botId) return null;
           const { shareTranscript } = rule;
           // Reserve the link with the session. Last-unlink cleanup locks the same
           // session row and keeps it while another calendar is being attached.
-          const [existing] = await tx.$queryRaw<{ id: string; userId: string; status: string }[]>`
-            SELECT id, "userId", status FROM meeting_sessions WHERE "activeKey" = ${key} FOR UPDATE
+          const [existing] = await tx.$queryRaw<
+            { id: string; userId: string; status: string; speechChoice: string | null }[]
+          >`
+            SELECT id, "userId", status, "speechChoice" FROM meeting_sessions
+            WHERE "activeKey" = ${key} FOR UPDATE
           `;
           if (linkedSessionId && existing?.id !== linkedSessionId) return null;
           if (existing?.status === "leaving") return "leaving" as const;
@@ -829,7 +845,7 @@ export class MeetingCalendarService {
             );
             if (!displaced) return null;
           }
-          const kept = await takeKeptControls(tx, connection, botId, [eventId, key], existing);
+          const kept = await takeKeptControls(tx, connection, botId, { eventId, key }, existing);
           const id = existing?.id ?? randomUUID();
           if (!existing) {
             await tx.meetingSession.create({
@@ -881,15 +897,6 @@ export class MeetingCalendarService {
     );
   }
 
-  private async lockConnectedCalendar(tx: Prisma.TransactionClient, connectionId: string) {
-    const [row] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM meeting_calendar_connections
-      WHERE id = ${connectionId} AND NOT disconnecting
-      FOR UPDATE
-    `;
-    return Boolean(row);
-  }
-
   private async skipIfSelected(
     connection: Connection,
     event: MeetingCalendarEvent,
@@ -900,7 +907,7 @@ export class MeetingCalendarService {
     const connectionId = connection.id;
     await this.options.prisma.$transaction(async (tx) => {
       await assertLeaseHeld(tx, lease);
-      if (!(await this.lockConnectedCalendar(tx, connectionId))) return;
+      if (!(await lockConnectedCalendar(tx, connectionId))) return;
       const rule = await selectedCalendarRule(tx, connection, event);
       if (rule?.botId !== botId) return;
       if (
@@ -933,14 +940,6 @@ export class MeetingCalendarService {
     if (!this.options.enabled(spaceId)) {
       throw new ClientError("FORBIDDEN", "Calendar scheduling is unavailable in this Space.");
     }
-  }
-
-  private matchConnectionRef(ref?: string) {
-    const id = ref?.split(".", 1)[0];
-    if (!id || !ref || !/^[0-9a-f-]{36}$/u.test(id)) return null;
-    const expected = Buffer.from(signCalendarConnectionRef(this.options.oauthStateKey, id));
-    const received = Buffer.from(ref);
-    return expected.length === received.length && timingSafeEqual(expected, received) ? id : null;
   }
 
   private backup(connectionId: string, workMs = SYNC_MS) {

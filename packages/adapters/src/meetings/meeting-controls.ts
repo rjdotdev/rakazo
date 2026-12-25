@@ -2,7 +2,7 @@ import type { Actor, MeetingControlChange, MeetingControls } from "@rakazo/contr
 import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { meetingSpeech } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { runAsSystem } from "@rakazo/db";
+import { runAsSystem, runAsSystemInTransaction } from "@rakazo/db";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 
@@ -50,10 +50,15 @@ export async function readMeetingControls(
     if (!bot) return;
     for (const session of sessions) {
       const booked = bookings.filter((booking) => booking.sessionId === session.id);
+      // A bot that has not joined yet will open the current page.
+      const cameraOff = session.cameraOff ?? (session.status === "scheduled" ? false : null);
+      const speech = (speechChoice = session.speechChoice) =>
+        meetingSpeech(bot, { ...session, speechChoice }, booked);
+      // A page of the previous release does not record that the settings keep it silent.
+      const silent = cameraOff === null && !session.speechChoice ? speech("off") : undefined;
       controls.set(session.id, {
-        speech: liveVoice ? meetingSpeech(bot, session, booked) : undefined,
-        // A bot that has not joined yet will open the current page.
-        cameraOff: session.cameraOff ?? (session.status === "scheduled" ? false : null),
+        speech: liveVoice ? (speech() ?? silent) : undefined,
+        cameraOff,
       });
     }
   });
@@ -67,18 +72,30 @@ export async function changeMeetingControls(
   id: string,
   change: MeetingControlChange,
 ) {
-  const { count } = await prisma.meetingSession.updateMany({
-    where: {
-      id,
-      ...controllable(owner),
-      // Every page obeys a mute, because the server refuses the next words.
-      ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
-        OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
-      }),
-    },
-    data: { speechChoice: change.speech, cameraOff: change.cameraOff },
+  const data = { speechChoice: change.speech, cameraOff: change.cameraOff };
+  const changed = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.meetingSession.updateMany({
+      where: {
+        id,
+        ...controllable(owner),
+        // Every page obeys a mute, because the server refuses the next words.
+        ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
+          OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
+        }),
+      },
+      data,
+    });
+    // Another calendar may have booked the moved meeting already, with the choices made until then.
+    if (count && (change.speech === "muted" || change.cameraOff !== undefined))
+      await runAsSystemInTransaction(tx, "pass a choice on to the moved meeting", () =>
+        tx.meetingSession.updateMany({
+          where: { spaceId: owner.spaceId, closedAt: null, removedBookings: { has: id } },
+          data: { ...data, speechChoice: change.speech === "muted" ? "muted" : undefined },
+        }),
+      );
+    return count > 0;
   });
-  if (!count) return false;
+  if (!changed) return false;
   await events.publishSpaceChange?.(owner.spaceId, "meetings");
   return true;
 }
@@ -95,13 +112,13 @@ export function keptMeetingControls(
   return { speechChoice: kept ? speechChoice : null, cameraOff: session.cameraOff ?? false };
 }
 
-/** What the bot's chat is told about a call it was held back in when that call ended. */
+/** How the bot was held back in a call when that call ended. */
 export function heldBackInMeeting(session: {
   speechChoice?: string | null;
   cameraOff?: boolean | null;
 }) {
   return {
-    ...(["muted", "off", "ask", "none"].includes(session.speechChoice ?? "") && { muted: true }),
-    ...(session.cameraOff && { camera_off: true }),
+    muted: ["muted", "off", "ask", "none"].includes(session.speechChoice ?? ""),
+    cameraOff: Boolean(session.cameraOff),
   };
 }

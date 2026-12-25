@@ -1,6 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { MeetingCalendarAccountSchema } from "@rakazo/contracts";
-import { showCalendarStatusRetry } from "@rakazo/core";
+import { showCalendarStatusRetry, withMeetingControl } from "@rakazo/core";
 import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
@@ -105,7 +105,11 @@ export function MeetingCalendar({
       }
     },
   });
-  const control = useMeetingControl([read.queryKey]);
+  const control = useMeetingControl({
+    write: (_saved, change, set) =>
+      set(read.queryKey, (current) => current && withMeetingControl(current, change)),
+    onSaved: () => void list.refetch(),
+  });
   const statusRetry = showCalendarStatusRetry(availability);
   if (!available && !statusRetry)
     return availability.data && !availability.error ? <MeetingSetup reason="calendar" /> : null;

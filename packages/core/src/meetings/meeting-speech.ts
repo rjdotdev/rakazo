@@ -1,4 +1,9 @@
-import type { MeetingAudience, MeetingControls } from "@rakazo/contracts";
+import type {
+  MeetingAudience,
+  MeetingCalendarUpcoming,
+  MeetingControlChange,
+  MeetingControls,
+} from "@rakazo/contracts";
 import { MeetingAudienceSchema } from "@rakazo/contracts";
 
 type BotSpeech = { speakInInternalMeetings: boolean; speakInExternalMeetings: boolean };
@@ -10,7 +15,7 @@ function meetingAudience(bookings: readonly Booking[]): MeetingAudience {
   return bookings.some((booking) => booking.largeMeeting) ? "large" : "internal";
 }
 
-export function meetingSpeechAllowed(bot: BotSpeech, bookings: readonly Booking[]) {
+function meetingSpeechAllowed(bot: BotSpeech, bookings: readonly Booking[]) {
   return meetingAudience(bookings) === "external"
     ? bot.speakInExternalMeetings
     : bot.speakInInternalMeetings;
@@ -34,5 +39,27 @@ export function meetingSpeech(
   return {
     state: audiences.indexOf(accepted) < audiences.indexOf(audience) ? "ask" : "on",
     audience,
+  };
+}
+
+/** The upcoming list once a change is saved, so a screen shows it without reading the calendar. */
+export function withMeetingControl(
+  upcoming: MeetingCalendarUpcoming,
+  { id, speech, cameraOff }: { id: string } & MeetingControlChange,
+): MeetingCalendarUpcoming {
+  const changed = (controls: MeetingControls): MeetingControls => ({
+    speech:
+      controls.speech && speech
+        ? { ...controls.speech, state: speech === "muted" ? "muted" : "on" }
+        : controls.speech,
+    cameraOff: cameraOff ?? controls.cameraOff,
+  });
+  return {
+    ...upcoming,
+    events: upcoming.events.map((event) =>
+      event.session?.id === id
+        ? { ...event, session: { id, controls: changed(event.session.controls) } }
+        : event,
+    ),
   };
 }

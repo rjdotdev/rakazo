@@ -1,6 +1,7 @@
 import type { RealtimeFanout } from "@rakazo/adapter-kit";
 import type { MeetingService } from "@rakazo/adapters";
 import type { configuredMeetingMedia } from "@rakazo/adapters/meeting-media";
+import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { meetingSpeech } from "@rakazo/core";
 import { followSpaceChanges, memberHasModelAccess, runAsSystem, runAsTenant } from "@rakazo/db";
 import { createMeetingMedia, meetingVoiceReady } from "./meeting-media.js";
@@ -23,10 +24,26 @@ export function appMeetingMedia(
     ...deps,
     ...config,
     followChanges: (spaceId, signal) => followSpaceChanges(realtime, spaceId, signal),
-    voiceReady: async ({ actor, botId }, signal) =>
-      (!deps.billingEnabled ||
-        (await runAsTenant(actor, () => memberHasModelAccess(prisma, actor)))) &&
-      (await meetingVoiceReady(deps, actor, botId, signal)),
+    voiceReady: async ({ sessionId, actor, botId }, signal) => {
+      const ready =
+        (!deps.billingEnabled ||
+          (await runAsTenant(actor, () => memberHasModelAccess(prisma, actor)))) &&
+        (await meetingVoiceReady(deps, actor, botId, signal));
+      // Connecting a voice later must not start the microphone either.
+      if (ready === false) {
+        const { count } = await runAsSystem("record that a bot has no voice in a call", () =>
+          prisma.meetingSession.updateMany({
+            where: {
+              id: sessionId,
+              OR: [{ speechChoice: null }, { speechChoice: { in: MeetingAudienceSchema.options } }],
+            },
+            data: { speechChoice: "off" },
+          }),
+        );
+        if (count) await meetings.notify(actor.spaceId);
+      }
+      return ready;
+    },
     loadSession: async (id, page) => {
       const session = await runAsSystem("resolve signed meeting media", async () => {
         const row = await prisma.meetingSession.findFirst({

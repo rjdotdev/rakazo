@@ -307,6 +307,22 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         speech: { state: "on", audience: "internal" },
         cameraOff: true,
       });
+      // From its start until the provider reports, the call is listed so that it can be muted.
+      const listed = () =>
+        runAsTenant(owner, async () =>
+          (await service.list(owner, botId)).meetings.find(({ id }) => id === scheduledId),
+        );
+      expect(await listed()).toBeUndefined();
+      const startsAt = (scheduledFor: Date) =>
+        runAsSystem("start the meeting", () =>
+          prisma.meetingSession.update({
+            where: { id: scheduledId },
+            data: { scheduledFor, externalId: "fixture-bot" },
+          }),
+        );
+      await startsAt(now);
+      expect(await listed()).toMatchObject({ status: "joining", controls: { cameraOff: true } });
+      await startsAt(new Date(now.getTime() + 60_000));
       // One calendar sees the new guest. The other member's copy is still out of date.
       await runAsSystem("add an outside guest", () =>
         prisma.meetingCalendarBooking.update({
@@ -353,6 +369,11 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect((await row()).controls).toEqual({ speech: undefined, cameraOff: false });
         await service.leave(owner, id);
         expect((await row()).controls).toBeUndefined();
+        await prisma.meetingSession.update({
+          where: { id },
+          data: { status: "ended", speechChoice: "muted", cameraOff: true },
+        });
+        expect((await row()).heldBack).toEqual({ muted: true, cameraOff: true });
         await expect(service.control(owner, id, { cameraOff: true })).rejects.toMatchObject({
           kind: "CONFLICT",
         });

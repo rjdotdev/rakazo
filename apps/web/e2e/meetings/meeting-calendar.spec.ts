@@ -124,6 +124,7 @@ test("a recurring meeting is scheduled and one occurrence can be skipped", async
 });
 
 test("the owner controls the bot in one meeting", async ({ page }, testInfo) => {
+  let calendarAnswers = Promise.resolve();
   // The offline harness has no public media origin, so the bot has no page in the call to control.
   const now = Date.now();
   const live: MeetingControls = {
@@ -156,8 +157,9 @@ test("the owner controls the bot in one meeting", async ({ page }, testInfo) => 
   await page.route("**/rpc/meetingCalendar/status", (route) =>
     route.fulfill({ json: { json: { available: true } } }),
   );
-  await page.route("**/rpc/meetingCalendar/upcoming", (route) =>
-    route.fulfill({
+  await page.route("**/rpc/meetingCalendar/upcoming", async (route) => {
+    await calendarAnswers;
+    await route.fulfill({
       json: {
         json: {
           available: true,
@@ -179,8 +181,8 @@ test("the owner controls the bot in one meeting", async ({ page }, testInfo) => 
           ],
         },
       },
-    }),
-  );
+    });
+  });
   await page.route("**/rpc/meetings/control", async (route) => {
     const { id, speech, cameraOff } = route.request().postDataJSON().json;
     const controls = id === "live" ? live : planned;
@@ -197,16 +199,27 @@ test("the owner controls the bot in one meeting", async ({ page }, testInfo) => 
   await expect(partner.getByText("Let the bot speak?")).toBeVisible();
   await captureScreenshot(page, testInfo, "meeting-controls-question");
 
-  await partner.getByRole("button", { name: "Let it speak" }).click();
+  await partner.getByRole("button", { name: "Let it speak" }).press("Enter");
   await expect(partner.getByText("Let the bot speak?")).toHaveCount(0);
+  await expect(partner.getByRole("button", { name: /^Partner review,/ })).toBeFocused();
+  // The change shows, and can be undone, while the calendar is still being read again.
+  let answer = () => {};
+  calendarAnswers = new Promise((resolve) => {
+    answer = resolve;
+  });
   await partner.getByRole("button", { name: /^Partner review,/ }).click();
   const cameraOff = page.getByRole("menuitem", { name: "Turn camera off" });
   await expect(cameraOff).toBeVisible();
   await captureScreenshot(page, testInfo, "meeting-controls-calendar-menu");
   await cameraOff.click();
   await expect(partner.getByText("Others see a blank tile.")).toBeVisible();
+  await partner.getByRole("button", { name: /^Partner review,/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Turn camera on" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  answer();
 
-  await call.getByRole("button", { name: "Mute bot" }).click();
+  await call.getByRole("button", { name: "Mute bot" }).press("Enter");
   await expect(call.getByRole("button", { name: "Unmute bot" })).toBeVisible();
+  await expect(call.getByRole("button", { name: "Unmute bot" })).toBeFocused();
   await captureScreenshot(page, testInfo, "meeting-controls-muted");
 });

@@ -10,6 +10,7 @@ import {
 import {
   meetingControlActions,
   meetingControlNotes,
+  meetingHeldBackNotes,
   meetingLinkNotice,
   meetingPlatformLabel,
   meetingSetup,
@@ -226,7 +227,10 @@ function AccountMeetings() {
             const time =
               canRead || !canLeave ? meetingTime(meeting.createdAt, dateLocale) : undefined;
             const { controls } = meeting;
-            const notes = controls && meetingControlNotes(controls).join(" ");
+            const notes = [
+              ...(controls ? meetingControlNotes(controls) : []),
+              ...(meeting.heldBack ? meetingHeldBackNotes(meeting.heldBack) : []),
+            ].join(" ");
             return [
               <SettingsRow
                 key={meeting.id}

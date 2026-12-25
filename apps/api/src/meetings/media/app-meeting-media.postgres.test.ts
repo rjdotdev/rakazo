@@ -74,6 +74,8 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
               body: JSON.stringify({ step: "audio", error: "Fixture" }),
             })
           ).status === 204,
+        ready: async () =>
+          (await (await app.request(`${MEETING_MEDIA_PATH}/session`, { headers })).json()).voice,
         controls: async () =>
           (await runAsTenant(actor, () => meetings.controls(actor, botId, [id]))).get(id),
       };
@@ -115,6 +117,15 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
       const joinedAfter = await call(true, false);
       expect(await joinedAfter.listens()).toBe(true);
 
+      // The owner has no voice connection, so connecting one later must not start it either.
+      expect(await joinedAfter.ready()).toBe(false);
+      expect((await joinedAfter.controls())?.speech?.state).toBe("muted");
+      expect(await joinedAfter.listens()).toBe(false);
+      await runAsTenant(actor, () =>
+        meetings.control(actor, joinedAfter.id, { speech: "external" }),
+      );
+      expect(await joinedAfter.listens()).toBe(true);
+
       const unanswered = await call(true, false, now);
       expect(await unanswered.listens()).toBe(false);
       expect((await unanswered.controls())?.speech?.state).toBe("ask");
@@ -133,6 +144,11 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
         await expect(
           runAsTenant(actor, () => meetings.control(actor, previousRelease.id, change)),
         ).rejects.toMatchObject({ kind: "CONFLICT" });
+      const unansweredBefore = await call(true, null, now);
+      expect((await unansweredBefore.controls())?.speech?.state).toBe("ask");
+      await speech(false);
+      expect((await previousRelease.controls())?.speech?.state).toBe("off");
+      await speech(true);
       await previousRelease.open();
       expect((await previousRelease.controls())?.cameraOff).toBe(false);
       await runAsTenant(actor, () =>

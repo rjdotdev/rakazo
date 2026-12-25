@@ -4,6 +4,12 @@ import { heldBackInMeeting } from "./meeting-controls.js";
 export const TRANSCRIPT_RESULT_OMITTED =
   "This meeting tool result was omitted from the saved turn. Read it again if needed.";
 
+/** Only what held the bot back, so other meetings stay as short as before. */
+export function heldBackForModel(session: Parameters<typeof heldBackInMeeting>[0]) {
+  const { muted, cameraOff } = heldBackInMeeting(session);
+  return { ...(muted && { muted }), ...(cameraOff && { camera_off: true }) };
+}
+
 type RecentMeeting = {
   id: string;
   platform: string;
@@ -25,7 +31,7 @@ export function recentMeetingContext(
     endedAt: meeting.closedAt,
     transcript: meeting.status,
     artifact: meeting.sharedArtifact?.name,
-    ...heldBackInMeeting(meeting),
+    ...heldBackForModel(meeting),
   }));
   return [
     "<recent_bot_meetings>",
@@ -39,6 +45,11 @@ export function recentMeetingContext(
     ...(entries.some((entry) => entry.muted || entry.camera_off)
       ? [
           "muted or camera_off means the bot could not speak or its picture was hidden when that call ended. Say so if asked why it did not answer or was not visible.",
+        ]
+      : []),
+    ...(canReadTranscript && entries.some((entry) => entry.muted)
+      ? [
+          "If someone in the call asked a muted bot for something, say who asked and offer to send it to them.",
         ]
       : []),
     JSON.stringify(entries),

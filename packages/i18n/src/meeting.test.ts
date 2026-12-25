@@ -2,6 +2,8 @@ import { i18n } from "@lingui/core";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import {
   meetingAttendeesLabel,
+  meetingControlActions,
+  meetingControlNotes,
   recordingStatus,
   transcriptionPaused,
   transcriptTime,
@@ -80,4 +82,13 @@ it("shows the voice service reason and hides transport details when captions pau
     });
   expect(paused("Voice quota exhausted.")).toContain("Voice quota exhausted.");
   expect(paused("Failed to fetch")).toContain("Could not reach the server");
+});
+
+it("says why a call from the previous release is silent, without buttons that cannot work", () => {
+  for (const state of ["ask", "muted", "off"] as const) {
+    const controls = { speech: { state, audience: "external" }, cameraOff: null } as const;
+    expect(meetingControlNotes(controls)).not.toEqual([]);
+    expect(meetingControlNotes(controls)).not.toContain("Let the bot speak?");
+    expect(meetingControlActions(controls)).toEqual([]);
+  }
 });

@@ -5,7 +5,7 @@ import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
-import { refreshQueriesAfterInFlight } from "@rakazo/core";
+import { refreshQueriesAfterInFlight, withMeetingControl } from "@rakazo/core";
 import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
@@ -55,9 +55,20 @@ export default function MeetingCalendarScreen() {
   const readAgain = () => refreshQueriesAfterInFlight(queryClient, { queryKey: read.queryKey });
   useSpaceChanges("meetingCalendar", readAgain, focused && Boolean(botId));
   useSpaceChanges("meetings", readAgain, focused && Boolean(botId));
-  const save = useSave({
+  const save = useSave<Action>({
     sensitive: true,
-    stale: [read.queryKey, rpcQuery("meetings/list", { botId }).queryKey],
+    // A saved control shows at once. Reading the calendar again can take seconds.
+    write: (_saved, action, set) => {
+      if (action.kind === "control")
+        return set(read.queryKey, (current) => current && withMeetingControl(current, action));
+    },
+    stale: ({ kind }) => [
+      ...(kind === "control" ? [] : [read.queryKey]),
+      rpcQuery("meetings/list", { botId }).queryKey,
+    ],
+    onSaved: (_saved, { kind }) => {
+      if (kind === "control") void readAgain();
+    },
     save: async (action: Action, send) => {
       switch (action.kind) {
         case "connect": {

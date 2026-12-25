@@ -90,8 +90,10 @@ export function meetingCalendarActionLabel(action: MeetingCalendarAction) {
 /** What the row says about the bot in this meeting: a question for the owner, or what is off. */
 export function meetingControlNotes({ speech, cameraOff }: MeetingControls): string[] {
   const notes: string[] = [];
+  // A page of the previous release cannot take an answer, so the bot stays silent there.
   const asks = speech?.state === "ask" && cameraOff !== null;
-  if (speech?.state === "muted") notes.push(i18n._({ id: "Bot muted." }));
+  if (speech?.state === "muted" || (speech?.state === "ask" && !asks))
+    notes.push(i18n._({ id: "Bot muted." }));
   if (speech?.state === "off") notes.push(i18n._({ id: "Bot muted by its settings." }));
   // An unmute accepts these people too, so the owner sees them first.
   if ((speech?.state === "muted" || asks) && speech.audience !== "internal")
@@ -102,6 +104,14 @@ export function meetingControlNotes({ speech, cameraOff }: MeetingControls): str
     );
   if (asks) notes.push(i18n._({ id: "Let the bot speak?" }));
   if (cameraOff) notes.push(i18n._({ id: "Camera off. Others see a blank tile." }));
+  return notes;
+}
+
+/** What the row of a meeting that is over says about the bot. */
+export function meetingHeldBackNotes({ muted, cameraOff }: { muted: boolean; cameraOff: boolean }) {
+  const notes: string[] = [];
+  if (muted) notes.push(i18n._({ id: "Bot muted." }));
+  if (cameraOff) notes.push(i18n._({ id: "Camera off." }));
   return notes;
 }
 

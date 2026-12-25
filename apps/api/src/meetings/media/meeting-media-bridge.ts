@@ -54,7 +54,10 @@ export function createMeetingMediaBridge(deps: {
     page?: { voice: boolean; follows: boolean },
   ) => Promise<MeetingMediaSession | null>;
   followChanges: (spaceId: string, signal: AbortSignal) => AsyncGenerator<SpaceChangeKind>;
-  voiceReady: (session: MeetingMediaSession, signal: AbortSignal) => Promise<boolean | "retry">;
+  voiceReady: (
+    session: MeetingMediaSession & { sessionId: string },
+    signal: AbortSignal,
+  ) => Promise<boolean | "retry">;
   respond: (
     session: ActiveSession,
     audio: Uint8Array,

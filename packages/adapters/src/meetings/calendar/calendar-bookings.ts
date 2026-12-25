@@ -5,7 +5,7 @@ import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
 import { releaseSessionBooking } from "./calendar-release.js";
-import type { CalendarRule } from "./calendar-rules.js";
+import type { CalendarReservation, CalendarRule } from "./calendar-rules.js";
 import {
   calendarLink,
   invitedAudience,
@@ -88,18 +88,22 @@ export async function syncScheduledTranscriptSharing(
   });
 }
 
-type BookingDetails = ReturnType<typeof invitedAudience> & {
-  shareTranscript: boolean;
-  seriesId: string | null;
-};
-
 export function bookingChanged(
-  previous: BookingDetails & { withdrawn: boolean },
-  { internalMeeting, largeMeeting, shareTranscript, seriesId }: BookingDetails,
+  previous: ReturnType<typeof invitedAudience> & {
+    configDigest: string;
+    shareTranscript: boolean;
+    seriesId: string | null;
+    withdrawn: boolean;
+  },
+  { audience, configDigest }: CalendarReservation,
+  { shareTranscript }: { shareTranscript: boolean },
+  { seriesId }: MeetingCalendarEvent,
 ) {
+  const { internalMeeting, largeMeeting } = audience;
   return (
     previous.internalMeeting !== internalMeeting ||
     previous.largeMeeting !== largeMeeting ||
+    previous.configDigest !== configDigest ||
     previous.shareTranscript !== shareTranscript ||
     previous.seriesId !== seriesId ||
     previous.withdrawn
@@ -161,47 +165,60 @@ export async function markRemovedBooking(
 
 /**
  * Hands the choices kept under these marks to the session that books the meeting now, with the
- * marks other calendars left there. Returns them for a session that is still to be created.
+ * marks other calendars left there. Returns them for a session that is still to be created. Leave to
+ * speak stays with its own event, while a mute also follows the call to another one.
  */
 export async function takeKeptControls(
   tx: Prisma.TransactionClient,
   { spaceId, userId }: { spaceId: string; userId: string },
   botId: string,
-  marks: string[],
-  existing?: { id: string; userId: string },
+  { eventId, key }: { eventId: string; key: string },
+  existing?: { id: string; userId: string; speechChoice: string | null },
 ) {
+  const marks = [eventId, key];
   const kept = await tx.$queryRaw<
-    Array<Parameters<typeof keptMeetingControls>[0] & { id: string; removedBookings: string[] }>
+    Array<
+      Parameters<typeof keptMeetingControls>[0] & {
+        id: string;
+        removedBookings: string[];
+        sameEvent: boolean;
+      }
+    >
   >`
-    WITH taken AS (
+    WITH found AS (
+      SELECT id AS found, ${eventId} = ANY("removedBookings") AS "sameEvent" FROM meeting_sessions
+      WHERE "spaceId" = ${spaceId} AND "botId" = ${botId} AND "removedBookings" && ${marks}
+      FOR UPDATE
+    ), taken AS (
       UPDATE meeting_sessions
       SET "removedBookings" = ARRAY(
         SELECT mark FROM unnest("removedBookings") mark WHERE mark <> ALL(${marks})
       )
-      WHERE "spaceId" = ${spaceId} AND "botId" = ${botId} AND "removedBookings" && ${marks}
-      RETURNING id, "userId", "speechChoice", "cameraOff", "removedBookings", "createdAt"
+      FROM found WHERE id = found
+      RETURNING id, "userId", "speechChoice", "cameraOff", "removedBookings", "createdAt", "sameEvent"
     )
-    SELECT * FROM taken ORDER BY "createdAt" DESC LIMIT 1
+    SELECT * FROM taken
+    ORDER BY ("sameEvent" OR "speechChoice" = 'muted') IS TRUE DESC, "createdAt" DESC LIMIT 1
   `;
   const session = kept[0];
   if (!session || session.id === existing?.id) return;
   const { removedBookings } = session;
   const controls = keptMeetingControls(session, existing?.userId ?? userId);
+  if (!session.sameEvent && controls.speechChoice !== "muted") controls.speechChoice = null;
   await tx.meetingSession.update({ where: { id: session.id }, data: { removedBookings: [] } });
   // The new session remembers where its choices came from, so they are not applied again later.
   if (!existing) return { ...controls, removedBookings: [...removedBookings, session.id] };
-  // Someone else booked the moved meeting first. What was already chosen there stands.
+  // Someone else booked the moved meeting first. A mute reaches it once, and other choices made
+  // there stand.
+  const speechChoice =
+    controls.speechChoice === "muted" ? "muted" : (existing.speechChoice ?? controls.speechChoice);
   await tx.meetingSession.updateMany({
-    where: {
-      id: existing.id,
-      speechChoice: null,
-      NOT: { removedBookings: { has: session.id } },
-    },
-    data: { ...controls, cameraOff: controls.cameraOff || undefined },
+    where: { id: existing.id, NOT: { removedBookings: { has: session.id } } },
+    data: { speechChoice, cameraOff: controls.cameraOff || undefined },
   });
   await tx.meetingSession.update({
     where: { id: existing.id },
-    data: { removedBookings: { push: removedBookings } },
+    data: { removedBookings: { push: [...removedBookings, session.id] } },
   });
 }
 
@@ -385,4 +402,13 @@ export async function removeCalendarBooking(
   });
   await leave?.();
   return failure;
+}
+
+export async function lockConnectedCalendar(tx: Prisma.TransactionClient, connectionId: string) {
+  const [row] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM meeting_calendar_connections
+    WHERE id = ${connectionId} AND NOT disconnecting
+    FOR UPDATE
+  `;
+  return Boolean(row);
 }

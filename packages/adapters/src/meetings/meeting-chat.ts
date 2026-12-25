@@ -1,7 +1,7 @@
 import { sliceWellFormed } from "@rakazo/core";
 import type { Message, Prisma, PrismaClient } from "@rakazo/db";
 import { mayBeChannelMessage } from "@rakazo/db";
-import { heldBackInMeeting } from "./meeting-controls.js";
+import { heldBackForModel } from "./meeting-chat.prompt.js";
 import {
   meetingAttendeesForModel,
   meetingTranscriptText,
@@ -158,6 +158,6 @@ export async function readChatMeeting(
     transcript: chunk,
     next_offset: end < transcript.length ? end : null,
     ...(attendance && meetingAttendeesForModel(attendance)),
-    ...(offset === 0 && heldBackInMeeting(meeting)),
+    ...(offset === 0 && heldBackForModel(meeting)),
   };
 }

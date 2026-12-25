@@ -2,7 +2,7 @@ import type { AgentRunRequest, AgentRuntime, VoiceProvider } from "@rakazo/adapt
 import { ModelAccountError, VoiceAccountError } from "@rakazo/adapter-kit";
 import { NoVoiceConfigured, UnavailableModelForAuthError } from "@rakazo/adapters";
 import { MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
-import { MISSING_MODEL_RUN_ERROR, meetingSpeechAllowed } from "@rakazo/core";
+import { MISSING_MODEL_RUN_ERROR, meetingSpeech } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { Hono } from "hono";
@@ -122,9 +122,12 @@ describe("live meeting voice", () => {
     for (const speakInInternalMeetings of [true, false]) {
       for (const speakInExternalMeetings of [true, false]) {
         const bot = { speakInInternalMeetings, speakInExternalMeetings };
-        expect(meetingSpeechAllowed(bot, [internal, internal])).toBe(speakInInternalMeetings);
+        const session = { scheduledFor: null, speechChoice: null };
+        const allowed = (bookings: Parameters<typeof meetingSpeech>[2]) =>
+          meetingSpeech(bot, session, bookings) !== undefined;
+        expect(allowed([internal, internal])).toBe(speakInInternalMeetings);
         for (const bookings of [[], [external], [internal, external]]) {
-          expect(meetingSpeechAllowed(bot, bookings)).toBe(speakInExternalMeetings);
+          expect(allowed(bookings)).toBe(speakInExternalMeetings);
         }
       }
     }

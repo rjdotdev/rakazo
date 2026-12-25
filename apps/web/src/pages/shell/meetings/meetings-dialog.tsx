@@ -3,6 +3,7 @@ import type { MeetingBot } from "@rakazo/chat-ui/in-person-meeting";
 import { canLeaveMeeting } from "@rakazo/contracts";
 import {
   meetingControlActions,
+  meetingHeldBackNotes,
   meetingLinkNotice,
   meetingPlatformLabel,
   meetingStatusLabel,
@@ -54,7 +55,7 @@ export default function MeetingsDialog({
     save: (id: string, rpc) => rpc.meetings.leave({ id }),
     stale: [read.queryKey],
   });
-  const control = useMeetingControl([read.queryKey]);
+  const control = useMeetingControl({ stale: [read.queryKey] });
   const busy = join.pending || leave.pending;
   const activeTranscript = list.error
     ? undefined
@@ -204,6 +205,11 @@ export default function MeetingsDialog({
                         </Button>
                       ) : null}
                     </div>
+                    {meeting.heldBack?.muted || meeting.heldBack?.cameraOff ? (
+                      <p className="pt-2 text-body-sm text-muted-foreground">
+                        {meetingHeldBackNotes(meeting.heldBack).join(" ")}
+                      </p>
+                    ) : null}
                     {meeting.controls ? (
                       <MeetingControlRow
                         controls={meeting.controls}

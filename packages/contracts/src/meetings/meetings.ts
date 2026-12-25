@@ -93,6 +93,8 @@ const meeting = z.object({
   transcriptAvailable: z.boolean(),
   error: z.string().optional(),
   controls: MeetingControlsSchema.optional(),
+  /** How the bot was held back in a call that is over. */
+  heldBack: z.object({ muted: z.boolean(), cameraOff: z.boolean() }).optional(),
 });
 
 const session = z.object({ id: z.string().min(1).max(128) });

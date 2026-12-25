@@ -19,7 +19,11 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { changeMeetingControls, readMeetingControls } from "./meeting-controls.js";
+import {
+  changeMeetingControls,
+  heldBackInMeeting,
+  readMeetingControls,
+} from "./meeting-controls.js";
 import { parseMeetingUrl } from "./meeting-link.js";
 import {
   meetingTranscriptArtifact,
@@ -113,7 +117,17 @@ export class MeetingService {
         botId,
         // Upcoming calendar reservations have their own view. Show only calls the
         // provider has started reporting, so skipping a reservation adds no history.
-        OR: [{ scheduledFor: null }, { receivedAt: { not: null }, status: { not: "scheduled" } }],
+        OR: [
+          { scheduledFor: null },
+          { receivedAt: { not: null }, status: { not: "scheduled" } },
+          // Started, and the provider has not reported it yet. The bot may already be in the call.
+          {
+            status: "scheduled",
+            closedAt: null,
+            externalId: { not: null },
+            scheduledFor: { lte: new Date() },
+          },
+        ],
       },
       orderBy: { createdAt: "desc" },
       take: 50,
@@ -134,11 +148,12 @@ export class MeetingService {
       meetings: rows.map((row) => ({
         id: row.id,
         platform: MeetingPlatformSchema.parse(row.platform),
-        status: MeetingStatusSchema.parse(row.status),
+        status: row.status === "scheduled" ? "joining" : MeetingStatusSchema.parse(row.status),
         createdAt: row.createdAt.getTime(),
         transcriptAvailable: row.status === "ready",
         error: row.error ?? undefined,
         controls: controls.get(row.id),
+        heldBack: hasLeftMeeting(row.status) ? heldBackInMeeting(row) : undefined,
       })),
     };
   }
