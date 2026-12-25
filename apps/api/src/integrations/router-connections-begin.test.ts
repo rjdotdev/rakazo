@@ -336,6 +336,7 @@ describe("connections.begin", () => {
     await expect(call()).resolves.toEqual({
       connectionId: "conn-1",
       authorizationUrl: "https://provider.test/sign%20in?state=a%20b",
+      attempt: expect.any(String),
     });
     expect(jobs.enqueue).not.toHaveBeenCalled();
   });

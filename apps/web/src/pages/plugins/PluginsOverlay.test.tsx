@@ -6,6 +6,7 @@ import type { ReactElement, ReactNode } from "react";
 import { act, cloneElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ConnectorDetail } from "./connector-detail";
 import { PluginsOverlay } from "./PluginsOverlay";
 import { SourceFormView, useSourceForm } from "./source-form";
 import { usePluginConnections } from "./use-plugin-connections";
@@ -16,7 +17,14 @@ const api = vi.hoisted(() => ({
     list: vi.fn(),
     tools: vi.fn(),
     rename: vi.fn(),
+    begin: vi.fn(),
+    beginForOrganization: vi.fn(),
+    reconnectOrganization: vi.fn(),
+    complete: vi.fn(),
+    cancel: vi.fn(),
+    revoke: vi.fn(),
   },
+  onboarding: { appConnected: vi.fn() },
   capabilities: { list: vi.fn(), catalogSearch: vi.fn(), sourcePresets: vi.fn() },
   mcp: { servers: { list: vi.fn() }, assignments: { list: vi.fn() } },
   marketplace: { catalog: vi.fn() },
@@ -132,6 +140,13 @@ beforeEach(() => {
   api.connections.catalog.mockReset().mockResolvedValue([]);
   api.connections.list.mockReset().mockResolvedValue([]);
   api.connections.tools.mockReset().mockResolvedValue([]);
+  api.connections.begin.mockReset();
+  api.connections.beginForOrganization.mockReset();
+  api.connections.reconnectOrganization.mockReset();
+  api.connections.complete.mockReset();
+  api.connections.cancel.mockReset().mockResolvedValue({ ok: true });
+  api.connections.revoke.mockReset().mockResolvedValue({ ok: true });
+  api.onboarding.appConnected.mockReset().mockResolvedValue({});
   api.capabilities.list.mockReset().mockResolvedValue([]);
   api.capabilities.sourcePresets.mockReset().mockResolvedValue([]);
   api.capabilities.catalogSearch
@@ -497,4 +512,109 @@ it("keeps edits made while an earlier account rename is saving", async () => {
   await act(async () => saved.resolve({ id: row.id }));
   await vi.waitFor(() => expect(state.pending).toBeNull());
   expect(state.labelDrafts.row).toBe("Second");
+});
+
+const gmailItem = {
+  connectorId: "composio",
+  slug: "gmail",
+  name: "Gmail",
+  logo: null,
+  connected: false,
+  noAuth: false,
+};
+
+async function startSignIn(
+  opts: { target?: "me" | { reconnectId: string }; detail?: boolean; botId?: string } = {},
+) {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const completed = deferred<{ id: string; status: string }>();
+  const row = {
+    id: "conn-1",
+    connectorId: "composio",
+    provider: "gmail",
+    displayName: "Gmail",
+    status: "pending",
+    capabilities: [],
+    createdAt: "2026-12-21T00:00:00.000Z",
+  };
+  api.connections.catalog.mockResolvedValue([gmailItem]);
+  api.connections.list.mockResolvedValue(opts.detail ? [row] : []);
+  (opts.target
+    ? api.connections.reconnectOrganization
+    : api.connections.begin
+  ).mockResolvedValueOnce({
+    connectionId: row.id,
+    authorizationUrl: "https://auth.example.test/start",
+    attempt: "attempt-1",
+  });
+  api.connections.complete.mockReturnValueOnce(completed.promise);
+  let state!: ReturnType<typeof usePluginConnections>;
+  function Harness() {
+    state = usePluginConnections({
+      activeBotId: opts.botId,
+      detailKey: null,
+      closeDetail: () => {},
+    });
+    return opts.detail ? (
+      <ConnectorDetail item={gmailItem} state={state} onBack={() => {}} />
+    ) : null;
+  }
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+  await vi.waitFor(() => expect(state.catalogLoaded).toBe(true));
+  await act(async () => state.connect(gmailItem, opts.target ?? "me"));
+  await vi.waitFor(() => expect(api.connections.complete).toHaveBeenCalledOnce());
+  return { getState: () => state, completed, row, restore: () => open.mockRestore() };
+}
+
+it.each([
+  ["explicit cancel", "cancel", "connected", true],
+  ["reconnect cancel", "reconnect", "pending", false],
+  ["unmount abort", "unmount", "pending", false],
+] as const)(
+  "handles %s without misusing revoke",
+  async (_label, mode, lateStatus, shouldCancel) => {
+    const flow = await startSignIn({
+      target: mode === "reconnect" ? { reconnectId: "conn-1" } : undefined,
+      botId: "bot-1",
+    });
+    if (mode === "unmount") await act(async () => root.unmount());
+    else await act(async () => flow.getState().cancelConnect());
+    await act(async () => flow.completed.resolve({ id: "conn-1", status: lateStatus }));
+    await (mode === "unmount"
+      ? flush()
+      : vi.waitFor(() => expect(flow.getState().pending).toBeNull()));
+    if (shouldCancel)
+      expect(api.connections.cancel).toHaveBeenCalledWith({
+        connectionId: "conn-1",
+        attempt: "attempt-1",
+      });
+    else expect(api.connections.cancel).not.toHaveBeenCalled();
+    expect(api.connections.revoke).not.toHaveBeenCalled();
+    expect(api.onboarding.appConnected).not.toHaveBeenCalled();
+    if (mode === "unmount") root = createRoot(host);
+    flow.restore();
+  },
+);
+
+it("recovers via direct Remove when connections.cancel fails", async () => {
+  api.connections.cancel.mockRejectedValueOnce(new Error("old server or network"));
+  const flow = await startSignIn({ detail: true });
+  const btn = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text)!;
+  expect(host.textContent).toContain("Adding…");
+  await act(async () => btn("Cancel").click());
+  await act(async () => flow.completed.resolve({ id: flow.row.id, status: "pending" }));
+  await vi.waitFor(() => expect(flow.getState().pending).toBeNull());
+  expect(flow.getState().catalogError).toContain("Could not finish cancelling Gmail");
+  await act(async () => btn("Remove").click());
+  await vi.waitFor(() =>
+    expect(api.connections.revoke).toHaveBeenCalledWith({ connectionId: flow.row.id }),
+  );
+  flow.restore();
 });

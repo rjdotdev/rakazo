@@ -7,7 +7,11 @@ export type ConnectionOwnerChoice = "me" | "organization";
 export type CatalogConnectionTarget = ConnectionOwnerChoice | { reconnectId: string };
 
 type CatalogBeginInput = { connectorId: string; provider: string; displayName: string };
-type CatalogBeginResult = Promise<{ connectionId: string; authorizationUrl: string | null }>;
+type CatalogBeginResult = Promise<{
+  connectionId: string;
+  authorizationUrl: string | null;
+  attempt?: string;
+}>;
 
 export function catalogConnectionBegin(
   item: ConnectionCatalogItem,

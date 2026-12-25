@@ -346,6 +346,38 @@ describe("plugin detail", () => {
     expect(container.textContent).not.toContain("https://notes.example.test/mcp");
   });
 
+  it("shows Cancel beside Connecting for a managed app", async () => {
+    const onCancelConnect = vi.fn();
+    await act(async () =>
+      root.render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <PluginDetail
+            selection={{ source, installedSource: source, name: "Notes" }}
+            installs={[]}
+            servers={[]}
+            assigned={new Set()}
+            managed={{
+              name: "Notes",
+              logo: null,
+              connected: false,
+              connecting: true,
+              onConnect: vi.fn(),
+              onCancelConnect,
+              onManage: vi.fn(),
+            }}
+            onBack={onBack}
+            onChanged={onChanged}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    expect(container.textContent).toContain("Connecting…");
+    await click("Cancel");
+    expect(onCancelConnect).toHaveBeenCalledOnce();
+  });
+
   it("opens an installed plugin skill's saved instructions", async () => {
     api.skills.mockResolvedValue([
       {

@@ -63,7 +63,7 @@ export function usePluginConnections({
   const [labelDrafts, setLabelDrafts] = useState<Record<string, string>>({});
   const [sourcePending, setPending] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const connectionAttempt = useRef<AbortController | null>(null);
+  const connectionAttempt = useRef<{ controller: AbortController; cancel: boolean } | null>(null);
   const queries = useSpaceQueries();
   const spaceRpc = useSpaceRpc();
   const queryClient = useQueryClient();
@@ -166,7 +166,7 @@ export function usePluginConnections({
   }
 
   useEffect(() => {
-    return () => connectionAttempt.current?.abort();
+    return () => connectionAttempt.current?.controller.abort();
   }, []);
 
   useEffect(() => {
@@ -182,17 +182,42 @@ export function usePluginConnections({
     save: async (
       { item, target }: { item: ConnectionCatalogItem; target: CatalogConnectionTarget },
       client,
-    ) => {
-      connectionAttempt.current?.abort();
-      const controller = new AbortController();
-      connectionAttempt.current = controller;
+    ): Promise<Awaited<ReturnType<typeof connectCatalogItem>> & { cleanupFailed?: boolean }> => {
+      connectionAttempt.current?.controller.abort();
+      const attempt = { controller: new AbortController(), cancel: false };
+      connectionAttempt.current = attempt;
+      const isReconnect = typeof target === "object";
+      const rawBegin = catalogConnectionBegin(item, target, client.connections);
+      const pendingAttempt: {
+        started?: Awaited<ReturnType<typeof rawBegin>>;
+      } = {};
       try {
         const result = await connectCatalogItem(item, connections, {
-          begin: catalogConnectionBegin(item, target, client.connections),
+          begin: async (input) => {
+            const started = await rawBegin(input);
+            pendingAttempt.started = started;
+            return started;
+          },
           complete: (input) => client.connections.complete(input),
           openUrl: (url) => window.open(url, "rakazo-plugin-connect", "noopener,noreferrer"),
-          signal: controller.signal,
+          signal: attempt.controller.signal,
         });
+        const started = pendingAttempt.started;
+        if (
+          attempt.cancel &&
+          !isReconnect &&
+          started?.attempt &&
+          result.status === "aborted" &&
+          !(item.noAuth && !started.authorizationUrl)
+        ) {
+          const cleanupFailed = await client.connections
+            .cancel({ connectionId: started.connectionId, attempt: started.attempt })
+            .then(
+              () => false,
+              () => true,
+            );
+          return { ...result, cleanupFailed };
+        }
         if (result.status === "connected" && activeBotId)
           void bestEffort(
             "tell onboarding an app was connected",
@@ -206,13 +231,20 @@ export function usePluginConnections({
             }),
           );
         return result;
+      } catch (error) {
+        if (attempt.cancel) return { status: "aborted" };
+        throw error;
       } finally {
-        if (connectionAttempt.current === controller) connectionAttempt.current = null;
+        if (connectionAttempt.current === attempt) connectionAttempt.current = null;
       }
     },
     stale,
     onSaved: (result, { item, target }) => {
-      if (result.status === "pending")
+      if (result.status === "aborted" && result.cleanupFailed)
+        setNotice(
+          t`Could not finish cancelling ${item.name}. Remove the pending account to try again.`,
+        );
+      else if (result.status === "pending")
         setNotice(
           target === "me"
             ? t`Connection to ${item.name} is still pending. You can close this and check again.`
@@ -279,6 +311,12 @@ export function usePluginConnections({
     setCatalogError(null);
     connectSave.run({ item, target });
   }
+  function cancelConnect() {
+    const current = connectionAttempt.current;
+    if (!current) return;
+    current.cancel = true;
+    current.controller.abort();
+  }
   function revokeAccount(row: Connection) {
     setCatalogError(null);
     revokeSave.run(row);
@@ -333,6 +371,7 @@ export function usePluginConnections({
     setCatalogError,
     itemConnected,
     connect,
+    cancelConnect,
     revokeAccount,
     uninstall,
     renameAccount,

@@ -219,6 +219,7 @@ export type ManagedAppLink = {
   connected: boolean;
   connecting: boolean;
   onConnect: () => void;
+  onCancelConnect?: () => void;
   onManage: () => void;
 };
 
@@ -429,14 +430,21 @@ export function PluginDetail({
           <Trans>Manage</Trans>
         </Button>
       ) : (
-        <Button
-          size="lg"
-          className="px-5"
-          disabled={busy || managed.connecting}
-          onClick={managed.onConnect}
-        >
-          {managed.connecting ? <Trans>Connecting…</Trans> : <Trans>Connect</Trans>}
-        </Button>
+        <>
+          {managed.connecting && managed.onCancelConnect ? (
+            <Button variant="ghost" onClick={managed.onCancelConnect}>
+              <Trans>Cancel</Trans>
+            </Button>
+          ) : null}
+          <Button
+            size="lg"
+            className="px-5"
+            disabled={busy || managed.connecting}
+            onClick={managed.onConnect}
+          >
+            {managed.connecting ? <Trans>Connecting…</Trans> : <Trans>Connect</Trans>}
+          </Button>
+        </>
       );
     if (headerOn)
       return confirmRemove ? (

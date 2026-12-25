@@ -36,6 +36,7 @@ export function ConnectorDetail({
     toolsLoading,
     toolsFailed,
     connect,
+    cancelConnect,
     revokeAccount,
     uninstall,
     renameAccount,
@@ -48,21 +49,25 @@ export function ConnectorDetail({
   const connecting = pending === key;
   const uninstalling = pending === `uninstall:${key}`;
 
-  const connectButton = (
+  const connectButton = connecting ? (
+    <div className="flex items-center gap-2">
+      <Button type="button" variant="secondary" disabled>
+        <Plus data-icon="inline-start" />
+        <Trans>Adding…</Trans>
+      </Button>
+      <Button type="button" variant="ghost" onClick={cancelConnect}>
+        <Trans>Cancel</Trans>
+      </Button>
+    </div>
+  ) : (
     <Button
       type="button"
       variant="secondary"
-      disabled={connecting || uninstalling}
+      disabled={uninstalling}
       onClick={() => connect(item, organizationName ? owner : "me")}
     >
       <Plus data-icon="inline-start" />
-      {connecting ? (
-        <Trans>Adding…</Trans>
-      ) : adding ? (
-        <Trans>Connect</Trans>
-      ) : (
-        <Trans>Add another</Trans>
-      )}
+      {adding ? <Trans>Connect</Trans> : <Trans>Add another</Trans>}
     </Button>
   );
 
