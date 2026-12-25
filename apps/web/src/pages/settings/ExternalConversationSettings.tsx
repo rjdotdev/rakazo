@@ -11,6 +11,7 @@ import {
   AUTOMATED_SENDER_MODES,
   ambientValue,
   listenMode,
+  PERSONAL_BOTS_CHOICE,
   roomAutomatedSenders,
   senderPolicy,
   withRollupHours,
@@ -47,7 +48,7 @@ export function ExternalConversationSettings({
   conversation: ExternalConversation;
   /** The Space's bots, to show what the chosen one does by default. */
   bots: Bot[];
-  /** The bots this conversation can answer as; the picker shows only when there is a choice. */
+  /** The bots this conversation can answer as; none hides the picker. */
   botChoices: Array<{ id: string; name: string }>;
   onSave: (
     policy: ExternalConversationPolicy,
@@ -59,7 +60,10 @@ export function ExternalConversationSettings({
   const fieldId = useId();
   // Unset until picked, so a channel moved elsewhere meanwhile is not moved back on Save.
   const [botEdit, setBotId] = useState<string>();
-  const botId = botEdit ?? conversation.botId;
+  const pickedBot =
+    botEdit ?? (conversation.personalBots ? PERSONAL_BOTS_CHOICE : conversation.botId);
+  // People who have not linked a bot still get the channel's.
+  const botId = pickedBot === PERSONAL_BOTS_CHOICE ? conversation.botId : pickedBot;
   const [mode, setMode] = useState<ListenMode>(() =>
     listenMode(conversation.teamChatAmbientEnabled),
   );
@@ -87,7 +91,7 @@ export function ExternalConversationSettings({
     teamChatAmbientEnabled: ambientValue(mode),
     teamChatRules: rules,
     automatedSenderPolicies: policies,
-    botId,
+    pickedBot,
   });
   const latestDraftJson = useRef(draftJson);
   latestDraftJson.current = draftJson;
@@ -100,6 +104,9 @@ export function ExternalConversationSettings({
     bots.find((candidate) => candidate.id === conversation.botId);
   if (!bot) return null;
   const botName = bot.name;
+  const choices = botChoices.length
+    ? [...botChoices, { id: PERSONAL_BOTS_CHOICE, name: t`Each person's own bot` }]
+    : [];
   const replyChoices: Array<{ value: ListenMode; label: string }> = [
     { value: "inherit", label: t`Same as ${botName}` },
     { value: "listen", label: t`Every message` },
@@ -128,7 +135,7 @@ export function ExternalConversationSettings({
         </p>
       </div>
 
-      {botChoices.length > 1 ? (
+      {choices.length > 1 ? (
         <div className="mb-4 flex items-center justify-between gap-3">
           <span id={`${fieldId}-bot`} className="text-body text-foreground">
             <Trans>Bot</Trans>
@@ -136,10 +143,10 @@ export function ExternalConversationSettings({
           <OptionSelect
             size="sm"
             aria-labelledby={`${fieldId}-bot`}
-            value={botId}
+            value={pickedBot}
             onValueChange={setBotId}
-            className="w-fit max-w-[165px]"
-            options={botChoices.map((choice) => ({ value: choice.id, label: choice.name }))}
+            className="w-fit max-w-[200px]"
+            options={choices.map((choice) => ({ value: choice.id, label: choice.name }))}
           />
         </div>
       ) : null}
@@ -285,8 +292,9 @@ export function ExternalConversationSettings({
                 teamChatAmbientEnabled: ambientValue(mode),
                 teamChatRules: rules,
                 automatedSenderPolicies: policies,
+                ...(botEdit && { personalBots: botEdit === PERSONAL_BOTS_CHOICE }),
               },
-              botId: botEdit === conversation.botId ? undefined : botEdit,
+              botId: botId === conversation.botId ? undefined : botId,
               json: draftJson,
             });
           }}

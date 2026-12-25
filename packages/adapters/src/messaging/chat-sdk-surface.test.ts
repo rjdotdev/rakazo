@@ -1170,6 +1170,14 @@ describe("ChatSdkMessagingSurface thread history", () => {
         ["100", "text 100", false],
         ["102", "text 102", false],
       ]);
+
+      // Several bots post through one app, so a reader may ask for those too.
+      const all = await surface.fetchThreadHistory(
+        `${provider}:C1:100`,
+        { before: "103", limit: 50, includeOwn: true },
+        context,
+      );
+      expect(all.map((event) => event.handle)).toEqual(["100", "101", "102"]);
     },
   );
 

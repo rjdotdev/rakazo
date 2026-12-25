@@ -173,7 +173,7 @@ export class InstalledMessagingSurface implements MessagingSurface {
 
   async fetchThreadHistory(
     threadId: string,
-    options: { before: string; limit: number },
+    options: { before: string; limit: number; includeOwn?: boolean },
     context: AdapterContext,
   ) {
     const scoped = await this.resolve(threadId, context);

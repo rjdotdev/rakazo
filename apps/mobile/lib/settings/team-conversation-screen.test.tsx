@@ -330,6 +330,23 @@ it("answers the room as another of the member's bots", async () => {
   );
 });
 
+it("gives each person their own bot in the room", async () => {
+  const answers = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
+    path === "externalConversations/botChoices"
+      ? Promise.resolve([{ id: "bot-1", name: "Chief" }])
+      : (answers as (...args: unknown[]) => unknown)(path, ...rest)) as never);
+  await render();
+  await click("Bot: Each person's own bot");
+  expect(rows()).toContain("Bot: Each person's own bot");
+  await save();
+  const [, sent] = vi
+    .mocked(rpc)
+    .mock.calls.find(([path]) => path === "externalConversations/updatePolicy")!;
+  expect(sent).toMatchObject({ personalBots: true });
+  expect(sent).not.toHaveProperty("botId");
+});
+
 it("saves typed hours while the field still has focus", async () => {
   await render();
   await click("GitHub: Group updates");

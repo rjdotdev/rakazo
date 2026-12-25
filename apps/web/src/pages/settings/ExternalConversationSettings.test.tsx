@@ -266,3 +266,52 @@ it("answers a channel as another of the member's bots", async () => {
   await act(async () => button("Save").click());
   expect(onSave).toHaveBeenLastCalledWith(expect.anything(), "bot-2", client);
 });
+
+it("gives each person their own bot, and leaves that choice alone when something else is saved", async () => {
+  const onSave = vi.fn(async () => {});
+  const show = (personalBots: boolean) =>
+    act(async () =>
+      root.render(
+        <ExternalConversationSettings
+          key={String(personalBots)}
+          conversation={{ ...conversation, personalBots }}
+          bots={[bot]}
+          botChoices={[bot]}
+          onSave={onSave}
+        />,
+      ),
+    );
+  const trigger = () => document.querySelector<HTMLElement>('[data-slot="select-trigger"]')!;
+  const pick = async (label: string) => {
+    await act(async () => trigger().click());
+    await act(async () =>
+      [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent === label)!
+        .click(),
+    );
+  };
+  await show(false);
+  await pick("Each person's own bot");
+  await act(async () => button("Save").click());
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ personalBots: true }),
+    undefined,
+    client,
+  );
+
+  await show(true);
+  expect(trigger().textContent).toBe("Each person's own bot");
+  await act(async () => button("Save").click());
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.not.objectContaining({ personalBots: expect.anything() }),
+    undefined,
+    client,
+  );
+  await pick("Researcher");
+  await act(async () => button("Save").click());
+  expect(onSave).toHaveBeenLastCalledWith(
+    expect.objectContaining({ personalBots: false }),
+    undefined,
+    client,
+  );
+});

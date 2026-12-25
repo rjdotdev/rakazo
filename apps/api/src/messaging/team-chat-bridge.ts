@@ -17,7 +17,13 @@ import {
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation, LeaseHeldError, spacePaused, withLease } from "@rakazo/db";
+import {
+  isUniqueViolation,
+  LeaseHeldError,
+  PERSONAL_CONVERSATION_KEY,
+  spacePaused,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
 import {
@@ -26,6 +32,11 @@ import {
   VOICE_TRANSCRIBE_BUDGET_MS,
 } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
+
+/** Whether a message is for a person's own bot, whose conversation hears only that person. */
+function isPersonal(message: TeamChatInboundMessage): boolean {
+  return message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY);
+}
 
 function messageFields(externalConversationId: string, message: TeamChatInboundMessage) {
   return {
@@ -469,9 +480,11 @@ export class TeamChatBridge {
     const pending = this.threadBackfills.get(key);
     if (pending) return pending;
     const fetchThreadHistory = this.deps.fetchThreadHistory;
-    if (!fetchThreadHistory || message.kind === "ambient") return;
+    const personal = isPersonal(message);
+    if (!fetchThreadHistory || (message.kind === "ambient" && !personal)) return;
     const backfill = (async () => {
-      if (await this.knowsReplyThread(message)) return;
+      // A personal conversation does not hear what others wrote since, so it always reads again.
+      if (!personal && (await this.knowsReplyThread(message))) return;
       const downloadDeadline = Date.now() + 2_000;
       try {
         await this.receiveHistory(await fetchThreadHistory(message), downloadDeadline);
@@ -587,6 +600,8 @@ export class TeamChatBridge {
         spaceId: target.spaceId,
         botId: target.id,
         userId: target.userId,
+        // Its person's replies without a mention reach the bot too, and it decides on them.
+        ...(isPersonal(message) && { teamChatAmbientEnabled: true }),
         thread: { create: { spaceId: target.spaceId, userId: target.userId } },
       },
       update: {

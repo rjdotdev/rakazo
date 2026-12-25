@@ -242,6 +242,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
       const mounted: MountedPlatform = { platform, adapterName, chat };
       this.byProvider.set(platform.provider, mounted);
       const send = async (thread: Thread, message: Message, edited: boolean) => {
+        if (message.author.isMe) return;
         if (
           platform.provider === "slack" &&
           message.isMention &&
@@ -493,7 +494,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
 
   async fetchThreadHistory(
     threadId: string,
-    options: { before: string; limit: number },
+    options: { before: string; limit: number; includeOwn?: boolean },
     context: AdapterContext,
   ): Promise<MessagingInboundMessage[]> {
     const mounted = this.byProvider.get(providerOfThreadId(threadId));
@@ -513,6 +514,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     return fetched.messages
       .slice(0, end)
       .slice(-options.limit)
+      .filter((message) => options.includeOwn || !message.author.isMe)
       .flatMap((message) => this.toInbound(mounted, adapterThreadId, isDirect, message) ?? []);
   }
 
@@ -652,7 +654,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     message: Message,
     edited = false,
   ): MessagingInboundMessage | null {
-    if (message.author.isMe || message.author.isSystem) return null;
+    if (message.author.isSystem) return null;
     const { platform } = mounted;
     if (!isDirect && !platform.capabilities.groups) return null;
     if (!isDirect && platform.acceptsGroup?.(message.raw) === false) return null;

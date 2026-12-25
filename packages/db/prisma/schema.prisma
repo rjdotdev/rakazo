@@ -3663,6 +3663,8 @@ model ExternalConversation {
   teamChatAmbientEnabled   Boolean?
   teamChatRules            String?
   automatedSenderPolicies  Json              @default("{}")
+  /// People who linked their own bot to this workspace get it here when they mention the bot.
+  personalBots             Boolean           @default(false)
   spaceId                  String
   space                    Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   botId                    String

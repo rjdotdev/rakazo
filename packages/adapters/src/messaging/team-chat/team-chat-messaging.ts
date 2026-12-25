@@ -8,6 +8,7 @@ import type {
   TeamChatSendRequest,
   TeamChatSendResult,
 } from "@rakazo/adapter-kit";
+import { PERSONAL_CONVERSATION_KEY } from "@rakazo/db";
 
 /** Map a Chat SDK inbound message into a team-chat event, or null if empty. */
 export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInboundMessage | null {
@@ -79,7 +80,12 @@ export function createMessagingTeamChatHistory(
     const operationId = `team-chat-history:${randomUUID()}`;
     const history = await fetchThreadHistory(
       resolveMessagingThreadId(message.conversationId, message.replyThreadId),
-      { before: message.eventId, limit: TEAM_CHAT_THREAD_HISTORY_LIMIT },
+      {
+        before: message.eventId,
+        limit: TEAM_CHAT_THREAD_HISTORY_LIMIT,
+        // Other people's bots answer in the same thread, all posting through this app.
+        ...(message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY) && { includeOwn: true }),
+      },
       {
         operationId,
         traceId: operationId,
