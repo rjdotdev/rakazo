@@ -1,7 +1,7 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AskReceipt } from "@rakazo/contracts";
-import { receiptItems } from "@rakazo/core";
+import { receiptParts } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
@@ -45,8 +45,8 @@ export function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const { button, more, amount, total } = receipt;
-  const items = receiptItems(receipt.items, [t`Total`, t`On the button`]);
-  const lines = items.length > 0 || Boolean(more) || Boolean(total);
+  const { first, last } = receiptParts(receipt, [t`Total`, t`On the button`]);
+  const lines = first.length > 0 || last.length > 0 || Boolean(more) || Boolean(total);
   return (
     <View style={{ marginTop: 10, gap: 10 }}>
       {lines ? (
@@ -58,8 +58,8 @@ export function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
             borderBottomColor: tokens.border,
           }}
         >
-          {items.map((item, index) => (
-            // Page lines can repeat, so their place is their key.
+          {/* Page lines can repeat, so their place is their key. */}
+          {first.map((item, index) => (
             <ReceiptRow key={index} name={item.name} amount={item.amount} />
           ))}
           {more ? (
@@ -67,6 +67,9 @@ export function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
               {t`${ph({ count: `${more.count}${more.atLeast ? "+" : ""}` })} more`}
             </Text>
           ) : null}
+          {last.map((item, index) => (
+            <ReceiptRow key={index} name={item.name} amount={item.amount} />
+          ))}
           {total ? <ReceiptRow name={t`Total`} amount={total} /> : null}
         </View>
       ) : null}

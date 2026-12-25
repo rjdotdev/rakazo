@@ -14,8 +14,11 @@ export function paymentActionLabel(id: string, { amount }: AskReceipt, updating:
   return amount && amount !== "?" ? t`Pay ${amount}` : t`Pay`;
 }
 
-/** How a payment card ended. The page may still have refused an approved press. */
-export function paymentStatus(answer: string | undefined, updating: boolean): string {
-  if (updating) return t`Updating the order. Nothing was charged.`;
+/**
+ * How a payment card ended. The page may still have refused an approved press. `addressChanged`:
+ * the bot asks again with the new total, so this stays true whatever becomes of the new card.
+ */
+export function paymentStatus(answer: string | undefined, addressChanged: boolean): string {
+  if (addressChanged) return t`Address changed. Nothing was charged.`;
   return answer === "deny" ? t`Cancelled. Nothing was charged.` : t`Approved`;
 }

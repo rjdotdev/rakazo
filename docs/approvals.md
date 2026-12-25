@@ -38,7 +38,8 @@ A payment with a card from your Vault shows the order, with **Pay** and **Cancel
 can switch **Pay with** to another saved card, or **Ship to** to another saved address. Another card
 pays at once. Another address pays nothing: the bot updates the checkout and asks again with the new
 total. The card says so when it can't find the address on the checkout page, or when the bot didn't
-name an address but the page shows one you saved.
+name an address but the page shows one you saved. When the bot typed your card on an earlier page of
+the same checkout, **Pay with** only names it: it can no longer be switched there.
 
 Cards never block the chat. Keep talking to the bot, and answer the card whenever you're ready. You
 get a notification when a bot is waiting on you, if notifications are on in the bot's settings.

@@ -8,6 +8,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const spare = vi.hoisted(() => ({ updatedAt: "2026-12-01T00:00:00.000Z" }));
+const visa = vi.hoisted(() => ({ updatedAt: "2026-12-01T00:00:00.000Z" }));
+const vault = vi.hoisted(() => ({ fails: false }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
   Alert: { alert: vi.fn() },
@@ -102,8 +104,10 @@ vi.mock("../../lib/query/query", async () => {
     queryClient: new QueryClient(),
     rpcQuery: (path: string) => ({
       queryKey: [path],
+      retry: false,
       queryFn: async () => [
-        card("visa", "Everyday", "4242"),
+        ...(vault.fails ? await Promise.reject(new Error("offline")) : []),
+        { ...card("visa", "Everyday", "4242"), updatedAt: visa.updatedAt },
         { ...card("spare", "Spare", "1111"), updatedAt: spare.updatedAt },
         contact("home", "Home", "1 First Street"),
         contact("office", "Office", "9 Work Road"),
@@ -112,6 +116,7 @@ vi.mock("../../lib/query/query", async () => {
   };
 });
 
+import { queryClient } from "../../lib/query/query";
 import { AskActions } from "./AskActions";
 
 let root: Root;
@@ -264,6 +269,53 @@ it("sends one answer for two taps in one instant, and a refused pick as it is sa
     await act(async () => tap("Pay $20.00"));
     expect(onAnswer).toHaveBeenLastCalledWith(
       JSON.stringify({ order: { card: { name: "spare", savedAt: "2026-12-02T00:00:00.000Z" } } }),
+    );
+  });
+});
+
+it("says when saved items could not be read, and pays with the named card as it is saved now", async () => {
+  const onAnswer = vi.fn(async (_answer: unknown) => undefined);
+  queryClient.clear();
+  vault.fails = true;
+  await act(async () =>
+    root.render(
+      <AskActions
+        actions={[
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ]}
+        approval
+        receipt={{ items: [], amount: "$20.00", amountSource: "page" }}
+        order={{
+          botId: "bot-1",
+          site: "shop.example.test",
+          card: { name: "visa", title: "Everyday" },
+        }}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  const tap = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLElement>("button")]
+        .find((item) => item.textContent === label)!
+        .click(),
+    );
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Could not load your saved cards and addresses."),
+  );
+  vault.fails = false;
+  await tap("Try again");
+  await vi.waitFor(() => expect(container.querySelectorAll("[data-menu]")).toHaveLength(1));
+  expect(container.textContent).not.toContain("Could not load");
+  visa.updatedAt = "2026-12-02T00:00:00.000Z";
+  onAnswer.mockRejectedValueOnce(new Error("refused"));
+  await tap("Pay $20.00");
+  expect(onAnswer).toHaveBeenLastCalledWith("allow");
+  await vi.waitFor(async () => {
+    await tap("Pay $20.00");
+    expect(onAnswer).toHaveBeenLastCalledWith(
+      JSON.stringify({ order: { card: { name: "visa", savedAt: visa.updatedAt } } }),
     );
   });
 });

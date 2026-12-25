@@ -23,7 +23,7 @@ import {
   isSecretAskBlock,
   isSettledApprovalBlock,
   pickedOrderAnswer,
-  receiptItems,
+  receiptParts,
   resolveAskChoice,
   selectedAskActionLabel,
   settledApprovalTitle,
@@ -88,18 +88,21 @@ function ReceiptRow({
 /** A payment's order as the page shows it: its lines, then what is paid, then where it came from. */
 function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
   const { button, more, amount, total } = receipt;
-  const items = receiptItems(receipt.items, [t`Total`, t`On the button`]);
+  const { first, last } = receiptParts(receipt, [t`Total`, t`On the button`]);
   const count = more ? `${more.count}${more.atLeast ? "+" : ""}` : "";
-  const lines = items.length > 0 || more || total;
+  const lines = first.length > 0 || last.length > 0 || more || total;
   return (
     <div data-testid="ask-receipt" className="mt-3 text-body-lg leading-[1.5] text-foreground">
       {lines ? (
         <ul className="space-y-1 border-b border-border pb-2.5">
-          {items.map((item, index) => (
-            // Page lines can repeat, so their place is their key.
+          {/* Page lines can repeat, so their place is their key. */}
+          {first.map((item, index) => (
             <ReceiptRow key={index} name={item.name} amount={item.amount} />
           ))}
           {more ? <li className="text-muted-foreground">{t`${count} more`}</li> : null}
+          {last.map((item, index) => (
+            <ReceiptRow key={index} name={item.name} amount={item.amount} />
+          ))}
           {total ? <ReceiptRow name={t`Total`} amount={total} /> : null}
         </ul>
       ) : null}
@@ -227,6 +230,7 @@ function PromptAskCard({
   const [pickedOrder, setPickedOrder] = useState<PickedOrder>({});
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState(false);
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   // A second click in the same tick comes before the buttons are drawn disabled.
@@ -292,15 +296,22 @@ function PromptAskCard({
     sending.current = true;
     setPendingAction(typeof submitValue === "string" ? submitValue : "");
     setError(null);
+    setRefused(false);
     try {
       await onAnswer(submitValue);
       setAcceptedAnswer(submitValue);
     } catch (err) {
       setError(errorText(err, t`Could not submit this answer`));
+      setRefused(true);
     } finally {
       sending.current = false;
       setPendingAction(null);
     }
+  }
+
+  function pickOrder(next: PickedOrder, refreshed?: boolean) {
+    setPickedOrder(next);
+    if (!refreshed) setError(null);
   }
 
   const { instructionUpdate, settingsUpdate, routineUpdate, order, receipt } = block;
@@ -621,9 +632,9 @@ function PromptAskCard({
         <OrderRows
           order={order}
           picked={answered && !sentOrder ? {} : pickedOrder}
-          onPick={canAnswer && !answered ? setPickedOrder : undefined}
+          onPick={canAnswer && !answered ? pickOrder : undefined}
           disabled={submitting}
-          refused={error !== null}
+          refused={refused}
         />
       ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
@@ -881,7 +892,8 @@ function PromptAskCard({
         </div>
       ) : null}
 
-      {error ? (
+      {/* Answered in another window meanwhile: the card says how, and the refusal here no longer matters. */}
+      {error && !answered ? (
         <p role="alert" className="mt-3 text-body-sm text-destructive">
           {error}
         </p>

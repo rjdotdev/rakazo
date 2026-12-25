@@ -47,14 +47,26 @@ function orderChoices(
   });
 }
 
-/** The picks as the list holds them now, or `picked` itself when none of them was saved again. */
+/** Whether the person may change something on the card, so their saved items are read. */
+export function orderCanChange({ card, shipTo, shipToUnnamed }: AskOrder): boolean {
+  return Boolean(card || shipTo || shipToUnnamed);
+}
+
+/**
+ * The picks as the list holds them now, or `picked` itself when none of them was saved again. Once an
+ * answer was `refused`, the card the bot named is sent as the person sees it now, like a picked one.
+ */
 export function currentPicks(
   items: readonly BotSecretMetadata[],
   order: AskOrder,
   picked: PickedOrder,
+  refused: boolean,
 ): PickedOrder {
+  const named = { card: refused ? order.card : undefined, shipTo: undefined };
   const now = (key: keyof PickedOrder) =>
-    orderChoices(items, order, key).find(({ name }) => name === picked[key]?.name) ?? picked[key];
+    orderChoices(items, order, key).find(
+      ({ name }) => name === (picked[key] ?? named[key])?.name,
+    ) ?? picked[key];
   const [card, shipTo] = [now("card"), now("shipTo")];
   return card?.savedAt === picked.card?.savedAt && shipTo?.savedAt === picked.shipTo?.savedAt
     ? picked
@@ -70,6 +82,8 @@ export function orderRow(
   /** Stands for the address while the bot named none. */
   unnamed: string,
 ) {
+  if (key === "card" && order.typedCard)
+    return { choices: [], value: "", title: order.typedCard, pick: () => picked };
   const current =
     order[key] ??
     (key === "shipTo" && order.shipToUnnamed ? { name: "", title: unnamed } : undefined);

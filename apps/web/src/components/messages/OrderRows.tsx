@@ -1,10 +1,12 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useOrderPicks } from "@rakazo/chat-ui/order-picks";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { OptionSelect } from "@rakazo/ui-web";
+import { orderCanChange } from "@rakazo/core";
+import { Button, OptionSelect, Spinner } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
+import { Notice } from "../Notice";
 
 /** Where a payment card's order ships and what pays for it. With `onPick`, each can be changed. */
 export function OrderRows({
@@ -16,7 +18,8 @@ export function OrderRows({
 }: {
   order: AskOrder;
   picked: PickedOrder;
-  onPick?: (picked: PickedOrder) => void;
+  /** `refreshed` when only what was already picked was read again. */
+  onPick?: (picked: PickedOrder, refreshed?: boolean) => void;
   disabled?: boolean;
   /** The last answer was refused. */
   refused?: boolean;
@@ -26,9 +29,9 @@ export function OrderRows({
   // Only the person's own app reads their saved items; the message never holds them.
   const list = useQuery({
     ...queries.vault.list.queryOptions({ input: {} }),
-    enabled: Boolean(onPick),
+    enabled: Boolean(onPick) && orderCanChange(order),
   });
-  const rowOf = useOrderPicks({ order, picked, onPick, refused, list });
+  const { rowOf, loading, failed } = useOrderPicks({ order, picked, onPick, refused, list });
   const row = (key: "card" | "shipTo", label: string) => {
     const found = rowOf(key, t`Not named by the bot`);
     if (!found) return null;
@@ -47,18 +50,33 @@ export function OrderRows({
             onValueChange={(name) => onPick(pick(name))}
           />
         ) : (
-          <span className="min-w-0 break-words text-end">{title}</span>
+          <span className="flex min-w-0 items-center gap-2 break-words text-end">
+            <span className="min-w-0">{title}</span>
+            {loading && choices.length ? (
+              <Spinner className="size-3.5 shrink-0 text-muted-foreground" />
+            ) : null}
+          </span>
         )}
       </div>
     );
   };
   return (
-    <div className="mt-3 space-y-1 border-t border-border pt-2.5 text-body-lg">
+    <div className="mt-3 space-y-2.5 border-t border-border pt-2.5 text-body-lg">
       {row("shipTo", t`Ship to`)}
       {order.shipTo?.onPage === false && !picked.shipTo ? (
-        <p className="text-body-sm text-muted-foreground">{t`Address not found on the page`}</p>
+        <Notice tone="warning" className="ms-auto w-fit">
+          {t`Address not found on the page`}
+        </Notice>
       ) : null}
       {row("card", t`Pay with`)}
+      {failed ? (
+        <Notice tone="error">
+          <Trans>Could not load your saved cards and addresses.</Trans>{" "}
+          <Button type="button" variant="text" onClick={() => void list.refetch()}>
+            <Trans>Try again</Trans>
+          </Button>
+        </Notice>
+      ) : null}
     </div>
   );
 }

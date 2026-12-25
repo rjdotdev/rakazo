@@ -1,4 +1,4 @@
-import type { ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
+import type { AskReceipt, ActionApprovalRule as StoredActionApprovalRule } from "@rakazo/contracts";
 import {
   ALLOW_ANY_SITE_ANSWER,
   ANY_SITE_RULE_VALUE,
@@ -695,4 +695,13 @@ export function receiptItems<Item extends { name: string }>(
       (label) => name.startsWith(label) && !/^[\p{L}\p{N}]/u.test(name.slice(label.length)),
     );
   });
+}
+
+/** A receipt's page lines before and after the ones a long order leaves out, as `receiptItems`. */
+export function receiptParts({ items, more }: AskReceipt, labels: readonly string[]) {
+  const after = more?.after ?? items.length;
+  return {
+    first: receiptItems(items.slice(0, after), labels),
+    last: receiptItems(items.slice(after), labels),
+  };
 }

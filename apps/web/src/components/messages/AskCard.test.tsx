@@ -1346,6 +1346,13 @@ it("draws a payment's order as a receipt in place of the text detail", async () 
   expect(receipt?.textContent).toContain("Button “Place order” · read from the page, not checked");
   expect(container.querySelector('[data-testid="ask-detail"]')).toBeNull();
 
+  // A long order leaves lines out before the ones nearest its total.
+  const more = { count: 3, atLeast: false, after: 1 };
+  await render({ ...block, receipt: { ...block.receipt!, more, total: undefined } });
+  expect(
+    [...container.querySelectorAll('[data-testid="ask-receipt"] li')].map((row) => row.textContent),
+  ).toEqual(["Bananas × 6$3.00", "3 more", "Delivery$6.00", "On the button$20.00"]);
+
   await render({ ...block, receipt: { items: [], amount: "$20.00", amountSource: "page" } });
   expect(
     [...container.querySelectorAll('[data-testid="ask-receipt"] li')].map((row) => row.textContent),
@@ -1386,9 +1393,10 @@ describe("a payment card with a saved card and address", () => {
   };
   const onAnswer = vi.fn(async (_answer: CardAnswer["answer"]) => undefined);
   async function show(shown = block, canAnswer = true) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () =>
       root.render(
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={client}>
           <AskCard
             block={shown}
             canAnswer={canAnswer}
@@ -1451,8 +1459,7 @@ describe("a payment card with a saved card and address", () => {
     expect(button("Pay $20.00")).toBeUndefined();
     await act(async () => button("Update order")!.click());
     expect(onAnswer.mock.calls).toEqual([[JSON.stringify({ order: { shipTo: "office" } })]]);
-    expect(container.textContent).toContain("Nothing was charged.");
-    expect(container.textContent).toContain("Updating the order.");
+    expect(container.textContent).toContain("Address changed. Nothing was charged.");
     expect(container.textContent).toContain("Office");
     // The same once the message holds the answer.
     await act(async () => root.render(null));
@@ -1460,7 +1467,7 @@ describe("a payment card with a saved card and address", () => {
     const order = { ...block.order!, shipTo, changed: true as const };
     await show({ ...block, status: "answered", answer: "deny", order });
     expect(container.textContent).toContain("Office");
-    expect(container.textContent).toContain("Updating the order. Nothing was charged.");
+    expect(container.textContent).toContain("Address changed. Nothing was charged.");
   });
 
   it("warns only while the page lacks the address asked about", async () => {
@@ -1544,6 +1551,66 @@ describe("a payment card with a saved card and address", () => {
     expect(onAnswer).toHaveBeenLastCalledWith(
       JSON.stringify({ order: { card: { name: "spare", savedAt: edited } } }),
     );
+  });
+
+  it("pays with the card the bot named as the person sees it after a refusal", async () => {
+    await show();
+    const edited = "2026-12-02T00:00:00.000Z";
+    rpc.vault.list.mockResolvedValue([
+      { ...item("visa", "Everyday", "card", card("9999")), updatedAt: edited },
+      item("spare", "Spare", "card", card("1111")),
+    ]);
+    onAnswer.mockRejectedValueOnce(new Error("refused"));
+    await act(async () => button("Pay $20.00")!.click());
+    await act(async () => flush());
+    expect(container.textContent).toContain("Everyday · Visa ·· 9999");
+    expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    await act(async () => button("Pay $20.00")!.click());
+    expect(onAnswer).toHaveBeenLastCalledWith(
+      JSON.stringify({ order: { card: { name: "visa", savedAt: edited } } }),
+    );
+  });
+
+  it("drops a refusal once something else is picked, or the card was answered elsewhere", async () => {
+    onAnswer.mockRejectedValue(new Error("refused"));
+    await show();
+    const alert = () => container.querySelector('[role="alert"]');
+    await act(async () => button("Pay $20.00")!.click());
+    expect(alert()).not.toBeNull();
+    await pick("Pay with", "Spare · Visa ·· 1111");
+    expect(alert()).toBeNull();
+    await act(async () => button("Pay $20.00")!.click());
+    expect(alert()).not.toBeNull();
+    await show({ ...block, status: "answered", answer: "allow" });
+    expect(container.textContent).toContain("Approved");
+    expect(alert()).toBeNull();
+    onAnswer.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("says when the saved items are loading or could not be read, and still pays as asked", async () => {
+    const first = deferred<never>();
+    const items = rpc.vault.list.getMockImplementation()!;
+    rpc.vault.list.mockReset().mockReturnValueOnce(first.promise);
+    rpc.vault.list.mockImplementation(items);
+    await show();
+    expect(container.querySelectorAll('[data-slot="spinner"]')).toHaveLength(2);
+    await act(async () => first.reject(new Error("offline")));
+    await act(async () => flush());
+    expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(container.textContent).toContain("Could not load your saved cards and addresses.");
+    expect(button("Pay $20.00")!.hasAttribute("disabled")).toBe(false);
+    await act(async () => button("Try again")!.click());
+    await act(async () => flush());
+    expect(container.textContent).not.toContain("Could not load");
+    expect(menu("Pay with")).not.toBeNull();
+  });
+
+  it("only names a card that was typed before", async () => {
+    const order = { botId: "bot-1", site: "shop.example.test", typedCard: "Everyday" };
+    await show({ ...block, text: "Pay on shop.example.test?", order });
+    expect(container.textContent).toContain("Pay withEveryday");
+    expect(menu("Pay with")).toBeNull();
+    expect(rpc.vault.list).not.toHaveBeenCalled();
   });
 
   it("sends one answer for two clicks in one instant", async () => {
