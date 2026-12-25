@@ -127,8 +127,12 @@ export async function dropFinishedBookings(
   });
 }
 
-export function priorBookedSession(db: PrismaClient, id: string) {
-  return db.meetingSession.findFirst({
+export async function priorBookedSession(
+  db: PrismaClient,
+  id: string,
+  { userId }: { userId: string },
+) {
+  const session = await db.meetingSession.findFirst({
     where: { id },
     select: {
       userId: true,
@@ -140,6 +144,7 @@ export function priorBookedSession(db: PrismaClient, id: string) {
       status: true,
     },
   });
+  return session && { ...session, answer: keptMeetingControls(session, userId).speechChoice };
 }
 
 /** Lets the next booking of this event, or of the same call at the same time, find its choices. */

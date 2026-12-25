@@ -12,7 +12,6 @@ import { ClientError, deadlineSignal } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld, LeaseHeldError, runAsSystem, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
-import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import {
   countSpaceMeetingsForDay,
@@ -482,14 +481,13 @@ export class MeetingCalendarService {
               const key = meetingBookingKey(connection.spaceId, bot.id, link.key, event.startsAt);
               const expiresAt = new Date(event.startsAt.getTime() + MEETING_SESSION_DURATION);
               const audience = invitedAudience(event.participantEmails, members);
-              const config = [link.url, bot.name, event.startsAt.toISOString()];
-              if (this.options.liveVoice) config.push("voice");
+              const page = this.options.liveVoice ? ["voice"] : [];
               const configDigest = createHmac("sha256", this.options.oauthStateKey)
-                .update(JSON.stringify(config))
+                .update(JSON.stringify([link.url, bot.name, event.startsAt.toISOString(), ...page]))
                 .digest("base64url");
               const reservation: CalendarReservation = { audience, configDigest, expiresAt, key };
               if (previous) {
-                const prior = await priorBookedSession(prisma, previous.sessionId);
+                const prior = await priorBookedSession(prisma, previous.sessionId, connection);
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
                   await this.skipIfSelected(
@@ -521,8 +519,7 @@ export class MeetingCalendarService {
                   continue;
                 }
                 // Removing the old time can hand its session to another booker, who has not answered.
-                if (prior)
-                  reservation.answer = keptMeetingControls(prior, connection.userId).speechChoice;
+                reservation.answer = prior?.answer;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
