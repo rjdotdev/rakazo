@@ -61,8 +61,12 @@ export async function attachWorkspaceFileToThread(
     operationId: string;
     name?: string;
     description?: string;
-    /** Take the next free name, such as "Plan 2.pptx", instead of becoming a file's next version. */
-    newName?: boolean;
+    /**
+     * The first version's id when this changes a file: it is saved as "Plan v2.pptx". Null for a
+     * new file. Either way a name another file has becomes the next free one, "Plan 2.pptx".
+     * Unset, a file joins the versions of any file with its name.
+     */
+    versionOf?: string | null;
     /** Files always saved with this one: in its transaction, before it, under its name's lock. */
     earlier?: { filePath: string; bytes: Uint8Array }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
@@ -117,13 +121,20 @@ export async function attachWorkspaceFileToThread(
           deps.prisma,
           { ...owner, name },
           async (tx, version) => {
-            if (input.newName && version.version > 1) return undefined;
+            const { versionOf } = input;
+            const change = version.version > 1;
+            if (change && versionOf !== undefined && version.rootArtifactId !== versionOf)
+              return undefined;
             const earlier: Artifact[] = [];
             for (const row of rows.slice(0, -1)) {
               const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
-            const artifact = await tx.artifact.create({ data: { ...last, name, ...version } });
+            const savedName =
+              change && versionOf ? name.replace(/(\.\w+)?$/, ` v${version.version}$1`) : name;
+            const artifact = await tx.artifact.create({
+              data: { ...last, name: savedName, ...version },
+            });
             await input.onAttached?.(tx, artifact, earlier);
             mayHaveCommitted = true;
             return artifact;

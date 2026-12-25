@@ -60,6 +60,7 @@ export function describeToolActivity(
   if (toolName === "open_path") return "Opening a file";
   if (toolName === "render_plot") return "Rendering a chart";
   if (toolName === "make_deck") return "Making slides";
+  if (toolName === "ask_user") return "Asking a question";
   if (toolName === "show_products") return "Showing products";
   if (toolName === "save_page") {
     if (record.help === true) return "Reading the page kit reference";

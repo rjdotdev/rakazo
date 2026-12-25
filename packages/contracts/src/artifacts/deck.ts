@@ -10,12 +10,14 @@ export const line = (max: number) =>
     .string()
     .max(max)
     .overwrite((text) => text.replace(/[\p{Cc}\p{Cs}\s\uFFFE\uFFFF]+/gu, " ").trim());
-const title = line(200).min(1);
-const bullets = z.array(line(500).min(1)).min(1).max(10);
+// These limits only stop abuse: whether a text fits its slide is checked when it is placed.
+const title = line(1_000).min(1);
+const text = line(2_000);
+const bullets = z.array(text.min(1)).min(1).max(100);
 
 const DeckSlideSchema = z.discriminatedUnion("layout", [
-  z.strictObject({ layout: z.literal("title"), title, text: line(300).optional() }),
-  z.strictObject({ layout: z.literal("section"), title, text: line(300).optional() }),
+  z.strictObject({ layout: z.literal("title"), title, text: text.optional() }),
+  z.strictObject({ layout: z.literal("section"), title, text: text.optional() }),
   z.strictObject({
     layout: z.literal("bullets"),
     title,
@@ -32,9 +34,9 @@ const DeckSlideSchema = z.discriminatedUnion("layout", [
     layout: z.literal("table"),
     title,
     rows: z
-      .array(z.array(line(200)).min(2).max(5))
+      .array(z.array(text).min(2).max(20))
       .min(2)
-      .max(9)
+      .max(100)
       .refine((rows) => rows.every((row) => row.length === rows[0]?.length), {
         error: "Every row needs the same number of cells.",
       })

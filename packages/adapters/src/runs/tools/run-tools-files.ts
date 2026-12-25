@@ -656,8 +656,11 @@ export const fileTools: ToolHandlers = {
 export async function postFile(
   ctx: RunContext,
   call: ToolCall,
-  file: { path: string; bytes: Uint8Array } & Pick<AttachInput, "name" | "description" | "newName">,
-  result: (artifactId: string) => object,
+  file: { path: string; bytes: Uint8Array } & Pick<
+    AttachInput,
+    "name" | "description" | "versionOf"
+  >,
+  result: (artifactId: string, name: string) => object,
   earlier: { filePath: string; bytes: Uint8Array }[] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
@@ -686,7 +689,10 @@ export async function postFile(
             false,
             lease,
           );
-          if (call.applied && !(await call.persistEffectResult(result(artifact.id), tx))) {
+          if (
+            call.applied &&
+            !(await call.persistEffectResult(result(artifact.id, artifact.name), tx))
+          ) {
             throw new AttachmentEffectChangedError();
           }
         },
@@ -695,7 +701,8 @@ export async function postFile(
     await deps.events
       .notify(run.threadId, committed.eventSeq, committed.firstResponseRunId)
       .catch((error) => getLogger().error("thread message realtime notification", error));
-  return background ? call.finish(result(saved.artifactId)) : result(saved.artifactId);
+  const posted = result(saved.artifactId, saved.block.name);
+  return background ? call.finish(posted) : posted;
 }
 
 /** The result another attempt already saved for this call, when that is why postFile failed. */
@@ -807,7 +814,7 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: Pick<AttachInput, "name" | "description" | "newName" | "earlier"> = {},
+  meta: Pick<AttachInput, "name" | "description" | "versionOf" | "earlier"> = {},
   onAttached?: AttachInput["onAttached"],
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;

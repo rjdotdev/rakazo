@@ -3,8 +3,8 @@ import { DeckSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { crc32 } from "../agent-import/archive.js";
 import type { PlacedSlide } from "./deck.js";
-import { CELL_MARGIN, SLIDE } from "./deck.js";
-import { bulletIndent, lineHeight, paragraphGap } from "./deck-text.js";
+import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck.js";
+import { bulletIndent, lineHeight } from "./deck-text.js";
 
 export type DeckPicture = {
   mimeType: "image/jpeg" | "image/png";
@@ -41,16 +41,10 @@ export async function writeDeckFile(
         slide.addShape("rect", { ...box, fill: { color: shape.color } });
       } else if (shape.kind === "picture") {
         const picture = pictures[shape.name]!;
-        const scale = Math.min(box.w / picture.width, box.h / picture.height);
-        const w = picture.width * scale;
-        const h = picture.height * scale;
         slide.addImage({
           data: `${picture.mimeType};base64,${Buffer.from(picture.bytes).toString("base64")}`,
           altText: shape.name,
-          x: box.x + (box.w - w) / 2,
-          y: box.y + (box.h - h) / 2,
-          w,
-          h,
+          ...pictureInBox(box, picture),
         });
       } else if (shape.kind === "table") {
         const { x: side, y: top } = CELL_MARGIN;
@@ -83,7 +77,7 @@ export async function writeDeckFile(
               breakLine: index < shape.paragraphs.length - 1,
               rtlMode: rtl,
               lineSpacing: lineHeight(shape.size),
-              paraSpaceAfter: index < shape.paragraphs.length - 1 ? paragraphGap(shape.size) : 0,
+              paraSpaceAfter: index < shape.paragraphs.length - 1 ? shape.gap : 0,
               ...(shape.bulleted ? { bullet: { indent: bulletIndent(shape.size) } } : {}),
             },
           })),

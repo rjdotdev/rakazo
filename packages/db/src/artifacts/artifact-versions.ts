@@ -48,8 +48,14 @@ export async function resolveNextArtifactVersion(
       : Prisma.sql`"memberUserId" IS NULL`;
   // Literal case-insensitive equality: Prisma's insensitive `equals` compiles to ILIKE, where `_`
   // and `%` act as wildcards and can merge distinct filenames into one version family.
+  // A family's later versions can have names of their own, so its first file's name counts most
+  // and the newest version is looked up in the whole family.
   const [previous] = await prisma.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
-    SELECT "id", "rootArtifactId", "version"
+    SELECT "id", "rootArtifactId", (
+      SELECT max(family."version") FROM "artifacts" family
+      WHERE COALESCE(family."rootArtifactId", family."id") =
+        COALESCE("artifacts"."rootArtifactId", "artifacts"."id")
+    ) AS "version"
     FROM "artifacts"
     WHERE "spaceId" = ${params.spaceId}
       AND "botId" = ${params.botId}
@@ -58,7 +64,7 @@ export async function resolveNextArtifactVersion(
       AND lower("name") = lower(${name})
       AND "standalone" = false
       AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
-    ORDER BY "version" DESC, "createdAt" DESC
+    ORDER BY "rootArtifactId" IS NOT NULL, "version" DESC, "createdAt" DESC
     LIMIT 1
   `);
   if (!previous) return { rootArtifactId: null, version: 1 };

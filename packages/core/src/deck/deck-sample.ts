@@ -1,7 +1,8 @@
 import { escapeXml } from "../plot/plot-spec.js";
 import type { DeckShape, PlacedSlide } from "./deck.js";
-import { CELL_MARGIN, SLIDE } from "./deck.js";
-import { bulletIndent, lineHeight, paragraphGap, textWidth } from "./deck-text.js";
+import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck.js";
+import type { DeckPicture } from "./deck-file.js";
+import { bulletIndent, lineHeight, textWidth } from "./deck-text.js";
 
 /** Above, between and below the slides; two slides make the 2:3 picture mobile shows uncropped. */
 const GAP = 120;
@@ -15,21 +16,27 @@ const EMOJI =
 const LATIN_FONT =
   /^(?![\u3000-\u303f\uff00-\uffef])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}]$/u;
 
-type Pen = { rtl: boolean; hasGlyph: (char: string) => boolean };
+type Pen = {
+  rtl: boolean;
+  hasGlyph: (char: string) => boolean;
+  pictures: Record<string, DeckPicture>;
+};
 
 /**
  * One style's sample as an SVG: the slides under each other, with the style's name below. A line
- * with a character no font has is drawn as a bar, not as broken squares.
+ * with a character no font has is drawn as a bar, not as broken squares, and a picture not given
+ * yet as a plain box.
  */
 export function deckSampleSvg(
   slides: PlacedSlide[],
   name: string,
   hasGlyph: Pen["hasGlyph"] = (char) => LATIN_FONT.test(char),
+  pictures: Pen["pictures"] = {},
 ): string {
   const height = slides.length * (SLIDE.h + GAP) + GAP;
   const drawn = slides.map(
     ({ background, rtl, shapes }, index) =>
-      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph })).join("")}</g>`,
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures })).join("")}</g>`,
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="DejaVu Sans, sans-serif">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
 }
@@ -54,6 +61,11 @@ function drawLine(
 
 function drawShape(shape: DeckShape, pen: Pen): string {
   const { rtl } = pen;
+  const picture = shape.kind === "picture" ? pen.pictures[shape.name] : undefined;
+  if (picture) {
+    const { x, y, w, h } = pictureInBox(shape, picture);
+    return `<image x="${x}" y="${y}" width="${w}" height="${h}" href="data:${picture.mimeType};base64,${Buffer.from(picture.bytes).toString("base64")}"/>`;
+  }
   if (shape.kind === "rect" || shape.kind === "picture") {
     const color = shape.kind === "rect" ? shape.color : "9AA5B5";
     return `<rect x="${shape.x}" y="${shape.y}" width="${shape.w}" height="${shape.h}" fill="#${color}"/>`;
@@ -86,7 +98,7 @@ function drawShape(shape: DeckShape, pen: Pen): string {
   const indent = bulleted ? bulletIndent(size) * (rtl ? -1 : 1) : 0;
   const used =
     paragraphs.reduce((sum, { lines }) => sum + lines.length * lineHeight(size), 0) +
-    (paragraphs.length - 1) * paragraphGap(size);
+    (paragraphs.length - 1) * shape.gap;
   const spare = { top: 0, middle: 0.5, bottom: 1 }[shape.align] * (shape.h - used);
   let y = shape.y + spare;
   for (const { lines } of paragraphs) {
@@ -95,7 +107,7 @@ function drawShape(shape: DeckShape, pen: Pen): string {
       out += drawLine(line, start + indent, y, size, shape, pen);
       y += lineHeight(size);
     }
-    y += paragraphGap(size);
+    y += shape.gap;
   }
   return out;
 }

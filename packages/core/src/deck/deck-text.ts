@@ -87,7 +87,7 @@ export function fitText(
   sizes: number[],
   { bold = false, bulleted = false }: { bold?: boolean; bulleted?: boolean },
 ):
-  | { size: number; paragraphs: { text: string; lines: string[] }[] }
+  | { size: number; gap: number; paragraphs: { text: string; lines: string[] }[] }
   | { lines: number; most: number } {
   let over = { lines: 0, most: 0 };
   for (const size of sizes) {
@@ -98,6 +98,11 @@ export function fitText(
     if (lines <= most && !checked.some(({ tooWide }) => tooWide))
       return {
         size,
+        // Spare height goes between the paragraphs, up to about a line.
+        gap: Math.min(
+          Math.round(size * 1.1),
+          Math.floor((box.h - lines * lineHeight(size)) / Math.max(1, texts.length - 1)),
+        ),
         paragraphs: texts.map((text) => ({ text, lines: wrapText(text, width, size, bold).lines })),
       };
     over = { lines, most };

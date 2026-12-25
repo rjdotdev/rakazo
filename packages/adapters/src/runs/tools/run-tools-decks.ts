@@ -20,6 +20,9 @@ import {
 
 /** Slides a sample shows of each style. */
 const SAMPLE_SLIDES = 2;
+/** Pixels of a picture's longer side in a sample: enough to look sharp, small enough for an SVG. */
+const SAMPLE_PICTURE_EDGE = 1_000;
+const REFUSED = "Nothing was sent. Fix these and call make_deck again.";
 
 export const deckTools: ToolHandlers = {
   async [MAKE_DECK_TOOL](ctx, call) {
@@ -37,7 +40,8 @@ export const deckTools: ToolHandlers = {
 
 async function makeDeck(ctx: RunContext, call: ToolCall) {
   const input = MakeDeckInput.safeParse(call.args);
-  if (!input.success) return call.finish({ error: z.prettifyError(input.error) });
+  if (!input.success)
+    return call.finish({ error: REFUSED, problems: [z.prettifyError(input.error)] });
   const { artifactId, title, images = {} } = input.data;
   if (!ctx.deps.artifacts) return call.finish({ error: "File storage is unavailable." });
 
@@ -53,27 +57,42 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
     return call.finish({ error: "The deck contains a secret value; remove it and try again." });
 
   const style = input.data.style ?? previous?.deck.style;
-  if (!style) return postSamples(ctx, call, slides);
+  if (!style) return postSamples(ctx, call, slides, images);
 
   const deck: Deck = { style, slides };
   const placed = placeDeck(deck);
-  if (placed.problems.length)
-    return call.finish({ error: "Nothing was sent.", problems: placed.problems });
-  const pictures = await deckPictures(ctx, call, deck, images, previous?.pictures ?? {});
-  if ("problems" in pictures)
-    return call.finish({ error: "Nothing was sent.", problems: pictures.problems });
+  if (placed.problems.length) return call.finish({ error: REFUSED, problems: placed.problems });
+  const pictures = await deckPictures(ctx, call, slides, images, previous?.pictures ?? {});
+  if ("problems" in pictures) return call.finish({ error: REFUSED, problems: pictures.problems });
+  const missing = pictureNames(slides).filter((name) => !Object.hasOwn(pictures.ready, name));
+  if (missing.length)
+    return call.finish({
+      error: REFUSED,
+      problems: missing.map((name) => `Picture ${name} is not in images.`),
+    });
   const file = {
-    path: `${name.replace(/[\\/:*?"<>|]/g, " ")}.pptx`,
+    path: `${name.replace(/[\\/:*?"<>|\s]+/g, " ").trim() || "Slides"}.pptx`,
     bytes: await writeDeckFile(name, deck, placed.slides, pictures.ready),
-    newName: !previous,
+    versionOf: previous?.rootId ?? null,
   };
-  return postFile(ctx, call, file, (id) => ({ ok: true, artifactId: id, slides: slides.length }));
+  return postFile(ctx, call, file, (id, saved) => ({
+    ok: true,
+    artifactId: id,
+    name: saved,
+    slides: slides.length,
+  }));
 }
 
 async function savedDeck(ctx: RunContext, artifactId: string) {
   const row = await ctx.deps.prisma.artifact.findFirst({
     where: reachableFiles(ctx, [artifactId]),
-    select: { name: true, storageKey: true, size: true },
+    select: {
+      id: true,
+      name: true,
+      storageKey: true,
+      size: true,
+      rootArtifact: { select: { id: true, name: true } },
+    },
   });
   if (!row) return { error: "No chat file with that artifactId." };
   const saved =
@@ -85,19 +104,33 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
       error:
         "This file was not made with make_deck or was edited since; make a new deck from its current content.",
     };
-  return { ...saved, title: row.name };
+  const { id: rootId, name: title } = row.rootArtifact ?? row;
+  return { ...saved, rootId, title };
 }
 
-async function postSamples(ctx: RunContext, call: ToolCall, slides: Deck["slides"]) {
+async function postSamples(
+  ctx: RunContext,
+  call: ToolCall,
+  slides: Deck["slides"],
+  images: Record<string, string>,
+) {
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
+  const shown = slides.slice(0, SAMPLE_SLIDES);
+  const pictures = await deckPictures(ctx, call, shown, images, {});
+  if ("problems" in pictures) return call.finish({ error: REFUSED, problems: pictures.problems });
+  const { default: sharp } = await import("sharp");
+  for (const picture of Object.values(pictures.ready))
+    picture.bytes = await sharp(picture.bytes)
+      .resize(SAMPLE_PICTURE_EDGE, SAMPLE_PICTURE_EDGE, { fit: "inside", withoutEnlargement: true })
+      .toBuffer();
   const hasGlyph = await installedGlyphs();
   const samples: { filePath: string; bytes: Uint8Array }[] = [];
   for (const style of DECK_STYLES) {
-    const placed = placeDeck({ style, slides: slides.slice(0, SAMPLE_SLIDES) });
-    if (placed.problems.length)
-      return call.finish({ error: "Nothing was sent.", problems: placed.problems });
-    const bytes = await plotSvgToPng(deckSampleSvg(placed.slides, style, hasGlyph));
+    const placed = placeDeck({ style, slides: shown });
+    if (placed.problems.length) return call.finish({ error: REFUSED, problems: placed.problems });
+    const svg = deckSampleSvg(placed.slides, style, hasGlyph, pictures.ready);
+    const bytes = await plotSvgToPng(svg);
     samples.push({ filePath: `Slide sample ${style}.png`, bytes });
   }
   const { filePath: path, bytes } = samples.pop()!;
@@ -105,24 +138,22 @@ async function postSamples(ctx: RunContext, call: ToolCall, slides: Deck["slides
   return postFile(ctx, call, { path, bytes }, result, samples);
 }
 
-/** Every picture the slides name: newly given ones, or the ones the deck already holds. */
+const pictureNames = (slides: Deck["slides"]) =>
+  slides.flatMap((slide) => (slide.layout === "picture" ? [slide.picture] : []));
+
+/** The pictures the slides name, as far as they are newly given or already in the deck. */
 async function deckPictures(
   ctx: RunContext,
   call: ToolCall,
-  deck: Deck,
+  slides: Deck["slides"],
   images: Record<string, string>,
   kept: Record<string, Pick<DeckPicture, "mimeType" | "bytes">>,
 ): Promise<{ ready: Record<string, DeckPicture> } | { problems: string[] }> {
-  const names = deck.slides.flatMap((slide) => (slide.layout === "picture" ? [slide.picture] : []));
+  const names = pictureNames(slides);
   const sources = parsePageImageSources(
     Object.fromEntries(Object.entries(images).filter(([name]) => names.includes(name))),
   );
   if (typeof sources === "string") return { problems: [sources] };
-  const missing = names.filter(
-    (name) => !Object.hasOwn(sources, name) && !Object.hasOwn(kept, name),
-  );
-  if (missing.length)
-    return { problems: missing.map((name) => `Picture ${name} is not in images.`) };
   const prepared = await preparePageImages(ctx, call, sources);
   if ("problems" in prepared) return prepared;
   const { default: sharp } = await import("sharp");
@@ -130,6 +161,7 @@ async function deckPictures(
   for (const name of new Set(names)) {
     const given = prepared.images[name];
     if (!given) {
+      if (!Object.hasOwn(kept, name)) continue;
       const { width, height } = await sharp(kept[name]!.bytes).metadata();
       ready[name] = { ...kept[name]!, width, height };
       continue;

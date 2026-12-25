@@ -123,6 +123,7 @@ postgres("make_deck (PostgreSQL)", () => {
     } as unknown as ToolCall;
     return (await runAsSystem("agent run tool call", () => deckTools.make_deck!(ctx, call))) as {
       artifactId: string;
+      name: string;
       error?: string;
     };
   };
@@ -179,8 +180,13 @@ postgres("make_deck (PostgreSQL)", () => {
         },
       }),
     );
-    const before = await state();
     const withPicture = [title, { layout: "picture", title: "The roof", picture: "roof" }];
+    const sample = async (images: object) => {
+      await makeDeck({ title: "Garden", slides: withPicture, images });
+      return store.get((await state()).files.at(-1)!.storageKey, context());
+    };
+    expect(await sample({ roof: photoId })).not.toEqual(await sample({}));
+    const before = await state();
     const first = await makeDeck({
       title: "Garden",
       style: "Warm",
@@ -192,6 +198,7 @@ postgres("make_deck (PostgreSQL)", () => {
 
     const changed = [{ ...title, title: "Garden plan 2027" }, withPicture[1]];
     const second = await makeDeck({ artifactId: first.artifactId, slides: changed });
+    expect(second).toMatchObject({ name: "Garden v2.pptx", slides: 2 });
     expect(await makeDeck({ artifactId: second.artifactId })).toMatchObject({
       style: "Warm",
       slides: changed,
@@ -200,7 +207,12 @@ postgres("make_deck (PostgreSQL)", () => {
     const after = await state();
     expect(after.files.slice(before.files.length)).toMatchObject([
       { id: first.artifactId, name: "Garden.pptx", version: 1 },
-      { id: second.artifactId, name: "Garden.pptx", version: 2, rootArtifactId: first.artifactId },
+      {
+        id: second.artifactId,
+        name: "Garden v2.pptx",
+        version: 2,
+        rootArtifactId: first.artifactId,
+      },
     ]);
     expect(after.messages.slice(before.messages.length)).toHaveLength(2);
   });
@@ -209,11 +221,11 @@ postgres("make_deck (PostgreSQL)", () => {
     const before = await state();
     const long = [
       title,
-      { layout: "bullets", title: "Why", bullets: Array(10).fill("word ".repeat(90)) },
+      { layout: "bullets", title: "Why", bullets: Array(12).fill("word ".repeat(120)) },
     ];
     const style = "Clean";
     expect(await makeDeck({ title: "A", style, slides: long })).toMatchObject({
-      problems: [expect.stringContaining("Slide 2")],
+      problems: [expect.stringMatching(/^Slide 2.*continue on another slide/)],
     });
     expect(
       await makeDeck({
@@ -260,14 +272,32 @@ postgres("make_deck (PostgreSQL)", () => {
     expect(await copy({ size: ATTACHMENT_MAX_BYTES + 1 })).toMatchObject(refused);
   });
 
-  it("gives a new deck a free name, and a changed one its own", async () => {
-    const make = () => makeDeck({ title: "Q1.5 plan", style: "Clean", slides });
-    const [first, second] = [await make(), await make()];
-    const changed = await makeDeck({ artifactId: second.artifactId, slides });
-    expect((await state()).files.slice(-3)).toMatchObject([
+  it("gives a new deck a free name, and each change its version's name", async () => {
+    const make = (name: string) => makeDeck({ title: name, style: "Clean", slides });
+    const [first, second] = [await make("Q1.5: plan"), await make("Q1.5: plan")];
+    const change = ({ artifactId }: { artifactId: string }) => makeDeck({ artifactId, slides });
+    const changes = [await change(second), await change(second)];
+    changes.push(await change(changes[0]!));
+    const taken = await make("Q1.5 plan 2 v2");
+    const root = second.artifactId;
+    expect((await state()).files.slice(-6)).toMatchObject([
       { id: first.artifactId, name: "Q1.5 plan.pptx", version: 1, rootArtifactId: null },
-      { id: second.artifactId, name: "Q1.5 plan 2.pptx", version: 1, rootArtifactId: null },
-      { id: changed.artifactId, name: "Q1.5 plan 2.pptx", rootArtifactId: second.artifactId },
+      { id: root, name: "Q1.5 plan 2.pptx", version: 1, rootArtifactId: null },
+      { name: "Q1.5 plan 2 v2.pptx", version: 2, rootArtifactId: root },
+      { name: "Q1.5 plan 2 v3.pptx", version: 3, rootArtifactId: root },
+      { name: "Q1.5 plan 2 v4.pptx", version: 4, rootArtifactId: root },
+      { id: taken.artifactId, name: "Q1.5 plan 2 v2 2.pptx", version: 1, rootArtifactId: null },
+    ]);
+  });
+
+  it("changes a deck whose name a version of another deck also has", async () => {
+    const make = (name: string) => makeDeck({ title: name, style: "Clean", slides });
+    const [plan, other] = [await make("Roof"), await make("Roof v2")];
+    await makeDeck({ artifactId: plan.artifactId, slides });
+    await makeDeck({ artifactId: other.artifactId, slides });
+    expect((await state()).files.slice(-2)).toMatchObject([
+      { name: "Roof v2.pptx", version: 2, rootArtifactId: plan.artifactId },
+      { name: "Roof v2 v2.pptx", version: 2, rootArtifactId: other.artifactId },
     ]);
   });
 

@@ -1115,6 +1115,50 @@ describe("stored turn safety", () => {
     expect(other).not.toContain("Page text");
   });
 
+  it("leaves a sent file's marker out of the bot's replayed replies, as its call names the file", () => {
+    const marker = "[file: Plan.pptx (application/pdf, 9 bytes)]";
+    const steps = [
+      {
+        label: "Making slides",
+        tool: "make_deck",
+        count: 1,
+        calls: [{ result: "Plan.pptx sent" }],
+      },
+    ];
+    const replay = (reply: object) =>
+      JSON.stringify(
+        toHistory(
+          [
+            { id: "ask", role: "user", content: "Make slides." },
+            {
+              id: "file",
+              role: "assistant",
+              content: marker,
+              turn: { runId: "own", kind: "file" },
+            },
+            {
+              id: "reply",
+              role: "assistant",
+              content: "Done.",
+              turn: { runId: "own", kind: "reply" },
+              ...reply,
+            },
+          ],
+          "",
+          undefined,
+          new Set(["make_deck"]),
+        ),
+      );
+    for (const reply of [
+      { transcript: turn("make_deck", "Plan.pptx sent") },
+      { segments: [{ steps }, { text: "Done." }] },
+    ]) {
+      expect(replay(reply)).toContain("Plan.pptx sent");
+      expect(replay(reply)).not.toContain(marker);
+    }
+    expect(replay({})).toContain(marker);
+  });
+
   it("replays a turn without the usage its own request recorded", () => {
     // Pi estimates the next request from the last recorded usage; a stored turn's usage measured
     // an earlier, possibly much longer, request and left room for a one-token reply.

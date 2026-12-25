@@ -61,15 +61,16 @@ function historyTurn(
   if (!runId) return;
   if (transcript) return { runId, kind: "reply" } as const;
   const { blocks, intact } = readMessageBlocks(message);
-  if (!intact || blocks.length !== 1) return;
+  if (!intact || !blocks.length) return;
+  if (blocks.every(({ kind }) => kind === "file" || kind === "image"))
+    return { runId, kind: "file" } as const;
+  if (blocks.length !== 1) return;
   const block = blocks[0]!;
   // Tools publish these alongside their result. Keep the visible description
   // with the final reply without splitting the tool call from its result.
   switch (block.kind) {
     case "bot_message_sent":
     case "page":
-    case "file":
-    case "image":
     case "chart":
     case "products":
     case "app":
