@@ -6,7 +6,15 @@ import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 
-function ReceiptRow({ name, amount, strong }: { name: string; amount: string; strong?: boolean }) {
+export function ReceiptRow({
+  name,
+  amount,
+  strong,
+}: {
+  name: string;
+  amount: string;
+  strong?: boolean;
+}) {
   const tokens = useMobileTokens();
   const style = {
     color: tokens.foreground,

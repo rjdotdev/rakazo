@@ -1,11 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
-import type { CardAnswer } from "@rakazo/contracts";
+import type { AskOrder, AskReceipt, CardAnswer } from "@rakazo/contracts";
 import { BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
+import type { PickedOrder } from "@rakazo/core";
 import {
   approvalMenuAnswers,
   askOptionLetter,
   askSelection,
   inlineCustomAskAnswer,
+  payAmount,
+  pickedOrderAnswer,
   resolveAskChoice,
   toggleAskChoice,
 } from "@rakazo/core";
@@ -21,6 +24,7 @@ import { native, useMobileTokens } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
+import { OrderRows } from "./order-rows";
 
 const styles = StyleSheet.create({
   optionLabel: { ...typeScale.body, flex: 1 },
@@ -33,6 +37,8 @@ export function AskActions({
   instructions,
   routineUpdate,
   emailEnvelope,
+  receipt,
+  order,
   disabled,
   selectedAnswer,
   multiple,
@@ -49,6 +55,8 @@ export function AskActions({
   instructions?: string;
   routineUpdate?: boolean;
   emailEnvelope?: boolean;
+  receipt?: AskReceipt;
+  order?: AskOrder;
   disabled?: boolean;
   selectedAnswer?: string;
   multiple?: boolean;
@@ -67,6 +75,14 @@ export function AskActions({
   const [customOpen, setCustomOpen] = useState(false);
   const [customDraft, setCustomDraft] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
+  const [pickedOrder, setPickedOrder] = useState<PickedOrder>({});
+  const orderAnswer = pickedOrderAnswer(pickedOrder);
+  const amount = payAmount(receipt);
+  const paymentLabel = (id: string) => {
+    if (id === "deny") return t`Cancel`;
+    if (pickedOrder.shipTo) return t`Update order`;
+    return amount ? t`Pay ${amount}` : t`Pay`;
+  };
   const selection = askSelection(picked, customOpen ? customDraft : undefined);
   const submitting = pendingAction !== null;
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
@@ -110,6 +126,14 @@ export function AskActions({
 
   return (
     <View style={{ marginTop: 12, gap: 6 }}>
+      {order ? (
+        <OrderRows
+          order={order}
+          picked={pickedOrder}
+          onPick={setPickedOrder}
+          disabled={submitting}
+        />
+      ) : null}
       {editing ? (
         <TextInput
           accessibilityLabel={t`Instructions`}
@@ -161,6 +185,7 @@ export function AskActions({
             );
           const label =
             (routineUpdate && routineApprovalActionLabel(action.id)) ||
+            (receipt && paymentLabel(action.id)) ||
             askActionLabel(action, { approval, site });
           if (approval)
             return (
@@ -172,8 +197,8 @@ export function AskActions({
                 prominence={emphasized ? "primary" : "secondary"}
                 fill={stacked}
                 disabled={disabled || submitting}
-                busy={pendingAction === action.id}
-                onPress={() => void submit(action.id)}
+                busy={pendingAction === ((emphasized && orderAnswer) || action.id)}
+                onPress={() => void submit((emphasized && orderAnswer) || action.id)}
               />
             );
           // A question's options read as a list of answers, not a stack of call-to-action pills.

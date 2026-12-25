@@ -4,6 +4,7 @@ import { createAdapterContext, runJobKey } from "@rakazo/adapter-kit";
 import {
   claimNativeCalendar,
   finishNativeCalendar,
+  lookUpOrderPick,
   nativeCalendarDeviceDigest,
   pendingNativeCalendar,
   settleCallRequest,
@@ -11,7 +12,12 @@ import {
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, MAC_DEVICE_PREFIX, sendHasContent } from "@rakazo/contracts";
+import {
+  FIRST_BOT_SPAWN_KEY,
+  MAC_DEVICE_PREFIX,
+  orderPickOf,
+  sendHasContent,
+} from "@rakazo/contracts";
 import {
   CALL_CLIENT_NONCE_PREFIX,
   ClientError,
@@ -171,8 +177,11 @@ export function threadsRoutes(ctx: RouterContext) {
           })(),
         )
       : null;
+    const pick = typeof input.answer === "string" ? orderPickOf(input.answer) : undefined;
+    const order = pick && (await lookUpOrderPick(deps.prisma, deps.secrets, actor, input, pick));
     const answered = await deps.events
       .answerRunInput({
+        ...(order && { order }),
         spaceId: actor.spaceId,
         threadId,
         runId: input.runId,

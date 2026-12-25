@@ -24,7 +24,7 @@ export const pageBrowserRequestSchema = z.discriminatedUnion("command", [
   }),
   z.object({
     command: z.literal("purchase_check"),
-    // Only clicks are looked at; `desktop` asks about a click or key on the screen instead.
+    // Clicks are looked at, and whether a card is typed before them; `desktop` asks about a click or key on the screen instead.
     actions: z
       .array(z.object({ kind: z.string().max(40), ref: z.string().max(200).optional() }))
       .max(24)

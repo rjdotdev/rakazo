@@ -17,6 +17,7 @@ type Helper = {
     x: number,
     y: number,
     frame?: boolean,
+    typed?: boolean,
   ) => { purchase: Purchase; inFrame: boolean; scroll: number[] };
   purchaseOfNode: (node: Element, frame?: boolean) => Purchase;
 };
@@ -685,6 +686,23 @@ describe("a click on the screen", () => {
     expect(helper.purchaseAt(5, 5).purchase).toBeNull();
     expect(helper.purchaseOfNode(win.document.getElementById("inner")!)).not.toBeNull();
     expect(helper.purchaseOfNode(win.document.getElementById("back")!)).toBeNull();
+  });
+
+  it("reads a disabled pay button only when a card is typed before it", () => {
+    let target = "pay";
+    const { helper, win } = screenPage(checkout, (w) => w.document.getElementById(target));
+    const pay = win.document.getElementById("pay")!;
+    pay.setAttribute("disabled", "");
+    expect(helper.purchaseAt(5, 5).purchase).toBeNull();
+    // With pointer-events: none the spot lands on what is behind the button.
+    target = "text";
+    expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
+    pay.removeAttribute("disabled");
+    expect(helper.purchaseAt(5, 5, false, true).purchase).toBeNull();
+    // Another disabled button at the same spot never stands in for the one a click presses.
+    target = "pay";
+    pay.insertAdjacentHTML("beforebegin", "<button disabled>Pay $5.00</button>");
+    expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
   });
 
   it("follows a label to the control it presses", () => {

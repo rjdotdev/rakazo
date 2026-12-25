@@ -1014,6 +1014,17 @@ class PageBrowser:
         if self._purchases:
             self._purchases.close()
 
+    def enabled_control(self, ref: str) -> Node:
+        """An approved pay button, given a moment to become enabled once the card is typed."""
+        deadline = time.monotonic() + ACTION_WAIT_SECONDS
+        while True:
+            try:
+                return self.control(ref, check_disabled=True)
+            except Settled as error:
+                if str(error) != DISABLED or time.monotonic() >= deadline:
+                    raise
+            time.sleep(POLL_SECONDS)
+
     def click_purchase(self, ref: str, node: Node) -> tuple[str, dict[str, Any] | None]:
         """The top page's host, the site the user sees, and what a click on ref would buy, or None.
         A page that cannot be read answers the unreadable purchase, which refuses the press."""
@@ -1069,6 +1080,9 @@ class PageBrowser:
         steps: list[int] = []
         first: dict[str, Any] | None = None
         for index, step in enumerate(actions):
+            if isinstance(step, dict) and step.get("kind") == "fill_card":
+                # A pay button the page keeps disabled until the card is typed is pressed enabled.
+                self.purchases().card_typed = True
             if not isinstance(step, dict) or step.get("kind") != "click" or not isinstance(step.get("ref"), str):
                 continue
             try:
@@ -1281,7 +1295,10 @@ class PageBrowser:
         try:
             for step in actions:
                 kind, ref = step["kind"], step.get("ref")
-                node = self.control(ref, check_disabled=kind in ("fill", "type")) if ref is not None else None
+                if step.get("approved") is True:
+                    node = self.enabled_control(ref)  # type: ignore[arg-type]
+                else:
+                    node = self.control(ref, check_disabled=kind in ("fill", "type")) if ref is not None else None
                 typed = kind == "type" or (kind == "fill" and not (node and native_options(node)))
                 uncertain = True
                 if kind == "pay_token" or step.get("origin"):
@@ -2351,12 +2368,18 @@ PURCHASE_HELPERS = r"""
     },
     // What a click at a spot of this page (in viewport coordinates) would press: the purchase it completes, or
     // `inFrame` when the spot is inside a frame, whose own page must be asked.
-    purchaseAt(x, y, frame = false) {
+    // `typed`: a card is typed before the click, so the control centred here counts while it is disabled. A hit
+    // test can miss it: pages often turn off a disabled button's pointer events.
+    purchaseAt(x, y, frame = false, typed = false) {
       if (!(x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight)) return { offscreen: true };
       const hit = elementAtPoint(x, y);
       const inFrame = Boolean(hit) && FRAMES.includes(hit.tagName.toLowerCase());
-      const control = hit && !inFrame ? pressedControl(hit) : null;
-      return { purchase: control && !control.matches(":disabled") ? purchaseOf(control, frame) : null,
+      const waiting = typed && [...document.querySelectorAll("button:disabled, input:disabled")].find((el) => {
+        const box = el.getBoundingClientRect();
+        return Math.abs(box.x + box.width / 2 - x) < 1 && Math.abs(box.y + box.height / 2 - y) < 1;
+      });
+      const control = (hit && !inFrame ? pressedControl(hit) : null) || waiting;
+      return { purchase: control && (typed || !control.matches(":disabled")) ? purchaseOf(control, frame) : null,
         inFrame, scroll: [window.pageXOffset, window.pageYOffset], frames: hasFrames() };
     },
     // The same for a node the browser found at a spot inside a frame of this process.
@@ -2423,6 +2446,8 @@ def check_deadline(deadline: float) -> None:
 
 class Purchases:
     """The tab's purchase checks, in page_secrets' isolated world of each frame."""
+
+    card_typed = False
 
     def __init__(self, port: int, target: str) -> None:
         self.client = page_secrets.connect(port)
@@ -2532,7 +2557,8 @@ class Purchases:
         check_deadline(deadline)
         client = self.client
         try:
-            found = self.asked_with_frames(session, world, f"purchaseAt({json.dumps(x)}, {json.dumps(y)}, %s)")
+            call = f"purchaseAt({json.dumps(x)}, {json.dumps(y)}, %s" + (", true)" if self.card_typed else ")")
+            found = self.asked_with_frames(session, world, call)
         except Exception:  # noqa: BLE001
             return "unknown", None
         if not found:

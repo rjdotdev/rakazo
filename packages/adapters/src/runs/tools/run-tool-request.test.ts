@@ -1,6 +1,7 @@
 import { ROUTINE_NAME_MAX_LENGTH } from "@rakazo/contracts";
 import { REDACTED_MARKER } from "@rakazo/core";
 import { toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
+import { ORDER_CHANGED } from "@rakazo/db";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
 import { relabelVaultItem, resolveLoginFill, storeBotSecret } from "../../secrets/bot-secrets.js";
@@ -391,7 +392,7 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       source: { ownerStartedRun },
       providers: { browser: {} },
       computer: { pageBrowserAllowed: false, heldForTakeover: false },
-      state: { walletHosts: new Set<string>() },
+      state: { walletHosts: new Set<string>(), effects: {} },
       context: { signal: new AbortController().signal },
       secrets: [],
     });
@@ -803,6 +804,75 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       const [passwordTyped, codeTyped] = types;
       expect(await typed("Password")).toContain(passwordTyped);
       expect(await typed(LOGIN_CODE_FIELD)).toContain(codeTyped);
+    });
+
+    it("offers the card and address, and keeps the answer when the page changes after it", async () => {
+      const { db, ctx, request } = await setup();
+      await storeBotSecret({
+        prisma: db.prisma,
+        secretStore,
+        scope: owner,
+        destination: { name: "home", origin: "", auth: { type: "contact" } },
+        plaintext: '{"name":"Sam","line1":"1 First Street","postalCode":"10001"}',
+      });
+      let amount = "$20.00";
+      const purchaseCheck = vi.fn(async () => ({
+        purchase: { steps: [1], site: "shop.example.test", label: "Pay", amount },
+      }));
+      const run = ctx();
+      const paying = {
+        ...run,
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const actions = [
+        { kind: "fill_card", card: "visa", site: "https://pay.example.test", field: "number" },
+        { kind: "click", ref: "e2" },
+      ];
+      const asked = request({ actions, shipTo: "home" });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      const block = buildApprovalAskBlock("effect-1", "browser_act", asked.args, [], {
+        summary: asked.fleetSummary,
+      });
+      expect(block).toMatchObject({
+        // Where the card is typed, not the page around it.
+        text: "Pay on pay.example.test?",
+        order: {
+          botId: "bot-1",
+          card: { name: "visa", title: "Visa ·· 4242" },
+          shipTo: { name: "home" },
+        },
+        detail: expect.stringMatching(/^Ship to: .+\nPay with: Visa ·· 4242\n/),
+      });
+      expect(JSON.stringify(block)).not.toContain("First Street");
+      expect(
+        await prepareToolRequest(paying as never, request({ actions, shipTo: "visa" })),
+      ).toMatchObject({ error: expect.stringContaining("no saved contact") });
+
+      const result = { code: ORDER_CHANGED, error: "Nothing was paid. Ship to office." };
+      const fingerprint = toolEffectIdempotencyKey("run-1", "browser_act", asked.args);
+      Object.assign(db.prisma, {
+        externalEffect: {
+          findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
+            where.idempotencyKey === `${fingerprint}:1` ? { result } : null,
+        },
+      });
+      Object.assign(run.state.effects, {
+        restoredPending: { executionId: main, fingerprint, occurrence: 1 },
+      });
+      amount = "$25.00";
+      purchaseCheck.mockClear();
+      const resumed = request({ actions, shipTo: "home" });
+      expect(await prepareToolRequest(paying as never, resumed)).toEqual(result);
+      expect(purchaseCheck).not.toHaveBeenCalled();
+      expect(resumed.fleetSummary).toBeUndefined();
+      // Only that call: the next one asks about what the page shows now.
+      const next = request(
+        { actions, shipTo: "home" },
+        { executionId: JSON.stringify(["pi-tool", "main", "call-2"]) },
+      );
+      expect(await prepareToolRequest(paying as never, next)).toBeUndefined();
+      expect(next.purchase).toMatchObject({ amount: "$25.00" });
     });
 
     it("leaves the card for a saved card as it was", async () => {

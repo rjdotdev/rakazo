@@ -1,5 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import type { AgentRuntime, JobPublisher, NotificationProvider } from "@rakazo/adapter-kit";
+import type {
+  AgentRuntime,
+  BrowserProvider,
+  JobPublisher,
+  NotificationProvider,
+} from "@rakazo/adapter-kit";
 import { historyCompactJob, runJobKey } from "@rakazo/adapter-kit";
 import {
   CapturingNotificationProvider,
@@ -25,6 +30,7 @@ import {
   storedMessageBlocks,
 } from "@rakazo/db";
 import { z } from "zod";
+import { CheckoutSite } from "../apps/checkout-site.js";
 import { MailEmulator, address as mailAddress } from "../apps/mail.js";
 import type { HostedApp } from "../apps/mcp-host.js";
 import { hostOverMcp } from "../apps/mcp-host.js";
@@ -101,7 +107,7 @@ export type TrialOptions = {
       realtime: SilenceObserver;
       now: () => Date;
     },
-    site?: SignInSite,
+    site?: BrowserProvider,
   ) => Promise<EvalApp>;
 };
 
@@ -128,6 +134,7 @@ export async function runTrial(
   scenario.configure?.(services);
   const apps = scenario.apps?.(new Date()) ?? [];
   const site = scenario.site ? new SignInSite(scenario.site) : undefined;
+  const checkout = scenario.checkout ? new CheckoutSite(scenario.checkout) : undefined;
   const hostedApps: HostedApp[] = [];
   const notifications = new CapturingNotificationProvider();
   const realtime = new SilenceObserver();
@@ -220,7 +227,12 @@ export async function runTrial(
     let advancedMs = 0;
     let clockShiftMs = 0;
     const now = () => new Date(Date.now() + advancedMs + clockShiftMs);
-    handles = await options.createApp(services, messaging, { notifications, realtime, now }, site);
+    handles = await options.createApp(
+      services,
+      messaging,
+      { notifications, realtime, now },
+      site ?? checkout,
+    );
     const prisma = asSystem(handles.prisma);
     db = prisma;
     realtime.attach(prisma);
@@ -353,6 +365,12 @@ export async function runTrial(
           allBots: true,
         });
       }
+      for (const { name, type, value } of scenario.savedItems ?? [])
+        await rpc(app, cookie, "vault/put", {
+          destination: { name, origin: "", auth: { type } },
+          value,
+          allBots: true,
+        });
       // Direct synthetic fixture state, so setup never depends on the behavior under test.
       if (scenario.botSetup && !runsCreatedIntro)
         await prisma.bot.update({ where: { id: botId }, data: scenario.botSetup });
@@ -1409,6 +1427,7 @@ export async function runTrial(
       text: lastText,
       messages: lastMessages,
       ...(site ? { site: structuredClone(site.state) } : {}),
+      ...(checkout ? { checkout: structuredClone(checkout.state) } : {}),
       ...(delegation ? { delegation } : {}),
       ...(historySummary ? { historySummary } : {}),
       replies,

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { AskOrder } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
@@ -56,9 +57,59 @@ vi.mock("react-native", () => ({
 vi.mock("../../lib/native/native", () => ({ native: {}, useMobileTokens: () => ({}) }));
 vi.mock("../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("../native/native-action-button", () => ({
-  NativeActionButton: ({ label }: { label: string }) =>
-    createElement("button", { type: "button" }, label),
+  NativeActionButton: ({ label, onPress }: { label: string; onPress: () => void }) =>
+    createElement("button", { type: "button", onClick: onPress }, label),
 }));
+vi.mock("../ui/menu-picker", () => ({
+  MenuPicker: ({
+    label,
+    value,
+    choices,
+    onChange,
+  }: {
+    label: string;
+    value: string;
+    choices: { key: string; label: string }[];
+    onChange: (key: string) => void;
+  }) =>
+    createElement(
+      "div",
+      { "data-menu": label, "data-value": value },
+      choices.map((choice) =>
+        createElement("a", { key: choice.key, onClick: () => onChange(choice.key) }, choice.label),
+      ),
+    ),
+}));
+vi.mock("../../lib/query/query", async () => {
+  const { QueryClient } = await import("@tanstack/react-query");
+  const item = { updatedAt: "2026-12-01T00:00:00.000Z", policy: "allow" };
+  const card = (name: string, title: string, last4: string) => ({
+    ...item,
+    name,
+    title,
+    auth: { type: "card" },
+    preview: { card: { brand: "Visa", last4, expMonth: 8, expYear: 2090 } },
+  });
+  const contact = (name: string, title: string, line1: string) => ({
+    ...item,
+    name,
+    title,
+    auth: { type: "contact" },
+    preview: { contact: { line1 } },
+  });
+  return {
+    queryClient: new QueryClient(),
+    rpcQuery: (path: string) => ({
+      queryKey: [path],
+      queryFn: async () => [
+        card("visa", "Everyday", "4242"),
+        card("spare", "Spare", "1111"),
+        contact("home", "Home", "1 First Street"),
+        contact("office", "Office", "9 Work Road"),
+      ],
+    }),
+  };
+});
 
 import { AskActions } from "./AskActions";
 
@@ -91,6 +142,52 @@ it("offers Always allow only when the approval card does", async () => {
   expect(labels()).toEqual(["Allow once", "Always allow this tool", "Deny"]);
   await show(actions.filter((action) => action.id !== "always"));
   expect(labels()).toEqual(["Allow once", "Deny"]);
+});
+
+it("pays with another saved card, or sends another address back to the bot", async () => {
+  const onAnswer = vi.fn(async (_answer: unknown) => undefined);
+  const order: AskOrder = {
+    botId: "bot-1",
+    card: { name: "visa", title: "Everyday" },
+    shipTo: { name: "home", title: "Home" },
+  };
+  await act(async () =>
+    root.render(
+      <AskActions
+        actions={[
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ]}
+        approval
+        receipt={{ items: [], amount: "$20.00", amountSource: "page" }}
+        order={order}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelectorAll("[data-menu]")).toHaveLength(2));
+  const labels = () => [...container.querySelectorAll("button")].map((item) => item.textContent);
+  const press = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLElement>("button, a")]
+        .find((item) => item.textContent === label)!
+        .click(),
+    );
+  expect(labels()).toEqual(["Pay $20.00", "Cancel"]);
+  await press("Pay $20.00");
+  await press("Spare · Visa ·· 1111");
+  await press("Pay $20.00");
+  await press("Office · 9 Work Road");
+  expect(labels()).toEqual(["Update order", "Cancel"]);
+  await press("Update order");
+  await press("Cancel");
+  const card = { name: "spare", savedAt: "2026-12-01T00:00:00.000Z" };
+  expect(onAnswer.mock.calls).toEqual([
+    ["allow"],
+    [JSON.stringify({ order: { card } })],
+    [JSON.stringify({ order: { card, shipTo: "office" } })],
+    ["deny"],
+  ]);
 });
 
 it("lists a question's options as rows and marks the chosen one", async () => {

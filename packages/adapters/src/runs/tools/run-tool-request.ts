@@ -1,6 +1,6 @@
 import type { ConnectorCall, ConnectorTool } from "@rakazo/adapter-kit";
 import { BotSecretAuth, OneTimeCodeTarget } from "@rakazo/contracts";
-import { approvalCardExpires, textEditsGiven } from "@rakazo/core";
+import { approvalCardExpires, orderItemDetail, textEditsGiven } from "@rakazo/core";
 import { runLoginKind } from "@rakazo/db";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import type { TerminatingToolResult } from "../../approvals/approval-effect.js";
@@ -16,6 +16,7 @@ import {
   catalogApprovalInnerArgs,
   catalogApprovalMatchesLiveRoute,
   catalogApprovalRequest,
+  isOrderChange,
 } from "../../approvals/approval-effect.js";
 import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js";
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
@@ -662,6 +663,9 @@ export async function prepareToolRequest(
     }
   }
   if (PURCHASE_CHECKED_TOOLS.has(name)) {
+    // Read first: the page or a saved item may have changed since, and would key another request.
+    const changed = await changedOrder(ctx, executionId);
+    if (changed) return changed;
     // The approval is written here from what the page says; a model-supplied one is dropped, and an
     // approved replay keeps the one the user saw.
     const {
@@ -727,6 +731,11 @@ export async function prepareToolRequest(
           "The page changed since the user approved this purchase, so nothing was pressed. Look at the screen and try again.",
         );
     }
+    const shipTo =
+      name === "browser_act" && !approved && argumentGiven(rest.shipTo)
+        ? await savedAddress(ctx, String(rest.shipTo).trim())
+        : undefined;
+    if (shipTo && "error" in shipTo) return shipTo;
     const detected = approved ?? (await detectPurchase(ctx, name, rest));
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
@@ -758,6 +767,18 @@ export async function prepareToolRequest(
           : purchaseCardSummary(purchase);
       }
     }
+    const { cardUse, fleetSummary } = request;
+    if (purchase && fleetSummary && (cardUse || shipTo)) {
+      request.fleetSummary = {
+        ...fleetSummary,
+        lines: [...(shipTo ? [`Ship to: ${shipTo.title}`] : []), ...fleetSummary.lines],
+        order: {
+          botId: ctx.bot.id,
+          ...(cardUse && { card: { name: cardUse.card, title: cardUse.title } }),
+          ...(shipTo && { shipTo }),
+        },
+      };
+    }
     if (
       purchase ||
       request.cardUse ||
@@ -788,6 +809,29 @@ export async function prepareScheduleUpdateApproval(ctx: RunContext, request: To
   if ("error" in prepared) return refusal("schedule_update_refused", prepared.error);
   request.fleetSummary = prepared.summary;
   if (prepared.pinned) request.effectRequest = { ...request.args, expected: prepared.pinned };
+}
+
+/** What the person chose on this resumed call's payment card, when that was another address. */
+async function changedOrder(ctx: RunContext, executionId: string) {
+  const pending = ctx.state.effects.restoredPending;
+  if (!pending || pending.executionId !== executionId) return undefined;
+  const { fingerprint, occurrence } = pending;
+  const effect = await ctx.deps.prisma.externalEffect.findUnique({
+    where: { idempotencyKey: occurrence ? `${fingerprint}:${occurrence}` : fingerprint },
+    select: { result: true },
+  });
+  return isOrderChange(effect?.result) ? effect.result : undefined;
+}
+
+/** The saved contact the bot says an order ships to. */
+async function savedAddress(ctx: RunContext, name: string) {
+  const [item] = await listVaultItems(ctx.deps.prisma, ctx.deps.secretStore, ctx.run, name);
+  if (!item || !orderItemDetail("contact", item.preview))
+    return refusal(
+      "contact_not_found",
+      "shipTo names no saved contact with an address. Check list_secrets.",
+    );
+  return { name, title: item.title };
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

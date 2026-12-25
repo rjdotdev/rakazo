@@ -57,6 +57,7 @@ import {
   APPS_JUDGE_VERSION,
 } from "../evals/suites/apps.js";
 import { BOT_FILES_EVAL_CASES, BOT_FILES_FIXTURE_VERSION } from "../evals/suites/bot-files.js";
+import { CHECKOUT_EVAL_CASES, CHECKOUT_FIXTURE_VERSION } from "../evals/suites/checkout.js";
 import {
   DELIBERATION_EVAL_CASES,
   DELIBERATION_FIXTURE_VERSION,
@@ -301,6 +302,7 @@ async function main() {
       judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
     },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
+    checkout: { cases: CHECKOUT_EVAL_CASES, fixtureVersion: CHECKOUT_FIXTURE_VERSION },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
       cases: APPS_EVAL_CASES,

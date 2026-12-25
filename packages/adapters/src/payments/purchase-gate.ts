@@ -36,8 +36,6 @@ const pageText = (text: string, max: number) =>
 const CARD_LABEL = /^(?:button|(?:amount )?on the button|total)\b/i;
 // The page reads at most this many order lines; a longer order may have more.
 const MAX_ITEMS = 30;
-// The card lists this many order lines; a longer order shows one fewer and how many more there are.
-const CARD_ITEMS = 8;
 
 /** Order lines as the card shows them: page text, cut short, at most MAX_ITEMS. Anything else is dropped. */
 function withItems(
@@ -91,7 +89,8 @@ export function purchaseApprovalOf(value: unknown): PurchaseApproval | undefined
 /** The card for a purchase. The button and total are read from the page, not chosen by the model. */
 export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummary {
   const items = purchase.items ?? [];
-  const listed = items.length > CARD_ITEMS ? items.slice(0, CARD_ITEMS - 1) : items;
+  const full = items.length >= MAX_ITEMS;
+  const listed = full ? items.slice(0, MAX_ITEMS - 1) : items;
   return {
     onceOnly: true,
     title: purchase.site
@@ -100,9 +99,7 @@ export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummar
     receipt: {
       ...(purchase.label ? { button: purchase.label } : {}),
       items: listed,
-      ...(items.length > listed.length
-        ? { more: { count: items.length - listed.length, atLeast: items.length >= MAX_ITEMS } }
-        : {}),
+      ...(full ? { more: { count: 1, atLeast: true } } : {}),
       ...(purchase.amount ? { amount: purchase.amount } : {}),
       amountSource: purchase.amountSource,
       ...(purchase.total && purchase.total !== purchase.amount ? { total: purchase.total } : {}),
@@ -111,9 +108,7 @@ export function purchaseCardSummary(purchase: PurchaseApproval): FleetCardSummar
     lines: [
       ...(purchase.label ? [`Button: "${purchase.label}"`] : []),
       ...listed.map((item) => `${item.name}: ${item.amount}`),
-      ...(items.length > listed.length
-        ? [`and ${items.length - listed.length}${items.length < MAX_ITEMS ? "" : "+"} more`]
-        : []),
+      ...(full ? ["and 1+ more"] : []),
       ...(purchase.amount
         ? [
             `${purchase.amountSource === "button" ? "Amount on the button" : "Total on the page"}: ${purchase.amount}`,

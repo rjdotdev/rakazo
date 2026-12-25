@@ -27,7 +27,7 @@ function contextWith(
     bot: { id: "b" },
     context: { signal: new AbortController().signal },
     providers: { browser: { purchaseCheck: check } },
-    state: { walletHosts: new Set<string>() },
+    state: { walletHosts: new Set<string>(), effects: {} },
     secrets: [],
     computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({ id: "c" }) },
     ...overrides,
@@ -475,7 +475,7 @@ describe("purchase detection for the page tools", () => {
     });
   });
 
-  it("lists the order lines the page shows, at most eight, between the button and the total", () => {
+  it("lists the order lines the page shows, at most as many as it reads, between the button and the total", () => {
     const shop = {
       steps: [],
       site: "freshcart.test",
@@ -507,19 +507,17 @@ describe("purchase detection for the page tools", () => {
     const lines = (count: number) =>
       purchaseCardSummary({ ...shop, items: Array.from({ length: count }, (_, n) => line(n)) })
         .lines;
-    expect(lines(8).filter((text) => text.startsWith("Item "))).toHaveLength(8);
-    const long = lines(12);
-    expect(long.filter((text) => text.startsWith("Item "))).toHaveLength(7);
-    expect(long[8]).toBe("and 5 more");
+    expect(lines(29).filter((text) => text.startsWith("Item "))).toHaveLength(29);
     // The page reads no more than 30 lines, so a full list may stand for a longer order.
-    expect(lines(30)[8]).toBe("and 23+ more");
+    const long = lines(30);
+    expect(long.filter((text) => text.startsWith("Item "))).toHaveLength(29);
+    expect(long[30]).toBe("and 1+ more");
     const receipt = (count: number) =>
       purchaseCardSummary({ ...shop, items: Array.from({ length: count }, (_, n) => line(n)) })
         .receipt;
-    expect(receipt(12)).toMatchObject({ more: { count: 5, atLeast: false } });
-    expect(receipt(12)?.items).toHaveLength(7);
-    expect(receipt(30)).toMatchObject({ more: { count: 23, atLeast: true } });
-    expect(receipt(8)?.more).toBeUndefined();
+    expect(receipt(30)).toMatchObject({ more: { count: 1, atLeast: true } });
+    expect(receipt(30)?.items).toHaveLength(29);
+    expect(receipt(29)?.more).toBeUndefined();
     // A computer that lists none, or an older one, shows the card as before.
     expect(purchaseCardSummary({ ...shop, items: [] }).lines).toEqual(
       purchaseCardSummary(shop).lines,
