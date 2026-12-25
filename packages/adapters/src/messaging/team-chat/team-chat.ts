@@ -17,6 +17,7 @@ import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
   heldLeases,
+  PERSONAL_CONVERSATION_KEY,
   readJsonColumn,
   runAsSystem,
   SendClaimLostError,
@@ -656,11 +657,20 @@ export class TeamChat {
     const latest = evaluated.at(-1);
     if (!latest || latest.createdAt.getTime() + this.debounceMs > now.getTime()) return;
     const judged = evaluated.slice(-AMBIENT_CONTEXT_MESSAGES);
-    const actionable = [...judged]
-      .reverse()
-      .find(
-        (message) => message.senderIsBot && senderPolicies[message.senderId]?.mode === "action",
-      );
+    // A person answers their own bot without a mention, so what it said just before is shown too.
+    const [before] = await this.deps.prisma.externalMessage.findMany({
+      where: {
+        externalConversationId: conversation.id,
+        externalConversation: { externalKey: { startsWith: PERSONAL_CONVERSATION_KEY } },
+        replyThreadId: latest.replyThreadId,
+        providerEventId: { lt: judged[0]?.providerEventId },
+      },
+      orderBy: { providerEventId: "desc" },
+      take: 1,
+    });
+    const actionable = judged.findLast(
+      (message) => message.senderIsBot && senderPolicies[message.senderId]?.mode === "action",
+    );
     const decision = actionable
       ? {
           act: true,
@@ -673,7 +683,7 @@ export class TeamChat {
             channelId: conversation.conversationId,
             channelName: conversation.displayName ?? undefined,
             rules,
-            messages: judged.map((message) => ({
+            messages: [...(before?.senderIsBot ? [before] : []), ...judged].map((message) => ({
               eventId: message.providerEventId,
               senderId: message.senderId,
               senderName: message.senderName,
@@ -681,10 +691,7 @@ export class TeamChat {
             })),
           })
         : { act: false, reason: "Ambient engagement judge is unavailable." };
-    if (!decision.act) {
-      await this.markIgnored(evaluated, now);
-      return;
-    }
+    if (!decision.act) return this.markIgnored(evaluated, now);
     const trigger =
       judged.find((message) => message.providerEventId === decision.askedByEventId) ?? latest;
     const batchPrompt = (read: (message: AmbientMessage) => string, reason?: string) =>

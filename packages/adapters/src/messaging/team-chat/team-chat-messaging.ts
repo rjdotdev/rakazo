@@ -37,6 +37,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
     senderId: event.from,
     senderName: event.fromLabel?.trim() || event.from,
     senderIsBot: event.senderIsBot,
+    rereadThread: event.rereadThread,
     content,
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
   };
@@ -79,7 +80,12 @@ export function createMessagingTeamChatHistory(
     const operationId = `team-chat-history:${randomUUID()}`;
     const history = await fetchThreadHistory(
       resolveMessagingThreadId(message.conversationId, message.replyThreadId),
-      { before: message.eventId, limit: TEAM_CHAT_THREAD_HISTORY_LIMIT },
+      {
+        before: message.eventId,
+        limit: TEAM_CHAT_THREAD_HISTORY_LIMIT,
+        // Other people's bots answer in the same thread, all posting through this app.
+        ...(message.rereadThread && { includeOwn: true }),
+      },
       {
         operationId,
         traceId: operationId,
@@ -95,6 +101,7 @@ export function createMessagingTeamChatHistory(
         {
           ...mapped,
           kind: "ambient" as const,
+          rereadThread: message.rereadThread,
           workspaceId: message.workspaceId,
           conversationKey: message.conversationKey,
           conversationId: message.conversationId,

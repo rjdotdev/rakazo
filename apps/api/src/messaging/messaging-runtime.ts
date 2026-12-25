@@ -3,6 +3,7 @@ import type {
   JobPublisher,
   JobQueueOrder,
   MessagingInboundEvent,
+  MessagingInboundMessage,
   MessagingSurface,
   SandboxProvider,
   SecretStore,
@@ -18,6 +19,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   accountDeactivated,
+  PERSONAL_CONVERSATION_KEY,
   provisionMessagingIdentity,
   runAsSystem,
   spacePaused,
@@ -43,32 +45,96 @@ import { prefersTeamChatSurface } from "./team-chat-startup.js";
  * receipts.
  */
 /**
- * The bot a workspace channel message goes to. A channel answers as its own bot, so a message
- * read just before its workspace moved to another bot still reaches the bot the channel moved to.
- * A channel whose own bot was archived returns to the workspace's bot instead of going quiet.
+ * The bot a workspace channel message goes to, and the conversation it has with it. Where the
+ * channel offers personal bots, a mention by someone who linked this workspace to a bot of their
+ * own goes to that bot, and so do their later replies in the thread. Otherwise a channel answers as
+ * its own bot, so a message read just before its workspace moved to another bot still reaches the
+ * bot the channel moved to. A channel whose own bot was archived returns to the workspace's bot
+ * instead of going quiet.
  */
 export async function workspaceChannelBot(
-  prisma: Pick<PrismaClient, "externalConversation">,
-  event: { workspaceId: string; installationBotId: string; conversationKey?: string },
-): Promise<string> {
-  if (!event.conversationKey) return event.installationBotId;
+  prisma: Pick<
+    PrismaClient,
+    "externalConversation" | "externalMessage" | "messagingIdentity" | "bot" | "user"
+  >,
+  event: Pick<
+    MessagingInboundMessage,
+    "installationId" | "conversationKey" | "from" | "kind" | "handle" | "replyThreadId"
+  > & { workspaceId: string; installationBotId: string },
+): Promise<{ botId: string; conversationKey?: string; rereadThread?: boolean }> {
+  const { conversationKey } = event;
+  if (!conversationKey) return { botId: event.installationBotId };
   const key = {
     provider: "slack",
     workspaceId: event.workspaceId,
-    externalKey: event.conversationKey,
+    externalKey: conversationKey,
   };
   const channel = await prisma.externalConversation.findUnique({
     where: { provider_workspaceId_externalKey: key },
-    select: { botId: true, bot: { select: { archivedAt: true } } },
+    select: { id: true, botId: true, personalBots: true, bot: { select: { archivedAt: true } } },
   });
-  if (!channel) return event.installationBotId;
-  if (!channel.bot.archivedAt) return channel.botId;
+  if (!channel) return { botId: event.installationBotId, conversationKey };
+  // Slack limits thread reads, so the channel's own bot reads again only to answer a mention.
+  const rereadThread = channel.personalBots && event.kind === "mention";
+  const identity = channel.personalBots
+    ? await prisma.messagingIdentity.findUnique({
+        where: { provider_address: { provider: key.provider, address: event.from } },
+        select: { userId: true, botId: true, installationId: true },
+      })
+    : null;
+  if (
+    identity &&
+    identity.installationId === event.installationId &&
+    !(await accountDeactivated(prisma, identity.userId)) &&
+    // Someone may link to a teammate's private bot, which is not theirs.
+    (await prisma.bot.findFirst({
+      where: { id: identity.botId, userId: identity.userId, archivedAt: null },
+      select: { id: true },
+    }))
+  ) {
+    const personalKey = `${PERSONAL_CONVERSATION_KEY}${conversationKey}:${identity.botId}`;
+    const theirs =
+      event.kind === "mention" ||
+      (event.replyThreadId &&
+        (await prisma.externalMessage.findFirst({
+          where: {
+            externalConversation: { ...key, externalKey: personalKey },
+            replyThreadId: event.replyThreadId,
+            senderId: event.from,
+            kind: "mention",
+          },
+          select: { id: true },
+        })));
+    if (theirs) {
+      // The channel may hold this message from before an edit added the mention. Its bot answers
+      // nothing taken from it here, and keeps a message it already answered.
+      const copy = { externalConversationId: channel.id, providerEventId: event.handle };
+      const taken = await prisma.externalMessage.updateMany({
+        where: {
+          ...copy,
+          kind: "ambient",
+          status: { in: ["observed", "ignored", "deferred"] },
+          // Thread history has a reason too, but encrypted; a routine's answer leaves no judgedAt.
+          OR: [{ engagementReason: null }, { judgedAt: { not: null }, batchContext: null }],
+        },
+        data: { status: "ignored" },
+      });
+      if (
+        taken.count ||
+        !(await prisma.externalMessage.findFirst({ where: copy, select: { id: true } }))
+      )
+        return { botId: identity.botId, conversationKey: personalKey, rereadThread: true };
+    }
+  }
+  if (!channel.bot.archivedAt) return { botId: channel.botId, conversationKey, rereadThread };
   const moved = await prisma.externalConversation.updateMany({
     where: { ...key, botId: channel.botId },
     data: { botId: event.installationBotId },
   });
   // Moved meanwhile by a bot change: answer as wherever it went.
-  return moved.count ? event.installationBotId : workspaceChannelBot(prisma, event);
+  return moved.count
+    ? { botId: event.installationBotId, conversationKey, rereadThread }
+    : workspaceChannelBot(prisma, event);
 }
 
 /** Status view of the mounted messaging surface passed into the RPC router. */
@@ -247,20 +313,16 @@ export async function startMessagingRuntime({
     }
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
-      await handleTeamChatInbound(
-        bridgeFor(
-          await workspaceChannelBot(prisma, {
-            workspaceId: event.workspaceId,
-            installationBotId: event.installationBotId,
-            conversationKey: event.conversationKey,
-          }),
-          {
-            id: event.installationId,
-            workspaceId: event.workspaceId,
-          },
-        ),
-        event,
-      );
+      const { workspaceId, installationBotId } = event;
+      const { botId, ...channel } = await workspaceChannelBot(prisma, {
+        ...event,
+        workspaceId,
+        installationBotId,
+      });
+      await handleTeamChatInbound(bridgeFor(botId, { id: event.installationId, workspaceId }), {
+        ...event,
+        ...channel,
+      });
       return;
     }
     if (

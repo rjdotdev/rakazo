@@ -272,15 +272,26 @@ describe("workspaceChannelBot", () => {
       },
     };
     const event = (conversationKey: string) => ({
+      from: "T1:U1",
+      handle: "T1:1.0",
       workspaceId: "T1",
       installationBotId: "bot-old",
       conversationKey,
     });
-    expect(await workspaceChannelBot(prisma as never, event("install-1:C1"))).toBe("bot-new");
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C1"))).toEqual({
+      botId: "bot-new",
+      conversationKey: "install-1:C1",
+    });
     // A channel the workspace has not seen yet answers as the workspace's bot.
-    expect(await workspaceChannelBot(prisma as never, event("install-1:C2"))).toBe("bot-old");
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C2"))).toEqual({
+      botId: "bot-old",
+      conversationKey: "install-1:C2",
+    });
     // A channel whose own bot was archived goes back to the workspace's bot.
-    expect(await workspaceChannelBot(prisma as never, event("install-1:C3"))).toBe("bot-old");
+    expect(await workspaceChannelBot(prisma as never, event("install-1:C3"))).toEqual({
+      botId: "bot-old",
+      conversationKey: "install-1:C3",
+    });
     expect(channels.get("install-1:C3")).toBe("bot-old");
   });
 });

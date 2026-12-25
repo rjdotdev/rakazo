@@ -93,6 +93,7 @@ function deps({
   externalConversationId = null as string | null,
   publish = vi.fn(async () => undefined),
   members = ["user-1"],
+  externalKey = "install-1:C1",
 } = {}) {
   const send = vi.fn(
     async (_notice: NotificationMessage, _context: { userId: string }) => undefined,
@@ -115,7 +116,7 @@ function deps({
       run: {
         findFirst: async () => ({
           bot: { id: "bot-1", name: "Scout", color: "#000000", avatarSet: "", notifyOnFinish },
-          thread: { groupId, externalConversationId },
+          thread: { groupId, externalConversationId, externalConversation: { externalKey } },
         }),
       },
     },
@@ -260,6 +261,12 @@ describe("notifications in a shared Space", () => {
   it("keeps a reply to another bot with the person whose run it is", async () => {
     const { value, send } = deps({ members: shared });
     await notifyRun(value, { ...run, trigger: "bot_message" }, message);
+    expect(recipients(send)).toEqual(["user-1"]);
+  });
+
+  it("keeps an answer in someone's own channel conversation with that person", async () => {
+    const { value, send } = deps({ members: shared, externalKey: "own:install-1:C1:bot-1" });
+    await notifyRun(value, run, message);
     expect(recipients(send)).toEqual(["user-1"]);
   });
 
