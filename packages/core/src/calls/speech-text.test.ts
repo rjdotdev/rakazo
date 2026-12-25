@@ -21,6 +21,11 @@ describe("speakable", () => {
     expect(out).toContain("That's it.");
   });
 
+  it("reads a marked date as its words, whatever brackets its event name holds", () => {
+    for (const name of ["Lunch (with Ana)", "Party :)"])
+      expect(speakable(`On [Friday](event:2026-12-18 "${name}") ok.`)).toBe("On Friday ok.");
+  });
+
   it("closes an unterminated fence rather than swallowing the rest", () => {
     const out = speakable("Working on it:\n\n```sh\nnpm test");
     expect(out).toContain("Working on it");

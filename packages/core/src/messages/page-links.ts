@@ -3,9 +3,10 @@ import type { MessageBlock } from "@rakazo/contracts";
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
 // A phone number or date the bot marked for the mobile app, with the event's name in quotes;
 // everywhere else it is only its words.
-const MARK = /\((?:phone|event):(?:"(?:\\.|[^"\\\n])*"|[^()"\\\n])*\)/y;
+const MARK = /\((?:phone|event):(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
+const BLANK_LINE = /\n[ \t\r]*\n/g;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
-const ESCAPABLE = /[!-/:-@[-`{-~]/;
+const ESCAPED = /\\([!-/:-@[-`{-~])/g;
 
 type FenceContainer = { end: number; later?: Record<"`" | "~", number[]> };
 
@@ -93,18 +94,31 @@ function codeSkips(text: string): Int32Array {
   return skipTo;
 }
 
-/**
- * `[title](page:<id>)` links as their titles, in one linear pass so no input can make it slow.
- * With `link`, each is written as it returns instead, and with null they stay links. The bot's
- * phone and date marks always become their words. Code spans and fenced blocks are left as written.
- */
-export function pageLinksAsTitles(
-  text: string,
-  link?: ((page: { id: string; title: string }) => string) | null,
-): string {
+/** Where each `open` closes, in one pass that skips escaped characters. */
+export function closerAt(text: string, open: string, close: string): Array<number | undefined> {
+  const closeAt: Array<number | undefined> = Array.from({ length: text.length });
+  const stack: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (text[i] === open) stack.push(i);
+    else if (text[i] === close) {
+      const start = stack.pop();
+      if (start !== undefined) closeAt[start] = i;
+    }
+  }
+  return closeAt;
+}
+
+type AppLink = { start: number; end: number; title: string; pageId?: string };
+
+/** The page links and marks outside code, in one linear pass so no input can make it slow. */
+function* appLinks(text: string): Generator<AppLink> {
   const skips = text.includes("`") || text.includes("~~~") ? codeSkips(text) : null;
-  let out = "";
-  let copied = 0;
+  const closers = closerAt(text, "[", "]");
+  let paragraphEnd = -1;
   let at = 0;
   while (at < text.length) {
     const char = text[at];
@@ -117,41 +131,55 @@ export function pageLinksAsTitles(
       at = skips?.[at] || at + 1;
       continue;
     }
-    if (char !== "[") {
+    const close = char === "[" ? closers[at] : undefined;
+    if (close === undefined || text[close + 1] !== "(") {
       at += 1;
       continue;
     }
-    let end = at + 1;
-    let title = "";
-    let closed = false;
-    while (end < text.length) {
-      const next = text[end]!;
-      if (next === "\\" && ESCAPABLE.test(text[end + 1] ?? "")) {
-        title += text[end + 1];
-        end += 2;
-      } else if (next === "]") {
-        closed = true;
-        break;
-      } else if (next === "[" || next === "\n") {
-        break;
-      } else {
-        title += next;
-        end += 1;
-      }
+    if (paragraphEnd < at) {
+      BLANK_LINE.lastIndex = at;
+      paragraphEnd = BLANK_LINE.exec(text)?.index ?? text.length;
     }
-    const page =
-      closed && link !== null ? PAGE_ID.exec(text.slice(end + 1, end + 2 + 6 + 64 + 1)) : null;
-    MARK.lastIndex = end + 1;
-    const found = page ?? (closed ? MARK.exec(text) : null);
-    if (found) {
-      out += text.slice(copied, at) + (page && link ? link({ id: page[1]!, title }) : title);
-      at = end + 1 + found[0].length;
-      copied = at;
-    } else {
-      at = closed ? end + 1 : end;
+    const page = PAGE_ID.exec(text.slice(close + 1, close + 2 + 6 + 64 + 1));
+    MARK.lastIndex = close + 1;
+    const target = page ?? MARK.exec(text);
+    const end = close + 1 + (target?.[0].length ?? 0);
+    if (!target || end > paragraphEnd) {
+      at += 1;
+      continue;
     }
+    const title = text.slice(at + 1, close).replace(ESCAPED, "$1");
+    yield { start: at, end, title, pageId: page?.[1] };
+    at = end;
+  }
+}
+
+/**
+ * `[title](page:<id>)` links as their titles. With `link`, each is written as it returns instead,
+ * and with null they stay links. The bot's phone and date marks always become their words. Code
+ * spans and fenced blocks are left as written.
+ */
+export function pageLinksAsTitles(
+  text: string,
+  link?: ((page: { id: string; title: string }) => string) | null,
+): string {
+  let out = "";
+  let copied = 0;
+  for (const { start, end, title, pageId } of appLinks(text)) {
+    if (pageId && link === null) continue;
+    out += text.slice(copied, start) + (pageId && link ? link({ id: pageId, title }) : title);
+    copied = end;
   }
   return out + text.slice(copied);
+}
+
+/** Where to cut the text at `offset` or before, so that no page link or mark is left half. */
+export function outsideLink(text: string, offset: number): number {
+  for (const { start, end } of appLinks(text)) {
+    if (start >= offset) break;
+    if (end > offset) return start;
+  }
+  return offset;
 }
 
 /** Each page once, first place kept: a list that shifted between reads can repeat one. */

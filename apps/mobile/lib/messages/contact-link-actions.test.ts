@@ -55,6 +55,27 @@ it("shows everyone an email link writes to", async () => {
   expect(menu.offer).toHaveBeenCalledExactlyOnceWith(`Send an email to ${everyone}`);
 });
 
+it("opens an email link to nobody at once, without a menu", async () => {
+  const menu = open("mailto:?subject=Look");
+  expect(menu.rows).toBeUndefined();
+  await Promise.resolve();
+  expect(menu.openURL).toHaveBeenCalledExactlyOnceWith("mailto:?subject=Look");
+});
+
+it.each([
+  ["tel:+1%20415%20555%200100", "+1 415 555 0100", "+1%20415%20555%200100"],
+  ["tel:+1415?body=Hi#2", "+1415?body=Hi#2", "+1415%3Fbody=Hi%232"],
+  ["tel:+1%zz415", "+1%zz415", "+1%25zz415"],
+])("reads the number in %s, and calls and texts what it shows", async (url, number, target) => {
+  const menu = open(url);
+  expect(menu.title).toBe(number);
+  await menu.press();
+  expect(menu.openURL.mock.calls).toEqual([[`tel:${target}`], [`sms:${target}`]]);
+  expect(decodeURIComponent(target)).toBe(number);
+  expect(menu.copy).toHaveBeenCalledExactlyOnceWith(number);
+  expect(menu.offer).toHaveBeenCalledExactlyOnceWith(`Call ${number}`);
+});
+
 it("leaves the bot out where the chat is not with one bot", () => {
   expect(open("tel:+1415", { oneBot: false }).rows).toEqual(["Call", "Message", "Copy"]);
   expect(open("mailto:a@example.test", { oneBot: false }).rows).toEqual(["Send email", "Copy"]);
@@ -119,5 +140,7 @@ it("reports an action that fails, and has no menu for a date that does not exist
   menu.openURL.mockRejectedValueOnce(new Error("No app"));
   await menu.press("Call");
   expect(menu.failed).toHaveBeenCalledOnce();
-  expect(open("event:2026-02-31").title).toBeUndefined();
+  const missing = open("event:2026-02-31");
+  expect(missing.title).toBeUndefined();
+  expect(missing.failed).toHaveBeenCalledOnce();
 });

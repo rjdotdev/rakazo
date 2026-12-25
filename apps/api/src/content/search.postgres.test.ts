@@ -208,6 +208,33 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       expect(await messageIds(on.prisma, "归档期")).toEqual([target.id]);
     }));
 
+  it("finds a real word behind many marks, and a phrase that runs into one", () =>
+    system(async () => {
+      const marked =
+        'Dentist on [Friday, 3 pm](event:2026-12-18T15:00 "Tooth check :)") is booked, ring [+1 415 555 0177](phone:+14155550177) now.';
+      for (const [db, word, firstSeq] of [
+        [off, "phone", 30_000],
+        [on, "event", 40_000],
+      ] as const) {
+        const target = await say(db.prisma, `Your new ${word} arrives today.`);
+        await db.prisma.message.createMany({
+          data: Array.from({ length: 501 }, (_, index) => ({
+            threadId,
+            seq: firstSeq + index,
+            role: "bot",
+            botId,
+            blocks: [{ kind: "text", text: marked }],
+            createdAt: new Date(target.createdAt.getTime() + index + 1),
+          })),
+        });
+        for (const reader of [off, on])
+          expect(await messageIds(reader.prisma, word), word).toEqual([target.id]);
+        for (const phrase of ["Dentist on Friday", "3 pm is booked", "Ring +1 415 555 0177 now"])
+          expect(await messageIds(db.prisma, phrase), phrase).not.toEqual([]);
+        await db.prisma.message.deleteMany({ where: { threadId, seq: { gte: firstSeq } } });
+      }
+    }));
+
   it("keeps the stored index small for an 84,000-character mixed run and finds its tail", () =>
     system(async () => {
       const dense = Array.from({ length: 12_000 }, (_, index) => `中${100_000 + index}`).join("");

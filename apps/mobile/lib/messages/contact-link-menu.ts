@@ -45,8 +45,8 @@ export function useContactLinkMenu(oneBot: boolean) {
         },
         eventTitle,
       );
-      if (!menu) return failed();
-      presentMessageActionSheet({ ...menu, cancel: t`Cancel`, more: t`More`, colorScheme });
+      if (menu)
+        presentMessageActionSheet({ ...menu, cancel: t`Cancel`, more: t`More`, colorScheme });
     },
     [t, locale, colorScheme, offer],
   );

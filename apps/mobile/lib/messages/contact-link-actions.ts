@@ -18,7 +18,10 @@ type Phone = {
   failed: () => void;
 };
 
-/** The menu for a phone number, email address or date link, titled with what the link holds. */
+/**
+ * The menu for a phone number, email address or date link, titled with what the link holds.
+ * None for a date that does not exist, or for an email link to nobody, which opens at once.
+ */
 export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) {
   const { offer, openURL } = phone;
   const action = (text: string, run: () => unknown) => ({
@@ -31,7 +34,7 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
   if (scheme === "event") {
     const [day = "", time] = value.split("T");
     const startsAt = buildStartsAtIso(day, time ?? "", !time);
-    if (!startsAt) return undefined;
+    if (!startsAt) return void phone.failed();
     const start = new Date(startsAt);
     return {
       title: start.toLocaleString(phone.locale, {
@@ -54,10 +57,12 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
   }
   if (scheme === "mailto") {
     const recipients = emailRecipients(value);
+    const send = action(t`Send email`, () => openURL(url));
+    if (!recipients) return send.onPress();
     return {
       title: recipients,
       actions: [
-        action(t`Send email`, () => openURL(url)),
+        send,
         action(t`Copy`, () => phone.copy(recipients)),
         ...(offer
           ? [action(t`Email with Bot`, () => offer(t`Send an email to ${recipients}`))]
@@ -65,15 +70,27 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
       ],
     };
   }
+  const number = decoded(value);
+  // Encoded again, so nothing in the number can end it early or fill in a text message.
+  const target = () => encodeURI(number).replace(/[#?]/g, encodeURIComponent);
   return {
-    title: value,
+    title: number,
     actions: [
-      action(t`Call`, () => openURL(`tel:${value}`)),
-      action(t`Message`, () => openURL(`sms:${value}`)),
-      action(t`Copy`, () => phone.copy(value)),
-      ...(offer ? [action(t`Call with Bot`, () => offer(t`Call ${value}`))] : []),
+      action(t`Call`, () => openURL(`tel:${target()}`)),
+      action(t`Message`, () => openURL(`sms:${target()}`)),
+      action(t`Copy`, () => phone.copy(number)),
+      ...(offer ? [action(t`Call with Bot`, () => offer(t`Call ${number}`))] : []),
     ],
   };
+}
+
+/** The text a link holds, as written when its encoding is broken. */
+function decoded(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 /** Opens the phone's event editor, asking for calendar access first where it needs that. */

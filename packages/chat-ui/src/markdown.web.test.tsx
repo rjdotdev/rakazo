@@ -1075,6 +1075,14 @@ describe("web markdown streaming", () => {
     });
   });
 
+  it("shows only the words of a marked date while its link arrives", () => {
+    const html = renderToStaticMarkup(
+      <ChatMarkdown streaming>{'See you [Friday](event:2026-12-18T15:00 "Dent'}</ChatMarkdown>,
+    );
+    expect(html).toContain("Friday");
+    expect(html).not.toMatch(/event:|Dent|\[/);
+  });
+
   it("keeps a streamed table's sort when text before it changes", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const table = "| Item | Qty |\n| --- | --- |\n| a | 2 |\n| b | 1 |";

@@ -39,7 +39,7 @@ import {
 import { CheckIcon, CopyIcon, GlobeIcon, ImageIcon } from "./icons";
 import type { ChatMarkdownProps, TrustedLinkSites } from "./markdown";
 import {
-  closeUnterminatedFence,
+  closeUnterminated,
   inlineMarkdownImageSrc,
   isProseFence,
   LinkFaviconsPausedContext,
@@ -879,7 +879,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   source: string;
   streaming: boolean;
 }) {
-  const parsed = streaming ? closeUnterminatedFence(source) : source;
+  const parsed = streaming ? closeUnterminated(source) : source;
   return (
     <StreamingSourceContext.Provider value={streaming ? source : undefined}>
       <MarkdownTableSourceContext.Provider value={parsed}>

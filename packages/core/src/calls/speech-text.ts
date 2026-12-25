@@ -1,5 +1,6 @@
 import type { MessageBlock } from "@rakazo/contracts";
 import { feedbackReceiptText } from "../messages/message-text.js";
+import { pageLinksAsTitles } from "../messages/page-links.js";
 import { productTextLines } from "../messages/product-text.js";
 import { isToolActivityBlock } from "../runs/tool-activity.js";
 
@@ -133,7 +134,7 @@ function stripSingleEmphasis(text: string): string {
  */
 export function speakable(input: string): string {
   if (!input) return "";
-  let text = input;
+  let text = pageLinksAsTitles(input, null);
 
   text = text.replace(/```([^\n]*)\n[\s\S]*?(?:```|$)/g, (_m, fence: string) =>
     describeCodeBlock(fence),

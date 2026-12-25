@@ -36,6 +36,24 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
+/** A phone or date mark after its words, as JSONB text holds it (quotes escaped). */
+const MARK_TARGET = String.raw`\]\((?:phone|event):(?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+
+/**
+ * Matches a stored message on the words people see, so marks neither fill the row limit nor
+ * split a phrase. Dropping every "[" along with the marks is far cheaper than pairing brackets,
+ * and `matchesSearchQuery` still decides. OFFSET 0 keeps Postgres from casting the blocks twice.
+ */
+function plaintextMatch(query: string): Prisma.Sql {
+  const holds = (text: string) => `%${escapeJsonSearchWildcards(text)}%`;
+  return Prisma.sql`(
+    SELECT CASE WHEN content LIKE '%](phone:%' OR content LIKE '%](event:%'
+      THEN replace(regexp_replace(content, ${MARK_TARGET}, '', 'g'), '[', '')
+        ILIKE ${holds(query.replaceAll("[", ""))}
+      ELSE content ILIKE ${holds(query)} END
+    FROM (SELECT m.blocks::text AS content OFFSET 0) message)`;
+}
+
 interface MessageMatch {
   sql: Prisma.Sql;
   pairs?: Prisma.Sql;
@@ -48,7 +66,7 @@ async function messageMatch(
   spaceId: string,
   query: string,
 ): Promise<MessageMatch> {
-  const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
+  const plaintext = plaintextMatch(query);
   const encryption = contentEncryptionOf(prisma);
   if (!encryption) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
   const [prefixTokens, pairTokens] = await Promise.all([
