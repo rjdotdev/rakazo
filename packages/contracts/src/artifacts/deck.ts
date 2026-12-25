@@ -15,7 +15,13 @@ const bullets = z.array(line(500).min(1)).min(1).max(10);
 
 const DeckSlideSchema = z.discriminatedUnion("layout", [
   z.strictObject({ layout: z.literal("title"), title, text: line(300).optional() }),
-  z.strictObject({ layout: z.literal("bullets"), title, bullets }),
+  z.strictObject({ layout: z.literal("section"), title, text: line(300).optional() }),
+  z.strictObject({
+    layout: z.literal("bullets"),
+    title,
+    bullets,
+    right: bullets.optional().describe("A second column."),
+  }),
   z.strictObject({
     layout: z.literal("picture"),
     title,

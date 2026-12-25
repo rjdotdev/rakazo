@@ -1,6 +1,7 @@
 import type { Deck } from "@rakazo/contracts/deck";
 import { DeckSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
+import { crc32 } from "../agent-import/archive.js";
 import type { PlacedSlide } from "./deck.js";
 import { CELL_MARGIN, SLIDE } from "./deck.js";
 import { bulletIndent, lineHeight, paragraphGap } from "./deck-text.js";
@@ -122,7 +123,7 @@ export async function writeDeckFile(
     ),
   );
   parts[DATA_PART] = strToU8(
-    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><deck xmlns="urn:rakazo:deck">${data}</deck>`,
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><deck xmlns="urn:rakazo:deck" checksum="${checksum(parts, data)}">${data}</deck>`,
   );
   return zipSync(parts);
 }
@@ -132,7 +133,7 @@ export function readDeckFile(
   bytes: Uint8Array,
 ): { deck: Deck; pictures: Record<string, Pick<DeckPicture, "mimeType" | "bytes">> } | undefined {
   try {
-    // A bot can send on a zip from anyone, so no more than a limit is unpacked.
+    // Anyone can upload a zip, so no more than a limit is unpacked.
     let left = UNPACKED_MAX_BYTES;
     const parts = unzipSync(bytes, {
       filter: ({ originalSize }) => {
@@ -140,9 +141,12 @@ export function readDeckFile(
         return left >= 0;
       },
     });
-    const [, data] = /^<\?xml[^>]*><deck xmlns="urn:rakazo:deck">([^<]*)<\/deck>$/.exec(
-      strFromU8(parts[DATA_PART]!),
-    )!;
+    const [, saved, data] =
+      /^<\?xml[^>]*><deck xmlns="urn:rakazo:deck" checksum="(\w+)">([^<]*)<\/deck>$/.exec(
+        strFromU8(parts[DATA_PART]!),
+      )!;
+    // Edits made outside make_deck are not in the data, and would be lost with the next change.
+    if (saved !== checksum(parts, data!)) return undefined;
     const deck = DeckSchema.parse(JSON.parse(data!));
     const pictures: Record<string, Pick<DeckPicture, "mimeType" | "bytes">> = {};
     for (const [index, slide] of deck.slides.entries()) {
@@ -158,4 +162,12 @@ export function readDeckFile(
   } catch {
     return undefined;
   }
+}
+
+/** A checksum of the whole file apart from the data part, which holds it. */
+function checksum(parts: Record<string, Uint8Array>, data: string): string {
+  let sums = data;
+  for (const [name, bytes] of Object.entries(parts))
+    if (name !== DATA_PART) sums += `${name} ${crc32(bytes)}`;
+  return crc32(strToU8(sums)).toString(16);
 }

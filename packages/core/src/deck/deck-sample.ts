@@ -1,11 +1,10 @@
 import { escapeXml } from "../plot/plot-spec.js";
 import type { DeckShape, PlacedSlide } from "./deck.js";
-import { SLIDE } from "./deck.js";
+import { CELL_MARGIN, SLIDE } from "./deck.js";
 import { bulletIndent, lineHeight, paragraphGap, textWidth } from "./deck-text.js";
 
-const GAP = 60;
-/** Height of the row of names, which must be readable at the width of a phone. */
-const NAME = 260;
+/** Above, between and below the slides; two slides make the 2:3 picture mobile shows uncropped. */
+const GAP = 120;
 // The server's font is wider than the file's Arial, so its letters are drawn smaller to keep the
 // file's lines.
 const SCALE = { regular: 0.86, bold: 0.82 };
@@ -14,19 +13,14 @@ const SCALE = { regular: 0.86, bold: 0.82 };
 const DRAWABLE =
   /^(?:(?![\u3000-\u303f\uff00-\uffef]|\p{Emoji_Presentation})[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}])*$/u;
 
-/** One picture with a column of slides for each style, under its name. */
-export function deckSampleSvg(looks: { name: string; slides: PlacedSlide[] }[]): string {
-  const width = looks.length * (SLIDE.w + GAP) + GAP;
-  const height = NAME + looks[0]!.slides.length * (SLIDE.h + GAP);
-  const drawn = looks.map(({ name, slides }, column) => {
-    const x = GAP + column * (SLIDE.w + GAP);
-    const under = slides.map(
-      ({ background, rtl, shapes }, index) =>
-        `<g transform="translate(${x} ${NAME + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, rtl)).join("")}</g>`,
-    );
-    return `<text x="${x + SLIDE.w / 2}" y="${NAME - 80}" text-anchor="middle" font-size="150" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text>${under.join("")}`;
-  });
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width / 2}" height="${height / 2}" viewBox="0 0 ${width} ${height}" font-family="DejaVu Sans, sans-serif">${drawn.join("")}</svg>`;
+/** One style's sample as an SVG: the slides under each other, with the style's name below. */
+export function deckSampleSvg(slides: PlacedSlide[], name: string): string {
+  const height = slides.length * (SLIDE.h + GAP) + GAP;
+  const drawn = slides.map(
+    ({ background, rtl, shapes }, index) =>
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, rtl)).join("")}</g>`,
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="DejaVu Sans, sans-serif">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
 }
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */
@@ -47,9 +41,32 @@ function drawLine(
 }
 
 function drawShape(shape: DeckShape, rtl: boolean): string {
-  if (shape.kind !== "text") {
+  if (shape.kind === "rect" || shape.kind === "picture") {
     const color = shape.kind === "rect" ? shape.color : "9AA5B5";
     return `<rect x="${shape.x}" y="${shape.y}" width="${shape.w}" height="${shape.h}" fill="#${color}"/>`;
+  }
+  let out = "";
+  if (shape.kind === "table") {
+    let y = shape.y;
+    for (const row of shape.rows) {
+      let x = shape.x;
+      for (const [column, cell] of row.cells.entries()) {
+        const w = shape.colW[column]!;
+        out += `<rect x="${x}" y="${y}" width="${w}" height="${row.h}" fill="#${cell.fill}"/>`;
+        for (const [index, line] of cell.lines.entries())
+          out += drawLine(
+            line,
+            rtl ? x + w - CELL_MARGIN.x : x + CELL_MARGIN.x,
+            y + CELL_MARGIN.y + index * lineHeight(shape.size),
+            shape.size,
+            cell,
+            rtl,
+          );
+        x += w;
+      }
+      y += row.h;
+    }
+    return out;
   }
   const { size, paragraphs, bulleted } = shape;
   const start = rtl ? shape.x + shape.w : shape.x;
@@ -59,7 +76,6 @@ function drawShape(shape: DeckShape, rtl: boolean): string {
     (paragraphs.length - 1) * paragraphGap(size);
   const spare = { top: 0, middle: 0.5, bottom: 1 }[shape.align] * (shape.h - used);
   let y = shape.y + spare;
-  let out = "";
   for (const { lines } of paragraphs) {
     if (bulleted) out += drawLine("•", start, y, size, shape, rtl);
     for (const line of lines) {

@@ -1,3 +1,4 @@
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { Deck } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
@@ -11,7 +12,13 @@ import { plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { postFile, settledByOtherAttempt } from "./run-tools-files.js";
+import type { AttachmentBlock } from "./run-tools-files.js";
+import {
+  artifactGroupId,
+  postFile,
+  saveWorkspaceFile,
+  settledByOtherAttempt,
+} from "./run-tools-files.js";
 import {
   parsePageImageSources,
   preparePageImages,
@@ -75,12 +82,13 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
 async function savedDeck(ctx: RunContext, artifactId: string) {
   const row = await ctx.deps.prisma.artifact.findFirst({
     where: reachableFiles(ctx, [artifactId]),
-    select: { name: true, runId: true, storageKey: true },
+    select: { name: true, storageKey: true, size: true },
   });
   if (!row) return { error: "No chat file with that artifactId." };
-  // A file without a run is a person's upload; edits they made are not in the data the deck keeps.
   const saved =
-    row.runId && readDeckFile(await ctx.deps.artifacts!.get(row.storageKey, ctx.context));
+    row.size <= (ctx.deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)
+      ? readDeckFile(await ctx.deps.artifacts!.get(row.storageKey, ctx.context))
+      : undefined;
   if (!saved)
     return {
       error:
@@ -92,15 +100,20 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
 async function postSamples(ctx: RunContext, call: ToolCall, slides: Deck["slides"]) {
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
-  const looks = DECK_STYLES.map((style) => ({
-    name: style,
-    ...placeDeck({ style, slides: slides.slice(0, SAMPLE_SLIDES) }),
-  }));
-  // Every style has the same boxes, so what does not fit is the same in each.
-  const { problems } = looks[0]!;
-  if (problems.length) return call.finish({ error: "Nothing was sent.", problems });
-  const file = { path: "Slide samples.png", bytes: await plotSvgToPng(deckSampleSvg(looks)) };
-  return postFile(ctx, call, file, () => ({ ok: true, samples: DECK_STYLES }));
+  const samples: { path: string; bytes: Uint8Array }[] = [];
+  for (const style of DECK_STYLES) {
+    const placed = placeDeck({ style, slides: slides.slice(0, SAMPLE_SLIDES) });
+    if (placed.problems.length)
+      return call.finish({ error: "Nothing was sent.", problems: placed.problems });
+    const bytes = await plotSvgToPng(deckSampleSvg(placed.slides, style));
+    samples.push({ path: `Slide sample ${style}.png`, bytes });
+  }
+  const last = samples.pop()!;
+  const blocks: AttachmentBlock[] = [];
+  const owner = { botId: ctx.bot.id, groupId: await artifactGroupId(ctx) };
+  for (const { path, bytes } of samples)
+    blocks.push((await saveWorkspaceFile(ctx, call, path, bytes, owner)).block);
+  return postFile(ctx, call, last, () => ({ ok: true, samples: DECK_STYLES }), blocks);
 }
 
 /** Every picture the slides name: newly given ones, or the ones the deck already holds. */

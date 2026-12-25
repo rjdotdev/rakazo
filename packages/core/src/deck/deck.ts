@@ -4,7 +4,7 @@ import { CHECKED_WIDTH, fitText, lineHeight, wrapText } from "./deck-text.js";
 /** Slide sizes and positions are in points. */
 export const SLIDE = { w: 960, h: 540 };
 type Box = { x: number; y: number; w: number; h: number };
-type Cell = { text: string; bold: boolean; color: string; fill: string };
+type Cell = { text: string; lines: string[]; bold: boolean; color: string; fill: string };
 export type DeckShape =
   | ({ kind: "rect"; color: string } & Box)
   | ({ kind: "picture"; name: string } & Box)
@@ -23,6 +23,7 @@ export type PlacedSlide = { background: string; rtl: boolean; shapes: DeckShape[
 type Look = {
   background: string;
   ink: string;
+  muted: string;
   accent: string;
   panel: string;
   cover: { background: string; ink: string; muted: string; shapes: (Box & { color: string })[] };
@@ -32,6 +33,7 @@ const LOOKS: Record<DeckStyle, Look> = {
   Clean: {
     background: "FFFFFF",
     ink: "1B2430",
+    muted: "4A5666",
     accent: "1F5FD0",
     panel: "EEF3FB",
     cover: {
@@ -45,6 +47,7 @@ const LOOKS: Record<DeckStyle, Look> = {
   Bold: {
     background: "141B34",
     ink: "FFFFFF",
+    muted: "C9D1EA",
     accent: "FFB23E",
     panel: "232D52",
     cover: {
@@ -58,6 +61,7 @@ const LOOKS: Record<DeckStyle, Look> = {
   Warm: {
     background: "FBF5EC",
     ink: "3A2A20",
+    muted: "6A5546",
     accent: "B4492D",
     panel: "F1E4D2",
     cover: {
@@ -122,19 +126,25 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
       shapes.push({ kind: "text", ...box, ...fit, bold, bulleted, align, color });
     };
 
-    if (slide.layout === "title") {
+    if (slide.layout === "title" || slide.layout === "section") {
       const { cover } = look;
-      shapes.push(...cover.shapes.map((shape) => ({ kind: "rect" as const, ...shape })));
+      const plain = slide.layout === "section";
+      const colors = plain ? { ink: look.ink, muted: look.muted } : cover;
+      shapes.push(
+        ...(plain
+          ? [{ kind: "rect" as const, x: 80, y: 128, w: 72, h: 8, color: look.accent }]
+          : cover.shapes.map((shape) => ({ kind: "rect" as const, ...shape }))),
+      );
       text("title", { x: 80, y: 150, w: 660, h: 170 }, [slide.title], [50, 42, 36], {
         bold: true,
-        color: cover.ink,
-        align: "bottom",
+        color: colors.ink,
+        align: plain ? "top" : "bottom",
       });
       if (slide.text)
         text("text", { x: 80, y: 332, w: 660, h: 92 }, [slide.text], [24, 20, 18], {
-          color: cover.muted,
+          color: colors.muted,
         });
-      return done(cover.background);
+      return done(plain ? look.panel : cover.background);
     }
 
     shapes.push({ kind: "rect", ...look.mark, color: look.accent });
@@ -145,7 +155,10 @@ export function placeDeck({ style, slides }: Deck): { slides: PlacedSlide[]; pro
     });
     const body = { color: look.ink, bulleted: true };
     if (slide.layout === "bullets") {
-      text("bullets", BODY_BOX, slide.bullets, BODY_SIZES, body);
+      if (slide.right) {
+        text("left column", LEFT_BOX, slide.bullets, BODY_SIZES, body);
+        text("right column", RIGHT_BOX, slide.right, BODY_SIZES, body);
+      } else text("bullets", BODY_BOX, slide.bullets, BODY_SIZES, body);
     } else if (slide.layout === "picture") {
       if (slide.bullets) text("bullets", LEFT_BOX, slide.bullets, BODY_SIZES, body);
       const box = slide.bullets ? RIGHT_BOX : BODY_BOX;
@@ -175,12 +188,13 @@ function placeTable(rows: string[][], look: Look): DeckShape | undefined {
       const bold = index === 0;
       let most = 1;
       const cells = row.map((text, column) => {
-        const width = (colW[column]! - 2 * CELL_MARGIN.x) * CHECKED_WIDTH;
-        const checked = wrapText(text, width, size, bold);
+        const width = colW[column]! - 2 * CELL_MARGIN.x;
+        const checked = wrapText(text, width * CHECKED_WIDTH, size, bold);
         tooWide ||= checked.tooWide;
         most = Math.max(most, checked.lines.length);
         return {
           text,
+          lines: wrapText(text, width, size, bold).lines,
           bold,
           color: bold ? look.background : look.ink,
           fill: bold ? look.accent : index % 2 ? look.panel : look.background,

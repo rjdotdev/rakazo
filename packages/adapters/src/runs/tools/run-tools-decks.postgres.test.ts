@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -144,13 +145,15 @@ postgres("make_deck (PostgreSQL)", () => {
   const title = { layout: "title", title: "Garden plan" };
   const slides = [title, { layout: "bullets", title: "Why", bullets: ["The roof is empty"] }];
 
-  it("posts one picture with a sample of each style", async () => {
+  it("posts one message with a sample of each style", async () => {
     expect(await makeDeck({ title: "Garden", slides })).toEqual({
       ok: true,
       samples: ["Clean", "Bold", "Warm"],
     });
     expect((await state()).messages).toEqual([
-      [expect.objectContaining({ kind: "image", name: "Slide samples.png" })],
+      ["Clean", "Bold", "Warm"].map((style) =>
+        expect.objectContaining({ kind: "image", name: `Slide sample ${style}.png` }),
+      ),
     ]);
   });
 
@@ -234,17 +237,27 @@ postgres("make_deck (PostgreSQL)", () => {
     });
   });
 
-  it("refuses a deck a person uploaded, which can hold their edits", async () => {
+  it("reads an untouched deck without a run, and refuses an edited or oversized one", async () => {
     const { artifactId } = await makeDeck({ title: "Sent", style: "Clean", slides });
-    const upload = await fixture(async () => {
-      const { id: _, ...sent } = await prisma.artifact.findUniqueOrThrow({
-        where: { id: artifactId },
-      });
-      return prisma.artifact.create({ data: { ...sent, name: "Edited.pptx", runId: null } });
-    });
-    expect(await makeDeck({ artifactId: upload.id })).toMatchObject({
-      error: expect.stringContaining("edited since"),
-    });
+    const { id: _, ...sent } = await fixture(() =>
+      prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } }),
+    );
+    const copy = async (change: Partial<typeof sent>) => {
+      const { id } = await fixture(() => prisma.artifact.create({ data: { ...sent, ...change } }));
+      return makeDeck({ artifactId: id });
+    };
+    expect(await copy({ runId: null })).toMatchObject({ style: "Clean", slides });
+
+    // Renames a part inside the file, as saving it in another program can.
+    const bytes = Buffer.from(await store.get(sent.storageKey, context()));
+    const edited = Buffer.from(
+      bytes.toString("latin1").replaceAll("docProps/app.xml", "docProps/new.xml"),
+      "latin1",
+    );
+    const stored = await store.put({ ...sent, bytes: edited }, context());
+    const refused = { error: expect.stringContaining("edited since") };
+    expect(await copy({ storageKey: stored.id })).toMatchObject(refused);
+    expect(await copy({ size: ATTACHMENT_MAX_BYTES + 1 })).toMatchObject(refused);
   });
 
   it("does not open another person's deck", async () => {
