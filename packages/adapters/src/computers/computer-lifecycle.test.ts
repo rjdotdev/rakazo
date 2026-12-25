@@ -2654,6 +2654,95 @@ describe("Team Computer wake", () => {
     },
   );
 
+  function withSetupScript() {
+    vi.mocked(planComputerStart).mockResolvedValueOnce({
+      size: "standard",
+      trial: false,
+      setupScript: "uv tool install ruff",
+    });
+  }
+  const launches = (harness: ReturnType<typeof wakeHarness>) =>
+    harness.execute.mock.calls.filter(([, request]) =>
+      request.argv.includes("uv tool install ruff"),
+    );
+
+  it("launches the setup script once the computer is stored as running, not on reuse", async () => {
+    const started = wakeHarness("stopped");
+    withSetupScript();
+    await boot(started);
+    expect(launches(started)).toHaveLength(1);
+    const [launched] = launches(started).map(
+      ([, request]) =>
+        started.execute.mock.invocationCallOrder[
+          started.execute.mock.calls.findIndex((call) => call[1] === request)
+        ]!,
+    );
+    const stored = vi.mocked(started.prisma.computer.updateMany).mock;
+    const activated = stored.calls.findIndex(([args]) => args.data.state === "running");
+    expect(launched).toBeGreaterThan(stored.invocationCallOrder[activated]!);
+
+    const reused = wakeHarness("running");
+    reused.sandbox.isRunning = async () => true;
+    withSetupScript();
+    await boot(reused);
+    expect(launches(reused)).toHaveLength(0);
+
+    const paused = wakeHarness("running");
+    paused.sandbox.isRunning = async () => {
+      throw new Error("unavailable");
+    };
+    paused.sandbox.isStopped = async () => true;
+    withSetupScript();
+    await boot(paused);
+    expect(launches(paused)).toHaveLength(1);
+  });
+
+  it.each(["desktop", "wuying"] as const)("never launches the setup script on %s", async (kind) => {
+    const harness = wakeHarness("stopped", undefined, { kind }, { kind });
+    withSetupScript();
+    await boot(harness);
+    expect(launches(harness)).toHaveLength(0);
+  });
+
+  it("never launches the setup script on a member's private computer", async () => {
+    const harness = wakeHarness("stopped", undefined, {}, { scope: "member" });
+    withSetupScript();
+    await boot(harness);
+    expect(launches(harness)).toHaveLength(0);
+  });
+
+  it.each(["fails", "throws", "hangs"])(
+    "starts the computer when the setup script launch %s",
+    async (how) => {
+      const harness = wakeHarness("stopped");
+      harness.execute.mockImplementation(async function* (_computer, request) {
+        if (request.argv.includes("uv tool install ruff")) {
+          if (how === "throws") throw new Error("unavailable");
+          // A provider may ignore the abort signal altogether.
+          if (how === "hangs") await new Promise(() => undefined);
+          yield { type: "exit" as const, code: 1 };
+        }
+        yield { type: "exit" as const, code: 0 };
+      });
+      const limit = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+      try {
+        withSetupScript();
+        const booted = boot(harness);
+        if (how === "hangs") {
+          await vi.waitFor(() => expect(launches(harness)).toHaveLength(1));
+          expect(timeout).toHaveBeenCalledWith(15_000);
+          limit.abort(new DOMException("timed out", "TimeoutError"));
+        }
+        await expect(booted).resolves.toMatchObject({ providerRef: "sandbox-1" });
+      } finally {
+        timeout.mockRestore();
+      }
+      expect(launches(harness)).toHaveLength(1);
+      expect(activation(harness)?.state).toBe("running");
+    },
+  );
+
   it("keeps an existing session when neither browser wake probe can confirm a stop", async () => {
     const harness = wakeHarness("running", undefined, {}, { hasOptionalBrowser: true });
     harness.sandbox.isRunning = harness.sandbox.isStopped = async () => {

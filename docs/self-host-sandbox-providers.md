@@ -159,6 +159,19 @@ to GitHub releases with HTTP range support and access to PyPI. It uses system fo
 Camouwolf is experimental. Security updates require updating the pinned recipe, and websites
 may still ask for verification or block access.
 
+Space owners can also save a **Setup script**: bash that runs in the background on every managed
+Linux computer in the space each time it starts, including a new or replaced one. Bots can
+start working before it finishes. It never runs on a person's own computer, or on a member's
+computer with a bot set to **Private per member**, which Space owners cannot reach.
+
+- It runs as the bots' own user, so bots can read it. Keep passwords and keys out of it. Some
+  computers, like Docker ones, have no root: `apt install` fails there, while `uv tool install`
+  works.
+- It stops after 30 minutes. Its output goes to `/tmp/rakazo-setup-script.log`.
+- It does not keep the computer awake. Sleep can cut a long install off; it starts again at the
+  next start, so let it skip what is already installed. Each start also stops anything the last
+  run left running.
+
 Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
 checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium
 there. Chrome can sign in to a Google account at the browser level and sync. Debian's Chromium has

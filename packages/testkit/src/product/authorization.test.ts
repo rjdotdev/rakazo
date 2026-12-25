@@ -117,6 +117,46 @@ describeWithDatabase("API authorization and resource isolation", () => {
     }
   });
 
+  it("lets only a Space owner read or change the setup script", async () => {
+    const cookie = await signup(app, `setup-owner-${stamp}@rakazo.test`, "Owner");
+    const peer = await signup(app, `setup-member-${stamp}@rakazo.test`, "Member");
+    const owner = await rpc<Actor>(app, cookie, "me");
+    const { userId } = await rpc<Actor>(app, peer, "me");
+    const { spaceId } = owner;
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: spaceId } });
+    const joined = { organizationId, userId, role: "member", createdAt: new Date() };
+    await db.member.create({ data: { id: `setup-org-${stamp}`, ...joined } });
+    await db.spaceMember.upsert({
+      where: { spaceId_userId: { spaceId, userId } },
+      create: { id: `setup-space-${stamp}`, spaceId, ...joined },
+      update: { role: "member" },
+    });
+    const bot = await rpc<Bot>(app, cookie, "bots/create", botInput("Setup"), spaceId);
+    const { computerId } = await db.bot.findUniqueOrThrow({ where: { id: bot.id } });
+    const read = (as: string) => rpc(app, as, "spaceSettings/setupScript", {}, spaceId);
+    const save = (script: string) =>
+      rpc(app, cookie, "spaceSettings/setSetupScript", { script }, spaceId);
+
+    expect(await read(cookie)).toEqual({ script: "" });
+    await save("uv tool install ruff\n");
+    expect((await planComputerStart(db, computerId!)).setupScript).toBe("uv tool install ruff\n");
+
+    expect(await read(peer)).toBeNull();
+    const refused = await raw(
+      app,
+      peer,
+      "spaceSettings/setSetupScript",
+      { script: "echo changed" },
+      spaceId,
+    );
+    expect(refused.status).toBe(403);
+    expect(await read(cookie)).toEqual({ script: "uv tool install ruff\n" });
+
+    await save(" \n");
+    expect(await read(cookie)).toEqual({ script: "" });
+    expect((await planComputerStart(db, computerId!)).setupScript).toBeUndefined();
+  });
+
   it("hides a bot's browser routing setting when its paired computer is revoked", async () => {
     const cookie = await signup(app, `browser-egress-${stamp}@rakazo.test`, "Owner");
     const owner = await rpc<Actor>(app, cookie, "me");
@@ -1068,6 +1108,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["autoReview/set"],
       ["spaceSettings/browser"],
       ["spaceSettings/setBrowser"],
+      ["spaceSettings/setupScript"],
+      ["spaceSettings/setSetupScript"],
       ["spaceSettings/overrides"],
       ["spaceSettings/setOverride"],
       ["spacePolicy/get"],

@@ -138,6 +138,24 @@ export function spacesRoutes(ctx: RouterContext) {
         await deps.events.publishSpaceChange?.(actor.spaceId, "browserRouting");
         return { ok: true as const };
       }),
+      setupScript: authed.spaceSettings.setupScript.handler(async ({ context: { actor } }) => {
+        if (!(await isSpaceOwner(deps.prisma, actor))) return null;
+        const space = await deps.prisma.space.findUniqueOrThrow({
+          where: { id: actor.spaceId },
+          select: { computerSetupScript: true },
+        });
+        return { script: space.computerSetupScript ?? "" };
+      }),
+      setSetupScript: authed.spaceSettings.setSetupScript.handler(
+        async ({ context: { actor }, input }) => {
+          await requireSpaceOwner(deps.prisma, actor);
+          await deps.prisma.space.update({
+            where: { id: actor.spaceId },
+            data: { computerSetupScript: input.script.trim() ? input.script : null },
+          });
+          return { ok: true as const };
+        },
+      ),
       overrides: authed.spaceSettings.overrides.handler(({ context }) =>
         spaceSettingOverrides(deps.prisma, context.actor),
       ),

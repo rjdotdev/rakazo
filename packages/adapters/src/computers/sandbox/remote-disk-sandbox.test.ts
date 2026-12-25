@@ -17,6 +17,7 @@ import type {
   RemoteDiskHomeRecords,
 } from "../../storage/home-remote-disk.js";
 import { RemoteDiskAgentHomeStore } from "../../storage/home-remote-disk.js";
+import { STOP_SETUP_SCRIPT } from "../computer-setup-script.js";
 import { checkpointComputerWorkspace, restoreComputerWorkspace } from "../computer-workspace.js";
 import { RemoteDiskSandbox } from "./remote-disk-sandbox.js";
 import { SandboxPausedError } from "./sandbox-errors.js";
@@ -333,6 +334,7 @@ describe("RemoteDiskSandbox", () => {
     const unmountCall = boat.executed.find((req) => req.argv[5] === "UNMOUNT_DISK");
     expect(unmountCall?.outsideWorkspace).toBe(true);
     expect(unmountCall?.argv[6]).toBe("/home/user/rakazo-home");
+    expect(unmountCall?.argv[3]).toContain(STOP_SETUP_SCRIPT);
     expect(disk.revoked).toContainEqual({ diskId: "dsk-1", tokenId: boatToken });
     expect(records.rows.get("home-1")?.mountTokenId).toBeNull();
 

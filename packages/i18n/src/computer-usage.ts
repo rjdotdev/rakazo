@@ -52,6 +52,18 @@ export function tierComputerSummary(offer: NonNullable<BillingStatus["byokTiers"
   return t`${hours} bot computer hours/month at Standard size · Up to ${size}`;
 }
 
+/** Short computer size label for plan cards and tier pickers. */
+export function tierComputerLabel(size: ComputerSize): string {
+  switch (size) {
+    case "standard":
+      return t`Standard computer`;
+    case "large":
+      return t`Large computer`;
+    case "xlarge":
+      return t`XL computer`;
+  }
+}
+
 /** The size's name with how many times faster than Standard it uses computer hours. */
 export function computerSizeLabel(size: ComputerSize): string {
   const rate = computerSizeUsageRate(size);
@@ -153,6 +165,14 @@ export function computerBrowserPicker(
         key === "default" ? null : setting.choices.find((choice) => choice.id === key)?.id;
       if (!change.pending && next !== undefined && next !== setting.current) change.run(next);
     },
+  };
+}
+
+export function setupScriptText() {
+  return {
+    label: t`Setup script`,
+    detail: t`Runs on every bot computer each time it starts, except in chats that are private per member. Bots can read it, so leave out passwords and keys. Some computers, like Docker ones, have no root, so apt install fails there.`,
+    failed: t`Could not save setup script`,
   };
 }
 
