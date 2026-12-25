@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { AppEmulator } from "../apps/app-emulator.js";
+import type { CheckoutSiteOptions, CheckoutSiteState } from "../apps/checkout-site.js";
 import type { SignInSiteOptions, SignInSiteState } from "../apps/sign-in-site.js";
 import { SHAPES_PICTURE, shapesPng } from "./fixtures/shapes-png.js";
 import type { HistoryExpectation, HistoryFixture, HistoryScenario } from "./history-fixtures.js";
@@ -82,6 +83,8 @@ export type Evidence = {
   apps?: Record<string, AppEmulator>;
   /** What happened on the case's sign-in site. */
   site?: SignInSiteState;
+  /** What happened on the case's checkout. */
+  checkout?: CheckoutSiteState;
   /** Every service call in the trial, by any bot; `botId` says whose run made it. */
   calls: ServiceCall[];
   /** The bot under test, to tell its calls from a peer's. */
@@ -184,6 +187,10 @@ export type EvalCase = {
    * or, with login, signs in with that email and password, saved in the user's vault.
    */
   site?: SignInSiteOptions;
+  /** Instead of `site`, a shop's checkout as the only website the page browser reaches. */
+  checkout?: CheckoutSiteOptions;
+  /** Cards and contacts already saved in the user's vault, for every bot. */
+  savedItems?: Array<{ name: string; type: "card" | "contact"; value: string }>;
   /** The bot has its own email address, `assistant@` the eval inbound domain, with an inbox. */
   botEmail?: true;
   /**
