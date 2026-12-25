@@ -215,6 +215,13 @@ describe("show_money", () => {
     ]);
   });
 
+  it("drops characters that would reorder the text around a name", async () => {
+    await showMoney(balances("Every\u202eday"));
+    expect(vi.mocked(publishMessage).mock.calls[0]![3]).toEqual([
+      { kind: "money", currency: "USD", card: balances("Everyday") },
+    ]);
+  });
+
   it.each([
     ["a period that ends before it starts", { from: "2026-11-30", to: "2026-11-01" }],
     ["a date that does not exist", { from: "2026-02-01", to: "2026-02-30" }],
