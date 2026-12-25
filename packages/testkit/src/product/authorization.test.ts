@@ -1107,8 +1107,6 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["autoReview/get"],
       ["autoReview/set"],
       ["spaceSettings/browser"],
-      ["spaceSettings/setupScript"],
-      ["spaceSettings/setSetupScript", { script: "" }],
       ["spaceSettings/setBrowser"],
       ["spaceSettings/setupScript"],
       ["spaceSettings/setSetupScript"],
