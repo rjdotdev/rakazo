@@ -650,11 +650,17 @@ describe("inbound webhook HTTP route", () => {
       signal: expect.any(AbortSignal),
     });
     expect(unsure.started).toHaveBeenCalledOnce();
-    expect((await deliver(described, true)).started).toHaveBeenCalledOnce();
+    // The run hears that nobody judged its event, and what to judge it by.
+    expect(unsure.started.mock.calls[0]?.[0].prompt).toMatch(
+      /check of this event gave no answer.*"[^"]+": a customer complaint.*Inbound webhook payload:/s,
+    );
+    const fitting = await deliver(described, true);
+    expect(fitting.started).toHaveBeenCalledOnce();
+    expect(fitting.started.mock.calls[0]?.[0].prompt).not.toContain("gave no answer");
     expect((await deliver(described, false)).started).not.toHaveBeenCalled();
   });
 
-  it("starts routines with and without a description in one delivery", async () => {
+  it("starts a plain routine without waiting for another's check", async () => {
     const described = {
       ...WEBHOOK_ROUTINE,
       id: "described",
@@ -662,16 +668,23 @@ describe("inbound webhook HTTP route", () => {
       eventFilters: { webhook: { description: "a customer complaint" } },
     };
     const deps = createDeps({ routines: [WEBHOOK_ROUTINE, described] });
-    const eventJudge = { fits: async () => true };
-    await mount({ ...deps, eventJudge }).request("/api/v1/bots/bot-1/webhook", {
+    const answer = deferred<boolean>();
+    const fits = vi.fn(() => answer.promise);
+    const request = mount({ ...deps, eventJudge: { fits } }).request("/api/v1/bots/bot-1/webhook", {
       method: "POST",
-      headers: { authorization: `Bearer ${SECRET}` },
+      headers: { authorization: `Bearer ${SECRET}`, "idempotency-key": "delivery-1" },
       body: "My order never came",
     });
+    await vi.waitFor(() => expect(fits).toHaveBeenCalledOnce());
     expect(deps.sendUserMessage).toHaveBeenCalledOnce();
-    const { prompt } = deps.sendUserMessage.mock.calls[0]![0];
-    expect(prompt).toContain('Run routine "Complaints"');
-    expect(prompt).toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
+    expect(deps.sendUserMessage.mock.calls[0]?.[0].prompt).not.toContain("Complaints");
+
+    answer.resolve(true);
+    expect((await request).status).toBe(200);
+    expect(deps.sendUserMessage).toHaveBeenCalledTimes(2);
+    const checked = deps.sendUserMessage.mock.calls[1]?.[0];
+    expect(checked.prompt).toContain('Run routine "Complaints"');
+    expect(checked.prompt).not.toContain(`Run routine "${WEBHOOK_ROUTINE.name}"`);
   });
 
   it("answers the sender within 5 seconds when the check does not", async () => {

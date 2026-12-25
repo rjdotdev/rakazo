@@ -372,6 +372,8 @@ export async function deliverWebhookEvent(
       thinkingLevel: string | null;
     }>;
     source: InboundSource;
+    /** Said to the run between its routines and the event. */
+    note?: string;
     idempotencyKey?: string;
     /** Messaging wakes share the live chat thread; keep a separate webhook run. */
     allowParallelRun?: boolean;
@@ -394,6 +396,7 @@ export async function deliverWebhookEvent(
         ? [
             ...routines.map(inboundRoutineBlock),
             "",
+            ...(input.note ? [input.note, ""] : []),
             input.source === "github"
               ? "Inbound GitHub event metadata:"
               : input.source === "messaging"

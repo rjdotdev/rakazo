@@ -1,6 +1,10 @@
 import { SecretStoreUnavailableError } from "@rakazo/adapter-kit";
 import type { AppTriggerService } from "@rakazo/adapters";
-import { routinesFittingEvent, storedRoutinesStartedBy } from "@rakazo/adapters";
+import {
+  routinesFittingEvent,
+  splitDescribedRoutines,
+  storedRoutinesStartedBy,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { INBOUND_ROUTINE_MAX } from "@rakazo/core";
 import { hasValidBearerToken } from "@rakazo/core/node/secrets-guard";
@@ -105,22 +109,14 @@ export function mountWebhookHttpRoutes(
     const contentType = c.req.header("content-type");
     const payload = parseWebhookPayload(raw, contentType);
     // Narrowed before the cap, so routines this delivery does not start never crowd out one it does.
-    const webhookRoutines = await routinesFittingEvent(
-      deps.eventJudge,
-      target.bot,
+    const { plain, described } = splitDescribedRoutines(
       storedRoutinesStartedBy(
         candidates,
         "webhook",
         webhookRoutineEvent(raw, contentType, payload),
       ),
       "webhook",
-      payload,
-      INBOUND_ROUTINE_MAX,
     );
-    if (webhookRoutines.length === 0) {
-      return c.json({ ok: true, ignored: true });
-    }
-    const eventPrompt = formatWebhookPrompt(payload);
 
     // A payload id often names the resource, not the delivery, so only byte-identical retries collapse.
     // A signed delivery is deduplicated on the id its signature covers, never on a header a replay could change.
@@ -133,16 +129,34 @@ export function mountWebhookHttpRoutes(
       (typeof payload.id === "string" || typeof payload.event_id === "string" ? raw : "") ||
       undefined;
 
-    return webhookDeliveryResponse(
-      c,
-      deliverWebhookEvent(deps, target, {
-        prompt: eventPrompt,
-        routines: webhookRoutines,
-        source: "webhook",
-        idempotencyKey,
-        ownerChat: true,
-      }),
-    );
+    const delivery = {
+      prompt: formatWebhookPrompt(payload),
+      source: "webhook" as const,
+      ownerChat: true,
+    };
+    // Routines without a description start before the others' check. The sender hears back after
+    // both, so a failed check or start is an error it can retry.
+    const start = async () => {
+      const started = plain.length
+        ? await deliverWebhookEvent(deps, target, {
+            ...delivery,
+            routines: plain.slice(0, INBOUND_ROUTINE_MAX),
+            idempotencyKey,
+          })
+        : undefined;
+      const fitting = await routinesFittingEvent(
+        deps.eventJudge,
+        target.bot,
+        described,
+        { source: "webhook", key: idempotencyKey, payload },
+        INBOUND_ROUTINE_MAX,
+      );
+      const checked = fitting.routines.length
+        ? await deliverWebhookEvent(deps, target, { ...delivery, ...fitting })
+        : undefined;
+      return started ?? checked ?? { ok: true as const, ignored: true as const };
+    };
+    return webhookDeliveryResponse(c, start());
   });
 
   mountGithubWebhookRoute(app, deps, secretCache);

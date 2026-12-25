@@ -205,7 +205,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     expect(saved).toMatchObject([{ verified: true, subject: "Hello", spaceId: owner.spaceId }]);
   });
 
-  it("starts nothing on mail that does not fit a routine's description", async () => {
+  it("checks mail against a routine's description, after starting routines without one", async () => {
     const owner = await signup(`mary-${suffix}@example.test`);
     const target = await bot(owner);
     const helper = name("support");
@@ -229,6 +229,7 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
       seq: 1,
     }));
     const fits = vi.fn(async (_question: { event: string }): Promise<boolean | undefined> => false);
+    const sender = `colleague-${suffix}@example.test`;
     const deliver = (key: string, subject: string) =>
       runAsSystem("test inbound email", () =>
         receiveBotEmail(
@@ -241,15 +242,15 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
             secret: "unused",
             readEmail: async () => ({
               key: `<${key}-${suffix}@example.test>`,
-              from: { address: `colleague-${suffix}@example.test`, name: "" },
+              from: { address: sender, name: "N".repeat(600) },
               authenticated: true,
               senderAuthenticated: true,
               unauthenticatedReason: null,
               temporaryFailure: false,
               to: [`${helper}@${DOMAIN}`],
-              cc: [],
+              cc: ["team@example.test"],
               subject,
-              date: null,
+              date: "2026-12-25T09:00:00.000Z",
               text: "Hidden filler",
               wholeText: "Hidden filler",
               modelText: "See attached",
@@ -270,7 +271,11 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     await deliver("lunch", "Lunch on Friday?");
     expect(sendUserMessage).not.toHaveBeenCalled();
     // It judges what a run would read: the message without its hidden text, and its files.
-    expect(JSON.parse(fits.mock.calls[0]![0].event)).toMatchObject({
+    expect(JSON.parse(fits.mock.calls[0]![0].event)).toEqual({
+      from: `${"N".repeat(500)} <${sender}>`,
+      to: [`${helper}@${DOMAIN}`],
+      cc: ["team@example.test"],
+      date: "2026-12-25T09:00:00.000Z",
       subject: "Lunch on Friday?",
       text: "See attached",
       files: ["menu.pdf"],
@@ -279,6 +284,42 @@ describePostgres("bot email addresses (PostgreSQL)", () => {
     fits.mockResolvedValue(true);
     await deliver("complaint", "My order never came");
     expect(sendUserMessage).toHaveBeenCalledOnce();
+
+    // A routine without a description starts before another's check, in its own delivery.
+    await system.routine.create({
+      data: {
+        spaceId: owner.spaceId,
+        botId: target.id,
+        userId: owner.userId,
+        name: "every mail",
+        prompt: "File it.",
+        crons: [],
+        active: true,
+        emailSenders: "domain",
+      },
+    });
+    fits.mockImplementation(async () => {
+      expect(sendUserMessage).toHaveBeenCalledTimes(2);
+      return undefined;
+    });
+    await deliver("both", "Refund please");
+    const [plain, checked] = sendUserMessage.mock.calls
+      .slice(1)
+      .map(([sent]) => sent as { prompt: string; clientNonce: string });
+    expect(plain?.prompt).toMatch(/^Run routine "every mail"/);
+    expect(plain?.prompt).not.toContain("gave no answer");
+    expect(checked?.prompt).toMatch(
+      /^Run routine "complaints".*gave no answer.*"complaints": a customer complaint/s,
+    );
+    expect(checked?.clientNonce).not.toBe(plain?.clientNonce);
+
+    // A pause that lands during the check leaves the mail with the relay for the described one.
+    fits.mockImplementation(async () => {
+      await system.space.update({ where: { id: owner.spaceId }, data: { pausedAt: new Date() } });
+      return true;
+    });
+    expect(await deliver("paused", "Refund again")).toEqual({ retry: true });
+    expect(sendUserMessage).toHaveBeenCalledTimes(4);
   });
 
   it.each(["current", "previous"])("restores %s-parser mail on redelivery", async (parser) => {
