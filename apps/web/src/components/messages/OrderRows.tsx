@@ -36,7 +36,7 @@ export function OrderRows({
         {onPick && choices.length > 1 ? (
           <OptionSelect
             aria-label={label}
-            className="h-auto min-h-8 w-auto min-w-0 whitespace-normal py-1 *:data-[slot=select-value]:line-clamp-none"
+            className="h-auto min-h-8 w-auto min-w-0 whitespace-normal wrap-anywhere py-1 *:data-[slot=select-value]:line-clamp-none"
             disabled={disabled}
             value={value}
             options={choices.map((choice) => ({ value: choice.name, label: choice.label }))}
