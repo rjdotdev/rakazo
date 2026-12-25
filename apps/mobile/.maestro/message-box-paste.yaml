@@ -105,7 +105,7 @@ name: "Message box: real pastes"
 - evalScript: ${output.keys = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keys?events=279')}
 - assertTrue: ${output.keys.ok}
 - extendedWaitUntil:
-    visible: "Skipped pasted-text.txt.*"
+    visible: "Kept in the message: pasted-text.txt.*"
     timeout: 15000
 - extendedWaitUntil:
     visible: "Expand"

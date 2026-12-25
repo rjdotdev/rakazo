@@ -83,6 +83,22 @@ name: "Message box: sizes, editor, Back, lists and drafts"
     visible: "Collapse"
     timeout: 15000
 - takeScreenshot: "box-13-open-seven-lines"
+# The keyboard stays up both ways, and the small box shows the last line, where the caret is.
+- evalScript: ${output.keyboard = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keyboard-shown')}
+- assertTrue: ${output.keyboard.ok}
+- tapOn: "Collapse"
+- extendedWaitUntil:
+    visible: "Expand"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "box-13b-collapsed-caret-at-end"
+- evalScript: ${output.keyboard = http.get(RAKAZO_DEVICE_CONTROL_URL + '/keyboard-shown')}
+- assertTrue: ${output.keyboard.ok}
+- tapOn: "Expand"
+- extendedWaitUntil:
+    visible: "Collapse"
+    timeout: 15000
 - pressKey: Enter
 - inputText: "@"
 - extendedWaitUntil:

@@ -227,6 +227,10 @@ function startDeviceControlServer(
         await adb(["shell", "input", codes.length > 1 ? "keycombination" : "keyevent", ...codes]);
       }
     },
+    "/keyboard-shown": async () => {
+      const state = execFileSync("adb", ["shell", "dumpsys", "input_method"], { encoding: "utf8" });
+      if (!state.includes("mInputShown=true")) throw new Error("The keyboard is not shown");
+    },
     "/stop-bot": () => rpc(app, fixture.cookie, "threads/stop", { botId: fixture.botId }),
     "/show-model": async () => {
       const model = { provider: "openrouter", modelId: "anthropic/claude-fable-5.1" };
@@ -319,9 +323,13 @@ async function dragFirstFile() {
   await finger("DOWN", from.x, from.y);
   await pause(1_000);
   await picture("files-02-held");
-  for (const part of [0.25, 0.5, 0.75, 1])
+  // Halfway and at the end, once the other files have made room.
+  for (const part of [0.25, 0.5, 0.75, 1]) {
     await finger("MOVE", from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part);
-  await picture("files-03-dragged");
+    if (part !== 0.5 && part !== 1) continue;
+    await pause(600);
+    await picture(part === 1 ? "files-03b-dragged-to-end" : "files-03-dragged-halfway");
+  }
   await finger("UP", to.x, to.y);
   await pause(1_500);
   await picture("files-04-new-order");
