@@ -886,7 +886,7 @@ export function MessagingSettingsPanel({
               return (
                 <li key={conversation.id} className="text-body text-foreground/75">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 flex-1 truncate">
+                    <span className="line-clamp-2 min-w-0 flex-1 sm:line-clamp-1">
                       {conversation.displayName || t`External conversation`}
                       <Meta>{providerLabel(conversation.provider)}</Meta>
                     </span>
