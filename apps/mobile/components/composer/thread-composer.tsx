@@ -633,8 +633,9 @@ export function ThreadComposer({
         shape="roundedRectangle"
         style={{
           marginTop: 8,
-          // While open, keeps the expand button clear of Send however little room is left.
-          minHeight: expanded ? 110 : 44,
+          // While open, a line of text over the controls always fits, which also keeps the expand
+          // button clear of Send.
+          minHeight: expanded ? 70 + singleLineHeight : 44,
           borderRadius: 22,
           flexDirection: "row",
           alignItems: "flex-end",
@@ -692,56 +693,67 @@ export function ThreadComposer({
               flex: stacked && !expanded ? undefined : 1,
               // Room for the text comes first; the model chip shrinks instead.
               minWidth: stacked ? undefined : 96,
-              flexDirection: "row",
-              flexWrap: "wrap",
-              alignItems: expanded ? "flex-start" : "center",
-              alignContent: expanded ? "stretch" : undefined,
+              flexDirection: expanded ? "column" : "row",
+              flexWrap: expanded ? undefined : "wrap",
+              alignItems: expanded ? "stretch" : "center",
               gap: 6,
-              marginEnd: expandable ? composerPillStyle.width : undefined,
+              // Clear of the expand button's 44-point target, 6 of which lie in the box's padding.
+              marginEnd: expandable ? 38 : undefined,
             }}
           >
-            {selectedSkills.map((selectedSkill) => (
+            {selectedSkills.length ? (
               <View
-                key={selectedSkill.id}
-                testID="skill-chip"
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  backgroundColor: tokens.muted,
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  maxWidth: "100%",
-                }}
+                // Open, the chips take rows of their own over the text; else they flow into its line.
+                style={
+                  expanded
+                    ? { flexDirection: "row", flexWrap: "wrap", gap: 6 }
+                    : { display: "contents" }
+                }
               >
-                <NativeSymbol
-                  ios="cube"
-                  android="cube-outline"
-                  size={13}
-                  color={tokens.mutedForeground}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{ color: tokens.foreground, fontSize: 13, flexShrink: 1 }}
-                >
-                  {selectedSkill.name}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
-                  hitSlop={8}
-                  onPress={() => removeSkill(selectedSkill)}
-                >
-                  <NativeSymbol
-                    ios="xmark"
-                    android="close"
-                    size={12}
-                    color={tokens.mutedForeground}
-                  />
-                </Pressable>
+                {selectedSkills.map((selectedSkill) => (
+                  <View
+                    key={selectedSkill.id}
+                    testID="skill-chip"
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      backgroundColor: tokens.muted,
+                      borderRadius: 999,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      maxWidth: "100%",
+                    }}
+                  >
+                    <NativeSymbol
+                      ios="cube"
+                      android="cube-outline"
+                      size={13}
+                      color={tokens.mutedForeground}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={{ color: tokens.foreground, fontSize: 13, flexShrink: 1 }}
+                    >
+                      {selectedSkill.name}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t`Remove skill ${ph({ name: selectedSkill.name })}`}
+                      hitSlop={8}
+                      onPress={() => removeSkill(selectedSkill)}
+                    >
+                      <NativeSymbol
+                        ios="xmark"
+                        android="close"
+                        size={12}
+                        color={tokens.mutedForeground}
+                      />
+                    </Pressable>
+                  </View>
+                ))}
               </View>
-            ))}
+            ) : null}
             <Pressable
               accessible={false}
               onLayout={(event) => {
@@ -757,7 +769,6 @@ export function ThreadComposer({
                 flexGrow: 1,
                 flexShrink: 1,
                 minWidth: 96,
-                alignSelf: expanded ? "stretch" : undefined,
                 // Keep the inset outside the scrolling native input: iOS can scroll its
                 // padding out of view, leaving a partially visible line at the edge.
                 paddingVertical: 11,

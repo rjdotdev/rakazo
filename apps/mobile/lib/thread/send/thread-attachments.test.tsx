@@ -237,6 +237,24 @@ it("saves a pasted document again only when it changed or could not be saved", (
   expect(saved()).toEqual([]);
 });
 
+it("saves a pasted document again after the same chat, open twice, removed it", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-4" };
+  const saved = () => [...disk.keys()].filter((path) => path.includes("pasted"));
+  mount(<Probe botId="a" draftScope={scope} />);
+  attachText("long text");
+  const first = attachments;
+  const second = createRoot(document.createElement("div"));
+  act(() => second.render(<Probe botId="a" draftScope={scope} />));
+  act(() => attachments.setPendingAttachments([]));
+  expect(saved()).toEqual([]);
+
+  act(() =>
+    first.setPendingAttachments((current) => [...current, attachment("photo", scope.threadKey)]),
+  );
+  expect(saved()).toHaveLength(1);
+  act(() => second.unmount());
+});
+
 it("refuses oversized text without encoding all of it", () => {
   act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
   const encode = vi.spyOn(TextEncoder.prototype, "encode");

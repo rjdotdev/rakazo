@@ -47,6 +47,9 @@ const retainedDraftAttachments = new Map<string, PendingAttachment[]>();
 
 const PASTED_TEXT_NAME = "pasted-text.txt";
 
+/** The pasted documents last saved, shared so that a chat open twice sees what the other saved. */
+let savedPasted: { key: string; items: PendingAttachment[] } | null = null;
+
 /** A pasted document can be the only copy of its text, so it is also saved as a draft of its own. */
 function pastedTextScope(scope: ComposerDraftScope): ComposerDraftScope {
   return { ...scope, threadKey: `pasted:${scope.threadKey}` };
@@ -77,6 +80,7 @@ function retainedDraftBytes(list: readonly PendingAttachment[]): number {
  * share copies, so another account inherits none of them. */
 function clearRetainedAttachments() {
   retainedDraftAttachments.clear();
+  savedPasted = null;
   for (const [id, uri] of retainedShareCopies) {
     retainedShareCopies.delete(id);
     releaseShareCopy(uri);
@@ -146,24 +150,22 @@ export function useThreadAttachments({
   // The chat whose draft this state holds; a warm link to another chat reuses the screen, so
   // the state swaps to that chat's draft instead of writing this chat's over it.
   const liveScopeKey = useRef<string | null | undefined>(undefined);
-  const savedPasted = useRef<PendingAttachment[] | null>(null);
 
   useEffect(() => {
     const key = draftScope ? retainedScopeKey(draftScope) : null;
     if (liveScopeKey.current !== key) {
       liveScopeKey.current = key;
-      savedPasted.current = null;
       if (draftScope) setPendingAttachments(keptAttachments(draftScope));
       return;
     }
     if (draftScope && key !== null) {
       const pasted = pendingAttachments.filter((item) => item.name === PASTED_TEXT_NAME);
-      const saved = savedPasted.current;
+      const saved = savedPasted?.key === key ? savedPasted.items : undefined;
       if (pasted.length !== saved?.length || pasted.some((item, index) => item !== saved[index])) {
         const text = pasted.length ? JSON.stringify(pasted) : "";
         // A failed save is tried again at the next attachment change.
-        savedPasted.current = writeComposerDraft(pastedTextScope(draftScope), text, [])
-          ? pasted
+        savedPasted = writeComposerDraft(pastedTextScope(draftScope), text, [])
+          ? { key, items: pasted }
           : null;
       }
       // Re-save at the end, so the bound below drops the oldest chats' drafts first.
