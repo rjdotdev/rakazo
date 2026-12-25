@@ -1,7 +1,7 @@
 import type { MessageBlock, PageEditInput, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
 import type { PageMark } from "./page-spots.js";
-import { findPageSpot, pagePickKey } from "./page-spots.js";
+import { changedPageMarks, findPageSpot, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
 import { citationKey } from "./review.js";
 
@@ -107,6 +107,25 @@ export function pageCommentsMessage(on: boolean, picks: readonly PagePick[]) {
         ...(pick.words ? { words: text } : {}),
       };
     }),
+  };
+}
+
+/**
+ * Lets a new version of a page take over from the one on screen: scrolled to the same place, with
+ * an outline on the commented blocks and whatever else changed.
+ */
+export function pageResumeMessage(
+  top: number,
+  before: readonly PageMark[],
+  after: readonly PageMark[],
+  commented: readonly PageSpot[],
+) {
+  const spots = commented.flatMap((spot) => findPageSpot(before, spot) ?? []);
+  const changed = changedPageMarks(before, after, spots);
+  return {
+    type: "rakazo-page:resume" as const,
+    top,
+    changed: changed.map(({ start, end, hash }) => ({ start, end, hash })),
   };
 }
 

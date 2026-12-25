@@ -21,6 +21,11 @@ const host = vi.hoisted(() => ({
   routes: [] as { name: string; params?: object }[],
   went: [] as unknown[],
   html: "",
+  told: undefined as object | undefined,
+  changed: {} as Record<string, (() => unknown) | undefined>,
+  sent: [] as object[],
+  sendFails: null as unknown,
+  thread: { messages: [] as object[], activeRuns: [] as object[], run: null },
   runtimeFails: false,
   theme: "light",
   readError: null as unknown,
@@ -91,7 +96,13 @@ vi.mock("expo-clipboard", () => ({
   },
 }));
 vi.mock("../layout/floating-header", () => ({ useTopBarInset: () => 0 }));
+vi.mock("../api/roster-signals", () => ({
+  useSpaceChanges: (kind: string, onChange: () => unknown, enabled: boolean) => {
+    host.changed[kind] = enabled ? onChange : undefined;
+  },
+}));
 vi.mock("expo-router", () => ({
+  useIsFocused: () => true,
   useFocusEffect: () => {},
   useLocalSearchParams: () => ({ pageId: "page-1" }),
   useRouter: () => ({
@@ -137,8 +148,19 @@ vi.mock("../../components/native/native-action-button", () => ({
     ),
 }));
 vi.mock("../../components/media/sandboxed-html-preview", () => ({
-  SandboxedHtmlPreview: ({ html, onMessage }: { html: string; onMessage: typeof host.message }) => {
+  SandboxedHtmlPreview: ({
+    html,
+    message,
+    onMessage,
+  }: {
+    html: string;
+    message?: object;
+    onMessage: typeof host.message;
+  }) => {
+    // The version a new one takes over from is only looked at.
+    if (!onMessage) return createElement("i", { "data-previous": true });
     host.html = html;
+    host.told = message;
     host.message = onMessage;
     return null;
   },
@@ -154,6 +176,12 @@ vi.mock("../api/api", () => ({
   rpc: vi.fn(
     async (proc: string, input: { requestId?: string; destination?: string; pinned?: boolean }) => {
       if (proc === "pages/get") return { pinned: true, chatPinned: true };
+      if (proc === "threads/send") {
+        host.sent.push(input);
+        if (host.sendFails) throw host.sendFails;
+        return { seq: 1 };
+      }
+      if (proc === "threads/get") return host.thread;
       if (proc === "pages/pin" && input.destination === "sidebar" && input.pinned)
         throw new Error("Lost reply");
       if (proc === "pages/pin")
@@ -256,7 +284,7 @@ vi.mock("./pages", async (original) => ({
   pageDocument: async (...args: unknown[]) => {
     if (host.runtimeFails) throw new Error("Page runtime returned 503");
     if (host.documentReady) await host.documentReady;
-    return `<p>page</p>${JSON.stringify(args[4] ?? {})}`;
+    return `<p>page</p>${JSON.stringify(args[4] ?? {})}${JSON.stringify(args[1])}`;
   },
 }));
 
@@ -821,5 +849,118 @@ it("retries a failed shared Pages list without leaving the screen", async () => 
   } finally {
     host.sharedListFails = false;
     await act(async () => root.unmount());
+  }
+});
+
+it("sends comments on tapped parts from the page and shows the version they bring in place", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers({ now: 9_000_000 });
+  const original = host.page;
+  const code = (hash: string) => `"data-rk": "0:10:${hash}:Text" "data-rk": "20:30:bbbbbbbb:Text"`;
+  host.page = { ...original, code: code("aaaaaaaa") };
+  host.alerts.length = 0;
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  await act(async () => root.render(createElement(PageScreen)));
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find(
+      (item) => item.getAttribute("aria-label") === label || item.textContent === label,
+    );
+  const press = (label: string) =>
+    act(async () => {
+      button(label)!.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  const answers: object[] = [];
+  const post = (data: object) =>
+    act(async () => host.message?.(JSON.stringify(data), (answer) => answers.push(answer)));
+  const pick = async (start: number, hash: string, text: string) => {
+    host.touch.onTouchStart?.(at(10, 10));
+    host.touch.onTouchEnd?.(at(10, 10));
+    await post({
+      type: "rakazo-page:comment-pick",
+      spot: { start, end: start + 10, hash, text },
+      rect: { x: 0, y: 0, width: 50, height: 20 },
+    });
+  };
+  const write = async (comment: string) => {
+    const field = container.querySelector<HTMLInputElement>("input:not([type=checkbox])")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        field,
+        comment,
+      );
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Save");
+  };
+  try {
+    // Nothing on the page can be picked until the person turns commenting on.
+    await pick(0, "aaaaaaaa", "First");
+    expect(container.querySelector("input:not([type=checkbox])")).toBeNull();
+    await press("Comment");
+    expect(host.told).toMatchObject({ on: true, items: [] });
+    await pick(0, "aaaaaaaa", "First");
+    await write("Shorter");
+    await pick(20, "bbbbbbbb", "Second");
+    await write("Warmer");
+    expect(host.told).toMatchObject({ items: [{ start: 0 }, { start: 20 }] });
+
+    // A lost answer keeps the comments, and sending them again is the same message.
+    host.sendFails = new Error("offline");
+    const send = () =>
+      act(async () => {
+        [...container.querySelectorAll("button")]
+          .find((item) => item.textContent?.includes("Send"))!
+          .click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+    await send();
+    expect(host.alerts).toHaveLength(1);
+    host.sendFails = null;
+    host.thread = {
+      messages: [{ role: "user", runId: "run", blocks: [{ kind: "page_edit", pageId: "page-1" }] }],
+      activeRuns: [{ id: "run", botId: "bot-1", status: "running" }],
+      run: null,
+    };
+    await send();
+    const [first, second] = host.sent as { clientNonce: string; pageEdit: object }[];
+    expect(second!.clientNonce).toBe(first!.clientNonce);
+    expect(second!.pageEdit).toMatchObject({
+      pageId: "page-1",
+      spots: [{ start: 0 }, { start: 20 }],
+    });
+    expect(container.textContent).toContain("Editing the page...");
+
+    host.page = { ...host.page, version: 2, code: code("cccccccc") };
+    await act(async () => {
+      await host.changed.pages?.();
+    });
+    expect(container.querySelector("[data-previous]")).not.toBeNull();
+    answers.length = 0;
+    await post({ type: "rakazo-page:height", height: 500 });
+    expect(answers[0]).toMatchObject({
+      type: "rakazo-page:resume",
+      changed: [{ start: 0 }, { start: 20 }],
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(container.querySelector("[data-previous]")).toBeNull();
+
+    host.thread = {
+      messages: [
+        ...host.thread.messages,
+        { role: "bot", runId: "run", blocks: [{ kind: "text", text: "Done. Both are changed." }] },
+      ],
+      activeRuns: [],
+      run: null,
+    };
+    await act(async () => {
+      await host.changed.runs?.();
+    });
+    expect(container.textContent).toContain("Done. Both are changed.");
+  } finally {
+    await act(async () => root.unmount());
+    host.page = original;
+    vi.useRealTimers();
   }
 });

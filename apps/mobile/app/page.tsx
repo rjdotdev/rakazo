@@ -11,6 +11,7 @@ import {
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
+  pageMarks,
   pageReplyText,
   pageRoutineActionRequest,
   pageSelectionRequest,
@@ -21,26 +22,25 @@ import {
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { webTokensForAppearance } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
-import { Stack, useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+  Stack,
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ReplyDismissButton } from "../components/composer/reply-dismiss-button";
-import { SandboxedHtmlPreview } from "../components/media/sandboxed-html-preview";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { PageCommentBar } from "../components/pages/page-comment-bar";
+import { PageDocument } from "../components/pages/page-document";
 import type { PagePinMenuProps } from "../components/pages/page-pin-menu";
 import { PagePinMenu } from "../components/pages/page-pin-menu";
 import { QuoteSheet } from "../components/thread/quote-sheet";
 import { currentApiBase } from "../lib/api/api";
+import { useSpaceChanges } from "../lib/api/roster-signals";
 import { errorText } from "../lib/api/user-error";
 import { useTopBarInset } from "../lib/layout/floating-header";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -62,6 +62,7 @@ import {
   pageDocument,
   pageMessage,
 } from "../lib/pages/pages";
+import { usePageCommenting } from "../lib/pages/use-page-commenting";
 import { usePageTap } from "../lib/pages/use-page-tap";
 import { rpcQuery, useSave } from "../lib/query/query";
 
@@ -122,6 +123,8 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     onPress: () => pin.run({ destination: option.id, pinned: !option.checked }),
   }));
   const [attempt, setAttempt] = useState(0);
+  const latest = useRef(loaded);
+  latest.current = loaded;
 
   const topBarInset = useTopBarInset();
   const contentTop = Platform.OS === "ios" ? topBarInset : insets.top + HEADER_CONTROL_SIZE;
@@ -139,6 +142,27 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   const { prepare: offerRoutine } = usePageRoutineAction();
   const sources = useRef<ReturnType<typeof createPageSourceReader> | null>(null);
   const focusedOnce = useRef(false);
+  const drawPage = useCallback(
+    (page: PageDetail) =>
+      pageDocument(
+        currentApiBase(),
+        { ...page, pageId: page.id },
+        theme,
+        t`This page couldn't be shown.`,
+        {
+          commentLabel: pageChat(page) ? t`Cite` : t`Comment`,
+          partCommentLabel: pageChat(page) && pageMarks(page.code).length ? t`Comment` : undefined,
+          reply: pageChat(page) !== null,
+          ask: pageAsks(page),
+          runRoutine: pageOffersRoutine(page),
+          live: true,
+          lists: true,
+          state: page.readerState,
+        },
+      ),
+    [theme, t],
+  );
+  const opening = useRef<{ changed?: true }>({});
   useFocusEffect(
     useCallback(() => {
       if (focusedOnce.current) setAttempt((count) => count + 1);
@@ -150,6 +174,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    opening.current = {};
     asking.current = controller;
     sources.current = null;
     // A tap on the page before it reloads is not one on the new page.
@@ -162,21 +187,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     };
     void load()
       .then(async (page) => {
-        const document = await pageDocument(
-          currentApiBase(),
-          { ...page, pageId: page.id },
-          theme,
-          t`This page couldn't be shown.`,
-          {
-            commentLabel: pageChat(page) ? t`Cite` : t`Comment`,
-            reply: pageChat(page) !== null,
-            ask: pageAsks(page),
-            runRoutine: pageOffersRoutine(page),
-            live: true,
-            lists: true,
-            state: page.readerState,
-          },
-        );
+        const document = await drawPage(page);
         if (!active) return;
         setLoaded({ status: "ready", page, document });
       })
@@ -185,9 +196,42 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       });
     return () => {
       active = false;
-      controller.abort();
+      asking.current?.abort();
     };
-  }, [pageId, widgetOpen, theme, t, attempt]);
+  }, [pageId, widgetOpen, drawPage, attempt]);
+  // A version saved while the page is open takes the place of the one on screen; the newest wins.
+  const refresh = useCallback(async () => {
+    const opened = opening.current;
+    if (latest.current.status !== "ready") {
+      opened.changed = true;
+      return;
+    }
+    const isNewer = (page: PageDetail) =>
+      opening.current === opened &&
+      latest.current.status === "ready" &&
+      page.version > latest.current.page.version;
+    await bestEffort(
+      "read the changed page",
+      (async () => {
+        const page = await getLatestPage(pageId, { refresh: true });
+        if (!isNewer(page)) return;
+        const document = await drawPage(page);
+        if (!isNewer(page)) return;
+        // What the older version was still waiting on ends with it.
+        asking.current?.abort();
+        asking.current = new AbortController();
+        sources.current = null;
+        tappedAt.current = null;
+        setLoaded({ status: "ready", page, document });
+      })(),
+    );
+  }, [pageId, drawPage]);
+  useSpaceChanges("pages", refresh, useIsFocused());
+  useEffect(() => {
+    if (loaded.status !== "ready" || !opening.current.changed) return;
+    opening.current.changed = undefined;
+    void refresh();
+  }, [loaded.status, refresh]);
 
   const lists = usePageLists(
     page?.id === pageId ? page : undefined,
@@ -200,6 +244,14 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     loaded.status === "ready" && loaded.page.id === pageId && loaded.page.readerState !== undefined;
   const [citations, setCitations] = useState<PageCitation[]>([]);
   const [editing, setEditing] = useState<PageCitation>();
+  const commenting = usePageCommenting({
+    page: page?.id === pageId ? page : undefined,
+    citations,
+    setCitations,
+    editing,
+    setEditing,
+    onStale: refresh,
+  });
   const openReply = useCallback(
     (page: PageDetail, reply: string) => {
       const chat = pageChat(page);
@@ -258,13 +310,17 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
         return;
       }
       if (!allowed) return;
+      if (commenting.receive(message)) {
+        tappedAt.current = null;
+        return;
+      }
       const selection = pageSelectionRequest(message);
       if (selection && page?.id === pageId) {
         tappedAt.current = null;
         if (pageChat(page)) {
           const citation = { ...selection, page: { id: page.id, title: page.title } };
           const existing = citations.find((q) => citationKey(q) === citationKey(citation));
-          if (!existing && citations.length >= MAX_REPLY_QUOTES) {
+          if (!existing && citations.filter((q) => !q.pick).length >= MAX_REPLY_QUOTES) {
             Alert.alert(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
             return;
           }
@@ -304,6 +360,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       lists,
       loaded,
       citations,
+      commenting,
       openReply,
       t,
       offerRoutine,
@@ -318,10 +375,12 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     <View style={[styles.screen, { backgroundColor: pageBackground }, sideInsets]}>
       {loaded.status === "ready" ? (
         <View style={[styles.screen, { paddingTop: contentTop }]} {...touchHandlers}>
-          <SandboxedHtmlPreview
-            html={loaded.document}
+          <PageDocument
+            document={loaded.document}
             background={pageBackground}
+            message={commenting.message}
             onMessage={receive}
+            onTakeOver={commenting.onTakeOver}
           />
         </View>
       ) : loaded.status === "error" ? (
@@ -353,58 +412,29 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           {t`Your changes aren't saved. Check your connection.`}
         </Text>
       ) : null}
-      {loaded.status === "ready" && loaded.page.id === pageId && citations.length > 0 ? (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingHorizontal: 12,
-            paddingBottom: insets.bottom + 8,
+      {loaded.status === "ready" && loaded.page.id === pageId ? (
+        <PageCommentBar
+          citations={citations}
+          commenting={commenting}
+          bottomInset={insets.bottom}
+          onEdit={setEditing}
+          onRemove={(q) => setCitations(citations.filter((item) => item !== q))}
+          onOpenConversation={() => {
+            openReply(loaded.page, pageCitationText(citations, pageId));
+            setCitations([]);
           }}
-        >
-          <ScrollView horizontal style={{ flex: 1 }} contentContainerStyle={{ gap: 8 }}>
-            {citations.map((q) => (
-              <View
-                key={citationKey(q)}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  backgroundColor: tokens.card,
-                  borderRadius: 12,
-                  paddingStart: 10,
-                }}
-              >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={t`Edit citation: ${q.text}`}
-                  onPress={() => setEditing(q)}
-                >
-                  <Text numberOfLines={1} style={{ maxWidth: 160, color: tokens.foreground }}>
-                    {q.comment?.trim() || q.text}
-                  </Text>
-                </Pressable>
-                <ReplyDismissButton
-                  onPress={() => setCitations(citations.filter((item) => item !== q))}
-                />
-              </View>
-            ))}
-          </ScrollView>
-          <NativeActionButton
-            label={t`Open conversation`}
-            size="compact"
-            onPress={() => {
-              openReply(loaded.page, pageCitationText(citations, pageId));
-              setCitations([]);
-            }}
-          />
-        </View>
+        />
       ) : null}
       {editing && editing.page.id === pageId ? (
         <QuoteSheet
           editing={editing}
+          needsComment={editing.pick !== undefined}
           onCancel={() => setEditing(undefined)}
           onQuote={(_, comment) => {
+            if (editing.pick) {
+              commenting.saveEditing(comment);
+              return;
+            }
             const next = { ...editing, comment };
             setCitations(
               citations.includes(editing)
@@ -425,6 +455,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
               pinOptions={pinOptions}
               pinPending={pin.pending}
               page={loaded.page}
+              commenting={commenting}
               review={review}
               share={share}
             />
@@ -445,6 +476,16 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
           {loaded.status === "ready" ? (
             <View style={styles.actions}>
               <PagePinMenu options={pinOptions} pending={pin.pending} />
+              {commenting.available ? (
+                <NativeActionButton
+                  accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
+                  icon={{ ios: "text.bubble", android: "chatbubble-ellipses-outline", size: 20 }}
+                  prominence="secondary"
+                  selected={commenting.on}
+                  style={round}
+                  onPress={commenting.toggle}
+                />
+              ) : null}
               <NativeActionButton
                 accessibilityLabel={t`Review page`}
                 icon={{ ios: "bubble", android: "chatbubble-outline", size: 20 }}
@@ -471,12 +512,14 @@ function PageActions({
   pinOptions,
   pinPending,
   page,
+  commenting,
   review,
   share,
 }: {
   pinOptions: PagePinMenuProps["options"];
   pinPending: boolean;
   page: PageDetail;
+  commenting: ReturnType<typeof usePageCommenting>;
   review: () => void;
   share: () => void;
 }) {
@@ -488,6 +531,13 @@ function PageActions({
       <Stack.Toolbar.View>
         <PagePinMenu options={pinOptions} pending={pinPending} />
       </Stack.Toolbar.View>
+      {commenting.available ? (
+        <Stack.Toolbar.Button
+          icon={commenting.on ? "text.bubble.fill" : "text.bubble"}
+          accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
+          onPress={commenting.toggle}
+        />
+      ) : null}
       <Stack.Toolbar.Button icon="bubble" accessibilityLabel={t`Review page`} onPress={review} />
       <Stack.Toolbar.Button
         icon="square.and.arrow.up"

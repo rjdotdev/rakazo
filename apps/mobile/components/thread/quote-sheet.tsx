@@ -15,7 +15,10 @@ export function QuoteSheet({
   onQuote,
   quotes,
   editing,
+  needsComment = false,
 }: {
+  /** A comment on a part of a page says what to change, so an empty one is not saved. */
+  needsComment?: boolean;
   onCancel: () => void;
   onQuote: (excerpt: string, comment: string) => void;
 } & (
@@ -44,7 +47,7 @@ export function QuoteSheet({
   return (
     <FormModalSheet
       confirmLabel={picked ? t`Save` : t`Cite`}
-      canConfirm={Boolean(picked || excerpt)}
+      canConfirm={Boolean(picked || excerpt) && (!needsComment || value.trim() !== "")}
       onClose={onCancel}
       onConfirm={() => {
         if (picked) {

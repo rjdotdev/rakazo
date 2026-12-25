@@ -312,13 +312,7 @@ it("does not forward queued routine requests from an older Page revision", async
   const onRun = vi.fn();
   function Page({ version }: { version: number }) {
     const drawing = usePageDrawing("<p>Example</p>", true, version);
-    return (
-      <PageDrawing
-        drawing={drawing}
-        title="Page"
-        onRunRoutine={(id) => onRun(version, id)}
-      />
-    );
+    return <PageDrawing drawing={drawing} title="Page" onRunRoutine={(id) => onRun(version, id)} />;
   }
   await act(async () => root.render(<Page version={1} />));
   const oldFrame = container.querySelector("iframe")!;

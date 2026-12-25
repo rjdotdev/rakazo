@@ -221,6 +221,7 @@ export async function pageDocument(
     lists?: boolean;
     review?: boolean;
     commentLabel?: string;
+    partCommentLabel?: string;
     reviewAnchor?: string;
     reviewAnchorOccurrence?: number;
     state?: PageState;

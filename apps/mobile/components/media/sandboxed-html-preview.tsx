@@ -1,5 +1,5 @@
 import { withSandboxedArtifactCsp } from "@rakazo/core";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -30,6 +30,7 @@ export function SandboxedHtmlPreview({
   html,
   background = "white",
   scrollEnabled,
+  message,
   onMessage,
   onFailure,
   appShell = false,
@@ -43,6 +44,8 @@ export function SandboxedHtmlPreview({
   /** Pages paint their own themed background; plain HTML is written for a white page. */
   background?: string;
   scrollEnabled?: boolean;
+  /** What the document is told: when this changes, and once it has loaded. */
+  message?: object;
   /** A message the document posted; `answer` posts a reply back into the document. */
   onMessage?: (data: string, answer: (message: object) => void) => void;
   /** The document failed to load or its renderer exited. */
@@ -52,6 +55,9 @@ export function SandboxedHtmlPreview({
   // JSON is a valid script literal for any message, so nothing in it can break out of the call.
   const answer = (message: object) =>
     view.current?.injectJavaScript(`window.postMessage(${JSON.stringify(message)}, "*");true;`);
+  useEffect(() => {
+    if (message) answer(message);
+  }, [message]);
   return (
     <View style={styles.container}>
       <WebView
@@ -65,6 +71,7 @@ export function SandboxedHtmlPreview({
         injectedJavaScriptBeforeContentLoaded={
           onMessage && !appShell ? FORWARD_WINDOW_MESSAGES : undefined
         }
+        onLoadEnd={message ? () => answer(message) : undefined}
         onMessage={(event) => onMessage?.(event.nativeEvent.data, answer)}
         onError={onFailure}
         onRenderProcessGone={onFailure}

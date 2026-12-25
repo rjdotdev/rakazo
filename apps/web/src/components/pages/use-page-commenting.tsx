@@ -3,7 +3,6 @@ import type { PageDetail } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX } from "@rakazo/contracts";
 import type { PageCitation, PageMark, PagePick, PageRect, WaitingPageComment } from "@rakazo/core";
 import {
-  changedPageMarks,
   citationKey,
   findPageSpot,
   followPageComments,
@@ -14,6 +13,7 @@ import {
   pageCommentsMessage,
   pageMarks,
   pagePickKey,
+  pageResumeMessage,
   pageScrollTop,
   withPageComment,
 } from "@rakazo/core";
@@ -91,18 +91,11 @@ export function usePageCommenting(page: ShownPage | undefined, session: PageSess
   const shown = useRef<{ version: number; marks: readonly PageMark[] } | null>(null);
   const onTakeOver = useCallback(() => {
     const before = shown.current;
-    let changed: PageMark[] = [];
-    if (page && before && before.version !== page.version) {
-      const spots = commented.current.flatMap((spot) => findPageSpot(before.marks, spot) ?? []);
-      changed = changedPageMarks(before.marks, marks, spots);
-      commented.current = [];
-    }
+    const newer = page && before && before.version !== page.version;
+    const spots = newer ? commented.current : [];
+    if (newer) commented.current = [];
     if (page) shown.current = { version: page.version, marks };
-    return {
-      type: "rakazo-page:resume",
-      top: scrollTop.current,
-      changed: changed.map(({ start, end, hash }) => ({ start, end, hash })),
-    };
+    return pageResumeMessage(scrollTop.current, newer ? before.marks : marks, marks, spots);
   }, [page?.version, marks]);
   useEffect(() => {
     if (page && !shown.current) shown.current = { version: page.version, marks };
