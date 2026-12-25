@@ -1,15 +1,16 @@
-import type { ActionApprovalRule } from "@rakazo/contracts";
 import {
   APPROVAL_RULES_CHANGED,
   BUILTIN_TOOL_NAMES,
   EffectiveApprovalTargetSchema,
 } from "@rakazo/contracts";
+import type { ActionApprovalRule } from "@rakazo/core";
 import {
   approvalModeFromPreference,
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRuleLabel,
   appToolApprovalKey,
+  botRulesDecide,
   CARD_TITLE_ESCAPED_CHARACTERS,
   ClientError,
   connectorToolApprovalIdentity,
@@ -34,7 +35,6 @@ import { z } from "zod";
 import type { FleetCardSummary } from "../../approvals/approval-ask.js";
 import { isLazyCatalogControlRoute } from "../../tools/lazy-tool-catalog.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted } from "../assembly/run-context.js";
 import { isSubagentToolExecution } from "../lifecycle/run-effects.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 
@@ -172,6 +172,15 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
   return effects.reduce((now, effect) => (LOOSENESS[effect] < LOOSENESS[now] ? effect : now));
 }
 
+/** Whether the user's rules for this bot alone would still decide once the change is saved. */
+function botRulesStand(
+  botRules: ActionApprovalRule[],
+  target: Pick<z.infer<typeof ApprovedSchema>, "change" | "matchKind" | "matchValue" | "names">,
+) {
+  const effect = CHANGES[target.change];
+  return effect !== null && botRulesDecide(botRules, [{ ...target, effect }], target);
+}
+
 /**
  * Checks a proposed rule change and builds its card. The change waits for the person who started
  * the run, in every mode; this refuses what the card should never offer.
@@ -239,22 +248,21 @@ export async function prepareApprovalRuleSuggestion(
   const { target, rules, preference } = await readEffectiveApprovalRules(deps.prisma, scope);
   const shown = rulesFor(rules, matchKind, names);
   const label = approvalRuleLabel({ effect: effect ?? "deny", matchKind, matchValue });
-  // The bot follows its own rule, so changing the account's would not do what the card says. A
-  // block still wins.
-  if (change !== "block") {
-    const own = await listApprovalRules(deps.prisma, scope, { botId: ctx.bot.id });
-    if (rulesFor(own, matchKind, names).length > 0)
-      return {
-        code: "approval_rule_bot_rule",
-        error: `The user has a rule for ${label} for this bot alone. Tell them to change it under Approval rules in this bot's settings.`,
-      };
-  }
   // A rule under the action's plain name also covers any other app's action of that name, so
   // changing it here would change more than the card shows.
   if (shown.some((rule) => rule.matchValue.toLowerCase() !== matchValue.toLowerCase()))
     return {
       code: "approval_rule_shared_name",
       error: `The user's rule for ${label} also covers other apps' actions with that name. Tell them to change it in Settings → Approvals.`,
+    };
+  const botRules = (await listApprovalRules(deps.prisma, scope, {
+    botId: ctx.bot.id,
+  })) as ActionApprovalRule[];
+  const ruleTarget = { change, matchKind, matchValue, names } as const;
+  if (botRulesStand(botRules, ruleTarget))
+    return {
+      code: "approval_rule_bot_rule",
+      error: `The user has a rule for this bot alone that decides ${label}, so this change would not do what its card says. Tell them to change it under Approval rules in this bot's settings.`,
     };
   const now = currentEffect(shown);
   const mode = preference ? approvalModeFromPreference(preference) : undefined;
@@ -270,20 +278,13 @@ export async function prepareApprovalRuleSuggestion(
       code: "approval_rule_unchanged",
       error: `Nothing to change for ${label}: ${NOW[now]}. Tell the user it is already set that way.`,
     };
-  // A page, email or tool result could have asked for a looser rule; only the user can.
-  if (LOOSENESS[effect ?? "default"] > LOOSENESS[now] && (await isRunTainted(ctx)))
-    return {
-      code: "approval_rule_outside_content",
-      error:
-        "This conversation already holds tool results or outside content, so it cannot suggest loosening a rule. Tell the user they can change it in Settings → Approvals.",
-    };
   const why = reason ? redactSecrets(reason, ctx.secrets).replace(/\s+/g, " ").trim() : "";
   return {
     args: { change, matchKind, matchValue, names, shown: stateOf(shown), target },
     summary: {
       title: cardTitle(change, label),
       lines: [
-        `Now: ${NOW[now]}`,
+        `Now: ${botRulesDecide(botRules, shown as ActionApprovalRule[], ruleTarget) ? "your rule for this bot alone decides" : NOW[now]}`,
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
@@ -332,6 +333,9 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
         approvalModeFromPreference(preference) === "never" &&
         (effect ? !approvalRuleApplies("never", effect) : currentEffect(current) !== "deny")
       )
+        throw new ApprovalRulesChangedError();
+      const botRules = await listApprovalRules(tx, scope, { botId: ctx.bot.id });
+      if (botRulesStand(botRules as ActionApprovalRule[], approved.data))
         throw new ApprovalRulesChangedError();
       if (effect)
         await saveApprovalRule(tx, scope, { effect, matchKind, matchValue }, undefined, target);

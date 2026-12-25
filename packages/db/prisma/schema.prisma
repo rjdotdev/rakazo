@@ -984,8 +984,7 @@ model ActionApprovalRule {
   @@map("action_approval_rules")
 }
 
-/// One member's rules for one bot. Each replaces the account or Space rule for the same target,
-/// unless that one blocks.
+/// One member's rules for one bot, added to the account or Space copy that applies.
 model BotActionApprovalRule {
   id         String      @id @default(cuid())
   spaceId    String
@@ -1641,6 +1640,8 @@ model Thread {
   historyCompactionGeneration Int        @default(0)
   /// After a summary came back over the size limit, compaction waits until nextMessageSeq reaches this.
   historyCompactionRetryAfterSeq Int?
+  /// Verified prefix hint (digests and counts only; no text or tool output) for visible-only runs.
+  visibleTurnCacheJson        String?    @db.Text
   reads                       ThreadRead[]
   messages                    Message[]
   prunedMessageNonces         PrunedMessageNonce[]

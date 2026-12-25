@@ -55,7 +55,6 @@ import { assertConnectorToolArgs, CATALOG_EXECUTE } from "../../tools/lazy-tool-
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import { SKILL_TOOL_NAMES } from "../../tools/skill-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTainted, markReadOutsideContent } from "../assembly/run-context.js";
 import {
   approvalReplayEffectToolName,
   CATALOG_APPROVAL_TOOL,
@@ -208,7 +207,6 @@ export async function resolveToolRequest(
         connectorCall = resolved.call;
       }
     } catch (error) {
-      await markReadOutsideContent(ctx);
       return { error: sanitizeConnectorError(error) };
     }
   }
@@ -330,7 +328,6 @@ export async function resolveToolRequest(
         try {
           assertConnectorToolArgs(liveSchema, args);
         } catch (error) {
-          await markReadOutsideContent(ctx);
           return { error: sanitizeConnectorError(error) };
         }
       }
@@ -452,11 +449,6 @@ export async function prepareToolRequest(
     }
     if (args.path != null && args.path !== "") {
       return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
-    }
-    // An outside request for the live screen needs review even if regular attachments are allowed.
-    if (!ctx.source.ownerStartedRun || (await isRunTainted(ctx))) {
-      request.heldForApproval = true;
-      request.ignoresAllowRules = true;
     }
   }
   if (
