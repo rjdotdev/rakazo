@@ -620,6 +620,7 @@ export function toHistory(
         return replayedToolReply(m, m.segments, common, offered, deferred);
       // A reply whose blocks render to nothing has no text to replay.
       if (!m.content.trim()) return [];
+      const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
       return [
         {
           role: "assistant" as const,
@@ -627,6 +628,7 @@ export function toHistory(
           ...HISTORY_ASSISTANT,
           usage: NO_USAGE,
           stopReason: "stop" as const,
+          ...(prefix && { [turnCache]: prefix }),
           ...common,
         },
       ];
@@ -638,7 +640,7 @@ export function toHistory(
           ? speakerText(m.speaker, m.content)
           : m.content;
     // Pictures ride on the human's turn only, never on a bot's.
-    const prefix = m.role === "user" && m.id && stored.prefixes.get(m.id);
+    const prefix = m.id ? stored.prefixes.get(m.id) : undefined;
     const images = m.role === "assistant" ? [] : toPiImages(m.images);
     return [
       {
