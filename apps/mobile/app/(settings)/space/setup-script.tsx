@@ -55,7 +55,10 @@ function SetupScriptEditor({ spaceId }: { spaceId: string }) {
         <>
           <TextInput
             value={script}
-            onChangeText={setDraft}
+            onChangeText={(next) => {
+              setDraft(next);
+              if (save.error) save.reset();
+            }}
             accessibilityLabel={text.label}
             editable={!save.pending}
             keyboardType="ascii-capable"

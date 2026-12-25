@@ -17,9 +17,14 @@ export const STOP_SETUP_SCRIPT =
 const RUN = [
   `: >${LOG}`,
   // Past 1 MB the output is read and dropped, so a noisy script neither fills the disk nor stops.
-  'timeout --kill-after=10s 30m bash -lc "$1" ' +
-    `> >({ head -c 1000000; exec cat >/dev/null; } >>${LOG}) 2>&1`,
-  `echo "Setup script ended with status $?" >>${LOG}`,
+  // Unbuffered, so the log can be followed while the script runs.
+  `exec > >({ stdbuf -o0 head -c 1000000; exec cat >/dev/null; } >>${LOG}) 2>&1`,
+  'timeout --kill-after=10s 30m bash -lc "$1"',
+  "status=$?",
+  `exec >>${LOG} 2>&1`,
+  // The reader writes the last output first, unless a service the script left keeps it open.
+  "timeout 5 tail --pid=$! -s 0.1 -f /dev/null",
+  'echo "Setup script ended with status $status"',
 ].join("\n");
 
 // It opens no background-work marker, so it never keeps the computer awake.

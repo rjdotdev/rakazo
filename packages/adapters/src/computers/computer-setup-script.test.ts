@@ -53,6 +53,26 @@ it.runIf(process.platform === "linux")(
 );
 
 it.runIf(process.platform === "linux")(
+  "logs output as it comes, and its exit status last even when a service stays running",
+  async () => {
+    const log = () => readFile(LOG, "utf8");
+    try {
+      await start("echo first; sleep 3; seq 2000; (sleep 60 &); exit 4");
+      await vi.waitFor(async () => expect(await log()).toBe("first\n"), 2_000);
+      await vi.waitFor(async () => expect(await log()).toContain("ended with"), 15_000);
+      expect((await log()).split("\n").slice(-3)).toEqual([
+        "2000",
+        "Setup script ended with status 4",
+        "",
+      ]);
+    } finally {
+      await run(["bash", "-c", STOP_SETUP_SCRIPT]);
+    }
+  },
+  30_000,
+);
+
+it.runIf(process.platform === "linux")(
   "replaces the last run and stops everything it left writing",
   async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "setup-script-"));

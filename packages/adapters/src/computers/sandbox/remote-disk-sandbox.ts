@@ -131,9 +131,9 @@ const RELEASE_WORKSPACE_HOLDERS_PY = [
 ].join("\n");
 
 /**
- * Stops the setup script, quiesces Chromium profiles, terminates any stray workspace holders, and runs the provider's
- * clean unmount script from `/` with `outsideWorkspace: true` so provider command wrappers never
- * hold the mountpoint busy and writes flush cleanly.
+ * Stops the setup script, quiesces Chromium profiles, terminates any stray workspace holders, and
+ * runs the provider's clean unmount script from `/` with `outsideWorkspace: true` so provider
+ * command wrappers never hold the mountpoint busy and writes flush cleanly.
  */
 const QUIESCE_WORKSPACE_BROWSERS_AND_UNMOUNT = [
   'script="$1"',

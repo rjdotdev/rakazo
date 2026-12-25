@@ -182,8 +182,10 @@ export function setupScriptText() {
 }
 
 export function setupScriptSaveError(error: unknown, script: string) {
-  if (script.length > COMPUTER_SETUP_SCRIPT_MAX_LENGTH)
-    return t`Setup script must be ${ph({ max: COMPUTER_SETUP_SCRIPT_MAX_LENGTH })} characters or fewer`;
+  if (script.length > COMPUTER_SETUP_SCRIPT_MAX_LENGTH) {
+    const max = new Intl.NumberFormat(i18n.locale || "en").format(COMPUTER_SETUP_SCRIPT_MAX_LENGTH);
+    return t`Setup script must be ${ph({ max })} characters or fewer`;
+  }
   const reason = errorText(error, "");
   return reason
     ? t`Could not save setup script. ${ph({ reason })}`

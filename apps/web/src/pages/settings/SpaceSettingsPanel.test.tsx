@@ -205,7 +205,7 @@ describe("SpaceSettingsPanel", () => {
     });
     await click("Save setup script");
     await act(flush);
-    expect(toastError).toHaveBeenLastCalledWith("Setup script must be 10000 characters or fewer");
+    expect(toastError).toHaveBeenLastCalledWith("Setup script must be 10,000 characters or fewer");
     expect(box.value).toHaveLength(10_001);
   });
 
