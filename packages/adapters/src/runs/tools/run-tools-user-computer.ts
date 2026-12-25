@@ -3,6 +3,7 @@ import type { AgentToolExecutionResult, ProcessEvent } from "@rakazo/adapter-kit
 import type { ApprovalMode } from "@rakazo/core";
 import { redactSecrets } from "@rakazo/core";
 import { sandboxCommandTimeoutMs } from "@rakazo/core/node/sandbox-command";
+import { organizationPolicyForSpace } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { internalAgentToolResult } from "../../approvals/approval-effect.js";
 import type { HostComputerEnvironment } from "../../computers/host/host-computer-protocol.js";
@@ -34,7 +35,6 @@ import {
 } from "../../computers/screens/host-screen.js";
 import { USE_TOOL } from "../../tools/builtin.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { isRunTaintedBeyondOwnComputer } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 export {
@@ -76,12 +76,8 @@ export function userComputerOwner(input: {
 
 /**
  * The user's own computer asks a person first in Ask and Auto, whatever the rules allow, until they
- * choose "Allow in this space"; Never ask runs it, since pairing was consent, and a block refuses it. These tools run
- * only in the user's own runs (see userComputerOwner), so any effect of them past "intended" in
- * this space traces back to that approval. Removing every paired computer ends it, so pairing again
- * asks again. Screen control is approved per app. A routine runs unattended, so once it has read
- * outside content, such as a fetched page, every call asks again whatever the mode or earlier
- * approvals. The owner's own computer output does not count, so a routine can take several steps.
+ * choose "Allow in this space", which counts only while the organization allows permanent
+ * approvals; Never ask runs it, since pairing was consent, and a block refuses it.
  */
 export async function userComputerGate(
   ctx: RunContext,
@@ -91,12 +87,13 @@ export async function userComputerGate(
   mode: ApprovalMode,
 ): Promise<"deny" | "allow" | "ask"> {
   if (blocked) return "deny";
-  if (ctx.run.trigger === "routine" && (await isRunTaintedBeyondOwnComputer(ctx))) return "ask";
   // Pairing the desktop was the owner's consent; Never ask does not ask again.
   if (mode === "never") return "allow";
   const { deps, run } = ctx;
   const pairedSince = await deps.userDevices?.pairedSince(run.userId);
   if (!pairedSince) return "ask";
+  if (!(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals)
+    return "ask";
   if (!USER_COMPUTER_SCREEN_TOOLS.has(name)) {
     const where = computerApprovalWhere(run, pairedSince);
     const allowed = await deps.prisma.externalEffect.findFirst({
@@ -452,7 +449,7 @@ async function userComputerScreen(ctx: RunContext, call: ToolCall, request: Scre
     const value = await lastDeviceValue(
       devices.request<HostScreenObservation | HostScreenActResult>(
         owner,
-        { ...request, botId: ctx.bot.id, runId: ctx.runId },
+        { ...request, botId: ctx.bot.id, botName: ctx.bot.name, runId: ctx.runId },
         signal,
         deviceId,
       ),

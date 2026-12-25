@@ -1,5 +1,7 @@
 import type { AgentToolExecutionObserver } from "@rakazo/adapter-kit";
-import { BACKGROUND_HELPER_TRIGGER, toolResultTaintsRun } from "@rakazo/core";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { finishQueryTiming, withQueryTiming } from "@rakazo/db";
+import { getLogger } from "@rakazo/logging";
 import {
   isInternalTermination,
   isTerminatingReplyResult,
@@ -11,10 +13,7 @@ import {
   readUsageArgs,
 } from "../../billing/read-usage.tool-definition.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
-import {
-  credentialProxySignUpHeld,
-  credentialProxyTools,
-} from "../../credential-proxy/credential-proxy-tools.js";
+import { credentialProxyTools } from "../../credential-proxy/credential-proxy-tools.js";
 import { phoneAppUsage } from "../../devices/tools/phone-app-usage.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
 import { listChatTranscripts, readChatMeeting } from "../../meetings/meeting-chat.js";
@@ -38,7 +37,7 @@ import { strategicInitiativeToolAllowed } from "../../routines/strategic-initiat
 import { macAppTools } from "../../tools/builtin.tool-definition.js";
 import { EMAIL_ADDRESS_SETUP } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { markReadOutsideContent } from "../assembly/run-context.js";
+import { recordOutsideText } from "../assembly/run-context.js";
 import { noteComputerTaskStep } from "../lifecycle/run-progress.js";
 import { logToolRefusal } from "../turn/tool-completion-audit.js";
 import { locationInputRefusal, refusal, refusalCode } from "../turn/tool-refusal.js";
@@ -75,16 +74,11 @@ import {
   USER_COMPUTER_ACT_TOOL,
   USER_COMPUTER_OBSERVE_TOOL,
   USER_COMPUTER_SHELL_TOOL,
-  USER_COMPUTER_TOOLS,
   userComputerAct,
   userComputerList,
   userComputerObserve,
   userComputerShell,
 } from "./run-tools-user-computer.js";
-
-/** The owner's own computer: its shell, screen and computer list. */
-const ownComputerResult = (tool: string) =>
-  USER_COMPUTER_TOOLS.has(tool) || tool === "user_computer_list";
 
 const TOOL_HANDLERS = new Map<string, ToolHandler>([
   ...Object.entries(computerTools),
@@ -183,8 +177,6 @@ export async function applyTool(
       transport: args.transport ?? "streamable_http",
     };
   }
-  // Refused there: a routine with its owner's computer is never offered update_bot.
-  if (ctx.source.ownerComputerRoutine) return dispatchTool(ctx, name, args, executionId, observer);
   // A bot naming itself in bot_id means its own settings. Dropping it here sends the call down
   // the own path everywhere: preparation, the stored approval, the handler and its taint check.
   if (
@@ -285,6 +277,43 @@ async function dispatchTool(
   executionId: string,
   observer: AgentToolExecutionObserver | undefined,
 ) {
+  return withQueryTiming(async () => {
+    const started = performance.now();
+    let last = started;
+    const phases: Record<string, number> = {};
+    let phase = "prepare";
+    function advance(next: string) {
+      const now = performance.now();
+      phases[`tool.${phase}_ms`] = Math.round(now - last);
+      phase = next;
+      last = now;
+    }
+    try {
+      return await dispatchTimedTool(ctx, name, args, executionId, observer, advance);
+    } finally {
+      advance("done");
+      const queries = finishQueryTiming();
+      getLogger().info("run.tool_timing", {
+        "run.id": ctx.runId,
+        ...phases,
+        "tool.total_ms": Math.round(last - started),
+        "tool.driver_calls": queries?.["run.setup_driver_calls"],
+        "tool.driver_active_ms": queries?.["run.setup_driver_active_ms"],
+        "tool.pool_max_wait_ms": queries?.["run.pool_max_wait_ms"],
+        "tool.pool_max_session_ms": queries?.["run.pool_max_session_ms"],
+      });
+    }
+  });
+}
+
+async function dispatchTimedTool(
+  ctx: RunContext,
+  name: string,
+  args: Record<string, unknown>,
+  executionId: string,
+  observer: AgentToolExecutionObserver | undefined,
+  advance: (phase: string) => void,
+) {
   ctx.context.signal.throwIfAborted();
   // A call turned away before its tool runs is logged by its refusal code. `target` is the
   // connector tool a catalog call resolved to.
@@ -327,11 +356,6 @@ async function dispatchTool(
   }
   if (ctx.tools.disabled.has(name)) {
     return refuse(refusal("tool_disabled", "This tool is disabled for this bot."));
-  }
-  // A routine with its owner's computer may run only what it was offered, whatever name the
-  // runtime emits. It is offered no catalog or connector tool, so no call of its remaps either.
-  if (ctx.source.ownerComputerRoutine && !ctx.tools.offered.some((tool) => tool.name === name)) {
-    return refuse(refusal("tool_not_offered", `${name} is not available in this run.`));
   }
   // Only offered tools reach the model, but a runtime can still emit any name, and a connector
   // tool named like a local one still runs the local handler.
@@ -407,19 +431,12 @@ async function dispatchTool(
   }
   const refused = await prepareToolRequest(ctx, request);
   if (refused) return refuse(refused, request.name);
-  if (await credentialProxySignUpHeld(ctx, request)) {
-    request.heldForApproval = true;
-    request.ignoresAllowRules = true;
-  }
   noteComputerTaskStep(ctx.state.reply, request.name);
+  advance("gate");
   const gate = await gateToolCall(ctx, request, observer);
   if ("result" in gate) {
-    const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
-    if (gate.replayed && toolResultTaintsRun(request.name) && !ownProfile) {
-      await markReadOutsideContent(ctx, gate.result, {
-        ownComputer: ownComputerResult(request.name),
-      });
-    }
+    advance("short_circuit");
+    if (gate.replayed) recordOutsideText(ctx, gate.result);
     // A replayed broadcast already answered in the channel, as a fresh one does.
     if (
       gate.replayed &&
@@ -433,21 +450,14 @@ async function dispatchTool(
     // A held call may still run and a replayed one already did, so neither read nothing.
     return logRefusal(gate.result, request.name);
   }
-  // Only a call that ran can have taken in outside content; one refused above, or whose approval
-  // was denied, never did. A call that failed partway still counts.
   const runHandler = async () => {
+    advance("handler");
     let result: unknown;
     try {
       result = await toolHandler(gate.call.name)(ctx, gate.call);
       return result;
     } finally {
-      // Editing its own profile returns only what this run wrote; a child's profile is another
-      // bot's.
-      const ownProfile = name === "update_bot" && !argumentGiven(args.bot_id);
-      if (toolResultTaintsRun(name) && !ownProfile)
-        await markReadOutsideContent(ctx, result, {
-          ownComputer: ownComputerResult(name),
-        });
+      recordOutsideText(ctx, result);
     }
   };
   if (!gate.call.applied) return runHandler();
@@ -457,6 +467,7 @@ async function dispatchTool(
     if (!isToolError(result)) outcome = "success";
     return result;
   } finally {
+    advance("audit");
     const route = gate.call.connectorCall.route;
     await auditToolCall(ctx, gate.call.name, outcome, {
       effectId: gate.call.applied.effect.id,
