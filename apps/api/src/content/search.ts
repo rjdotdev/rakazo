@@ -1,12 +1,13 @@
 import type { Actor, MessageBlock, SearchHit } from "@rakazo/contracts";
-import { GROUP_MEMBER_MIN } from "@rakazo/contracts";
+import { GROUP_MEMBER_MIN, SEARCH_HITS_MAX } from "@rakazo/contracts";
 import {
   displayName,
   escapeJsonSearchWildcards,
   escapeSearchWildcards,
   extractLinksFromText,
   matchesSearchQuery,
-  selectableMessageText,
+  plainTextFromMarkdown,
+  shownMessageText,
   snippetAroundMatch,
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -25,8 +26,6 @@ import {
 } from "@rakazo/db";
 
 const SEARCH_LIMIT = 25;
-/** For a search of one kind or one chat. */
-const FILTERED_SEARCH_LIMIT = 100;
 /** Cap name matches so content hits (messages/files/links/routines) keep most of the budget. */
 const CONVERSATION_HIT_LIMIT = 5;
 /** Recent encrypted messages scanned when no query term is long enough to be indexed. */
@@ -38,9 +37,15 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
+const MARKDOWN_SYNTAX = String.raw`\]\([^)]*\)|[][*~\`]`;
+
+/** Rows the database can only narrow down: they may not contain the phrase. */
+const CANDIDATES = { limit: SEARCH_LIMIT * 4, pages: 5 };
+
 interface MessageMatch {
   sql: Prisma.Sql;
-  pairs?: Prisma.Sql;
+  /** Read in a window of its own, so neither predicate's rows crowd out the other's. */
+  also?: Prisma.Sql;
   limit: number;
   pages: number;
 }
@@ -49,35 +54,43 @@ async function messageMatch(
   prisma: PrismaClient,
   spaceId: string,
   query: string,
+  textOnly: boolean,
 ): Promise<MessageMatch> {
   const plaintext = Prisma.sql`m.blocks::text ILIKE ${`%${escapeJsonSearchWildcards(query)}%`}`;
   const encryption = contentEncryptionOf(prisma);
-  if (!encryption) return { sql: plaintext, limit: SEARCH_LIMIT * 4, pages: 5 };
-  const [prefixTokens, pairTokens] = await Promise.all([
-    encryption.messageSearchTokens(spaceId, query, "prefix"),
-    encryption.messageSearchTokens(spaceId, query, "han-pair"),
-  ]);
-  // No keys: nothing in the space was ever encrypted (encryption off from the start).
-  if (!prefixTokens.length) return { sql: plaintext, limit: SEARCH_LIMIT * 4, pages: 5 };
+  const tokens = async (domain: "prefix" | "han-pair") =>
+    (await encryption?.messageSearchTokens(spaceId, query, domain)) ?? [];
+  const [prefixTokens, pairTokens] = await Promise.all([tokens("prefix"), tokens("han-pair")]);
   const indexed = (sets: number[][]) =>
     sets
       .filter((tokens) => tokens.length)
       .map((tokens) => Prisma.sql`m."searchTokens" @> ${tokens}::int[]`);
   const prefixes = indexed(prefixTokens);
   const pairs = indexed(pairTokens);
-  if (!prefixes.length && !pairs.length)
+  const plaintextRow = Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`;
+  const any = (predicates: Prisma.Sql[]) => Prisma.sql`(${Prisma.join(predicates, " OR ")})`;
+  if (textOnly)
     return {
-      sql: Prisma.sql`(${INDEXED_MESSAGE} OR ${plaintext})`,
-      limit: UNINDEXED_SCAN_LIMIT,
-      pages: 1,
+      sql: any([...prefixes, ...pairs, plaintextRow]),
+      // The newest messages again, for text the index or the stored Markdown splits up.
+      also: any([INDEXED_MESSAGE, formattedMatch(query)]),
+      ...CANDIDATES,
     };
+  // No keys: nothing in the space was ever encrypted (encryption off from the start).
+  if (!prefixTokens.length) return { sql: plaintext, limit: SEARCH_LIMIT, pages: 1 };
+  if (!prefixes.length && !pairs.length)
+    return { sql: any([INDEXED_MESSAGE, plaintext]), limit: UNINDEXED_SCAN_LIMIT, pages: 1 };
   return {
-    sql: Prisma.sql`(${Prisma.join([...prefixes, Prisma.sql`(${UNINDEXED_MESSAGE} AND ${plaintext})`], " OR ")})`,
-    pairs: pairs.length ? Prisma.sql`(${Prisma.join(pairs, " OR ")})` : undefined,
-    limit: SEARCH_LIMIT * 4,
-    // Candidates can share the query's tokens without containing the phrase.
-    pages: 5,
+    sql: any([...prefixes, plaintextRow]),
+    also: pairs.length ? any(pairs) : undefined,
+    ...CANDIDATES,
   };
+}
+
+/** Rows with the query's words in order once link targets and Markdown marks are taken out. */
+function formattedMatch(query: string): Prisma.Sql {
+  const words = query.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  return Prisma.sql`regexp_replace(m.blocks::text, ${MARKDOWN_SYNTAX}, '', 'g') ILIKE ${`%${words.join("%")}%`}`;
 }
 
 interface MessageScope {
@@ -107,7 +120,7 @@ async function* messagePages(
   const encryption = contentEncryptionOf(prisma);
   const open = async (rows: SearchMessage[]) =>
     (await encryption?.openRows("Message", rows)) ?? rows;
-  if (!match.pairs) {
+  if (!match.also) {
     for (let page = 0; page < match.pages; page++) {
       signal?.throwIfAborted();
       const rows = await prisma.$queryRaw<SearchMessage[]>(Prisma.sql`
@@ -121,13 +134,13 @@ async function* messagePages(
   }
 
   // Limit both predicates independently, then deduplicate the selected IDs.
-  // A match can be outside the prefix window and inside the pair window.
+  // A match can be outside the first window and inside the second.
   signal?.throwIfAborted();
   const budget = match.limit * match.pages;
   const window = (predicate: Prisma.Sql) => Prisma.sql`
     (SELECT m.id, m."createdAt" ${scope.from} AND ${predicate} ${order} LIMIT ${budget})`;
   const candidates = await prisma.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-    SELECT id FROM (${window(match.sql)} UNION ${window(match.pairs)}) candidates
+    SELECT id FROM (${window(match.sql)} UNION ${window(match.also)}) candidates
     ORDER BY "createdAt" DESC, id DESC`);
   for (let offset = 0; offset < candidates.length; offset += match.limit) {
     signal?.throwIfAborted();
@@ -192,7 +205,7 @@ export async function querySpaceSearch(
   const kind = inChat ? "message" : filter.kind;
   const textOnly = kind === "message";
   const wants = (candidate: SearchHit["kind"]) => !kind || kind === candidate;
-  const limit = kind ? FILTERED_SEARCH_LIMIT : SEARCH_LIMIT;
+  const limit = kind ? SEARCH_HITS_MAX : SEARCH_LIMIT;
   const nameLimit = kind ? SEARCH_LIMIT : CONVERSATION_HIT_LIMIT;
   const query = q.trim();
   // Postgres stores no NUL byte in text or jsonb, so a query containing one matches nothing.
@@ -413,7 +426,7 @@ export async function querySpaceSearch(
   if (full() || !(wants("message") || wants("link"))) return [...conversationHits, ...contentHits];
 
   signal?.throwIfAborted();
-  const match = await messageMatch(prisma, actor.spaceId, query);
+  const match = await messageMatch(prisma, actor.spaceId, query, textOnly);
   const scopes: MessageScope[] = [
     {
       destination: Prisma.sql`b.id AS "botId", b.name AS "botName"`,
@@ -484,28 +497,39 @@ function pushMessageHits(
     ? { groupId: ctx.groupId, groupName: ctx.groupName ?? "" }
     : { botId: ctx.botId!, botName: ctx.botName! };
   const title = ctx.groupId ? (ctx.groupName ?? "") : (ctx.botName ?? "");
+  const message = (snippet: string): SearchHit => ({
+    kind: "message",
+    ...destination,
+    title,
+    snippet,
+    messageId: ctx.messageId,
+    seq: ctx.seq,
+  });
+  // As stored, or as shown when a match runs across bold text or a link.
+  const matching = (text: string) =>
+    [text, plainTextFromMarkdown(text, { maxSource: text.length })].find((form) =>
+      matchesSearchQuery(ctx.query, form),
+    );
+  if (ctx.textOnly) {
+    const text = matching(shownMessageText({ blocks }));
+    if (text) ctx.push(message(snippetAroundMatch(text, ctx.query)));
+    return;
+  }
   let messageHit = false;
   for (const block of blocks) {
     if (block.kind !== "text") continue;
-    const text = block.text;
-    if (matchesSearchQuery(ctx.query, text)) {
-      ctx.push({
-        kind: "message",
-        ...destination,
-        title,
-        snippet: snippetAroundMatch(text, ctx.query),
-        messageId: ctx.messageId,
-        seq: ctx.seq,
-      });
+    const text = matching(block.text);
+    if (text) {
+      ctx.push(message(snippetAroundMatch(text, ctx.query)));
       messageHit = true;
     }
-    for (const url of extractLinksFromText(text)) {
+    for (const url of extractLinksFromText(block.text)) {
       if (matchesSearchQuery(ctx.query, url)) {
         ctx.push({
           kind: "link",
           ...destination,
           title: url,
-          snippet: snippetAroundMatch(text, ctx.query),
+          snippet: snippetAroundMatch(block.text, ctx.query),
           messageId: ctx.messageId,
           seq: ctx.seq,
           url,
@@ -513,15 +537,6 @@ function pushMessageHits(
       }
     }
   }
-  const rest = ctx.textOnly ? selectableMessageText({ blocks }) : JSON.stringify(blocks);
-  if (!messageHit && matchesSearchQuery(ctx.query, rest)) {
-    ctx.push({
-      kind: "message",
-      ...destination,
-      title,
-      snippet: ctx.textOnly ? snippetAroundMatch(rest, ctx.query) : ctx.query,
-      messageId: ctx.messageId,
-      seq: ctx.seq,
-    });
-  }
+  if (!messageHit && matchesSearchQuery(ctx.query, JSON.stringify(blocks)))
+    ctx.push(message(ctx.query));
 }

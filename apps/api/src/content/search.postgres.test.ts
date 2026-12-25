@@ -1,4 +1,4 @@
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, createThreadMessage, runAsSystem, runAsTenant, searchTokens } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -423,6 +423,92 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
           });
           expect(await find("gazebosender")).toEqual([]);
         }
+      }
+    }));
+
+  it("finds text inside encrypted words in one chat, and never a word only in the JSON", () =>
+    system(async () => {
+      const { prisma } = on;
+      const bot = await prisma.bot.create({
+        data: { spaceId, userId, name: "Inside", color: "ink" },
+      });
+      const thread = await prisma.thread.create({ data: { spaceId, userId, botId: bot.id } });
+      const write = (text: string) =>
+        createThreadMessage(prisma, {
+          threadId: thread.id,
+          role: "bot",
+          botId: bot.id,
+          blocks: [{ kind: "text", text }],
+        });
+      const english = await write("my notebook from OpenAI");
+      const japanese = await write("東京でランチを食べました");
+      const find = async (query: string) =>
+        (await querySpaceSearch(prisma, actor, query, undefined, { botId: bot.id })).map(
+          (hit) => hit.messageId,
+        );
+      expect(await find("book")).toEqual([english.id]);
+      expect(await find("AI")).toEqual([english.id]);
+      expect(await find("ランチ")).toEqual([japanese.id]);
+      expect(await find("kind")).toEqual([]);
+    }));
+
+  it("finds a Han word past the indexed pairs of a long encrypted message", () =>
+    system(async () => {
+      const distinct = Array.from({ length: 600 }, (_, index) =>
+        String.fromCharCode(0x4e00 + index),
+      ).join("");
+      const long = await say(on.prisma, `${distinct}灯笼`);
+      const hits = await querySpaceSearch(on.prisma, actor, "灯笼", undefined, { botId });
+      expect(hits.map((hit) => hit.messageId)).toEqual([long.id]);
+    }));
+
+  it("finds a phrase as the chat shows it, and nothing the chat keeps out of sight", () =>
+    system(async () => {
+      for (const db of [off, on]) {
+        const bot = await on.prisma.bot.create({
+          data: { spaceId, userId, name: "Shown", color: "ink" },
+        });
+        const thread = await on.prisma.thread.create({
+          data: { spaceId, userId, botId: bot.id },
+        });
+        const write = (block: MessageBlock) =>
+          createThreadMessage(db.prisma, {
+            threadId: thread.id,
+            role: "bot",
+            botId: bot.id,
+            blocks: [block],
+          });
+        const phrase = await write({
+          kind: "text",
+          text: "**Total cost**: $45, see [the guide](https://hidden.example.test/a) first",
+        });
+        const han = await write({
+          kind: "text",
+          text: "我们**今晚**出发，请看[指南](https://a.test)了解",
+        });
+        const product = await write({
+          kind: "products",
+          items: [{ title: "Trail shoe", href: "https://shop.example.test/sneaker", images: [] }],
+        });
+        const picked = await write({
+          kind: "point_source",
+          app: "Notes",
+          role: "paragraph",
+          label: "Packing list",
+          text: "Packing list with a compass",
+        });
+        const find = async (query: string) =>
+          (await querySpaceSearch(db.prisma, actor, query, undefined, { botId: bot.id })).map(
+            (hit) => hit.messageId,
+          );
+        expect(await find("total cost: $45")).toEqual([phrase.id]);
+        expect(await find("see the guide first")).toEqual([phrase.id]);
+        expect(await find("我们今晚出发")).toEqual([han.id]);
+        expect(await find("请看指南了解")).toEqual([han.id]);
+        expect(await find("trail shoe")).toEqual([product.id]);
+        expect(await find("sneaker")).toEqual([]);
+        expect(await find("notes: packing list")).toEqual([picked.id]);
+        expect(await find("compass")).toEqual([]);
       }
     }));
 });

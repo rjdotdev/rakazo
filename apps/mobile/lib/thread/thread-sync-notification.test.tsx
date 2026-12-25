@@ -383,3 +383,15 @@ it.each(["success", "failure"])("keeps newer replies during jump page %s", async
     unmount();
   }
 });
+
+it("says when the message it was asked to open is gone", async () => {
+  const snap = snapshot(["msg-1"]);
+  vi.mocked(rpc).mockResolvedValue(snap as never);
+  const { probe, render, unmount } = mountSync({ botId: "bot-1", messageId: "deleted" });
+  try {
+    await render();
+    expect(probe.errors.at(-1)).toBe("Could not open message");
+  } finally {
+    unmount();
+  }
+});

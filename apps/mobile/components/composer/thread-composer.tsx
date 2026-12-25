@@ -67,6 +67,8 @@ type NativeEdit = {
 
 export type ThreadComposerHandle = {
   dictationPending: boolean;
+  /** Closes the microphone and keeps the words it heard. */
+  stopDictation: () => void;
   focus: () => void;
   snapshot: (appendReply?: string) => ComposerSnapshot;
   reset: () => void;
@@ -254,6 +256,9 @@ export function ThreadComposer({
   }
   useImperativeHandle(ref, () => ({
     dictationPending: recording || sendAfterDictation,
+    stopDictation: () => {
+      if (recording) dictation.toggle();
+    },
     focus: () => inputRef.current?.focus(),
     snapshot: (appendReply) => {
       const text = appendReply === undefined ? draftRef.current : withReply(appendReply);

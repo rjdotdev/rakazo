@@ -540,16 +540,19 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   } = useThreadRunError(snap?.run, { botId, sideThreadId, groupId, userId, isCurrentTarget });
 
   // Event actions read the latest committed screen state without invalidating settled rows.
+  const openMessage = useCallback(
+    (id: string) =>
+      applyMessageJump({ botId, groupId, messageId: reactionView.foldedInto.get(id) ?? id }),
+    [applyMessageJump, botId, groupId, reactionView.foldedInto],
+  );
   const jump = useCallback(
     (id: string) => {
       setError(null);
-      applyMessageJump({
-        botId,
-        groupId,
-        messageId: reactionView.foldedInto.get(id) ?? id,
-      }).catch((err: unknown) => setFetchError(errorText(err, t`Could not open message`)));
+      openMessage(id).catch((err: unknown) =>
+        setFetchError(errorText(err, t`Could not open message`)),
+      );
     },
-    [applyMessageJump, botId, groupId, reactionView.foldedInto],
+    [openMessage],
   );
   const pins = useThreadPins({
     target: groupId ? { groupId } : { botId, sideThreadId },
@@ -570,7 +573,11 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
   });
 
   const [finding, setFinding] = useState(false);
-  const openFind = useCallback(() => setFinding(true), []);
+  const openFind = useCallback(() => {
+    // The bar covers the microphone too.
+    composer.composerRef.current?.stopDictation();
+    setFinding(true);
+  }, []);
   const closeFind = useCallback(() => setFinding(false), []);
   // The bar covers the message box, so a reply or an attachment gives the box back.
   useEffect(closeFind, [
@@ -579,6 +586,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     replyQuotes.length,
     attachments.activePendingAttachments.length,
   ]);
+  const emptied = snap?.messages.length === 0;
+  useEffect(() => {
+    if (emptied) closeFind();
+  }, [emptied]);
 
   const headerOptions = useThreadHeader({
     threadId: shownThreadId,
@@ -858,20 +869,28 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
             attachmentNotice={attachments.attachmentNotice}
             attachments={attachments.activePendingAttachments}
             selectionBar={
-              selection.ids ? (
-                <SelectionBar
-                  count={selection.count}
-                  onCancel={selection.cancel}
-                  onCopy={() => void selection.copy()}
-                />
-              ) : finding ? (
-                <ThreadFindBar
-                  botId={botId}
-                  groupId={groupId}
-                  focused={focused}
-                  onJump={jump}
-                  onClose={closeFind}
-                />
+              selection.ids || finding ? (
+                <>
+                  {selection.ids ? (
+                    <SelectionBar
+                      count={selection.count}
+                      onCancel={selection.cancel}
+                      onCopy={() => void selection.copy()}
+                    />
+                  ) : null}
+                  {finding ? (
+                    // Stays mounted while messages are chosen, so its word and place are kept.
+                    <View style={{ display: selection.ids ? "none" : "flex" }}>
+                      <ThreadFindBar
+                        botId={botId}
+                        groupId={groupId}
+                        focused={focused && !selection.ids}
+                        onJump={openMessage}
+                        onClose={closeFind}
+                      />
+                    </View>
+                  ) : null}
+                </>
               ) : undefined
             }
             onRemoveAttachment={(id) =>

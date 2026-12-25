@@ -74,3 +74,19 @@ it("reports a failed search and finds the match on another try", async () => {
   await act(async () => vi.advanceTimersByTime(200));
   expect(latest.position).toBe("1/1");
 });
+
+it("marks a full list as possibly longer", async () => {
+  vi.mocked(rpc).mockResolvedValue({ hits: hits(100) });
+  await find("plan");
+  expect(latest.position).toBe("1/100+");
+});
+
+it("says when a match does not open, until another one does", async () => {
+  vi.mocked(rpc).mockResolvedValue({ hits: hits(2) });
+  jump.mockRejectedValueOnce(new Error("Could not open message"));
+  await find("plan");
+  expect(latest.jumpError).toBe("Could not open message");
+  expect(latest.position).toBe("1/2");
+  await act(async () => latest.step(1));
+  expect(latest.jumpError).toBeNull();
+});

@@ -237,6 +237,9 @@ export function useThreadSync({
     activeGroupId,
     setExpandedPeerMarkers,
     showSavedFallback: showSavedFromScope,
+    onMissing: () => {
+      throw new Error(t`Could not open message`);
+    },
   };
 
   const pendingJump = useRef<AbortController | null>(null);

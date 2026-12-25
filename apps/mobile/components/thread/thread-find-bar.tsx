@@ -19,12 +19,12 @@ export function ThreadFindBar({
   botId?: string;
   groupId?: string;
   focused: boolean;
-  onJump: (messageId: string) => void;
+  onJump: (messageId: string) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useLingui();
   const tokens = mobileTokens();
-  const { query, setQuery, position, step, error, retry } = useThreadFind(
+  const { query, setQuery, position, step, error, retry, jumpError } = useThreadFind(
     groupId ? { groupId } : { botId },
     onJump,
   );
@@ -38,7 +38,11 @@ export function ThreadFindBar({
 
   return (
     <View>
-      {error ? <ThreadErrorNotice error={error} summary={null} retry={retry} /> : null}
+      <ThreadErrorNotice
+        error={error ?? jumpError}
+        summary={null}
+        retry={error ? retry : undefined}
+      />
       <View style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <GlassSurface
           style={{

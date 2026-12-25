@@ -737,3 +737,20 @@ it("searches again for the picked kind, and says No results only once something 
   });
   expect(row("Found note, Message")).not.toBeNull();
 });
+
+it("says No results before typing only where chats would be listed", async () => {
+  const chats = spaces.splice(0);
+  await act(async () => root.render(<SearchSheet key="empty" />));
+  for (const [filter, text] of [
+    ["All", "CloseNo results"],
+    ["Bots", "CloseNo results"],
+    ["Group Chats", "CloseNo results"],
+    ["Messages", "Close"],
+    ["Files", "Close"],
+    ["Routines", "Close"],
+  ] as const) {
+    await act(async () => row(filter).click());
+    expect(container.textContent).toBe(text);
+  }
+  spaces.push(...chats);
+});

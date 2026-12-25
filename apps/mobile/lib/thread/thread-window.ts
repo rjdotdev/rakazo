@@ -56,6 +56,8 @@ export type ThreadJump = ThreadWindow & {
   setShowingSaved: (showing: boolean) => void;
   /** Shows the saved copy on disk when a jump fails on an otherwise blank chat. */
   showSavedFallback?: (scope: SavedChatsScope) => void;
+  /** Runs once the chat shows its latest messages because the one asked for is gone. */
+  onMissing?: () => void;
 };
 
 /** Leaves a pinned page for the live thread, which mounts at the latest message. */
@@ -209,6 +211,7 @@ export async function applyThreadMessageJump(
   }
   jump.commitSnap(next);
   jump.setShowingSaved(false);
+  if (!targetInPage) jump.onMissing?.();
 }
 
 /** Provider recovery belongs to the live end; a page with newer messages still to load hides it. */

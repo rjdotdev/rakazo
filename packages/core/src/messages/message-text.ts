@@ -39,6 +39,18 @@ export function selectableMessageText(message: { blocks: readonly MessageBlock[]
     .join("\n");
 }
 
+/** The message text a chat shows: no product links, and only the label of a source it points at. */
+export function shownMessageText(message: { blocks: readonly MessageBlock[] }): string {
+  return selectableMessageText({
+    blocks: message.blocks.map((block) => {
+      if (block.kind === "products")
+        return { kind: "text", text: productTextLines(block, { links: false }).join("\n") };
+      if (block.kind === "point_source") return { ...block, text: undefined };
+      return block;
+    }),
+  });
+}
+
 /** Plain message text for clipboard copy. */
 export function copyableMessageText(message: { blocks: readonly MessageBlock[] }): string {
   return selectableMessageText(message).trim();

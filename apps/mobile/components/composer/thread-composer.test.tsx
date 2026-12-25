@@ -1542,6 +1542,16 @@ describe("thread composer isolation", () => {
     expect(dictation.toggle).toHaveBeenCalledTimes(1);
   });
 
+  it("closes the microphone for a bar that covers it, and never opens it", () => {
+    render();
+    composer.current!.stopDictation();
+    expect(dictation.toggle).not.toHaveBeenCalled();
+    dictation.status = "listening";
+    render();
+    composer.current!.stopDictation();
+    expect(dictation.toggle).toHaveBeenCalledOnce();
+  });
+
   it("sends a dictation once its words are in when Send is pressed while it records", () => {
     type("Please");
     press("Dictate");
