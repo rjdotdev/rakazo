@@ -61,7 +61,7 @@ export async function workspaceChannelBot(
     MessagingInboundMessage,
     "installationId" | "conversationKey" | "from" | "kind" | "handle" | "replyThreadId"
   > & { workspaceId: string; installationBotId: string },
-): Promise<{ botId: string; conversationKey?: string; personalBots?: boolean }> {
+): Promise<{ botId: string; conversationKey?: string; rereadThread?: boolean }> {
   const { conversationKey } = event;
   if (!conversationKey) return { botId: event.installationBotId };
   const key = {
@@ -74,8 +74,9 @@ export async function workspaceChannelBot(
     select: { id: true, botId: true, personalBots: true, bot: { select: { archivedAt: true } } },
   });
   if (!channel) return { botId: event.installationBotId, conversationKey };
-  const { personalBots } = channel;
-  const identity = personalBots
+  // Slack limits thread reads, so the channel's own bot reads again only to answer a mention.
+  const rereadThread = channel.personalBots && event.kind === "mention";
+  const identity = channel.personalBots
     ? await prisma.messagingIdentity.findUnique({
         where: { provider_address: { provider: key.provider, address: event.from } },
         select: { userId: true, botId: true, installationId: true },
@@ -122,17 +123,17 @@ export async function workspaceChannelBot(
         taken.count ||
         !(await prisma.externalMessage.findFirst({ where: copy, select: { id: true } }))
       )
-        return { botId: identity.botId, conversationKey: personalKey, personalBots };
+        return { botId: identity.botId, conversationKey: personalKey, rereadThread: true };
     }
   }
-  if (!channel.bot.archivedAt) return { botId: channel.botId, conversationKey, personalBots };
+  if (!channel.bot.archivedAt) return { botId: channel.botId, conversationKey, rereadThread };
   const moved = await prisma.externalConversation.updateMany({
     where: { ...key, botId: channel.botId },
     data: { botId: event.installationBotId },
   });
   // Moved meanwhile by a bot change: answer as wherever it went.
   return moved.count
-    ? { botId: event.installationBotId, conversationKey, personalBots }
+    ? { botId: event.installationBotId, conversationKey, rereadThread }
     : workspaceChannelBot(prisma, event);
 }
 

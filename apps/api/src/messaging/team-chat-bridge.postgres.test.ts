@@ -662,7 +662,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
               ...earlier,
               conversationKey: asked.conversationKey,
               conversationId: asked.conversationId,
-              personalBots: asked.personalBots,
+              rereadThread: asked.rereadThread,
             })),
           providerId: "slack",
           botId: channel.botId,
@@ -900,11 +900,14 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
         yes.content,
       ]);
 
-      // The channel's bot already knew this thread, but heard none of it.
-      await deliver(unlinked, { handle: handle(), replyThreadId }, [answer, since]);
+      // The channel's bot already knew this thread, but heard none of it. It reads it for a mention.
       const channel = await system.thread.findFirstOrThrow({
         where: { externalConversationId: channelId },
       });
+      const untagged = { handle: handle(), replyThreadId, kind: "ambient" as const };
+      await deliver(unlinked, untagged, [answer, since]);
+      expect(times(await read(channel.id), since.content)).toBe(0);
+      await deliver(unlinked, { handle: handle(), replyThreadId }, [answer, since]);
       const channels = await read(channel.id);
       expect(times(channels, "Slack message from Scout:")).toBe(1);
       expect(times(channels, "Slack message from Iris:")).toBe(1);

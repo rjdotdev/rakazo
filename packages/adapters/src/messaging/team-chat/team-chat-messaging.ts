@@ -37,7 +37,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
     senderId: event.from,
     senderName: event.fromLabel?.trim() || event.from,
     senderIsBot: event.senderIsBot,
-    personalBots: event.personalBots,
+    rereadThread: event.rereadThread,
     content,
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
   };
@@ -84,7 +84,7 @@ export function createMessagingTeamChatHistory(
         before: message.eventId,
         limit: TEAM_CHAT_THREAD_HISTORY_LIMIT,
         // Other people's bots answer in the same thread, all posting through this app.
-        ...(message.personalBots && { includeOwn: true }),
+        ...(message.rereadThread && { includeOwn: true }),
       },
       {
         operationId,
@@ -101,7 +101,7 @@ export function createMessagingTeamChatHistory(
         {
           ...mapped,
           kind: "ambient" as const,
-          personalBots: message.personalBots,
+          rereadThread: message.rereadThread,
           workspaceId: message.workspaceId,
           conversationKey: message.conversationKey,
           conversationId: message.conversationId,

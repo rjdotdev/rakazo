@@ -466,9 +466,7 @@ export class TeamChatBridge {
   }
 
   private async backfillThreadHistory(message: TeamChatInboundMessage): Promise<void> {
-    // A message that starts its thread has nothing before it.
-    if (!message.replyThreadId || message.eventId.split(":").at(-1) === message.replyThreadId)
-      return;
+    if (!message.replyThreadId) return;
     const key = JSON.stringify([
       this.deps.providerId,
       message.workspaceId,
@@ -478,11 +476,11 @@ export class TeamChatBridge {
     const pending = this.threadBackfills.get(key);
     if (pending) return pending;
     const fetchThreadHistory = this.deps.fetchThreadHistory;
-    const { personalBots } = message;
-    if (!fetchThreadHistory || (message.kind === "ambient" && !personalBots)) return;
+    const { rereadThread } = message;
+    if (!fetchThreadHistory || (message.kind === "ambient" && !rereadThread)) return;
     const backfill = (async () => {
       // Each bot hears only its own part of such a thread live, so it always reads it again.
-      if (!personalBots && (await this.knowsReplyThread(message))) return;
+      if (!rereadThread && (await this.knowsReplyThread(message))) return;
       const downloadDeadline = Date.now() + 2_000;
       try {
         await this.receiveHistory(await fetchThreadHistory(message), downloadDeadline);
@@ -502,7 +500,7 @@ export class TeamChatBridge {
 
   private async knowsReplyThread(message: TeamChatInboundMessage): Promise<boolean> {
     const replyThreadId = message.replyThreadId;
-    if (!replyThreadId) return true;
+    if (!replyThreadId || replyThreadId === message.eventId) return true;
     const known = await this.deps.prisma.externalMessage.findFirst({
       where: {
         OR: [{ providerEventId: replyThreadId }, { replyThreadId }],
@@ -545,7 +543,7 @@ export class TeamChatBridge {
     });
     const byEvent = new Map(rows.map((row) => [row.providerEventId, row]));
     // What this conversation's bot posted itself is in its Rakazo thread already.
-    const own = first.personalBots
+    const own = first.rereadThread
       ? await this.deps.prisma.$queryRaw<Array<{ handle: string }>>`
           SELECT o."providerHandle" AS handle
           FROM messaging_outbound o JOIN messages m ON m.id = o."sourceMessageId"
@@ -564,7 +562,7 @@ export class TeamChatBridge {
       await this.deps.teamChat.mirrorTranscript(
         {
           ...recorded,
-          ...(message.personalBots && {
+          ...(message.rereadThread && {
             content: teamChatPrompt(this.deps.providerId, recorded.senderName, recorded.content),
           }),
           externalConversation: conversation,
