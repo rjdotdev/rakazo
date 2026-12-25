@@ -15,6 +15,7 @@ import {
   redeemMessagingLinkCode,
   sharedBotMessagingIdentity,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  withTransactionRetry,
 } from "@rakazo/db";
 import type { IdentityRow, MessagingInboundDeps } from "./messaging-inbound.js";
 import { senderName } from "./messaging-routine-wakes.js";
@@ -89,22 +90,24 @@ export async function stopOwnerWork(
   if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
-  const stop = await deps.prisma.$transaction(async (tx) => {
-    const receipt = await deps.delivery.recordIn(tx, { identityId: identity.id }, [
-      { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
-    ]);
-    if (receipt.length === 0) return null;
-    const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
-    if (stop.runIds.length) {
-      await tx.messagingOutbound.update({
-        where: { id: receipt[0]! },
-        data: { body: STOPPED_BY_MESSAGE_NOTE },
-      });
-    }
-    return stop;
-  }, THREAD_LOCK_TRANSACTION_OPTIONS);
+  const stop = await withTransactionRetry(() =>
+    deps.prisma.$transaction(async (tx) => {
+      const receipt = await deps.delivery.recordIn(tx, { identityId: identity.id }, [
+        { idempotencyKey: key, kind: "dm", identityId: identity.id, body: "Nothing is running." },
+      ]);
+      if (receipt.length === 0) return null;
+      const stop = await cancelThreadRuns(identity, target, { botId: identity.botId })(tx);
+      if (stop.stopped) {
+        await tx.messagingOutbound.update({
+          where: { id: receipt[0]! },
+          data: { body: STOPPED_BY_MESSAGE_NOTE },
+        });
+      }
+      return stop;
+    }, THREAD_LOCK_TRANSACTION_OPTIONS),
+  );
   await deps.delivery.send([{ identityId: identity.id }]);
-  if (stop?.runIds.length) await finishThreadStop(deps, identity, target, stop);
+  if (stop?.stopped) await finishThreadStop(deps, identity, stop);
 }
 
 /** The newest message this line sent the person, as it stood when their reply arrived. */

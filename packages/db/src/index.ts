@@ -127,6 +127,7 @@ export * from "./threads/thread-reads.js";
 export type { ClaimedSteeringMessage, ClaimSteeringInput } from "./threads/thread-steering.js";
 export {
   claimSteering,
+  continueUnansweredSteering,
   createPendingSteeringRun,
   discardAnsweredSteering,
   handQueuedRunToWorkingRun,

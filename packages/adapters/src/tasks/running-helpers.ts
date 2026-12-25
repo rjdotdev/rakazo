@@ -63,7 +63,7 @@ export async function stopBackgroundHelper(ctx: RunContext, id: string) {
     cancelThreadRuns(run, target, undefined, id),
     THREAD_LOCK_TRANSACTION_OPTIONS,
   );
-  await finishThreadStop(deps, run, target, stop);
+  await finishThreadStop(deps, run, stop);
   // Read after the stop, so a retried call still reports the work of a helper it stopped before.
   const { status } = await deps.prisma.run.findUniqueOrThrow({
     where: { id: helper.id },

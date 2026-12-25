@@ -4719,7 +4719,7 @@ describe("stopThreadRuns", () => {
     } as unknown as Parameters<ReturnType<typeof cancelThreadRuns>>[0];
 
     await cancelThreadRuns(
-      { spaceId: "space-1" },
+      { spaceId: "space-1", userId: "user-1" },
       { kind: "bot", botId: "bot-1", threadId: "thread-1" },
       undefined,
       { routineId: "routine-1", runId: "run-1" },
@@ -4751,6 +4751,7 @@ describe("stopThreadRuns", () => {
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
+      cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
       thread: {
         update: vi.fn(async () => ({ nextEventSeq: ++nextEventSeq })),
       },
@@ -4817,6 +4818,7 @@ describe("stopThreadRuns", () => {
       {
         prisma,
         sandbox: { releaseScreen, execute } as unknown as SandboxProvider,
+        jobs: { enqueue: vi.fn() },
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
       },
       actor,
@@ -4884,6 +4886,7 @@ describe("stopThreadRuns", () => {
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
+      cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
       thread: {
         update: vi.fn(async () => ({ nextEventSeq: ++nextEventSeq })),
       },
@@ -4959,6 +4962,7 @@ describe("stopThreadRuns", () => {
       {
         prisma,
         sandbox: {} as SandboxProvider,
+        jobs: { enqueue: vi.fn() },
         events: { notify } as never,
       },
       actor,
@@ -5032,8 +5036,10 @@ describe("stopThreadRuns", () => {
       spaceMember: { count: vi.fn().mockResolvedValue(1) },
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
+      cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
       thread: { update: vi.fn() },
       run: {
+        findMany: vi.fn().mockResolvedValue([]),
         updateManyAndReturn: vi.fn().mockResolvedValue([]),
         findUnique: vi.fn(),
       },
@@ -5066,6 +5072,7 @@ describe("stopThreadRuns", () => {
       {
         prisma,
         sandbox: {} as SandboxProvider,
+        jobs: { enqueue: vi.fn() },
         events: { notify } as never,
       },
       actor,
@@ -5083,7 +5090,11 @@ describe("stopThreadRuns", () => {
     const transaction = {
       $executeRaw: vi.fn(async () => 0),
       $queryRaw: vi.fn(),
-      run: { updateManyAndReturn: vi.fn().mockResolvedValue([]) },
+      cloudAgent: { findMany: vi.fn().mockResolvedValue([]) },
+      run: {
+        findMany: vi.fn().mockResolvedValue([]),
+        updateManyAndReturn: vi.fn().mockResolvedValue([]),
+      },
       steeringMessage: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     };
     const $transaction = vi.fn(async (callback: (client: typeof transaction) => unknown) =>
@@ -5099,6 +5110,7 @@ describe("stopThreadRuns", () => {
       {
         prisma,
         sandbox: {} as SandboxProvider,
+        jobs: { enqueue: vi.fn() },
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
       },
       { spaceId: "workspace-1", userId: "user-1" } as Actor,

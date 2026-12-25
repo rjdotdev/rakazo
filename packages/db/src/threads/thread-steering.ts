@@ -295,6 +295,23 @@ export async function discardAnsweredSteering(
   });
 }
 
+/** Give a cancelled run's unanswered messages a turn of their own, under the thread lock. */
+export async function continueUnansweredSteering(
+  tx: Prisma.TransactionClient,
+  run: { id: string; spaceId: string; threadId: string; botId: string },
+): Promise<string | null> {
+  await discardAnsweredSteering(tx, { threadId: run.threadId, runId: run.id });
+  await tx.steeringMessage.updateMany({
+    where: { runId: run.id, message: { threadId: run.threadId } },
+    data: { runId: null, claimedAt: null },
+  });
+  return createPendingSteeringRun(tx, {
+    spaceId: run.spaceId,
+    threadId: run.threadId,
+    botId: run.botId,
+  });
+}
+
 /**
  * Settle a completed run's steering: what it claimed is answered, and so is what a continuation
  * was started for even if its runtime never claimed it, since releasing that would start the same

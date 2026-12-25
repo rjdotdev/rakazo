@@ -1,4 +1,4 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
@@ -6,17 +6,21 @@ import {
   appendEventInTransaction,
   cancelRunsInTransaction,
   clearEndedRunState,
+  continueUnansweredSteering,
   conversationRunsWhere,
   createThreadMessageInTransaction,
   expireComputerExecutionLeases,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
+  withTransactionRetry,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { screenLeaseIdForRun } from "../../computers/computer-execution-lease.js";
 import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { wakeRun } from "../wakeups/wake-run.js";
+import { handedOnWork } from "./handed-on-work.js";
 
 type StopTarget =
   | { kind: "bot"; botId: string; threadId: string }
@@ -62,26 +66,31 @@ export async function stopThreadRuns(
     prisma: PrismaClient;
     sandbox: SandboxProvider;
     events: ThreadEvents;
+    jobs: Pick<JobPublisher, "enqueue">;
   },
   actor: Actor,
   target: StopTarget,
   scope?: StopScope,
 ) {
-  const stop = await deps.prisma.$transaction(
-    cancelThreadRuns(actor, target, undefined, scope),
-    THREAD_LOCK_TRANSACTION_OPTIONS,
+  // Stop locks its own chat before the ones it handed work to, so it can meet a delivery halfway.
+  const stop = await withTransactionRetry(() =>
+    deps.prisma.$transaction(
+      cancelThreadRuns(actor, target, undefined, scope),
+      THREAD_LOCK_TRANSACTION_OPTIONS,
+    ),
   );
-  await finishThreadStop(deps, actor, target, stop);
+  await finishThreadStop(deps, actor, stop);
 }
 
 /**
- * Stop's database half, run in the caller's transaction: cancels the thread's active runs, and
- * the background helpers it started, and clears its pending steering under the thread lock.
+ * Stop's database half, run in the caller's transaction: cancels the thread's active runs, the
+ * background helpers it started and the work it handed on for this person, and clears its pending
+ * steering under the thread lock. Retry the transaction: it locks more than one thread.
  * `note` says so in the chat when anything was cancelled. A scope limits Stop to the named
  * helper or routine run. Call finishThreadStop after commit.
  */
 export function cancelThreadRuns(
-  actor: Pick<Actor, "spaceId">,
+  actor: Pick<Actor, "spaceId" | "userId">,
   target: StopTarget,
   note?: { botId: string },
   scope?: StopScope,
@@ -105,7 +114,17 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const where = { ...work, status: runStatusSources("cancelled") };
+    const handedOn = scope
+      ? { runs: [], agents: [] }
+      : await handedOnWork(tx, actor, target.threadId);
+    const handedOnIds = handedOn.runs.map((run) => run.id);
+    for (const threadId of [...new Set(handedOn.runs.map((run) => run.threadId))].sort()) {
+      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${threadId} FOR UPDATE`;
+    }
+    const where = {
+      ...(handedOnIds.length ? { OR: [work, { id: { in: handedOnIds } }] } : work),
+      status: runStatusSources("cancelled"),
+    };
     const stoppedAt = new Date();
     const cancelled = routineRun
       ? await cancelRunsInTransaction(
@@ -125,6 +144,18 @@ export function cancelThreadRuns(
         where: {
           botId: { in: target.kind === "bot" ? [target.botId] : target.memberBotIds },
           message: { threadId: target.threadId },
+        },
+      });
+    }
+    for (const { id, generation } of handedOn.agents) {
+      await tx.cloudAgent.updateMany({
+        where: { id, status: "running" },
+        // The agent's next poll cancels it. A generation already woken for starts no turn.
+        data: {
+          cancelRequested: true,
+          wakeGeneration: generation,
+          version: { increment: 1 },
+          nextPollAt: stoppedAt,
         },
       });
     }
@@ -149,18 +180,18 @@ export function cancelThreadRuns(
     // whose cursor pointed at one never discards later refreshes as stale.
     // Not for a helper in a thread of its own: in the chat it would read as the bot stopping,
     // and the helper's card update tells the chat instead.
-    let eventSeq: number | null = null;
+    const eventSeqs = new Map<string, number>();
     for (const run of cancelled) {
-      if (run.threadId !== target.threadId) continue;
+      if (run.trigger === BACKGROUND_HELPER_TRIGGER) continue;
       const event = await appendEventInTransaction(tx, {
         spaceId: actor.spaceId,
-        threadId: target.threadId,
+        threadId: run.threadId,
         botId: run.botId,
         type: "run.cancelled",
         runId: run.id,
         payload: {},
       });
-      eventSeq = event.seq;
+      eventSeqs.set(run.threadId, event.seq);
     }
     const named = (run: (typeof cancelled)[number]) =>
       run.trigger === "routine" && run.routine && run.routineId ? run.routine.name : undefined;
@@ -176,7 +207,7 @@ export function cancelThreadRuns(
     ];
     const notes = [
       ...routineNotes,
-      ...(note && cancelled.some((run) => !named(run))
+      ...(note && (handedOn.agents.length || cancelled.some((run) => !named(run)))
         ? [{ botId: note.botId, text: STOPPED_BY_MESSAGE_NOTE }]
         : []),
     ];
@@ -195,7 +226,7 @@ export function cancelThreadRuns(
         type: "thread.message.created",
         payload: { messageId: message.id, role: "system", blocks },
       });
-      eventSeq = event.seq;
+      eventSeqs.set(target.threadId, event.seq);
     }
     if (ids.length) {
       await tx.event.deleteMany({
@@ -205,11 +236,19 @@ export function cancelThreadRuns(
         },
       });
     }
+    // A person's message waiting on a handed-on run still gets its turn in that chat.
+    const continuationRunIds: string[] = [];
+    for (const run of cancelled.filter((run) => handedOnIds.includes(run.id))) {
+      const next = await continueUnansweredSteering(tx, run);
+      if (next) continuationRunIds.push(next);
+    }
     return {
+      stopped: ids.length + handedOn.agents.length > 0,
       runIds: ids,
       computers,
       leases,
-      eventSeq,
+      eventSeqs,
+      continuationRunIds,
       stoppedHelpers: cancelled.filter((run) => run.trigger === BACKGROUND_HELPER_TRIGGER),
     };
   };
@@ -221,21 +260,20 @@ export async function finishThreadStop(
     prisma: PrismaClient;
     sandbox: SandboxProvider;
     events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
+    jobs: Pick<JobPublisher, "enqueue">;
   },
   actor: Pick<Actor, "spaceId" | "userId">,
-  target: { threadId: string },
   {
     runIds,
     computers,
     leases,
-    eventSeq,
+    eventSeqs,
+    continuationRunIds,
     stoppedHelpers,
   }: Awaited<ReturnType<ReturnType<typeof cancelThreadRuns>>>,
 ) {
-  if (eventSeq !== null) {
-    // The events are durable; subscribers refetch from their persisted cursor.
-    await deps.events.notify(target.threadId, eventSeq);
-  }
+  // The events are durable; subscribers refetch from their persisted cursor.
+  for (const [threadId, seq] of eventSeqs) await deps.events.notify(threadId, seq);
   if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
   for (const helper of stoppedHelpers) {
     await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
@@ -285,4 +323,5 @@ export async function finishThreadStop(
     }),
   );
   await expireComputerExecutionLeases(deps.prisma, { runId: { in: runIds } });
+  await Promise.all(continuationRunIds.map((runId) => wakeRun(deps.jobs, runId)));
 }

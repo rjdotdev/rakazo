@@ -8,6 +8,7 @@ import type {
 import {
   cancelThreadRuns,
   finishThreadStop,
+  hasHandedOnWork,
   isStopMessage,
   notifyMemberMessage,
 } from "@rakazo/adapters";
@@ -426,7 +427,14 @@ export async function sendThreadMessage(
             sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
           ),
         ];
-        const reserveSourceRun = wakeBot && activeRuns.length === 0;
+        // A bare "stop" from the owner while work is active is the Stop button, not a reply.
+        const stopping =
+          wakeBot &&
+          !routineRuns.length &&
+          !input.replyQuotes &&
+          isStopMessage(input) &&
+          (activeRuns.length > 0 || (await hasHandedOnWork(tx, actor, target.threadId)));
+        const reserveSourceRun = wakeBot && activeRuns.length === 0 && !stopping;
         const message = await createThreadMessageInTransaction(
           tx,
           {
@@ -466,12 +474,6 @@ export async function sendThreadMessage(
           });
           return { message, alertUserIds, runs: [], routineRuns, eventSeq: event.seq };
         }
-        // A bare "stop" from the owner while work is active is the Stop button, not a reply.
-        const stopping =
-          activeRuns.length > 0 &&
-          !routineRuns.length &&
-          !input.replyQuotes &&
-          isStopMessage(input);
         if (input.noModel && !stopping) {
           throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
         }
@@ -548,16 +550,16 @@ export async function sendThreadMessage(
           holdingRuns.find((run) => steersMessageFrom(run, actor)) ??
           holdingRuns.find(steersUserMessage) ??
           holdingRuns[0];
-        if (active) {
+        if (active || stopping) {
           // Another person's message waits for a run of its own, which acts with their accounts,
           // and is never shown as part of theirs.
-          const ownRunId = active.userId === actor.userId ? active.id : null;
+          const ownRunId = active?.userId === actor.userId ? active.id : null;
           await tx.steeringMessage.create({
             data: {
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: active && steersMessageFrom(active, actor) ? active.id : null,
             },
           });
           if (ownRunId) {
@@ -569,20 +571,21 @@ export async function sendThreadMessage(
             botId: target.botId,
             type: "thread.message.created",
             runId: ownRunId ?? undefined,
-            payload: messagePayload,
+            payload: active ? messagePayload : { ...messagePayload, runIds: [] },
           });
+          const runs = active ? [active] : [];
           if (stopping) {
             const stop = await cancelThreadRuns(actor, target, { botId: target.botId })(tx);
             return {
               message,
               alertUserIds,
-              runs: [active],
+              runs,
               routineRuns,
               eventSeq: event.seq,
               stop,
             };
           }
-          return { message, alertUserIds, runs: [active], routineRuns, eventSeq: event.seq };
+          return { message, alertUserIds, runs, routineRuns, eventSeq: event.seq };
         }
         const prompt = buildSendPrompt(
           [...sourceBlocks.map(pointSourceNote), picked ? picked.ownText : input.text]
@@ -697,28 +700,30 @@ export async function sendThreadMessage(
       });
       // A bare "stop" while any member, or a helper it started, works is the Stop button,
       // as in a bot's own chat.
-      const working =
-        !routineRuns.length && !input.replyQuotes && isStopMessage(input)
-          ? await tx.run.findFirst({
-              where: {
-                OR: [
-                  { threadId: target.threadId, botId: { in: memberBotIds } },
-                  {
-                    trigger: BACKGROUND_HELPER_TRIGGER,
-                    sourceMessage: { threadId: target.threadId },
-                  },
-                ],
-                status: { in: [...ACTIVE_RUN_STATUSES] },
-              },
-              select: { id: true, taskId: true, botId: true, status: true, userId: true },
-            })
-          : null;
-      if (working) {
+      const stopRequested = !routineRuns.length && !input.replyQuotes && isStopMessage(input);
+      const working = stopRequested
+        ? await tx.run.findFirst({
+            where: {
+              OR: [
+                { threadId: target.threadId, botId: { in: memberBotIds } },
+                {
+                  trigger: BACKGROUND_HELPER_TRIGGER,
+                  sourceMessage: { threadId: target.threadId },
+                },
+              ],
+              status: { in: [...ACTIVE_RUN_STATUSES] },
+            },
+            select: { id: true, taskId: true, botId: true, status: true, userId: true },
+          })
+        : null;
+      if (working || (stopRequested && (await hasHandedOnWork(tx, actor, target.threadId)))) {
+        const botId = working?.botId ?? memberBotIds[0]!;
+        const runs = working ? [working] : [];
         await touchGroupUpdatedAt(tx, target.groupId);
         const event = await appendEventInTransaction(tx, {
           spaceId: actor.spaceId,
           threadId: target.threadId,
-          botId: working.botId,
+          botId,
           type: "thread.message.created",
           payload: {
             messageId: message.id,
@@ -728,7 +733,7 @@ export async function sendThreadMessage(
             author,
             callId,
             // The stopped run is the receipt a retry of this send replays.
-            runIds: [working.id],
+            runIds: runs.map((run) => run.id),
             replyToMessageId,
             replyQuote,
             replyQuotes,
@@ -736,12 +741,8 @@ export async function sendThreadMessage(
           },
         });
         // Steering is cleared for the members locked above, not the earlier snapshot.
-        const stop = await cancelThreadRuns(
-          actor,
-          { ...target, memberBotIds },
-          { botId: working.botId },
-        )(tx);
-        return { message, runs: [working], routineRuns, eventSeq: event.seq, stop };
+        const stop = await cancelThreadRuns(actor, { ...target, memberBotIds }, { botId })(tx);
+        return { message, runs, routineRuns, eventSeq: event.seq, stop };
       }
       if (input.noModel) {
         throw new ORPCError("BAD_REQUEST", { message: MODEL_REQUIRED_SEND_ERROR });
@@ -921,7 +922,7 @@ export async function sendThreadMessage(
     "answeredIntro" in committed && committed.answeredIntro === true,
   );
   if ("stop" in committed && committed.stop) {
-    await finishThreadStop(deps, actor, target, committed.stop);
+    await finishThreadStop(deps, actor, committed.stop);
     return sendResult(committed.message, committed.runs);
   }
   // A fresh run cannot have requested a takeover. Only a reply steering existing work

@@ -13,7 +13,7 @@ import {
   transientRunEventsWhere,
 } from "../threads/events.js";
 import { createThreadMessageInTransaction } from "../threads/messages.js";
-import { createPendingSteeringRun, discardAnsweredSteering } from "../threads/thread-steering.js";
+import { continueUnansweredSteering } from "../threads/thread-steering.js";
 import { settleReleasedTakeoverCardsInTransaction } from "../threads/thread-takeover.js";
 import { clearEndedRunState } from "./run-secrets.js";
 
@@ -155,16 +155,7 @@ export async function expireStuckRun(
     where: { runId: input.runId, ...transientRunEventsWhere() },
   });
   await expireComputerExecutionLeases(tx, { runId: input.runId });
-  await discardAnsweredSteering(tx, { threadId: run.threadId, runId: input.runId });
-  await tx.steeringMessage.updateMany({
-    where: { runId: input.runId, message: { threadId: run.threadId } },
-    data: { runId: null, claimedAt: null },
-  });
-  const continuationRunId = await createPendingSteeringRun(tx, {
-    spaceId: run.spaceId,
-    threadId: run.threadId,
-    botId: run.botId,
-  });
+  const continuationRunId = await continueUnansweredSteering(tx, { id: input.runId, ...run });
   return { seq: cancelledEvent.seq, continuationRunId };
 }
 
