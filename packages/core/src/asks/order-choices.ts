@@ -42,12 +42,17 @@ export function orderRow(
     if (!detail) return [];
     return [{ name, label: title === detail ? title : `${title} · ${detail}`, savedAt: updatedAt }];
   });
-  if (!choices.some(({ name }) => name === current.name))
-    choices.unshift({ name: current.name, label: current.title, savedAt: "" });
+  const asked = choices.find(({ name }) => name === current.name) ?? {
+    name: current.name,
+    label: current.title,
+    savedAt: "",
+  };
+  if (!choices.includes(asked)) choices.unshift(asked);
+  const shown = picked[key] ?? asked;
   return {
     choices,
-    value: picked[key]?.name ?? current.name,
-    title: picked[key]?.label ?? current.title,
+    value: shown.name,
+    title: shown.label,
     // Choosing what the bot asked for again is no change.
     pick: (name: string): PickedOrder => ({
       ...picked,

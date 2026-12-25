@@ -29,7 +29,8 @@ export function OrderRows({
     queryClient,
   );
   const row = (key: "card" | "shipTo", label: string) => {
-    const found = orderRow(data, order, key, picked);
+    // A finished card keeps to the title, also while the list is cached.
+    const found = orderRow(onPick ? data : [], order, key, picked);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return onPick && choices.length > 1 ? (

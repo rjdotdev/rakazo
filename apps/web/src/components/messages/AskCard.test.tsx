@@ -1477,6 +1477,20 @@ describe("a payment card with a saved card and address", () => {
     expect(onAnswer.mock.calls).toEqual([["allow"]]);
   });
 
+  it("tells a single card and address apart only while the card waits", async () => {
+    rpc.vault.list.mockResolvedValue([
+      item("visa", "Everyday", "card", card("4242")),
+      item("home", "Home", "contact", { preview: { contact: { line1: "1 First Street" } } }),
+    ]);
+    await show();
+    expect(menu("Pay with")).toBeNull();
+    expect(container.textContent).toContain("Everyday · Visa ·· 4242");
+    expect(container.textContent).toContain("Home · 1 First Street");
+    await act(async () => button("Pay $20.00")!.click());
+    expect(container.textContent).toContain("Everyday");
+    expect(container.textContent).not.toMatch(/4242|First Street/);
+  });
+
   it("reads no saved items for someone who cannot answer", async () => {
     await show(block, false);
     expect(container.textContent).toContain("Everyday");

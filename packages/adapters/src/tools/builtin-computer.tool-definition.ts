@@ -237,7 +237,7 @@ export const computerTools: ConnectorTool[] = [
         shipTo: {
           type: "string",
           description:
-            "On the call that pays, the saved contact the order ships to. Omit when nothing ships.",
+            "On the call that pays, the saved contact whose address the checkout already shows. It only names the address to the user and types nothing. Omit when nothing ships.",
         },
       },
       required: ["actions"],

@@ -2378,7 +2378,7 @@ PURCHASE_HELPERS = r"""
         const box = el.getBoundingClientRect();
         return Math.abs(box.x + box.width / 2 - x) < 1 && Math.abs(box.y + box.height / 2 - y) < 1;
       });
-      const control = waiting || (hit && !inFrame ? pressedControl(hit) : null);
+      const control = (hit && !inFrame ? pressedControl(hit) : null) || waiting;
       return { purchase: control && (typed || !control.matches(":disabled")) ? purchaseOf(control, frame) : null,
         inFrame, scroll: [window.pageXOffset, window.pageYOffset], frames: hasFrames() };
     },

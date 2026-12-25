@@ -26,7 +26,8 @@ export function OrderRows({
     enabled: Boolean(onPick),
   });
   const row = (key: "card" | "shipTo", label: string) => {
-    const found = orderRow(data, order, key, picked);
+    // A finished card keeps to the title, also while the list is cached.
+    const found = orderRow(onPick ? data : [], order, key, picked);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return (
@@ -35,7 +36,7 @@ export function OrderRows({
         {onPick && choices.length > 1 ? (
           <OptionSelect
             aria-label={label}
-            className="w-auto min-w-0"
+            className="h-auto min-h-8 w-auto min-w-0 whitespace-normal py-1 *:data-[slot=select-value]:line-clamp-none"
             disabled={disabled}
             value={value}
             options={choices.map((choice) => ({ value: choice.name, label: choice.label }))}

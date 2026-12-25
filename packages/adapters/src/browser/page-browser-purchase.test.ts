@@ -699,6 +699,10 @@ describe("a click on the screen", () => {
     expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
     pay.removeAttribute("disabled");
     expect(helper.purchaseAt(5, 5, false, true).purchase).toBeNull();
+    // Another disabled button at the same spot never stands in for the one a click presses.
+    target = "pay";
+    pay.insertAdjacentHTML("beforebegin", "<button disabled>Pay $5.00</button>");
+    expect(helper.purchaseAt(5, 5, false, true).purchase).toMatchObject({ label: "Pay now" });
   });
 
   it("follows a label to the control it presses", () => {

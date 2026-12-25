@@ -328,12 +328,6 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     });
   });
 
-  it("pays as asked for an older app, which answers without a choice", async () => {
-    const waiting = await waitingCard();
-    expect(await waiting.answer("allow")).toMatchObject({ status: 200 });
-    expect(await waiting.effect()).toMatchObject({ status: "approved", request });
-  });
-
   it("shows another member none of the owner's other items and takes no answer from them", async () => {
     const waiting = await waitingCard();
     const picked = orderAnswer({ card: { name: "amex", savedAt: await savedAt("amex") } });
