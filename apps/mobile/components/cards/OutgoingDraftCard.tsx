@@ -70,7 +70,9 @@ export function OutgoingDraftCard({
           color={tokens.mutedForeground}
         />
         <Text style={[caption, styles.headerLabel]}>
-          {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
+          {isReply || draft.replySubject !== undefined
+            ? t`${draft.source} reply`
+            : t`${draft.source} draft`}
         </Text>
         {replyLink ? (
           <Pressable
@@ -96,6 +98,13 @@ export function OutgoingDraftCard({
           {block.detail}
         </Text>
       ) : null}
+      {draft.replySubject === undefined ? null : (
+        <Text style={caption}>
+          {draft.replySubject
+            ? t`In the conversation “${draft.replySubject}”`
+            : t`In an existing conversation`}
+        </Text>
+      )}
       {shown.kind === "email" ? (
         open && values.kind === "email" ? (
           <TextInput

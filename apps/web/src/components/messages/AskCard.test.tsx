@@ -1625,3 +1625,28 @@ it("mentions a signature to a viewer who cannot answer, until the draft is settl
   await show({ ...block, status: "answered", answer: "allow" });
   expect(container.textContent).not.toContain("signature");
 });
+
+it.each([
+  { replySubject: "Re: Intro", says: "In the conversation “Re: Intro”" },
+  { replySubject: "", says: "In an existing conversation" },
+])("says which conversation a reply joins: $says", async ({ replySubject, says }) => {
+  const outgoingDraft = {
+    source: "Gmail",
+    keys: { to: "to", subject: "subject", body: "body" },
+    values: { kind: "email" as const, to: "sam@example.test", subject: "New", body: "Hi" },
+    replySubject,
+  };
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OutgoingDraftCard
+          block={{ kind: "ask", text: "Gmail", status: "pending", outgoingDraft }}
+          canAnswer
+          onAnswer={async () => undefined}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  expect(container.textContent).toContain("Gmail reply");
+  expect(container.textContent).toContain(says);
+});

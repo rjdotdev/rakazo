@@ -176,7 +176,11 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  async function draftedEmail(steps: ModelEmulatorStep[], inTeamChat = false) {
+  async function draftedEmail(
+    steps: ModelEmulatorStep[],
+    inTeamChat = false,
+    content: string | null = "first version",
+  ) {
     const model = await startModelEmulator({
       apiKey: "offline-draft-key",
       steps,
@@ -202,7 +206,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     });
     cleanups.push(() => handles.stop());
     const db = asSystem(handles.prisma);
-    const disk = { content: "first version" as string | undefined };
+    const disk = { content: content ?? undefined };
     const readFile = vi.spyOn(handles.sandbox, "readFile").mockImplementation(async (_box, at) => {
       if (at.endsWith("notes.txt")) return bytes("notes");
       if (!at.endsWith("q4.pdf") || disk.content === undefined) throw new Error("not found");
@@ -527,6 +531,79 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     60_000,
   );
 
+  /** The full approval card, which emails the draft card cannot show keep. */
+  const callsOnce = (...tools: Array<{ tool_slug: string; arguments: object }>) =>
+    ({
+      expect() {},
+      response: { type: "tool", id: "send", name: BATCH, arguments: { tools } },
+    }) satisfies ModelEmulatorStep;
+  const to = { recipient_email: "sam@example.test" };
+  const full = { ...to, subject: "Q4 report", body: "Attached.", attachment: FILES };
+  const withCc = { tool_slug: SEND, arguments: { ...full, cc: ["boss@example.test"] } };
+
+  it.each([
+    { email: "with Cc", tools: [withCc] },
+    { email: "in HTML", tools: [{ tool_slug: SEND, arguments: { ...full, is_html: true } }] },
+    {
+      email: "sent beside another",
+      tools: [
+        { tool_slug: SEND, arguments: { ...to, subject: "Hello", body: "Hi" } },
+        { tool_slug: SEND, arguments: full },
+      ],
+    },
+    {
+      email: "that is a reply",
+      tools: [
+        {
+          tool_slug: "GMAIL_REPLY_TO_THREAD",
+          arguments: {
+            ...to,
+            thread_id: "19bf77729bcb3a44",
+            message_body: "Hi",
+            attachment: FILES,
+          },
+        },
+      ],
+    },
+  ])(
+    "asks again about a changed file of an email $email",
+    async ({ tools }) => {
+      const mail = await draftedEmail([callsOnce(...tools), ends(/logId/)]);
+      expect(mail.card.draft).toBeUndefined();
+      mail.disk.content = "second version";
+      await mail.answer(mail.card.id, "allow");
+      const next = await newCard(mail);
+      expect(next.draft).toBeUndefined();
+      expect(next.block.detail).toContain("An attached file changed");
+      expect((await mail.cards())[0]!.block).toMatchObject({ status: "answered", expired: true });
+      await mail.answer(next.id, "allow");
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      expect(mail.mail.uploads).toEqual(["notes", "second version"]);
+      expect(mail.mail.sent).toHaveLength(tools.length);
+      await expect(mail.effects()).resolves.toEqual(["completed"]);
+    },
+    60_000,
+  );
+
+  it.each([
+    { returns: "stays away", content: undefined },
+    { returns: "comes back", content: "first version" },
+  ])(
+    "sends no file its card could not read when the file $returns",
+    async ({ content }) => {
+      const result = content ? /logId/ : refused;
+      const mail = await draftedEmail([callsOnce(withCc), ends(result)], false, null);
+      mail.disk.content = content;
+      await mail.answer(mail.card.id, "allow");
+      if (content) await mail.answer((await newCard(mail)).id, "allow");
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      expect(mail.mail.sent).toHaveLength(content ? 1 : 0);
+    },
+    60_000,
+  );
+
   it("asks again on the team chat page about a changed file a background helper attached", async () => {
     const steps = [sendsEmail, ends(/logId/)];
     const mail = await draftedEmail(byHelper(steps), true);
@@ -606,17 +683,24 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect(cards[0]!.block).not.toHaveProperty("expired");
   }, 60_000);
 
-  it("sends nothing when a file changes during the upload", async () => {
-    const mail = await draftedEmail([sendsEmail, ends(refused)]);
-    mail.mail.uploading = async () => {
-      mail.disk.content = "second version";
-    };
-    await mail.answer(mail.card.id, unedited(mail.card.draft));
-    await mail.runIs("completed");
-    mail.model.assertComplete();
-    expect(mail.mail.uploads).toEqual(["notes"]);
-    expect(mail.mail.sent).toEqual([]);
-  }, 60_000);
+  it.each([
+    { email: "a draft", step: sendsEmail },
+    { email: "an email with Cc", step: callsOnce(withCc) },
+  ])(
+    "sends nothing when a file of $email changes during the upload",
+    async ({ step }) => {
+      const mail = await draftedEmail([step, ends(refused)]);
+      mail.mail.uploading = async () => {
+        mail.disk.content = "second version";
+      };
+      await mail.answer(mail.card.id, mail.card.draft ? unedited(mail.card.draft) : "allow");
+      await mail.runIs("completed");
+      mail.model.assertComplete();
+      expect(mail.mail.uploads).toEqual(["notes"]);
+      expect(mail.mail.sent).toEqual([]);
+    },
+    60_000,
+  );
 
   it.each([
     {

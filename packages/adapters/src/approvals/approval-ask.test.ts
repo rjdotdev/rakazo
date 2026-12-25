@@ -215,8 +215,13 @@ describe("buildApprovalAskBlock", () => {
           subject: "Re: Intro",
           body: "Book here",
         },
+        replySubject: "Re: Intro",
       },
     });
+    const email = { to: "sam@example.test", subject: "Intro", body: "Hi" };
+    expect(
+      buildApprovalAskBlock("effect", "mcp__gmail__send_message", email, [], options),
+    ).not.toHaveProperty("outgoingDraft.replySubject");
     // Omitted subject, multiple recipients, non-empty cc, draftId, or htmlBody stay on the full card.
     for (const extra of [
       { to: ["sam@example.test"], body: "Book here", replyThreadId: "thread-42" },

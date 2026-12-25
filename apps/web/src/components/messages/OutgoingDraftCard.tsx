@@ -77,7 +77,11 @@ export function OutgoingDraftCard({
     <ChatCard data-testid="outgoing-draft-card" size={isEmail ? "lg" : "xl"}>
       <ChatCardHeader
         icon={<Icon aria-hidden="true" className="size-4 shrink-0" />}
-        label={isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
+        label={
+          isReply || draft.replySubject !== undefined
+            ? t`${draft.source} reply`
+            : t`${draft.source} draft`
+        }
         action={
           isPost && draft.replyLink ? (
             <a
@@ -97,6 +101,13 @@ export function OutgoingDraftCard({
           {block.detail}
         </p>
       ) : null}
+      {draft.replySubject === undefined ? null : (
+        <p className="mt-2 break-words text-body-sm text-muted-foreground">
+          {draft.replySubject
+            ? t`In the conversation “${draft.replySubject}”`
+            : t`In an existing conversation`}
+        </p>
+      )}
       <fieldset disabled={answer.pending} className="mt-3 min-w-0">
         {shown.kind === "email" ? (
           open && values.kind === "email" ? (

@@ -66,7 +66,7 @@ async function card(
   const unread = await readDraftFacts(ctx, call, options, tool, true);
   if (unread) throw new Error(JSON.stringify(unread));
   const block = buildApprovalAskBlock("effect", "send", args, [], options);
-  return { draft: block.kind === "ask" ? block.outgoingDraft : undefined, readFile };
+  return { draft: block.kind === "ask" ? block.outgoingDraft : undefined, options, readFile };
 }
 
 describe("draft card facts", () => {
@@ -88,14 +88,22 @@ describe("draft card facts", () => {
   it.each([
     { attachment: "https://files.example.test/a.pdf" },
     { attachment: { name: "a.pdf", mimetype: "application/pdf", s3key: "uploads/a.pdf" } },
-    { attachment: "a.pdf", cc: ["boss@example.test"] },
-    { attachment: "a.pdf", is_html: true },
-    { attachment: "a.pdf", include_signature: "yes" },
     { bcc: ["Books <books@example.test>"] },
   ])("keeps the full approval card, reading nothing, for %j", async (extra) => {
     const { draft, readFile } = await card({ ...email, ...extra });
     expect(draft).toBeUndefined();
     expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { attachment: "a.pdf", cc: ["boss@example.test"] },
+    { attachment: "a.pdf", is_html: true },
+    { attachment: "a.pdf", include_signature: "yes" },
+    { attachment: ["https://files.example.test/b.pdf", "a.pdf"] },
+  ])("keeps the full approval card, but remembers the file, for %j", async (extra) => {
+    const { draft, options } = await card({ ...email, ...extra });
+    expect(draft).toBeUndefined();
+    expect(options.fileHashes).toEqual([expect.stringMatching(/^[a-f0-9]{64}$/)]);
   });
 
   it("shows a signature the bot asked for or the schema turns on, never an unstated default", async () => {

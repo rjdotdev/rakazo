@@ -66,6 +66,8 @@ export const OutgoingDraft = z.object({
   files: z.array(OutgoingDraftFile).min(1).max(DRAFT_FILE_LIMIT).optional(),
   /** The mailbox's signature will be added. */
   signature: z.literal(true).optional(),
+  /** On an email reply, its subject as drafted, which names the conversation it joins. */
+  replySubject: z.string().optional(),
   // The post a reply answers, so the person can read it before approving a public reply.
   replyLink: z
     .url({ protocol: /^https$/ })

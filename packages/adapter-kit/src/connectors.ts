@@ -52,6 +52,11 @@ export type OutgoingDraftDescriptor = {
       };
     }
   | {
+      /** An email reply that names no subject. It keeps the full approval card. */
+      kind: "reply";
+      extras: { files: { key: string; from: "computer" } };
+    }
+  | {
       kind: "post";
       keys: { body: string; replyTo?: string };
       /** A post's https page before its id, so a reply's card can open the post it answers. */

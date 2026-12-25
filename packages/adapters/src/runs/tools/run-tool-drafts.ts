@@ -3,10 +3,20 @@ import type { ComputerFile, ConnectorTool } from "@rakazo/adapter-kit";
 import type { OutgoingDraftFile } from "@rakazo/contracts";
 import { isRecord, markHiddenCharacters } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { appendEventInTransaction, changeMessageBlocks, storedMessageBlocks } from "@rakazo/db";
+import {
+  appendEventInTransaction,
+  changeMessageBlocks,
+  loadShownFiles,
+  saveShownFiles,
+  storedMessageBlocks,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
-import { outgoingDraftTarget, previewOutgoingDraft } from "../../approvals/approval-ask.js";
+import {
+  describedActions,
+  outgoingDraftTarget,
+  previewOutgoingDraft,
+} from "../../approvals/approval-ask.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall } from "./run-tool-gate.js";
 import { connectorFileReader } from "./run-tools-files.js";
@@ -17,11 +27,11 @@ const FILE_CHANGED =
   "An attached file changed, so this email was not sent. Check the new file and send again.";
 
 /**
- * Adds to a draft's card what the call's arguments do not say: each attached file as it is now,
- * and a signature the mail tool adds. Files left out here keep the email on the full approval
- * card. Returns the call's error when a file could not be read, or that an approved email's files
- * are no longer the ones its card showed, which `card` then says. A failure here would leave an
- * approved email open for a later card to send, so then only stopping the run may throw.
+ * Reads the files an email attaches: before its card is made, to keep what they are, and after it
+ * is approved, to ask again when one is no longer what it was. A draft card also shows them, and
+ * a signature the mail tool adds. Returns the call's error when a draft's file could not be read.
+ * A failure here would leave an approved email open for a later card to send, so then only
+ * stopping the run may throw.
  */
 export async function readDraftFacts(
   ctx: RunContext,
@@ -33,69 +43,90 @@ export async function readDraftFacts(
   const effect = call.applied?.effect;
   const approved = effect?.status === "approved";
   if (!approved && !(needsApproval && effect?.status === "intended")) return undefined;
-  if (!card.allowOutgoingDraft) return undefined;
-  const shown = approved ? await shownDraft(ctx, call) : undefined;
-  if (approved && !shown?.files) return undefined;
-  const target = outgoingDraftTarget(card, call.args);
-  if (!target || target.descriptor.kind === "post" || !target.descriptor.extras) return undefined;
-  const { args, batch, descriptor } = target;
-  const { files: filesFrom, signature: signatureKey } = target.descriptor.extras;
-  const { [filesFrom?.key ?? ""]: attached, ...others } = args;
-  // Anything else the card cannot show keeps the full approval card, so nothing is read for it.
-  if (!approved && !previewOutgoingDraft(descriptor, others, ctx.secrets, { signature: true }))
-    return undefined;
-  if (signatureKey) {
-    const added =
-      args[signatureKey] ??
-      (shown
-        ? shown.signature
-        : onByDefault(
-            batch
-              ? await bestEffort(
-                  "look up a mail tool's signature default",
-                  card.batch?.inputSchema?.(batch.operation, ctx.context.signal),
-                )
-              : tool?.inputSchema,
-            signatureKey,
-          ));
-    if (added) card.draftFacts = { signature: true };
-  }
-  const items = Array.isArray(attached) ? attached : attached == null ? [] : [attached];
-  if (!items.length) return undefined;
-  if (filesFrom?.from === "arguments") {
-    const contents = items.map(inlineFile);
-    if (contents.every((file) => file !== undefined))
-      card.draftFacts = { ...card.draftFacts, files: contents.map(draftFile) };
-    return undefined;
-  }
+  const draft = await draftToShow(ctx, call, card, tool, approved);
   // Only Composio's own connector uploads a file from the bot's computer.
   if (call.connectorCall.route?.connectorId !== "composio") return undefined;
-  if (!items.every(isComputerPath)) return undefined;
+  const attached = describedActions(card, call.args).flatMap(({ descriptor, args }) => {
+    const from = descriptor.kind === "post" ? undefined : descriptor.extras?.files;
+    return from?.from === "computer" ? listed(args[from.key]) : [];
+  });
+  const paths = attached.filter(isComputerPath);
+  if (!paths.length) return undefined;
   const read = connectorFileReader(ctx, call);
   const files: OutgoingDraftFile[] = [];
+  const hashes: string[] = [];
   let size = 0;
-  try {
-    for (const path of items) {
+  for (const path of paths) {
+    try {
       const file = draftFile(await read(path));
       size += file.size;
-      if (size > DRAFT_FILES_MAX_BYTES)
+      if (draft && size > DRAFT_FILES_MAX_BYTES)
         throw new Error("The attached files are too large to send together.");
       files.push(file);
+      hashes.push(file.hash);
+    } catch (error) {
+      // A computer that fails to start stops the run, which then tries again.
+      ctx.context.signal.throwIfAborted();
+      // The upload reads it again and stops the send.
+      if (approved) return undefined;
+      if (draft) return { error: error instanceof Error ? error.message : String(error) };
+      hashes.push("");
     }
-  } catch (error) {
-    // A computer that fails to start stops the run, which then tries again.
-    ctx.context.signal.throwIfAborted();
-    // The upload reads it again and stops the send.
-    if (approved) return undefined;
-    return { error: error instanceof Error ? error.message : String(error) };
   }
-  card.draftFacts = { ...card.draftFacts, files };
-  const hashes = (list: OutgoingDraftFile[]) => list.map(({ hash }) => hash).join();
-  if (!shown?.files || hashes(files) === hashes(shown.files)) return undefined;
+  card.fileHashes = hashes;
+  if (draft && paths.length === attached.length) card.draftFacts = { ...card.draftFacts, files };
+  if (!approved) return undefined;
+  const shown = await loadShownFiles(ctx.deps.prisma, ctx.run, effect.id);
+  if (hashes.join() === shown?.join()) return undefined;
   card.reviewReason = FILE_CHANGED;
   restoreOccurrence(ctx, call);
   return "changed";
 }
+
+/**
+ * Whether the call gets a draft card once its files are read. Adds what its arguments do not say:
+ * the signature, and files whose contents they hold.
+ */
+async function draftToShow(
+  ctx: RunContext,
+  call: ToolCall,
+  card: ApprovalCardOptions,
+  tool: ConnectorTool | undefined,
+  approved: boolean,
+): Promise<boolean> {
+  const target = card.allowOutgoingDraft ? outgoingDraftTarget(card, call.args) : undefined;
+  if (!target || target.descriptor.kind === "post" || target.descriptor.kind === "reply")
+    return false;
+  const { args, batch, descriptor } = target;
+  const { files: filesFrom, signature: signatureKey } = target.descriptor.extras ?? {};
+  const { [filesFrom?.key ?? ""]: attached, ...others } = args;
+  if (!previewOutgoingDraft(descriptor, others, ctx.secrets, { signature: true })) return false;
+  if (signatureKey) {
+    // The answer to a card that showed the signature left it in the arguments.
+    const added =
+      args[signatureKey] ??
+      (!approved &&
+        onByDefault(
+          batch
+            ? await bestEffort(
+                "look up a mail tool's signature default",
+                card.batch?.inputSchema?.(batch.operation, ctx.context.signal),
+              )
+            : tool?.inputSchema,
+          signatureKey,
+        ));
+    if (added) card.draftFacts = { signature: true };
+  }
+  if (filesFrom?.from === "arguments") {
+    const contents = listed(attached).map(inlineFile);
+    if (contents.length && contents.every((file) => file !== undefined))
+      card.draftFacts = { ...card.draftFacts, files: contents.map(draftFile) };
+  }
+  return listed(attached).every(isComputerPath);
+}
+
+const listed = (value: unknown): unknown[] =>
+  Array.isArray(value) ? value : value == null ? [] : [value];
 
 /**
  * The saved turn still holds the model's own call, before the person's edits. Pointing it at this
@@ -114,14 +145,18 @@ function restoreOccurrence(ctx: RunContext, call: ToolCall) {
 }
 
 /**
- * A changed file takes the approval back in the transaction that posts the new card, and closes
- * the old card as expired, so a crash leaves either the approved email or the new card.
+ * Runs in the transaction that posts a card. Keeps the files it was made for. When a changed file
+ * asks again, it also takes the approval back and closes the old card as expired, so a crash
+ * leaves either the approved email or the new card.
  */
-export async function takeBackApproval(
+export async function recordShownFiles(
   tx: Prisma.TransactionClient,
   { run, runId }: RunContext,
   { id, status }: { id: string; status: string },
+  { fileHashes }: ApprovalCardOptions,
 ) {
+  if (!fileHashes) return;
+  await saveShownFiles(tx, run, id, fileHashes);
   if (status !== "approved") return;
   await tx.externalEffect.update({ where: { id, status }, data: { status: "intended" } });
   const old = await shownCard(tx, runId, id);
@@ -144,33 +179,25 @@ export async function takeBackApproval(
 }
 
 /**
- * Reads the files a connector uploads. When the person approved a card that listed them, each has
- * to be the file the card showed, in the same order; any other stops the call before it sends.
+ * Reads the files a connector uploads. When the person approved an email that attached them, each
+ * has to be the file its card was made for, in the same order; any other stops the call before it
+ * sends.
  */
 export function approvedFileReader(ctx: RunContext, call: ToolCall) {
   const read = connectorFileReader(ctx, call);
-  let shown: ReturnType<typeof shownDraft> | undefined;
+  const effect = call.applied?.effect;
+  let shown: ReturnType<typeof loadShownFiles> | undefined;
   let next = 0;
   return async (path: string): Promise<ComputerFile> => {
-    shown ??= shownDraft(ctx, call);
-    const files = (await shown)?.files;
-    if (!files) return read(path);
-    const expected = files[next++];
+    if (effect?.status !== "approved") return read(path);
+    shown ??= loadShownFiles(ctx.deps.prisma, ctx.run, effect.id);
+    const hashes = await shown;
+    if (!hashes) return read(path);
+    const expected = hashes[next++];
     const file = await bestEffort("read an approved email file", read(path));
-    if (file && draftFile(file).hash === expected?.hash) return file;
+    if (file && draftFile(file).hash === expected) return file;
     throw new Error(DRAFT_FILE_CHANGED);
   };
-}
-
-async function shownDraft(
-  ctx: RunContext,
-  call: ToolCall,
-): Promise<ApprovalCardOptions["draftFacts"]> {
-  const effect = call.applied?.effect;
-  const card = effect && (await shownCard(ctx.deps.prisma, ctx.runId, effect.id));
-  if (card) return card.block.outgoingDraft;
-  // Approved on a card that cannot be found: no file matches an empty list, so nothing is sent.
-  return effect?.status === "approved" ? { files: [] } : undefined;
 }
 
 /** The newest card for an effect. A background helper's card is in the main chat, not its own. */

@@ -12,6 +12,7 @@ import {
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
   instructionUpdateDiff,
+  isRecord,
   markHiddenCharacters,
   messagingProviderName,
   redactSecrets,
@@ -74,6 +75,8 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
   /** What a draft card shows that its arguments alone do not say. */
   draftFacts?: Pick<OutgoingDraft, "files" | "signature">;
+  /** Hashes of the files an email attaches, kept with its card to check again before sending. */
+  fileHashes?: string[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -642,8 +645,22 @@ export function outgoingDraftTarget(options: ApprovalCardOptions, args: Record<s
   return undefined;
 }
 
+/** Every action a call makes that has a descriptor, each with its own arguments. */
+export function describedActions(
+  { outgoingDraft, batch }: ApprovalCardOptions,
+  args: Record<string, unknown>,
+) {
+  if (outgoingDraft) return [{ descriptor: outgoingDraft, args }];
+  const items = batch && args[batch.items];
+  if (!Array.isArray(items)) return [];
+  return items.filter(isRecord).flatMap((item) => {
+    const descriptor = batch?.outgoingDrafts?.[String(item[batch.action])];
+    return descriptor ? [{ descriptor, args: objectArguments(item[batch.arguments]) }] : [];
+  });
+}
+
 function draftKeys(
-  descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
+  descriptor: DraftDescriptor,
   args: Record<string, unknown>,
 ): OutgoingDraft["keys"] {
   if (descriptor.kind === "post") {
@@ -656,6 +673,8 @@ function draftKeys(
     : descriptor.keys;
 }
 
+type DraftDescriptor = Exclude<NonNullable<ConnectorTool["outgoingDraft"]>, { kind: "reply" }>;
+
 function matchesDefault(expected: string | boolean | readonly [], value: unknown): boolean {
   if (Array.isArray(expected)) return Array.isArray(value) && value.length === 0;
   return value === expected;
@@ -667,6 +686,7 @@ export function previewOutgoingDraft(
   secrets: string[],
   facts: ApprovalCardOptions["draftFacts"] = {},
 ) {
+  if (descriptor.kind === "reply") return undefined;
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
@@ -719,6 +739,8 @@ export function previewOutgoingDraft(
     descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
       ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
       : undefined;
+  const isReply =
+    kind === "email" && descriptor.preservedKeys?.some((key) => typeof args[key] === "string");
   return OutgoingDraft.safeParse({
     source,
     keys: { ...keys, bcc: bcc && extras?.bcc, signature: facts.signature && extras?.signature },
@@ -726,5 +748,6 @@ export function previewOutgoingDraft(
     bcc,
     ...facts,
     ...(replyLink ? { replyLink } : {}),
+    ...(isReply ? { replySubject: args[descriptor.keys.subject ?? ""] } : {}),
   }).data;
 }

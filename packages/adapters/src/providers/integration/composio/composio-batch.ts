@@ -23,6 +23,16 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     recipientAlias: "to",
     extras: { bcc: "bcc_emails", files: { key: "attachment", from: "computer" } },
   },
+  GMAIL_REPLY_TO_THREAD: {
+    kind: "reply",
+    source: "Gmail",
+    extras: { files: { key: "attachment", from: "computer" } },
+  },
+  OUTLOOK_REPLY_EMAIL: {
+    kind: "reply",
+    source: "Outlook",
+    extras: { files: { key: "attachment", from: "computer" } },
+  },
   SLACK_SEND_MESSAGE: {
     kind: "message",
     source: "Slack",
