@@ -126,6 +126,7 @@ export const MessageView = memo(function MessageView({
   peerBot,
   replyParent,
   onJumpToMessage,
+  onPinSent,
   onRefresh,
   onBotChanged,
   onAddRoutine,
@@ -178,6 +179,7 @@ export const MessageView = memo(function MessageView({
   ) => { name?: string; color: string; status?: string; avatarSet?: BotAvatarSet } | undefined;
   replyParent?: ThreadMessage;
   onJumpToMessage?: (messageId: string) => void;
+  onPinSent?: () => void;
   onRefresh: () => Promise<void>;
   onBotChanged: () => Promise<void>;
   onAddRoutine: (name: string, prompt: string) => void;
@@ -747,13 +749,14 @@ export const MessageView = memo(function MessageView({
             );
           if (block.kind === "file") {
             return (
-              <div key={i} className={`flex ${own ? "justify-end" : "justify-start"}`}>
+              <div key={i} className={`flex max-w-full ${own ? "justify-end" : "justify-start"}`}>
                 <ArtifactFileCard
                   target={artifactTarget}
                   artifactId={block.artifactId}
                   name={block.name}
                   mimeType={block.mimeType}
                   size={block.size}
+                  onPinSent={onPinSent}
                   {...(("sideThreadId" in artifactTarget && artifactTarget.sideThreadId) ||
                   message.id.startsWith("progress:")
                     ? {}

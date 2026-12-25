@@ -10,6 +10,7 @@ const openModelView = vi.hoisted(() => vi.fn());
 vi.mock("./model-view", () => ({ openModelView }));
 
 import { ModelViewer, placeNote } from "./ModelViewer";
+import { MODEL_PREVIEW_MAX_BYTES } from "./model-file";
 
 let redraw = () => {};
 const view = {
@@ -112,6 +113,7 @@ it("sends the pin with its place and cut, and a failed send again with the same 
   send.mockReturnValueOnce(lost);
   await press("Send");
   expect(onSent).not.toHaveBeenCalled();
+  expect(container.querySelector('[role="alert"]')!.textContent).toBe("Could not send");
   await press("Send");
 
   expect(send).toHaveBeenLastCalledWith(
@@ -119,7 +121,7 @@ it("sends the pin with its place and cut, and a failed send again with the same 
       groupId: "group",
       artifactIds: ["model", "picture-1"],
       replyToMessageId: "message",
-      text: "1. Ask @\u200ball here (X 1.00, Y 2.00, Z 17.00, Z ≤ 17.00)",
+      text: "1. Ask @\u200ball here (pin at X 1.00, Y 2.00, Z 17.00; cut Z ≤ 17.00)",
     }),
   );
   expect(send.mock.calls[0]![0].clientNonce).toBe(send.mock.calls[1]![0].clientNonce);
@@ -214,6 +216,16 @@ it("says so when a model cannot be opened", async () => {
   openModelView.mockRejectedValue(new Error("broken"));
   await show({ source });
   expect(container.textContent).toContain("Could not open this model. Download it to view it.");
+});
+
+it("says so when a model is too large to preview", async () => {
+  openModelView.mockRejectedValue(new Error("too large"));
+  await act(async () =>
+    root.render(
+      <ModelViewer bytes={new Uint8Array(MODEL_PREVIEW_MAX_BYTES + 1)} mimeType="model/stl" />,
+    ),
+  );
+  expect(container.textContent).toBe("This model is too large to preview. Download it to view it.");
 });
 
 it("throws away a model that finishes opening after the viewer closed", async () => {

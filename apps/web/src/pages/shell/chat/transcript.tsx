@@ -608,15 +608,19 @@ export const Transcript = memo(function Transcript({
     if (jumpScroll === null) pageNearEnd();
   }, [jumpScroll, pageNearEnd]);
 
-  const followedRequest = useRef(followRequest);
+  // A pin on a model is sent from its card in the chat, not by the composer.
+  const [pinsSent, setPinsSent] = useState(0);
+  const onPinSent = useCallback(() => setPinsSent((count) => count + 1), []);
+  const sent = followRequest + pinsSent;
+  const followedSent = useRef(sent);
   useLayoutEffect(() => {
-    if (followedRequest.current === followRequest) return;
-    followedRequest.current = followRequest;
+    if (followedSent.current === sent) return;
+    followedSent.current = sent;
     const before = onShowLatest?.() ?? messages;
     messagesBeforeReply.current = new Set(before.map((message) => message.id));
     heldAt.current = null;
     snapToEnd();
-  }, [followRequest, messages, snapToEnd, onShowLatest]);
+  }, [sent, messages, snapToEnd, onShowLatest]);
 
   const scrollPaddingTopRef = useRef<{
     element: HTMLDivElement;
@@ -903,6 +907,7 @@ export const Transcript = memo(function Transcript({
                             : undefined
                         }
                         onJumpToMessage={jumpToMessage}
+                        onPinSent={onPinSent}
                         onRefresh={onRefresh}
                         onBotChanged={onBotChanged}
                         onAddRoutine={onAddRoutine}

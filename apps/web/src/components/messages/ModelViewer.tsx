@@ -10,16 +10,18 @@ import { newClientId } from "@rakazo/core";
 import { Button, Input, Spinner, Switch, ToggleGroup, ToggleGroupItem } from "@rakazo/ui-web";
 import { ArrowLeftRight, ArrowUp, Box, Minus, Plus, RotateCcw, Slice } from "lucide-react";
 import type { CSSProperties, ReactElement, RefObject } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Vector3 } from "three";
 import { uploadArtifactFile } from "../../lib/pages/artifact-open";
 import { useSave } from "../../lib/query/query";
 import { selectedSpaceId } from "../../lib/query/rpc";
 import { useBoundSpaceId } from "../../lib/query/space-rpc";
+import { errorText } from "../../lib/query/user-error";
 import { useEventListener } from "../../lib/use-event-listener";
 import { IconTooltip } from "../IconTooltip";
 import { Notice } from "../Notice";
 import type { ModelCut } from "./model-file";
+import { MODEL_PREVIEW_MAX_BYTES } from "./model-file";
 import type { ModelView } from "./model-view";
 import { openModelView } from "./model-view";
 
@@ -70,7 +72,9 @@ export function ModelViewer({
     <div ref={frame} className="absolute inset-0 overflow-hidden bg-muted">
       {failed ? (
         <Notice tone="error" className="m-5">
-          {t`Could not open this model. Download it to view it.`}
+          {bytes.byteLength > MODEL_PREVIEW_MAX_BYTES
+            ? t`This model is too large to preview. Download it to view it.`
+            : t`Could not open this model. Download it to view it.`}
         </Notice>
       ) : view ? (
         <ModelControls view={view} source={source} onSent={onSent} />
@@ -114,7 +118,7 @@ function ModelControls({
         size="icon"
         aria-label={label}
         aria-pressed={pressed}
-        className="bg-background shadow-sm hover:bg-card aria-pressed:bg-accent"
+        className="bg-background shadow-sm hover:bg-card aria-pressed:ring-2 aria-pressed:ring-primary"
         onClick={onClick}
       >
         {icon}
@@ -245,7 +249,7 @@ function ModelPin({
   source: ImageMarkupSource;
   cut: string | null;
   controls: RefObject<HTMLDivElement | null>;
-  /** Whether the controls show the cut panel, which takes room from the note. */
+  /** Whether the controls show the cut panel. */
   panel: boolean;
   onSent?: () => void;
 }) {
@@ -259,12 +263,13 @@ function ModelPin({
   // Kept until the view or the note changes, so sending again reuses the picture already stored.
   const pictureId = useRef<string | null>(null);
   const pressed = useRef({ x: 0, y: 0 });
+  const shownAt = useRef({ x: 0, y: 0 });
   const boundSpaceId = useBoundSpaceId();
 
   const send = useSave({
     save: (clientNonce: string, rpc) => {
       const at = point!.toArray().map(view.format);
-      const spots = [...AXES.map((axis, index) => `${axis} ${at[index]}`), ...(cut ? [cut] : [])];
+      const spot = AXES.map((axis, index) => `${axis} ${at[index]}`).join(", ");
       let storedBefore = false;
       return markup.send(
         clientNonce,
@@ -295,11 +300,10 @@ function ModelPin({
             if (!storedBefore) await rpc.artifacts.remove(input);
           },
         },
-        ` (${spots.join(", ")})`,
+        ` (${cut ? t`pin at ${spot}; cut ${cut}` : t`pin at ${spot}`})`,
       );
     },
     onSaved: onSent,
-    failed: t`Could not send`,
     closesScreen: true,
   });
 
@@ -330,18 +334,24 @@ function ModelPin({
   useLayoutEffect(() => {
     if (point) field.current?.focus();
   }, [point]);
+  const moveNote = useCallback(() => {
+    if (!box.current) return;
+    const { left, top } = placeNote(shownAt.current, box.current, controls.current!);
+    box.current.style.left = `${left}px`;
+    box.current.style.top = `${top}px`;
+  }, [controls]);
   useLayoutEffect(() => {
     if (!point) return;
     return view.follow(point, (x, y) => {
       pictureId.current = null;
-      const at = placeNote({ x, y }, box.current!, controls.current!);
-      const { style } = layer.current!;
-      style.setProperty("--pin-x", `${x}px`);
-      style.setProperty("--pin-y", `${y}px`);
-      style.setProperty("--note-x", `${at.left}px`);
-      style.setProperty("--note-y", `${at.top}px`);
+      shownAt.current = { x, y };
+      layer.current!.style.setProperty("--pin-x", `${x}px`);
+      layer.current!.style.setProperty("--pin-y", `${y}px`);
+      moveNote();
     });
-  }, [view, point, controls, panel]);
+  }, [view, point, moveNote]);
+  // The cut panel takes room from the note, and an error makes the note taller.
+  useLayoutEffect(moveNote, [moveNote, panel, send.error]);
 
   if (!point) return null;
   const pinned: CSSProperties = {
@@ -369,29 +379,36 @@ function ModelPin({
       </span>
       <div
         ref={box}
-        className="pointer-events-auto absolute z-20 flex w-72 items-center gap-1 rounded-xl bg-popover p-1.5 shadow-lg"
-        style={{ left: "var(--note-x)", top: "var(--note-y)" }}
+        className="pointer-events-auto absolute z-20 w-72 rounded-xl bg-popover p-1.5 shadow-lg"
       >
-        <Input
-          ref={field}
-          aria-label={t`Note`}
-          placeholder={t`What should change?`}
-          maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
-          disabled={send.pending}
-          value={note}
-          onChange={(event) => {
-            pictureId.current = null;
-            markup.setNote(0, event.target.value);
-          }}
-        />
-        <Button
-          type="submit"
-          size="icon"
-          aria-label={t`Send`}
-          disabled={!markup.message || send.pending}
-        >
-          <ArrowUp />
-        </Button>
+        <div className="flex items-center gap-1">
+          <Input
+            ref={field}
+            aria-label={t`Note`}
+            placeholder={t`What should change?`}
+            maxLength={IMAGE_MARK_NOTE_MAX_LENGTH}
+            disabled={send.pending}
+            value={note}
+            onChange={(event) => {
+              pictureId.current = null;
+              send.reset();
+              markup.setNote(0, event.target.value);
+            }}
+          />
+          <Button
+            type="submit"
+            size="icon"
+            aria-label={t`Send`}
+            disabled={!markup.message || send.pending}
+          >
+            <ArrowUp />
+          </Button>
+        </div>
+        {send.error ? (
+          <p role="alert" className="px-1 pt-1.5 text-body-sm text-destructive">
+            {errorText(send.error, t`Could not send`)}
+          </p>
+        ) : null}
       </div>
     </form>
   );

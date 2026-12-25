@@ -65,6 +65,7 @@ type ArtifactFileCardProps = {
   /** The chat and stored message the file is shown in, where a pin on a model is sent. */
   threadId?: string;
   messageId?: string;
+  onPinSent?: () => void;
 };
 
 function isTextPreview(mimeType: string) {
@@ -126,7 +127,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
 
   if (!previewable) {
     return (
-      <div>
+      <div className="min-w-0">
         <BuiCard className="overflow-hidden">
           <button
             type="button"
@@ -134,7 +135,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
             onClick={() => void startDownload()}
             className="w-full px-4 py-3 text-start text-body text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
           >
-            <div className="font-medium">{props.name}</div>
+            <div className="truncate font-medium">{props.name}</div>
             <div className="mt-1 flex gap-2 text-muted-foreground">
               <span>{props.mimeType}</span>
               <span>{formatSize(props.size)}</span>
@@ -148,7 +149,7 @@ export function ArtifactFileCard(props: ArtifactFileCardProps) {
 
   return (
     <>
-      <div>
+      <div className="min-w-0">
         <BuiCard className="flex min-w-[280px] overflow-hidden text-start text-foreground">
           <button
             data-message-attachment
@@ -223,6 +224,7 @@ function FilePreview({
   mimeType,
   threadId,
   messageId,
+  onPinSent,
   closeButtonRef,
   onClose,
 }: ArtifactFileCardProps & {
@@ -364,7 +366,10 @@ function FilePreview({
               bytes={state.bytes}
               mimeType={mimeType}
               source={messageId ? { target, artifactId, threadId, messageId } : undefined}
-              onSent={onClose}
+              onSent={() => {
+                onClose();
+                onPinSent?.();
+              }}
             />
           </Suspense>
         ) : state.text !== undefined && kind === "text" ? (
