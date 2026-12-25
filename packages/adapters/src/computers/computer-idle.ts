@@ -26,9 +26,10 @@ import {
   recordComputerRunSeen,
   runsOnComputer,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { activeCodingAgent } from "../cloud-agents/coding-agent-activity.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { removeEndedBusinessCopies } from "./computer-cleanup.js";
 import { diskUpdate, measureComputerDisk } from "./computer-disk.js";
 import {
   liveComputerExecutionLeases,
@@ -462,6 +463,10 @@ export async function sleepComputerIfIdle(
   ) {
     return;
   }
+  await bestEffort(
+    "remove Business chat files from a computer",
+    removeEndedBusinessCopies(deps, computerId, ref, ctx),
+  );
   if (policy.phase === "held") {
     logHold(policy.reason, "before_checkpoint");
     scheduleComputerSleep(deps.jobs, computerId, policy.until);

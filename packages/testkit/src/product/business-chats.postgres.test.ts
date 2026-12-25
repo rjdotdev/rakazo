@@ -1,12 +1,19 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { LocalArtifactStore } from "@rakazo/adapters";
+import type { AgentRuntimeEvent } from "@rakazo/adapter-kit";
+import {
+  FakeSandboxProvider,
+  LocalArtifactStore,
+  ScriptedAgentRuntime,
+  toComputerRef,
+  withoutOthersBusinessCopies,
+} from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
-import { readAccountExport } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { readAccountExport, runAsSystem } from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
 import {
@@ -470,4 +477,178 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     expect(await seen(spaceOwner)).toEqual(["idle", "idle", "idle"]);
     expect(await seen(teammate)).toEqual(["idle", "idle", "idle"]);
   });
+
+  it("keeps a customer's file on a shared computer hidden and only while a run uses it", async () => {
+    const { artifactId } = await attachWorkspaceFileToThread(
+      { prisma: db(), artifacts: new LocalArtifactStore(dataDir) },
+      {
+        spaceId,
+        userId: accountOwner.id,
+        botId,
+        runId: customer.finished,
+        filePath: "order.txt",
+        bytes: new TextEncoder().encode("Bob's order"),
+        operationId: "order",
+      },
+    );
+    const copy = `attachments/${artifactId}.txt`;
+    const kept = "notes/order-summary.txt";
+    // The seeded runs of this chat never end, so they would keep the file in use.
+    await db().run.updateMany({
+      where: { id: { in: [customer.active, customer.helper.active] } },
+      data: { status: "completed", completedAt: new Date() },
+    });
+    const listed = async (person: Person, folder: string) =>
+      (await person.call<Array<{ path: string }>>("computer/files", { botId, path: folder })).map(
+        (entry) => entry.path,
+      );
+    const reads = async (person: Person) =>
+      Promise.all(
+        ["computer/readFile", "computer/downloadFile"].map(
+          async (procedure) => (await person.request(procedure, { botId, path: copy })).status,
+        ),
+      );
+    const stored = async () => {
+      const computer = await db().computer.findFirstOrThrow({
+        where: { spaceId, bots: { some: { id: botId } } },
+      });
+      expect(computer.scope).toBe("team");
+      return { id: computer.id, ref: toComputerRef(computer) };
+    };
+    const context = {
+      operationId: "test",
+      traceId: "test",
+      spaceId,
+      userId: accountOwner.id,
+      botId,
+      signal: new AbortController().signal,
+    };
+    const leaveCopy = async () =>
+      handles.sandbox.writeFile(
+        (await stored()).ref,
+        { path: `bots/${botId}/${copy}`, content: new TextEncoder().encode("Bob's order") },
+        context,
+      );
+
+    let ending: "completed" | "failed" | "cancelled" = "completed";
+    const runtime = vi
+      .spyOn(ScriptedAgentRuntime.prototype, "run")
+      .mockImplementation(async function* (request, runContext): AsyncIterable<AgentRuntimeEvent> {
+        yield {
+          type: "tool",
+          name: "write_file",
+          args: { path: kept, content: "One order" },
+          executionId: `${request.runId}:write`,
+        };
+        expect(await listed(accountOwner, "attachments")).toEqual([copy]);
+        expect(await reads(accountOwner)).toEqual([200, 200]);
+        for (const other of [spaceOwner, teammate]) {
+          expect(await listed(other, "attachments")).toEqual([]);
+          expect(await reads(other)).toEqual([404, 404]);
+        }
+        if (ending === "failed") throw new Error("Scripted run failure");
+        if (ending === "cancelled") {
+          await db().run.update({ where: { id: request.runId }, data: { status: "cancelled" } });
+          await vi.waitFor(() => expect(runContext?.signal?.aborted).toBe(true), 20_000);
+        }
+        yield { type: "done", text: "Done" };
+      });
+    const work = async () => {
+      const chat = { spaceId, userId: accountOwner.id, botId, threadId: customer.threadId };
+      const source = await db().message.create({
+        data: {
+          threadId: customer.threadId,
+          seq: (await db().message.count({ where: { threadId: customer.threadId } })) + 100,
+          role: "user",
+          blocks: [
+            {
+              kind: "file",
+              artifactId,
+              name: "order.txt",
+              mimeType: "text/plain",
+              size: "Bob's order".length,
+            },
+          ],
+        },
+      });
+      const task = await db().task.create({
+        data: { ...chat, prompt: "Read my order", status: "queued" },
+      });
+      const run = await db().run.create({
+        data: {
+          ...chat,
+          taskId: task.id,
+          sourceMessageId: source.id,
+          trigger: "messaging",
+          status: "queued",
+        },
+      });
+      await runAsSystem("background job run.continue", () =>
+        handles.executor.continueRun(run.id, "test-worker"),
+      );
+      return db().run.findUniqueOrThrow({ where: { id: run.id } });
+    };
+    try {
+      for (ending of ["completed", "failed", "cancelled"] as const) {
+        expect(await work()).toMatchObject({ status: ending });
+        expect(await listed(accountOwner, "attachments")).toEqual([]);
+        expect(await listed(teammate, "notes")).toContain(kept);
+      }
+
+      // A copy that could not be deleted stays hidden, and the next run's end removes it.
+      ending = "completed";
+      const { execute } = FakeSandboxProvider.prototype;
+      const refused = vi
+        .spyOn(FakeSandboxProvider.prototype, "execute")
+        .mockImplementation(async function* (this: FakeSandboxProvider, computer, command, ctx) {
+          if (command.argv[0] === "rm") yield { type: "exit", code: 1 };
+          else yield* execute.call(this, computer, command, ctx);
+        });
+      await work();
+      refused.mockRestore();
+      expect(await listed(accountOwner, "attachments")).toEqual([copy]);
+      expect(await listed(teammate, "attachments")).toEqual([]);
+      await work();
+      expect(await listed(accountOwner, "attachments")).toEqual([]);
+    } finally {
+      runtime.mockRestore();
+    }
+
+    // What a crash left goes when the computer next starts, unless a started run still needs it.
+    await leaveCopy();
+    const own = `attachments/${artifactId}.notes.txt`;
+    await handles.sandbox.writeFile(
+      (await stored()).ref,
+      { path: `bots/${botId}/${own}`, content: new TextEncoder().encode("One order") },
+      context,
+    );
+    const spellings = [`${copy}/.`, copy.replace("/", "\\"), copy.toUpperCase()].map((path) => ({
+      path,
+    }));
+    const teammateView = { spaceId, userId: teammate.id };
+    expect(await withoutOthersBusinessCopies(handles.prisma, teammateView, spellings)).toEqual([]);
+    const restart = async () => {
+      const { id, ref } = await stored();
+      await handles.sandbox.stop(ref, context);
+      await db().computer.update({ where: { id }, data: { state: "stopped" } });
+      await teammate.call("computer/boot", { botId });
+      await vi.waitFor(
+        async () =>
+          expect((await db().computer.findUniqueOrThrow({ where: { id } })).state).toBe("running"),
+        20_000,
+      );
+    };
+    await db().run.update({
+      where: { id: customer.helper.active },
+      data: { status: "waiting_input", startedAt: new Date(), completedAt: null },
+    });
+    await restart();
+    expect(await listed(accountOwner, "attachments")).toEqual([own, copy].sort());
+    await db().run.update({
+      where: { id: customer.helper.active },
+      data: { status: "completed", completedAt: new Date() },
+    });
+    await restart();
+    expect(await listed(accountOwner, "attachments")).toEqual([own]);
+  }, 90_000);
 });

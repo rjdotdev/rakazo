@@ -55,6 +55,7 @@ export * from "./cloud-agents/cloud-agent-tools.js";
 export * from "./cloud-agents/cloud-agent-tools-select.js";
 export * from "./computers/bot-computer-switch.js";
 export * from "./computers/browser-egress-access.js";
+export { withoutOthersBusinessCopies } from "./computers/computer-cleanup.js";
 export * from "./computers/computer-disk.js";
 export * from "./computers/computer-execution-lease.js";
 export * from "./computers/computer-idle.js";

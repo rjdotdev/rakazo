@@ -14,7 +14,6 @@ import {
   abortableDelay,
   anySignal,
   deadlineSignal,
-  isAbortError,
   isRetryableError,
   pollUntil,
 } from "@rakazo/core";
@@ -31,6 +30,7 @@ import { configureComputerBrowser } from "../browser/computer-browser-install.js
 import { LocalAgentHomeStore, resolveAgentHomePath } from "../storage/home.js";
 import { ObjectAgentHomeStore, unwrapObjectAgentHomeStore } from "../storage/home-object-store.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
+import { cleanStartedComputer } from "./computer-cleanup.js";
 import { retainSaveLimitOnResume } from "./computer-disk.js";
 import {
   BOOT_CLAIM_STALE_MS,
@@ -60,7 +60,6 @@ import { announceComputerStatus } from "./computer-status-events.js";
 import {
   ensureComputerWorkspaceLayout,
   homeIsMounted,
-  removeDeletedBotWorkspaces,
   restoreComputerWorkspace,
 } from "./computer-workspace.js";
 import {
@@ -659,13 +658,7 @@ export async function provisionComputer(
       await configureComputerBrowser(deps.sandbox, ref, browser, context, remaining);
       browserSetupPending = false;
     }
-    if (existing.scope === "team" && startedComputer) {
-      await removeDeletedBotWorkspaces(deps, ref, existing.spaceId, context).catch((error) => {
-        // The run's cancellation cut it short; the next boot retries the cleanup.
-        if (context.signal.aborted && isCancellation(error, context.signal)) return;
-        getLogger().error("team bot folder cleanup", error);
-      });
-    }
+    if (startedComputer) await cleanStartedComputer(deps, existing, ref, context);
     const activeControl = hasActiveComputerControl(existing);
     // A reconnect to a computer that stayed up continues its stretch; any start begins one.
     const continued =
@@ -987,12 +980,4 @@ export async function replaceComputer(
 ): Promise<ComputerRef> {
   await retireComputer(deps, computerId, mode, context, onProgress, options);
   return provisionComputer(deps, computerId, context, controlHolder, onProgress);
-}
-
-function isCancellation(error: unknown, signal: AbortSignal) {
-  return (
-    error === signal.reason ||
-    isAbortError(error) ||
-    (error instanceof Error && error.message === "command aborted")
-  );
 }

@@ -410,6 +410,16 @@ describe("WuyingSandboxProvider", () => {
         ctx,
       ),
     ).rejects.toThrow("escapes");
+    for (const path of ["bots/x/a.txt", "bots/x/b.txt"])
+      await provider.writeFile(computer, { path, content: new Uint8Array([1]) }, ctx);
+    await provider.workspaceDirectories(
+      computer,
+      { action: "removeFiles", paths: ["bots/x/a.txt", "bots/x/gone.txt"] },
+      ctx,
+    );
+    expect((await provider.listFiles(computer, "bots/x", ctx)).map((file) => file.path)).toEqual([
+      "bots/x/b.txt",
+    ]);
     await provider.workspaceDirectories(
       computer,
       { action: "remove", parent: "bots", names: ["x"] },

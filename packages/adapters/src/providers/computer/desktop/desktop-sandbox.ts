@@ -221,6 +221,19 @@ export class DesktopSandboxProvider implements SandboxProvider {
       }
       return [];
     }
+    if (request.action === "removeFiles") {
+      for (const file of request.paths) {
+        const parent = await localWorkspaceTarget(home, path.posix.dirname(file), true);
+        const info = await lstat(parent, { bigint: true });
+        await removeOwnedWorkspaceChildren(
+          parent,
+          [path.posix.basename(file)],
+          info,
+          context.signal,
+        );
+      }
+      return [];
+    }
     const entries: string[] = [];
     const parents = request.action === "list" ? ["bots", ".browser-profiles"] : [request.parent];
     let refused = false;

@@ -210,6 +210,26 @@ describe("native host computer transport", () => {
       { path: "bots/bot-1/file.txt", content: new TextEncoder().encode("test") },
       context,
     );
+    await client.writeFile(
+      computer,
+      { path: "bots/bot-1/copy.txt", content: new TextEncoder().encode("copy") },
+      context,
+    );
+    await client.workspaceDirectories(
+      computer,
+      { action: "removeFiles", paths: ["bots/bot-1/copy.txt"] },
+      context,
+    );
+    expect(
+      (await client.listFiles(computer, "bots/bot-1", context)).map((file) => file.path),
+    ).toEqual(["bots/bot-1/file.txt"]);
+    await expect(
+      client.workspaceDirectories(
+        computer,
+        { action: "removeFiles", paths: ["../outside.txt"] },
+        context,
+      ),
+    ).rejects.toThrow("escapes");
     await expect(
       removeComputerWorkspaceDirectories(client, computer, "bots", ["../shared", "bot-1"], context),
     ).rejects.toThrow("escapes");

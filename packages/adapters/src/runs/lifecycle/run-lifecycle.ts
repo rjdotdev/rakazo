@@ -29,6 +29,7 @@ import {
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { sanitizedError } from "@rakazo/logging/monitoring";
+import { removeEndedBusinessCopies } from "../../computers/computer-cleanup.js";
 import {
   routineSleepNotAfter,
   scheduleComputerSleep,
@@ -860,6 +861,18 @@ export async function finishRunAttempt(
           },
           data: { lastForegroundAt: new Date() },
         }),
+      );
+    }
+    if (computerLease && computerUse.screenRelease) {
+      // Before the bot's next run can use the computer. A stopped run's own signal is aborted.
+      await bestEffort(
+        "remove Business chat files from a computer",
+        removeEndedBusinessCopies(
+          deps,
+          computerLease.computerId,
+          computerUse.screenRelease.computer,
+          { ...computerUse.screenRelease.context, signal: new AbortController().signal },
+        ),
       );
     }
     await bestEffort(

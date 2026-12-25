@@ -517,6 +517,14 @@ export class WuyingSandboxProvider implements SandboxProvider {
       }
       return [];
     }
+    if (request.action === "removeFiles") {
+      for (const file of request.paths) {
+        const target = await this.target(computer, file, context.signal);
+        if (await this.exists(target, context.signal))
+          await this.tools.call("fs_delete", { path: target }, context.signal);
+      }
+      return [];
+    }
     const parents = request.action === "list" ? ["bots", ".browser-profiles"] : [request.parent];
     const entries: string[] = [];
     for (const parent of parents) {

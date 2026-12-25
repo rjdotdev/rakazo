@@ -35,8 +35,8 @@ import {
   toComputerRef,
   touchRunningComputer,
   unwrapObjectAgentHomeStore,
-  WorkspacePathError,
   wakeableComputerRef,
+  withoutOthersBusinessCopies,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import {
@@ -91,6 +91,7 @@ import {
   waitingTakeoverRun,
   withViewOnly,
 } from "../computers/computer-control.js";
+import { callerWorkspacePath, readableWorkspacePath } from "../computers/computer-file-paths.js";
 import { restartComputer } from "../computers/computer-force-restart.js";
 import { scrollPoint } from "../computers/computer-input.js";
 import { hydrateComputerBrowserSync } from "./browser-sync.js";
@@ -115,16 +116,6 @@ function versionedHomeStore(
   if (!objectStore) return undefined;
   if (sandboxKindCapabilities(computer.kind).storedHomeIsBackup) return undefined;
   return objectStore;
-}
-
-/** A path the caller typed that leaves the workspace is theirs to fix. */
-function callerWorkspacePath(resolve: () => string): string {
-  try {
-    return resolve();
-  } catch (error) {
-    if (error instanceof WorkspacePathError) throw new ClientError("BAD_REQUEST", error.message);
-    throw error;
-  }
 }
 
 /** The server's file limit, lowered to what the computer's own transport can carry. */
@@ -644,7 +635,8 @@ export function computerRoutes(ctx: RouterContext) {
         } else {
           entries = await deps.home.list(computer.homeKey, storedPath, ctx);
         }
-        return entries.map((entry) => ({
+        const visible = await withoutOthersBusinessCopies(deps.prisma, context.actor, entries);
+        return visible.map((entry) => ({
           ...entry,
           path: displayBotWorkspacePath(computerMode, bot.id, input.path, entry.path),
         }));
@@ -654,8 +646,12 @@ export function computerRoutes(ctx: RouterContext) {
         if (!bot.computer) throw new IsolationError();
         const computerMode = parseComputerMode(bot.computer.scope);
         const ctx = computerContext(context.actor, bot.id, "read");
-        const storedPath = callerWorkspacePath(() =>
-          resolveBotWorkspacePath(computerMode, bot.id, input.path),
+        const storedPath = await readableWorkspacePath(
+          deps.prisma,
+          context.actor,
+          computerMode,
+          bot.id,
+          input.path,
         );
         let content: string;
         if (bot.computer.state === "running" && bot.computer.providerRef) {
@@ -710,8 +706,12 @@ export function computerRoutes(ctx: RouterContext) {
           throw new ORPCError("CONFLICT", { message: "Start the computer first." });
         }
         await keepComputerAwake(deps, computer.id);
-        const storedPath = callerWorkspacePath(() =>
-          resolveBotWorkspacePath(parseComputerMode(computer.scope), bot.id, input.path),
+        const storedPath = await readableWorkspacePath(
+          deps.prisma,
+          context.actor,
+          parseComputerMode(computer.scope),
+          bot.id,
+          input.path,
         );
         const bytes = await deps.sandbox
           .readFile(

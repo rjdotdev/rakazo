@@ -37,6 +37,7 @@ const directories = z.discriminatedUnion("action", [
     parent: z.enum(["bots", ".browser-profiles"]),
     names: z.array(z.string().max(256)).max(256),
   }),
+  z.object({ action: z.literal("removeFiles"), paths: z.array(z.string().max(4096)).max(256) }),
 ]);
 const base = { botId: z.string().min(1).max(256), runId: z.string().min(1).max(256).optional() };
 export const hostComputerRequest = z.discriminatedUnion("method", [

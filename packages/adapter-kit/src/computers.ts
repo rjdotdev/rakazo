@@ -106,7 +106,8 @@ export interface ComputerRef {
 export type WorkspaceDirectoryRequest =
   | { action: "ensure"; paths: string[] }
   | { action: "list" }
-  | { action: "remove"; parent: ".browser-profiles" | "bots"; names: string[] };
+  | { action: "remove"; parent: ".browser-profiles" | "bots"; names: string[] }
+  | { action: "removeFiles"; paths: string[] };
 
 export interface CommandRequest {
   argv: string[];

@@ -982,13 +982,18 @@ export async function manageComputerWorkspaceDirectories(
   let stderr = "";
   for await (const event of sandbox.execute(
     computer,
-    { argv: ["mkdir", "-p", ...request.paths] },
+    {
+      argv: [
+        ...(request.action === "ensure" ? ["mkdir", "-p"] : ["rm", "-f", "--"]),
+        ...request.paths,
+      ],
+    },
     context,
   )) {
     if (event.type === "exit") code = event.code;
     if (event.type === "stderr") stderr += event.data;
   }
   if (code !== 0)
-    throw new Error(`Could not prepare Team Computer folders${stderr ? `: ${stderr.trim()}` : ""}`);
+    throw new Error(`Could not change the computer's folders${stderr ? `: ${stderr.trim()}` : ""}`);
   return [];
 }
