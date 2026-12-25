@@ -403,6 +403,20 @@ it("preserves Teams meeting context and rejects look-alike or non-meeting links"
   );
 });
 
+it("sends the join notice and does not follow the meeting chat", async () => {
+  const emulator = new RecallMeetingEmulator();
+  await real(emulator).join(
+    { ...input, liveVoice: true, mediaUrl: "https://api.example.test/" },
+    signal,
+  );
+  const body = emulator.requests[0]?.body as {
+    chat: object;
+    recording_config: object;
+  };
+  expect(Object.keys(body.chat)).toEqual(["on_bot_join"]);
+  expect(body.recording_config).not.toHaveProperty("realtime_endpoints");
+});
+
 it.each([
   {
     voice: false,
