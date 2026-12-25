@@ -159,6 +159,25 @@ describe("built-in tool bridge", () => {
     expect(listed.map((tool) => tool.name)).toContain("message_group");
   });
 
+  it("reaches the user's computer tools through find_tool instead of listing user_-prefixed names", async () => {
+    const { listed, deferred } = partitionTools(
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: false,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        userComputer: true,
+      }),
+    );
+    for (const name of ["user_computer_list", "user_computer_shell"]) {
+      expect(listed.some((tool) => tool.name === name)).toBe(false);
+      expect((await find(deferred, { names: [name] })).tools.map((tool) => tool.name)).toEqual([
+        name,
+      ]);
+    }
+  });
+
   it("names only real built-ins as core", () => {
     for (const name of CORE_BUILTIN_TOOL_NAMES) expect(BUILTIN_AGENT_TOOL_NAMES).toContain(name);
   });
@@ -187,7 +206,7 @@ describe("built-in tool bridge", () => {
     const { listed, deferred } = partitionTools(ownerChat);
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
     expect(description).toBe(
-      "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+      "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
     );
     const nameIndex = deferredToolsNameIndex(deferred);
     for (const tool of deferred) expect(nameIndex).toContain(tool.name);
@@ -274,6 +293,28 @@ describe("built-in tool bridge", () => {
     expect(byQuery.unavailable).toEqual({ schedule_update: reason });
   });
 
+  it("reads nulls in a money card as left out, never as text or zero", async () => {
+    const calls: unknown[] = [];
+    const useTool = toAgentTools(
+      ownerChat,
+      hostFor(async (_name, args) => {
+        calls.push(args);
+        return { shown: true };
+      }),
+    ).find((tool) => tool.name === USE_TOOL)!;
+    const show = (account: Record<string, unknown>) =>
+      useTool.execute("call", {
+        name: "show_money",
+        arguments: { currency: "USD", card: { type: "balances", accounts: [account] } },
+      });
+    await show({ name: "Everyday", type: null, amount: 5 });
+    expect(calls).toEqual([
+      { currency: "USD", card: { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] } },
+    ]);
+    await expect(show({ name: "Everyday", amount: null })).rejects.toThrow("amount");
+    expect(calls).toHaveLength(1);
+  });
+
   it("shows the real tool as activity", () => {
     expect(
       describeToolActivity(USE_TOOL, { name: "create_space", arguments: { name: "Finance" } }),
@@ -296,7 +337,7 @@ describe("bridge tool definitions", () => {
       {
         name: "find_tool",
         description:
-          "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+          "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
         inputSchema: {
           type: "object",
           properties: {
