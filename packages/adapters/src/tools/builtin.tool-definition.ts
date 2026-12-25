@@ -12,6 +12,7 @@ import { personalContactsTools } from "../personal-contacts/personal-contacts.to
 import { personalLocationTools } from "../personal-location/personal-location.tool-definition.js";
 import { personalMailTools } from "../personal-mail/personal-mail.tool-definition.js";
 import { personalNotesTools } from "../personal-notes/personal-notes.tool-definition.js";
+import { phoneAlarmTools } from "../phone-alarms/phone-alarms.tool-definition.js";
 import { routineItemsTool } from "../routines/items/routine-items.tool-definition.js";
 import { FIND_TOOL, USE_TOOL } from "./bridge-tool-names.js";
 import { collectionToolDefinitions } from "./builtin-collections.tool-definition.js";
@@ -53,6 +54,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   ...workTools,
   ...collectionToolDefinitions,
   ...personalCalendarTools,
+  ...phoneAlarmTools,
   phoneAppUsageTool,
   readUsageTool,
   ...macAppTools,
@@ -69,7 +71,7 @@ export function bridgeToolDefinitions(
   return [
     {
       name: FIND_TOOL,
-      description: `Find tools, apps and paid services by name or query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
+      description: `Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.${nameIndex ? `\n${nameIndex}` : ""}`,
       inputSchema: {
         type: "object",
         properties: {

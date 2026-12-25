@@ -187,7 +187,7 @@ describe("built-in tool bridge", () => {
     const { listed, deferred } = partitionTools(ownerChat);
     const description = listed.find((tool) => tool.name === FIND_TOOL)!.description;
     expect(description).toBe(
-      "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+      "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
     );
     const nameIndex = deferredToolsNameIndex(deferred);
     for (const tool of deferred) expect(nameIndex).toContain(tool.name);
@@ -296,7 +296,7 @@ describe("bridge tool definitions", () => {
       {
         name: "find_tool",
         description:
-          "Find tools, apps and paid services by name or query. Each result's next is the tool to call.",
+          "Find tools, connectable apps, MCP servers, and paid services by name or capability query. Each result's next is the tool to call.",
         inputSchema: {
           type: "object",
           properties: {
@@ -356,4 +356,20 @@ it("keeps Mac tools out of other chats and defers their schemas on Mac", () => {
     const tools = selectBuiltinToolsForRun({ ...options, groupId, macApps: Boolean(groupId) });
     expect(tools.some((t) => names.includes(t.name))).toBe(false);
   }
+});
+
+it("offers phone alarms only for a message sent from a phone", () => {
+  const options = {
+    trigger: "user",
+    groupId: null,
+    graphicalToolsAllowed: false,
+    semanticMemoryEnabled: false,
+    messagingChannelRun: false,
+  };
+  const offered = (phoneAlarms: boolean) =>
+    selectBuiltinToolsForRun({ ...options, phoneAlarms })
+      .map((tool) => tool.name)
+      .filter((name) => /_alarm|_timer/.test(name));
+  expect(offered(true)).toEqual(["set_alarm", "start_timer", "list_alarms", "cancel_alarm"]);
+  expect(offered(false)).toEqual([]);
 });
