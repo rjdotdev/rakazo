@@ -4,7 +4,7 @@ import { checkPageEdit, followPageSpots, outsidePageSpots, pageSourceMarks } fro
 import { markPageSource } from "./page-source.js";
 import { checkPageSource } from "./validate.js";
 
-const BUDGET = `/* page-sources
+const SPENDING_PAGE = `/* page-sources
 {"spend": {"snapshot": {"rows": [["Rent", 1200], ["Food", 640]]}, "asOf": "2026-11-01"}, "goal": {"snapshot": 5000}}
 */
 const months = [
@@ -49,7 +49,7 @@ export default function Budget() {
 `;
 
 /** The mark of the element whose code starts with `code`. */
-function spot(code: string, source = BUDGET) {
+function spot(code: string, source = SPENDING_PAGE) {
   const mark = pageSourceMarks(source).find(({ start }) => source.startsWith(code, start));
   if (!mark) throw new Error(`no element starts with ${code}`);
   return mark;
@@ -59,9 +59,9 @@ function edit(changes: [string, string][], ...spots: { start: number; end: numbe
   const after = changes.reduce((source, [find, replace]) => {
     expect(source.split(find)).toHaveLength(2);
     return source.replace(find, () => replace);
-  }, BUDGET);
+  }, SPENDING_PAGE);
   expect(checkPageSource(after)).toMatchObject({ ok: true });
-  return checkPageEdit(BUDGET, after, spots);
+  return checkPageEdit(SPENDING_PAGE, after, spots);
 }
 
 const chart = spot("<LineChart");
@@ -109,7 +109,7 @@ describe("what comments on a page may change", () => {
   });
 
   it("opens only the title when the title was picked", () => {
-    const title = pageSourceMarks(BUDGET).find(({ name }) => name === "Page.title")!;
+    const title = pageSourceMarks(SPENDING_PAGE).find(({ name }) => name === "Page.title")!;
     expect(edit([['title="Budget"', 'title="Budget 2027"']], title)).toMatchObject({ ok: true });
     expect(edit([['title="Budget"', 'title={"Budget"} width="wide"']], title)).toEqual(refused());
     expect(edit([["Autumn", "Winter"]], title)).toEqual(refused());
@@ -123,28 +123,31 @@ describe("what comments on a page may change", () => {
       edit([["<LineChart points", "<Text>First</Text>\n        <LineChart points"]], chart),
     ).toMatchObject({ ok: true });
     const rows = spot("<Rows");
-    const code = BUDGET.slice(rows.start, rows.end);
+    const code = SPENDING_PAGE.slice(rows.start, rows.end);
     expect(edit([[code, "null"]], rows)).toMatchObject({ ok: true });
   });
 
   it("refuses to hide what stands between two spots", () => {
     const rent = spot("<Table");
     const heading = spot("<Section");
-    const after = BUDGET.replace(BUDGET.slice(heading.start, heading.end), "{/*").replace(
-      BUDGET.slice(rent.start, rent.end),
-      "*/}<Section>",
-    );
-    expect(checkPageEdit(BUDGET, after, [heading, rent])).toMatchObject({ ok: false });
+    const after = SPENDING_PAGE.replace(
+      SPENDING_PAGE.slice(heading.start, heading.end),
+      "{/*",
+    ).replace(SPENDING_PAGE.slice(rent.start, rent.end), "*/}<Section>");
+    expect(checkPageEdit(SPENDING_PAGE, after, [heading, rent])).toMatchObject({ ok: false });
   });
 
   it("refuses new code beside a constant it may change", () => {
-    const after = BUDGET.replace('  { label: "Nov", value: 28 },\n]', "], Card = () => null");
-    expect(after).not.toBe(BUDGET);
-    expect(checkPageEdit(BUDGET, after, [chart])).toMatchObject({ ok: false });
+    const after = SPENDING_PAGE.replace(
+      '  { label: "Nov", value: 28 },\n]',
+      "], Card = () => null",
+    );
+    expect(after).not.toBe(SPENDING_PAGE);
+    expect(checkPageEdit(SPENDING_PAGE, after, [chart])).toMatchObject({ ok: false });
   });
 
   it("leaves pictures and text outside the spots to be read apart", () => {
-    const outside = outsidePageSpots(BUDGET, [chart, table]);
+    const outside = outsidePageSpots(SPENDING_PAGE, [chart, table]);
     expect(outside).not.toContain("LineChart");
     expect(outside).not.toContain("Nov");
     expect(outside).not.toContain("Rent");
@@ -154,10 +157,10 @@ describe("what comments on a page may change", () => {
 });
 
 describe("where the spots stand after a save", () => {
-  const first = BUDGET.replace("points={months}", 'points={months} unit="people" floor={0}');
+  const first = SPENDING_PAGE.replace("points={months}", 'points={months} unit="people" floor={0}');
 
   it("follows a spot its own save made longer, so a second save still fits", () => {
-    const [now] = followPageSpots([BUDGET, first], [chart]);
+    const [now] = followPageSpots([SPENDING_PAGE, first], [chart]);
     expect(first.slice(now!.start, now!.end)).toContain("floor={0}");
     const second = first.replace("floor={0}", "floor={10}").replace("value: 28", "value: 31");
     expect(checkPageEdit(first, second, [now!])).toMatchObject({ ok: true });
@@ -167,42 +170,44 @@ describe("where the spots stand after a save", () => {
   });
 
   it("finds a spot again after someone else changed the page above it", () => {
-    const other = BUDGET.replace('heading="Hires"', 'heading="All hires this year"');
-    const [now] = followPageSpots([BUDGET, other], [chart]);
-    expect(other.slice(now!.start, now!.end)).toBe(BUDGET.slice(chart.start, chart.end));
+    const other = SPENDING_PAGE.replace('heading="Hires"', 'heading="All hires this year"');
+    const [now] = followPageSpots([SPENDING_PAGE, other], [chart]);
+    expect(other.slice(now!.start, now!.end)).toBe(SPENDING_PAGE.slice(chart.start, chart.end));
   });
 
   it("closes a spot that someone else changed or removed", () => {
     const stat = spot("<Stat");
-    const other = BUDGET.replace('value="12"', 'value="99"').replace("Autumn", "Winter");
-    expect(followPageSpots([BUDGET, other], [stat])).toEqual([]);
+    const other = SPENDING_PAGE.replace('value="12"', 'value="99"').replace("Autumn", "Winter");
+    expect(followPageSpots([SPENDING_PAGE, other], [stat])).toEqual([]);
   });
 
   it("works with a comment on a block and one on something inside it", () => {
     const section = spot("<Section");
-    const after = BUDGET.replace("Up from last month.", "Up a lot.");
-    const check = checkPageEdit(BUDGET, after, [spot("<Text>Up"), section]);
+    const after = SPENDING_PAGE.replace("Up from last month.", "Up a lot.");
+    const check = checkPageEdit(SPENDING_PAGE, after, [spot("<Text>Up"), section]);
     expect(check).toMatchObject({ ok: true, spots: [{ start: section.start }] });
   });
 });
 
 describe("marks", () => {
   it("carries every element's place into the viewer's code without moving a line", () => {
-    const marked = markPageSource(BUDGET)!;
-    expect(marked.split("\n")).toHaveLength(BUDGET.split("\n").length);
+    const marked = markPageSource(SPENDING_PAGE)!;
+    expect(marked.split("\n")).toHaveLength(SPENDING_PAGE.split("\n").length);
     const check = checkPageSource(marked);
     if (!check.ok) throw new Error(check.errors.join());
-    expect(pageMarks(check.code)).toEqual(pageSourceMarks(BUDGET));
+    expect(pageMarks(check.code)).toEqual(pageSourceMarks(SPENDING_PAGE));
   });
 
   it("finds a moved block by its text, and none when it changed or there are several", () => {
-    const moved = pageSourceMarks(BUDGET.replace("Autumn", "Late autumn"));
+    const moved = pageSourceMarks(SPENDING_PAGE.replace("Autumn", "Late autumn"));
     expect(findPageSpot(moved, chart)?.start).toBe(chart.start + 5);
-    expect(findPageSpot(pageSourceMarks(BUDGET.replace("unit", "unit")), chart)).toEqual(chart);
+    expect(findPageSpot(pageSourceMarks(SPENDING_PAGE.replace("unit", "unit")), chart)).toEqual(
+      chart,
+    );
     expect(
-      findPageSpot(pageSourceMarks(BUDGET.replace("points={months}", "points={[]}")), chart),
+      findPageSpot(pageSourceMarks(SPENDING_PAGE.replace("points={months}", "points={[]}")), chart),
     ).toBeUndefined();
-    const twice = BUDGET.replace("<Grid>", "<Grid><Text>Up from last month.</Text>").replace(
+    const twice = SPENDING_PAGE.replace("<Grid>", "<Grid><Text>Up from last month.</Text>").replace(
       "Autumn",
       "Late autumn",
     );
