@@ -62,8 +62,10 @@ For [Hindsight](https://github.com/vectorize-io/hindsight) 1.0 or later, the key
 the server has no authentication. Hindsight needs its own LLM provider to extract facts. Rakazo
 creates a bank per bot and, for the Shared scope, one per Space. Bank names use the reserved
 `rakazo-` prefix and fixed-length hashes of the identifiers so legacy identifiers cannot collide.
-It does not configure banks, so set extraction missions in Hindsight if you want them. Rakazo sends each finished turn (unless **Learn from conversations** is off) and the
-facts bots save; banks under **Recall from banks** are only read. A bank under **Recall from banks**
+Set extraction missions in Hindsight if you want them. To use **Sessions**, enable document text
+storage on Hindsight 1.4 or newer. Leave **Use Sessions** off for banks that only store facts.
+Bots can still save individual facts when **Learn from conversations** is off.
+Banks under **Recall from banks** are only read. A bank under **Recall from banks**
 must be on the same Hindsight server or Cloud account; an app that runs Hindsight embedded on its
 own machine keeps its banks there. All names starting with `rakazo-` are reserved and cannot be
 listed there, including banks created by another app using that prefix.
@@ -487,7 +489,7 @@ the Integrations screen are a separate connection from this messaging surface.
 
 ## Cloud coding agents
 
-Cloud agents delegate a repository task to a hosted coding agent and track its result in the bot's chat. They are separate from the bot computer and its in-turn subagents. Web, Electron, and mobile show the same status and pull-request link.
+Cloud agents delegate a repository task to a hosted coding agent and track its result in the bot's chat. They are separate from the bot computer and its in-turn subagents. Web, Electron, and mobile show the same status and pull-request link, and the pictures, videos and other files a finished Cursor agent names in its closing message.
 
 The default is `CLOUD_AGENT_PROVIDER=none`. Core workflows do not require Cursor or any other hosted coding provider.
 
