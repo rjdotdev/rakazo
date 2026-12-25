@@ -242,6 +242,17 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
           cameraOff: true,
         });
       }
+      // Beyond the booking window the bot is removed, and a move back books it again.
+      for (const days of [21, 0]) {
+        const at = (time: number) => new Date(time + days * 24 * 60 * 60_000).toISOString();
+        emulator.revision(secondReview.id, {
+          start_time: at(secondReview.startsAt),
+          end_time: at(secondReview.endsAt),
+        });
+        await service.sync(secondCalendar.id);
+        expect(Boolean(emulator.scheduled(secondReview.id))).toBe(days === 0);
+      }
+      expect(await booked()).toMatchObject({ speechChoice: "muted", cameraOff: true });
       const live = emulator.scheduled(secondReview.id);
       const invitation = {
         summary: "Design review",

@@ -31,7 +31,7 @@ import {
   reconcileStartedBooking,
   removeCalendarBooking,
   syncScheduledTranscriptSharing,
-  takeMovedControls,
+  takeKeptControls,
 } from "./calendar-bookings.js";
 import { scheduleBooking } from "./calendar-release.js";
 import type { CalendarReservation } from "./calendar-rules.js";
@@ -512,12 +512,6 @@ export class MeetingCalendarService {
                     );
                   continue;
                 }
-                // Marked first, so the next booking finds the owner's choices even if this pass fails.
-                if (prior?.botId === bot.id && prior.activeKey !== key)
-                  await prisma.meetingSession.update({
-                    where: { id: previous.sessionId },
-                    data: { movedEventId: event.id },
-                  });
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
@@ -827,6 +821,7 @@ export class MeetingCalendarService {
             );
             if (!displaced) return null;
           }
+          const controls = await takeKeptControls(tx, connection, botId, eventId);
           const id = existing?.id ?? randomUUID();
           if (!existing) {
             await tx.meetingSession.create({
@@ -842,7 +837,7 @@ export class MeetingCalendarService {
                 activeKey: key,
                 expiresAt,
                 scheduledFor: startsAt,
-                ...(await takeMovedControls(tx, connection, botId, eventId)),
+                ...controls,
                 // If a scheduling response is lost, expiry may reconcile by metadata.
                 requestedAt: provider.schedulesPerSession ? null : this.now(),
               },

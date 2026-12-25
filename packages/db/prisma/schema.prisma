@@ -4158,8 +4158,8 @@ model MeetingSession {
   /// "muted", or the widest MeetingAudience the owner lets the bot speak to. Null until they choose.
   speechChoice String?
   cameraOff    Boolean   @default(false)
-  /// The calendar event that moved away from this session, until its next session takes these choices.
-  movedEventId String?
+  /// The calendar event whose booking was removed, until its next booking takes these choices.
+  removedEventId String?
   error        String?
   requestedAt  DateTime?
   receivedAt   DateTime?

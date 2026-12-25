@@ -84,6 +84,7 @@ const ended = new AbortController();
 let context;
 let tileRead = Promise.resolve();
 let voiceRead = Promise.resolve();
+let connection;
 let step;
 
 function interruptPlayback() {
@@ -247,17 +248,15 @@ async function readVoice() {
 function refresh() {
   tileRead = tileRead.then(readTile, readTile);
   voiceRead = voiceRead.then(readVoice, readVoice);
-  return Promise.all([tileRead, voiceRead]).then(
-    () => true,
-    () => {
-      if (!ended.signal.aborted) console.warn("Meeting session could not be read");
-      return false;
-    },
-  );
+  return Promise.all([tileRead, voiceRead]).catch(() => {
+    if (!ended.signal.aborted) console.warn("Meeting session could not be read");
+    // Following the changes again reads again.
+    connection?.abort();
+  });
 }
 
 async function follow() {
-  const connection = new AbortController();
+  connection = new AbortController();
   try {
     const response = await fetch(base + "/changes", {
       headers,
@@ -271,8 +270,7 @@ async function follow() {
     if (response.ok) {
       const lines = response.body.pipeThrough(new TextDecoderStream()).getReader();
       for (let read = await lines.read(); !read.done; read = await lines.read()) {
-        // A failed read reconnects, which reads again.
-        if (read.value.trim()) void refresh().then((done) => done || connection.abort());
+        if (read.value.trim()) void refresh();
       }
     }
   } catch {

@@ -5,6 +5,7 @@ import {
   MeetingCalendarOAuthErrorSchema,
   MOBILE_MEETING_CALENDAR_CALLBACK_URL,
 } from "@rakazo/contracts";
+import { refreshQueriesAfterInFlight } from "@rakazo/core";
 import type { MeetingCalendarAction } from "@rakazo/i18n/meeting";
 import {
   meetingCalendarActionLabel,
@@ -32,7 +33,7 @@ import { useDateLocale } from "../lib/i18n/i18n";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { presentMessageActionSheet } from "../lib/messages/message-action-sheet";
 import { useScreenHeader } from "../lib/navigation/screen-header";
-import { rpcQuery, useSave } from "../lib/query/query";
+import { queryClient, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 
 type Account = { serverUrl: string; username: string; password: string };
@@ -51,7 +52,7 @@ export default function MeetingCalendarScreen() {
   const read = rpcQuery("meetingCalendar/upcoming", { botId });
   const { data, error, refetch } = useScreenQuery(read, { enabled: Boolean(botId) });
   const focused = useIsFocused();
-  const readAgain = () => refetch({ cancelRefetch: false });
+  const readAgain = () => refreshQueriesAfterInFlight(queryClient, { queryKey: read.queryKey });
   useSpaceChanges("meetingCalendar", readAgain, focused && Boolean(botId));
   useSpaceChanges("meetings", readAgain, focused && Boolean(botId));
   const save = useSave({

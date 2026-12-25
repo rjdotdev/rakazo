@@ -140,21 +140,21 @@ export function priorBookedSession(db: PrismaClient, id: string) {
   });
 }
 
-/** The choices made for this event's meeting before it moved, handed over once. */
-export async function takeMovedControls(
+/** The choices made for this event's meeting before its booking was removed, handed over once. */
+export async function takeKeptControls(
   tx: Prisma.TransactionClient,
   { spaceId, userId }: { spaceId: string; userId: string },
   botId: string,
-  movedEventId: string,
+  removedEventId: string,
 ) {
-  const where = { spaceId, botId, movedEventId };
+  const where = { spaceId, botId, removedEventId };
   const session = await tx.meetingSession.findFirst({
     where,
     orderBy: { createdAt: "desc" },
     select: { userId: true, speechChoice: true, cameraOff: true },
   });
   if (!session) return;
-  await tx.meetingSession.updateMany({ where, data: { movedEventId: null } });
+  await tx.meetingSession.updateMany({ where, data: { removedEventId: null } });
   return keptMeetingControls(session, userId);
 }
 
@@ -281,6 +281,11 @@ export async function removeCalendarBooking(
   booking: Booking,
   lease: HeldLease,
 ) {
+  // Marked first, so the next booking finds the owner's choices even if this removal fails.
+  await prisma.meetingSession.updateMany({
+    where: { id: booking.sessionId },
+    data: { removedEventId: booking.eventId },
+  });
   if (provider.schedulesPerSession) {
     await releaseSessionBooking(prisma, provider, connectionId, booking, lease, async () => {
       await prisma.$transaction(async (tx) => {
