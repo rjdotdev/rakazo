@@ -22,7 +22,7 @@ vi.mock("../../lib/query/rpc", () => {
   };
 });
 
-const status = { computerId: "computer-1", canErase: true };
+const status = { computerId: "computer-1", eraseBots: ["Atlas", "Scout"] };
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 beforeEach(() => {
@@ -50,14 +50,15 @@ const open = async () => {
 };
 
 it("offers nothing to someone who may not erase the computer", async () => {
-  computer.status.mockResolvedValue({ ...status, canErase: false });
+  computer.status.mockResolvedValue({ computerId: "computer-1" });
   await act(async () => root.render(<ComputerErase botId="bot-1" />));
   await vi.waitFor(() => expect(computer.status).toHaveBeenCalled());
   expect(host.textContent).toBe("");
 });
 
-it("starts on Cancel", async () => {
+it("names every bot and starts on Cancel", async () => {
   await open();
+  expect(dialog()?.textContent).toContain("used by Atlas and Scout,");
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Cancel"));
   await click("Cancel", dialog()!);
   expect(computer.erase).not.toHaveBeenCalled();

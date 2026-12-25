@@ -1,4 +1,6 @@
+import { i18n } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { eraseComputerWarning } from "@rakazo/i18n/computer-usage";
 import { Button, toast } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -23,7 +25,7 @@ export function ComputerErase({ botId }: { botId: string }) {
     },
   });
   const computerId = data?.computerId;
-  if (!data?.canErase || !computerId) return null;
+  if (!data?.eraseBots || !computerId) return null;
 
   return (
     <div className="flex min-h-12 items-center justify-between gap-3 text-body text-foreground">
@@ -47,12 +49,7 @@ export function ComputerErase({ botId }: { botId: string }) {
         onCancel={() => setOpen(false)}
         busy={erase.pending}
         title={<Trans>Erase computer?</Trans>}
-        description={
-          <Trans>
-            This permanently deletes everything on this computer, including website sign-ins, for
-            every bot that uses it. Chats stay.
-          </Trans>
-        }
+        description={eraseComputerWarning(data.eraseBots, i18n.locale)}
         error={erase.error ? errorText(erase.error, t`Could not erase computer`) : null}
         confirmLabel={erase.pending ? <Trans>Erasing…</Trans> : <Trans>Erase</Trans>}
         onConfirm={() => erase.run(computerId)}

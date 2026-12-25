@@ -17,7 +17,7 @@ import {
   runsOnComputer,
   spaceTakesWork,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { removeAgentHome } from "../storage/home.js";
 import { RemoteDiskAgentHomeStore } from "../storage/home-remote-disk.js";
 import { EMPTY_SAVED_HOME } from "../storage/home-versions.js";
@@ -32,6 +32,7 @@ import {
   failedReplacementState,
   needsOriginalDisk,
 } from "./computer-recovery.js";
+import { announceComputerStatus } from "./computer-status-events.js";
 import { checkpointComputerWorkspace } from "./computer-workspace.js";
 import { isSandboxGoneError } from "./sandbox/sandbox-errors.js";
 import {
@@ -72,13 +73,13 @@ export async function rollbackSuspension(computerId: string, release: () => Prom
   }
 }
 
-/** `erase` also deletes the saved home, so the replacement starts empty. */
-export type ComputerReplaceMode = "recover" | "reset" | "update" | "erase";
+export type ComputerReplaceMode = "recover" | "reset" | "update";
 
+/** `erase` also deletes the saved home, so the next start is empty. */
 export async function retireComputer(
   deps: ComputerLifecycleDeps,
   computerId: string,
-  mode: ComputerReplaceMode,
+  mode: ComputerReplaceMode | "erase",
   context: AdapterContext,
   onProgress?: ComputerUpdateProgress,
   options?: { handBackIdleTakeover?: boolean; requireAssignedBot?: boolean },
@@ -400,12 +401,21 @@ export async function retireComputer(
         diskFreeBytes: null,
         diskDismissedPercent: null,
         updatedAt: claimStamp,
-        ...(mode === "erase" && EMPTY_SAVED_HOME),
+        ...(mode === "erase" && {
+          ...EMPTY_SAVED_HOME,
+          homeBackupPendingAt: null,
+          restorePending: false,
+        }),
       },
     });
     if (stopped.count !== 1) throw new ComputerBusyError();
     phase = "stopped";
     await recordComputerRunEnd(deps.prisma, existing, "replaced");
+    if (mode === "erase")
+      await bestEffort(
+        "announce erased computer",
+        announceComputerStatus(deps, existing, "suspended"),
+      );
     await endTeachingWithLease(deps, existing.spaceId, existing.controlLeaseId);
   } catch (error) {
     const failedState = failedReplacementState(previousState, phase, retained);
