@@ -3,7 +3,8 @@ import type { MessageBlock } from "@rakazo/contracts";
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
 // A phone number or date the bot marked for the mobile app, with the event's name in quotes;
 // everywhere else it is only its words.
-const MARK = /\((?:phone|event):(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
+const MARK =
+  /\((?:phone:\+?|event:)\d(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
 const BLANK_LINE = /\n[ \t\r]*\n/g;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPED = /\\([!-/:-@[-`{-~])/g;

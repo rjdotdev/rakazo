@@ -336,10 +336,19 @@ describe("closeUnterminated", () => {
     const text = `See ${mark}`;
     const target = text.indexOf("](") + 2;
     const drawn = `${text.slice(0, target)}event:)`;
-    for (let end = target + "event:".length; end < text.length; end++)
+    for (let end = target; end < text.length; end++)
       expect(closeUnterminated(text.slice(0, end))).toBe(drawn);
     for (const rest of ["", " is it. It's (really) 'on'", ' "yes']) {
       expect(closeUnterminated(text + rest)).toBe(text + rest);
+    }
+  });
+
+  it("keeps the rest of a line that writes about the link form", () => {
+    for (const scheme of ["phone:", "event:"]) {
+      const text = `Write \`[words](${scheme}\` and then the value.`;
+      const written = text.indexOf(scheme) + scheme.length;
+      for (let end = written + 1; end <= text.length; end++)
+        expect(closeUnterminated(text.slice(0, end))).toBe(text.slice(0, end));
     }
   });
 

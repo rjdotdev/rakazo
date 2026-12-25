@@ -68,6 +68,11 @@ describe("pageLinksAsTitles", () => {
       expect(pageLinksAsTitles(text, null)).toBe(text);
   });
 
+  it("leaves code shaped like a mark as written", () => {
+    const text = "[kind](event: MouseEvent) { [call](phone:number); }";
+    expect(pageLinksAsTitles(text)).toBe(text);
+  });
+
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {
     expect(pageLinksAsTitles("~~~md\n[d](page:p4)\n~~~\nand [e](page:p5)")).toBe(
       "~~~md\n[d](page:p4)\n~~~\nand e",
@@ -126,11 +131,11 @@ describe("pageLinksAsTitles", () => {
       `[${"\\[".repeat(50_000)}`,
       `[${"\\]".repeat(50_000)}`,
       `[a](page:${"a".repeat(100_000)}`,
-      '[a](event:x "'.repeat(10_000),
-      String.raw`[a](event:"\"`.repeat(10_000),
-      "[a](event: '".repeat(10_000),
-      `[a](event:${" '".repeat(50_000)}(`,
-      `${"[".repeat(30_000)}\n\n${"](event:x)".repeat(30_000)}`,
+      '[a](event:1 "'.repeat(10_000),
+      String.raw`[a](event:1"\"`.repeat(10_000),
+      "[a](event:1 '".repeat(10_000),
+      `[a](event:1${" '".repeat(50_000)}(`,
+      `${"[".repeat(30_000)}\n\n${"](event:1)".repeat(30_000)}`,
       "[a]".repeat(33_000),
       "` ".repeat(50_000),
       Array.from({ length: 400 }, (_, n) => `${"`".repeat(n + 1)}x`).join(""),

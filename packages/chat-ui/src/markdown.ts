@@ -521,7 +521,7 @@ export function closeUnterminatedFence(markdown: string): string {
 }
 
 const UNFINISHED_MARK =
-  /\]\((?:phone|event):(?:"(?:\\.|[^"\\\n])*"|[^()"\\\n])*(?:"(?:\\.|[^"\\\n])*\\?|\s'(?:\\.|[^'\\\n])*[\\']?)?$/;
+  /\]\((?:|p|ph|pho|phon|phone|e|ev|eve|even|event|(?:phone:\+?|event:)(?=\d|$)(?:"(?:\\.|[^"\\\n])*"|[^()"\\\n])*(?:"(?:\\.|[^"\\\n])*\\?|\s'(?:\\.|[^'\\\n])*[\\']?)?)$/;
 
 /** Closes what a reply has not finished writing: a code fence, or a phone or date mark's link. */
 export function closeUnterminated(markdown: string): string {

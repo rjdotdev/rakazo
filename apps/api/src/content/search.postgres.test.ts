@@ -235,6 +235,14 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
       }
     }));
 
+  it("finds a word inside code shaped like a mark", () =>
+    system(async () => {
+      const text = "Use `[kind](event: MouseEvent)` or `[call](phone:dialNumber)` here.";
+      const message = await say(off.prisma, text);
+      for (const word of ["MouseEvent", "dialNumber"])
+        expect(await messageIds(off.prisma, word), word).toEqual([message.id]);
+    }));
+
   it("keeps the stored index small for an 84,000-character mixed run and finds its tail", () =>
     system(async () => {
       const dense = Array.from({ length: 12_000 }, (_, index) => `中${100_000 + index}`).join("");

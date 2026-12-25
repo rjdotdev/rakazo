@@ -37,7 +37,7 @@ const UNINDEXED_SCAN_LIMIT = 200;
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
 /** A phone or date mark after its words, as JSONB text holds it (quotes escaped). */
-const MARK_TARGET = String.raw`\]\((?:phone|event):(?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+const MARK_TARGET = String.raw`\]\((?:phone:\+?|event:)[0-9](?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
 
 /**
  * Matches a stored message on the words people see, so marks neither fill the row limit nor
