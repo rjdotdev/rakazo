@@ -307,13 +307,10 @@ async function commitAnswerRunInput(
   } | null = null;
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
-  let approvalAnswer = input.answer;
   const { order } = input;
-  if (order) {
-    const answer = approvalAsk && orderAnswerOf(pendingAsk, order);
-    if (!answer) return null;
-    approvalAnswer = answer;
-  }
+  const orderAnswer = order && approvalAsk ? orderAnswerOf(pendingAsk, order) : undefined;
+  if (order && !orderAnswer) return null;
+  let approvalAnswer: string = orderAnswer ?? input.answer;
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
       const edited = JSON.parse(input.answer);

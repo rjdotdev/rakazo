@@ -98,13 +98,8 @@ vi.mock("../../lib/query/query", async () => {
     auth: { type: "contact" },
     preview: { contact: { line1 } },
   });
-  const queryClient = new QueryClient();
   return {
-    queryClient,
-    refreshRpcQueries: async (path: string) => {
-      spare.updatedAt = "2026-12-02T00:00:00.000Z";
-      await queryClient.invalidateQueries({ queryKey: [path] });
-    },
+    queryClient: new QueryClient(),
     rpcQuery: (path: string) => ({
       queryKey: [path],
       queryFn: async () => [
@@ -225,6 +220,7 @@ it("sends one answer for two taps in one instant, and a refused pick as it is sa
       .find((item) => item.textContent === label)!
       .click();
   await act(async () => tap("Spare · Visa ·· 1111"));
+  spare.updatedAt = "2026-12-02T00:00:00.000Z";
   onAnswer.mockRejectedValueOnce(new Error("This saved item was changed"));
   await act(async () => {
     tap("Pay $20.00");

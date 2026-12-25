@@ -21,7 +21,6 @@ import { errorText } from "../../lib/api/user-error";
 import type { AskAction } from "../../lib/cards/ask-action-label";
 import { askActionLabel } from "../../lib/cards/ask-action-label";
 import { native, useMobileTokens } from "../../lib/native/native";
-import { refreshRpcQueries } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 import { AskOptionRow } from "./AskOptionRow";
@@ -82,6 +81,7 @@ export function AskActions({
   const submitting = pendingAction !== null;
   // A second tap in the same tick comes before the buttons are drawn disabled.
   const sending = useRef(false);
+  const [refused, setRefused] = useState(false);
   const optionQuestion = !approval && instructions === undefined && actions.length > 0;
   const choosing = optionQuestion && multiple && !disabled && selectedAnswer === undefined;
   const chosenOption =
@@ -112,13 +112,13 @@ export function AskActions({
   async function submit(answer: CardAnswer["answer"]) {
     if (disabled || sending.current) return;
     sending.current = true;
+    setRefused(false);
     setPendingAction(typeof answer === "string" ? answer : "");
     try {
       await onAnswer(answer);
     } catch (error) {
       Alert.alert(t`Could not submit answer`, errorText(error, t`Please try again.`));
-      // A saved card or address changed since it was read is refused until the list is read again.
-      if (answer === orderAnswer) void refreshRpcQueries("vault/list");
+      setRefused(true);
     } finally {
       sending.current = false;
       setPendingAction(null);
@@ -133,6 +133,7 @@ export function AskActions({
           picked={pickedOrder}
           onPick={setPickedOrder}
           disabled={submitting}
+          refused={refused}
         />
       ) : null}
       {editing ? (

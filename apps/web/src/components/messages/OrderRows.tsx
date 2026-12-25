@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import { useOrderPicks } from "@rakazo/chat-ui/order-picks";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { currentPicks, orderRow } from "@rakazo/core";
+import { orderRow } from "@rakazo/core";
 import { OptionSelect } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 
 /** Where a payment card's order ships and what pays for it. With `onPick`, each can be changed. */
@@ -13,27 +13,26 @@ export function OrderRows({
   picked,
   onPick,
   disabled,
+  refused = false,
 }: {
   order: AskOrder;
   picked: PickedOrder;
   onPick?: (picked: PickedOrder) => void;
   disabled?: boolean;
+  /** The last answer was refused. */
+  refused?: boolean;
 }) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   // Only the person's own app reads their saved items; the message never holds them.
-  const { data = [] } = useQuery({
+  const list = useQuery({
     ...queries.vault.list.queryOptions({ input: {} }),
     enabled: Boolean(onPick),
   });
-  // An item saved again since it was picked is shown, and sent, as it is now.
-  const current = currentPicks(data, order, picked);
-  useEffect(() => {
-    if (current !== picked) onPick?.(current);
-  });
+  useOrderPicks({ order, picked, onPick, refused, list });
   const row = (key: "card" | "shipTo", label: string) => {
     // A finished card keeps to the title, also while the list is cached.
-    const found = orderRow(onPick ? data : [], order, key, picked);
+    const found = orderRow((onPick && list.data) || [], order, key, picked);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return (

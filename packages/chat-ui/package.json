@@ -16,6 +16,7 @@
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
     "./native": "./src/markdown.native.tsx",
     "./tool-question": "./src/use-tool-question.ts",
+    "./order-picks": "./src/use-order-picks.ts",
     "./page-comment": "./src/use-page-comment.ts",
     "./page-state": "./src/page-state.ts",
     "./product-art": "./src/product-art/index.ts",

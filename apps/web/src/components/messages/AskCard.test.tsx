@@ -44,7 +44,6 @@ vi.mock("../../lib/query/rpc", () => ({
 // A card's editor lists the vault's saved contacts; these cards need none.
 vi.mock("../vault/use-vault-contacts", () => ({ useVaultContacts: () => [] }));
 
-import { queryClient } from "../../lib/query/query";
 import { ChoiceCard } from "../../pages/shell/chat/message-cards";
 import type { AskBlock } from "./AskCard";
 import { AskCard } from "./AskCard";
@@ -1512,21 +1511,7 @@ describe("a payment card with a saved card and address", () => {
   });
 
   it("reads the saved items again after a refusal, so the same pick can be sent", async () => {
-    queryClient.clear();
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={queryClient}>
-          <AskCard
-            block={block}
-            canAnswer
-            canDismiss
-            onAnswer={onAnswer}
-            onDismiss={async () => undefined}
-          />
-        </QueryClientProvider>,
-      ),
-    );
-    await act(async () => flush());
+    await show();
     await pick("Pay with", "Spare · Visa ·· 1111");
     const edited = "2026-12-02T00:00:00.000Z";
     rpc.vault.list.mockResolvedValue([
@@ -1541,7 +1526,6 @@ describe("a payment card with a saved card and address", () => {
     expect(onAnswer).toHaveBeenLastCalledWith(
       JSON.stringify({ order: { card: { name: "spare", savedAt: edited } } }),
     );
-    queryClient.clear();
   });
 
   it("sends one answer for two clicks in one instant", async () => {

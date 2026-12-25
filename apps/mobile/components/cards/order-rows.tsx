@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
+import { useOrderPicks } from "@rakazo/chat-ui/order-picks";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { currentPicks, orderRow } from "@rakazo/core";
+import { orderRow } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { queryClient, rpcQuery } from "../../lib/query/query";
@@ -17,27 +17,23 @@ export function OrderRows({
   picked = {},
   onPick,
   disabled,
+  refused = false,
 }: {
   order: AskOrder;
   picked?: PickedOrder;
   onPick?: (picked: PickedOrder) => void;
   disabled?: boolean;
+  /** The last answer was refused. */
+  refused?: boolean;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   // Only the person's own app reads their saved items; the message never holds them.
-  const { data = [] } = useQuery(
-    { ...rpcQuery("vault/list", {}), enabled: Boolean(onPick) },
-    queryClient,
-  );
-  // An item saved again since it was picked is shown, and sent, as it is now.
-  const current = currentPicks(data, order, picked);
-  useEffect(() => {
-    if (current !== picked) onPick?.(current);
-  });
+  const list = useQuery({ ...rpcQuery("vault/list", {}), enabled: Boolean(onPick) }, queryClient);
+  useOrderPicks({ order, picked, onPick, refused, list });
   const row = (key: "card" | "shipTo", label: string) => {
     // A finished card keeps to the title, also while the list is cached.
-    const found = orderRow(onPick ? data : [], order, key, picked);
+    const found = orderRow((onPick && list.data) || [], order, key, picked);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return onPick && choices.length > 1 ? (

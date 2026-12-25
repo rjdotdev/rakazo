@@ -53,7 +53,6 @@ import { Suspense, useRef, useState } from "react";
 import { lazyComponent } from "../../lib/platform/preload-recovery";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
-import { spaceChanged } from "../../lib/query/space-changes";
 import { errorText } from "../../lib/query/user-error";
 import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
@@ -298,8 +297,6 @@ function PromptAskCard({
       setAcceptedAnswer(submitValue);
     } catch (err) {
       setError(errorText(err, t`Could not submit this answer`));
-      // A saved card or address changed since it was read is refused until the list is read again.
-      if (submitValue === orderAnswer) void spaceChanged("vault");
     } finally {
       sending.current = false;
       setPendingAction(null);
@@ -626,6 +623,7 @@ function PromptAskCard({
           picked={answered && !sentOrder ? {} : pickedOrder}
           onPick={canAnswer && !answered ? setPickedOrder : undefined}
           disabled={submitting}
+          refused={error !== null}
         />
       ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
