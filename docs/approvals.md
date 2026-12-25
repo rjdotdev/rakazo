@@ -57,6 +57,11 @@ only a block takes effect, so there it only suggests adding or removing a block.
 while the conversation holds no tool result, page, email or another bot's message, and never in a
 routine, a webhook or another bot's message; otherwise change it in **Settings → Approvals**.
 
+To trust one bot more or less than the others, open its settings and add **Approval rules** there, for
+a tool or for **Every site** it fetches pages from. These rules are yours alone, even on a bot you
+share. Each replaces your rule for the same target in **Settings → Approvals**, unless that one
+blocks or asks about sites. A site you chose to be asked about still asks.
+
 To stop one bot from ever using a tool, open the bot's settings, expand **Advanced**, and use
 **Disable a tool** under **Tools**.
 
@@ -109,7 +114,9 @@ different rules, open its settings and choose **Customize** next to **Approvals*
 
 Owners and admins can turn off **Allow Never ask mode** or **Allow permanent approvals** in
 **Settings → Organization → Policies**. In that organization's spaces, a saved Never ask mode
-then acts as Ask, or saved Always allow rules stop applying, respectively. Turn off both to
-prevent either shortcut. Auto review, Ask and Block rules still apply. Personal settings stay
-intact for other organizations. Changes apply to subsequent tool checks, including in routines,
-and do not interrupt actions already underway.
+then acts as Ask, or saved Always allow rules stop applying, respectively. Without permanent
+approvals, bots in Ask or Auto chats also ask before every command or screen action on a person's
+own computer, even one allowed earlier for the space. Turn off both to prevent either shortcut.
+Auto review, Ask and Block rules still apply. Personal settings stay intact for other
+organizations. Changes apply to subsequent tool checks, including in routines, and do not
+interrupt actions already underway.
