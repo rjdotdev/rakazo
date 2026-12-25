@@ -13,15 +13,22 @@ import { compareReading, sha256 } from "./routine-watch-reading.js";
 const RAW_TAGS = new Set(["script", "style", "title"]);
 /** Other elements whose content a reader never sees on the page. */
 const HIDDEN_TAGS = new Set(["noscript", "svg", "template"]);
-/** Elements whose end tag may be left out, with the tags that end them by opening. */
+/**
+ * Elements whose end tag may be left out, with the tags that end them by opening, whether as the
+ * next element or by ending the item or cell around them.
+ */
 const ENDED_BY: Record<string, string[]> = {
-  p: "address article aside blockquote center details dialog div dl fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr main menu nav ol p pre search section summary table ul".split(
+  p: "address article aside blockquote center dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hgroup hr li main menu nav ol p pre search section summary table tbody td tfoot th tr ul".split(
     " ",
   ),
   li: ["li"],
   option: ["option", "optgroup"],
+  optgroup: ["optgroup"],
   dt: ["dt", "dd"],
   dd: ["dt", "dd"],
+  caption: ["colgroup", "thead", "tbody", "tfoot", "tr"],
+  thead: ["tbody", "tfoot"],
+  tbody: ["tbody", "tfoot"],
   tr: ["tr", "tbody", "tfoot"],
   td: ["td", "th", "tr", "tbody", "tfoot"],
   th: ["td", "th", "tr", "tbody", "tfoot"],
@@ -124,10 +131,13 @@ function isHidden(tag: string): boolean {
   const attributes = tagAttributes(tag);
   if (attributes.has("hidden")) return true;
   const style = attributes.get("style")?.toLowerCase().replace(/\s+/g, "") ?? "";
-  // The last value of a property is the one that counts.
-  const values = new Map(
-    style.split(";").map((rule) => [rule.split(":", 1)[0], rule.slice(rule.indexOf(":") + 1)]),
-  );
+  // The last value of a property counts, unless only an earlier one is !important.
+  const values = new Map<string, string>();
+  for (const rule of style.split(";")) {
+    const [property = "", value = ""] = rule.split(":");
+    if (value.endsWith("!important") || !values.get(property)?.endsWith("!important"))
+      values.set(property, value);
+  }
   return (
     Boolean(values.get("display")?.startsWith("none")) ||
     Boolean(values.get("visibility")?.startsWith("hidden"))

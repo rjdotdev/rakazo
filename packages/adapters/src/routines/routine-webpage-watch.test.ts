@@ -81,6 +81,27 @@ describe("pageTextLines", () => {
       ["A"],
     ],
     ["nothing past an unclosed script", "<p>Text</p><script>let a", ["Text"]],
+    [
+      "an item after an unclosed hidden paragraph in the item before",
+      "<ul><li><p hidden>A<li>10:00 Open</ul>",
+      ["10:00 Open"],
+    ],
+    [
+      "a cell after an unclosed hidden paragraph in the cell before",
+      "<table><tr><td><p hidden>A<td>B<tr><td>C</table>",
+      ["B", "C"],
+    ],
+    [
+      "rows after an unclosed hidden table heading",
+      "<table><thead hidden><tr><th>A<tbody><tr><td>B</table>",
+      ["B"],
+    ],
+    ["a definition after its term's hidden paragraph", "<dl><dt><p hidden>A<dd>B</dl>", ["B"]],
+    [
+      "nothing an earlier !important value hides",
+      '<p style="display:none!important;display:block">A</p><p style="visibility: hidden ! important; visibility: visible">B</p><p style="display:none!important;display:block!important">C</p>',
+      ["C"],
+    ],
   ])("keeps %s", async (_name, html, expected) => {
     expect(await pageTextLines(html)).toEqual(expected);
   });
