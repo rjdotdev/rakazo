@@ -73,6 +73,18 @@ name: "Message box: dark, sideways, with a model, another language"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "looks-06-sideways-open"
+- tapOn: "Collapse"
+- tapOn:
+    id: "chat-composer"
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: "looks-06b-sideways-closed-keyboard"
+- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertVisible: "Expand"
+- assertVisible: "Send"
+- takeScreenshot: "looks-06c-sideways-closed"
 - setOrientation: PORTRAIT
 - waitForAnimationToEnd:
     timeout: 5000

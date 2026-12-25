@@ -1,0 +1,23 @@
+appId: com.rakazo.app
+name: "Message box: files over several rows"
+---
+- runFlow: helpers/message-box-start.yaml
+- runFlow:
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "notes-a.txt"
+- runFlow:
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "notes-b.txt"
+- runFlow:
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "meeting-notes-from-the-launch.txt"
+- runFlow:
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "budget-and-timeline-overview.txt"
+- takeScreenshot: "rows-01-four"
+# Two short names share a row and each long one has its own, so a drag of the first file to the end
+# changes the number of rows under the finger. The harness does the drag.

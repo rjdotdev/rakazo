@@ -40,6 +40,8 @@ const PICKER_FILES = {
   pdf: "rakazo-fixture.pdf",
   notesA: "notes-a.txt",
   notesB: "notes-b.txt",
+  longA: "meeting-notes-from-the-launch.txt",
+  longB: "budget-and-timeline-overview.txt",
 };
 const WEB_ORIGIN = "http://127.0.0.1:5180";
 /** Flows to run, in order. `keepApp` continues on the screen the flow before it left. */
@@ -47,12 +49,13 @@ const FLOWS: {
   name: string;
   window?: { size: string; density: string };
   keepApp?: boolean;
-  after?: () => Promise<void>;
+  after?: () => Promise<unknown>;
 }[] = [
   { name: "message-box" },
   { name: "message-box-paste" },
-  { name: "message-box-files", after: dragFirstFile },
+  { name: "message-box-files", after: () => dragFirstFile("files", 3) },
   { name: "message-box-files-send", keepApp: true },
+  { name: "message-box-rows", after: dragAcrossRows },
   { name: "message-box-bot" },
   // Last: it connects a model and changes the language.
   { name: "message-box-looks" },
@@ -303,7 +306,7 @@ function fileChips(): Chip[] {
 }
 
 /** Holds the first file, moves it onto the last one and lets go, with a picture of each step. */
-async function dragFirstFile() {
+async function dragFirstFile(prefix: string, count: number) {
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const picture = async (name: string) =>
     writeFile(
@@ -315,29 +318,42 @@ async function dragFirstFile() {
 
   const before = fileChips();
   const [first, last] = [before[0], before.at(-1)];
-  if (before.length !== 3 || !first || !last)
-    throw new Error(`Expected three files, found: ${before.map((chip) => chip.name).join(", ")}`);
+  if (before.length !== count || !first || !last)
+    throw new Error(
+      `Expected ${count} files, found: ${before.map((chip) => chip.name).join(", ")}`,
+    );
   // The file itself is to the left of its Remove button.
   const from = { x: first.left - 60, y: first.top };
   const to = { x: last.left - 40, y: last.top + 50 };
   await finger("DOWN", from.x, from.y);
   await pause(1_000);
-  await picture("files-02-held");
+  await picture(`${prefix}-02-held`);
   // Halfway and at the end, once the other files have made room.
   for (const part of [0.25, 0.5, 0.75, 1]) {
     await finger("MOVE", from.x + (to.x - from.x) * part, from.y + (to.y - from.y) * part);
     if (part !== 0.5 && part !== 1) continue;
     await pause(600);
-    await picture(part === 1 ? "files-03b-dragged-to-end" : "files-03-dragged-halfway");
+    await picture(`${prefix}-${part === 1 ? "03b-dragged-to-end" : "03-dragged-halfway"}`);
   }
   await finger("UP", to.x, to.y);
   await pause(1_500);
-  await picture("files-04-new-order");
+  await picture(`${prefix}-04-new-order`);
 
-  const order = fileChips().map((chip) => chip.name);
+  const after = fileChips();
+  const order = after.map((chip) => chip.name);
   const expected = [...before.slice(1), first].map((chip) => chip.name);
   if (order.join() !== expected.join())
     throw new Error(`Expected ${expected.join(", ")} after the drag, found ${order.join(", ")}`);
+  return { before, after };
+}
+
+/** The same drag, where the files need another number of rows; the pictures show the finger's file. */
+async function dragAcrossRows() {
+  const rows = (chips: Chip[]) =>
+    chips.filter((chip, index) => index === 0 || chip.top - chips[index - 1]!.top > 90).length;
+  const { before, after } = await dragFirstFile("rows", 4);
+  if (rows(before) === rows(after))
+    throw new Error(`Expected the drag to change the number of rows, still ${rows(after)}`);
 }
 
 /** A ringing call request, as the bot's call_user tool writes it, without a model run. */
@@ -377,11 +393,15 @@ async function pushPickerFiles() {
   await writeFile(path.join(dir, PICKER_FILES.pdf), onePagePdf("Rakazo fixture PDF"));
   await writeFile(path.join(dir, PICKER_FILES.notesA), "Made-up notes A\n");
   await writeFile(path.join(dir, PICKER_FILES.notesB), "Made-up notes B\n");
+  await writeFile(path.join(dir, PICKER_FILES.longA), "Made-up meeting notes\n");
+  await writeFile(path.join(dir, PICKER_FILES.longB), "Made-up budget\n");
   const targets = [
     [PICKER_FILES.image, "/sdcard/Pictures"],
     [PICKER_FILES.pdf, "/sdcard/Download"],
     [PICKER_FILES.notesA, "/sdcard/Download"],
     [PICKER_FILES.notesB, "/sdcard/Download"],
+    [PICKER_FILES.longA, "/sdcard/Download"],
+    [PICKER_FILES.longB, "/sdcard/Download"],
   ] as const;
   for (const [name, folder] of targets) {
     execFileSync("adb", ["push", path.join(dir, name), `${folder}/${name}`], { stdio: "inherit" });

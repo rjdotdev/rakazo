@@ -1,0 +1,17 @@
+appId: com.rakazo.app
+---
+- tapOn: "Attach file"
+- tapOn: "File"
+- runFlow:
+    when:
+      notVisible: ${FILE}
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- extendedWaitUntil:
+    visible: ${FILE}
+    timeout: 15000
+- tapOn: ${FILE}
+- extendedWaitUntil:
+    visible: "Remove ${FILE}"
+    timeout: 15000

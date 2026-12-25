@@ -2,36 +2,14 @@ appId: com.rakazo.app
 name: "Message box: three files"
 ---
 - runFlow: helpers/message-box-start.yaml
-- tapOn: "Attach file"
-- tapOn: "File"
 - runFlow:
-    when:
-      notVisible: "notes-a.txt"
-    commands:
-      - tapOn: "Show roots"
-      - tapOn: "Downloads"
-- extendedWaitUntil:
-    visible: "notes-a.txt"
-    timeout: 15000
-- tapOn: "notes-a.txt"
-- extendedWaitUntil:
-    visible: "Remove notes-a.txt"
-    timeout: 15000
-- tapOn: "Attach file"
-- tapOn: "File"
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "notes-a.txt"
 - runFlow:
-    when:
-      notVisible: "notes-b.txt"
-    commands:
-      - tapOn: "Show roots"
-      - tapOn: "Downloads"
-- extendedWaitUntil:
-    visible: "notes-b.txt"
-    timeout: 15000
-- tapOn: "notes-b.txt"
-- extendedWaitUntil:
-    visible: "Remove notes-b.txt"
-    timeout: 15000
+    file: helpers/message-box-attach.yaml
+    env:
+      FILE: "notes-b.txt"
 - tapOn: "Attach file"
 - tapOn: "Photo library"
 - extendedWaitUntil:
