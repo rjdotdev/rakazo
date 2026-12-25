@@ -38,25 +38,39 @@ export function businessVisibleSql(userId: string): Prisma.Sql {
 }
 
 /**
- * The Business chat a run works in, itself or as a background helper started there, and
- * the person it is private to. Kept apart from `privateMemberOfRun`, which would also open their
- * private pages and computer to a customer.
+ * Raw SQL listing every thread of a Business chat by `id`, itself or a background helper's started
+ * there, with the chat's own thread and the person it is private to. The run that started a helper
+ * leads to its chat, because history retention deletes the message that did. A helper without
+ * that run stays private to the person it works for.
  */
-export async function businessChatOfRun(
-  prisma: Pick<PrismaClient, "run">,
-  runId: string,
+export const businessThreadsSql = PrismaNamespace.sql`(
+  SELECT t.id, COALESCE(chat.id, t.id) AS "threadId",
+    COALESCE(ec."userId", t."userId") AS "memberUserId"
+  FROM threads t
+  LEFT JOIN LATERAL (
+    SELECT r."delegatedFromRunId" FROM runs r
+    WHERE r."threadId" = t.id AND t."helperBotId" IS NOT NULL
+      AND r."delegatedFromRunId" IS NOT NULL LIMIT 1) helper ON true
+  LEFT JOIN runs origin ON origin.id = helper."delegatedFromRunId"
+  LEFT JOIN threads chat
+    ON chat.id = CASE WHEN t."helperBotId" IS NULL THEN t.id ELSE origin."threadId" END
+  LEFT JOIN external_conversations ec ON ec.id = chat."externalConversationId"
+  WHERE starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX})
+    OR (chat.id IS NULL AND t."memberUserId" IS NULL))`;
+
+/**
+ * The Business chat of the thread a run works in, read only where there can be one. Kept apart
+ * from `privateMemberOfRun`, which would also open their private pages and computer to a customer.
+ */
+export async function businessChatOfThread(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  thread: { id: string; externalConversationId: string | null; helperBotId: string | null },
 ): Promise<{ threadId: string; memberUserId: string } | null> {
-  const externalConversation = { select: { workspaceId: true, userId: true } };
-  const row = await prisma.run.findUnique({
-    where: { id: runId },
-    select: {
-      thread: { select: { id: true, helperBotId: true, externalConversation } },
-      sourceMessage: { select: { thread: { select: { id: true, externalConversation } } } },
-    },
-  });
-  const chat = row?.thread?.helperBotId ? row.sourceMessage?.thread : row?.thread;
-  const memberUserId = businessChatMember(chat?.externalConversation);
-  return chat && memberUserId ? { threadId: chat.id, memberUserId } : null;
+  if (!thread.externalConversationId && !thread.helperBotId) return null;
+  const [chat] = await prisma.$queryRaw<Array<{ threadId: string; memberUserId: string }>>`
+    SELECT business."threadId", business."memberUserId" FROM ${businessThreadsSql} business
+    WHERE business.id = ${thread.id}`;
+  return chat ?? null;
 }
 
 /**

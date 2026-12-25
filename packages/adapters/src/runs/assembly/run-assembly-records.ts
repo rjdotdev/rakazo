@@ -13,7 +13,7 @@ import {
   messagingChannelId,
 } from "@rakazo/core";
 import {
-  businessChatOfRun,
+  businessChatOfThread,
   businessComputerSharedWithOthers,
   effectiveMemoryScope,
   expireRunToolQuestions,
@@ -502,10 +502,8 @@ export async function loadRunRecords(
     ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
     : undefined;
   const businessChat =
-    !privateMemberUserId &&
-    !isPrivateBot(bot) &&
-    (thread.externalConversationId || thread.helperBotId)
-      ? await businessChatOfRun(deps.prisma, run.id)
+    !privateMemberUserId && !isPrivateBot(bot)
+      ? await businessChatOfThread(deps.prisma, thread)
       : null;
   const businessComputerOff = businessChat
     ? await businessComputerSharedWithOthers(deps.prisma, bot, businessChat.memberUserId)

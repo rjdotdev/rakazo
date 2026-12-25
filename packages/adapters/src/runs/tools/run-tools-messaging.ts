@@ -8,7 +8,7 @@ import {
   redactSecrets,
   resolveBotAddress,
 } from "@rakazo/core";
-import { isPrivateBot } from "@rakazo/db";
+import { businessChatOfThread, isPrivateBot } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import {
   connectAgent,
@@ -27,7 +27,6 @@ import { messageBot, unresolvedBotError } from "../../messaging/bot-messages.js"
 import { startBackgroundHelper } from "../../tasks/background-helpers.js";
 import { stopBackgroundHelper } from "../../tasks/running-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { conversationBusinessChat } from "../assembly/run-context.js";
 import { completionNotificationPreview, notifyRun } from "../lifecycle/run-notifications.js";
 import {
   canPostLongTaskHeadsUp,
@@ -144,7 +143,8 @@ async function filePaths(ctx: RunContext, call: ToolCall): Promise<{ error: stri
   if (paths.length > ATTACHMENT_MAX_COUNT) {
     return { error: `send at most ${ATTACHMENT_MAX_COUNT} files; zip the rest into one file` };
   }
-  if (paths.length && (await conversationBusinessChat(ctx))) return { error: BUSINESS_FILES_STAY };
+  if (paths.length && (await businessChatOfThread(ctx.deps.prisma, ctx.thread)))
+    return { error: BUSINESS_FILES_STAY };
   return paths;
 }
 

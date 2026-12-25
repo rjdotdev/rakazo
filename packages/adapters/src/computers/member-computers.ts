@@ -7,7 +7,7 @@ import type {
 import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
 import type { Computer, PrismaClient, RetiredMemberComputer } from "@rakazo/db";
 import {
-  businessChatOfRun,
+  businessChatOfThread,
   businessComputerSharedWithOthers,
   ComputerLimitError,
   ensureComputerRecord,
@@ -163,7 +163,7 @@ export async function privateChatComputer(
  */
 export async function runComputerTarget(
   prisma: PrismaClient,
-  run: { id?: string; botId: string; threadId: string; sourceMessageId: string | null },
+  run: { botId: string; threadId: string; sourceMessageId: string | null },
 ): Promise<{ computerId: string | null; computerSwitching: boolean; scope: string | null }> {
   const bot = await prisma.bot.findUniqueOrThrow({
     where: { id: run.botId },
@@ -182,8 +182,12 @@ export async function runComputerTarget(
     computerSwitching: bot.computerSwitching,
     scope: bot.computer?.scope ?? null,
   };
+  const thread = await prisma.thread.findUniqueOrThrow({
+    where: { id: run.threadId },
+    select: { id: true, memberUserId: true, helperBotId: true, externalConversationId: true },
+  });
   if (!isPrivateBot(bot)) {
-    const businessChat = run.id ? await businessChatOfRun(prisma, run.id) : null;
+    const businessChat = await businessChatOfThread(prisma, thread);
     if (
       businessChat &&
       (await businessComputerSharedWithOthers(prisma, bot, businessChat.memberUserId))
@@ -192,10 +196,6 @@ export async function runComputerTarget(
     }
     return botTarget;
   }
-  const thread = await prisma.thread.findUniqueOrThrow({
-    where: { id: run.threadId },
-    select: { memberUserId: true, helperBotId: true },
-  });
   const member = await privateMemberOfRun(prisma, run, thread);
   if (!member) return { computerId: null, computerSwitching: bot.computerSwitching, scope: null };
   const computer = await prisma.computer.findUnique({

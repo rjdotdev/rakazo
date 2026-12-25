@@ -7,6 +7,8 @@ import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { businessComputerSharedWithOthers } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runComputerTarget } from "../../../adapters/src/computers/member-computers.js";
+import { loadRunRecords } from "../../../adapters/src/runs/assembly/run-assembly-records.js";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
 import {
@@ -94,7 +96,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     });
     const run = async (
       status: "running" | "completed",
-      { threadId, trigger }: { threadId: string; trigger: string },
+      { threadId, ...origin }: { threadId: string; trigger: string; delegatedFromRunId?: string },
     ) => {
       const work = { ...owner, botId, threadId, status };
       const task = await db().task.create({ data: { ...work, prompt: `${input.name} wrote` } });
@@ -102,7 +104,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
         data: {
           ...work,
           taskId: task.id,
-          trigger,
+          ...origin,
           sourceMessageId: message.id,
           completedAt: status === "completed" ? new Date() : null,
         },
@@ -118,6 +120,7 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     const helping = await run("running", {
       threadId: helper.id,
       trigger: BACKGROUND_HELPER_TRIGGER,
+      delegatedFromRunId: active,
     });
     const files: string[] = [];
     for (const [runId, runThread, name] of [
@@ -433,5 +436,156 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     });
     expect(await businessComputerSharedWithOthers(db(), restricted, spaceOwner.id)).toBe(false);
     expect(await businessComputerSharedWithOthers(db(), restricted, accountOwner.id)).toBe(true);
+  });
+
+  describe("after chat history retention deletes the message that started a helper", () => {
+    const commandsSeenBy = async (person: Person) => (await seenBy(person)).commands;
+    const fileOpens = async (runId: string, name: string) => {
+      const { artifactId } = await attachWorkspaceFileToThread(
+        { prisma: db(), artifacts: new LocalArtifactStore(dataDir) },
+        {
+          spaceId,
+          userId: accountOwner.id,
+          botId,
+          runId,
+          filePath: `${name}.txt`,
+          bytes: new TextEncoder().encode(name),
+          operationId: name,
+        },
+      );
+      const opens = async (person: Person) =>
+        (await person.request("artifacts/get", { botId, artifactId })).status;
+      return [await opens(accountOwner), await opens(spaceOwner), await opens(teammate)];
+    };
+    const computerId = async (runId: string) =>
+      (await runComputerTarget(db(), await db().run.findUniqueOrThrow({ where: { id: runId } })))
+        .computerId;
+
+    beforeAll(async () => {
+      for (const { threadId, helper } of [customer, channel]) {
+        const { id } = await db().message.create({
+          data: { threadId, seq: 50, role: "bot", blocks: [] },
+        });
+        await db().run.update({ where: { id: helper.active }, data: { sourceMessageId: id } });
+        await db().message.delete({ where: { id } });
+      }
+    });
+
+    it("keeps a Business chat helper's commands from the Space owner and teammates", async () => {
+      expect(await commandsSeenBy(accountOwner)).toEqual([
+        "Bob",
+        "Bob helper",
+        "launch",
+        "launch helper",
+      ]);
+      const shared = ["launch", "launch helper"];
+      expect({
+        spaceOwner: await commandsSeenBy(spaceOwner),
+        teammate: await commandsSeenBy(teammate),
+      }).toEqual({ spaceOwner: shared, teammate: shared });
+    });
+
+    it("saves a Business chat helper's new file as that person's alone", async () => {
+      expect(await fileOpens(customer.helper.active, "later")).toEqual([200, 404, 404]);
+      expect(await fileOpens(channel.helper.active, "later launch")).toEqual([200, 200, 200]);
+    });
+
+    it("limits the files a Business chat helper uses and passes on", async () => {
+      const { id: secret } = await db().artifact.create({
+        data: {
+          spaceId,
+          botId,
+          userId: accountOwner.id,
+          memberUserId: accountOwner.id,
+          name: "other.png",
+          mimeType: "image/png",
+          size: 1,
+          hash: "other",
+          storageKey: "other",
+        },
+      });
+      const { threadId, active } = customer.helper;
+      const ctx = {
+        run: { id: active, spaceId, userId: accountOwner.id },
+        bot: { id: botId },
+        thread: await db().thread.findUniqueOrThrow({ where: { id: threadId } }),
+        privateMemberUserId: null,
+        secrets: [],
+        deps: { prisma: db() },
+      };
+      const made = customer.files[1]!;
+      const usable = await pageImageSourceLabels(ctx as never, { made, secret });
+      const sent = await messagingTools.message_bot!(
+        ctx as never,
+        {
+          name: "message_bot",
+          args: { bot_id: "peer", message: "a", files: ["a.txt"] },
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+      expect({ usable, sent }).toEqual({
+        usable: { made: "chat file Bob helper.txt", secret },
+        sent: { error: expect.stringContaining("Send the text without files") },
+      });
+    });
+
+    it("gives a Business chat helper no computer that others can reach", async () => {
+      const computerOff = async (id: string) => {
+        const run = await db().run.findUniqueOrThrow({ where: { id } });
+        const deps = {
+          prisma: db(),
+          memoryProviders: { resolve: async () => null },
+          secretStore: {},
+        };
+        const timing = {
+          measure: (_: string, work: () => unknown) => work(),
+          historyRead: {},
+          historyRows: () => undefined,
+        };
+        const records = await loadRunRecords(
+          {} as never,
+          { deps, run, runId: id, secrets: [] } as never,
+          { saved: { pinnedTurnModels: [] }, timing } as never,
+        );
+        await records.messages;
+        return records.computerOff;
+      };
+      const reach = async ({ helper }: Seeded) => ({
+        leases: Boolean(await computerId(helper.active)),
+        off: await computerOff(helper.active),
+      });
+      expect(await reach(channel)).toEqual({ leases: true, off: false });
+      expect(await reach(customer)).toEqual({ leases: false, off: true });
+    });
+
+    it("covers a later run in the helper's own thread, which names no message or run", async () => {
+      const wake = async ({ helper }: Seeded) => {
+        const work = {
+          spaceId,
+          botId,
+          threadId: helper.threadId,
+          userId: accountOwner.id,
+          status: "completed",
+        };
+        const task = await db().task.create({ data: { ...work, prompt: "" } });
+        const data = { ...work, taskId: task.id, trigger: "media", createdAt: new Date(0) };
+        return (await db().run.create({ data })).id;
+      };
+      const later = await wake(customer);
+      expect(await fileOpens(later, "wake")).toEqual([200, 404, 404]);
+      expect(await computerId(later)).toBeNull();
+      const shared = await wake(channel);
+      expect(await fileOpens(shared, "wake launch")).toEqual([200, 200, 200]);
+      expect(await computerId(shared)).toBeTruthy();
+    });
+
+    it("keeps a helper private to its person when the run that started it is gone too", async () => {
+      await db().run.delete({ where: { id: customer.active } });
+      expect(await commandsSeenBy(accountOwner)).toContain("Bob helper");
+      expect(await commandsSeenBy(spaceOwner)).not.toContain("Bob helper");
+      expect(await commandsSeenBy(teammate)).not.toContain("Bob helper");
+      expect(await fileOpens(customer.helper.active, "last")).toEqual([200, 404, 404]);
+      expect(await computerId(customer.helper.active)).toBeNull();
+    });
   });
 });

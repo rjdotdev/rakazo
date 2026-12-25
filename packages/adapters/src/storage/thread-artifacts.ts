@@ -26,7 +26,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
-  businessChatOfRun,
+  businessChatOfThread,
   privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
@@ -153,12 +153,15 @@ async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<st
     where: { id: runId },
     select: {
       sourceMessageId: true,
-      thread: { select: { memberUserId: true, helperBotId: true } },
+      thread: {
+        select: { id: true, memberUserId: true, helperBotId: true, externalConversationId: true },
+      },
     },
   });
+  if (!run) return null;
   return (
-    (run ? await privateMemberOfRun(prisma, run, run.thread) : null) ??
-    (await businessChatOfRun(prisma, runId))?.memberUserId ??
+    (await privateMemberOfRun(prisma, run, run.thread)) ??
+    (await businessChatOfThread(prisma, run.thread))?.memberUserId ??
     null
   );
 }

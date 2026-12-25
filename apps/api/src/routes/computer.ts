@@ -57,7 +57,7 @@ import {
 import { addScreenProxyCapability } from "@rakazo/core/node/screen-capability";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
-  botEventsVisibleWhere,
+  botEventsVisibleSql,
   expireComputerExecutionLeases,
   IsolationError,
   isRecordNotFound,
@@ -765,16 +765,17 @@ export function computerRoutes(ctx: RouterContext) {
       }),
       commands: authed.computer.commands.handler(async ({ context, input }) => {
         const bot = await getComputerBot(deps, context.actor, input.botId);
+        // A private bot's commands here are the ones run on this member's own computer.
+        const visible = await deps.prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT e.id FROM events e
+          WHERE e."spaceId" = ${context.actor.spaceId} AND e."botId" = ${bot.id}
+            AND e.type = 'computer.command'
+            AND ${botEventsVisibleSql(bot, context.actor.userId)}
+          ORDER BY e."createdAt" DESC, e.id DESC
+          LIMIT ${COMPUTER_COMMAND_HISTORY_EVENTS}`;
         const events = await deps.prisma.event.findMany({
-          where: {
-            spaceId: context.actor.spaceId,
-            botId: bot.id,
-            type: "computer.command",
-            // A private bot's commands here are the ones run on this member's own computer.
-            ...botEventsVisibleWhere(bot, context.actor.userId),
-          },
+          where: { id: { in: visible.map(({ id }) => id) } },
           orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: COMPUTER_COMMAND_HISTORY_EVENTS,
           select: { payload: true, createdAt: true },
         });
         return foldComputerCommands(
