@@ -7,7 +7,7 @@ import type {
 import { memberComputerCleanupJob, memberComputerCleanupJobKey } from "@rakazo/adapter-kit";
 import type { Computer, PrismaClient, RetiredMemberComputer } from "@rakazo/db";
 import {
-  businessChatOfThread,
+  businessChatOfThreadId,
   businessComputerSharedWithOthers,
   ComputerLimitError,
   ensureComputerRecord,
@@ -182,12 +182,8 @@ export async function runComputerTarget(
     computerSwitching: bot.computerSwitching,
     scope: bot.computer?.scope ?? null,
   };
-  const thread = await prisma.thread.findUniqueOrThrow({
-    where: { id: run.threadId },
-    select: { id: true, memberUserId: true, helperBotId: true, externalConversationId: true },
-  });
   if (!isPrivateBot(bot)) {
-    const businessChat = await businessChatOfThread(prisma, thread);
+    const businessChat = await businessChatOfThreadId(prisma, run.threadId);
     if (
       businessChat &&
       (await businessComputerSharedWithOthers(prisma, bot, businessChat.memberUserId))
@@ -196,6 +192,10 @@ export async function runComputerTarget(
     }
     return botTarget;
   }
+  const thread = await prisma.thread.findUniqueOrThrow({
+    where: { id: run.threadId },
+    select: { memberUserId: true, helperBotId: true },
+  });
   const member = await privateMemberOfRun(prisma, run, thread);
   if (!member) return { computerId: null, computerSwitching: bot.computerSwitching, scope: null };
   const computer = await prisma.computer.findUnique({

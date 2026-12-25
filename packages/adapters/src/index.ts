@@ -328,6 +328,7 @@ export {
   SILENT_TOOL_CONTINUATION_PROMPT,
 } from "./runs/assembly/continuation.prompt.js";
 export * from "./runs/assembly/current-time.prompt.js";
+export { loadRunRecords } from "./runs/assembly/run-assembly-records.js";
 export * from "./runs/assembly/run-runtime.js";
 export { createRunTrustLoaders } from "./runs/assembly/run-trust.js";
 export * from "./runs/executor/executor.js";

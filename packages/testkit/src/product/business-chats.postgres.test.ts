@@ -1,14 +1,12 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { LocalArtifactStore } from "@rakazo/adapters";
+import { LocalArtifactStore, loadRunRecords, runComputerTarget } from "@rakazo/adapters";
 import type { createApp } from "@rakazo/api/app";
 import type { RunActivityRow, SpaceNavigation } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { businessComputerSharedWithOthers } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { runComputerTarget } from "../../../adapters/src/computers/member-computers.js";
-import { loadRunRecords } from "../../../adapters/src/runs/assembly/run-assembly-records.js";
 import { messagingTools } from "../../../adapters/src/runs/tools/run-tools-messaging.js";
 import { pageImageSourceLabels } from "../../../adapters/src/runs/tools/run-tools-page-images.js";
 import {

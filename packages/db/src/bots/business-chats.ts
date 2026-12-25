@@ -59,18 +59,27 @@ export const businessThreadsSql = PrismaNamespace.sql`(
     OR (chat.id IS NULL AND t."memberUserId" IS NULL))`;
 
 /**
- * The Business chat of the thread a run works in, read only where there can be one. Kept apart
- * from `privateMemberOfRun`, which would also open their private pages and computer to a customer.
+ * The Business chat of the thread a run works in. Kept apart from `privateMemberOfRun`, which would
+ * also open their private pages and computer to a customer.
  */
+export async function businessChatOfThreadId(
+  prisma: Pick<PrismaClient, "$queryRaw">,
+  threadId: string,
+): Promise<{ threadId: string; memberUserId: string } | null> {
+  const [chat] = await prisma.$queryRaw<Array<{ threadId: string; memberUserId: string }>>`
+    SELECT business."threadId", business."memberUserId" FROM ${businessThreadsSql} business
+    WHERE business.id = ${threadId}`;
+  return chat ?? null;
+}
+
+/** `businessChatOfThreadId` for a loaded thread, read only where there can be one. */
 export async function businessChatOfThread(
   prisma: Pick<PrismaClient, "$queryRaw">,
   thread: { id: string; externalConversationId: string | null; helperBotId: string | null },
-): Promise<{ threadId: string; memberUserId: string } | null> {
-  if (!thread.externalConversationId && !thread.helperBotId) return null;
-  const [chat] = await prisma.$queryRaw<Array<{ threadId: string; memberUserId: string }>>`
-    SELECT business."threadId", business."memberUserId" FROM ${businessThreadsSql} business
-    WHERE business.id = ${thread.id}`;
-  return chat ?? null;
+) {
+  return thread.externalConversationId || thread.helperBotId
+    ? businessChatOfThreadId(prisma, thread.id)
+    : null;
 }
 
 /**
