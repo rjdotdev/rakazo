@@ -1,0 +1,20 @@
+appId: com.rakazo.app
+---
+# Sends ${ASK}, photographs its card, answers it with ${CHOICE} and photographs the bot's answer.
+- runFlow: alarm-ask.yaml
+- extendedWaitUntil:
+    visible: ${CHOICE}
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: ${SHOT + '-card'}
+- tapOn: ${CHOICE}
+- waitForAnimationToEnd:
+    timeout: 3000
+# The Clock app may have opened over the chat.
+- takeScreenshot: ${SHOT + '-after-tap'}
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: ${REPLY}
+    timeout: 60000
+- takeScreenshot: ${SHOT + '-answer'}

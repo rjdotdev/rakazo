@@ -1,0 +1,13 @@
+appId: com.rakazo.app
+---
+# Starts an empty chat and sends ${ASK} from the phone.
+- evalScript: ${output.cleared = http.get(RAKAZO_DEVICE_CONTROL_URL + '/new-chat')}
+- assertTrue: ${output.cleared.ok}
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_BOT_ID}&name=Researcher"
+- extendedWaitUntil:
+    visible: ${COMPOSER}
+    timeout: 15000
+- tapOn: ${COMPOSER}
+- inputText: ${ASK}
+- tapOn: ${SEND}
+- hideKeyboard

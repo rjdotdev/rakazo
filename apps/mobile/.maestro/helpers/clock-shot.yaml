@@ -1,0 +1,13 @@
+appId: com.rakazo.app
+---
+# Photographs the Clock app's ${TAB}, then returns to the chat. A missing Clock app fails nothing.
+- evalScript: ${output.clock = http.get(RAKAZO_DEVICE_CONTROL_URL + '/clock-' + TAB)}
+- extendedWaitUntil:
+    visible: ${SHOWS}
+    timeout: 15000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${SHOT}
+- launchApp:
+    stopApp: false

@@ -1,0 +1,167 @@
+appId: com.rakazo.app
+name: Phone alarms and timers
+tags:
+  - android
+---
+# Every answer names the Clock app whether or not this phone has one; clock-app.txt says which.
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: deny
+- runFlow: helpers/sign-in.yaml
+
+# 1 and 2: an alarm, approved, and the Clock app showing it.
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "Wake me at 7"
+      SHOT: "1-alarm"
+      CHOICE: "Allow once"
+      REPLY: ".*Clock app.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- evalScript: ${output.dump = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dump-alarms')}
+- assertTrue: ${output.dump.ok}
+- runFlow:
+    file: helpers/clock-shot.yaml
+    env:
+      TAB: "alarms"
+      SHOWS: ".*Wake up.*"
+      SHOT: "2-clock-alarm"
+
+# 3: a timer, running in the Clock app.
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "20 minutes for the pasta"
+      SHOT: "3-timer"
+      CHOICE: "Allow once"
+      REPLY: ".*Clock app.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- runFlow:
+    file: helpers/clock-shot.yaml
+    env:
+      TAB: "timers"
+      SHOWS: ".*Pasta.*"
+      SHOT: "3-timer-clock"
+
+# 4: refused on the card.
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "Set an alarm for 6:15"
+      SHOT: "4-refused"
+      CHOICE: "Deny"
+      REPLY: ".*did not set that alarm.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+
+# 5: Android can neither list nor cancel, so there is no card.
+- runFlow:
+    file: helpers/alarm-ask.yaml
+    env:
+      ASK: "Cancel my 7 o'clock alarm"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- extendedWaitUntil:
+    visible: ".*stop the 7:00 alarm in your Clock app.*"
+    timeout: 60000
+- takeScreenshot: "5-cancel-answer"
+
+# 6: the longest name an alarm can have.
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "Remind me at 7:45 about the recycling"
+      SHOT: "6-long-name"
+      CHOICE: "Allow once"
+      REPLY: ".*Clock app.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- runFlow:
+    file: helpers/clock-shot.yaml
+    env:
+      TAB: "alarms"
+      SHOWS: ".*recycling bins.*"
+      SHOT: "6-long-name-clock"
+
+# 7: allowed on the web while the phone shows its home screen, so the phone never answers.
+- runFlow:
+    file: helpers/alarm-ask.yaml
+    env:
+      ASK: "Wake me at 9:30"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- extendedWaitUntil:
+    visible: "Allow once"
+    timeout: 60000
+- takeScreenshot: "7-left-card"
+- pressKey: HOME
+- waitForAnimationToEnd:
+    timeout: 3000
+- evalScript: ${output.approved = http.get(RAKAZO_DEVICE_CONTROL_URL + '/approve-elsewhere')}
+- assertTrue: ${output.approved.ok}
+# The request expires after 90 seconds. Opening the app sooner would still serve it.
+- extendedWaitUntil:
+    visible: "This text never appears"
+    timeout: 100000
+    optional: true
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible: ".*did not answer in time.*"
+    timeout: 60000
+- takeScreenshot: "7-left-answer"
+
+# 8: dark mode.
+- evalScript: ${output.dark = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark-on')}
+- assertTrue: ${output.dark.ok}
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "Wake me at 7"
+      SHOT: "8-dark-alarm"
+      CHOICE: "Allow once"
+      REPLY: ".*Clock app.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "20 minutes for the pasta"
+      SHOT: "8-dark-timer"
+      CHOICE: "Allow once"
+      REPLY: ".*Clock app.*"
+      COMPOSER: "Message Researcher"
+      SEND: "Send"
+- evalScript: ${output.light = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark-off')}
+- assertTrue: ${output.light.ok}
+
+# 8: German.
+- openLink: "rakazo:///language"
+- scrollUntilVisible:
+    element: "Deutsch"
+    direction: DOWN
+- tapOn: "Deutsch"
+- extendedWaitUntil:
+    visible: "Sprache"
+    timeout: 10000
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "Weck mich um 7"
+      SHOT: "8-german-alarm"
+      CHOICE: "Einmal erlauben"
+      REPLY: ".*Uhr-App.*"
+      COMPOSER: "Researcher schreiben"
+      SEND: "Senden"
+- runFlow:
+    file: helpers/alarm-card.yaml
+    env:
+      ASK: "20 Minuten Timer, bitte: Pasta"
+      SHOT: "8-german-timer"
+      CHOICE: "Einmal erlauben"
+      REPLY: ".*Uhr-App.*"
+      COMPOSER: "Researcher schreiben"
+      SEND: "Senden"

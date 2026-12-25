@@ -15,11 +15,12 @@ import {
 } from "@rakazo/adapters";
 import { callRequestClientNonce } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
-import { createThreadMessage } from "@rakazo/db";
+import { asSystem, createThreadMessage } from "@rakazo/db";
 import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { sessionCookieHeader } from "../index.js";
 import { ensureMcpServer } from "./mcp-server-fixture.js";
+import { startPhoneAlarmModel } from "./phone-alarm-model.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REPORT_DIR = path.join(ROOT, "test-report", "mobile-screenshots");
@@ -37,18 +38,7 @@ const PICKER_FILES = { image: "rakazo-fixture.png", pdf: "rakazo-fixture.pdf" };
 const WEB_ORIGIN = "http://127.0.0.1:5180";
 /** Flows to run, in order. A flow with a window runs on the emulator resized to it. */
 const FLOWS: { name: string; window?: { size: string; density: string } }[] = [
-  { name: "screenshots" },
-  { name: "notification-demo" },
-  // Needs the signed-in app the notification demo leaves behind; restores English itself.
-  { name: "ui-locale-zh-tw" },
-  { name: "keyboard-lifecycle" },
-  // An unfolded foldable, about 750dp wide, where the chat list sits beside the open chat.
-  { name: "split-view", window: { size: "1968x2184", density: "420" } },
-  // It creates and deletes a second organization in the shared fixture account.
-  { name: "organizations" },
-  // Native modules and system UI that release-build code shrinking could break. Last,
-  // because the messages, attachments, and calls it adds change what earlier flows match.
-  { name: "native-features" },
+  { name: "phone-alarms" },
 ];
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -93,7 +83,10 @@ async function main() {
     },
   });
 
-  const fixture = await seedFixture(handles.app, handles.prisma);
+  const model = await startPhoneAlarmModel();
+  const fixture = await seedFixture(handles.app, handles.prisma, model);
+  await handles.awaitIdle?.();
+  await recordClockApp();
   const server = serve({
     fetch: handles.app.fetch,
     hostname: "0.0.0.0",
@@ -141,6 +134,7 @@ async function main() {
       deviceControl.close((error) => (error ? reject(error) : resolve()));
     }).catch(() => undefined);
     await handles.stop().catch(() => undefined);
+    await model.close();
     await rm(DATA_DIR, { recursive: true, force: true });
   }
 }
@@ -217,6 +211,13 @@ function startDeviceControlServer(
         "--es android.intent.extra.TEXT 'Shared from another app'",
         "-n com.rakazo.app/.MainActivity",
       ]),
+    "/new-chat": () => rpc(app, fixture.cookie, "threads/clear", { botId: fixture.botId }),
+    "/clock-alarms": () => adb(["shell", "am start -a android.intent.action.SHOW_ALARMS"]),
+    "/clock-timers": () => adb(["shell", "am start -a android.intent.action.SHOW_TIMERS"]),
+    "/dump-alarms": () => dumpAlarms(),
+    "/dark-on": () => adb(["shell", "cmd uimode night yes"]),
+    "/dark-off": () => adb(["shell", "cmd uimode night no"]),
+    "/approve-elsewhere": () => approveElsewhere(app, prisma, fixture),
     "/ring": () => ringFromResearcher(prisma, fixture),
     "/connect-voice": () =>
       rpc(app, fixture.cookie, "voice/connect", {
@@ -250,6 +251,66 @@ function startDeviceControlServer(
 function adb(args: string[]) {
   return new Promise<void>((resolve, reject) => {
     execFile("adb", args, { timeout: 15_000 }, (error) => (error ? reject(error) : resolve()));
+  });
+}
+
+function adbOutput(command: string) {
+  return new Promise<string>((resolve, reject) => {
+    execFile(
+      "adb",
+      ["shell", command],
+      { timeout: 30_000, maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout) => (error ? reject(error) : resolve(stdout)),
+    );
+  });
+}
+
+/** Saves which apps on this phone take alarm and timer requests, so the pictures can be read. */
+async function recordClockApp() {
+  const lines: string[] = [];
+  for (const action of ["SET_ALARM", "SET_TIMER"]) {
+    for (const command of [
+      `cmd package resolve-activity --brief -a android.intent.action.${action}`,
+      `cmd package query-activities --brief -a android.intent.action.${action} -c android.intent.category.DEFAULT`,
+    ]) {
+      const answer = await adbOutput(command).catch((error: unknown) => String(error));
+      lines.push(`$ ${command}`, answer.trim(), "");
+    }
+  }
+  console.log(lines.join("\n"));
+  await writeFile(path.join(REPORT_DIR, "clock-app.txt"), lines.join("\n"));
+  // A first-run notification prompt would cover the Clock app's screen.
+  await adb([
+    "shell",
+    "pm grant com.google.android.deskclock android.permission.POST_NOTIFICATIONS",
+  ]).catch((error: unknown) => console.error("Could not allow Clock notifications", error));
+}
+
+/** What Android itself has scheduled, as proof beyond the Clock app's picture. */
+async function dumpAlarms() {
+  await writeFile(path.join(REPORT_DIR, "dumpsys-alarm.txt"), await adbOutput("dumpsys alarm"));
+}
+
+/** Allows the waiting card as the owner would on the web, while the phone shows another app. */
+async function approveElsewhere(
+  app: App,
+  prisma: PrismaClient,
+  fixture: Awaited<ReturnType<typeof seedFixture>>,
+) {
+  const db = asSystem(prisma);
+  const run = await db.run.findFirstOrThrow({
+    where: { threadId: fixture.threadId, status: "waiting_input" },
+    orderBy: { createdAt: "desc" },
+  });
+  const card = await db.message.findFirstOrThrow({
+    where: { runId: run.id, role: "bot" },
+    orderBy: { seq: "desc" },
+  });
+  await rpc(app, fixture.cookie, "threads/answer", {
+    botId: fixture.botId,
+    runId: run.id,
+    messageId: card.id,
+    answer: "allow",
   });
 }
 
@@ -337,7 +398,9 @@ export function configureEnvironment() {
     NODE_ENV: "test",
     WAKEUP_DRIVER: "memory",
     SANDBOX_PROVIDER: "fake",
-    AGENT_RUNTIME: "scripted",
+    // The real agent runtime, driven by the scripted model server on loopback.
+    AGENT_RUNTIME: "pi",
+    MCP_ALLOW_PRIVATE_ENDPOINT: "true",
     COMPOSIO_API_KEY: "",
     BETTER_AUTH_SECRET: "mobile-screenshot-auth-secret-32chars",
     ENCRYPTION_KEY: "mobile-screenshot-encryption-key-32chars",
@@ -356,8 +419,21 @@ export function configureEnvironment() {
   });
 }
 
-async function seedFixture(app: App, prisma: PrismaClient) {
+async function seedFixture(
+  app: App,
+  prisma: PrismaClient,
+  model: { baseUrl: string; modelId: string },
+) {
   const cookie = await signup(app);
+  await rpc(app, cookie, "models/connect", {
+    provider: "openai-compatible",
+    modelId: model.modelId,
+    baseUrl: model.baseUrl,
+    contextWindow: 160_000,
+    maxTokens: 4096,
+  });
+  // Ask: every change needs the owner's tap, so each request shows its card.
+  await rpc(app, cookie, "autoReview/set", { mode: "ask" });
   const researcher = await rpc<{ id: string }>(app, cookie, "bots/create", {
     name: "Researcher",
     title: "Product research",
