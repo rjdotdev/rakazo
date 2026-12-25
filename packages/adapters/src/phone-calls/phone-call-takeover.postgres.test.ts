@@ -5,7 +5,12 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import { hashToken } from "./phone-call-identity.js";
 import { PHONE_CALL_LEASE_MS, phoneCallLeaseKey } from "./phone-call-recovery.js";
-import { phoneTakeoverStep, takeOverPhoneCall, watchPhoneTakeover } from "./phone-call-takeover.js";
+import {
+  phoneTakeoverStep,
+  stopRingingUser,
+  takeOverPhoneCall,
+  watchPhoneTakeover,
+} from "./phone-call-takeover.js";
 
 const postgres = postgresOnly ? describe : describe.skip;
 const PHONE = "(415) 555-0123";
@@ -229,6 +234,30 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     dial.mockRestore();
     expect(await step("answered")).toMatchObject({ ask: { language: "fr-CA" } });
     expect(await step("finished")).toMatchObject({ say: { language: "es-MX" } });
+  });
+
+  it("brings the AI back when the user stops the ring, and ignores a late 1", async () => {
+    const { run, calls, callId, dialed, takeOver, ring, step } = await connected();
+    const stop = (actor = run) => stopRingingUser(calls, actor, callId);
+    await takeOver();
+    const stopped = await ring();
+    await expect(stop(await seed())).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await ring()).toBe(stopped);
+
+    await stop();
+    const back = await row(callId);
+    expect(back.status).toBe("connected");
+    expect(hashToken(dialed.redirects[0]!.parameters.token!)).toBe(back.streamTokenHash);
+    expect(await card(run, callId)).toMatchObject({ takeover: "missed", takeoverRings: 1 });
+    for (const late of ["accepted", "finished"] as const)
+      expect(await step(late, stopped)).toBe("hang_up");
+    await expect(stop()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await row(callId)).toEqual(back);
+
+    await takeOver();
+    await step("accepted");
+    await expect(stop()).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await row(callId)).status).toBe("with_user");
   });
 
   it("says the call ended when it was hung up before the ring was refused", async () => {

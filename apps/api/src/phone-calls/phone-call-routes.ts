@@ -4,6 +4,7 @@ import {
   PHONE_LINE_INBOUND_MESSAGE,
   phoneTakeoverStep,
   phoneTakeoverUrl,
+  stopRingingUser,
   takeOverPhoneCall,
 } from "@rakazo/adapters";
 import { ClientError } from "@rakazo/core";
@@ -33,6 +34,9 @@ export function phoneCallRoutes({ authed, deps }: RouterContext) {
       ),
       takeOver: authed.phoneCalls.takeOver.handler(({ input, context }) =>
         takeOverPhoneCall(requirePhoneCalls(), actorOf(context), input.callId, input.phone),
+      ),
+      stopRinging: authed.phoneCalls.stopRinging.handler(({ input, context }) =>
+        stopRingingUser(requirePhoneCalls(), actorOf(context), input.callId),
       ),
     },
   };

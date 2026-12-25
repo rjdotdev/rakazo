@@ -58,7 +58,7 @@ export const CALL_AGENT_INTERRUPTED_NOTE = "Agent audio was interrupted";
 
 /** Transcript notes for a takeover: the call agent and the bot read them, and so does the user. */
 export const USER_JOINED_NOTE =
-  "Taken over from the AI by phone here. The rest was not transcribed.";
+  "The user took over the call by phone here. The rest was not transcribed.";
 export const USER_MISSED_NOTE = "Takeover by phone was tried, but nobody joined.";
 
 /** What each call agent tool tells the agent once it has run. */

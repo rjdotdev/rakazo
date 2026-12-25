@@ -551,6 +551,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
         "phoneCalls/takeOver",
         { callId: "00000000-0000-4000-8000-000000000000", phone: "415 555 0100" },
       ],
+      ["phoneCalls/stopRinging", { callId: "00000000-0000-4000-8000-000000000000" }],
       ["meetings/list", { botId: "missing-bot" }],
       ["meetings/join", { botId: "missing-bot", url: "https://meet.google.com/abc-defg-hij" }],
       ["meetings/leave", { id: "missing-meeting" }],

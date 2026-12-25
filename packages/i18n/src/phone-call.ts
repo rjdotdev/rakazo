@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { MessageBlock, PhoneCallLine } from "@rakazo/contracts";
+import { PHONE_CALL_MAX_RINGS } from "@rakazo/contracts";
 import { transcriptTime } from "@rakazo/core";
 
 export type PhoneCallBlock = Extract<MessageBlock, { kind: "phone_call" }>;
@@ -14,9 +15,24 @@ export function phoneCallTakenOver(block: Pick<PhoneCallBlock, "status" | "takeo
   return phoneCallLive(block) && (block.takeover === "ringing" || block.takeover === "joined");
 }
 
-/** The user can take over once the other side has answered. */
-export function phoneCallCanTakeOver(block: Pick<PhoneCallBlock, "status" | "takeover">): boolean {
-  return phoneCallLive(block) && block.status !== "dialing" && !phoneCallTakenOver(block);
+/** The user can take over once the other side has answered, until their phone rang too often. */
+export function phoneCallCanTakeOver(
+  block: Pick<PhoneCallBlock, "status" | "takeover" | "takeoverRings">,
+): boolean {
+  return (
+    phoneCallLive(block) &&
+    block.status !== "dialing" &&
+    !phoneCallTakenOver(block) &&
+    (block.takeoverRings ?? 0) < PHONE_CALL_MAX_RINGS
+  );
+}
+
+/** What the card says once the user did not join. */
+export function phoneCallMissedLine(block: PhoneCallBlock): string | undefined {
+  if (!phoneCallLive(block) || block.takeover !== "missed") return undefined;
+  return phoneCallCanTakeOver(block)
+    ? t`You did not join, so the AI is still on the call.`
+    : t`Your phone was already called three times. The AI is still on the call.`;
 }
 
 /**

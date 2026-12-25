@@ -1,6 +1,6 @@
 import { i18n } from "@lingui/core";
 import { beforeAll, expect, it } from "vitest";
-import { phoneCallStatusLine } from "./phone-call.js";
+import { phoneCallCanTakeOver, phoneCallStatusLine } from "./phone-call.js";
 
 beforeAll(() => i18n.activate("en"));
 
@@ -14,4 +14,10 @@ it.each([
   [{ status: "ended", endReason: "completed", durationSeconds: 40 }, 0, "Call ended · 40 sec"],
 ] as const)("shows %o after %i s as %s", (block, seconds, expected) => {
   expect(phoneCallStatusLine(block, seconds)).toBe(expected);
+});
+
+it("offers to take over until the user's phone rang three times", () => {
+  const missed = { status: "connected", takeover: "missed" } as const;
+  expect(phoneCallCanTakeOver({ ...missed, takeoverRings: 2 })).toBe(true);
+  expect(phoneCallCanTakeOver({ ...missed, takeoverRings: 3 })).toBe(false);
 });

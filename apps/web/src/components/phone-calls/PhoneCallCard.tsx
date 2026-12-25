@@ -6,6 +6,7 @@ import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
 import {
   phoneCallCanTakeOver,
   phoneCallLive,
+  phoneCallMissedLine,
   phoneCallSpeaker,
   phoneCallStatusLine,
   phoneCallTakenOver,
@@ -45,6 +46,11 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     onSaved: () => setConfirmOpen(false),
   });
   const [takeOverOpen, setTakeOverOpen] = useState(false);
+  const stopRinging = useSave({
+    save: (_, rpc) => rpc.phoneCalls.stopRinging({ callId: block.callId }),
+    failed: t`Could not stop ringing`,
+  });
+  const missed = phoneCallMissedLine(block);
   const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   return (
     <BuiCard
@@ -76,7 +82,7 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
         {block.goal}
       </p>
       {question ? (
-        <div className="rounded-md bg-muted px-3 py-2 text-body">
+        <div className="rounded-md bg-secondary px-3 py-2 text-body">
           <p className="font-medium text-foreground">
             <Trans>The caller needs:</Trans>
           </p>
@@ -85,12 +91,8 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           </p>
         </div>
       ) : null}
-      {live && block.takeover === "missed" ? (
-        <p className="text-body text-muted-foreground">
-          <Trans>You did not join, so the AI is still on the call.</Trans>
-        </p>
-      ) : null}
-      {live && !phoneCallTakenOver(block) ? <PhoneCallSay callId={block.callId} /> : null}
+      {missed ? <p className="text-body text-muted-foreground">{missed}</p> : null}
+      {live ? <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} /> : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
         <p className="whitespace-pre-wrap wrap-anywhere text-body text-foreground" dir="auto">
@@ -125,6 +127,17 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           {phoneCallCanTakeOver(block) ? (
             <Button variant="secondary" size="sm" onClick={() => setTakeOverOpen(true)}>
               <Trans>Take over</Trans>
+            </Button>
+          ) : block.takeover === "ringing" ? (
+            // The same element as Take over, so the focus its window gives back stays.
+            <Button
+              variant="secondary"
+              size="sm"
+              focusableWhenDisabled
+              disabled={stopRinging.pending}
+              onClick={() => stopRinging.run()}
+            >
+              <Trans>Stop ringing</Trans>
             </Button>
           ) : null}
           <Button
@@ -173,7 +186,7 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
     <ConfirmDialog
       title={t`Take over this call?`}
       description={t`Your phone rings. Answer and press 1 to join in place of the AI.`}
-      confirmLabel={t`Take over`}
+      confirmLabel={takeOver.pending ? t`Calling…` : t`Take over`}
       variant="default"
       busy={takeOver.pending}
       confirmDisabled={!ready}
@@ -191,7 +204,7 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
       >
         <Field>
           <FieldLabel htmlFor={id}>
-            <Trans>Your phone number</Trans>
+            <Trans>Your US or Canadian phone number</Trans>
           </FieldLabel>
           <Input
             ref={field}
@@ -212,8 +225,11 @@ function PhoneCallTakeOver({ callId, onClose }: { callId: string; onClose: () =>
   );
 }
 
-/** A message to the AI on the call; it lands in the transcript as the user's line. */
-function PhoneCallSay({ callId }: { callId: string }) {
+/**
+ * A message to the AI on the call; it lands in the transcript as the user's line. `hidden` keeps
+ * what was typed for when the AI is back.
+ */
+function PhoneCallSay({ callId, hidden }: { callId: string; hidden: boolean }) {
   const { t } = useLingui();
   const [text, setText] = useState("");
   const say = useSave({
@@ -222,6 +238,7 @@ function PhoneCallSay({ callId }: { callId: string }) {
     failed: t`Could not send the message`,
   });
   const message = text.trim();
+  if (hidden) return null;
   return (
     <form
       className="flex items-center gap-2"

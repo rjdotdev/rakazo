@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { BackgroundJobPayloads, PhoneJoinReply, PhoneJoinStep } from "@rakazo/adapter-kit";
 import { phoneCallRecoverJobKey, phoneCallTakeoverJob } from "@rakazo/adapter-kit";
+import { PHONE_CALL_MAX_RINGS } from "@rakazo/contracts";
 import { ClientError, callableNumber, errorStatus } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import { runAsSystem, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
@@ -20,7 +21,6 @@ import { NO_PENDING_HANGUP, PHONE_CALL_ROUTES } from "./phone-call-service.js";
 import { takeoverLine } from "./phone-call-takeover-lines.js";
 
 const NOT_NOW = "This call cannot be taken over right now. Try again in a moment.";
-const MAX_RINGS = 3;
 /** Longer than any ring: the introduction, 30 seconds of ringing and the prompt to press a key. */
 const RING_MS = 90_000;
 
@@ -41,12 +41,7 @@ export async function takeOverPhoneCall(
 ): Promise<void> {
   const to = callableNumber(phone);
   if ("error" in to) throw new ClientError("BAD_REQUEST", to.error);
-  const call = await findCall(service, {
-    id: callId,
-    userId: actor.userId,
-    spaceId: actor.spaceId,
-  });
-  if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
+  const call = await findOwnCall(service, actor, callId);
   const { status, streamTokenHash, externalId, line } = call;
   if ((status !== "connected" && status !== "on_hold") || !externalId || !line)
     throw new ClientError("CONFLICT", NOT_NOW);
@@ -108,12 +103,23 @@ export async function takeOverPhoneCall(
 }
 
 function countRing({ takeoverRings = 0 }: PhoneCallBlock): Partial<PhoneCallBlock> {
-  if (takeoverRings >= MAX_RINGS)
+  if (takeoverRings >= PHONE_CALL_MAX_RINGS)
     throw new ClientError(
       "CONFLICT",
       "Your phone was already called three times. The AI is still on the call.",
     );
   return { takeover: "ringing", takeoverRings: takeoverRings + 1 };
+}
+
+/** The user stops their phone from ringing, for example because they gave a wrong number. */
+export async function stopRingingUser(
+  service: PhoneCallService,
+  actor: PhoneCallActor,
+  callId: string,
+): Promise<void> {
+  const { externalId, streamTokenHash: ring } = await findOwnCall(service, actor, callId);
+  if (!externalId || !(await endRing(service, { callId, ring, externalId })))
+    throw new ClientError("CONFLICT", "Your phone is not ringing.");
 }
 
 /** Answers the provider at each step of ringing the user. */
@@ -157,6 +163,17 @@ export async function phoneTakeoverStep(
   };
 }
 
+/** Ends an open ring as missed and points the call at the AI. False when it was not open. */
+async function endRing(
+  service: PhoneCallService,
+  { callId, ring, externalId }: BackgroundJobPayloads["phone_call.takeover"],
+): Promise<boolean> {
+  const reply = await phoneTakeoverStep(service, callId, "finished", ring);
+  if (typeof reply === "string" || !("url" in reply)) return false;
+  await service.telephony.redirectCall(externalId, reply, AbortSignal.timeout(15_000));
+  return true;
+}
+
 /**
  * Stands in for the recover job while no process holds the call's audio: ends a ring nobody
  * reported on, then watches the call for as long as the user is on it.
@@ -172,10 +189,8 @@ export async function watchPhoneTakeover(
   if (call.streamTokenHash !== ring || call.status === "ended") return;
   // Settles a call the provider already ended.
   await service.recover(callId);
-  const reply = await phoneTakeoverStep(service, callId, "finished", ring);
-  if (typeof reply !== "string" && "url" in reply)
-    await service.telephony.redirectCall(externalId, reply, AbortSignal.timeout(15_000));
-  else await service.deps.jobs.enqueue(phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
+  if (!(await endRing(service, watch)))
+    await service.deps.jobs.enqueue(phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
 }
 
 type TakeoverCall = NonNullable<Awaited<ReturnType<typeof findCall>>>;
@@ -197,6 +212,16 @@ function findCall({ deps }: PhoneCallService, where: Prisma.PhoneCallWhereInput)
       },
     }),
   );
+}
+
+async function findOwnCall(
+  service: PhoneCallService,
+  { userId, spaceId }: PhoneCallActor,
+  id: string,
+): Promise<TakeoverCall> {
+  const call = await findCall(service, { id, userId, spaceId });
+  if (!call) throw new ClientError("NOT_FOUND", "That call was not found.");
+  return call;
 }
 
 /** A call stores a language only when it is not the user's own. */

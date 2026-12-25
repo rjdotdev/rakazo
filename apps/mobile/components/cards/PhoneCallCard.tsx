@@ -6,6 +6,7 @@ import type { PhoneCallBlock } from "@rakazo/i18n/phone-call";
 import {
   phoneCallCanTakeOver,
   phoneCallLive,
+  phoneCallMissedLine,
   phoneCallSpeaker,
   phoneCallStatusLine,
   phoneCallTakenOver,
@@ -53,12 +54,23 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
     save: (phone: string, send) =>
       // The server waits up to 15 seconds for the phone network.
       send("phoneCalls/takeOver", { callId: block.callId, phone }, { timeoutMs: 20_000 }),
-    onFailed: (error) => Alert.alert(t`Could not take over the call`, errorText(error)),
+    onFailed: (error, phone) => askPhone(phone, errorText(error, t`Could not take over the call`)),
   });
-  const askPhone = useTextEditDialog(t`Your phone number`, PHONE_NUMBER_MAX_CHARS, t`Take over`, {
-    keyboardType: "phone-pad",
-    autoComplete: "tel",
+  const phoneDialog = useTextEditDialog(
+    t`Your US or Canadian phone number`,
+    PHONE_NUMBER_MAX_CHARS,
+    t`Take over`,
+    { keyboardType: "phone-pad", autoComplete: "tel", required: true },
+  );
+  function askPhone(phone: string, message: string) {
+    phoneDialog.ask(phone, takeOver.run, message);
+  }
+  const stopRinging = useSave({
+    save: (_, send) =>
+      send("phoneCalls/stopRinging", { callId: block.callId }, { timeoutMs: 20_000 }),
+    onFailed: (error) => Alert.alert(t`Could not stop ringing`, errorText(error)),
   });
+  const missed = phoneCallMissedLine(block);
   const question = live && !phoneCallTakenOver(block) ? block.question?.trim() : undefined;
   function confirmEnd() {
     Alert.alert(t`End this call?`, undefined, [
@@ -100,13 +112,11 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           <Text style={[styles.body, { color: tokens.foreground }]}>{question}</Text>
         </View>
       ) : null}
-      {live && block.takeover === "missed" ? (
-        <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>
-          {t`You did not join, so the AI is still on the call.`}
-        </Text>
+      {missed ? (
+        <Text style={[styles.secondary, { color: tokens.mutedForeground }]}>{missed}</Text>
       ) : null}
-      {live && !readOnly && !phoneCallTakenOver(block) ? (
-        <PhoneCallSay callId={block.callId} />
+      {live && !readOnly ? (
+        <PhoneCallSay callId={block.callId} hidden={phoneCallTakenOver(block)} />
       ) : null}
       {!live && block.outcome ? (
         // The far end's words, summarized: plain text, never markup.
@@ -141,10 +151,18 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
               fill={false}
               busy={takeOver.pending}
               onPress={() =>
-                askPhone.ask("", (phone) => {
-                  if (phone) takeOver.run(phone);
-                })
+                askPhone("", t`Your phone rings. Answer and press 1 to join in place of the AI.`)
               }
+            />
+          ) : block.takeover === "ringing" ? (
+            <NativeActionButton
+              label={t`Stop ringing`}
+              prominence="secondary"
+              size="compact"
+              fill={false}
+              // Until the phone network has the ring there is nothing to stop.
+              busy={takeOver.pending || stopRinging.pending}
+              onPress={() => stopRinging.run()}
             />
           ) : null}
           <NativeActionButton
@@ -156,13 +174,16 @@ export function PhoneCallCard({ block }: { block: PhoneCallBlock }) {
           />
         </View>
       ) : null}
-      {askPhone.dialog}
+      {live ? phoneDialog.dialog : null}
     </ThreadCard>
   );
 }
 
-/** A message to the AI on the call; it lands in the transcript as the user's line. */
-function PhoneCallSay({ callId }: { callId: string }) {
+/**
+ * A message to the AI on the call; it lands in the transcript as the user's line. `hidden` keeps
+ * what was typed for when the AI is back.
+ */
+function PhoneCallSay({ callId, hidden }: { callId: string; hidden: boolean }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
   const [text, setText] = useState("");
@@ -175,6 +196,7 @@ function PhoneCallSay({ callId }: { callId: string }) {
   function submit() {
     if (message) say.run(message);
   }
+  if (hidden) return null;
   return (
     <View style={styles.say}>
       <TextInput

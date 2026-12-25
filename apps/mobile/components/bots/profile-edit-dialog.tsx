@@ -10,16 +10,19 @@ import { NativeSymbol } from "../native/native-symbol";
 
 /**
  * Edits one line of text: the system prompt on iOS (Alert.prompt is iOS-only), a small dialog
- * elsewhere. `ask` opens it on a value; Save hands back the trimmed text. The system prompt takes
- * `keyboardType` but has no autofill.
+ * elsewhere. `ask` opens it on a value; Save hands back the trimmed text, never an empty one when
+ * `required`. The system prompt takes `keyboardType` but has no autofill.
  */
 export function useTextEditDialog(
   label: string,
   maxLength: number,
   saveLabel?: string,
-  input?: Pick<TextInputProps, "keyboardType" | "autoComplete">,
+  {
+    required = false,
+    ...input
+  }: Pick<TextInputProps, "keyboardType" | "autoComplete"> & { required?: boolean } = {},
 ): {
-  ask: (value: string, onCommit: (next: string) => void) => void;
+  ask: (value: string, onCommit: (next: string) => void, message?: string) => void;
   dialog: ReactNode;
 } {
   const { t } = useLingui();
@@ -27,9 +30,11 @@ export function useTextEditDialog(
   const [asked, setAsked] = useState<{
     draft: string;
     onCommit: (next: string) => void;
+    message?: string;
   } | null>(null);
   function commit(next: string, onCommit: (next: string) => void) {
     const trimmed = next.trim();
+    if (required && !trimmed) return;
     if (trimmed.length > maxLength) {
       if (Platform.OS === "ios") prompt(next, onCommit, lengthLimitMessage(maxLength));
       return;
@@ -43,13 +48,13 @@ export function useTextEditDialog(
       message,
       value,
       saveLabel,
-      keyboardType: input?.keyboardType,
+      keyboardType: input.keyboardType,
       onSave: (next) => commit(next ?? value, onCommit),
     });
   }
-  function ask(value: string, onCommit: (next: string) => void) {
-    if (Platform.OS === "ios") prompt(value, onCommit);
-    else setAsked({ draft: value, onCommit });
+  function ask(value: string, onCommit: (next: string) => void, message?: string) {
+    if (Platform.OS === "ios") prompt(value, onCommit, message);
+    else setAsked({ draft: value, onCommit, message });
   }
   const dialog =
     Platform.OS !== "ios" && asked ? (
@@ -62,6 +67,9 @@ export function useTextEditDialog(
             style={{ padding: 24, gap: 16, borderRadius: 16, backgroundColor: tokens.card }}
           >
             <Text style={{ color: tokens.foreground, fontSize: 18 }}>{label}</Text>
+            {asked.message ? (
+              <Text style={{ color: tokens.mutedForeground }}>{asked.message}</Text>
+            ) : null}
             <TextInput
               autoFocus
               accessibilityLabel={label}
@@ -74,6 +82,7 @@ export function useTextEditDialog(
             />
             <NativeActionButton
               label={saveLabel ?? t`Save`}
+              disabled={required && !asked.draft.trim()}
               onPress={() => commit(asked.draft, asked.onCommit)}
             />
             <NativeActionButton

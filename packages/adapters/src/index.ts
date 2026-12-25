@@ -242,6 +242,7 @@ export {
 export {
   phoneTakeoverStep,
   phoneTakeoverUrl,
+  stopRingingUser,
   takeOverPhoneCall,
 } from "./phone-calls/phone-call-takeover.js";
 export { configuredPhoneCalls } from "./phone-calls/telephony-provider.js";

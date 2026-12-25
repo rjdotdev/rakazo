@@ -1,6 +1,6 @@
 # Phone calls
 
-A bot can phone a business for its user, such as a bank's support line, and handle the call itself: it navigates the phone menu, waits on hold, talks to the person who answers and reports back. Every call needs the user's approval, each time. The call appears in the thread as a live card with its status and transcript. While the call runs, the user can message the AI on the call from the card, for example to answer its questions. Once the other side has answered, the user can also choose **Take over** and give a US or Canadian number: Rakazo rings that phone from the user's own Rakazo number, and pressing 1 joins them to the call in place of the AI. If they do not join, the AI continues. The short announcements around it are spoken in English, Spanish or French. When the call ends, the bot reads the result and continues in the thread.
+A bot can phone a business for its user, such as a bank's support line, and handle the call itself: it navigates the phone menu, waits on hold, talks to the person who answers and reports back. Every call needs the user's approval, each time. The call appears in the thread as a live card with its status and transcript. While the call runs, the user can message the AI on the call from the card, for example to answer its questions. Once the other side has answered, the user can also choose **Take over** and give a US or Canadian number: Rakazo rings that phone from the user's own Rakazo number, and pressing 1 joins them to the call in place of the AI. If they do not join, or choose **Stop ringing**, the AI continues. The short announcements around it are spoken in English, Spanish or French. When the call ends, the bot reads the result and continues in the thread.
 
 The bot opens each call by saying it is an AI assistant calling on behalf of the user and that the call is transcribed. It only shares the facts the user approved with the call.
 
@@ -46,7 +46,7 @@ Rakazo buys each user a US number of their own when their first call is approved
 
 - The deployment owns at most `TELEPHONY_MAX_NUMBERS` numbers. Once it reaches that, users without a number cannot place calls.
 - Each user can place `TELEPHONY_DAILY_CALLS` calls in any 24 hours.
-- Taking over rings a second phone, which Twilio charges as another call. A user's phone is rung at most three times during a call; a ring Twilio refuses does not count.
+- Taking over rings a second phone, which Twilio charges as another call. A user's phone is rung at most three times during a call. A ring the user stops counts; one Twilio refuses does not.
 - Twilio hangs up any call after `TELEPHONY_MAX_CALL_MINUTES`, even if Rakazo has stopped.
 
 Calls move to another API process when one restarts. With a single API process, a restart ends any live call.
