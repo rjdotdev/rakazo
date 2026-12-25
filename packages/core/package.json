@@ -210,6 +210,11 @@
       "development": "./src/pages/review.ts",
       "default": "./src/pages/review.ts"
     },
+    "./page-spots": {
+      "types": "./src/pages/page-spots.ts",
+      "development": "./src/pages/page-spots.ts",
+      "default": "./src/pages/page-spots.ts"
+    },
     "./page-links": {
       "types": "./src/messages/page-links.ts",
       "development": "./src/messages/page-links.ts",

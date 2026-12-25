@@ -187,6 +187,8 @@ const BLOCK_MARKDOWN: { [K in MessageBlock["kind"]]: (block: Block<K>) => string
   app: omitted,
   // The prompt that woke a bot, hidden in the chat too.
   delivery: omitted,
+  // Which parts of a page the comments in the text are about.
+  page_edit: omitted,
   // The first-run checklist of what an import brought over: setup, not conversation.
   import_setup: omitted,
 };

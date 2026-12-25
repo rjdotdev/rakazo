@@ -15,6 +15,7 @@ import type {
   Actor,
   MentionTargetInput,
   MessageBlock,
+  PageEditInput,
   PointSourceInput,
   ReplyPreview,
   ReplyQuoteInput,
@@ -35,6 +36,7 @@ import {
   meetingTranscriptMessage,
   memberMessageAlerts,
   messageBypassesTakeoverWait,
+  pageEditNote,
   pointSourceBlocks,
   pointSourceNote,
   QUEUE_HOLDING_RUN_STATUSES,
@@ -66,6 +68,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
+import { resolvePageEdit } from "../content/page-edit.js";
 import { sendHelperReply } from "./helper-reply.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
@@ -229,6 +232,7 @@ export async function sendThreadMessage(
     replyQuotes?: ReplyQuoteInput[];
     fromPage?: true;
     pointSources?: PointSourceInput[];
+    pageEdit?: PageEditInput;
     clientNonce?: string;
     nativeCalendarSessionId?: string;
     nativeCalendarDeviceDigest?: string;
@@ -264,6 +268,8 @@ export async function sendThreadMessage(
   const sourceBlocks = input.pointSources?.length ? pointSourceBlocks(input.pointSources) : [];
   if (sourceBlocks.length && target.kind !== "bot") throw new PointSourcesNeedPrivateChatError();
 
+  // A transcript or comments on a page never answer a question or join a turn under way.
+  const ownTurn = Boolean(input.meetingTranscript || input.pageEdit);
   // The person's words as saved: with picked quotes, their comments lead the text.
   let text = input.text;
   const commit = () =>
@@ -419,7 +425,11 @@ export async function sendThreadMessage(
             replyToMessageId,
           });
         }
+        const pageEdit = input.pageEdit
+          ? [await resolvePageEdit(tx, actor, target, input.pageEdit)]
+          : [];
         const blocks = [
+          ...pageEdit,
           ...sourceBlocks,
           ...buildUserMessageBlocks(
             text,
@@ -480,7 +490,7 @@ export async function sendThreadMessage(
         // Someone else's question stays on its card; this message starts the sender's own run.
         for (const run of activeRuns.filter(
           (run) =>
-            !input.meetingTranscript &&
+            !ownTurn &&
             !stopping &&
             run.status === "waiting_input" &&
             run.userId === actor.userId,
@@ -541,7 +551,7 @@ export async function sendThreadMessage(
           : activeRuns.filter(
               (run) =>
                 QUEUE_HOLDING_RUN_STATUSES.some((status) => status === run.status) &&
-                !messageBypassesTakeoverWait(run, !input.meetingTranscript) &&
+                !messageBypassesTakeoverWait(run, !ownTurn) &&
                 runHoldsChat(run),
             );
         const active =
@@ -551,13 +561,13 @@ export async function sendThreadMessage(
         if (active) {
           // Another person's message waits for a run of its own, which acts with their accounts,
           // and is never shown as part of theirs.
-          const ownRunId = active.userId === actor.userId ? active.id : null;
+          const ownRunId = active.userId === actor.userId && !input.pageEdit ? active.id : null;
           await tx.steeringMessage.create({
             data: {
               messageId: message.id,
               botId: target.botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: steersMessageFrom(active, actor) && !input.pageEdit ? active.id : null,
             },
           });
           if (ownRunId) {
@@ -585,7 +595,11 @@ export async function sendThreadMessage(
           return { message, alertUserIds, runs: [active], routineRuns, eventSeq: event.seq };
         }
         const prompt = buildSendPrompt(
-          [...sourceBlocks.map(pointSourceNote), picked ? picked.ownText : input.text]
+          [
+            ...pageEdit.map(pageEditNote),
+            ...sourceBlocks.map(pointSourceNote),
+            picked ? picked.ownText : input.text,
+          ]
             .filter(Boolean)
             .join("\n\n"),
           artifacts,
@@ -681,10 +695,16 @@ export async function sendThreadMessage(
           });
         }
       }
-      const blocks = buildUserMessageBlocks(
-        text,
-        sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
-      );
+      const pageEdit = input.pageEdit
+        ? [await resolvePageEdit(tx, actor, target, input.pageEdit)]
+        : [];
+      const blocks = [
+        ...pageEdit,
+        ...buildUserMessageBlocks(
+          text,
+          sendAttachmentBlocks(attachmentBlocks, artifacts, input.imageHandling),
+        ),
+      ];
       const message = await createThreadMessageInTransaction(tx, {
         threadId: target.threadId,
         role: "user",
@@ -754,7 +774,12 @@ export async function sendThreadMessage(
       for (const run of activeRuns) {
         if (run.status === "waiting_input") {
           // Someone else's question stays on its card; this message starts the sender's own run.
-          if (run.userId !== actor.userId || (targetedRunId && run.id !== targetedRunId)) continue;
+          if (
+            input.pageEdit ||
+            run.userId !== actor.userId ||
+            (targetedRunId && run.id !== targetedRunId)
+          )
+            continue;
           const answered = await answerWaitingRunWithTextInTransaction(tx, {
             ...composerAnswerInput(message),
             runId: run.id,
@@ -774,7 +799,7 @@ export async function sendThreadMessage(
         }
         if (
           !STEERABLE_RUN_STATUSES.has(run.status) ||
-          messageBypassesTakeoverWait(run) ||
+          messageBypassesTakeoverWait(run, !ownTurn) ||
           !runHoldsChat(run)
         )
           continue;
@@ -812,7 +837,7 @@ export async function sendThreadMessage(
         const active = activeByBotId.get(botId);
         if (active) {
           // Naming a member that is still working on an unnamed message makes its reply required.
-          if (!namesNobody && steersUserMessage(active)) {
+          if (!namesNobody && !input.pageEdit && steersUserMessage(active)) {
             await tx.run.update({ where: { id: active.id }, data: { groupReplyOptional: false } });
           }
           await tx.steeringMessage.create({
@@ -820,7 +845,7 @@ export async function sendThreadMessage(
               messageId: message.id,
               botId,
               userId: actor.userId,
-              runId: steersMessageFrom(active, actor) ? active.id : null,
+              runId: steersMessageFrom(active, actor) && !input.pageEdit ? active.id : null,
             },
           });
           runs.push(active);
@@ -833,7 +858,9 @@ export async function sendThreadMessage(
             threadId: target.threadId,
             userId: actor.userId,
             prompt: buildSendPrompt(
-              picked ? picked.ownText : input.text,
+              [...pageEdit.map(pageEditNote), picked ? picked.ownText : input.text]
+                .filter(Boolean)
+                .join("\n\n"),
               artifacts,
               connectorNames,
             ),

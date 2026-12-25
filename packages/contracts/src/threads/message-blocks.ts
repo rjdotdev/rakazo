@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { PageEditBlock } from "../artifacts/page-spots.js";
 import { PAGE_TITLE_MAX_LENGTH } from "../artifacts/pages.js";
 import { BotEmailRecipientSchema } from "../bots/bot-email.js";
 import {
@@ -429,6 +430,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
   ChartBlock,
   ProductsBlock,
   PointSourceBlock,
+  PageEditBlock,
   z.object({
     /** Approval card for an agent-created MCP server. The user completes the
         OAuth popup (or confirms no authorization is needed) in the UI. The

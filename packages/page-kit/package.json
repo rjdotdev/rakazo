@@ -8,6 +8,8 @@
     "./compile": "./src/compile.ts",
     "./icon": "./src/kit/icon.tsx",
     "./icon-names": "./src/icon-names.ts",
+    "./page-edit": "./src/page-edit.ts",
+    "./page-source": "./src/page-source.ts",
     "./runtime": "./src/runtime.tsx",
     "./runtime-build": "./src/runtime-build.ts",
     "./validate": "./src/validate.ts"

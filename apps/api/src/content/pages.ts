@@ -50,6 +50,7 @@ import {
   pageCollectionSharing,
   signalPageAccess,
 } from "./page-collection-sharing.js";
+import { markedPageCode } from "./page-edit.js";
 import { MAX_SIDEBAR_PINS, SidebarPinLimitError } from "./sidebar-pins.js";
 
 const PAGE_SHARE_SECRET_KIND = "page_share";
@@ -337,7 +338,7 @@ export async function getPage(
     }),
     viewerSpaceId: actor.spaceId,
     version,
-    code: stored.code,
+    code: (latest && markedPageCode(stored.source)) || stored.code,
     images: pageVersionImages(stored),
     abilities: knownPageAbilities(stored.abilities),
     owner: { name: owner?.name ?? "", image: owner?.image ?? null },

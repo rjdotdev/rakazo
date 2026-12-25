@@ -7,6 +7,7 @@ import type { PrismaClient } from "@rakazo/db";
 import { finishQueryTiming, loadMessageAuthor, withQueryTiming, withReadCache } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { teachingHoldsChat } from "../bots/taught-skills.js";
+import { withPageEdit } from "../content/page-edit.js";
 import type { RouterDeps } from "../router.js";
 import { botsRunOwnModels, sendModelAccess } from "../routes/shared.js";
 import { assertShownThread } from "./chat-moved.js";
@@ -33,7 +34,7 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
 export async function sendAsUser(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
   actor: Actor,
-  input: UserSendInput,
+  requested: UserSendInput,
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {
@@ -41,6 +42,7 @@ export async function sendAsUser(
     withReadCache(async () => {
       const receivedAt = Date.now();
       const started = performance.now();
+      const input = await withPageEdit(deps, actor, requested);
       const confirmingImages =
         input.imageHandling === "confirm" && Boolean(input.artifactIds?.length);
       // Only read the sender's display name and lesson state here. Resolve access

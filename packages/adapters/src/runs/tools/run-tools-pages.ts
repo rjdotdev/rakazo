@@ -56,6 +56,12 @@ import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import type { PageImageSources } from "./run-tools-page-images.js";
 import {
+  commentedSpots,
+  loadPageEdit,
+  pageEditProblem,
+  pageEditRefusal,
+} from "./run-tools-page-edit.js";
+import {
   keptPageImageNames,
   pageImageSourceLabels,
   parsePageImageSources,
@@ -245,6 +251,7 @@ export async function holdSharedPageSave(
   const page = await ctx.deps.prisma.page.findFirst({
     where: reachablePage(ctx, String(args.pageId)),
     select: {
+      id: true,
       title: true,
       visibility: true,
       currentVersion: true,
@@ -263,6 +270,17 @@ export async function holdSharedPageSave(
   if (
     !check.ok ||
     containsSecret([proposed.source, check.code, args.data, ...Object.values(sources)], ctx.secrets)
+  )
+    return undefined;
+  const edit = await loadPageEdit(ctx);
+  if (
+    edit &&
+    (edit === "unreadable" ||
+      pageEditRefusal(edit, page, args) ||
+      (await pageEditProblem(ctx, edit, page, {
+        source: proposed.source,
+        images: Object.keys(sources),
+      })))
   )
     return undefined;
   const lines = [
@@ -373,6 +391,12 @@ async function savePage(ctx: RunContext, call: ToolCall) {
   const currentVersion = page?.versions[0];
   const current = currentVersion?.source ?? "";
   const previousImages = currentVersion ? pageVersionImages(currentVersion, "reject") : {};
+  const saves = changes > 0 || hasImages || pin !== undefined || Boolean(title);
+  const edit = await loadPageEdit(ctx);
+  if (edit && (saves || Object.keys(appIcon).length > 0)) {
+    const refused = pageEditRefusal(edit, page, args);
+    if (refused) return { error: refused, unchanged: true };
+  }
 
   if (
     page &&
@@ -428,6 +452,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       readPageState(deps.prisma, page.id, ctx.run.userId),
     );
     recordOutsideText(ctx, current);
+    const spots =
+      edit && edit !== "unreadable" && edit.pageId === page.id
+        ? await commentedSpots(ctx, edit, page)
+        : undefined;
+    if (spots) recordOutsideText(ctx, spots);
     if (Object.keys(readerState).length) recordOutsideText(ctx, readerState);
     return {
       pageId: page.id,
@@ -435,6 +464,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       title: page.title,
       ...pageSharingHint(page.visibility),
       source: current,
+      ...(spots ? { commentedSpots: spots } : {}),
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
@@ -467,6 +497,14 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       error: "The page contains a secret value; nothing was saved. Remove it and save again.",
       unchanged: true,
     };
+  }
+
+  if (edit && edit !== "unreadable" && page) {
+    const problem = await pageEditProblem(ctx, edit, page, {
+      source,
+      images: Object.keys(sources),
+    });
+    if (problem) return { error: problem, unchanged: true };
   }
 
   const writeTool = await liveWriteTool(ctx, source);

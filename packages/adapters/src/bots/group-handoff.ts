@@ -212,7 +212,12 @@ export async function handoffToGroupBot(
     const message = await createThreadMessageInTransaction(tx, {
       threadId: targetThreadId,
       role: "bot",
-      blocks: [handoffBlock, ...(input.files ?? [])],
+      blocks: [
+        // Whoever takes over comments on a page may change only what they are about.
+        ...sourceBlocks.filter((block) => block.kind === "page_edit"),
+        handoffBlock,
+        ...(input.files ?? []),
+      ],
       botId: run.botId,
       runId: inGroup ? run.id : undefined,
       clientNonce: deliveryKey,

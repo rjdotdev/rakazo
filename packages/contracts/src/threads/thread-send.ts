@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { PageEditInputSchema } from "../artifacts/page-spots.js";
 import { Id } from "../ids.js";
 import { meetingTranscriptMessage } from "../meetings/meeting-transcript.prompt.js";
 import { NativeCalendarDeviceKey } from "../native-device/device-key.js";
@@ -75,12 +76,16 @@ const sendFields = chatTarget.safeExtend({
   /** Sent from the open page: a reply to its card that quotes nothing. */
   fromPage: z.literal(true).optional(),
   pointSources: z.array(PointSourceInputSchema).min(1).max(MAX_POINT_SOURCES).optional(),
+  /** The places on a page the comments in `text` are about; the turn may change only those. */
+  pageEdit: PageEditInputSchema.optional(),
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
 });
 
 const threadSendFields = sendFields.superRefine((input, ctx) => {
+  if (input.pageEdit && (!input.text?.trim() || input.helperReply))
+    ctx.addIssue({ code: "custom", path: ["pageEdit"] });
   if (!input.pointSources) return;
   if (!input.botId || input.groupId) ctx.addIssue({ code: "custom", path: ["pointSources"] });
   const crops = new Set<string>();
@@ -126,6 +131,7 @@ export const threadSendInput = threadSendFields
         !input.expectedThreadId ||
         sendHasContent(input) ||
         input.mentions?.length ||
+        input.pageEdit ||
         input.replyToMessageId ||
         input.replyQuote ||
         input.fromPage
