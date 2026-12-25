@@ -47,6 +47,16 @@ export function catalogItemAccounts(connections: readonly Connection[], item: Ca
   );
 }
 
+/** How many accounts an uninstall removes, or 0 when none is signed in and it needs no confirmation. */
+export function uninstallConfirmCount(
+  connections: readonly Connection[],
+  item: CatalogRef & Pick<ConnectionCatalogItem, "noAuth">,
+) {
+  if (item.noAuth) return 0;
+  const accounts = catalogItemAccounts(connections, item).filter((row) => row.manageable !== false);
+  return accounts.some((row) => row.status === "connected") ? accounts.length : 0;
+}
+
 /** A saved shared account still needs management when its provider's catalog is unavailable. */
 export function catalogWithOrganizationConnections(
   catalog: ConnectionCatalogItem[],

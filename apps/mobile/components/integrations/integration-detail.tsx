@@ -1,12 +1,13 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Connection, ConnectionCatalogItem, RpcOutput } from "@rakazo/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
 import type { CatalogConnectionTarget, ConnectionOwnerChoice } from "@rakazo/core";
-import { catalogItemKey } from "@rakazo/core";
+import { catalogItemKey, uninstallConfirmCount } from "@rakazo/core";
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, Text, TextInput, View } from "react-native";
+import { captureSessionScope } from "../../lib/api/verified-scope";
 import { native, useThemedStyles } from "../../lib/native/native";
 import { NativeActionButton } from "../native/native-action-button";
 import { ConnectionOwnerPicker } from "./connection-owner-picker";
@@ -59,6 +60,30 @@ export function IntegrationDetail({
   const connecting = pending === key;
   const uninstalling = pending === `uninstall:${key}`;
 
+  function confirm(title: string, action: string, onPress: () => void) {
+    // The alert can outlive a Space or session switch, which must not act on these accounts.
+    const isCurrent = captureSessionScope();
+    Alert.alert(title, undefined, [
+      { text: t`Cancel`, style: "cancel" },
+      { text: action, style: "destructive", onPress: () => isCurrent() && onPress() },
+    ]);
+  }
+
+  function uninstall() {
+    const count = uninstallConfirmCount(accounts, item);
+    if (!count) return onUninstall();
+    confirm(
+      t`Uninstall ${ph({ name: item.name })}?`,
+      t`${plural(count, { one: "Remove # account", other: "Remove # accounts" })}`,
+      onUninstall,
+    );
+  }
+
+  function revoke(row: Connection) {
+    if (item.noAuth || row.status !== "connected") return onRevoke(row);
+    confirm(t`Remove ${ph({ name: row.displayName })}?`, t`Remove`, () => onRevoke(row));
+  }
+
   return (
     <View style={styles.detail}>
       <View style={styles.detailHeader}>
@@ -82,7 +107,7 @@ export function IntegrationDetail({
             disabled={uninstalling || connecting}
             fill={false}
             label={uninstalling ? t`Working…` : t`Uninstall`}
-            onPress={onUninstall}
+            onPress={uninstall}
             prominence="destructive"
           />
         ) : null}
@@ -128,7 +153,7 @@ export function IntegrationDetail({
                 disabled={pending === row.id || uninstalling}
                 fill={false}
                 label={pending === row.id ? t`Working…` : t`Remove`}
-                onPress={() => onRevoke(row)}
+                onPress={() => revoke(row)}
                 prominence="destructive"
               />
             ) : null}

@@ -1,13 +1,14 @@
-import { Trans, useLingui } from "@lingui/react/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { ConnectionCatalogItem } from "@rakazo/contracts";
 import { CONNECTION_LABEL_MAX_LENGTH } from "@rakazo/contracts";
 import type { ConnectionOwnerChoice } from "@rakazo/core";
-import { catalogItemAccounts, catalogItemKey } from "@rakazo/core";
+import { catalogItemAccounts, catalogItemKey, uninstallConfirmCount } from "@rakazo/core";
 import { Button, FormActions, Input, Spinner } from "@rakazo/ui-web";
 import { ArrowLeft, Plus } from "lucide-react";
 import { useState } from "react";
 import { ConnectionOwnerPicker } from "../../components/integrations/connection-owner-picker";
 import { SettingsGroup } from "../../components/settings/SettingsRows";
+import { InlineConfirm } from "./inline-confirm";
 import { ChatAppLink } from "./parts";
 import { ToolPermissions } from "./tool-permissions";
 import type { PluginConnections } from "./use-plugin-connections";
@@ -41,7 +42,10 @@ export function ConnectorDetail({
     renameAccount,
   } = state;
   const [owner, setOwner] = useState<ConnectionOwnerChoice>("me");
+  // The account id, or "uninstall", whose removal is waiting for a second click.
+  const [confirming, setConfirming] = useState<string | null>(null);
   const accounts = catalogItemAccounts(connections, item);
+  const confirmCount = uninstallConfirmCount(connections, item);
   const shared = accounts.some((row) => row.organization);
   const adding = !accounts.length && !item.connected;
   const key = catalogItemKey(item);
@@ -97,17 +101,25 @@ export function ConnectorDetail({
           )}
           <div className="truncate text-heading3 font-medium text-foreground">{item.name}</div>
         </div>
-        {!shared && !adding ? (
+        {shared || adding ? null : confirming === "uninstall" && confirmCount && !connecting ? (
+          <InlineConfirm
+            busy={uninstalling}
+            onCancel={() => setConfirming(null)}
+            onConfirm={() => uninstall(item)}
+          >
+            <Plural value={confirmCount} one="Remove # account" other="Remove # accounts" />
+          </InlineConfirm>
+        ) : (
           <Button
             type="button"
             variant="secondary"
             size="sm"
             disabled={uninstalling || connecting}
-            onClick={() => void uninstall(item)}
+            onClick={() => (confirmCount ? setConfirming("uninstall") : uninstall(item))}
           >
             {uninstalling ? <Trans>Removing…</Trans> : <Trans>Uninstall</Trans>}
           </Button>
-        ) : null}
+        )}
       </div>
 
       <section data-testid="connection-accounts" className="space-y-4">
@@ -169,17 +181,31 @@ export function ConnectorDetail({
                     </span>
                   )
                 ) : null}
-                {row.manageable !== false ? (
+                {row.manageable === false ? null : confirming === row.id &&
+                  row.status === "connected" &&
+                  !uninstalling ? (
+                  <InlineConfirm
+                    busy={pending === row.id}
+                    onCancel={() => setConfirming(null)}
+                    onConfirm={() => revokeAccount(row)}
+                  >
+                    <Trans>Confirm removal</Trans>
+                  </InlineConfirm>
+                ) : (
                   <Button
                     type="button"
                     variant="ghost"
                     className="shrink-0 px-2.5 text-label text-muted-foreground pointer-fine:opacity-0 pointer-fine:group-focus-within/account:opacity-100 pointer-fine:group-hover/account:opacity-100"
                     disabled={pending === row.id || uninstalling}
-                    onClick={() => revokeAccount(row)}
+                    onClick={() =>
+                      !item.noAuth && row.status === "connected"
+                        ? setConfirming(row.id)
+                        : revokeAccount(row)
+                    }
                   >
                     {pending === row.id ? <Trans>Removing…</Trans> : <Trans>Remove</Trans>}
                   </Button>
-                ) : null}
+                )}
               </div>
             ))}
             {organizationName ? (
