@@ -233,7 +233,8 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         const { id } = (await service.list(actor, botId)).meetings[0]!;
         await service.leave(actor, id);
         await service.work({ sessionId: id, action: "transcript" });
-        expect((await service.transcript(actor, id)).turns).not.toEqual([]);
+        await service.work({ sessionId: id, action: "transcript" });
+        expect((await service.transcript(actor, id)).turns).toBeDefined();
         return prisma.run.findMany({ where: { clientNonce: `meeting-recap:${id}` } });
       };
       await runAsTenant(actor, async () => {
@@ -242,7 +243,16 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         ]);
         expect(await attend(false)).toEqual([]);
 
-        await prisma.bot.update({ where: { id: botId }, data: { conversationMode: "private" } });
+        const silent = vi.spyOn(provider, "downloadTranscript").mockResolvedValue([]);
+        expect(await attend(true)).toEqual([]);
+        silent.mockRestore();
+
+        const setBot = (data: { disabledBuiltinTools: string[]; conversationMode?: string }) =>
+          prisma.bot.update({ where: { id: botId }, data });
+        await setBot({ disabledBuiltinTools: ["read_meeting_transcript"] });
+        expect(await attend(true)).toEqual([]);
+
+        await setBot({ disabledBuiltinTools: [], conversationMode: "private" });
         const [own] = await attend(true);
         expect(
           await prisma.thread.findUniqueOrThrow({ where: { id: own!.threadId } }),
