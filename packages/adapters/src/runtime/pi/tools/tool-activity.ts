@@ -88,7 +88,7 @@ export function describeToolActivity(
     return record.query ? "Searching memory archive" : "Reading memory archive";
   if (toolName === "delete_shared_memory") return `Deleting shared memory: ${detail(record.path)}`;
   if (toolName === "suggest_team_learning") return "Suggesting a team learning";
-  if (Object.hasOwn(PhoneAlarmActions, toolName)) return "Waiting for your phone";
+  if (Object.hasOwn(PhoneAlarmActions, toolName)) return "Checking with your phone";
   if (toolName === "web_search") return "Searching the web";
   if (toolName === "web_fetch") return pageActivity("Reading", record.url);
   if (toolName === "service_call") return `Using service: ${detail(record.service)}`;

@@ -1,5 +1,6 @@
 import type { CalendarResponse, PhoneAlarmOperation } from "@rakazo/contracts";
 import { timerSeconds } from "@rakazo/contracts";
+import { localDateKey } from "@rakazo/core";
 import { requireOptionalNativeModule } from "expo-modules-core";
 
 /** Android's Clock app takes a request without confirming it, so this only says it was asked. */
@@ -20,6 +21,14 @@ const ok = (data: unknown): CalendarResponse => ({ status: "ok", data });
 const clockTime = (time: string) => time.split(":").map(Number) as [number, number];
 const unsupported: CalendarResponse = { status: "unsupported" };
 
+/** The phone rings the next time its clock shows `time`, so any other day cannot be kept. */
+function ringsOn(date: string, time: string) {
+  const next = new Date();
+  next.setHours(...clockTime(time), 0, 0);
+  if (next.getTime() <= Date.now()) next.setDate(next.getDate() + 1);
+  return localDateKey(next) === date;
+}
+
 export async function preparePhoneAlarm(
   operation: PhoneAlarmOperation,
   android: boolean,
@@ -31,6 +40,11 @@ export async function preparePhoneAlarm(
     return {
       perform: async () => {
         const { label } = operation.input;
+        if (
+          operation.action === "set_alarm" &&
+          !ringsOn(operation.input.date, operation.input.time)
+        )
+          return { status: "cancelled" };
         const asked =
           operation.action === "set_alarm"
             ? clock.setAlarm(...clockTime(operation.input.time), label)
@@ -47,7 +61,8 @@ export async function preparePhoneAlarm(
     perform: async () => {
       switch (operation.action) {
         case "set_alarm": {
-          const { time, label } = operation.input;
+          const { date, time, label } = operation.input;
+          if (!ringsOn(date, time)) return { status: "cancelled" };
           return ok({ id: await alarms.setAlarm(...clockTime(time), label) });
         }
         case "start_timer": {

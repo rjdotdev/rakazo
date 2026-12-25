@@ -7,7 +7,7 @@ const minute = z.number().int().min(0).max(59);
 const seconds = z.number().int().min(1).max(86_400);
 
 /** Written as the approval card shows them; the phone gets hour and minute, or seconds. */
-const time = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/, "Write time as 24-hour HH:MM.");
+const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Write time as 24-hour HH:MM.");
 const duration = {
   hours: z.number().int().min(1).max(24).optional(),
   minutes: z.number().int().min(1).max(1_440).optional(),
@@ -19,7 +19,8 @@ export function timerSeconds(input: { hours?: number; minutes?: number; seconds?
 }
 
 export const PhoneAlarmActions = {
-  set_alarm: z.strictObject({ time, label }),
+  /** `date` is the day the owner approves; the phone sets nothing if it would ring on another. */
+  set_alarm: z.strictObject({ date: z.iso.date(), time, label }),
   start_timer: z
     .strictObject({ ...duration, label })
     .refine((input) => seconds.safeParse(timerSeconds(input)).success, {
