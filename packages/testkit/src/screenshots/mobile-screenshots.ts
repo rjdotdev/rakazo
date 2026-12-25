@@ -480,7 +480,11 @@ async function seedFixture(app: App, prisma: PrismaClient) {
       },
     ],
   });
-  await post(groupThread.id, writer.id, "[+1 415 555 0177, the group's front desk](phone:+14155550177)");
+  await post(
+    groupThread.id,
+    writer.id,
+    "[+1 415 555 0177, the group's front desk](phone:+14155550177)",
+  );
 
   const task = await prisma.task.create({
     data: {
