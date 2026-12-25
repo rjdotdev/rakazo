@@ -111,7 +111,7 @@ export async function attachWorkspaceFileToThread(
     const { name: stem, ext } = path.posix.parse(last.name);
     // Concurrent runs in one thread contend for its sequence counters when onAttached posts
     // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
-    const attempt = (name: string) =>
+    const saveAs = (name: string) =>
       withTransactionRetry(() =>
         withResolvedArtifactVersion(
           deps.prisma,
@@ -133,8 +133,8 @@ export async function attachWorkspaceFileToThread(
           THREAD_LOCK_TRANSACTION_OPTIONS,
         ),
       );
-    let saved = await attempt(last.name);
-    for (let n = 2; !saved; n += 1) saved = await attempt(`${stem} ${n}${ext}`);
+    let saved = await saveAs(last.name);
+    for (let n = 2; !saved; n += 1) saved = await saveAs(`${stem} ${n}${ext}`);
     return saved;
   };
   const row = await save().catch(async (error) => {
