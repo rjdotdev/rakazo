@@ -1,7 +1,7 @@
 import { MODEL_CONTEXT_TOO_SMALL_ERROR } from "@rakazo/core";
 import { describe, expect, it } from "vitest";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
-import { selectContext } from "../runtime/context/context-selection.js";
+import { estimateContextTokens, selectContext } from "../runtime/context/context-selection.js";
 import { resolveCompletionMaxTokens } from "../runtime/pi/pi-runtime-limits.js";
 import { deferredToolsSection } from "../runtime/runtime.prompt.js";
 import { deferredToolsNameIndex, partitionTools } from "../tools/builtin-tool-bridge.js";
@@ -41,16 +41,16 @@ function typicalBotBudget(contextWindow: number) {
 describe("model context budget", () => {
   it("fits a typical bot's instructions and tools in a 32k window", () => {
     const budget = typicalBotBudget(32_768);
+    // Counting bytes as tokens would refuse models that have room.
+    expect(Buffer.byteLength(JSON.stringify(budget.tools), "utf8")).toBeGreaterThan(
+      2 * estimateContextTokens(budget.tools),
+    );
     const selected = selectContext(
       [{ role: "user", content: "Do you have gluten-free cakes this weekend?" }],
       { budget, strategy: "current" },
     );
     expect(selected.messages).toHaveLength(1);
     expect(selected.estimatedInputTokens).toBeLessThan(budget.contextWindow - budget.outputReserve);
-    // Counting bytes instead of tokens would refuse models that have room.
-    expect(Buffer.byteLength(JSON.stringify(budget.tools), "utf8")).toBeGreaterThan(
-      2 * selected.estimatedInputTokens,
-    );
   });
 
   it("still refuses an 8k window the same tools cannot fit", () => {
