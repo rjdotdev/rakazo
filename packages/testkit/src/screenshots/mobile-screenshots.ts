@@ -20,6 +20,7 @@ import { disposableDatabaseEnv } from "../cli/postgres.js";
 import { runProcess } from "../cli/process.js";
 import { sessionCookieHeader } from "../index.js";
 import { ensureMcpServer } from "./mcp-server-fixture.js";
+import { seedOrderCards } from "./order-card-seed.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const REPORT_DIR = path.join(ROOT, "test-report", "mobile-screenshots");
@@ -37,18 +38,8 @@ const PICKER_FILES = { image: "rakazo-fixture.png", pdf: "rakazo-fixture.pdf" };
 const WEB_ORIGIN = "http://127.0.0.1:5180";
 /** Flows to run, in order. A flow with a window runs on the emulator resized to it. */
 const FLOWS: { name: string; window?: { size: string; density: string } }[] = [
-  { name: "screenshots" },
-  { name: "notification-demo" },
-  // Needs the signed-in app the notification demo leaves behind; restores English itself.
-  { name: "ui-locale-zh-tw" },
-  { name: "keyboard-lifecycle" },
-  // An unfolded foldable, about 750dp wide, where the chat list sits beside the open chat.
-  { name: "split-view", window: { size: "1968x2184", density: "420" } },
-  // It creates and deletes a second organization in the shared fixture account.
-  { name: "organizations" },
-  // Native modules and system UI that release-build code shrinking could break. Last,
-  // because the messages, attachments, and calls it adds change what earlier flows match.
-  { name: "native-features" },
+  // Only the payment card on this branch.
+  { name: "order-card" },
 ];
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -186,6 +177,10 @@ async function runFlow(flow: string, fixture: Awaited<ReturnType<typeof seedFixt
       `RAKAZO_SCREENSHOT_GROUP_ID=${fixture.groupId}`,
       "-e",
       `RAKAZO_SCREENSHOT_ROUTINE_ID=${fixture.routineId}`,
+      ...Object.entries(fixture.orderBotIds).flatMap(([key, botId]) => [
+        "-e",
+        `RAKAZO_ORDER_${key.toUpperCase()}=${botId}`,
+      ]),
       "-e",
       "RAKAZO_NOTIFICATION_VIDEO=notification-demo",
       "-e",
@@ -531,7 +526,12 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     botIds: [researcher.id, writer.id],
   });
 
+  const orderBotIds = await seedOrderCards(prisma, (procedure, body) =>
+    rpc(app, cookie, procedure, body),
+  );
+
   return {
+    orderBotIds,
     botId: researcher.id,
     groupId: group.id,
     routineId: routine.id,

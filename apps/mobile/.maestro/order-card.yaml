@@ -1,0 +1,152 @@
+appId: com.rakazo.app
+name: Rakazo payment card
+tags:
+  - screenshots
+---
+- launchApp:
+    clearState: true
+    permissions:
+      notifications: deny
+- runFlow: helpers/sign-in.yaml
+
+# Waiting, with both rows, and each menu open.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_WAITING}
+- extendedWaitUntil:
+    visible: "Ship to.*"
+    timeout: 10000
+- takeScreenshot: "50-order-waiting"
+- tapOn: "Pay with.*"
+- extendedWaitUntil:
+    visible: "Spare.*"
+    timeout: 10000
+- takeScreenshot: "51-order-pay-with-menu"
+- back
+- tapOn: "Ship to.*"
+- extendedWaitUntil:
+    visible: "Office.*"
+    timeout: 10000
+- takeScreenshot: "52-order-ship-to-menu"
+- back
+
+# Paid with another card.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_ANOTHER_CARD}
+- tapOn: "Pay with.*"
+- tapOn: "Spare.*"
+- tapOn: "Pay .84.20"
+- extendedWaitUntil:
+    visible: "Approved"
+    timeout: 15000
+- takeScreenshot: "53-order-another-card-paid"
+
+# Another address updates the order and pays nothing.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_UPDATE_ORDER}
+- tapOn: "Ship to.*"
+- tapOn: "Office.*"
+- extendedWaitUntil:
+    visible: "Update order"
+    timeout: 10000
+- assertNotVisible: "Pay .84.20"
+- takeScreenshot: "54-order-update"
+- tapOn: "Update order"
+- extendedWaitUntil:
+    visible: "Updating the order. Nothing was charged."
+    timeout: 15000
+- takeScreenshot: "55-order-updated"
+
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_CANCELLED}
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    visible: "Cancelled. Nothing was charged."
+    timeout: 15000
+- takeScreenshot: "56-order-cancelled"
+
+# Very long names: rows with menus, the finished card, and rows with one choice.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_LONG_NAMES}
+- takeScreenshot: "57-order-long-names"
+- tapOn: "Pay .84.20"
+- extendedWaitUntil:
+    visible: "Approved"
+    timeout: 15000
+- takeScreenshot: "58-order-long-names-paid"
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_ONE_CHOICE}
+- takeScreenshot: "59-order-long-names-one-choice"
+
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_ADDRESS_WARNING}
+- assertVisible: "Address not found on the page"
+- takeScreenshot: "60-order-address-warning"
+
+# The bot named no contact, though the page shows a saved address.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_NO_CONTACT}
+- assertVisible: ".*Not named by the bot"
+- takeScreenshot: "61-order-no-contact"
+- tapOn: "Ship to.*"
+- extendedWaitUntil:
+    visible: "Office.*"
+    timeout: 10000
+- takeScreenshot: "62-order-no-contact-menu"
+- back
+
+# Twelve order lines may not fit on one screen: the end of the card, then its start.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_TWELVE_LINES}
+- takeScreenshot: "63-order-twelve-lines"
+- swipe:
+    direction: DOWN
+- takeScreenshot: "63b-order-twelve-lines-top"
+
+# This shop asks for a security code, which the picked card does not have.
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_MISSING_FIELD}
+- tapOn: "Pay with.*"
+- tapOn: "No code saved.*"
+- tapOn: "Pay .84.20"
+- extendedWaitUntil:
+    visible: "Could not submit answer"
+    timeout: 15000
+- takeScreenshot: "64-order-missing-field"
+- tapOn: "(?i)ok"
+
+- openLink: "rakazo:///general"
+- extendedWaitUntil:
+    visible: "Dark"
+    timeout: 10000
+- tapOn: "Dark"
+- runFlow:
+    file: helpers/order.yaml
+    env:
+      BOT_ID: ${RAKAZO_ORDER_DARK}
+- takeScreenshot: "65-order-dark"
+- tapOn: "Pay with.*"
+- extendedWaitUntil:
+    visible: "Spare.*"
+    timeout: 10000
+- takeScreenshot: "66-order-dark-menu"
+- back

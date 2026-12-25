@@ -1,0 +1,13 @@
+appId: com.rakazo.app
+---
+# Opens the chat of the bot BOT_ID, whose payment card waits for an answer. Going through another
+# screen first replaces a chat that is already open.
+- openLink: "rakazo:///account"
+- extendedWaitUntil:
+    visible: "General"
+    timeout: 10000
+- openLink: "rakazo:///thread?botId=${BOT_ID}&name=Order"
+- extendedWaitUntil:
+    visible: "Cancel"
+    timeout: 20000
+- waitForAnimationToEnd
