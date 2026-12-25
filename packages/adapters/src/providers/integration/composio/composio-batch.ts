@@ -26,11 +26,13 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
   GMAIL_REPLY_TO_THREAD: {
     kind: "reply",
     source: "Gmail",
+    conversation: "thread_id",
     extras: { files: { key: "attachment", from: "computer" } },
   },
   OUTLOOK_REPLY_EMAIL: {
     kind: "reply",
     source: "Outlook",
+    conversation: "message_id",
     extras: { files: { key: "attachment", from: "computer" } },
   },
   SLACK_SEND_MESSAGE: {

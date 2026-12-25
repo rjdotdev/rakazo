@@ -249,7 +249,7 @@ function approvalAskBlock(
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(
     toolName,
-    args,
+    withoutConversationId(args, options?.outgoingDraft),
     options?.reviewReason,
     batch,
     secrets,
@@ -433,7 +433,7 @@ function formatApprovalDetail(
               ? connectionToolActionLabel(redactSecrets(raw, secrets))
               : readableToolName(redactSecrets(raw, secrets))
             : "…",
-          args: entryArgs,
+          args: withoutConversationId(entryArgs, batch.outgoingDrafts?.[raw]),
           runs: 1,
         });
     }
@@ -473,6 +473,14 @@ function formatApprovalDetail(
   }
   if (lines.length === 0) return undefined;
   return lines.join("\n");
+}
+
+/** An email reply's title says that it is one; its conversation's id says nothing more. */
+function withoutConversationId(
+  args: Record<string, unknown>,
+  descriptor: ConnectorTool["outgoingDraft"],
+) {
+  return descriptor?.kind === "reply" ? { ...args, [descriptor.conversation]: undefined } : args;
 }
 
 /** Longer text goes below the short values, so recipients and places always come first. */

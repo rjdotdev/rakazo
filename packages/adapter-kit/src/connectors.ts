@@ -54,6 +54,8 @@ export type OutgoingDraftDescriptor = {
   | {
       /** An email reply that names no subject. It keeps the full approval card. */
       kind: "reply";
+      /** The argument with the conversation's id, which means nothing to the person. */
+      conversation: string;
       extras: { files: { key: string; from: "computer" } };
     }
   | {

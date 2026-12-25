@@ -236,6 +236,15 @@ describe("buildApprovalAskBlock", () => {
     }
   });
 
+  it("shows an email reply without its conversation's id", () => {
+    const args = { thread_id: "19bf77729bcb3a44", message_body: "Tuesday works." };
+    const block = buildApprovalAskBlock("effect", "GMAIL_REPLY_TO_THREAD", args, [], {
+      outgoingDraft: composioOutgoingDraft("GMAIL_REPLY_TO_THREAD"),
+      allowOutgoingDraft: true,
+    });
+    expect(block).toMatchObject({ detail: "Message body: Tuesday works." });
+  });
+
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {
     const options = {
       outgoingDraft: composioOutgoingDraft("TWITTER_CREATION_OF_A_POST"),

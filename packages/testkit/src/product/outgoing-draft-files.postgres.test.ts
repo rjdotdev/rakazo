@@ -575,6 +575,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       const next = await newCard(mail);
       expect(next.draft).toBeUndefined();
       expect(next.block.detail).toContain("An attached file changed");
+      expect(next.block.detail).not.toContain("19bf77729bcb3a44");
       expect((await mail.cards())[0]!.block).toMatchObject({ status: "answered", expired: true });
       await mail.answer(next.id, "allow");
       await mail.runIs("completed");
