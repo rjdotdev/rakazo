@@ -405,9 +405,9 @@ function ModelPin({
           </Button>
         </div>
         {send.error ? (
-          <p role="alert" className="px-1 pt-1.5 text-body-sm text-destructive">
+          <Notice tone="error" className="mt-1.5">
             {errorText(send.error, t`Could not send`)}
-          </p>
+          </Notice>
         ) : null}
       </div>
     </form>
