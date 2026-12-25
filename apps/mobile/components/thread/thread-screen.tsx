@@ -487,6 +487,10 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
     openBotChat: (target, ring) => openBotChat(target, ring),
     shownThreadIdRef,
   });
+  const composerEmptied = useCallback(() => {
+    composer.composerEmptied();
+    attachments.messageEmptied();
+  }, []);
   const { replyTarget, replyToMessage, replyQuotes, quoteTarget, setQuoteTarget } = composer;
   // A reply tapped on one of this chat's pages, full screen, lands in the composer unsent.
   useFocusEffect(composer.receivePageReply);
@@ -889,12 +893,13 @@ export function Thread({ sessionEpoch, userId }: { sessionEpoch: number; userId:
               attachActions={attachments.attachActions}
               attachFrom={attachments.attachFrom}
               attachText={attachments.attachText}
+              onEarlyPaste={attachments.keepEarlyPaste}
               focused={focused}
               send={composer.send}
               startVoiceCall={startVoiceCall}
               allowSideChat={Boolean(sideChats.start)}
               onSlashAction={composer.runSlashAction}
-              onEmptied={composer.composerEmptied}
+              onEmptied={composerEmptied}
               model={composerModel}
             />
           </ThreadComposerDock>

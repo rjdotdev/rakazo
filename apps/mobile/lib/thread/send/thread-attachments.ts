@@ -2,7 +2,7 @@ import type { MenuAction } from "@expo/ui/community/menu";
 import { ph, t } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { attachmentMaxBytes, attachmentMaxCount } from "@rakazo/contracts";
-import { attachmentsForThread, bytesToBase64 } from "@rakazo/core";
+import { attachmentsForThread, bytesToBase64, legacyBotDraftKey } from "@rakazo/core";
 import type { RefObject } from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadComposerHandle } from "../../../components/composer/thread-composer";
@@ -136,11 +136,15 @@ export function useThreadAttachments({
     draftScope ? keptAttachments(draftScope) : [],
   );
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  /** The last notice about text that stayed in the message. It goes when the message empties. */
+  const keptNotice = useRef<string | null>(null);
   // A notice names files picked for one chat; another chat on the same screen starts without it.
   const [noticeKey, setNoticeKey] = useState(attachmentKey);
   if (noticeKey !== attachmentKey) {
     setNoticeKey(attachmentKey);
-    setAttachmentNotice(null);
+    // Text kept while a bot's chat was loading moves into that chat, and its notice with it.
+    const loaded = attachmentKey && legacyBotDraftKey(attachmentKey) === noticeKey;
+    if (!loaded || attachmentNotice !== keptNotice.current) setAttachmentNotice(null);
   }
   const activePendingAttachments = attachmentsForThread(pendingAttachments, attachmentKey);
   // Read by a second drop that starts before the first one commits.
@@ -273,14 +277,18 @@ export function useThreadAttachments({
       })),
     ];
     const items = skipped.map((item) => formatAttachmentSkip(item)).join(", ");
-    setAttachmentNotice(
-      !items
-        ? null
-        : stays
-          ? t`Kept in the message: ${ph({ items })}`
-          : t`Skipped ${ph({ items })}`,
-    );
+    keptNotice.current = items && stays ? t`Kept in the message: ${ph({ items })}` : null;
+    setAttachmentNotice(keptNotice.current ?? (items ? t`Skipped ${ph({ items })}` : null));
     return accepted.length;
+  }
+
+  function messageEmptied() {
+    setAttachmentNotice((current) => (current === keptNotice.current ? null : current));
+  }
+
+  function keepEarlyPaste() {
+    const skipped = [{ name: PASTED_TEXT_NAME, reason: "chat still loading" }];
+    if (attachmentKey) accept({ attachments: [], skipped }, attachmentKey, true);
   }
 
   function attachText(text: string): boolean {
@@ -324,6 +332,8 @@ export function useThreadAttachments({
     attachActions,
     attachFrom,
     attachText,
+    keepEarlyPaste,
+    messageEmptied,
     moveAttachment: (id: string, targetId: string) =>
       setPendingAttachments((current) => moveAttachment(current, id, targetId)),
     importingShare,

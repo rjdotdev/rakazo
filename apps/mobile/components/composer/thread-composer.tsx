@@ -39,6 +39,8 @@ import type { ComposerDraftScope } from "../../lib/composer/composer-draft";
 import { readComposerDraft, writeComposerDraft } from "../../lib/composer/composer-draft";
 import { useComposerHardwareEnterPreference } from "../../lib/composer/composer-enter-to-send-preference";
 import type { ComposerModel } from "../../lib/composer/composer-model";
+import type { AttachedPaste, LongPaste } from "../../lib/composer/long-paste";
+import { draftWithoutPaste, LONG_PASTE_LENGTH } from "../../lib/composer/long-paste";
 import { useCaretInView } from "../../lib/composer/use-caret-in-view";
 import { useMobileTokens, useResolvedAppearance } from "../../lib/native/native";
 import { useBackPress } from "../../lib/native/use-back-press";
@@ -71,14 +73,6 @@ export type ThreadComposerHandle = {
 };
 
 const DRAFT_SAVE_DELAY_MS = 500;
-/** A paste longer than this becomes an attached document. */
-const LONG_PASTE_LENGTH = 10_000;
-
-type LongPaste = {
-  text: string;
-  before: { text: string; bindings: ComposerMentionBinding[]; selection: ComposerMentionRange };
-  wrapped: boolean;
-};
 
 function samePickerQuery(first: ComposerMentionQuery | null, second: ComposerMentionQuery | null) {
   return (
@@ -103,8 +97,9 @@ type ThreadComposerProps = {
   styles: { composerFill: ViewStyle };
   attachActions: MenuAction[];
   attachFrom: (source: string) => void;
-  /** False when the text could not be attached; it then stays in the box. */
+  /** False when the text could not be attached; it then stays in the box, as an early paste does. */
   attachText: (text: string) => boolean;
+  onEarlyPaste?: () => void;
   /** The chat is the screen in front, so Android's Back is for it. */
   focused: boolean;
   send: () => Promise<void>;
@@ -134,6 +129,7 @@ export function ThreadComposer({
   attachActions,
   attachFrom,
   attachText,
+  onEarlyPaste,
   focused,
   send,
   startVoiceCall,
@@ -164,6 +160,7 @@ export function ThreadComposer({
   const [expanded, setExpanded] = useState(false);
   useBackPress(expanded && focused, () => setExpanded(false));
   const [longPaste, setLongPaste] = useState<LongPaste | "restored" | null>(null);
+  const leavingPaste = useRef<AttachedPaste | null>(null);
   const draftRef = useRef(saved.text);
   const nativeSelection = useRef({ start: saved.text.length, end: saved.text.length });
   useCaretInView(expanded, inputRef, nativeSelection);
@@ -263,13 +260,17 @@ export function ThreadComposer({
   useEffect(() => {
     if (!longPaste) return;
     // Until the chat is known (sending is blocked), an attachment would belong to no chat.
+    if (longPaste !== "restored" && sending) onEarlyPaste?.();
     if (longPaste === "restored" || sending || !attachText(longPaste.text)) {
       setLongPaste(null);
       return;
     }
+    const shown = draftRef.current;
     replaceDraft(longPaste.before);
     setWrapped(longPaste.wrapped);
     setLongPaste("restored");
+    leavingPaste.current = { ...longPaste, attachedAt: Date.now() };
+    if (shown !== longPaste.shown) updateDraft(shown);
   }, [longPaste]);
   function withReply(text: string) {
     const current = draftRef.current.trimEnd();
@@ -388,7 +389,9 @@ export function ThreadComposer({
     setMentionQuery(nextMention);
   }
 
-  function updateDraft(nativeValue: string) {
+  function updateDraft(reported: string) {
+    const late = draftWithoutPaste(leavingPaste.current, reported);
+    const nativeValue = late ?? reported;
     // Native text changes can arrive before their selection event. Infer the end
     // of the changed span so the picker never reads the previous caret position.
     const previous = draftRef.current;
@@ -418,19 +421,21 @@ export function ThreadComposer({
       beforeSelections: [nativeSelection.current, ...selectionHistory.current.toReversed()],
       selectedMention: selectedMentionRef.current,
     };
-    if (nativeValue.length - suffix - prefix > LONG_PASTE_LENGTH) {
-      const { start, end, length } = editBetween(previous, nativeValue, {
-        before: edit.beforeSelections,
-      });
-      const before = { text: previous, bindings: edit.bindings, selection: { start, end } };
-      setLongPaste({ text: nativeValue.slice(start, start + length), before, wrapped });
-    }
-    pendingNativeEdit.current = edit;
+    // The caret the field reports next is still counted with the paste in it.
+    pendingNativeEdit.current = late === null ? edit : null;
     selectionHistory.current = [];
     const { text: value, caret: widenedCaret } = applyNativeEdit(edit, nativeSelection.current);
+    if (nativeValue.length - suffix - prefix > LONG_PASTE_LENGTH) {
+      const hints = { before: edit.beforeSelections };
+      const { start, end, length } = editBetween(previous, nativeValue, hints);
+      const before = { text: previous, bindings: edit.bindings, selection: { start, end } };
+      const text = nativeValue.slice(start, start + length);
+      setLongPaste({ text, shown: value, before, wrapped });
+    }
     const caret = widenedCaret ?? nativeValue.length - suffix;
-    if (widenedCaret !== null) nativeSelection.current = { start: caret, end: caret };
-    setSelection(widenedCaret === null ? undefined : nativeSelection.current);
+    const placeCaret = widenedCaret !== null || late !== null;
+    if (placeCaret) nativeSelection.current = { start: caret, end: caret };
+    setSelection(placeCaret ? nativeSelection.current : undefined);
     updatePickerQueries(value, caret);
   }
 
@@ -635,9 +640,10 @@ export function ThreadComposer({
         shape="roundedRectangle"
         style={{
           marginTop: 8,
-          // While open, a line of text over the controls always fits, which also keeps the expand
-          // button clear of Send.
-          minHeight: expanded ? 70 + singleLineHeight : 44,
+          // Fits a line of text over the controls, which keeps the expand button clear of Send.
+          minHeight: stacked ? 70 + singleLineHeight : 44,
+          // Sideways the keyboard can leave less room than the text asks for; the text then scrolls.
+          maxHeight: "100%",
           borderRadius: 22,
           flexDirection: "row",
           alignItems: "flex-end",
@@ -678,7 +684,7 @@ export function ThreadComposer({
         <View
           style={{
             flex: 1,
-            alignSelf: expanded ? "stretch" : undefined,
+            alignSelf: stacked ? "stretch" : undefined,
             flexDirection: stacked ? "column" : "row",
             alignItems: stacked ? "stretch" : "flex-end",
             // Keeps text clear of the call/send button even when it runs to the trailing edge (RTL).
@@ -693,6 +699,7 @@ export function ThreadComposer({
             onHardwareKey={(event) => onHardwareKey(event.nativeEvent.key)}
             style={{
               flex: stacked && !expanded ? undefined : 1,
+              flexShrink: 1,
               // Room for the text comes first; the model chip shrinks instead.
               minWidth: stacked ? undefined : 96,
               flexDirection: expanded ? "column" : "row",
@@ -772,6 +779,7 @@ export function ThreadComposer({
                 flexGrow: 1,
                 flexShrink: 1,
                 minWidth: 96,
+                maxHeight: "100%",
                 // Keep the inset outside the scrolling native input: iOS can scroll its
                 // padding out of view, leaving a partially visible line at the edge.
                 paddingVertical: 11,
@@ -891,6 +899,7 @@ export function ThreadComposer({
                   // for one render.
                   minHeight: singleLineHeight,
                   flex: expanded ? 1 : undefined,
+                  flexShrink: 1,
                   maxHeight: expanded
                     ? undefined
                     : draft && longPaste !== "restored"
