@@ -54,7 +54,6 @@ import type { PiSessionRecorder } from "./pi-session.js";
 import { PiJsonlSessionRecorder } from "./pi-session.js";
 import { conversationSessionId, reliableModelStream } from "./stream/pi-runtime-stream.js";
 import { withPiThinkingActivity } from "./stream/pi-thinking-activity.js";
-import { RunChecklist } from "./tools/checklist.js";
 import {
   COMPUTER_MODE_TOOLS,
   computerTarget,
@@ -266,10 +265,6 @@ export class PiAgentRuntime implements AgentRuntime {
             }
           : undefined;
         const host: ToolHost = {
-          checklist:
-            request.checklist && (!saved || saved.checklist)
-              ? new RunChecklist(saved?.checklist)
-              : undefined,
           queue,
           context,
           modelFetch: this.modelFetch,
@@ -440,6 +435,12 @@ export class PiAgentRuntime implements AgentRuntime {
                 headers: { "x-session-id": sessionId, ...options?.headers },
               };
             }
+            const requestedCacheRetention = target.config.cacheCapabilities?.retentionMode;
+            const cacheRetention = effectivePiCacheRetention(
+              target.model,
+              requestedCacheRetention,
+              request.preferLongAnthropicCache,
+            );
             return withPiThinkingActivity(
               reliableModelStream(
                 target.models,
@@ -475,6 +476,8 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                     {
                       ...usageHooks,
+                      shortTrailingCache:
+                        requestedCacheRetention === undefined && cacheRetention === "long",
                       onProviderError: (message) => providerFailures.set(message.content, accepted),
                       onRejectedRequest: (rejection, model) => {
                         accepted = !rejection;
@@ -493,11 +496,7 @@ export class PiAgentRuntime implements AgentRuntime {
                     },
                   );
                 },
-                effectivePiCacheRetention(
-                  target.model,
-                  target.config.cacheCapabilities?.retentionMode,
-                  request.preferLongAnthropicCache,
-                ),
+                cacheRetention,
                 () => request.onResponseStage?.("model_fetch"),
               ),
               setThinking,
@@ -701,8 +700,7 @@ export class PiAgentRuntime implements AgentRuntime {
             if (turn.toolResults.length > 0 && !signal.aborted) {
               const next = budget.afterTools();
               if (next?.action === "end") return next;
-              const content = next?.content ?? host.checklist?.reminder(host.toolCallBudget.count);
-              if (content) agent.steer({ role: "user", content, timestamp: Date.now() });
+              if (next) agent.steer({ role: "user", content: next.content, timestamp: Date.now() });
             }
             // Steered, so the output reaches the next model request like a tool result. A
             // follow-up waits until the model stops and then costs one model turn each.
@@ -780,11 +778,7 @@ export class PiAgentRuntime implements AgentRuntime {
             turnMessageIds: prepared.turnMessageIds,
             foundConnectorTools: host.foundConnectorTools,
           });
-          return {
-            ...checkpoint,
-            checklist: host.checklist?.state,
-            cacheProof: contextPolicy.checkpointProof(),
-          };
+          return { ...checkpoint, cacheProof: contextPolicy.checkpointProof() };
         };
         host.captureCheckpoint = async (toolCallId, executionId) => {
           if (!request.onCheckpoint) return;
