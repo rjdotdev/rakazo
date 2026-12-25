@@ -328,3 +328,100 @@ it("names the default speech model and lets a voice ID be checked and confirmed"
     vi.unstubAllGlobals();
   }
 });
+
+it("chooses who transcribes, keeps a disconnected choice visible and hides without a choice", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const entry = (id: string, name: string, transcribe = true) => ({
+    id,
+    name,
+    description: "",
+    transcribe,
+  });
+  const connection = (provider: string, providerName: string, transcribe = true) => ({
+    ...fish,
+    id: provider,
+    provider,
+    providerName,
+    transcribe,
+    isDefault: provider === "elevenlabs",
+  });
+  const status = (listener: unknown) => ({
+    configured: true,
+    ready: true,
+    transcribe: true,
+    provider: "elevenlabs",
+    voiceId: "voice-1",
+    listener,
+  });
+  const speaker = connection("elevenlabs", "ElevenLabs");
+  voice.catalog
+    .mockReset()
+    .mockResolvedValue([
+      entry("elevenlabs", "ElevenLabs"),
+      entry("openai", "OpenAI"),
+      entry("cartesia", "Cartesia", false),
+    ]);
+  voice.voices.mockReset().mockResolvedValue([{ id: "voice-1", label: "Rachel" }]);
+  voice.credentials
+    .mockReset()
+    .mockResolvedValue([
+      speaker,
+      connection("openai", "OpenAI"),
+      connection("cartesia", "Cartesia", false),
+    ]);
+  voice.status.mockReset().mockResolvedValue(status(null));
+  voice.setVoice.mockReset().mockResolvedValue(status({ provider: "openai", name: "OpenAI" }));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const picker = () => {
+    const label = [...container.querySelectorAll("label")].find(
+      (node) => node.textContent === "Transcribe with",
+    );
+    return label ? document.getElementById(label.htmlFor) : null;
+  };
+  const show = async (key: string) => {
+    await act(async () => {
+      root.render(
+        withQueries(
+          <VoiceSettingsOverlay key={key} embedded scope="account" onClose={() => undefined} />,
+        ),
+      );
+    });
+  };
+  try {
+    await show("choose");
+    await vi.waitFor(() => expect(picker()?.textContent).toContain("Same as voice"));
+    await act(async () => picker()!.click());
+    const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Same as voice",
+      "ElevenLabs",
+      "OpenAI",
+    ]);
+    await act(async () => options[2]!.click());
+    expect(voice.setVoice).toHaveBeenCalledExactlyOnceWith({
+      scope: "account",
+      listener: "openai",
+    });
+    expect(picker()?.textContent).toContain("OpenAI");
+
+    voice.credentials.mockResolvedValue([speaker]);
+    voice.status.mockResolvedValue(
+      status({ provider: "openai", name: "OpenAI", problem: "disconnected" }),
+    );
+    await show("disconnected");
+    await vi.waitFor(() => expect(picker()?.textContent).toContain("OpenAI (Not connected)"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "OpenAI isn't connected",
+    );
+
+    voice.status.mockResolvedValue(status(null));
+    await show("only the speaker");
+    await vi.waitFor(() => expect(container.textContent).toContain("Rachel"));
+    expect(picker()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

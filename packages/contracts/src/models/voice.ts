@@ -109,5 +109,18 @@ export const VoiceStatusSchema = z.object({
   realtimeOnly: z.boolean().optional(),
   provider: z.string().nullable(),
   voiceId: z.string(),
+  /**
+   * The provider chosen to transcribe, or null when the voice's provider does. `transcribe` stays
+   * true with a `problem`, so apps send the recording and show why it was refused instead of
+   * using other speech recognition. Older servers omit it.
+   */
+  listener: z
+    .object({
+      provider: z.string(),
+      name: z.string(),
+      problem: z.enum(["disconnected", "transcription_off", "unavailable"]).optional(),
+    })
+    .nullable()
+    .optional(),
 });
 export type VoiceStatus = z.infer<typeof VoiceStatusSchema>;

@@ -23,6 +23,7 @@ function setup() {
   const deps = {
     env: { agentRuntime: "scripted" },
     prisma: {
+      user: { findUnique: vi.fn(async () => null) },
       spaceMember: { findUnique: vi.fn(async () => null), findMany: vi.fn(async () => []) },
       organizationModelConnection: { findFirst: vi.fn(async () => null) },
       userModelPreference: { findMany: vi.fn(async () => []), findFirst: vi.fn(async () => null) },
@@ -480,6 +481,45 @@ it("asks only for the endpoint that will synthesize speech", async () => {
     "Self-hosted (https://speech.example)",
   ]);
 });
+
+it.each([
+  ["the included voice listens", true, "included", ["https://recognition.example"]],
+  ["the included voice only speaks", false, "openai", ["https://speech.example"]],
+  ["neither side is included", true, "openai", []],
+])(
+  "asks about the provider that gets the recording when %s",
+  async (_case, own, listener, asked) => {
+    const { deps, actor, upsert } = includedSpeechSetup();
+    const voice = { credential: { provider: "elevenlabs" }, voiceId: "voice", isDefault: true };
+    if (own) {
+      vi.mocked(deps.prisma.userVoicePreference.findFirst).mockResolvedValue(voice as never);
+      vi.mocked(deps.prisma.userVoicePreference.findMany).mockResolvedValue([voice] as never);
+    }
+    vi.mocked(deps.prisma.user.findUnique).mockResolvedValue({ voiceListener: listener } as never);
+    const names = async (query: Parameters<typeof aiConsentStatus>[2]) =>
+      (await aiConsentStatus(deps, actor, { uses: ["voice"], ...query })).recipients.map(
+        (recipient) => recipient.name,
+      );
+    const expected = asked.map((url) => `Self-hosted (${url})`);
+    expect(await names({})).toEqual(expected);
+    expect(await names({ voiceOperation: "transcribe" })).toEqual(
+      listener === "included" ? expected : [],
+    );
+    expect(await names({ voiceOperation: "synthesize" })).toEqual(own ? [] : expected);
+    // A live call listens on the voice's own connection.
+    if (own)
+      expect(await names({ liveVoice: true })).not.toEqual(
+        expect.arrayContaining(expected.length ? expected : ["none"]),
+      );
+    const reviewed = await aiConsentStatus(deps, actor, { uses: ["voice"] });
+    await allowAiConsent(deps, actor, {
+      scope: reviewed.scope,
+      version: reviewed.version,
+      keys: reviewed.recipients.map((recipient) => recipient.key),
+    });
+    expect(upsert).toHaveBeenCalledTimes(asked.length);
+  },
+);
 
 it("asks nothing when the person's own voice overrides included speech", async () => {
   const { deps, actor } = includedSpeechSetup();

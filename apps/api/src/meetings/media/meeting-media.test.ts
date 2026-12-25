@@ -302,6 +302,18 @@ describe("meeting microphone readiness", () => {
   });
 
   it.each([
+    ["VOICE_KEY_REJECTED", false],
+    [undefined, "retry"],
+  ] as const)("reads a chosen listener's %s account failure as %s", async (code, ready) => {
+    const failure = new NoVoiceConfigured("transcription");
+    failure.cause = new VoiceAccountError(code, "refused");
+    vi.mocked(loadDefaultVoiceCredential).mockRejectedValue(failure);
+    expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(ready);
+    vi.mocked(loadDefaultVoiceCredential).mockRejectedValue(new NoVoiceConfigured("transcription"));
+    expect(await meetingVoiceReady(voiceDeps, actor, "emulator-bot")).toBe(false);
+  });
+
+  it.each([
     { synthesize: false, transcribe: true },
     { synthesize: true, transcribe: false },
     { synthesize: true, transcribe: true },

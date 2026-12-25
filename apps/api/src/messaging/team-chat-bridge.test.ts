@@ -21,6 +21,7 @@ import type { Prisma, PrismaClient, SendUserMessageInput, SendUserMessageResult 
 import { LeaseLostError, SendClaimLostError, withLease } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { materializeCurrentTurnFiles } from "../../../../packages/adapters/src/storage/thread-artifacts.js";
+import { VoiceListenerError } from "../calls/voice-listener.js";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
 import { VOICE_TRANSCRIBE_BUDGET_MS } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
@@ -891,6 +892,26 @@ describe("TeamChatBridge voice notes", () => {
       artifacts: [{ ...voiceArtifact, transcript: "Ship it Friday" }],
       unavailable: [],
     });
+  });
+
+  it("tells the run and its backup why the chosen provider did not transcribe", async () => {
+    const chat = setup({
+      transcribe: async () => {
+        throw new VoiceListenerError("OpenAI is not connected.");
+      },
+    });
+    downloading(chat);
+    chat.sendUserMessage.mockImplementationOnce(chat.send);
+    chat.sendUserMessage.mockRejectedValueOnce(new Error("database unavailable"));
+
+    await expect(
+      chat.bridge.receive(inbound({ content: "", attachments: [voice] })),
+    ).rejects.toThrow("database unavailable");
+    await chat.teamChat.startAgentRun(chat.byEvent("Ev-1")!.id, ["received"]);
+
+    expect(chat.runSends().at(-1)?.prompt).toContain(
+      "[voice note not transcribed: OpenAI is not connected.]",
+    );
   });
 
   it("gives the backup run a voice note's words when the run could not start on receipt", async () => {

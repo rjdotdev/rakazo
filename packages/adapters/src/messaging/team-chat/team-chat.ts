@@ -17,14 +17,12 @@ import type { HeldLease, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   assertLeaseHeld,
   heldLeases,
-  readJsonColumn,
   runAsSystem,
   SendClaimLostError,
   SpaceDeletionInProgressError,
   teamChatRunClientNonce,
 } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
-import { z } from "zod";
 import { wakeRun } from "../../runs/wakeups/wake-run.js";
 import {
   inboundDeliveryClientNonce,
@@ -33,6 +31,8 @@ import {
 import { unavailableFileLine } from "../intake/settle-inbound.js";
 import { mentionEditFileKey, teamChatAttachmentNonce, transcriptFiles } from "./team-chat-files.js";
 import type { TeamChatEngagementJudge } from "./team-chat-judge.js";
+import type { TranscriptFiles, WithVoiceTranscripts } from "./team-chat-transcripts.js";
+import { said, voiceTranscriptsFor, voiceTranscriptsOf } from "./team-chat-transcripts.js";
 
 /** A received message's run starts at once; its backup job takes over after this. */
 export const TEAM_CHAT_ENGAGE_BACKUP_MS = 60_000;
@@ -88,57 +88,6 @@ type TeamChatMessage = {
   threadMessageId: string | null;
   externalConversation: Conversation;
 };
-
-const VoiceTranscriptsSchema = z.array(
-  z.object({
-    artifactId: z.string(),
-    name: z.string(),
-    mimeType: z.string(),
-    size: z.number(),
-    transcript: z.string(),
-  }),
-);
-type VoiceTranscripts = z.infer<typeof VoiceTranscriptsSchema>;
-
-type WithVoiceTranscripts = { id: string; voiceTranscripts: Prisma.JsonValue | null };
-
-function voiceTranscriptsOf(message: WithVoiceTranscripts): VoiceTranscripts {
-  if (message.voiceTranscripts === null) return [];
-  return readJsonColumn(
-    VoiceTranscriptsSchema,
-    message.voiceTranscripts,
-    { table: "external_messages", column: "voiceTranscripts", id: message.id },
-    { fallback: [] },
-  );
-}
-
-/** What a message said, for the bot to read: its voice notes' words too, when it had any. */
-function said(message: WithVoiceTranscripts & { content: string }): string {
-  const transcripts = voiceTranscriptsOf(message);
-  return transcripts.length
-    ? promptTextForAttachments(message.content, transcripts)
-    : message.content;
-}
-
-/** The voice note words kept for a message, from the files it was mirrored with. */
-export function voiceTranscriptsFor(files: TranscriptFiles): VoiceTranscripts {
-  return files.artifacts.flatMap(({ id, name, mimeType, size, transcript }) =>
-    transcript ? [{ artifactId: id, name, mimeType, size, transcript }] : [],
-  );
-}
-
-/** Files kept from a message, and the names of the ones that could not be. */
-export interface TranscriptFiles {
-  artifacts: Array<{
-    id: string;
-    name: string;
-    mimeType: string;
-    size: number;
-    /** Words transcribed from a voice note. */
-    transcript?: string;
-  }>;
-  unavailable: string[];
-}
 
 const CONVERSATION = {
   id: true,
@@ -334,13 +283,15 @@ export class TeamChat {
       orderBy: { clientNonce: "asc" },
     });
     const transcripts = new Map(
-      voiceTranscriptsOf(message).map(({ artifactId, transcript }) => [artifactId, transcript]),
+      voiceTranscriptsOf(message).map(({ artifactId, transcript, transcriptionIssue }) => [
+        artifactId,
+        transcript ? { transcript } : { transcriptionIssue },
+      ]),
     );
     const kept = new Set(rows.map(({ clientNonce }) => clientNonce));
     return {
       artifacts: rows.map(({ id, name, mimeType, size }) => {
-        const transcript = transcripts.get(id);
-        return { id, name, mimeType, size, ...(transcript ? { transcript } : {}) };
+        return { id, name, mimeType, size, ...transcripts.get(id) };
       }),
       unavailable: attachments.flatMap(({ name }, index) =>
         kept.has(teamChatAttachmentNonce(fileId, index)) ? [] : [unavailableFileLine(name)],

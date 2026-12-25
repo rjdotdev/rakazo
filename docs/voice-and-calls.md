@@ -34,6 +34,16 @@ pick a **Provider** and add its **API key**:
 Then choose a **Voice**, and use **Hear a sample** to check it. **Speech model** and
 **Transcription model** let you pick the provider's models.
 
+To have another provider turn your speech into text, connect both, then choose it under
+**Transcribe with**. It does your dictation, turn-based calls, recordings and the voice notes you
+send your bots. **Same as voice** uses the provider that speaks. Live speech-to-speech calls always
+use one provider for both, and speech recognition built into your browser or device is not affected.
+
+- Connecting a provider, or replacing its key, makes it your voice. Pick your voice again
+  afterwards if you connected it only to transcribe.
+- If the chosen provider is disconnected, its key is rejected or its transcription is off, your
+  recording is refused and the message names the provider. It is never sent to another one.
+
 With an **OpenAI** API key, **Call model** picks the model that talks during live calls:
 
 - **GPT Realtime** is the default.

@@ -47,7 +47,11 @@ vi.mock("../calls/call-sounds", () => ({
 vi.mock("../api/api", () => ({
   currentApiBase: () => "https://app.example.test",
   selectedSpaceId: () => "space-fixture",
-  captureApiRequestContext: async () => ({ apiBase: "https://app.example.test", headers: {} }),
+  captureApiRequestContext: async () => ({
+    apiBase: "https://app.example.test",
+    sessionGeneration: 1,
+    headers: {},
+  }),
   rpc: async (method: string, input?: unknown) => {
     if (mocks.rpc) return mocks.rpc(method, input);
     if (mocks.failStatus && method === "voice/status") throw new Error("offline");
@@ -546,4 +550,52 @@ it("picks the call model and offers the voices it speaks", async () => {
   await act(async () => root.render(null));
   await render();
   expect(pressed("Marin")).toBeUndefined();
+});
+
+it("shows a disconnected listener and saves another one", async () => {
+  const status = (listener: unknown) => ({
+    configured: true,
+    ready: true,
+    transcribe: true,
+    provider: "elevenlabs",
+    voiceId: "voice-1",
+    listener,
+  });
+  const connection = (provider: string, providerName: string) => ({
+    id: provider,
+    provider,
+    providerName,
+    hasKey: true,
+    isDefault: provider === "elevenlabs",
+    voiceId: "voice-1",
+    speechModel: "",
+    transcribe: true,
+  });
+  let saved = status({ provider: "fish-audio", name: "Fish Audio", problem: "disconnected" });
+  const calls: unknown[] = [];
+  mocks.rpc = async (method, input) => {
+    if (method === "voice/catalog")
+      return [
+        { id: "elevenlabs", name: "ElevenLabs", description: "", transcribe: true },
+        { id: "openai", name: "OpenAI (API)", description: "", transcribe: true },
+      ];
+    if (method === "voice/credentials")
+      return [connection("elevenlabs", "ElevenLabs"), connection("openai", "OpenAI")];
+    if (method === "voice/status") return saved;
+    if (method === "voice/setVoice") {
+      calls.push(input);
+      saved = status({ provider: "openai", name: "OpenAI" });
+      return saved;
+    }
+    return [];
+  };
+  await render();
+  const button = (label: string) =>
+    [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+  expect(button("Fish Audio (Not connected)")?.getAttribute("aria-pressed")).toBe("true");
+  expect(container.textContent).toContain("Fish Audio isn't connected");
+  await act(async () => button("OpenAI")!.click());
+  await vi.waitFor(() => expect(button("OpenAI")?.getAttribute("aria-pressed")).toBe("true"));
+  expect(calls).toEqual([{ scope: "account", listener: "openai" }]);
+  expect(container.textContent).not.toContain("isn't connected");
 });

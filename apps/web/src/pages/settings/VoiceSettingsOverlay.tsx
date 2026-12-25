@@ -62,6 +62,7 @@ import { isComposingKey } from "../shell/shell-shortcuts";
 import { VoiceIdLookupRow } from "./VoiceIdLookupRow";
 import { VoiceSpeechModelRow } from "./VoiceSpeechModelRow";
 import { VoiceCallModelRow } from "./voice-call-model-row";
+import { VoiceListenerRow } from "./voice-listener-row";
 import { VoiceModelConnectionActions } from "./voice-model-connection-actions";
 
 function blurOnEnter(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -957,6 +958,7 @@ export function VoiceSettingsOverlay({
               ) : null}
             </SettingsRow>
           ) : null}
+          <VoiceListenerRow scope={scope} disabled={busy || signingIn} />
           {scope === "account" ? (
             <SettingsSwitchRow
               label={t`Detect call language automatically`}

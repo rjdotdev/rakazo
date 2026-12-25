@@ -77,11 +77,14 @@ export async function wakeMessageRoutines(
           })),
         }
       : {}),
-    ...(options?.artifacts?.some((artifact) => artifact.transcript)
+    ...(options?.artifacts?.some((artifact) => artifact.transcript || artifact.transcriptionIssue)
       ? {
           voiceTranscripts: options.artifacts
-            .filter((artifact) => artifact.transcript)
-            .map((artifact) => ({ name: artifact.name, transcript: artifact.transcript })),
+            .filter((artifact) => artifact.transcript || artifact.transcriptionIssue)
+            .map(({ name, transcript, transcriptionIssue }) => ({
+              name,
+              ...(transcript ? { transcript } : { transcriptionIssue }),
+            })),
         }
       : {}),
   });

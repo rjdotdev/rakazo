@@ -3,11 +3,18 @@ import { unavailableFileLine } from "@rakazo/adapters";
 import { isAttachmentAudioMimeType } from "@rakazo/contracts";
 import { AttachmentValidationError, normalizeVoiceTranscript } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { VoiceListenerError } from "../calls/voice-listener.js";
 
 type InboundArtifact = { id: string; name: string; mimeType: string; size: number };
 
-/** A stored inbound attachment, with spoken words when audio was transcribed. */
-export type StoredInboundAttachment = InboundArtifact & { transcript?: string };
+/**
+ * A stored inbound attachment, with spoken words when audio was transcribed, or why the provider
+ * chosen to transcribe could not.
+ */
+export type StoredInboundAttachment = InboundArtifact & {
+  transcript?: string;
+  transcriptionIssue?: string;
+};
 
 /**
  * Transcribes inbound audio with the bot owner's voice provider. On null or a throw only the file
@@ -143,7 +150,8 @@ export async function transcribeStoredAttachments(
 /**
  * Best-effort transcript for a stored audio attachment. No provider, oversize
  * audio or a failed call leaves the artifact unchanged, so the message is
- * still delivered with the file reference.
+ * still delivered with the file reference. When the provider chosen to transcribe
+ * could not, the artifact says why, so the bot can tell its owner.
  */
 async function withVoiceTranscript(
   transcribe: InboundVoiceTranscriber | undefined,
@@ -169,6 +177,7 @@ async function withVoiceTranscript(
     timer = setTimeout(stop, remaining);
     signal?.addEventListener("abort", stop, { once: true });
   });
+  let transcriptionIssue: string | undefined;
   const call = transcribe({
     spaceId: ids.spaceId,
     userId: ids.userId,
@@ -180,6 +189,7 @@ async function withVoiceTranscript(
     getLogger().warn("messaging attachment transcription failed", {
       reason: error instanceof Error ? error.message : String(error),
     });
+    if (error instanceof VoiceListenerError) transcriptionIssue = error.message;
     return null;
   });
   const transcript = await Promise.race([call, timedOut]).finally(() => {
@@ -188,5 +198,6 @@ async function withVoiceTranscript(
   });
   // Normalized once here, so the direct prompt and the routine payload carry the same bounded text.
   const normalized = normalizeVoiceTranscript(transcript);
-  return normalized ? { ...artifact, transcript: normalized } : artifact;
+  if (normalized) return { ...artifact, transcript: normalized };
+  return transcriptionIssue ? { ...artifact, transcriptionIssue } : artifact;
 }

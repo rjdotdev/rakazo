@@ -1,4 +1,10 @@
-import type { AiConsentStatus, AiRecipient, LiveConsent, SettingsScope } from "@rakazo/contracts";
+import type {
+  AiConsentQuery,
+  AiConsentStatus,
+  AiRecipient,
+  LiveConsent,
+  SettingsScope,
+} from "@rakazo/contracts";
 import { ensureAiDataConsent } from "@rakazo/core";
 import { createSpaceRpc } from "../query/rpc";
 
@@ -65,9 +71,11 @@ export async function ensureVoiceConsent(
   signal?: AbortSignal,
   expectedUserId?: string,
   liveVoice = false,
+  /** Asks only about the provider that does this; speaking and transcribing can differ. */
+  voiceOperation?: AiConsentQuery["voiceOperation"],
 ) {
   signal?.throwIfAborted();
-  const key = JSON.stringify([spaceId, scope, expectedUserId, liveVoice]);
+  const key = JSON.stringify([spaceId, scope, expectedUserId, liveVoice, voiceOperation]);
   if ((allowedUntil.get(key) ?? 0) > Date.now()) return;
   const generation = consentGeneration;
   const client = createSpaceRpc(spaceId, expectedUserId);
@@ -78,6 +86,7 @@ export async function ensureVoiceConsent(
         {
           uses: ["voice"],
           ...(liveVoice ? { liveVoice } : {}),
+          ...(voiceOperation ? { voiceOperation } : {}),
           ...(scope ? { settingsScope: scope } : {}),
         },
         { signal },

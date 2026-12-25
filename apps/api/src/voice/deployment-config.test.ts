@@ -49,6 +49,7 @@ function deps(override = false, cred: unknown = null) {
   return {
     env: { deploymentVoice: deploymentVoiceFromEnv(JSON.stringify(config)) },
     prisma: {
+      user: { findUnique: vi.fn().mockResolvedValue(null) },
       spaceSettingOverride: { findUnique: vi.fn().mockResolvedValue(override ? {} : null) },
       userVoicePreference: { findFirst: vi.fn().mockResolvedValue(cred) },
       spaceVoicePreference: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -564,6 +565,87 @@ describe("automatic included voice-note consent", () => {
       }
     },
   );
+});
+
+describe("included voice beside a chosen provider", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const personal = (provider: string) => ({
+    credential: { id: "saved", provider, secretId: "secret", transcriptionEnabled: true },
+    voiceId: "personal-voice",
+    isDefault: true,
+  });
+  const audio = { audio: new Uint8Array([1]), mimeType: "audio/ogg" };
+  function speech(listener: string, speaker: unknown, saved: unknown) {
+    const d = deps();
+    const recipient = adapters.aiRecipient({ provider: "scripted", use: "voice" });
+    const findMany = vi.fn(async () => (recipient ? [{ recipientKey: recipient.key }] : []));
+    Object.assign(d.prisma, {
+      user: { findUnique: async () => ({ voiceListener: listener }) },
+      aiDataConsent: { findMany },
+      userVoicePreference: {
+        findFirst: async ({ where }: { where: { isDefault?: boolean } }) =>
+          where.isDefault ? speaker : saved,
+      },
+      secret: { findFirst: async () => ({ id: "secret", ciphertext: "sealed" }) },
+    });
+    vi.mocked(d.secrets.load).mockResolvedValue("personal-key");
+    vi.mocked(admitSpeech).mockClear();
+    return d;
+  }
+
+  it("transcribes with the included voice while the person's own provider speaks", async () => {
+    const d = speech("included", personal("elevenlabs"), null);
+    expect(await effectiveVoiceStatus(d, actor)).toMatchObject({
+      provider: "elevenlabs",
+      transcribe: true,
+      listener: { provider: "included" },
+    });
+    await transcribeVoice(d, actor, audio);
+    expect(admitSpeech).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      actor,
+      "scripted",
+      "transcribe",
+      expect.anything(),
+    );
+    expect(d.secrets.load).not.toHaveBeenCalled();
+    expect(await loadDefaultVoiceCredential(d, actor)).toMatchObject({
+      cred: { provider: "elevenlabs" },
+      deployment: false,
+    });
+    expect(await loadVoiceCredential(d, actor, "included")).toBeNull();
+  });
+
+  it("never sends recordings to the included voice when it only speaks", async () => {
+    const d = speech("elevenlabs", null, personal("elevenlabs"));
+    const transcribe = vi.fn(async () => ({ text: "own words" }));
+    const create = vi
+      .spyOn(adapters, "createVoiceProvider")
+      .mockReturnValue({ transcribe } as never);
+    await expect(transcribeVoice(d, actor, audio)).resolves.toEqual({ text: "own words" });
+    expect(create).toHaveBeenCalledExactlyOnceWith("elevenlabs", expect.anything());
+    expect(admitSpeech).not.toHaveBeenCalled();
+    expect(await loadDefaultVoiceCredential(d, actor)).toMatchObject({ deployment: true });
+  });
+
+  it("refuses by name when the included allowance is spent", async () => {
+    const d = speech("included", personal("elevenlabs"), null);
+    vi.mocked(remainingSpeechAllowance).mockResolvedValue(0n);
+    expect((await effectiveVoiceStatus(d, actor)).listener).toMatchObject({
+      problem: "unavailable",
+    });
+    await expect(transcribeVoice(d, actor, audio)).rejects.toThrow(
+      "Cloud default can't transcribe",
+    );
+    expect(d.secrets.load).not.toHaveBeenCalled();
+  });
+
+  it("says a voice note needs data sharing allowed first", async () => {
+    const d = speech("included", personal("elevenlabs"), null);
+    d.env!.deploymentVoice!.provider = "google";
+    await expect(transcribeInboundVoice(d, actor, audio)).rejects.toThrow("Dictate once");
+    expect(admitSpeech).not.toHaveBeenCalled();
+  });
 });
 
 describe("included Google transcription accounting", () => {

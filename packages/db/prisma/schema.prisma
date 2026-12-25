@@ -114,6 +114,9 @@ model User {
   /// The size this person's bots' computers start at, unless a Space sets its own. Null is
   /// Standard.
   computerSize                String?
+  /// The voice provider that transcribes, by name so the choice outlives its connection. Null
+  /// is the provider that speaks.
+  voiceListener               String?
   /// Operator-set recorded hosted model usage ceiling, including pending reservations.
   modelCreditCapMicros        BigInt?
   botEmailOwnerApprovals Boolean @default(true)
@@ -3844,6 +3847,9 @@ model SpaceSettingOverride {
   userId      String
   spaceMember SpaceMember @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
   setting     String
+  /// On the "voice" row, the provider that transcribes in this Space. Null is the Space's own
+  /// voice provider, never the account's choice.
+  voiceListener String?
   createdAt   DateTime    @default(now())
 
   @@id([spaceId, userId, setting])

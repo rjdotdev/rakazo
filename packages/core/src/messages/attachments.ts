@@ -165,6 +165,8 @@ export function promptTextForAttachments(
     size: number;
     /** Normalized words transcribed from an inbound audio attachment. */
     transcript?: string;
+    /** Why the provider chosen to transcribe could not. */
+    transcriptionIssue?: string;
   }>,
 ): string {
   const caption = text?.trim() ?? "";
@@ -172,8 +174,9 @@ export function promptTextForAttachments(
     .filter((artifact) => !isAttachmentImageMimeType(artifact.mimeType))
     .map((artifact) => {
       const note = `User attached file ${JSON.stringify(artifact.name)} (${artifact.mimeType}, ${artifact.size} bytes).`;
-      return artifact.transcript
-        ? `${note}\n[voice note transcript: ${artifact.transcript}]`
+      if (artifact.transcript) return `${note}\n[voice note transcript: ${artifact.transcript}]`;
+      return artifact.transcriptionIssue
+        ? `${note}\n[voice note not transcribed: ${artifact.transcriptionIssue}]`
         : note;
     });
   return [caption, ...notes].filter(Boolean).join("\n\n") || "See attached files.";

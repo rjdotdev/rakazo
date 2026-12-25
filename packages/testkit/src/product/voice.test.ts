@@ -143,6 +143,57 @@ describeVoice("voice credentials and speech HTTP", () => {
     expect(unauth.status).toBe(401);
   });
 
+  it("keeps the chosen listener through a disconnect and separate in a Space", async () => {
+    type Status = { listener: { provider: string; problem?: string } | null; transcribe: boolean };
+    const cookie = await signup(app, `voice-listener-${stamp}@rakazo.test`, "Voice Listener");
+    const other = await signup(app, `voice-listener-other-${stamp}@rakazo.test`, "Other Listener");
+    const connect = { provider: "scripted", apiKey: "fake-scripted-voice-key" };
+    const choose = (listener: string | null, scope: string, as = cookie) =>
+      rpc<Status>(app, as, "voice/setVoice", { listener, scope });
+    const status = (scope?: string) =>
+      rpc<Status>(app, cookie, "voice/status", scope ? { scope } : {});
+    const transcribe = () =>
+      app.request("/api/voice/transcribe", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie, origin: "http://127.0.0.1:5173" },
+        body: JSON.stringify({
+          audioBase64: Buffer.from("noise").toString("base64"),
+          mimeType: "audio/webm",
+        }),
+      });
+
+    await rpc(app, cookie, "voice/connect", connect);
+    expect(await status()).toMatchObject({ listener: null, transcribe: true });
+    await expect(choose("scripted", "account", other)).rejects.toThrow("Choose a connected voice");
+    await expect(choose("included", "account")).rejects.toThrow("Included voice is unavailable");
+    await expect(choose("scripted", "space")).rejects.toThrow("no longer has its own voice");
+    expect(await choose("scripted", "account")).toMatchObject({
+      listener: { provider: "scripted" },
+    });
+
+    // A Space starts from the account's choice; its own "Same as voice" never reads the account.
+    await rpc(app, cookie, "spaceSettings/setOverride", { setting: "voice", enabled: true });
+    expect((await status()).listener).toMatchObject({ provider: "scripted" });
+    await choose(null, "space");
+    expect((await status()).listener).toBeNull();
+    expect((await status("account")).listener).toMatchObject({ provider: "scripted" });
+    await rpc(app, cookie, "spaceSettings/setOverride", { setting: "voice", enabled: false });
+    expect((await status()).listener).toMatchObject({ provider: "scripted" });
+    expect((await transcribe()).status).toBe(200);
+
+    await rpc(app, cookie, "voice/disconnect", { provider: "scripted" });
+    expect(await status()).toMatchObject({
+      transcribe: true,
+      listener: { provider: "scripted", problem: "disconnected" },
+    });
+    const refused = await transcribe();
+    expect(refused.status).toBe(409);
+    expect((await refused.json()).error).toContain("is not connected");
+    await rpc(app, cookie, "voice/connect", connect);
+    expect((await status()).listener).not.toHaveProperty("problem");
+    expect((await transcribe()).status).toBe(200);
+  });
+
   it("disconnects the actor credential and leaves another user's key in place", async () => {
     const cookie = await signup(app, `voice-disconnect-${stamp}@rakazo.test`, "Voice Disconnect");
     const other = await signup(

@@ -17,18 +17,20 @@ import type {
   AiRecipient,
   SettingsScope,
 } from "@rakazo/contracts";
-import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL } from "@rakazo/contracts";
+import { AI_DISCLOSURE_VERSION, AI_PRIVACY_URL, INCLUDED_VOICE } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import {
   findDefaultVoiceCredential,
   findModelCredential,
   findModelCredentialById,
+  findVoiceListener,
   listModelRoleChoices,
   listVoicePreferences,
   modelRoleTarget,
   voicePreferenceTarget,
 } from "@rakazo/db";
-import { includedVoice, voiceCredentialServer } from "../calls/voice.js";
+import { includedVoice } from "../calls/included-voice.js";
+import { toVoiceStatus, voiceCredentialServer } from "../calls/voice.js";
 import { getPageRevisionRecipient } from "../content/page-revisions.js";
 import type { RouterDeps } from "../router.js";
 import { deploymentModelAccess } from "../routes/shared.js";
@@ -80,6 +82,7 @@ export async function aiConsentStatus(
     bots,
     routines,
     voices,
+    listener,
     memory,
     settings,
     consents,
@@ -141,6 +144,10 @@ export async function aiConsentStatus(
             listVoicePreferences(deps.prisma, target),
           )
       : [],
+    // A live call listens on the connection that speaks, whichever one transcribes elsewhere.
+    uses.includes("voice") && !query.liveVoice
+      ? findVoiceListener(deps.prisma, actor, query.settingsScope)
+      : null,
     uses.includes("memory")
       ? findEffectiveMemoryProvider(deps.prisma, deps.secrets, actor.spaceId)
       : null,
@@ -288,15 +295,22 @@ export async function aiConsentStatus(
       if (recipient) recipients.set(recipient.key, { ...recipient, allowed: true });
     }
   }
-  if (uses.includes("voice") && !personalVoice) {
+  const includedSpeaks = !personalVoice;
+  const includedListens = listener ? listener === INCLUDED_VOICE : includedSpeaks;
+  if (uses.includes("voice") && (includedSpeaks || includedListens)) {
     const included = await includedVoice(deps, actor, query.settingsScope);
     if (included) {
+      // Without a named operation, a live call on the included voice also sends it audio.
+      const hears =
+        includedListens ||
+        (includedSpeaks && !transcribeOnly && Boolean(toVoiceStatus(null, included).realtime));
       for (const recipient of deploymentVoiceRecipients(included.deployment, {
-        synthesize: included.synthesize && !transcribeOnly,
-        transcribe: included.transcribe && !synthesizeOnly,
+        synthesize: included.synthesize && includedSpeaks && !transcribeOnly,
+        transcribe: included.transcribe && hears && !synthesizeOnly,
       }))
         add(recipient);
       if (
+        includedSpeaks &&
         included.synthesize &&
         included.transcribe &&
         (!query.uses || query.liveVoice) &&

@@ -22,6 +22,7 @@ import {
 import type { Actor, SettingsScope, VoiceCredential, VoiceStatus } from "@rakazo/contracts";
 import {
   ConnectionSetupError,
+  INCLUDED_VOICE,
   MIN_VOICE_API_KEY_LENGTH,
   SettingsScopeSchema,
 } from "@rakazo/contracts";
@@ -36,7 +37,6 @@ import {
   lockSpaceSettings,
   newestVoiceCredentialOrder,
   Prisma,
-  remainingSpeechAllowance,
   runAsSystemInTransaction,
   runAsTenant,
   selectVoicePreference,
@@ -60,7 +60,15 @@ import {
 import { throwIfVoiceRateLimited, voiceHttpError } from "../voice/http-errors.js";
 import { TRANSCRIBE, withSpeechCost } from "../voice/operator-cost.js";
 import { includedBotVoice, loadBotVoiceId } from "./bot-voice.js";
+import { includedVoice } from "./included-voice.js";
 import type { SpeechSummarizer } from "./speech-summary.js";
+import {
+  effectiveVoiceListener,
+  VoiceListenerError,
+  voiceListenerFailure,
+  voiceListenerLoadFailure,
+  voiceListenerUnavailable,
+} from "./voice-listener.js";
 import { voiceLinkOf } from "./voice-model-connection.js";
 
 export interface VoiceDeps {
@@ -112,6 +120,7 @@ export function toVoiceStatus(
     transcriptionEnabled?: boolean;
   } | null,
   included?: Awaited<ReturnType<typeof includedVoice>>,
+  listener?: VoiceStatus["listener"],
 ): VoiceStatus {
   const active =
     cred ?? (included?.synthesize || included?.transcribe ? included.deployment : null);
@@ -129,7 +138,8 @@ export function toVoiceStatus(
   };
   if (!cred && active) status.included = "active";
   else if (included?.synthesize) status.included = "available";
-  return !cred && included ? deploymentVoiceStatus(status, included) : status;
+  const speaking = !cred && included ? deploymentVoiceStatus(status, included) : status;
+  return { ...speaking, transcribe: Boolean(listener) || speaking.transcribe, listener };
 }
 
 export function toVoiceCredential(row: {
@@ -266,36 +276,25 @@ export function speechModelValue(speechModel: string): string | null {
   return trimmed;
 }
 
-/** A configured service is available while the organization's plan has speech allowance left. */
-export async function includedVoice(
-  deps: VoiceDeps,
-  actor: Pick<Actor, "userId" | "spaceId">,
-  scope?: SettingsScope,
-) {
-  const deployment = deps.env?.deploymentVoice;
-  if (!deployment) return undefined;
-  const target = await voicePreferenceTarget(deps.prisma, actor, scope);
-  if (target.scope !== "account") return undefined;
-  const remaining = await remainingSpeechAllowance(deps.prisma, actor.spaceId);
-  const affords = (micros: number) => remaining === null || remaining >= BigInt(micros);
-  return {
-    deployment,
-    live: Boolean(deployment.pricing.live && affords(deployment.pricing.live.maxRequestMicros)),
-    synthesize: affords(deployment.pricing.synthesize.maxRequestMicros),
-    transcribe:
-      Boolean(voiceCatalogEntry(deployment.provider)?.transcribe) &&
-      affords(deployment.pricing.transcribe.maxRequestMicros),
-  };
-}
-
 /** Status must not decrypt a user's saved connection just to advertise capabilities. */
 export async function effectiveVoiceStatus(deps: VoiceDeps, actor: Actor, scope?: SettingsScope) {
-  const cred = await findDefaultVoiceCredential(deps.prisma, actor, scope);
-  if (!cred) return toVoiceStatus(null, await includedVoice(deps, actor, scope));
+  const [cred, listener] = await Promise.all([
+    findDefaultVoiceCredential(deps.prisma, actor, scope),
+    effectiveVoiceListener(deps, actor, scope),
+  ]);
+  if (!cred) return toVoiceStatus(null, await includedVoice(deps, actor, scope), listener);
   const allowance = scope === "account" ? includedVoice(deps, actor, scope) : undefined;
-  return toVoiceStatus(cred, await bestEffort("check included voice allowance", allowance));
+  return toVoiceStatus(
+    cred,
+    await bestEffort("check included voice allowance", allowance),
+    listener,
+  );
 }
 
+/**
+ * The connection that does the operation. A provider chosen to transcribe does it or the request
+ * fails with its name: the recording never goes to the voice's provider instead.
+ */
 export async function loadDefaultVoiceCredential(
   deps: VoiceDeps,
   actor: Pick<Actor, "userId" | "spaceId">,
@@ -303,7 +302,26 @@ export async function loadDefaultVoiceCredential(
   signal?: AbortSignal,
   operation: "synthesize" | "transcribe" = "synthesize",
 ) {
-  return loadVoiceCredential(deps, actor, undefined, scope, signal, operation);
+  const listener =
+    operation === "transcribe" ? await effectiveVoiceListener(deps, actor, scope) : null;
+  if (!listener) {
+    const loaded = await loadVoiceCredential(deps, actor, undefined, scope, signal, operation);
+    return loaded && { ...loaded, listener: undefined };
+  }
+  if (listener.problem) throw voiceListenerUnavailable(listener);
+  const loaded = await loadVoiceCredential(
+    deps,
+    actor,
+    listener.provider,
+    scope,
+    signal,
+    operation,
+  ).catch((error: unknown) => {
+    throw voiceListenerLoadFailure(listener.name, error, signal);
+  });
+  // It was disconnected, or its allowance spent, since the check above.
+  if (!loaded) throw voiceListenerUnavailable(listener);
+  return { ...loaded, listener: listener.name };
 }
 
 /** Keep refresh failures and linked-connection refusals safe for display. */
@@ -365,12 +383,16 @@ export async function loadVoiceCredential(
   signal?: AbortSignal,
   operation: "synthesize" | "transcribe" = "synthesize",
 ) {
-  const cred = provider
-    ? await findVoiceCredential(deps.prisma, actor, provider, scope)
-    : await findDefaultVoiceCredential(deps.prisma, actor, scope);
+  // Only a recording may name the included service: its key never lists voices or speaks here.
+  const chosenIncluded = operation === "transcribe" && provider === INCLUDED_VOICE;
+  const cred = chosenIncluded
+    ? null
+    : provider
+      ? await findVoiceCredential(deps.prisma, actor, provider, scope)
+      : await findDefaultVoiceCredential(deps.prisma, actor, scope);
   if (!cred) {
     // Named connections never fall back to operator funding.
-    if (provider) return null;
+    if (provider && !chosenIncluded) return null;
     const included = await includedVoice(deps, actor, scope);
     const deployment = included?.[operation] ? included.deployment : undefined;
     if (!deployment) return null;
@@ -803,14 +825,17 @@ export async function transcribeVoice(
         ),
       input.signal,
     ),
-  );
+  ).catch((error: unknown) => {
+    throw loaded.listener ? voiceListenerFailure(loaded.listener, error) : error;
+  });
 }
 
 /**
  * Transcribes inbound messaging audio (for example a Telegram voice note) with
- * the bot owner's default voice connection, as the app's dictation does. Null
- * when no provider can transcribe or the audio is too large; the caller treats
- * a throw the same way, so the file is delivered without a transcript.
+ * the connection the bot owner's dictation in the app uses. Null when no provider
+ * can transcribe or the audio is too large; the caller treats a throw the same way,
+ * so the file is delivered without a transcript. A VoiceListenerError says why the
+ * provider the owner chose to transcribe could not.
  */
 export async function transcribeInboundVoice(
   deps: VoiceDeps,
@@ -834,8 +859,13 @@ export async function transcribeInboundVoice(
         synthesize: false,
         transcribe: true,
       }))
-    )
+    ) {
+      if (loaded.listener)
+        throw new VoiceListenerError(
+          "Dictate once in the app to allow sharing recordings with Cloud default.",
+        );
       return null;
+    }
   }
   const provider = await voiceProviderFor(deps, loaded.cred.provider);
   if (!provider.transcribe) return null;
@@ -858,7 +888,9 @@ export async function transcribeInboundVoice(
         ),
       input.signal,
     ),
-  );
+  ).catch((error: unknown) => {
+    throw loaded.listener ? voiceListenerFailure(loaded.listener, error) : error;
+  });
   return text;
 }
 

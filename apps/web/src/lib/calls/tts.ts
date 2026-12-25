@@ -220,7 +220,7 @@ export class Speaker {
     signal: AbortSignal,
     spaceId: string | null,
   ): Promise<string[]> {
-    await ensureVoiceConsent(spaceId, opts.scope, signal);
+    await ensureVoiceConsent(spaceId, opts.scope, signal, undefined, false, "synthesize");
     signal.throwIfAborted();
     const body = await rpc.voice.prepare(
       { text, voiceId: opts.voiceId, botId: opts.botId, scope: opts.scope },

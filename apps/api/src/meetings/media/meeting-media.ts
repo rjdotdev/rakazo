@@ -210,7 +210,12 @@ export function meetingVoiceReady(
             transcribe: listener.deployment,
           })),
       );
-    } catch (error) {
+    } catch (thrown) {
+      // A chosen listener's account failure is wrapped to name it; it is ready again the same way.
+      const error =
+        thrown instanceof NoVoiceConfigured && thrown.cause instanceof VoiceAccountError
+          ? thrown.cause
+          : thrown;
       if (error instanceof NoVoiceConfigured) return false;
       if (error instanceof VoiceAccountError) return error.code ? false : ("retry" as const);
       throw error;

@@ -145,6 +145,9 @@ describe("foreground AI consent", () => {
       { routineId: "routine-1" },
       { routineId: "routine-2" },
     ]);
+    expect(aiConsentTargets({ text: "Hi", scope: "account" }, "voice/prepare")).toEqual([
+      { settingsScope: "account", voiceOperation: "synthesize" },
+    ]);
   });
   it("coalesces concurrent prompts and grants for one account-space recipient", async () => {
     const decision = deferred<boolean>();

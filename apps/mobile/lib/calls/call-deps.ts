@@ -194,7 +194,7 @@ export function productionDeps({
   const own: CallDeps = {
     dictate: dictateTurn,
     record: async (signal) => {
-      await ensureVoiceConsent(await callContext());
+      await ensureVoiceConsent(await callContext(), undefined, undefined, true, "transcribe");
       return recordClip(signal);
     },
     transcribe: async (clip, signal) =>

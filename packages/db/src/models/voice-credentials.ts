@@ -10,6 +10,7 @@ type VoiceCredentialScope = { userId: string; spaceId: string };
 /** The voice copy a call acts on: the account's, or the Space's override. */
 export type VoiceTarget = VoiceCredentialScope & { scope: SettingsScope };
 
+type VoiceListenerClient = Pick<PrismaClient, "spaceSettingOverride" | "user">;
 type VoicePreferenceClient = Pick<PrismaClient, "spaceVoicePreference" | "userVoicePreference">;
 type VoiceReadClient = VoicePreferenceClient &
   Pick<PrismaClient, "spaceSettingOverride" | "userVoiceCredential">;
@@ -168,6 +169,41 @@ export async function findDefaultVoiceCredential(
   const target = await voicePreferenceTarget(prisma, scope, requested);
   const preference = await findPreferenceWithCredential(prisma, target, { isDefault: true });
   return preference ? withVoicePreference(preference) : null;
+}
+
+/** The provider chosen to transcribe in the copy that applies, or null when the voice's does. */
+export async function findVoiceListener(
+  prisma: VoiceListenerClient,
+  scope: VoiceCredentialScope,
+  requested?: SettingsScope,
+): Promise<string | null> {
+  const { userId, spaceId, scope: copy } = await voicePreferenceTarget(prisma, scope, requested);
+  const select = { voiceListener: true } as const;
+  const saved =
+    copy === "account"
+      ? await prisma.user.findUnique({ where: { id: userId }, select })
+      : await prisma.spaceSettingOverride.findUnique({
+          where: { spaceId_userId_setting: { spaceId, userId, setting: "voice" } },
+          select,
+        });
+  return saved?.voiceListener ?? null;
+}
+
+/** False when the Space no longer has voice settings of its own to save the choice in. */
+export async function saveVoiceListener(
+  prisma: VoiceListenerClient,
+  target: VoiceTarget,
+  voiceListener: string | null,
+): Promise<boolean> {
+  const { userId, spaceId } = target;
+  const saved =
+    target.scope === "account"
+      ? await prisma.user.updateMany({ where: { id: userId }, data: { voiceListener } })
+      : await prisma.spaceSettingOverride.updateMany({
+          where: { spaceId, userId, setting: "voice" },
+          data: { voiceListener },
+        });
+  return saved.count === 1;
 }
 
 export function findNewestUserVoiceCredential(

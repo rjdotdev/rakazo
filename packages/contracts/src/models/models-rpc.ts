@@ -286,7 +286,9 @@ export const modelsRpc = {
             voiceId: z.string().min(1).max(120),
             provider: z.string().optional(),
           })
-          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) })),
+          .or(z.object({ scope: z.literal("account"), useIncluded: z.literal(true) }))
+          /** The provider that transcribes; null follows the voice. */
+          .or(settingsScopeInput.extend({ listener: z.string().min(1).max(120).nullable() })),
       )
       .output(VoiceStatusSchema),
     setSpeechModel: oc

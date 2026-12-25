@@ -184,7 +184,7 @@ export function useComposerDictation({
     if (plan.kind === "provider" && plan.transcribe) {
       const requestContext = await captureApiRequestContext();
       if (session.current !== mine) return;
-      await ensureVoiceConsent(requestContext);
+      await ensureVoiceConsent(requestContext, undefined, undefined, true, "transcribe");
       if (session.current !== mine) return;
       // Ask for the microphone first: on Android its prompt reads as leaving the app.
       await microphonePermission(mine.cancel.signal);

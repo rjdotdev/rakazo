@@ -198,3 +198,20 @@ it("only grants required voice recipients after accepting Live setup", async () 
   );
   expect(allow).toHaveBeenCalledOnce();
 });
+
+it("asks separately for speaking and transcribing, which can go to different providers", async () => {
+  setup();
+  api.status.mockResolvedValue({
+    scope: "account-space",
+    version: AI_DISCLOSURE_VERSION,
+    recipients: [],
+  });
+  const ask = (operation: "synthesize" | "transcribe") =>
+    ensureVoiceConsent("space-a", undefined, undefined, undefined, false, operation);
+  await ask("synthesize");
+  await ask("transcribe");
+  expect(api.status.mock.calls.map(([query]) => query.voiceOperation)).toEqual([
+    "synthesize",
+    "transcribe",
+  ]);
+});

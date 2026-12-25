@@ -680,7 +680,7 @@ export class Dictation {
     const couldNotTranscribe = t`Could not transcribe that recording.`;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await ensureVoiceConsent(spaceId, undefined, abort.signal);
+      await ensureVoiceConsent(spaceId, undefined, abort.signal, undefined, false, "transcribe");
       if (this.token !== mine) return;
       timer = setTimeout(() => abort.abort(new Error(timedOutMessage)), VOICE_RESPONSE_TIMEOUT_MS);
       const [buffer, { transcribeAudio }] = await Promise.all([

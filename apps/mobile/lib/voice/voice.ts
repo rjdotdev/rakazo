@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import type { SettingsScope } from "@rakazo/contracts";
+import type { AiConsentQuery, SettingsScope } from "@rakazo/contracts";
 import type { SpeechFeed } from "@rakazo/core";
 import {
   bytesToBase64,
@@ -373,7 +373,7 @@ async function speakPrepared(text: string, opts: SpeechOptions, epoch: number): 
     }
     const requestContext = opts.requestContext ?? (await captureApiRequestContext());
     if (!isCurrentSpeech(epoch)) return false;
-    await ensureVoiceConsent(requestContext, opts.scope);
+    await ensureVoiceConsent(requestContext, opts.scope, undefined, true, "synthesize");
     if (!isCurrentSpeech(epoch)) return false;
     const prepared = await rpc(
       "voice/prepare",
@@ -683,7 +683,7 @@ export async function speakUtterance(
   opts: SpeechOptions & { requestContext?: ApiRequestContext } = {},
 ): Promise<Uint8Array> {
   const requestContext = opts.requestContext ?? (await captureApiRequestContext());
-  await ensureVoiceConsent(requestContext, opts.scope);
+  await ensureVoiceConsent(requestContext, opts.scope, undefined, true, "synthesize");
   return renderUtterance(text, opts, requestContext);
 }
 
@@ -695,6 +695,8 @@ export async function ensureVoiceConsent(
   scope?: SettingsScope,
   signal?: AbortSignal,
   prompt: boolean | "live" = true,
+  /** Asks only about the provider that does this; speaking and transcribing can differ. */
+  voiceOperation?: AiConsentQuery["voiceOperation"],
 ): Promise<void> {
   signal?.throwIfAborted();
   await ensureAiDataConsent({
@@ -705,6 +707,7 @@ export async function ensureVoiceConsent(
         {
           uses: ["voice"],
           ...(prompt === "live" ? { liveVoice: true } : {}),
+          ...(voiceOperation ? { voiceOperation } : {}),
           ...(scope ? { settingsScope: scope } : {}),
         },
         { requestContext, signal },

@@ -58,6 +58,7 @@ import { settingsRpc, settingsTarget } from "../../lib/query/settings-target";
 import { loadDeviceVoiceEnabled, saveDeviceVoiceEnabled } from "../../lib/voice/device-voice";
 import { VoiceIdLookupSection } from "../../lib/voice/VoiceIdLookupSection";
 import { speakText } from "../../lib/voice/voice";
+import { VoiceListenerPicker } from "../../lib/voice/voice-listener-picker";
 import { createVoiceStyles } from "../../lib/voice/voice-settings-styles";
 
 const DEVICE_CHOICE = "device";
@@ -452,12 +453,14 @@ export default function VoiceSettings() {
         current.some((entry) => entry.provider === connected.provider)
           ? current.map((entry) => (entry.provider === connected.provider ? connected : entry))
           : [...current, connected];
+      const listener = queryClient.getQueryData(voiceReads(target).status.queryKey)?.listener;
       const savedStatus: VoiceStatus = {
         configured: true,
         ready: Boolean(connected.voiceId),
-        transcribe: connected.transcribe,
+        transcribe: Boolean(listener) || connected.transcribe,
         provider: connected.provider,
         voiceId: connected.voiceId ?? "",
+        listener,
       };
       setStatus(savedStatus);
       // A replacement server or model can have a different set of voices.
@@ -950,6 +953,9 @@ export default function VoiceSettings() {
             />
           ) : null}
         </>
+      ) : null}
+      {deviceVoiceReady && !showingDevice ? (
+        <VoiceListenerPicker target={target} disabled={pending !== null} />
       ) : null}
       {deviceSettings && (deviceVoice || status?.ready) ? (
         <NativeActionButton

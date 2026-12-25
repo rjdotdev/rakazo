@@ -1,4 +1,10 @@
-import type { AiConsentStatus, AiDataUse, AiRecipient, SettingsScope } from "@rakazo/contracts";
+import type {
+  AiConsentQuery,
+  AiConsentStatus,
+  AiDataUse,
+  AiRecipient,
+  SettingsScope,
+} from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED, SettingsScopeSchema } from "@rakazo/contracts";
 
 /** A foreground check failed before the requested mutation was dispatched. */
@@ -103,7 +109,10 @@ export function aiConsentTarget(input: unknown): {
 export function aiConsentTargets(
   input: unknown,
   procedure?: string,
-): ReturnType<typeof aiConsentTarget>[] {
+): (ReturnType<typeof aiConsentTarget> & Pick<AiConsentQuery, "voiceOperation">)[] {
+  // Speaking sends nothing to a provider that only transcribes.
+  if (procedure === "voice/prepare")
+    return [{ ...aiConsentTarget(input), voiceOperation: "synthesize" }];
   const pageId = (input as { pageId?: unknown } | null | undefined)?.pageId;
   if (procedure === "pageReviews/askRevision" && typeof pageId === "string") return [{ pageId }];
   const routineIds = (input as { routineIds?: unknown } | null | undefined)?.routineIds;

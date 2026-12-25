@@ -109,8 +109,20 @@ export async function setSpaceSettingOverride(
         await clearSpaceCopy(tx, scope, setting);
         if (enabled) {
           await copyAccountIntoSpace(tx, scope, setting);
+          const account =
+            setting === "voice"
+              ? await tx.user.findUnique({
+                  where: { id: scope.userId },
+                  select: { voiceListener: true },
+                })
+              : null;
           await tx.spaceSettingOverride.create({
-            data: { spaceId: scope.spaceId, userId: scope.userId, setting },
+            data: {
+              spaceId: scope.spaceId,
+              userId: scope.userId,
+              setting,
+              voiceListener: account?.voiceListener,
+            },
           });
         } else {
           await tx.spaceSettingOverride.delete({ where: key });

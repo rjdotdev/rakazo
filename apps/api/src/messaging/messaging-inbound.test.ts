@@ -21,6 +21,7 @@ import {
 } from "@rakazo/db";
 import type { Mock } from "vitest";
 import { describe, expect, it, vi } from "vitest";
+import { VoiceListenerError } from "../calls/voice-listener.js";
 import { storeInboundAttachment } from "../content/artifacts.js";
 import {
   DIRECT_ATTACHMENT_ATTEMPTS,
@@ -843,6 +844,41 @@ describe("createMessagingInboundHandler DM routing", () => {
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
     );
   });
+
+  it.each([false, true])(
+    "tells the bot why the chosen provider did not transcribe (routine: %s)",
+    async (routine) => {
+      const deps = createDeps({
+        storeAttachment: vi.fn(async () => ({
+          id: "artifact-1",
+          name: "voice.oga",
+          mimeType: "audio/ogg",
+          size: 3,
+          bytes: new Uint8Array([1, 2, 3]),
+        })),
+        transcribe: vi.fn(async () => {
+          throw new VoiceListenerError("OpenAI is not connected.");
+        }),
+        ...(routine ? { routines: [{ id: "routine-1", name: "Triage", prompt: "Review" }] } : {}),
+      });
+      await createMessagingInboundHandler(deps)({
+        ...dmEvent,
+        content: "",
+        attachments: [
+          {
+            name: "voice.oga",
+            mimeType: "audio/ogg",
+            size: 3,
+            fetch: async () => new Uint8Array(3),
+          },
+        ],
+      });
+      await settled(deps);
+      const prompt = deps.sendUserMessage.mock.calls[0]?.[0]?.prompt as string;
+      expect(prompt).toContain("voice.oga");
+      expect(prompt).toContain("OpenAI is not connected.");
+    },
+  );
 
   it("does not transcribe a non-audio attachment", async () => {
     const storeAttachment = vi.fn(
