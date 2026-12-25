@@ -37,8 +37,6 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
-const MARKDOWN_SYNTAX = String.raw`\]\([^)]*\)|[][*~\`]`;
-
 /** Rows the database can only narrow down: they may not contain the phrase. */
 const CANDIDATES = { limit: SEARCH_LIMIT * 4, pages: 5 };
 
@@ -87,10 +85,13 @@ async function messageMatch(
   };
 }
 
-/** Rows with the query's words in order once link targets and Markdown marks are taken out. */
+/**
+ * Rows with the query's words in order, whatever Markdown or link target stands between them.
+ * Scripts without letter case, such as Han, may not space their words, so each letter counts as one.
+ */
 function formattedMatch(query: string): Prisma.Sql {
-  const words = query.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-  return Prisma.sql`regexp_replace(m.blocks::text, ${MARKDOWN_SYNTAX}, '', 'g') ILIKE ${`%${words.join("%")}%`}`;
+  const words = query.match(/[\p{Lu}\p{Ll}\p{M}\p{N}]+|\p{L}\p{M}*/gu) ?? [];
+  return Prisma.sql`m.blocks::text ILIKE ${`%${words.join("%")}%`}`;
 }
 
 interface MessageScope {
