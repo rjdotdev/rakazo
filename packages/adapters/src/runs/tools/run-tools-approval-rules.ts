@@ -172,6 +172,15 @@ function currentEffect(rules: ReadonlyArray<{ effect: string }>): Effect | "defa
   return effects.reduce((now, effect) => (LOOSENESS[effect] < LOOSENESS[now] ? effect : now));
 }
 
+/** Whether the user's rules for this bot alone would still decide once the change is saved. */
+function botRulesStand(
+  botRules: ActionApprovalRule[],
+  target: Pick<z.infer<typeof ApprovedSchema>, "change" | "matchKind" | "matchValue" | "names">,
+) {
+  const effect = CHANGES[target.change];
+  return effect !== undefined && botRulesDecide(botRules, [{ ...target, effect }], target);
+}
+
 /**
  * Checks a proposed rule change and builds its card. The change waits for the person who started
  * the run, in every mode; this refuses what the card should never offer.
@@ -249,8 +258,8 @@ export async function prepareApprovalRuleSuggestion(
   const botRules = (await listApprovalRules(deps.prisma, scope, {
     botId: ctx.bot.id,
   })) as ActionApprovalRule[];
-  const ruleTarget = { matchKind, matchValue, names } as const;
-  if (effect && botRulesDecide(botRules, [{ effect, matchKind, matchValue }], ruleTarget))
+  const ruleTarget = { change, matchKind, matchValue, names } as const;
+  if (botRulesStand(botRules, ruleTarget))
     return {
       code: "approval_rule_bot_rule",
       error: `The user has a rule for this bot alone that decides ${label}, so this change would not do what its card says. Tell them to change it under Approval rules in this bot's settings.`,
@@ -326,14 +335,7 @@ async function suggestApprovalRule(ctx: RunContext, call: ToolCall) {
       )
         throw new ApprovalRulesChangedError();
       const botRules = await listApprovalRules(tx, scope, { botId: ctx.bot.id });
-      if (
-        effect &&
-        botRulesDecide(botRules as ActionApprovalRule[], [{ effect, matchKind, matchValue }], {
-          matchKind,
-          matchValue,
-          names,
-        })
-      )
+      if (botRulesStand(botRules as ActionApprovalRule[], approved.data))
         throw new ApprovalRulesChangedError();
       if (effect)
         await saveApprovalRule(tx, scope, { effect, matchKind, matchValue }, undefined, target);

@@ -104,10 +104,10 @@ function approvalAskBlock(
   const fetchSite = webFetchSite(toolName, args);
   const onceOnly =
     !toolAllowsStandingApproval(toolName) ||
-    Boolean(options?.onceOnly) ||
-    // Allowing one site still outranks a wider Ask.
     Boolean(
-      options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
+      options?.onceOnly ||
+        // Allowing one site still outranks a wider Ask.
+        options?.botAsks?.some((rule) => !fetchSite || rule.matchValue.toLowerCase() === fetchSite),
     );
   if (toolName === "send_email" && options?.emailPreview) {
     const { blocked, to, cc, subject, text } = options.emailPreview;
