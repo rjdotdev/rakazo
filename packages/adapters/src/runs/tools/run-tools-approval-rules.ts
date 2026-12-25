@@ -178,7 +178,7 @@ function botRulesStand(
   target: Pick<z.infer<typeof ApprovedSchema>, "change" | "matchKind" | "matchValue" | "names">,
 ) {
   const effect = CHANGES[target.change];
-  return effect !== undefined && botRulesDecide(botRules, [{ ...target, effect }], target);
+  return effect !== null && botRulesDecide(botRules, [{ ...target, effect }], target);
 }
 
 /**
