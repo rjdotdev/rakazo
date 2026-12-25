@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import { selectBuiltinToolsForRun } from "../runs/tools/run-tool-selection.js";
 import { selectContext } from "../runtime/context/context-selection.js";
 import { resolveCompletionMaxTokens } from "../runtime/pi/pi-runtime-limits.js";
+import { deferredToolsSection } from "../runtime/runtime.prompt.js";
+import { deferredToolsNameIndex, partitionTools } from "../tools/builtin-tool-bridge.js";
 
 const instructions = [
   "You are a helpful assistant for a small bakery. Answer customer questions about opening hours, prices, allergens and custom cake orders. Keep replies short and friendly, and never promise a delivery time you cannot confirm.",
@@ -11,14 +13,18 @@ const instructions = [
 ].join("\n\n");
 
 function typicalBotBudget(contextWindow: number) {
-  const tools = selectBuiltinToolsForRun({
-    historyRetrievalEnabled: true,
-    graphicalToolsAllowed: false,
-    groupId: null,
-    trigger: "user",
-    semanticMemoryEnabled: false,
-    messagingChannelRun: false,
-  }).map((tool) => ({
+  // A run lists its core tools in full and only names the ones find_tool can load.
+  const { listed, deferred } = partitionTools(
+    selectBuiltinToolsForRun({
+      historyRetrievalEnabled: true,
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+    }),
+  );
+  const tools = listed.map((tool) => ({
     name: tool.name,
     description: tool.description,
     parameters: tool.inputSchema,
@@ -27,7 +33,7 @@ function typicalBotBudget(contextWindow: number) {
     contextWindow,
     // A reasoning model reserves the most output room.
     outputReserve: resolveCompletionMaxTokens(undefined, undefined, undefined, true, contextWindow),
-    systemPrompt: instructions,
+    systemPrompt: `${instructions}\n\n${deferredToolsSection(deferredToolsNameIndex(deferred))}`,
     tools,
   };
 }
@@ -35,16 +41,16 @@ function typicalBotBudget(contextWindow: number) {
 describe("model context budget", () => {
   it("fits a typical bot's instructions and tools in a 32k window", () => {
     const budget = typicalBotBudget(32_768);
-    // A raw byte count would fill the window before any conversation.
-    expect(Buffer.byteLength(JSON.stringify(budget.tools), "utf8")).toBeGreaterThan(
-      budget.contextWindow - budget.outputReserve,
-    );
     const selected = selectContext(
       [{ role: "user", content: "Do you have gluten-free cakes this weekend?" }],
       { budget, strategy: "current" },
     );
     expect(selected.messages).toHaveLength(1);
     expect(selected.estimatedInputTokens).toBeLessThan(budget.contextWindow - budget.outputReserve);
+    // Counting bytes instead of tokens would refuse models that have room.
+    expect(Buffer.byteLength(JSON.stringify(budget.tools), "utf8")).toBeGreaterThan(
+      2 * selected.estimatedInputTokens,
+    );
   });
 
   it("still refuses an 8k window the same tools cannot fit", () => {
