@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { canMarkMessageUnread, copyableMessageText } from "@rakazo/core";
+import { canMarkMessageUnread, copyableMessageText, moneyTextLines } from "@rakazo/core";
 
 type SelectableMessage = { id: string; blocks: readonly MessageBlock[] };
 
@@ -8,7 +8,7 @@ type SelectableMessage = { id: string; blocks: readonly MessageBlock[] };
  * subagent rows are not, as `canMarkMessageUnread` already states) with text to copy.
  */
 export function canSelectMessage(message: SelectableMessage): boolean {
-  return canMarkMessageUnread(message) && copyableMessageText(message) !== "";
+  return canMarkMessageUnread(message) && copyableMessageText(message, moneyTextLines) !== "";
 }
 
 export function toggleSelected(ids: ReadonlySet<string>, id: string): ReadonlySet<string> {

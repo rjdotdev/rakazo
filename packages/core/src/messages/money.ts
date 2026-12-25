@@ -94,7 +94,7 @@ export function moneyList(
 
 /** Everything a spending card shows for one period; `back` counts periods before the newest. */
 export function moneySpending(
-  { periods }: Pick<MoneySpending, "periods">,
+  { periods, subtitle }: Pick<MoneySpending, "periods" | "subtitle">,
   currency: string,
   locale: string,
   back = 0,
@@ -104,20 +104,24 @@ export function moneySpending(
   const period = newestFirst[back]!;
   const earlier = newestFirst[back + 1];
   const categories = period.categories
-    .map((category) => ({ ...category, minor: minorUnits(category.amount, currency) }))
+    .map(({ name, icon, amount }) => {
+      const minor = minorUnits(amount, currency);
+      return { name, icon, minor, spent: Math.max(0, minor) };
+    })
     .sort((a, b) => b.minor - a.minor);
-  const total = sum(categories.map(({ minor }) => minor));
+  const add = (rows: typeof categories, key: "minor" | "spent") => sum(rows.map((row) => row[key]));
+  const total = add(categories, "minor");
+  const allSpent = add(categories, "spent");
   const rest = categories.slice(TOP_CATEGORIES);
-  const cardCategories: Array<{ name?: string; icon: MoneyCategoryIcon; minor: number }> = [
-    ...categories.slice(0, TOP_CATEGORIES),
-    ...(rest.length ? [{ icon: "other" as const, minor: sum(rest.map((row) => row.minor)) }] : []),
-  ];
+  const other = { icon: "other" as const, minor: add(rest, "minor"), spent: add(rest, "spent") };
+  const cardCategories = [...categories.slice(0, TOP_CATEGORIES), ...(rest.length ? [other] : [])];
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
-  const toRows = (rows: typeof cardCategories): MoneyCategoryRow[] => {
-    const spent = sum(rows.map(({ minor }) => Math.max(0, minor)));
+  const toRows = (
+    rows: Array<{ name?: string; icon: MoneyCategoryIcon; minor: number; spent: number }>,
+  ): MoneyCategoryRow[] => {
     let end = 0;
-    return rows.map(({ name, icon, minor }) => {
-      const share = minor > 0 ? minor / spent : 0;
+    return rows.map(({ name, icon, minor, spent }) => {
+      const share = spent && spent / allSpent;
       const start = end;
       end += share * 100;
       return {
@@ -133,8 +137,15 @@ export function moneySpending(
   const earlierTotal = earlier
     ? sum(earlier.categories.map(({ amount }) => minorUnits(amount, currency)))
     : 0;
+  const names = (dates: MoneySpending["periods"][number]) =>
+    dates.categories
+      .map(({ name }) => name)
+      .sort()
+      .join("\n");
   const comparable =
     earlier &&
+    // A subtitle names the categories a card is limited to. Months limited to others do not compare.
+    (!subtitle || names(period) === names(earlier)) &&
     earlierTotal > 0 &&
     isFullMonth(period) &&
     isFullMonth(earlier) &&
@@ -166,7 +177,7 @@ export function moneySpending(
   };
 }
 
-/** A money card as plain lines, for the bot's own history, reply previews and linked chats. */
+/** A money card as plain lines, its heading first, for exports, linked chats and the bot's history. */
 export function moneyTextLines(block: unknown): string[] {
   const parsed = MoneyBlock.safeParse(block);
   if (!parsed.success) return [];

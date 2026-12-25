@@ -279,6 +279,90 @@ it.each([
   },
 );
 
+describe("a money card in later turns", () => {
+  const input = (amount: number) => ({
+    currency: "USD",
+    card: { type: "balances" as const, accounts: [{ name: "Everyday", amount }] },
+  });
+  const figures = "Everyday: $5.00";
+  const call = (name: string, args: unknown) => ({
+    type: "toolCall",
+    id: "show",
+    name,
+    arguments: args,
+  });
+  const useTool = (args: unknown) => call("use_tool", { name: "show_money", arguments: args });
+  const steps = [
+    {
+      tool: "show_money",
+      calls: [{ arguments: JSON.stringify(input(5)), result: '{"shown":true}' }],
+    },
+  ];
+
+  async function later(
+    toolHistory: unknown,
+    { cardRunId = "run-1", replaysToolHistory = true } = {},
+  ) {
+    const { history } = await conversationHistory(
+      [
+        chatMessage(1, "user"),
+        chatMessage(2, "bot", cardRunId, [{ kind: "money", ...input(5) }]),
+        { ...chatMessage(3, "bot", "run-1"), toolHistory: JSON.stringify(toolHistory) },
+      ],
+      { externalConversationId: null, replaysToolHistory },
+    );
+    return toHistory(history, "", undefined, new Set(["use_tool", "show_money"]));
+  }
+  const turn = (toolCall: unknown) => ({
+    steps,
+    transcript: JSON.stringify({
+      version: 1,
+      represents: ["message-1"],
+      prompt: { at: 0, id: "message-1" },
+      messages: [
+        { role: "user", content: "What do I have?" },
+        { role: "assistant", content: [toolCall] },
+        {
+          role: "toolResult",
+          toolCallId: "show",
+          toolName: "use_tool",
+          content: [{ type: "text", text: '{"shown":true}' }],
+        },
+        { role: "assistant", content: [{ type: "text", text: "You have $5." }] },
+      ],
+    }),
+  });
+
+  it.each([
+    ["called directly", call("show_money", input(5))],
+    ["called through use_tool", useTool(input(5))],
+    ["sent with an empty field", useTool({ ...input(5), note: null })],
+  ])("is not written before the reply when the turn holds it, %s", async (_, toolCall) => {
+    const replay = await later(turn(toolCall));
+    expect(replay.at(-1)?.content).toEqual([{ type: "text", text: "You have $5." }]);
+    expect(JSON.stringify(replay)).toContain('"amount":5');
+  });
+
+  it.each([
+    ["the call held other figures", turn(useTool(input(4)))],
+    ["the call was cut short", turn(useTool({ currency: "USD" }))],
+    [
+      "a script made the call",
+      { steps: [{ tool: "show_money", calls: [{ arguments: "{}", viaCodeMode: true }] }] },
+    ],
+    ["an image keeps the turn from being stored", { steps }],
+    ["the run failed before its reply was stored", {}],
+  ])("keeps its figures when %s", async (_, toolHistory) => {
+    expect(JSON.stringify(await later(toolHistory))).toContain(figures);
+  });
+
+  it("keeps its figures when a helper showed it or tool calls are not replayed", async () => {
+    const held = turn(useTool(input(5)));
+    for (const options of [{ cardRunId: "run-helper" }, { replaysToolHistory: false }])
+      expect(JSON.stringify(await later(held, options))).toContain(figures);
+  });
+});
+
 describe("team-chat conversation history", () => {
   // 1 earlier message, 2 this run's request, 3 a later message's transcript copy, 4 the request
   // of a parallel run, 5 that run's answer, 6 this run's own reply after resuming.

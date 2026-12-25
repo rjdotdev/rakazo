@@ -19,6 +19,7 @@ import {
   isMidTurnCardMessage,
   isPeerReceiptBlocks,
   liveMessageComposing,
+  moneyTextLines,
   replyPageBlocks,
   selectableMessageText,
   skippableMessageImages,
@@ -238,7 +239,7 @@ export const MessageRow = memo(function MessageRow({
     onMenuAction: (id: string) => void;
     likeMessage?: () => void;
   }>(() => {
-    const messageText = selectableMessageText(message);
+    const messageText = selectableMessageText(message, moneyTextLines);
     const formatAction = markdown
       ? {
           name: "format",
@@ -271,7 +272,7 @@ export const MessageRow = memo(function MessageRow({
       );
     const selectMessages = () => actions.startSelection(message);
     const copy = () => {
-      const text = copyableMessageText(message);
+      const text = copyableMessageText(message, moneyTextLines);
       if (text) void Clipboard.setStringAsync(text).catch(() => undefined);
     };
     const copyId = () => void bestEffort("copy message id", Clipboard.setStringAsync(message.id));

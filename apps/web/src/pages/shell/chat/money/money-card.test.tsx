@@ -52,6 +52,45 @@ it("moves between the months sent and stops at both ends", () => {
   expect(container.textContent).toContain("$1,100.00");
 });
 
+it("fades every category but the one pointed at, in the list and the ring", () => {
+  const categories = Array.from({ length: 6 }, (_, index) => ({
+    name: `Category ${index}`,
+    icon: "other" as const,
+    amount: 60 - index,
+  }));
+  const dialog = show({
+    type: "spending",
+    periods: [
+      { ...month("2026-11-01", "2026-11-30", 1), categories },
+      { ...month("2026-10-01", "2026-10-31", 1), categories },
+    ],
+  });
+  const lit = () =>
+    ["li", '[viewBox="2 2 38 38"] circle'].map((part) =>
+      [...dialog.querySelectorAll(part)].flatMap((element, index) =>
+        element.classList.contains("opacity-30") ? [] : [index],
+      ),
+    );
+  const point = (row: number) =>
+    act(() =>
+      dialog
+        .querySelectorAll("li")
+        [row]!.dispatchEvent(
+          new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }),
+        ),
+    );
+  point(0);
+  expect(lit()).toEqual([[0], [0]]);
+  // The fifth and later categories share the ring's last part.
+  point(5);
+  expect(lit()).toEqual([[5], [4]]);
+  act(() => button("Earlier spending")!.click());
+  expect(lit()).toEqual([
+    [0, 1, 2, 3, 4, 5],
+    [0, 1, 2, 3, 4],
+  ]);
+});
+
 it("has no arrows for a single month", () => {
   show({ type: "spending", periods: [month("2026-11-01", "2026-11-30", 1100)] });
   expect(button("Earlier spending")).toBeUndefined();

@@ -111,6 +111,30 @@ it("reports a copied message separately and keeps the same More button usable", 
   expect(menuItem("Copy")).toBeDefined();
 });
 
+it("copies a money card's rows, loading the card's file when needed", async () => {
+  let copiedText = "";
+  stubExecCommand((active) => {
+    copiedText = active instanceof HTMLTextAreaElement ? active.value : "";
+    return true;
+  });
+  const accounts = [{ name: "Everyday", amount: 5 }];
+  const card = { type: "balances" as const, accounts };
+  act(() =>
+    root.render(
+      <MessageHoverActions
+        message={{ ...message, blocks: [{ kind: "money", currency: "USD", card }] }}
+        side="start"
+        onReply={vi.fn()}
+        onMarkUnread={vi.fn()}
+        onReact={vi.fn<(message: ThreadMessage, reaction: MessageReaction) => Promise<void>>()}
+      />,
+    ),
+  );
+  await click(document.querySelector<HTMLButtonElement>('button[aria-label="More"]'));
+  await click(menuItem("Copy"));
+  await act(() => vi.waitFor(() => expect(copiedText).toBe("Balances: $5.00\nEveryday: $5.00")));
+});
+
 it("copies the message id without showing it", async () => {
   let copiedText = "";
   stubExecCommand((active) => {

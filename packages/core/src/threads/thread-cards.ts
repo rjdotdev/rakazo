@@ -66,6 +66,7 @@ export {
 } from "../messages/message-replies.js";
 export { copyableMessageText } from "../messages/message-text.js";
 export { canPinMessage, foldPeerReplies, jumpTargetId } from "../messages/message-visibility.js";
+export { moneyTextLines } from "../messages/money.js";
 export {
   productLinkHref,
   productPhotos,

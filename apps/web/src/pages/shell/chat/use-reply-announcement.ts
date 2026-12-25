@@ -7,6 +7,7 @@ import {
   truncatedPlainText,
 } from "@rakazo/core";
 import { useEffect, useRef, useState } from "react";
+import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/money-text";
 
 const ANNOUNCED_CHARS = 200;
 const REPEAT_GAP_MS = 100;
@@ -24,6 +25,7 @@ export function useReplyAnnouncement(
 ): string {
   const shown = useRef<{ ids: ReadonlySet<string>; lastSeq: number } | null>(null);
   const [announcement, setAnnouncement] = useState<{ text: string; repeat: boolean } | null>(null);
+  const announcedSeq = useRef(-1);
   const nameOf = useRef(senderName);
   nameOf.current = senderName;
   useEffect(() => {
@@ -45,11 +47,17 @@ export function useReplyAnnouncement(
         !previous.ids.has(message.id) &&
         !isPeerReceiptBlocks(message.blocks),
     );
-    const text = reply ? truncatedPlainText(selectableMessageText(reply), ANNOUNCED_CHARS) : "";
-    if (reply && text) {
+    if (!reply) return;
+    const announce = () => {
+      const text = truncatedPlainText(selectableMessageText(reply, moneyText), ANNOUNCED_CHARS);
+      // The first money card's text can load after a later reply was announced.
+      if (!text || reply.seq < announcedSeq.current) return;
+      announcedSeq.current = reply.seq;
       const next = `${nameOf.current(reply)}: ${text}`;
       setAnnouncement((current) => ({ text: next, repeat: current?.text === next }));
-    }
+    };
+    if (awaitsMoneyCard(reply.blocks)) void loadMoneyCard().then(announce, () => {});
+    else announce();
   }, [messages]);
 
   // Leave the mounted status empty for a separate DOM update before publishing identical text.

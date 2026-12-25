@@ -282,29 +282,42 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
-    const messages = await this.deps.prisma.message.findMany({
+    const shown = await this.deps.prisma.message.findMany({
       where: {
         runId: run.id,
         role: "bot",
-        ...(run.routineReplyMessageId
-          ? { id: run.routineReplyMessageId, threadId: run.threadId }
-          : {}),
+        ...(run.routineReplyMessageId ? { threadId: run.threadId } : {}),
       },
       orderBy: { seq: "asc" },
     });
+    // A routine sends only its final reply, led by the money cards it showed before.
+    const messages = run.routineReplyMessageId
+      ? shown.filter(({ id }) => id === run.routineReplyMessageId)
+      : shown;
+    const cards = run.routineReplyMessageId
+      ? shown
+          .filter(({ id }) => id !== run.routineReplyMessageId)
+          .flatMap((message) => storedMessageBlocks(message))
+          .filter((block) => block.kind === "money")
+      : [];
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
     const asks = !TERMINAL_RUN.includes(run.status);
     const rowsByMessage = messages.map((message) => {
-      const body = extractText(onlyAsks ? askBlocks(message) : message.blocks, linkedPages, {
-        asks,
-        appCards: true,
-        pageLink: this.pageLink(run.spaceId, platform),
-        appUrl:
-          this.deps.webOrigin &&
-          new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
-      });
+      const body = [cards, onlyAsks ? askBlocks(message) : message.blocks]
+        .map((blocks) =>
+          extractText(blocks, linkedPages, {
+            asks,
+            appCards: true,
+            pageLink: this.pageLink(run.spaceId, platform),
+            appUrl:
+              this.deps.webOrigin &&
+              new URL(`/app/${encodeURIComponent(run.botId)}`, this.deps.webOrigin).href,
+          }),
+        )
+        .filter(Boolean)
+        .join("\n\n");
       const parts = body ? splitOutboundBody(platform?.outbound, body) : [];
       const key = run.routineReplyMessageId ? `routine:${message.id}` : `msg:${message.id}`;
       return {

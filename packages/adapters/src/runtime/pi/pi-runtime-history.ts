@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
-import { TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
+import { MoneyInputSchema } from "@rakazo/contracts";
+import { blocksToAgentHistoryText, TOOL_STEP_CALLS_KEPT, toolStepOutcomeText } from "@rakazo/core";
 import {
   bounded,
   IMAGE_NOT_KEPT,
@@ -24,6 +25,7 @@ import type { StoredTurn } from "./pi-runtime-transcript.js";
 import { readTurnTranscript } from "./pi-runtime-transcript.js";
 import { codeModeTool } from "./tools/code-mode/code-mode.tool-definition.js";
 import { normalizeAgentToolName } from "./tools/pi-runtime-tool-names.js";
+import { withoutNulls } from "./tools/pi-runtime-tool-parameters.js";
 import { isBridgeTarget } from "./tools/pi-runtime-use-tool.js";
 
 export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
@@ -325,6 +327,21 @@ function matchTurn(
   return { first, interim: interim.reverse() };
 }
 
+/** The money cards a turn's own calls hold, written as history writes a posted card. */
+function calledMoneyCards(messages: Message[]): string[] {
+  return messages.flatMap((message) =>
+    message.role !== "assistant"
+      ? []
+      : message.content.flatMap((part) => {
+          if (part.type !== "toolCall") return [];
+          const call = part.name === USE_TOOL ? part.arguments : part;
+          if (call.name !== "show_money") return [];
+          const card = MoneyInputSchema.safeParse(withoutNulls(call.arguments));
+          return card.success ? [blocksToAgentHistoryText([{ kind: "money", ...card.data }])] : [];
+        }),
+  );
+}
+
 /** Keep published updates after the cached input. Only progress can repeat narration. */
 function withUpdates(messages: Message[], interim: HistoryEntry[]) {
   if (!interim.length) return messages;
@@ -347,8 +364,12 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       }
       return true;
     });
+  // In front of the bot's own reply, a card's text is something it copies into later replies. It
+  // is left out only when a call in this same turn holds the identical card.
+  const cards = calledMoneyCards(messages);
   const notes = interim
     .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
+    .filter((m) => !cards.includes(m.content.trim()))
     .map((m) => m.content);
   if (!notes.length) return messages;
   const content = [...reply.content];

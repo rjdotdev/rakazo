@@ -23,11 +23,13 @@ import {
   Plane,
   ShoppingBag,
   Tag,
-  UserRound,
+  User,
   Utensils,
 } from "lucide-react";
 import { useState } from "react";
 import { BuiCard } from "../../../../components/ai/primitives";
+
+export { moneyTextLines } from "@rakazo/core";
 
 const CARD_ROWS = 5;
 
@@ -38,7 +40,7 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
   entertainment: Clapperboard,
   transport: Car,
   travel: Plane,
-  personal: UserRound,
+  personal: User,
   health: HeartPulse,
   other: Tag,
 };
@@ -121,6 +123,7 @@ function SpendingSummary({
 function SpendingDetails({ card, currency }: { card: MoneySpending; currency: string }) {
   const { i18n, t } = useLingui();
   const [back, setBack] = useState(0);
+  const [active, setActive] = useState<number | null>(null);
   const shown = moneySpending(card, currency, i18n.locale, back);
   const last = card.periods.length - 1;
   const arrow = (label: string, Icon: LucideIcon, enabled: boolean, by: number) =>
@@ -132,7 +135,10 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
         aria-label={label}
         disabled={!enabled}
         focusableWhenDisabled
-        onClick={() => setBack(back + by)}
+        onClick={() => {
+          setBack(back + by);
+          setActive(null);
+        }}
       >
         <Icon className="rtl:rotate-180" aria-hidden="true" />
       </Button>
@@ -151,7 +157,11 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
           {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
         <div className="relative mx-auto mt-3 size-52">
-          <Ring rows={shown.cardRows} className="size-full" />
+          <Ring
+            rows={shown.cardRows}
+            active={active === null ? null : Math.min(active, PART_COLORS.length)}
+            className="size-full"
+          />
           <div className="absolute inset-0 flex flex-col items-center justify-center">
             <div className="text-heading3 font-semibold tabular-nums">{shown.total}</div>
             {shown.change && (
@@ -166,7 +176,7 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
         <div className="text-body-lg font-medium">
           <Trans>Categories</Trans>
         </div>
-        <Rows className="my-2" rows={shown.rows} percents />
+        <Rows className="my-2" rows={shown.rows} active={active} onActive={setActive} percents />
         <Pending amount={shown.pending} />
       </div>
       {shown.largest.length > 0 && (
@@ -184,11 +194,11 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
 /** Hidden from screen readers: the rows beside it say the same. */
 function Ring({
   rows,
-  active = null,
+  active,
   className,
 }: {
   rows: readonly MoneyCategoryRow[];
-  active?: number | null;
+  active: number | null;
   className: string;
 }) {
   const drawn = rows.filter(({ length }) => length > 0).length;
@@ -196,6 +206,7 @@ function Ring({
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
+      {drawn === 0 && <circle {...circle} className="stroke-secondary" />}
       {rows.map(
         ({ start, length }, index) =>
           length > 0 && (

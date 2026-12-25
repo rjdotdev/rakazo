@@ -52,7 +52,11 @@ import { codeModeTool } from "./code-mode/code-mode.tool-definition.js";
 import { COMPUTER_MODE_TOOLS } from "./pi-runtime-computer-mode.js";
 import { canonicalTools, normalizeAgentToolNames } from "./pi-runtime-tool-names.js";
 import { runsInOrder } from "./pi-runtime-tool-order.js";
-import { parametersFor, prepareFleetArguments } from "./pi-runtime-tool-parameters.js";
+import {
+  parametersFor,
+  prepareFleetArguments,
+  withoutNulls,
+} from "./pi-runtime-tool-parameters.js";
 import { boundAgentToolResult, serializeToolResult } from "./pi-runtime-tool-result.js";
 import { isBridgeTarget, useToolAgentTool } from "./pi-runtime-use-tool.js";
 import {
@@ -319,9 +323,7 @@ function toAgentTool(
           settle_ms: settleMsArg(raw.settle_ms),
         };
       }
-      // The validator turns a null inside the card into the text "null" or a zero amount.
-      if (tool.name === "show_money")
-        return JSON.parse(JSON.stringify(raw, (_key, value) => value ?? undefined));
+      if (tool.name === "show_money") return withoutNulls(raw);
       if (tool.name === "list_files") return { path: String(raw.path ?? "") };
       if (tool.name === "read_file") {
         const offset = positiveIntegerArg(raw.offset);

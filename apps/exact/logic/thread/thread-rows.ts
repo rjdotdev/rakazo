@@ -23,6 +23,7 @@ import {
   isRunWorking,
   jumpTargetId,
   messageAuthorName,
+  moneyTextLines,
   normalizeRunError,
   peerExchangeLines,
   previewMessageText,
@@ -422,7 +423,11 @@ function replyLine(
     return "Original message unavailable";
   const parent = messages.find((entry) => entry.id === message.replyToMessageId);
   const fallback = parent
-    ? previewMessageText({ role: parent.role, blocks: parent.blocks as MessageBlock[] }, LABELS)
+    ? previewMessageText(
+        { role: parent.role, blocks: parent.blocks as MessageBlock[] },
+        LABELS,
+        moneyTextLines,
+      )
     : undefined;
   const author = messageAuthorName(
     {
@@ -560,7 +565,10 @@ export function threadView(
       actionable.messageId = message.id;
       actionable.reactable = canReactToThreadMessage(message);
       actionable.pinnable = canPinMessage(message);
-      actionable.copy = copyableMessageText({ blocks: message.blocks as MessageBlock[] });
+      actionable.copy = copyableMessageText(
+        { blocks: message.blocks as MessageBlock[] },
+        moneyTextLines,
+      );
       const images = skippableMessageImages(
         message,
         Boolean(viewerId && message.author?.id === viewerId),

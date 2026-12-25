@@ -62,6 +62,24 @@ describe("moneySpending", () => {
     ]);
   });
 
+  it("compares months of a filtered card only when both list the same categories", () => {
+    const change = (names: string[]) =>
+      moneySpending(
+        {
+          type: "spending",
+          subtitle: "Food and films",
+          periods: [
+            { ...november, categories: [category("Films", 20), category("Food", 90)] },
+            { ...october, categories: names.map((name) => category(name, 50)) },
+          ],
+        } as Parameters<typeof moneySpending>[0],
+        "USD",
+        "en",
+      ).change?.percent;
+    expect(change(["Food", "Films"])).toContain("10%");
+    expect(change(["Food"])).toBeUndefined();
+  });
+
   it("keeps a refunded category in the rows and out of the ring", () => {
     const categories = [category("Rent", 75), category("Food", 25), category("Clothes", -20)];
     const card = spending([{ ...november, categories }]);
@@ -73,6 +91,14 @@ describe("moneySpending", () => {
       ["$25.00", "25%", 75, 25],
       ["-$20.00", undefined, 100, 0],
     ]);
+  });
+
+  it("gives a category the same share in the ring and the list when Other holds a refund", () => {
+    const amounts = [100, 100, 100, 100, 50, -50];
+    const categories = amounts.map((amount, index) => category(`${index}`, amount));
+    const { cardRows, rows } = spending([{ ...november, categories }]);
+    expect(cardRows.map(({ percent }) => percent)).toEqual(["22%", "22%", "22%", "22%", "11%"]);
+    expect(rows[0]!.percent).toBe("22%");
   });
 
   it("opens on the newest period in any order and leaves pending out of the total", () => {

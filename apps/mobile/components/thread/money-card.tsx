@@ -62,8 +62,10 @@ export function MoneyCard({
   let summary: ReactNode;
   let details: ReactNode;
   let hasMore = true;
+  let pending: string | undefined;
   if (card.type === "spending") {
     const newest = moneySpending(card, currency, locale);
+    pending = newest.pending;
     summary = (
       <>
         <View style={[styles.row, styles.header]}>
@@ -76,7 +78,6 @@ export function MoneyCard({
           <Ring rows={newest.cardRows} size={84} />
         </View>
         <Rows rows={newest.cardRows} />
-        <Pending amount={newest.pending} />
       </>
     );
     details = <SpendingDetails card={card} currency={currency} locale={locale} />;
@@ -107,12 +108,16 @@ export function MoneyCard({
           {summary}
         </Pressable>
         {hasMore && (
-          <NativeActionButton
-            label={t`Show more`}
-            prominence="secondary"
-            fill
-            onPress={() => setOpen(true)}
-          />
+          <View style={[styles.row, styles.footer]}>
+            <Pending amount={pending} />
+            <NativeActionButton
+              label={t`Show more`}
+              prominence="secondary"
+              fill={false}
+              style={styles.end}
+              onPress={() => setOpen(true)}
+            />
+          </View>
         )}
       </ThreadCard>
       {open && (
@@ -200,6 +205,7 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
+        {drawn === 0 && <Circle {...circle} stroke={tokens.secondary} />}
         {rows.map(
           ({ start, length }, index) =>
             length > 0 && (
@@ -257,7 +263,7 @@ function Rows({
             {detail ? <Text style={muted}>{detail}</Text> : null}
           </View>
           {percents && percent && <Text style={muted}>{percent}</Text>}
-          <Text style={[text, styles.amount]}>{amount}</Text>
+          <Text style={[text, styles.end]}>{amount}</Text>
         </View>
       ))}
     </View>
@@ -269,7 +275,7 @@ function Pending({ amount }: { amount: string | undefined }) {
   const tokens = useMobileTokens();
   if (!amount) return null;
   return (
-    <Text style={[styles.detail, { color: tokens.mutedForeground }]}>
+    <Text style={[styles.detail, styles.shrink, { color: tokens.mutedForeground }]}>
       {t`${amount} pending, not in the total`}
     </Text>
   );
@@ -284,11 +290,12 @@ const styles = StyleSheet.create({
   detail: typeScale.secondary,
   row: { flexDirection: "row", alignItems: "center", gap: 12 },
   header: { flexWrap: "wrap", justifyContent: "space-between" },
+  footer: { flexWrap: "wrap" },
   line: { paddingVertical: 10 },
   rule: { borderTopWidth: StyleSheet.hairlineWidth },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
-  amount: { marginStart: "auto" },
+  end: { marginStart: "auto" },
   centered: { alignItems: "center", justifyContent: "center" },
   ring: { alignSelf: "center" },
   fromTop: { transform: [{ rotate: "-90deg" }] },
