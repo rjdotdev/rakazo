@@ -31,6 +31,7 @@ import {
 } from "../../tasks/ticket-tools.js";
 import { cardName } from "../../tools/fleet-tools.js";
 import { fitRoutineList, readRoutine } from "../../tools/routine-list-view.js";
+import { runRoutineSooner } from "../../tools/schedule/schedule-sooner.js";
 import type { ScheduleToolDeps } from "../../tools/schedule-tools.js";
 import {
   cancelScheduleFromTool,
@@ -313,6 +314,9 @@ export const taskTools: ToolHandlers = {
       name: args.name ? String(args.name) : undefined,
     });
     return call.finish(cancelled);
+  },
+  async schedule_sooner(ctx, call) {
+    return call.finish(await runRoutineSooner(ctx.deps, ctx.run, call.args.minutes));
   },
   async skill_read(ctx, call) {
     const { deps, run } = ctx;

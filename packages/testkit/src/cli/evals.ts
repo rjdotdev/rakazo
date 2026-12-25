@@ -87,6 +87,12 @@ import {
   MEMORY_LONG_JUDGE_CALIBRATION,
   MEMORY_LONG_JUDGE_VERSION,
 } from "../evals/suites/memory-long/memory-long.js";
+import {
+  ORDER_TRACKING_EVAL_CASES,
+  ORDER_TRACKING_FIXTURE_VERSION,
+  ORDER_TRACKING_JUDGE_CALIBRATION,
+  ORDER_TRACKING_JUDGE_VERSION,
+} from "../evals/suites/order-tracking.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,
@@ -251,6 +257,14 @@ async function main() {
       cases: INITIATIVE_EVAL_CASES,
       fixtureVersion: INITIATIVE_FIXTURE_VERSION,
       judge: { version: INITIATIVE_JUDGE_VERSION, calibration: INITIATIVE_JUDGE_CALIBRATION },
+    },
+    "order-tracking": {
+      cases: ORDER_TRACKING_EVAL_CASES,
+      fixtureVersion: ORDER_TRACKING_FIXTURE_VERSION,
+      judge: {
+        version: ORDER_TRACKING_JUDGE_VERSION,
+        calibration: ORDER_TRACKING_JUDGE_CALIBRATION,
+      },
     },
     "routine-mode": ROUTINE_MODE_SUITE,
     memory: {
@@ -914,6 +928,7 @@ async function main() {
             judge,
             createApp: async (composio, messaging, witnesses, site) => {
               const sandbox = new EvalSandboxProvider(scenario.computer);
+              const browser = site ?? composio.browser;
               let acceptingCalls = true;
               const cacheDecisions: CacheDecisionMeasurement[] = [];
               const runtime = new PiAgentRuntime({
@@ -985,7 +1000,7 @@ async function main() {
                 composio,
                 messaging,
                 web: composio.web,
-                ...(site ? { browser: site } : {}),
+                ...(browser ? { browser } : {}),
                 ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
                 ...(wakesRoutines(scenario)
                   ? witnesses

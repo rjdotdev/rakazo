@@ -1,4 +1,4 @@
-import type { MessageBlock, ProductItem } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem, Shipment } from "@rakazo/contracts";
 import { ProductsBlock } from "@rakazo/contracts";
 import { stripDirectionalControls } from "./text-safety.js";
 
@@ -22,14 +22,27 @@ export const flatProductText = (value: string | undefined) =>
       .trim()) ||
   undefined;
 
+function shipmentTextLine({ stage, arrival, ...shipment }: Shipment, links: boolean): string {
+  const order = flatProductText(shipment.orderNumber);
+  const tracking = links && flatProductText(shipment.trackingHref);
+  const details = [
+    stage.replaceAll("_", " "),
+    arrival && stage !== "cancelled" && (stage === "delivered" ? arrival : `arrives ${arrival}`),
+    flatProductText(shipment.carrier),
+    order && `order ${order}`,
+  ].filter(Boolean);
+  return `Shipment: ${details.join(", ")}${tracking ? ` (track: ${tracking})` : ""}`;
+}
+
 /**
  * A products block as plain lines (title, variant, price, stock, store, link, order link), one per
- * item, for text-only readers, so a sold-out item never reads as one to buy.
+ * item, then its shipment's, for text-only readers, so a sold-out item never reads as one to buy.
  */
 export function productTextLines(block: unknown, { links = true } = {}): string[] {
   const parsed = ProductsBlock.safeParse(block);
   if (!parsed.success) return [];
-  return parsed.data.items.flatMap((item) => {
+  const { items, shipment } = parsed.data;
+  const lines = items.flatMap((item) => {
     const title = flatProductText(item.title);
     if (!title) return [];
     const variant = flatProductText(item.variant);
@@ -43,4 +56,5 @@ export function productTextLines(block: unknown, { links = true } = {}): string[
       `${title}${variant ? ` (${variant})` : ""}${details ? `: ${details}` : ""}${store ? ` (${store})` : ""}${href ? ` (${href})` : ""}${order ? ` (order: ${order})` : ""}`,
     ];
   });
+  return shipment ? [...lines, shipmentTextLine(shipment, links)] : lines;
 }

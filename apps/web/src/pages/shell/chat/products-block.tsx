@@ -480,7 +480,7 @@ function ProductMeta({ item, className }: { item: ProductItem; className: string
 }
 
 /** The store's site icon, or its first letter when there is none. */
-function StoreMark({ item, className }: { item: ProductItem; className: string }) {
+export function StoreMark({ item, className }: { item: ProductItem; className: string }) {
   const favicon = useLinkFavicon(item.href ?? "");
   if (favicon.icon) {
     return (

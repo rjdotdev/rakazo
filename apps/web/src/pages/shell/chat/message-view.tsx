@@ -9,6 +9,7 @@ import type {
   LoginFieldInput,
   MessageBlock,
   MessageReaction,
+  ProductsBlock,
   ThreadMessage,
 } from "@rakazo/contracts";
 import { consecutiveImageRun } from "@rakazo/contracts";
@@ -157,7 +158,7 @@ export const MessageView = memo(function MessageView({
   /** Pages saved just before this reply, drawn under its text. */
   pages?: readonly PageBlock[];
   /** Whether a later card in the chat shows the same page. */
-  isPageSuperseded?: (messageId: string, block: PageBlock) => boolean;
+  isPageSuperseded?: (messageId: string, block: PageBlock | ProductsBlock) => boolean;
   onAnswer: (
     message: ThreadMessage,
     text: CardAnswer["answer"],
@@ -616,6 +617,8 @@ export const MessageView = memo(function MessageView({
                   <ProductMessage
                     messageId={message.id}
                     items={block.items}
+                    shipment={block.shipment}
+                    updated={isPageSuperseded?.(message.id, block) ?? false}
                     offset={productOffset(blocks, i)}
                     target={artifactTarget}
                   />

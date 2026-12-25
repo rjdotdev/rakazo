@@ -341,6 +341,9 @@ describe("filterBuiltinToolsForThread", () => {
     expect(filterBuiltinToolsForRun(withUpdate, "user").map((tool) => tool.name)).toEqual(
       withUpdate.map((tool) => tool.name),
     );
+    const sooner = [{ name: "schedule_sooner" }];
+    expect(filterBuiltinToolsForRun(sooner, "routine")).toEqual(sooner);
+    expect(filterBuiltinToolsForRun(sooner, "user")).toEqual([]);
   });
 
   it("composes thread then run filters without dropping group schedule tools", () => {

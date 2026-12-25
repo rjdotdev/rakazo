@@ -134,6 +134,42 @@ describe("pageCardSuperseded", () => {
     const folded = newestPageCards(thread, (id) => (id === "m3" ? "m4" : id));
     expect(pageCardSuperseded(folded, "m4", { pageId: "p1", version: 2 })).toBe(false);
   });
+
+  const order = (id: string, orderNumber?: string, store?: string) => ({
+    id,
+    blocks: [
+      {
+        kind: "products" as const,
+        items: [{ title: "Mug", images: [], store }],
+        shipment: { orderNumber, stage: "ordered" as const },
+      },
+    ],
+  });
+  const folded = (thread: ReturnType<typeof order>[]) => {
+    const newest = newestPageCards(thread);
+    return thread
+      .filter(({ id, blocks }) => pageCardSuperseded(newest, id, blocks[0]!))
+      .map(({ id }) => id);
+  };
+
+  it("folds an order's cards into its last one", () => {
+    const thread = ["m1", "m2", "m3"].map((id) => order(id, "7", "Shop"));
+    expect(folded(thread)).toEqual(["m1", "m2"]);
+  });
+
+  it("never folds a shipment into one that could be another order", () => {
+    expect(
+      folded([
+        order("m1", "7", "Shop"),
+        order("m2", "7", "Other shop"),
+        order("m3", "8", "Shop"),
+        order("m4", undefined, "Shop"),
+        order("m5", undefined, "Shop"),
+        order("m6", "7"),
+        order("m7", "7"),
+      ]),
+    ).toEqual([]);
+  });
 });
 
 describe("page replies", () => {

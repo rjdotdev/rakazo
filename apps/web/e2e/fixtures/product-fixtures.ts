@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, Shipment } from "@rakazo/contracts";
 
 // Served by the dev server, so product cards show real photos without reaching the web.
 // Cards load only https photos; the spec serves this host from the gallery's own files.
@@ -99,7 +99,7 @@ const restockProductCards: MessageBlock = {
 };
 
 // The gallery's restock scenario: a sold-out card with a variant beside an in-stock one.
-export const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+const restockChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
   user("Can you find me a travel tumbler?"),
   bot([
     { kind: "text", text: "The sage tumbler is sold out. This travel mug is available." },
@@ -134,3 +134,60 @@ export const hotelCards: MessageBlock = {
     },
   ].map((item) => ({ ...item, isHotel: true, images: [], variant: "May 12–15 · 2 guests" })),
 };
+
+const shipmentCard = (
+  store: string,
+  site: string,
+  items: [title: string, photo: string][],
+  shipment: Shipment,
+): MessageBlock => ({
+  kind: "products",
+  items: items.map(([title, photo]) => ({
+    title,
+    store,
+    orderHref: `https://${site}/orders/1`,
+    images: [productPhoto(photo)],
+  })),
+  shipment,
+});
+
+const trailOrder = (shipment: Omit<Shipment, "orderNumber">) =>
+  shipmentCard(
+    "Trail Supply",
+    "trailsupply.example.test",
+    [
+      ["Trail tumbler 30 oz with straw lid", "tumbler-1"],
+      ["Metro travel mug 16 oz", "mug-1"],
+      ["Summit insulated flask 32 oz", "flask-1"],
+    ],
+    { orderNumber: "TS-1042", ...shipment },
+  );
+
+// The gallery's shipment scenario: an order whose first card folds under its next check, and a
+// cancelled one.
+const shipmentChat = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  user("Can you track my Trail Supply order TS-1042?"),
+  bot([trailOrder({ stage: "ordered" })]),
+  bot([
+    { kind: "text", text: "Your Trail Supply order has shipped with Parcel Post." },
+    trailOrder({
+      stage: "in_transit",
+      arrival: "2026-12-29",
+      carrier: "Parcel Post",
+      trackingHref: "https://parcelpost.example.test/track/1",
+    }),
+  ]),
+  bot([
+    shipmentCard(
+      "Peak Outfitters",
+      "peakoutfitters.example.test",
+      [["Trail tumbler 30 oz with straw lid", "tumbler-2"]],
+      { orderNumber: "PO-7710", stage: "cancelled", arrival: "2026-12-30" },
+    ),
+  ]),
+];
+
+export const productChats = <M>(user: (text: string) => M, bot: (blocks: MessageBlock[]) => M) => [
+  { id: "restock", label: "Restock", messages: restockChat(user, bot) },
+  { id: "shipments", label: "Shipments", messages: shipmentChat(user, bot) },
+];

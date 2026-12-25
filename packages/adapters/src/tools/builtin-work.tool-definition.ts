@@ -464,6 +464,16 @@ export const workTools: ConnectorTool[] = [
     },
   },
   {
+    name: "schedule_sooner",
+    description:
+      "Bring this repeating routine's next run forward, once, to this many minutes from now (60 or more). Its usual schedule applies again after that run.",
+    inputSchema: {
+      type: "object",
+      properties: { minutes: { type: "integer" } },
+      required: ["minutes"],
+    },
+  },
+  {
     name: "end_call",
     description:
       "End the current voice call. Call this when the user asks to hang up or end the call, or the conversation is clearly finished. Your farewell is spoken as the call ends, so do not also say goodbye in text; finish any remaining work in chat afterwards.",

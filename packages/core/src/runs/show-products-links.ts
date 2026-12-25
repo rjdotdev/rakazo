@@ -6,11 +6,13 @@ export const HTTP_LINK = /^https?:\/\//i;
 /** The addresses a show_products call writes into its photos and links, as the tool accepts them. */
 export function productLinks(args: Record<string, unknown>): string[] {
   const items = Array.isArray(args.items) ? args.items : [];
+  const shipment = args.shipment as { trackingHref?: unknown } | null | undefined;
   return items
     .flatMap((item: Record<string, unknown> | null) => [
       item?.href,
       item?.orderHref,
       ...(Array.isArray(item?.images) ? item.images : []),
     ])
+    .concat(shipment?.trackingHref)
     .filter((link): link is string => typeof link === "string" && !!cloudAgentHttpsUrl(link));
 }

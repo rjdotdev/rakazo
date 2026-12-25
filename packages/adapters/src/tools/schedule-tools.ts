@@ -81,7 +81,7 @@ export function filterBuiltinToolsForRun<T extends { name: string }>(
 ): T[] {
   return runTrigger === "routine"
     ? tools.filter((tool) => !ROUTINE_RUN_HIDDEN_TOOLS.has(tool.name))
-    : tools;
+    : tools.filter((tool) => tool.name !== "schedule_sooner");
 }
 
 /** Keep cross-bot messaging thread-specific while exposing schedules in DMs and groups. */

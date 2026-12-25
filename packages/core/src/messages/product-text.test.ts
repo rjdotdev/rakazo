@@ -135,6 +135,31 @@ describe("productTextLines", () => {
     ]);
     expect(productTextLines(block, { links: false })).toEqual(["Shoe"]);
   });
+
+  it("adds a shipment's line, with no date once cancelled", () => {
+    const lines = (shipment: object) =>
+      productTextLines({
+        kind: "products",
+        items: [{ title: "Shoe", images: [] }],
+        shipment,
+      });
+    expect(
+      lines({
+        orderNumber: "7",
+        stage: "in_transit",
+        arrival: "2026-12-29",
+        carrier: "Parcel Post",
+        trackingHref: "https://track.example.test/7",
+      }),
+    ).toEqual([
+      "Shoe",
+      "Shipment: in transit, arrives 2026-12-29, Parcel Post, order 7 (track: https://track.example.test/7)",
+    ]);
+    expect(lines({ stage: "cancelled", arrival: "2026-12-29" })).toEqual([
+      "Shoe",
+      "Shipment: cancelled",
+    ]);
+  });
 });
 
 describe("productRestockCard", () => {

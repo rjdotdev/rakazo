@@ -531,6 +531,7 @@ export const fileTools: ToolHandlers = {
     };
     const safeNumber = (value: number | undefined) =>
       value === undefined || containsSecret(value, secrets) ? undefined : value;
+    const { shipment } = parsed.data;
     const items = parsed.data.items.map(
       ({
         title,
@@ -554,7 +555,7 @@ export const fileTools: ToolHandlers = {
           store: clean(store),
           // Cards offer to buy a linked item with no order page, so an item already ordered whose
           // order page is dropped loses its link too rather than offer a second purchase.
-          href: orderHref?.trim() && !order ? undefined : safeUrl(href),
+          href: shipment || (orderHref?.trim() && !order) ? undefined : safeUrl(href),
           orderHref: order,
           isHotel,
           images: [
@@ -570,14 +571,22 @@ export const fileTools: ToolHandlers = {
     // Drop items left without a safe listing or photo,
     // and any whose clean fields still join into a secret in the line text readers show.
     const usable = items.flatMap((item) => {
-      if (!item.href && !item.orderHref && !item.images.length) return [];
+      if (!shipment && !item.href && !item.orderHref && !item.images.length) return [];
       const checked = ProductItemSchema.safeParse(item);
       return checked.success &&
         !containsSecret(productTextLines({ kind: "products", items: [checked.data] }), secrets)
         ? [checked.data]
         : [];
     });
-    const checked = ProductsInputSchema.safeParse({ items: usable });
+    const checked = ProductsInputSchema.safeParse({
+      items: usable,
+      shipment: shipment && {
+        ...shipment,
+        orderNumber: clean(shipment.orderNumber),
+        carrier: clean(shipment.carrier),
+        trackingHref: safeUrl(shipment.trackingHref),
+      },
+    });
     if (!checked.success)
       return call.finish({
         error: usable.length

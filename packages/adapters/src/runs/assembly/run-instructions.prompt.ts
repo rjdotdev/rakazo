@@ -1,5 +1,9 @@
 import { escapePromptData, FLEET_WRITE_TOOL_NAMES } from "@rakazo/contracts";
-import { runReadsThreadHistory, toolRequiresExplicitApproval } from "@rakazo/core";
+import {
+  ORDER_TRACKING_RULES,
+  runReadsThreadHistory,
+  toolRequiresExplicitApproval,
+} from "@rakazo/core";
 import { MODEL_CANNOT_SEE_MESSAGE } from "../../models/model-vision.prompt.js";
 import { SCHEDULE_TOOL_NAMES } from "../../tools/schedule-tools.js";
 import type { UserComputerState } from "../tools/run-tools-user-computer.js";
@@ -327,6 +331,8 @@ function scratchpadClause(disabled?: ReadonlySet<string>): string | undefined {
 const FOLLOW_UP_INSTRUCTION =
   "Do not wait to be asked about open loops. When something is left open until a known time, you may schedule_create one one-shot follow-up for then that checks the scratchpad item and stays silent if it is done, and record the follow-up's routineId in that item's notes. When the item is resolved, complete it and schedule_cancel its follow-up. Never follow up on something the user declined.";
 
+const ORDER_TRACKING_INSTRUCTION = `Track each order you place or the user asks you to track, no others. With nowhere to check it, ask for the link and create nothing yet. Else, before reading any page, unless schedule_list has it, schedule_create a daily routine named for store and order number, endAt in 60 days. For an order you just placed, show it before creating the routine. Write its prompt once, from what you know now: items, known photo links, store, order number, page, then these rules word for word: "${ORDER_TRACKING_RULES}" Edit it only to add a better link the user sends, before opening that link. Always show the user the order with show_products and its shipment.`;
+
 function spawnBotClause(disabled?: ReadonlySet<string>): string | undefined {
   if (!builtinOffered(disabled, "spawn_bot")) return undefined;
   const demo = builtinOffered(disabled, "run_subagent") ? " Do not run_subagent to demo it." : "";
@@ -407,6 +413,9 @@ function toolUsageLine(parts: {
       : undefined,
     scratchpadClause(disabled),
     parts.followUpsOffered ? FOLLOW_UP_INSTRUCTION : undefined,
+    parts.followUpsOffered && builtinOffered(disabled, "show_products")
+      ? ORDER_TRACKING_INSTRUCTION
+      : undefined,
     builtinOffered(disabled, "request_takeover")
       ? "Use request_takeover when the user must provide protected input or human judgment, or operate the screen."
       : undefined,

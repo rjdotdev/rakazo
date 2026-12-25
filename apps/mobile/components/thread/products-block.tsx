@@ -371,7 +371,7 @@ function ProductMeta({ item, tokens }: { item: ProductItem; tokens: ColorTokens 
 }
 
 /** The store's site icon, or its first letter when there is none. */
-function StoreMark({
+export function StoreMark({
   item,
   size,
   radius,

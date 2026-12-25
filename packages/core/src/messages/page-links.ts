@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, ProductItem, Shipment } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
@@ -154,9 +154,24 @@ export function uniquePages<T extends { id: string }>(pages: readonly T[]): T[] 
   return pages.filter((page) => !seen.has(page.id) && Boolean(seen.add(page.id)));
 }
 
+type FoldingCard =
+  | { pageId: string; version: number }
+  | { items: readonly ProductItem[]; shipment?: Shipment };
+
+/** What later cards replace: a page, or an order by its exact store and number when it has both. */
+function cardSubject(card: FoldingCard): string {
+  if ("pageId" in card) return card.pageId;
+  const store = card.items[0]?.store;
+  const orderNumber = card.shipment?.orderNumber;
+  return store && orderNumber ? JSON.stringify([store, orderNumber]) : "";
+}
+
+const cardId = (messageId: string, card: FoldingCard) =>
+  `${messageId}:${"pageId" in card ? card.version : "order"}`;
+
 /**
- * Each page's newest card in a thread, as `messageId:version`. `ownerOf` names the message a
- * card is drawn under where page-only messages fold into the reply after them.
+ * Each page's and order's newest card in a thread, as `messageId:version`. `ownerOf` names the
+ * message a card is drawn under where page-only messages fold into the reply after them.
  */
 export function newestPageCards(
   messages: readonly { id: string; blocks: readonly MessageBlock[] }[],
@@ -165,24 +180,26 @@ export function newestPageCards(
   const newest = new Map<string, string>();
   for (const message of messages) {
     for (const block of message.blocks) {
-      if (block.kind === "page")
-        newest.set(block.pageId, `${ownerOf(message.id)}:${block.version}`);
+      if (block.kind !== "page" && block.kind !== "products") continue;
+      const subject = cardSubject(block);
+      if (subject) newest.set(subject, cardId(ownerOf(message.id), block));
     }
   }
   return newest;
 }
 
 /**
- * Whether a later card in the same thread shows this page, so this one reads "Updated below".
+ * Whether a later card in the same thread shows this page or order, so this one reads "Updated
+ * below".
  * A newer version saved with no card here, such as a routine's refresh, does not count.
  */
 export function pageCardSuperseded(
   newest: ReadonlyMap<string, string>,
   messageId: string,
-  block: { pageId: string; version: number },
+  card: FoldingCard,
 ): boolean {
-  const latest = newest.get(block.pageId);
-  return latest !== undefined && latest !== `${messageId}:${block.version}`;
+  const latest = newest.get(cardSubject(card));
+  return latest !== undefined && latest !== cardId(messageId, card);
 }
 
 /** The newest card for the page: a reply to it gives the bot an id that outlives renames. */

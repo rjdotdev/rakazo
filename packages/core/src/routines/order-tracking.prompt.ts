@@ -1,0 +1,3 @@
+/** The checks run as a routine, which sees little of the chat, so its prompt carries these rules. */
+export const ORDER_TRACKING_RULES =
+  "Read only addresses written here. While this order's latest card in the chat holds, stay silent. Else show a new card with show_products and reply with stage, date, tracking link and, unless in a group or told others can read this chat, any delivery PIN. If the order cannot be read, send no card and no sign-in request; say so in the reply, only if the last result did not. Near delivery use schedule_sooner, hourly once out for delivery. Only if this order's latest card from before this check says delivered or cancelled, schedule_cancel this routine, do nothing else and stay silent.";

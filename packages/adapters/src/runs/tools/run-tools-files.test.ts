@@ -379,6 +379,51 @@ describe("show_products", () => {
     });
   });
 
+  describe("with a shipment", () => {
+    const ship = (args: object) =>
+      fileTools.show_products!(
+        {
+          run,
+          deps: {},
+          secrets: ["synthetic-secret-value"],
+        } as unknown as RunContext,
+        { args, finish: async (result: unknown) => result } as unknown as ToolCall,
+      );
+    const href = "https://shop.example.test/mug";
+
+    it("offers no link to buy the items again", async () => {
+      await ship({
+        items: [{ title: "Mug", href, images: [], store: "Shop" }],
+        shipment: { orderNumber: " 7 ", stage: "in_transit", arrival: "2026-12-29" },
+      });
+      expect(vi.mocked(publishMessage).mock.calls[0]?.[3][0]).toEqual({
+        kind: "products",
+        items: [{ title: "Mug", images: [], store: "Shop" }],
+        shipment: {
+          orderNumber: "7",
+          stage: "in_transit",
+          arrival: "2026-12-29",
+        },
+      });
+    });
+
+    it("drops an unsafe tracking link and redacts secrets", async () => {
+      for (const trackingHref of [
+        "http://track.example.test/7",
+        "https://track.example.test/7?t=synthetic-secret-value",
+      ])
+        await ship({
+          items: [{ title: "Mug", images: [] }],
+          shipment: { stage: "ordered", carrier: "Post synthetic-secret-value", trackingHref },
+        });
+      for (const [, , , blocks] of vi.mocked(publishMessage).mock.calls)
+        expect(blocks[0]).toMatchObject({
+          shipment: { carrier: "Post [redacted]", trackingHref: undefined },
+        });
+      expect(publishMessage).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it("keeps a URL with a malformed escape that holds no secret", async () => {
     const href = "https://shop.example.test/100%/mug";
     await show([{ title: "Mug", href, images }], ["synthetic-secret-value"]);

@@ -361,6 +361,7 @@ const OWN_STATE_RESULT_TOOLS = new Set([
   "schedule_cancel",
   "schedule_create",
   "schedule_list",
+  "schedule_sooner",
   "schedule_update",
   "scratchpad_add",
   "scratchpad_list",
