@@ -61,7 +61,7 @@ export async function workspaceChannelBot(
     MessagingInboundMessage,
     "installationId" | "conversationKey" | "from" | "kind" | "handle" | "replyThreadId"
   > & { workspaceId: string; installationBotId: string },
-): Promise<{ botId: string; conversationKey?: string }> {
+): Promise<{ botId: string; conversationKey?: string; personalBots?: boolean }> {
   const { conversationKey } = event;
   if (!conversationKey) return { botId: event.installationBotId };
   const key = {
@@ -74,7 +74,8 @@ export async function workspaceChannelBot(
     select: { id: true, botId: true, personalBots: true, bot: { select: { archivedAt: true } } },
   });
   if (!channel) return { botId: event.installationBotId, conversationKey };
-  const identity = channel.personalBots
+  const { personalBots } = channel;
+  const identity = personalBots
     ? await prisma.messagingIdentity.findUnique({
         where: { provider_address: { provider: key.provider, address: event.from } },
         select: { userId: true, botId: true, installationId: true },
@@ -121,17 +122,17 @@ export async function workspaceChannelBot(
         taken.count ||
         !(await prisma.externalMessage.findFirst({ where: copy, select: { id: true } }))
       )
-        return { botId: identity.botId, conversationKey: personalKey };
+        return { botId: identity.botId, conversationKey: personalKey, personalBots };
     }
   }
-  if (!channel.bot.archivedAt) return { botId: channel.botId, conversationKey };
+  if (!channel.bot.archivedAt) return { botId: channel.botId, conversationKey, personalBots };
   const moved = await prisma.externalConversation.updateMany({
     where: { ...key, botId: channel.botId },
     data: { botId: event.installationBotId },
   });
   // Moved meanwhile by a bot change: answer as wherever it went.
   return moved.count
-    ? { botId: event.installationBotId, conversationKey }
+    ? { botId: event.installationBotId, conversationKey, personalBots }
     : workspaceChannelBot(prisma, event);
 }
 
@@ -312,15 +313,15 @@ export async function startMessagingRuntime({
     if (event.installationBotId && !event.isDirect) {
       if (!event.installationId || !event.workspaceId) return;
       const { workspaceId, installationBotId } = event;
-      const channel = await workspaceChannelBot(prisma, {
+      const { botId, ...channel } = await workspaceChannelBot(prisma, {
         ...event,
         workspaceId,
         installationBotId,
       });
-      await handleTeamChatInbound(
-        bridgeFor(channel.botId, { id: event.installationId, workspaceId }),
-        { ...event, conversationKey: channel.conversationKey },
-      );
+      await handleTeamChatInbound(bridgeFor(botId, { id: event.installationId, workspaceId }), {
+        ...event,
+        ...channel,
+      });
       return;
     }
     if (

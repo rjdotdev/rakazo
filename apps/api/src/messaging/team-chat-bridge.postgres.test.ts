@@ -658,14 +658,17 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
           teamChat: teamChat(),
           jobs,
           fetchThreadHistory: async (asked) =>
-            history.map((earlier) => ({ ...earlier, conversationKey: asked.conversationKey })),
+            history.map((earlier) => ({
+              ...earlier,
+              conversationKey: asked.conversationKey,
+              conversationId: asked.conversationId,
+              personalBots: asked.personalBots,
+            })),
           providerId: "slack",
           botId: channel.botId,
           workspaceId,
         });
-        const received = await receiving.receive(
-          toTeamChatInbound({ ...event, conversationKey: channel.conversationKey })!,
-        );
+        const received = await receiving.receive(toTeamChatInbound({ ...event, ...channel })!);
         return { botId: channel.botId, ...(await row(received.externalMessageId)) };
       });
     }
@@ -827,23 +830,100 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       }
     });
 
-    it("reads what others wrote in the thread since the person's last message", async () => {
+    it("reads what others wrote in the thread, by name, but not its own answers", async () => {
       const lee = await person();
-      const first = await deliver(lee.from, { handle: handle() });
-      const since = message({
-        eventId: handle(),
+      const replyThreadId = "1700.2";
+      const unlinked = `${workspaceId}:U-unlinked`;
+      await deliver(unlinked, { handle: handle(), replyThreadId });
+      const first = await deliver(lee.from, { handle: handle(), replyThreadId });
+      const [answer, since] = [
+        { senderId: "app", senderName: "Scout", senderIsBot: true, content: "Shall I book it?" },
+        { senderId: "app", senderName: "Iris", senderIsBot: true, content: "Thursday is free." },
+      ].map((post) =>
+        message({ ...post, eventId: handle(), workspaceId, kind: "ambient", replyThreadId }),
+      ) as [TeamChatInboundMessage, TeamChatInboundMessage];
+      const { id: conversationId, thread } = await system.externalConversation.findUniqueOrThrow({
+        where: { id: first.externalConversationId },
+        include: { thread: true },
+      });
+      const { id: sourceMessageId } = await system.message.create({
+        data: {
+          threadId: thread!.id,
+          seq: 1_000,
+          role: "bot",
+          botId: lee.botId,
+          runId: first.runId,
+          blocks: [{ kind: "text", text: answer.content }],
+        },
+      });
+      await system.messagingOutbound.create({
+        data: {
+          idempotencyKey: `external-message:${first.id}`,
+          kind: "team",
+          threadId: `slack~${installationId}:C1:${replyThreadId}`,
+          body: answer.content,
+          status: "sent",
+          providerHandle: answer.eventId.split(":")[1],
+          sourceMessageId,
+        },
+      });
+      const read = async (threadId: string) =>
+        (await system.message.findMany({ where: { threadId } })).map(({ blocks }) =>
+          JSON.stringify(blocks),
+        );
+      const times = (lines: string[], text: string) =>
+        lines.filter((line) => line.includes(text)).length;
+
+      const yes = { handle: handle(), replyThreadId, content: "yes, book it" };
+      await deliver(lee.from, { ...yes, kind: "ambient" }, [answer, since]);
+      const lees = await read(thread!.id);
+      expect(times(lees, answer.content)).toBe(1);
+      expect(times(lees, "Slack message from Iris:")).toBe(1);
+
+      // The question comes first, though only the person's reply is waiting to be judged.
+      const decide = vi.fn(async (_input: { messages: Array<{ content: string }> }) => ({
+        act: false,
+      }));
+      const chat = new TeamChat({
+        prisma: system,
+        events,
+        jobs,
+        judge: { decide },
+        isInstallationActive: async () => true,
+        ambientDebounceMs: 0,
+      });
+      await chat.ambientJob(conversationId);
+      expect(decide.mock.calls[0]?.[0].messages.map(({ content }) => content)).toEqual([
+        "Does that work for me?",
+        answer.content,
+        since.content,
+        yes.content,
+      ]);
+
+      // The channel's bot already knew this thread, but heard none of it.
+      await deliver(unlinked, { handle: handle(), replyThreadId }, [answer, since]);
+      const channel = await system.thread.findFirstOrThrow({
+        where: { externalConversationId: channelId },
+      });
+      const channels = await read(channel.id);
+      expect(times(channels, "Slack message from Scout:")).toBe(1);
+      expect(times(channels, "Slack message from Iris:")).toBe(1);
+    });
+
+    it("answers a tag that a later message's thread history recorded first", async () => {
+      const lee = await person();
+      const tag = { handle: handle(), replyThreadId: "1700.3" };
+      const earlier = message({
+        eventId: tag.handle,
         workspaceId,
         kind: "ambient",
-        replyThreadId: "1700.1",
-        content: "Thursday?",
+        replyThreadId: tag.replyThreadId,
+        senderId: lee.from,
       });
-      await deliver(lee.from, { handle: handle(), kind: "ambient" }, [since]);
-      const { externalConversationId } = first;
-      expect(
-        await system.externalMessage.findFirst({
-          where: { externalConversationId, providerEventId: since.eventId },
-        }),
-      ).toMatchObject({ content: "Thursday?", engagementReason: "thread_history" });
+      await deliver(lee.from, { handle: handle(), replyThreadId: tag.replyThreadId }, [earlier]);
+      await deliver(lee.from, tag);
+      await deliver(lee.from, tag);
+      expect(await runsFor(tag.handle)).toBe(1);
     });
 
     it("lists a personal conversation only for its person", async () => {

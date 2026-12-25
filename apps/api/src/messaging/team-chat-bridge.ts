@@ -7,6 +7,7 @@ import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
   mentionEditFileKey,
+  resolveMessagingThreadId,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
@@ -15,7 +16,7 @@ import {
   voiceTranscriptsFor,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { deadlineSignal, teamChatPrompt, withAbort } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import {
   isUniqueViolation,
@@ -32,11 +33,6 @@ import {
   VOICE_TRANSCRIBE_BUDGET_MS,
 } from "./inbound-attachments.js";
 import type { MessagingReceipts } from "./messaging-receipts.js";
-
-/** Whether a message is for a person's own bot, whose conversation hears only that person. */
-function isPersonal(message: TeamChatInboundMessage): boolean {
-  return message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY);
-}
 
 function messageFields(externalConversationId: string, message: TeamChatInboundMessage) {
   return {
@@ -369,7 +365,7 @@ export class TeamChatBridge {
           const claimed = await tx.externalMessage.updateMany({
             where: {
               id: existing.id,
-              ...(history ? { engagementReason: "thread_history" } : unanswered),
+              ...(history ? { kind: "ambient", status: "ignored" } : unanswered),
             },
             data: live,
           });
@@ -470,7 +466,9 @@ export class TeamChatBridge {
   }
 
   private async backfillThreadHistory(message: TeamChatInboundMessage): Promise<void> {
-    if (!message.replyThreadId) return;
+    // A message that starts its thread has nothing before it.
+    if (!message.replyThreadId || message.eventId.split(":").at(-1) === message.replyThreadId)
+      return;
     const key = JSON.stringify([
       this.deps.providerId,
       message.workspaceId,
@@ -480,11 +478,11 @@ export class TeamChatBridge {
     const pending = this.threadBackfills.get(key);
     if (pending) return pending;
     const fetchThreadHistory = this.deps.fetchThreadHistory;
-    const personal = isPersonal(message);
-    if (!fetchThreadHistory || (message.kind === "ambient" && !personal)) return;
+    const { personalBots } = message;
+    if (!fetchThreadHistory || (message.kind === "ambient" && !personalBots)) return;
     const backfill = (async () => {
-      // A personal conversation does not hear what others wrote since, so it always reads again.
-      if (!personal && (await this.knowsReplyThread(message))) return;
+      // Each bot hears only its own part of such a thread live, so it always reads it again.
+      if (!personalBots && (await this.knowsReplyThread(message))) return;
       const downloadDeadline = Date.now() + 2_000;
       try {
         await this.receiveHistory(await fetchThreadHistory(message), downloadDeadline);
@@ -504,7 +502,7 @@ export class TeamChatBridge {
 
   private async knowsReplyThread(message: TeamChatInboundMessage): Promise<boolean> {
     const replyThreadId = message.replyThreadId;
-    if (!replyThreadId || replyThreadId === message.eventId) return true;
+    if (!replyThreadId) return true;
     const known = await this.deps.prisma.externalMessage.findFirst({
       where: {
         OR: [{ providerEventId: replyThreadId }, { replyThreadId }],
@@ -546,16 +544,31 @@ export class TeamChatBridge {
       },
     });
     const byEvent = new Map(rows.map((row) => [row.providerEventId, row]));
+    // What this conversation's bot posted itself is in its Rakazo thread already.
+    const own = first.personalBots
+      ? await this.deps.prisma.$queryRaw<Array<{ handle: string }>>`
+          SELECT o."providerHandle" AS handle
+          FROM messaging_outbound o JOIN messages m ON m.id = o."sourceMessageId"
+          WHERE m."threadId" = ${conversation.thread.id} AND o."providerHandle" IS NOT NULL
+            AND o."threadId" = ${resolveMessagingThreadId(first.conversationId, first.replyThreadId)}`
+      : [];
+    const mirrored = new Set(own.map(({ handle }) => `${first.workspaceId}:${handle}`));
     for (const [index, message] of messages.entries()) {
       const recorded = byEvent.get(message.eventId);
-      if (!recorded || recorded.threadMessageId) continue;
+      if (!recorded || recorded.threadMessageId || mirrored.has(message.eventId)) continue;
       byEvent.delete(message.eventId);
       const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
         limit: fileLimits[index],
         downloadDeadline,
       });
       await this.deps.teamChat.mirrorTranscript(
-        { ...recorded, externalConversation: conversation },
+        {
+          ...recorded,
+          ...(message.personalBots && {
+            content: teamChatPrompt(this.deps.providerId, recorded.senderName, recorded.content),
+          }),
+          externalConversation: conversation,
+        },
         files,
       );
     }
@@ -601,7 +614,9 @@ export class TeamChatBridge {
         botId: target.id,
         userId: target.userId,
         // Its person's replies without a mention reach the bot too, and it decides on them.
-        ...(isPersonal(message) && { teamChatAmbientEnabled: true }),
+        ...(message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY) && {
+          teamChatAmbientEnabled: true,
+        }),
         thread: { create: { spaceId: target.spaceId, userId: target.userId } },
       },
       update: {

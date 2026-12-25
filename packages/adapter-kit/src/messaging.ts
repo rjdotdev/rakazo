@@ -129,6 +129,8 @@ export interface MessagingInboundMessage {
   mentionsBot?: boolean;
   /** An edit of a message already delivered, sent on because it newly @-mentions the bot. */
   editId?: string;
+  /** Its channel gives each linked person their own bot, so several bots answer in its threads. */
+  personalBots?: boolean;
   /** Team-room workspace/team id when the platform reports one (Slack team_id, …). */
   workspaceId?: string;
   /**
@@ -179,6 +181,8 @@ export interface TeamChatInboundMessage {
   senderId: string;
   senderName: string;
   senderIsBot?: boolean;
+  /** As on the inbound message. */
+  personalBots?: boolean;
   content: string;
   attachments?: MessagingInboundAttachment[];
 }

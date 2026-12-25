@@ -8,7 +8,6 @@ import type {
   TeamChatSendRequest,
   TeamChatSendResult,
 } from "@rakazo/adapter-kit";
-import { PERSONAL_CONVERSATION_KEY } from "@rakazo/db";
 
 /** Map a Chat SDK inbound message into a team-chat event, or null if empty. */
 export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInboundMessage | null {
@@ -38,6 +37,7 @@ export function toTeamChatInbound(event: MessagingInboundMessage): TeamChatInbou
     senderId: event.from,
     senderName: event.fromLabel?.trim() || event.from,
     senderIsBot: event.senderIsBot,
+    personalBots: event.personalBots,
     content,
     ...(event.attachments?.length ? { attachments: event.attachments } : {}),
   };
@@ -84,7 +84,7 @@ export function createMessagingTeamChatHistory(
         before: message.eventId,
         limit: TEAM_CHAT_THREAD_HISTORY_LIMIT,
         // Other people's bots answer in the same thread, all posting through this app.
-        ...(message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY) && { includeOwn: true }),
+        ...(message.personalBots && { includeOwn: true }),
       },
       {
         operationId,
@@ -101,6 +101,7 @@ export function createMessagingTeamChatHistory(
         {
           ...mapped,
           kind: "ambient" as const,
+          personalBots: message.personalBots,
           workspaceId: message.workspaceId,
           conversationKey: message.conversationKey,
           conversationId: message.conversationId,
