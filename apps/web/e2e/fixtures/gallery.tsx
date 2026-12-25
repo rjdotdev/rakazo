@@ -574,6 +574,16 @@ const working: Scenario = {
         prUrl: "https://example.test/pull/42",
       },
     ]),
+    bot([
+      {
+        kind: "cloud_agent",
+        agentId: "cloud-3",
+        title: "Record the new checkout",
+        status: "finished",
+        url: "https://example.test/agents/cloud-3",
+        missingFiles: { count: 4, names: ["checkout.webm", "logo.svg", "trace.har"] },
+      },
+    ]),
     bot(
       [
         {

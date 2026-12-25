@@ -45,6 +45,9 @@ export interface CloudAgentFile {
   path: string;
   /** In bytes, when the provider lists it. */
   size?: number;
+  /** The report's name fits several files, so none of them is known to be the one it means. */
+  ambiguous?: boolean;
+  /** A new download each time. */
   read(maxBytes: number): Promise<Uint8Array>;
 }
 

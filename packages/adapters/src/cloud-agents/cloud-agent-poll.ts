@@ -1,17 +1,21 @@
+import { posix } from "node:path";
 import type {
   AdapterContext,
   BackgroundJobPayloads,
+  CloudAgentFile,
   CloudAgentProvider,
   CloudAgentSnapshot,
 } from "@rakazo/adapter-kit";
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
-import type { MessageBlock } from "@rakazo/contracts";
+import type { CloudAgentMissingFiles, MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import {
   cloudAgentHttpsUrl,
   deadlineSignal,
   inferAttachmentMimeType,
   mapConcurrent,
+  ResponseTooLargeError,
+  truncatePlainText,
   withAbort,
 } from "@rakazo/core";
 import type { CloudAgent, HeldLease } from "@rakazo/db";
@@ -43,9 +47,13 @@ const FILES_MS = 2 * 60_000;
 const MAX_FILES = 10;
 /** One stalled file leaves room for the rest, and each file being copied is held in memory. */
 const FILES_AT_ONCE = 3;
+/** What a card has room to name. */
+const MISSING_NAMES = 3;
+const MISSING_NAME_LENGTH = 60;
 
 type Polled = CloudAgent & { lease: HeldLease };
 type FileBlock = Extract<MessageBlock, { kind: "image" | "file" }>;
+type CopiedFiles = { files: FileBlock[]; missing?: CloudAgentMissingFiles };
 
 /** Reconcile one persisted intent. A lease serializes remote mutations across workers. */
 export async function pollCloudAgent(
@@ -179,7 +187,7 @@ async function reconcile(deps: CloudAgentDeps, agent: Polled, provider: CloudAge
       }
       // The run may have ended by itself before the stop reached it.
       const files =
-        pending || abandoned ? [] : await saveFiles(deps, agent, provider, snapshot, card);
+        pending || abandoned ? undefined : await saveFiles(deps, agent, provider, snapshot, card);
       await finishPoll(
         deps,
         agent,
@@ -325,51 +333,58 @@ function startedData(provider: CloudAgentProvider, snapshot: CloudAgentSnapshot)
   return provider.files && snapshot.status !== "cancelled" ? { ...data, status: "running" } : data;
 }
 
-/** Copy the files an ended run's report cites. One that cannot be copied is left out. */
+/** Copy the files an ended run's report names, and say which could not be copied. */
 async function saveFiles(
   deps: CloudAgentDeps,
   agent: Polled,
   provider: CloudAgentProvider,
   snapshot: CloudAgentSnapshot,
   card: { id: string; runId: string | null; thread: { groupId: string | null } },
-): Promise<FileBlock[]> {
+): Promise<CopiedFiles | undefined> {
   const { artifacts } = deps;
   const { runId } = card;
-  if (!artifacts || !runId || !provider.files || !snapshot.report) return [];
-  if (snapshot.status === "running" || snapshot.status === "cancelled") return [];
+  if (!artifacts || !runId || !provider.files || !snapshot.report) return;
+  if (snapshot.status === "running" || snapshot.status === "cancelled") return;
   // A stop pressed after the run's end was recorded finds its files already shown.
-  if (agent.status !== "running") return [];
+  if (agent.status !== "running") return;
   const { spaceId, userId, botId } = agent;
   const owner = { operationId: agent.id, spaceId, userId, botId };
   const signal = deadlineSignal(FILES_MS, agent.lease.signal);
-  const cited = await provider
+  const named = await provider
     .files(snapshot.id, snapshot.report, { ...owner, traceId: agent.id, signal })
     .catch((error: unknown) => {
       if (agent.errorCount < 3 && !(error instanceof CloudAgentRequestRejected)) throw error;
       getLogger().warn("cloud agent files not listed");
-      return [];
+      return undefined;
     });
+  if (!named) return { files: [], missing: { names: [] } };
   const rank = (type: string) =>
     type.startsWith("image/") ? 0 : type.startsWith("video/") ? 1 : 2;
-  const files = cited
+  const files = named
     .flatMap((file) => {
       const type = inferAttachmentMimeType(file.path);
       const maxBytes =
         type === "video/mp4"
           ? GENERATED_VIDEO_MAX_BYTES
           : (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES);
-      return type && (file.size ?? 0) <= maxBytes ? [{ ...file, type, maxBytes }] : [];
+      return type && !file.ambiguous && (file.size ?? 0) <= maxBytes
+        ? [{ file, type, maxBytes }]
+        : [];
     })
     .sort((a, b) => rank(a.type) - rank(b.type))
     .slice(0, MAX_FILES);
   // Downloads overlap but saves take turns, so a chat cleared during one save stops the rest.
   let saving: Promise<unknown> = Promise.resolve();
-  const saved = await mapConcurrent(files, FILES_AT_ONCE, async (file) => {
+  const copied = new Set<CloudAgentFile>();
+  const saved = await mapConcurrent(files, FILES_AT_ONCE, async ({ file, maxBytes }) => {
     try {
-      const bytes = await file.read(file.maxBytes);
+      const bytes = await file.read(maxBytes).catch((error: unknown) => {
+        if (error instanceof ResponseTooLargeError) throw error;
+        return file.read(maxBytes);
+      });
       const attached = saving.then(() =>
         attachWorkspaceFileToThread(
-          { ...deps, artifacts, maxUploadSizeBytes: file.maxBytes },
+          { ...deps, artifacts, maxUploadSizeBytes: maxBytes },
           {
             ...owner,
             groupId: card.thread.groupId ?? undefined,
@@ -386,14 +401,29 @@ async function saveFiles(
         ),
       );
       saving = Promise.allSettled([attached]);
-      return [(await withAbort(attached, signal)).block];
+      const { block } = await withAbort(attached, signal);
+      copied.add(file);
+      return [block];
     } catch {
       // The error can hold a signed link, so only the failure is logged.
       getLogger().warn("cloud agent file not copied");
       return [];
     }
   });
-  return saved.flat();
+  const missing = named.filter((file) => !copied.has(file));
+  return {
+    files: saved.flat(),
+    ...(missing.length ? { missing: missingFiles(missing) } : {}),
+  };
+}
+
+function missingFiles(files: CloudAgentFile[]): CloudAgentMissingFiles {
+  const names = files.slice(0, MISSING_NAMES).map(({ path }) => {
+    const name = posix.basename(path);
+    const cut = truncatePlainText(name, MISSING_NAME_LENGTH);
+    return cut === name ? name : `${cut}…`;
+  });
+  return { count: files.length, names };
 }
 
 function rejectedStatus(error: CloudAgentRequestRejected) {
@@ -424,7 +454,7 @@ async function finishPoll(
   agent: Polled,
   data: Prisma.CloudAgentUpdateManyMutationInput,
   abandoned = false,
-  files: FileBlock[] = [],
+  { files, missing }: CopiedFiles = { files: [] },
 ) {
   const committed = await deps.prisma.$transaction(async (tx) => {
     // Same lock order as clearing chat: thread first, then message/run changes.
@@ -484,15 +514,15 @@ async function finishPoll(
     let seq: number | undefined;
     let wakeRunId: string | undefined;
     if (message && !detached) {
-      const nextBlock = cloudAgentBlock(saved);
-      const cardFiles = saved.generation === 0 ? files : [];
-      const next = changeMessageBlocks(message, (block) =>
-        block.kind === "cloud_agent" &&
-        block.agentId === agent.id &&
-        JSON.stringify(block) !== JSON.stringify(nextBlock)
-          ? nextBlock
-          : block,
-      );
+      const first = saved.generation === 0;
+      let nextBlock = cloudAgentBlock(saved);
+      const cardFiles = first ? files : [];
+      const next = changeMessageBlocks(message, (block) => {
+        if (block.kind !== "cloud_agent" || block.agentId !== agent.id) return block;
+        const missingFiles = first ? missing : block.missingFiles;
+        if (missingFiles) nextBlock = { ...nextBlock, missingFiles };
+        return JSON.stringify(block) === JSON.stringify(nextBlock) ? block : nextBlock;
+      });
       if (next) {
         const stored = [...next.stored, ...cardFiles];
         await tx.message.update({ where: { id: message.id }, data: { blocks: stored } });
@@ -519,21 +549,25 @@ async function finishPoll(
         });
         seq = event.seq;
       }
-      // A follow-up's card is far up the chat. One message per file, as history expects.
-      if (saved.generation > 0 && message.runId)
-        for (const file of files) {
+      // A follow-up's card is far up the chat. One message per block, as history expects.
+      if (!first && message.runId) {
+        const blocks: MessageBlock[] = missing
+          ? [...files, { ...cloudAgentBlock(saved), missingFiles: missing }]
+          : files;
+        for (const block of blocks) {
           const run = { ...agent, id: message.runId };
           const posted = await persistMessageInTransaction(
             tx,
             run,
             "bot",
-            [file],
+            [block],
             undefined,
             undefined,
             true,
           );
           seq = posted.eventSeq;
         }
+      }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
         const task = await tx.task.create({

@@ -12,6 +12,7 @@ import type {
 import { CloudAgentRequestRejected, CloudAgentRetryLater } from "@rakazo/adapter-kit";
 import { z } from "zod";
 import { fetchSafeWebBytes, readBodyCapped } from "../../../web/web-ssrf.js";
+import { namedFiles } from "./named-files.js";
 
 const agentSchema = z.object({
   id: z.string().min(1),
@@ -180,30 +181,28 @@ export class CursorCloudAgentProvider implements CloudAgentProvider {
       await this.request("GET", base, undefined, context.signal),
     );
     // Reports name a file by its place on the agent's machine, which ends in the listed path.
-    return items
-      .filter((item) => report.includes(item.path))
-      .map((item) => ({
-        path: item.path,
-        size: item.sizeBytes,
-        read: async (maxBytes) => {
-          const { url } = downloadSchema.parse(
-            await this.request(
-              "GET",
-              `${base}/download?path=${encodeURIComponent(item.path)}`,
-              undefined,
-              context.signal,
-            ),
-          );
-          // The link is signed on its own and leads to another host, so it never gets the key.
-          const file = await fetchSafeWebBytes(url, {
-            fetch: this.fetchImpl,
-            maxBytes,
-            timeoutMs: DOWNLOAD_TIMEOUT_MS,
-            signal: context.signal,
-          });
-          return file.body;
-        },
-      }));
+    return namedFiles(report, items).map(({ sizeBytes, ...item }) => ({
+      ...item,
+      size: sizeBytes,
+      read: async (maxBytes) => {
+        const { url } = downloadSchema.parse(
+          await this.request(
+            "GET",
+            `${base}/download?path=${encodeURIComponent(item.path)}`,
+            undefined,
+            context.signal,
+          ),
+        );
+        // The link is signed on its own and leads to another host, so it never gets the key.
+        const file = await fetchSafeWebBytes(url, {
+          fetch: this.fetchImpl,
+          maxBytes,
+          timeoutMs: DOWNLOAD_TIMEOUT_MS,
+          signal: context.signal,
+        });
+        return file.body;
+      },
+    }));
   }
 
   private async agent(id: string, signal: AbortSignal) {

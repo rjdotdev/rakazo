@@ -2,7 +2,8 @@ import { Trans } from "@lingui/react/macro";
 import { useExternalLinkOpener } from "@rakazo/chat-ui/web";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl } from "@rakazo/core";
-import { Badge } from "@rakazo/ui-web";
+import { missingFilesText } from "@rakazo/i18n/missing-files";
+import { Badge, buttonVariants } from "@rakazo/ui-web";
 import type { MouseEvent } from "react";
 import { BuiCard } from "../ai/primitives";
 
@@ -14,16 +15,15 @@ export function CloudAgentCard({
   const { open, dialog } = useExternalLinkOpener();
   const prHref = cloudAgentHttpsUrl(block.prUrl);
   const href = prHref ?? cloudAgentHttpsUrl(block.url);
+  const agentHref = cloudAgentHttpsUrl(block.url);
+  const missing = block.missingFiles && missingFilesText(block.missingFiles);
   const hold = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.button !== 0 && event.button !== 1) return;
     event.preventDefault();
-    if (href) open(href);
+    open(event.currentTarget.href);
   };
   const content = (
-    <BuiCard
-      className="flex w-80 max-w-full flex-col gap-2 border border-border px-4 py-3 text-body text-foreground"
-      data-testid="cloud-agent-card"
-    >
+    <div className="flex flex-col gap-2 px-4 py-3">
       <div className="flex items-start justify-between gap-3">
         <span className="min-w-0 font-medium wrap-anywhere" dir="auto">
           {block.title}
@@ -60,23 +60,55 @@ export function CloudAgentCard({
           {block.branch}
         </span>
       ) : null}
-    </BuiCard>
+    </div>
   );
-  return href ? (
+  return (
     <>
-      <a
-        href={href}
-        target="_blank"
-        rel="noreferrer"
-        className="block max-w-full no-underline"
-        onClick={hold}
-        onAuxClick={hold}
+      <BuiCard
+        className="w-80 max-w-full border border-border text-body text-foreground"
+        data-testid="cloud-agent-card"
       >
-        {content}
-      </a>
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noreferrer"
+            className="block no-underline"
+            onClick={hold}
+            onAuxClick={hold}
+          >
+            {content}
+          </a>
+        ) : (
+          content
+        )}
+        {missing ? (
+          <div
+            className="flex flex-col items-start gap-1 border-t border-border px-4 py-3"
+            data-testid="cloud-agent-missing-files"
+          >
+            <span>{missing.label}</span>
+            {missing.names ? (
+              <span className="line-clamp-3 wrap-anywhere text-muted-foreground" dir="auto">
+                {missing.names}
+              </span>
+            ) : null}
+            {agentHref ? (
+              <a
+                href={agentHref}
+                target="_blank"
+                rel="noreferrer"
+                className={buttonVariants({ variant: "link", size: "sm", className: "px-0" })}
+                onClick={hold}
+                onAuxClick={hold}
+              >
+                {missing.open}
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+      </BuiCard>
       {dialog}
     </>
-  ) : (
-    content
   );
 }

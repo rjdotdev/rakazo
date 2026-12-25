@@ -748,6 +748,9 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await names()).toEqual(["cloud_agent", ...files]);
     });
 
+    const missingOf = (row: { blocks: unknown }) =>
+      (row.blocks as Array<{ missingFiles?: unknown }>).map((block) => block.missingFiles);
+
     /** Stands in for the copy's two minutes, which end when the test says so. */
     function copyLimit() {
       const limit = new AbortController();
@@ -771,7 +774,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       });
 
     it("ends the run once when a download outlasts the copy's limit", async () => {
-      const { h, id, end, names } = await launched();
+      const { h, id, end, message, names } = await launched();
       const limit = copyLimit();
       h.connection.provider = stalling(h, limit.end);
       try {
@@ -782,6 +785,7 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       await h.poll(id);
       expect(await h.state(id)).toMatchObject(ended);
       expect(await names()).toEqual(["cloud_agent"]);
+      expect(missingOf(await message())[0]).toEqual({ count: 1, names: ["stalled.png"] });
       expect(await h.wakes()).toHaveLength(1);
     });
 
@@ -821,6 +825,101 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(0);
       expect(await names()).toEqual(["cloud_agent"]);
     }, 10_000);
+
+    it.each([
+      ["has an unsupported type", "demo.webm", "demo.webm"],
+      ["is too large", "large.png", "large.png"],
+      ["fails to download", "broken.png", "broken.png"],
+      ["fails to save", "unsaved.png", "unsaved.png"],
+      ["shares its name with another", "one/same.png", "same.png"],
+      ["has a very long name", `${"n".repeat(70)}.svg`, `${"n".repeat(60)}…`],
+    ])("says on the card that a file is missing when it %s", async (_why, file, shown) => {
+      const { h, id, message, names } = await launched();
+      Object.assign(h.deps, { maxUploadSizeBytes: bytes.byteLength });
+      h.connection.provider = failing(h, "broken.png", 500);
+      vi.mocked(h.deps.artifacts.put).mockImplementation(async ({ name }) => {
+        if (name === "unsaved.png") throw new Error("Storage unavailable");
+        return { id: randomUUID(), hash: "test" };
+      });
+      h.wire.complete((await h.state(id)).remoteId!, {
+        report: `${cite("shot.png")}\nand ${file.split("/").at(-1)}`,
+        artifacts: {
+          "artifacts/shot.png": bytes,
+          [`artifacts/${file}`]: file === "large.png" ? new Uint8Array(9) : bytes,
+          "artifacts/two/same.png": bytes,
+        },
+      });
+      await h.poll(id);
+      expect(await names()).toEqual(["cloud_agent", "shot.png"]);
+      expect(missingOf(await message())[0]).toEqual({ count: 1, names: [shown] });
+      expect(await h.wakes()).toHaveLength(1);
+    });
+
+    it("counts every file past the cap and names the first few", async () => {
+      const { end, message } = await launched();
+      await end(Array.from({ length: 14 }, (_, index) => `shot-${index}.png`));
+      expect(missingOf(await message())[0]).toEqual({
+        count: 4,
+        names: ["shot-10.png", "shot-11.png", "shot-12.png"],
+      });
+    });
+
+    it("gives no number when the files could not be listed", async () => {
+      const { h, end, message } = await launched();
+      h.connection.provider = failing(h, "/artifacts", 404);
+      await end(["shot.png"]);
+      expect(missingOf(await message())).toEqual([{ names: [] }]);
+    });
+
+    it("keeps each run's missing files apart, a follow-up's after its own files", async () => {
+      const { h, id, end, message } = await launched();
+      await end(["first.webm"]);
+      await h.tool("reply", { id, prompt: "Again" });
+      await h.poll(id);
+      const first = { count: 1, names: ["first.webm"] };
+      expect((await message()).blocks).toMatchObject([{ status: "running", missingFiles: first }]);
+      await end(["second.svg", "shot.png"]);
+      const rows = await asSystem(prisma).message.findMany({
+        where: { threadId: h.thread.id },
+        orderBy: { seq: "asc" },
+      });
+      expect(rows.map((row) => row.blocks)).toMatchObject([
+        [{ kind: "cloud_agent", status: "finished", missingFiles: first }],
+        [{ kind: "image", name: "shot.png" }],
+        [
+          {
+            kind: "cloud_agent",
+            status: "finished",
+            missingFiles: { count: 1, names: ["second.svg"] },
+          },
+        ],
+      ]);
+      expect(await h.wakes()).toHaveLength(2);
+    });
+
+    it.each([
+      ["once more after it fails", new Response(null, { status: 500 }), 2],
+      ["only once when it is too large", new Response(new Uint8Array(9)), 1],
+    ])("downloads a file %s", async (_label, first, links) => {
+      const { h, end, names } = await launched();
+      Object.assign(h.deps, { maxUploadSizeBytes: bytes.byteLength });
+      let answer: Response | undefined = first;
+      h.connection.provider = new CursorCloudAgentProvider({
+        apiKey: "fake-key",
+        fetch: async (input, init) => {
+          if (!String(input).startsWith("https://8.8.8.8/") || !answer)
+            return h.wire.fetch(input, init);
+          const response = answer;
+          answer = undefined;
+          return response;
+        },
+      });
+      await end(["shot.png"]);
+      expect(await names()).toEqual(["cloud_agent", ...(links === 2 ? ["shot.png"] : [])]);
+      expect(
+        h.wire.requests.filter((request) => request.path.endsWith("/artifacts/download")),
+      ).toHaveLength(links);
+    });
   });
 
   it("cancels the known follow-up run even when latest agent metadata is stale", async () => {

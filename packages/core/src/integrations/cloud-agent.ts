@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { CloudAgentMissingFiles } from "@rakazo/contracts";
 
 export function cloudAgentHttpsUrl(value: string | null | undefined): string | undefined {
   if (!value) return undefined;
@@ -14,6 +15,7 @@ export function cloudAgentBlockFromPayload(
   payload: Record<string, unknown>,
 ): Extract<MessageBlock, { kind: "cloud_agent" }> {
   const status = payload.status;
+  const missingFiles = CloudAgentMissingFiles.safeParse(payload.missingFiles).data;
   return {
     kind: "cloud_agent",
     agentId: String(payload.agentId ?? ""),
@@ -26,5 +28,6 @@ export function cloudAgentBlockFromPayload(
     ...(payload.branch ? { branch: String(payload.branch) } : {}),
     ...(cloudAgentHttpsUrl(String(payload.prUrl ?? "")) ? { prUrl: String(payload.prUrl) } : {}),
     ...(payload.latestRunId ? { latestRunId: String(payload.latestRunId) } : {}),
+    ...(missingFiles ? { missingFiles } : {}),
   };
 }

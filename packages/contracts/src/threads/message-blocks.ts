@@ -148,6 +148,14 @@ const RoutineUpdateApproval = z.object({
 });
 export type RoutineUpdateApproval = z.infer<typeof RoutineUpdateApproval>;
 
+/** Files a cloud agent named that are not in the chat. No count when the provider listed none. */
+export const CloudAgentMissingFiles = z.object({
+  count: z.number().int().positive().optional(),
+  /** The first few, as plain text the agent chose. */
+  names: z.array(z.string()),
+});
+export type CloudAgentMissingFiles = z.infer<typeof CloudAgentMissingFiles>;
+
 export const MessageBlock = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("text"),
@@ -409,6 +417,7 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     branch: z.string().optional(),
     prUrl: z.string().optional(),
     latestRunId: z.string().optional(),
+    missingFiles: CloudAgentMissingFiles.optional(),
   }),
   z.object({
     kind: z.literal("skill_draft"),

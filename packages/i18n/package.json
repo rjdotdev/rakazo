@@ -28,6 +28,7 @@
     "./member-usage": "./src/account/member-usage.ts",
     "./meeting": "./src/meeting.ts",
     "./meeting-status": "./src/meeting-status.ts",
+    "./missing-files": "./src/missing-files.ts",
     "./model-disconnect": "./src/model-disconnect.ts",
     "./voice": "./src/voice.ts",
     "./model-provider": "./src/model-provider.ts",

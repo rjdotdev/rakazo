@@ -2,10 +2,11 @@ import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, useNativeLinkConfirm } from "@rakazo/chat-ui/native";
 import type { MessageBlock } from "@rakazo/contracts";
 import { cloudAgentHttpsUrl, helperCardState, displayName as safeDisplayName } from "@rakazo/core";
+import { missingFilesText } from "@rakazo/i18n/missing-files";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useEffect, useRef, useState } from "react";
 import type { ViewInstance } from "react-native";
-import { ActivityIndicator, Alert, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -259,16 +260,10 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
     const failed = special.status !== "running" && special.status !== "finished";
     const prHref = cloudAgentHttpsUrl(special.prUrl);
     const href = prHref ?? cloudAgentHttpsUrl(special.url);
+    const agentHref = cloudAgentHttpsUrl(special.url);
+    const missing = special.missingFiles && missingFilesText(special.missingFiles);
     return (
-      <Pressable
-        {...actionProps}
-        onPress={() => {
-          if (href) openLink(href);
-        }}
-        testID="cloud-agent-card"
-        accessibilityRole={href ? "link" : "text"}
-        accessibilityLabel={`${title}: ${statusLabel}`}
-        disabled={!href}
+      <View
         style={{
           width: "90%",
           borderRadius: 18,
@@ -277,29 +272,75 @@ export function SpecialMessageCard(props: SpecialMessageCardProps) {
           paddingVertical: 14,
         }}
       >
-        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
-          <Text style={{ flexShrink: 1, color: tokens.cardForeground, ...typeScale.cardTitle }}>
-            {title}
-          </Text>
-          <Text
+        <Pressable
+          {...actionProps}
+          onPress={() => {
+            if (href) openLink(href);
+          }}
+          testID="cloud-agent-card"
+          accessibilityRole={href ? "link" : "text"}
+          accessibilityLabel={`${title}: ${statusLabel}`}
+          disabled={!href}
+          hitSlop={{ top: 14, bottom: missing ? 0 : 14, left: 16, right: 16 }}
+        >
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: 8 }}>
+            <Text style={{ flexShrink: 1, color: tokens.cardForeground, ...typeScale.cardTitle }}>
+              {title}
+            </Text>
+            <Text
+              style={{
+                color: failed ? tokens.destructive : running ? tokens.warning : tokens.success,
+                ...typeScale.caption,
+              }}
+            >
+              {statusLabel}
+            </Text>
+          </View>
+          {prHref ? (
+            <Text style={{ color: tokens.mutedForeground, marginTop: 8, ...typeScale.secondary }}>
+              {t`Pull request`}
+            </Text>
+          ) : special.branch ? (
+            <Text style={{ color: tokens.mutedForeground, marginTop: 8, ...typeScale.secondary }}>
+              {special.branch}
+            </Text>
+          ) : null}
+        </Pressable>
+        {missing ? (
+          <Pressable
+            {...actionProps}
+            accessible={false}
             style={{
-              color: failed ? tokens.destructive : running ? tokens.warning : tokens.success,
-              ...typeScale.caption,
+              alignItems: "flex-start",
+              gap: 4,
+              marginTop: 14,
+              paddingTop: 14,
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopColor: tokens.border,
             }}
           >
-            {statusLabel}
-          </Text>
-        </View>
-        {prHref ? (
-          <Text style={{ color: tokens.mutedForeground, marginTop: 8, ...typeScale.secondary }}>
-            {t`Pull request`}
-          </Text>
-        ) : special.branch ? (
-          <Text style={{ color: tokens.mutedForeground, marginTop: 8, ...typeScale.secondary }}>
-            {special.branch}
-          </Text>
+            <Text style={{ color: tokens.cardForeground, ...typeScale.secondary }}>
+              {missing.label}
+            </Text>
+            {missing.names ? (
+              <Text
+                numberOfLines={3}
+                style={{ color: tokens.mutedForeground, ...typeScale.secondary }}
+              >
+                {missing.names}
+              </Text>
+            ) : null}
+            {agentHref ? (
+              <NativeActionButton
+                label={missing.open}
+                prominence="plain"
+                size="compact"
+                onPress={() => openLink(agentHref)}
+              />
+            ) : null}
+          </Pressable>
         ) : null}
-      </Pressable>
+      </View>
     );
   }
   if (special.kind === "child_bot") {

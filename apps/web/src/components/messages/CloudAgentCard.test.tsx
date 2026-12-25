@@ -34,7 +34,7 @@ const block = {
   prUrl: "https://git.example.test/org/repo/pull/7",
 } as unknown as Extract<MessageBlock, { kind: "cloud_agent" }>;
 
-async function render() {
+async function render(card = block) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const container = document.createElement("div");
@@ -45,7 +45,7 @@ async function render() {
       <QueryClientProvider client={client}>
         <QueryUserProvider value="user-1">
           <MarkdownLinkPrompt>
-            <CloudAgentCard block={block} />
+            <CloudAgentCard block={card} />
           </MarkdownLinkPrompt>
         </QueryUserProvider>
       </QueryClientProvider>,
@@ -54,6 +54,7 @@ async function render() {
   await vi.waitFor(() => expect(rpcMock.trustedLinkSites.list).toHaveBeenCalled());
   const link = () => container.querySelector("a");
   return {
+    container,
     link,
     async cleanup() {
       await act(async () => root.unmount());
@@ -87,4 +88,19 @@ it("opens a trusted site's link without asking", async () => {
     "noopener,noreferrer",
   );
   await view.cleanup();
+});
+
+it("names missing files as plain text and links to the agent, not its pull request", async () => {
+  rpcMock.trustedLinkSites.list.mockResolvedValue([]);
+  const missingFiles = { count: 5, names: ["<b>demo</b>.webm", "logo.svg"] };
+  const view = await render({ ...block, url: "https://agents.example.test/a", missingFiles });
+  const line = view.container.querySelector('[data-testid="cloud-agent-missing-files"]');
+  expect(line?.textContent).toBe(
+    "5 files could not be copied<b>demo</b>.webm, logo.svg…Open agent",
+  );
+  expect(line?.querySelector("a")?.href).toBe("https://agents.example.test/a");
+  await view.cleanup();
+  const older = await render();
+  expect(older.container.textContent).toBe("Fix the buildfinishedPull request");
+  await older.cleanup();
 });

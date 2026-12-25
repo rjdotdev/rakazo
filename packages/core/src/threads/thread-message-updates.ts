@@ -76,7 +76,12 @@ export function updateCloudAgentMessages<Message extends { id: string; blocks: M
       return {
         ...message,
         blocks: message.blocks.map((existing) =>
-          existing.kind === "cloud_agent" && existing.agentId === agentId ? block : existing,
+          existing.kind === "cloud_agent" &&
+          existing.agentId === agentId &&
+          // A follow-up's card for its missing files is a record of that run, not the live card.
+          (message.id === messageId || !existing.missingFiles)
+            ? block
+            : existing,
         ),
       };
     }
