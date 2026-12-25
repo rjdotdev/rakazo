@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { useOrderPicks } from "@rakazo/chat-ui/order-picks";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { orderRow } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useQuery } from "@tanstack/react-query";
 import { StyleSheet, Text, View } from "react-native";
@@ -30,15 +29,15 @@ export function OrderRows({
   const tokens = useMobileTokens();
   // Only the person's own app reads their saved items; the message never holds them.
   const list = useQuery({ ...rpcQuery("vault/list", {}), enabled: Boolean(onPick) }, queryClient);
-  useOrderPicks({ order, picked, onPick, refused, list });
+  const rowOf = useOrderPicks({ order, picked, onPick, refused, list });
   const row = (key: "card" | "shipTo", label: string) => {
-    // A finished card keeps to the title, also while the list is cached.
-    const found = orderRow((onPick && list.data) || [], order, key, picked);
+    const found = rowOf(key, t`Not named by the bot`);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return onPick && choices.length > 1 ? (
       <MenuPicker
         plain
+        wrap
         label={label}
         disabled={disabled}
         value={value}

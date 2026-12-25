@@ -565,8 +565,8 @@ class FakePurchases:
     def where(self):
         return {"url": "https://shop.example.test/pay", "title": "Pay"}
 
-    def shows_lines(self, lines):
-        return lines == ["1 First Street", "10001"]
+    def shows_address(self, addresses, deadline):
+        return ["1 First Street", "10001"] in addresses
 
     def click(self, box, scrolled):
         # A box below a 713-pixel viewport is out of view, and once scrolled to, what the page shows decides.
@@ -791,14 +791,14 @@ class PurchaseTest(unittest.TestCase):
     def test_purchase_check_says_whether_the_page_shows_the_address(self):
         for lines, shown in ((["1 First Street", "10001"], True), (["9 Work Road"], False)):
             result = page(pays(FakeAgentBrowser())).purchase_check(
-                {"actions": [{"kind": "click", "ref": "e8"}], "address": lines})
+                {"actions": [{"kind": "click", "ref": "e8"}], "addresses": [lines]})
             self.assertIs(result["purchase"]["addressShown"], shown)
         result = page(pays(FakeAgentBrowser())).purchase_check({"actions": [{"kind": "click", "ref": "e8"}]})
         self.assertNotIn("addressShown", result["purchase"])
         # A page that cannot be searched says neither.
-        with patch.object(FakePurchases, "shows_lines", return_value=None):
+        with patch.object(FakePurchases, "shows_address", return_value=None):
             result = page(pays(FakeAgentBrowser())).purchase_check(
-                {"actions": [{"kind": "click", "ref": "e8"}], "address": ["9 Work Road"]})
+                {"actions": [{"kind": "click", "ref": "e8"}], "addresses": [["9 Work Road"]]})
         self.assertNotIn("addressShown", result["purchase"])
 
     def test_one_card_approves_one_purchase_click_of_a_batch(self):
@@ -1048,6 +1048,35 @@ class DesktopPurchaseTest(unittest.TestCase):
 
         found.ask = ask
         self.assertEqual(found.desktop({"enter": True}), shows)
+
+    def test_an_address_is_looked_for_in_every_frame_and_missing_only_when_all_were_read(self):
+        def shown(frames, deadline=float("inf")):
+            """`frames`: what each frame says when asked, by its id."""
+            found, _ = self.purchases({"showsAddress": lambda call: False})
+            page_itself = found.ask
+
+            def ask(session, world, call):
+                if session == "page":
+                    return page_itself(session, world, call)
+                if isinstance(frames[world], Exception):
+                    raise frames[world]
+                return frames[world]
+
+            found.ask = ask
+            listed = [("page", "top", None), *(("other", frame, "top") for frame in frames)]
+            with patch.object(secrets, "all_frames", return_value=listed), \
+                    patch.object(secrets, "world_in", side_effect=lambda client, session, frame: frame):
+                return found.shows_address([["1 First Street", "10001"]], deadline)
+
+        gone = RuntimeError("frame gone")
+        self.assertIs(shown({"card": False, "checkout": True}), True)
+        self.assertIs(shown({"card": False}), False)
+        self.assertIsNone(shown({"card": gone}))
+        self.assertIs(shown({"card": gone, "checkout": True}), True)
+        self.assertIsNone(shown({"checkout": True}, deadline=0.0))
+        found, _ = self.purchases({"showsAddress": False})
+        with patch.object(secrets, "all_frames", side_effect=RuntimeError("too many frames")):
+            self.assertIsNone(found.shows_address([["1 First Street"]], float("inf")))
 
     def test_a_check_that_fails_asks_by_what_the_page_shows_and_an_unreadable_page_asks(self):
         found, _ = self.purchases({"pagePoint": RuntimeError("gone"),

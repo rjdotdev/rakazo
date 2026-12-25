@@ -23,7 +23,7 @@ export type PurchaseApproval = {
   total?: string;
   /** The order lines the page lists above its total, as page text; none when it lists none. */
   items?: Array<{ name: string; amount: string }>;
-  /** Whether the page showed the address the bot says it ships to; absent when it was not searched. */
+  /** Whether the page showed one of the addresses looked for; absent when it was not searched. */
   addressShown?: boolean;
 };
 
@@ -233,8 +233,8 @@ export async function detectPurchase(
   ctx: RunContext,
   name: string,
   args: Record<string, unknown>,
-  /** The lines of the address the order ships to, to look for on the page. */
-  address?: string[],
+  /** Addresses to look for on the page, each as its lines. */
+  addresses?: string[][],
 ): Promise<PurchaseApproval | UncheckedPress | undefined> {
   const probe = purchaseProbe(name, args);
   const { browser } = ctx.providers;
@@ -256,7 +256,7 @@ export async function detectPurchase(
   try {
     ({ purchase: found, dialog } = await browser.purchaseCheck(
       computer,
-      { ...request, ...(address && { address }), signal: ctx.context.signal },
+      { ...request, ...(addresses && { addresses }), signal: ctx.context.signal },
       ctx.context,
     ));
   } catch (error) {

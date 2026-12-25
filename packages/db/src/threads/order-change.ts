@@ -21,7 +21,9 @@ const CardPayment = z.looseObject({ actions: z.array(JsonObject), cardApproval: 
  * address can change shipping and tax, so the total on that card is never paid.
  */
 export function orderAnswerOf(ask: Ask, { card, shipTo }: OrderChange) {
-  if ((card && !ask.order?.card) || (shipTo && !ask.order?.shipTo)) return undefined;
+  const { order } = ask;
+  if ((card && !order?.card) || (shipTo && !order?.shipTo && !order?.shipToUnnamed))
+    return undefined;
   return shipTo ? "deny" : "allow";
 }
 

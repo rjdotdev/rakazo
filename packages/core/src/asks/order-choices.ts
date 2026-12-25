@@ -67,8 +67,12 @@ export function orderRow(
   order: AskOrder,
   key: keyof PickedOrder,
   picked: PickedOrder,
+  /** Stands for the address while the bot named none. */
+  unnamed: string,
 ) {
-  const current = order[key];
+  const current =
+    order[key] ??
+    (key === "shipTo" && order.shipToUnnamed ? { name: "", title: unnamed } : undefined);
   if (!current) return undefined;
   const choices = orderChoices(items, order, key);
   const asked = choices.find(({ name }) => name === current.name) ?? {

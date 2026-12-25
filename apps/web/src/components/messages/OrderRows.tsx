@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { useOrderPicks } from "@rakazo/chat-ui/order-picks";
 import type { AskOrder } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { orderRow } from "@rakazo/core";
 import { OptionSelect } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { useSpaceQueries } from "../../lib/query/query";
@@ -29,10 +28,9 @@ export function OrderRows({
     ...queries.vault.list.queryOptions({ input: {} }),
     enabled: Boolean(onPick),
   });
-  useOrderPicks({ order, picked, onPick, refused, list });
+  const rowOf = useOrderPicks({ order, picked, onPick, refused, list });
   const row = (key: "card" | "shipTo", label: string) => {
-    // A finished card keeps to the title, also while the list is cached.
-    const found = orderRow((onPick && list.data) || [], order, key, picked);
+    const found = rowOf(key, t`Not named by the bot`);
     if (!found) return null;
     const { choices, value, title, pick } = found;
     return (

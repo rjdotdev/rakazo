@@ -401,6 +401,17 @@ export async function browserActFromTool(
   }
 }
 
+/** Why browser_act would refuse these actions as given, so a person is never asked to approve them. */
+export function browserActionsError(value: unknown): string | undefined {
+  try {
+    parseBrowserActions(value);
+    return undefined;
+  } catch (error) {
+    if (error instanceof BrowserToolInputError) return error.message;
+    throw error;
+  }
+}
+
 export function parseBrowserActions(value: unknown): BrowserActInput[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new BrowserToolInputError("browser_act requires at least one action");

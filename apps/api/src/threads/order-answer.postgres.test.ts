@@ -7,7 +7,7 @@ import {
   relabelVaultItem,
   storeBotSecret,
 } from "@rakazo/adapters";
-import type { Actor, MessageBlock, OrderPick } from "@rakazo/contracts";
+import type { Actor, AskOrder, MessageBlock, OrderPick } from "@rakazo/contracts";
 import { encodeCardSecret, encodeContactSecret } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -164,7 +164,9 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
     purchaseApproval: { steps: [1], site: "shop.example.test", label: "Pay", amount: "$20.00" },
   };
 
-  async function waitingCard(asked: { actions: object[] } = request) {
+  const home: Partial<AskOrder> = { shipTo: { name: "home", title: "Home", onPage: true } };
+
+  async function waitingCard(asked: { actions: object[] } = request, address = home) {
     const ids = { spaceId: owner.spaceId, userId: owner.userId, botId, threadId };
     const task = await system.task.create({
       data: { ...ids, prompt: "Buy it", status: "waiting_input" },
@@ -194,7 +196,7 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
         botId,
         site: "shop.example.test",
         card: { name: "visa", title: "Visa ·· 4242" },
-        shipTo: { name: "home", title: "Home", onPage: true },
+        ...address,
       },
       actions: [
         { id: "allow", label: "Allow once" },
@@ -339,6 +341,25 @@ describe.skipIf(!enabled)("answering a payment card with another card or address
       name: "office",
       title: "Sam",
     });
+  });
+
+  it("never pays when an address is picked where the bot named none", async () => {
+    const office = orderAnswer({ shipTo: "office" });
+    const waiting = await waitingCard(request, { shipToUnnamed: true });
+    expect(await waiting.answer(office)).toMatchObject({ status: 200 });
+    expect(await waiting.effect()).toMatchObject({
+      status: "denied",
+      request,
+      result: { code: ORDER_CHANGED, error: expect.stringContaining("office") },
+    });
+    expect(await waiting.block()).toMatchObject({
+      answer: "deny",
+      order: { changed: true, shipTo: { name: "office", title: "Sam" } },
+    });
+    // A card without the row offers no such choice.
+    const silent = await waitingCard(request, {});
+    expect((await silent.answer(office)).status).toBeGreaterThanOrEqual(400);
+    await expectWaiting(silent);
   });
 
   it("takes an empty choice for no answer", async () => {

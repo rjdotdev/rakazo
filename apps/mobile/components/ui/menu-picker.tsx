@@ -106,6 +106,7 @@ export function MenuPicker({
   onPress,
   divider = false,
   plain = false,
+  wrap = false,
   showLabel = true,
   disabled = false,
 }: {
@@ -118,6 +119,8 @@ export function MenuPicker({
   onPress?: () => void;
   divider?: boolean;
   plain?: boolean;
+  /** Shows a long choice whole, on more lines, in the closed row. */
+  wrap?: boolean;
   showLabel?: boolean;
   disabled?: boolean;
 }) {
@@ -140,7 +143,7 @@ export function MenuPicker({
         </Text>
       ) : null}
       <Text
-        numberOfLines={1}
+        numberOfLines={wrap ? undefined : 1}
         style={[
           styles.value,
           plain && { color: tokens.foreground, fontSize: 14 },

@@ -260,7 +260,7 @@ export class ComputerBrowserProvider implements BrowserProvider {
       enter: request.enter,
       points: request.points,
       unplaced: request.unplaced,
-      address: request.address,
+      addresses: request.addresses,
     };
     let live = await this.runLive(computer, probe, context);
     // A busy page often answers the next probe; the probe presses nothing, so one retry is safe.

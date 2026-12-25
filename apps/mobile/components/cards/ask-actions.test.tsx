@@ -194,6 +194,39 @@ it("pays with another saved card, or sends another address back to the bot", asy
   ]);
 });
 
+it("says when the bot named no address, and picking one never pays", async () => {
+  const onAnswer = vi.fn(async (_answer: unknown) => undefined);
+  await act(async () =>
+    root.render(
+      <AskActions
+        actions={[
+          { id: "allow", label: "Allow once" },
+          { id: "deny", label: "Deny" },
+        ]}
+        approval
+        receipt={{ items: [], amount: "$20.00", amountSource: "page" }}
+        order={{ botId: "bot-1", site: "shop.example.test", shipToUnnamed: true }}
+        onAnswer={onAnswer}
+      />,
+    ),
+  );
+  await vi.waitFor(() => expect(container.querySelectorAll("[data-menu]")).toHaveLength(1));
+  const press = (label: string) =>
+    act(async () =>
+      [...container.querySelectorAll<HTMLElement>("button, a")]
+        .find((item) => item.textContent === label)!
+        .click(),
+    );
+  await press("Office · 9 Work Road");
+  await press("Update order");
+  await press("Not named by the bot");
+  await press("Pay $20.00");
+  expect(onAnswer.mock.calls).toEqual([
+    [JSON.stringify({ order: { shipTo: "office" } })],
+    ["allow"],
+  ]);
+});
+
 it("sends one answer for two taps in one instant, and a refused pick as it is saved now", async () => {
   const onAnswer = vi.fn(async (_answer: unknown) => undefined);
   await act(async () =>

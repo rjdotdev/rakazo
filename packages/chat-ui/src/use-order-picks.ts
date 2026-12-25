@@ -1,11 +1,12 @@
 import type { AskOrder, BotSecretMetadata } from "@rakazo/contracts";
 import type { PickedOrder } from "@rakazo/core";
-import { currentPicks } from "@rakazo/core";
+import { currentPicks, orderRow } from "@rakazo/core";
 import { useEffect } from "react";
 
 /**
  * Keeps the card and address picked on a payment card as they are saved now. One saved again since
- * the list was read is refused, so the list is read again once an answer was `refused`.
+ * the list was read is refused, so the list is read again once an answer was `refused`. Returns what
+ * a row of the card shows.
  */
 export function useOrderPicks({
   order,
@@ -27,4 +28,7 @@ export function useOrderPicks({
   useEffect(() => {
     if (refused) void refetch();
   }, [refused, refetch]);
+  // A finished card keeps to the title, also while the list is cached.
+  const items = onPick ? data : [];
+  return (key: keyof PickedOrder, unnamed: string) => orderRow(items, order, key, picked, unnamed);
 }

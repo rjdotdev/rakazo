@@ -22,7 +22,13 @@ function contextWith(
   overrides: Record<string, unknown> = {},
 ) {
   return {
-    deps: {},
+    // An empty Vault.
+    deps: {
+      prisma: {
+        spaceSettingOverride: { findUnique: async () => null },
+        vaultCredential: { findMany: async () => [] },
+      },
+    },
     run: { spaceId: "s", userId: "u" },
     bot: { id: "b" },
     context: { signal: new AbortController().signal },

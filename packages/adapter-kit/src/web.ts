@@ -219,7 +219,7 @@ export interface BrowserPurchase {
   total?: string;
   /** The order lines the page lists above its total, as page text; none when it lists none or is older. */
   items?: BrowserPurchaseItem[];
-  /** Whether the page shows every line of the `address` asked about; absent when it was not searched. */
+  /** Whether the page shows every line of one of the `addresses`; absent when not all of it was searched. */
   addressShown?: boolean;
 }
 
@@ -241,8 +241,8 @@ export interface BrowserPurchaseCheckRequest {
   points?: Array<{ x: number; y: number }>;
   /** A click whose spot cannot be told (the page may have changed under it): the page decides. */
   unplaced?: boolean;
-  /** Address lines to look for on the page. */
-  address?: string[];
+  /** Up to 10 addresses to look for on the page, each as its lines. */
+  addresses?: string[][];
   signal?: AbortSignal;
 }
 
@@ -268,7 +268,7 @@ export type PageBrowserCommand =
       enter?: boolean;
       points?: BrowserPurchaseCheckRequest["points"];
       unplaced?: boolean;
-      address?: string[];
+      addresses?: string[][];
     }
   | {
       command: "hydrate_session";

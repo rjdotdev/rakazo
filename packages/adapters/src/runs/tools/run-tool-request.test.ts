@@ -884,7 +884,7 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
       expect(purchaseCheck).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ address: ["1 First Street", "10001"] }),
+        expect.objectContaining({ addresses: [["1 First Street", "10001"]] }),
         expect.anything(),
       );
       expect(asked.fleetSummary?.order?.shipTo).toEqual({
@@ -896,6 +896,87 @@ describe("prepareToolRequest: a saved login that asks first", () => {
       expect(asked.fleetSummary?.lines.join().includes("address not found on the page")).toBe(
         addressShown === false,
       );
+    });
+
+    it.each([
+      ["shows", true],
+      ["lacks", false],
+      ["was not searched for", undefined],
+    ])("names no contact when the bot did not and the page %s a saved one", async (_how, shown) => {
+      const { db, ctx, request } = await setup();
+      for (const [name, line1] of [
+        ["home", "1 First Street"],
+        ["office", "9 Work Road"],
+      ] as const)
+        await storeBotSecret({
+          prisma: db.prisma,
+          secretStore,
+          scope: owner,
+          destination: { name, origin: "", auth: { type: "contact" } },
+          plaintext: JSON.stringify({ name: "Sam", line1 }),
+        });
+      const purchaseCheck = vi.fn(
+        async (_computer: unknown, { addresses }: { addresses?: string[][] }) => ({
+          purchase: {
+            steps: [0],
+            site: "shop.example.test",
+            label: "Pay",
+            amount: "$20.00",
+            ...(addresses && { addressShown: shown }),
+          },
+        }),
+      );
+      const paying = {
+        ...ctx(),
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const asked = request({ actions: [{ kind: "click", ref: "e2" }] });
+      expect(await prepareToolRequest(paying as never, asked)).toBeUndefined();
+      expect(purchaseCheck).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ addresses: [["1 First Street"], ["9 Work Road"]] }),
+        expect.anything(),
+      );
+      expect(asked.fleetSummary?.order).toEqual(
+        shown ? { botId: "bot-1", site: "shop.example.test", shipToUnnamed: true } : undefined,
+      );
+      expect(asked.fleetSummary?.lines.includes("Ship to: not named by the bot")).toBe(
+        shown === true,
+      );
+      expect(JSON.stringify(asked.fleetSummary)).not.toMatch(/First Street|Work Road|Sam/);
+    });
+
+    it("refuses a card typed without its name before asking", async () => {
+      const { ctx, request } = await setup();
+      const purchaseCheck = vi.fn(async () => ({
+        purchase: { steps: [1], site: "shop.example.test", label: "Pay", amount: "$20.00" },
+      }));
+      const paying = {
+        ...ctx(),
+        providers: { browser: { purchaseCheck } },
+        computer: { pageBrowserAllowed: true, heldForTakeover: false, get: async () => ({}) },
+      };
+      const typing = (named: Record<string, string>) =>
+        request({
+          actions: [
+            { kind: "fill_card", field: "number", ...named },
+            { kind: "click", ref: "e2" },
+          ],
+        });
+      const unnamed = typing({});
+      expect(await prepareToolRequest(paying as never, unnamed)).toMatchObject({
+        error: expect.stringContaining("or card: the name of a saved card"),
+      });
+      expect(unnamed.fleetSummary).toBeUndefined();
+      expect(unnamed.effectRequest).toBeUndefined();
+      expect(purchaseCheck).not.toHaveBeenCalled();
+      const named = typing({ card: "visa", site: "https://shop.example.test" });
+      expect(await prepareToolRequest(paying as never, named)).toBeUndefined();
+      expect(named.fleetSummary?.order?.card?.name).toBe("visa");
+      const bought = typing({ purchase: "purchase-1" });
+      expect(await prepareToolRequest(paying as never, bought)).toBeUndefined();
+      expect(bought.fleetSummary?.title).toBe("Pay on shop.example.test?");
     });
 
     it("refuses a card without a field the payment types before asking", async () => {

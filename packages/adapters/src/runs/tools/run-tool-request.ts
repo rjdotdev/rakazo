@@ -22,6 +22,7 @@ import { prepareAgentConnectionResponse } from "../../bots/agent-connections.js"
 import { childSettingsGiven, prepareChildBotUpdate } from "../../bots/child-bot-settings.js";
 import { listDefaultVoices } from "../../bots/own-bot-settings.js";
 import { argumentGiven } from "../../bots/update-bot-patch.js";
+import { browserActionsError } from "../../browser/browser-tools.js";
 import { validCloudAgentArgs } from "../../cloud-agents/cloud-agent-tools.js";
 import { externalLoginUseRefusal } from "../../credential-providers/external-login-use.js";
 import { preparePhoneUsage } from "../../devices/tools/phone-app-usage.js";
@@ -39,6 +40,7 @@ import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-comput
 import { reachesManagedRoutines } from "../../routines/routine-target.js";
 import { canonicalToolEvents } from "../../routines/routine-triggers.js";
 import { listVaultItems, missingCardFields, vaultItemStem } from "../../secrets/bot-secrets.js";
+import { usableVaultFields } from "../../secrets/vault/vault-access.js";
 import type { VaultCardUse, VaultLoginUse } from "../../secrets/vault/vault-card-use.js";
 import {
   cardUseSites,
@@ -669,6 +671,8 @@ export async function prepareToolRequest(
     } = args;
     const approved = nextApprovedTool === name ? purchaseApprovalOf(given) : undefined;
     args = approved ? { ...rest, purchaseApproval: given } : rest;
+    const malformed = name === "browser_act" ? browserActionsError(rest.actions) : undefined;
+    if (malformed) return refusal("browser_actions_invalid", malformed);
     // A saved card is typed only into the checkout a person approved: the approval names the card
     // and the site, and a replay keeps the one the user saw.
     const wantedCard = name === "browser_act" ? requestedCardUse(rest.actions) : undefined;
@@ -739,7 +743,12 @@ export async function prepareToolRequest(
         ? await savedAddress(ctx, String(rest.shipTo).trim())
         : undefined;
     if (shipTo && "error" in shipTo) return shipTo;
-    const detected = approved ?? (await detectPurchase(ctx, name, rest, shipTo?.address));
+    let detected = approved ?? (await detectPurchase(ctx, name, rest, shipTo && [shipTo.address]));
+    // No contact is named on a call that pays: look again, for any saved one the page shows.
+    if (name === "browser_act" && !approved && !shipTo && typeof detected === "object") {
+      const addresses = await savedAddresses(ctx);
+      if (addresses.length) detected = await detectPurchase(ctx, name, rest, addresses);
+    }
     // A press that could not be checked is never pressed and never asked about, in any approval mode.
     if (typeof detected === "string") return uncheckedPress(detected);
     const purchase = detected;
@@ -773,7 +782,8 @@ export async function prepareToolRequest(
     const { cardUse, fleetSummary } = request;
     // A contact named on a call that pays nothing is not asked about yet.
     const address = purchase && shipTo;
-    if (fleetSummary && (cardUse || address)) {
+    const shipToUnnamed = !shipTo && purchase?.addressShown === true;
+    if (fleetSummary && (cardUse || address || shipToUnnamed)) {
       const onPage = purchase?.addressShown;
       request.fleetSummary = {
         ...fleetSummary,
@@ -783,6 +793,7 @@ export async function prepareToolRequest(
                 `Ship to: ${address.label}${onPage === false ? " (address not found on the page)" : ""}`,
               ]
             : []),
+          ...(shipToUnnamed ? ["Ship to: not named by the bot"] : []),
           ...fleetSummary.lines,
         ],
         order: {
@@ -796,6 +807,7 @@ export async function prepareToolRequest(
               ...(onPage !== undefined && { onPage }),
             },
           }),
+          ...(shipToUnnamed && { shipToUnnamed }),
         },
       };
     }
@@ -860,6 +872,22 @@ async function savedAddress(ctx: RunContext, name: string) {
     label: name === vaultItemStem(title) ? title : `${title} (${name})`,
     address: [line1, ...(postalCode ? [postalCode] : [])],
   };
+}
+
+/** The addresses of the first ten saved contacts this bot may use, never saying whose they are. */
+async function savedAddresses(ctx: RunContext) {
+  const { prisma } = ctx.deps;
+  const contacts = await prisma.vaultCredential.findMany({
+    where: {
+      ...(await usableVaultFields(prisma, ctx.run)),
+      auth: { path: ["type"], equals: "contact" },
+    },
+    select: { name: true },
+    orderBy: { name: "asc" },
+    take: 10,
+  });
+  const found = await Promise.all(contacts.map(({ name }) => savedAddress(ctx, name)));
+  return found.flatMap((saved) => ("address" in saved ? [saved.address] : []));
 }
 
 /** What the model is told when a press could not be checked for a payment, so nothing was pressed. */

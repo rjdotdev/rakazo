@@ -139,6 +139,8 @@ export const AskOrder = z.object({
    * says that the order ships there; absent when the page was not searched for it.
    */
   shipTo: SavedItemChoice.extend({ onPage: z.boolean().optional() }).optional(),
+  /** The bot named no contact, though the page shows the address of a saved one: never which one. */
+  shipToUnnamed: z.literal(true).optional(),
   /** Answered with another address, so nothing was paid and the bot updates the checkout. */
   changed: z.literal(true).optional(),
 });

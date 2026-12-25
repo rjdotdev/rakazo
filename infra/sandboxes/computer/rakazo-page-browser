@@ -1076,8 +1076,9 @@ class PageBrowser:
         actions = args.get("actions") or []
         if not isinstance(actions, list) or len(actions) > 24:
             raise RuntimeError("Expected up to 24 actions")
+        deadline = time.monotonic() + DESKTOP_DEADLINE_SECONDS
         site = self.purchases().site()
-        address = args.get("address")
+        addresses = args.get("addresses")
         steps: list[int] = []
         first: dict[str, Any] | None = None
         for index, step in enumerate(actions):
@@ -1101,7 +1102,7 @@ class PageBrowser:
             dialog = self.open_dialog()
             if dialog:
                 return dialog
-        shown = self.purchases().shows_lines(address) if first and address else None
+        shown = self.purchases().shows_address(addresses, deadline) if first and addresses else None
         purchase = {"steps": steps, "label": first.get("label", ""), "amount": first.get("amount", ""),
                     "amountFrom": first.get("amountFrom", "page"), "reason": first.get("reason"),
                     **({"total": first["total"]} if first and first.get("total") else {}),
@@ -2385,12 +2386,14 @@ PURCHASE_HELPERS = r"""
       return { purchase: control && (typed || !control.matches(":disabled")) ? purchaseOf(control, frame) : null,
         inFrame, scroll: [window.pageXOffset, window.pageYOffset], frames: hasFrames() };
     },
-    // Whether the page's text or fields show every one of these lines, whatever their case and punctuation.
-    showsLines(lines) {
+    // Whether the page's text or fields show every line of one of these addresses, whatever their case and
+    // punctuation.
+    showsAddress(addresses) {
       const plain = (text) => ` ${tidy(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
       const fields = deepInputs().filter((el) => el.type !== "password" && seen(el)).map((el) => el.value);
       const page = plain([document.body?.innerText || "", ...fields].join(" "));
-      return lines.every((line) => plain(line).trim() !== "" && page.includes(plain(line)));
+      return addresses.some((lines) =>
+        lines.every((line) => plain(line).trim() !== "" && page.includes(plain(line))));
     },
     // The same for a node the browser found at a spot inside a frame of this process.
     purchaseOfNode(node, frame = false) {
@@ -2479,13 +2482,27 @@ class Purchases:
                                        "({url: location.href, title: (document.title || '').slice(0, 200)})")
         return {key: str(found.get(key) or "") for key in ("url", "title")} if isinstance(found, dict) else {}
 
-    def shows_lines(self, lines: list[str]) -> bool | None:
-        """Whether the top page shows every one of these address lines, or None when it can't be searched."""
+    def shows_address(self, addresses: list[list[str]], deadline: float) -> bool | None:
+        """Whether the page or a frame in it shows every line of one of these addresses, or None when some of
+        it could not be searched."""
+        call = f"showsAddress({json.dumps(addresses)})"
         try:
-            found = self.ask(self.session, None, f"showsLines({json.dumps(lines)})")
+            if self.ask(self.session, None, call) is True:
+                return True
+            frames = page_secrets.all_frames(self.client, self.session, complete=True)
         except Exception:  # noqa: BLE001
             return None
-        return found if isinstance(found, bool) else None
+        shown: bool | None = False
+        # The first is the page itself, asked above.
+        for session, frame, _ in frames[1:]:
+            if time.monotonic() > deadline:
+                return None
+            try:
+                if self.ask(session, page_secrets.world_in(self.client, session, frame), call) is True:
+                    return True
+            except Exception:  # noqa: BLE001
+                shown = None
+        return shown
 
     def site(self) -> str:
         """The top page's host. Each check starts here, in the world of the document the tab shows now: an

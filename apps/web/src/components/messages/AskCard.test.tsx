@@ -1478,6 +1478,24 @@ describe("a payment card with a saved card and address", () => {
     expect(container.textContent).not.toContain(warning);
   });
 
+  it("says when the bot named no address, and picking one never pays", async () => {
+    const unnamed = "Not named by the bot";
+    const order = { ...block.order!, shipTo: undefined, shipToUnnamed: true as const };
+    await show({ ...block, order });
+    expect(menu("Ship to")!.textContent).toContain(unnamed);
+    await pick("Ship to", "Office · 9 Work Road");
+    expect(button("Pay $20.00")).toBeUndefined();
+    await pick("Ship to", unnamed);
+    await act(async () => button("Pay $20.00")!.click());
+    expect(onAnswer).toHaveBeenLastCalledWith("allow");
+    await act(async () => root.render(null));
+    await show({ ...block, order });
+    await pick("Ship to", "Office · 9 Work Road");
+    await act(async () => button("Update order")!.click());
+    expect(onAnswer).toHaveBeenLastCalledWith(JSON.stringify({ order: { shipTo: "office" } }));
+    expect(container.textContent).not.toContain(unnamed);
+  });
+
   it("names the shop and the site whose frame takes the card", async () => {
     await show({ ...block, order: { ...block.order!, cardSite: "pay.example.test" } });
     expect(container.textContent).toContain("Pay on shop.example.test through pay.example.test?");
