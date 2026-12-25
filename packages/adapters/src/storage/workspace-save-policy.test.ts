@@ -2,7 +2,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import { describe, expect, it } from "vitest";
+import type { RawExec } from "../computers/sandbox/exec-computer.js";
+import { COMPUTER_IMAGE_WORKSPACE, ExecComputer } from "../computers/sandbox/exec-computer.js";
 import {
   isTaggedCacheDirectory,
   shouldSkipPortableWorkspaceFile,
@@ -85,6 +88,32 @@ const CACHE_TAG = "Signature: 8a477f597d28d172789f06886806bc55\n# Created by a b
 describe.skipIf(findVersion.status !== 0 || !findVersion.stdout.includes("GNU"))(
   "GNU home save traversal",
   () => {
+    it("refuses to save a missing home, which would replace the stored copy with nothing", async () => {
+      const scratch = await mkdtemp(path.join(tmpdir(), "rakazo-find-"));
+      const home = path.join(scratch, "home");
+      const exec: RawExec = async function* (_computer, command) {
+        const [tool, ...args] = command.map((arg) =>
+          arg.replaceAll(COMPUTER_IMAGE_WORKSPACE, home),
+        );
+        const result = spawnSync(tool!, args);
+        yield { type: "stdout", data: result.stdout };
+        yield { type: "stderr", data: result.stderr };
+        yield { type: "exit", code: result.status ?? 1 };
+      };
+      const context = { signal: new AbortController().signal } as AdapterContext;
+      const save = new ExecComputer(exec, "test").exportWorkspace(
+        { id: "one" } as ComputerRef,
+        context,
+      );
+      try {
+        await expect(save[Symbol.asyncIterator]().next()).rejects.toThrow(
+          "No such file or directory",
+        );
+      } finally {
+        await rm(scratch, { recursive: true, force: true });
+      }
+    });
+
     it.each([
       ["Kubernetes", "-printf '%P\\0'", 1],
       ["Boat", "-fprintf \"$2.sizes\" '%s\\n' -printf '%p\\0'", 1],

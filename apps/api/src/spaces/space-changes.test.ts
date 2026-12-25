@@ -220,3 +220,21 @@ describe("space change procedures", () => {
     expect(spaceChangesFor(["artifacts", "create"])).toEqual(["artifacts"]);
   });
 });
+
+it("tells the Space's open settings that its setup script changed, once it is stored", async () => {
+  const order: string[] = [];
+  const publishSpaceChange = vi.fn(async () => void order.push("published"));
+  const client = createRouterClient(
+    createRouter({
+      prisma: {
+        spaceMember: { findUnique: async () => ({ role: "owner" }) },
+        space: { ...unpausedSpace, update: async () => void order.push("stored") },
+      },
+      events: { publishSpaceChange },
+    } as unknown as RouterDeps),
+    { context: { actor } },
+  );
+  await client.spaceSettings.setSetupScript({ script: "echo hi" });
+  expect(publishSpaceChange).toHaveBeenCalledExactlyOnceWith(actor.spaceId, "browserRouting");
+  expect(order).toEqual(["stored", "published"]);
+});

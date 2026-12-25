@@ -411,11 +411,12 @@ export class ExecComputer {
       [
         "bash",
         "-c",
-        `cd ${shellQuote(WORKSPACE)} && ${workspaceSaveFindCommand()} -printf '%P\\0'`,
+        `cd ${shellQuote(WORKSPACE)} || exit 2; ${workspaceSaveFindCommand()} -printf '%P\\0'`,
       ],
       context,
     );
-    // A file that vanishes during the save, as an install can remove one, is left out.
+    // A file that vanishes during the save, as an install can remove one, is left out. A missing
+    // home is not: its empty listing would replace the stored copy.
     if (
       listing.code !== 0 &&
       !(listing.code === 1 && reportsOnly(listing.stderr, [VANISHED_ENTRY_ERROR]))

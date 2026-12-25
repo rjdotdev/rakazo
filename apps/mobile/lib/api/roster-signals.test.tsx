@@ -214,6 +214,7 @@ describe("useRosterSignals", () => {
   it.each([
     ["vault", ["vault/list", "credentialProviders/status", "credentialProviders/logins"]],
     ["preferences", ["botAvatars/generation"]],
+    ["browserRouting", ["spaceSettings/browser", "spaceSettings/setupScript"]],
     ["integrationInventory", ["organizations/integrations"]],
     ["capabilities", ["botAvatars/generation"]],
   ] as const)("refreshes affected reads on a %s signal", async (kind, reads) => {

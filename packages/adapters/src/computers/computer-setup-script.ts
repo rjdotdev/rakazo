@@ -32,10 +32,14 @@ const RUN = [
 const LAUNCH = [
   "cd /tmp",
   STOP_SETUP_SCRIPT,
+  `[ -n "$2" ] || { rm -f ${LOG}; exit 0; }`,
   'RAKAZO_SETUP_SCRIPT=1 setsid bash -c "$1" rakazo-setup-script "$2" </dev/null >/dev/null 2>&1 &',
 ].join("\n");
 
-/** Starts the Space's setup script on a managed Linux computer without waiting for it to finish. */
+/**
+ * Starts the Space's setup script on a managed Linux computer without waiting for it to finish.
+ * An empty script only stops the last run and removes its log.
+ */
 export async function launchSetupScript(
   sandbox: SandboxProvider,
   computer: ComputerRef,

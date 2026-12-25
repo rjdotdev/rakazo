@@ -69,13 +69,19 @@ vi.mock("./SpaceSettingsPanel", () => ({
   SpaceSettingsPanel: ({
     space,
     onDelete,
+    onUnsavedChange,
   }: {
     space: { name: string };
     onDelete: () => Promise<void>;
+    onUnsavedChange: (unsaved: boolean) => void;
   }) => (
-    <button type="button" data-testid="space-settings" onClick={() => void onDelete()}>
-      {space.name}
-    </button>
+    <>
+      <button type="button" data-testid="space-settings" onClick={() => void onDelete()}>
+        {space.name}
+      </button>
+      <button type="button" aria-label="Type" onClick={() => onUnsavedChange(true)} />
+      <button type="button" aria-label="Save" onClick={() => onUnsavedChange(false)} />
+    </>
   ),
 }));
 const { scopes, recordScope } = vi.hoisted(() => {
@@ -245,6 +251,40 @@ it("titles a space's page with its name and leads back to Spaces", async () => {
     expect(onDeleteSpace).toHaveBeenCalledWith("space-a");
     await act(async () => button(container, "Back").click());
     expect(onSectionChange).toHaveBeenCalledWith("spaces");
+  } finally {
+    await cleanup();
+  }
+});
+
+it("asks before leaving a page with unsaved text, and not once it is saved", async () => {
+  const onSectionChange = vi.fn();
+  const { container, cleanup } = await render({
+    space: acme,
+    spaces,
+    onSectionChange,
+    section: "space",
+  });
+  const answer = async (label: string) => {
+    const choice = [...document.querySelectorAll('[role="alertdialog"] button')].find(
+      (item) => item.textContent === label,
+    ) as HTMLElement;
+    await act(async () => choice.click());
+  };
+  const nav = () => container.querySelector<HTMLElement>('[data-testid="settings-nav-usage"]')!;
+  try {
+    await act(async () => button(container, "Type").click());
+    await act(async () => nav().click());
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      "Discard unsaved changes?",
+    );
+    await answer("Cancel");
+    expect(onSectionChange).not.toHaveBeenCalled();
+    await act(async () => button(container, "Back").click());
+    await answer("Discard");
+    expect(onSectionChange.mock.calls).toEqual([["spaces"]]);
+    await act(async () => button(container, "Save").click());
+    await act(async () => nav().click());
+    expect(onSectionChange).toHaveBeenLastCalledWith("usage");
   } finally {
     await cleanup();
   }

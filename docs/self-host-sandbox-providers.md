@@ -171,7 +171,8 @@ start working before it finishes. It never runs on a person's own computer. Bots
   by its exit status.
 - It does not keep the computer awake. Sleep can cut a long install off; it starts again at the
   next start, so let it skip what is already installed. Each start, even after the script is
-  cleared, also stops services and anything else the last run left running.
+  cleared, also stops services and anything else the last run left running, except commands
+  started with `sudo` and services that hide or clear their environment.
 
 Chrome is installed from Google's apt repository (stable channel), and Google's signing key is
 checked by fingerprint. `BROWSER=chrome` fails on platforms other than amd64; `auto` uses Chromium

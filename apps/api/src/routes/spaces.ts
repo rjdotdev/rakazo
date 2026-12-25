@@ -153,6 +153,7 @@ export function spacesRoutes(ctx: RouterContext) {
             where: { id: actor.spaceId },
             data: { computerSetupScript: input.script.trim() && input.script },
           });
+          await deps.events.publishSpaceChange?.(actor.spaceId, "browserRouting");
           return { ok: true as const };
         },
       ),

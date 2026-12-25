@@ -68,6 +68,7 @@ vi.mock("../../lib/query/rpc", () => ({
   selectedSpaceId: () => null,
 }));
 
+import { spaceChanged } from "../../lib/query/space-changes";
 import { SpaceSettingsPanel } from "./SpaceSettingsPanel";
 
 let container: HTMLDivElement;
@@ -113,6 +114,14 @@ async function type(value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function typeScript(value: string) {
+  const box = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -171,13 +180,7 @@ describe("SpaceSettingsPanel", () => {
     await act(flush);
     const box = container.querySelector("textarea")!;
     expect(box.value).toBe("echo one");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-        box,
-        "echo two",
-      );
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeScript("echo two");
     await click("Save setup script");
     await act(flush);
     expect(toastError).toHaveBeenLastCalledWith("Could not save setup script. offline");
@@ -190,19 +193,86 @@ describe("SpaceSettingsPanel", () => {
     client.spaceSettings.setupScript.mockImplementation(async () => null);
   });
 
+  it("reports an unsaved setup script until it is saved, and one being saved as busy", async () => {
+    let saved = "echo one";
+    const finish = deferred();
+    client.spaceSettings.setupScript.mockImplementation(async () => ({ script: saved }));
+    client.spaceSettings.setSetupScript.mockImplementationOnce(async ({ script }) => {
+      await finish.promise;
+      saved = script;
+      return { ok: true };
+    });
+    const onUnsavedChange = vi.fn();
+    const onBusyChange = vi.fn();
+    await render({ onUnsavedChange, onBusyChange });
+    await act(flush);
+    expect(onUnsavedChange).not.toHaveBeenCalled();
+    await typeScript("echo two");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(true);
+    await typeScript("echo one");
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(false);
+    await typeScript("echo two");
+    await click("Save setup script");
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    await act(async () => finish.resolve());
+    await act(flush);
+    expect(onUnsavedChange).toHaveBeenLastCalledWith(false);
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+    client.spaceSettings.setupScript.mockImplementation(async () => null);
+  });
+
+  it.each([false, true])(
+    "returns focus to the setup script after a save unless it moved on (%s)",
+    async (movedOn) => {
+      const finish = deferred();
+      client.spaceSettings.setupScript.mockImplementation(async () => ({ script: "echo one" }));
+      client.spaceSettings.setSetupScript.mockImplementationOnce(async () => {
+        await finish.promise;
+        return { ok: true };
+      });
+      await render({});
+      await act(flush);
+      await typeScript("echo two");
+      const save = button("Save setup script")!;
+      save.focus();
+      await click("Save setup script");
+      const name = container.querySelector("input")!;
+      if (movedOn) name.focus();
+      await act(async () => finish.resolve());
+      await act(flush);
+      expect(document.activeElement).toBe(movedOn ? name : container.querySelector("textarea"));
+      client.spaceSettings.setupScript.mockImplementation(async () => null);
+    },
+  );
+
+  it("shows a script saved elsewhere, but never over an unsaved one", async () => {
+    let saved = "echo one";
+    client.spaceSettings.setupScript.mockImplementation(async () => ({ script: saved }));
+    await render({});
+    await act(flush);
+    const box = container.querySelector("textarea")!;
+    const elsewhere = async (script: string) => {
+      saved = script;
+      await act(async () => {
+        await spaceChanged("browserRouting", root.queryClient);
+        await flush();
+      });
+    };
+    await elsewhere("echo two");
+    expect(box.value).toBe("echo two");
+    await typeScript("echo mine");
+    await elsewhere("echo three");
+    expect(box.value).toBe("echo mine");
+    client.spaceSettings.setupScript.mockImplementation(async () => null);
+  });
+
   it("names the limit when the setup script is too long to save", async () => {
     client.spaceSettings.setupScript.mockResolvedValueOnce({ script: "" });
     client.spaceSettings.setSetupScript.mockRejectedValueOnce(new Error("Input validation failed"));
     await render({});
     await act(flush);
     const box = container.querySelector("textarea")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-        box,
-        "x".repeat(10_001),
-      );
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeScript("x".repeat(10_001));
     await click("Save setup script");
     await act(flush);
     expect(toastError).toHaveBeenLastCalledWith("Setup script must be 10,000 characters or fewer");

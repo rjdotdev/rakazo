@@ -9,12 +9,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SpaceSettings from "../../app/(settings)/space";
 import SetupScriptScreen from "../../app/(settings)/space/setup-script";
-import { queryClient } from "../query/query";
+import { queryClient, refreshRpcQueries } from "../query/query";
 
 const state = vi.hoisted(() => ({
   push: vi.fn(),
   back: vi.fn(),
   header: vi.fn(),
+  preventRemove: { active: false, onRemove: (_event: { repeat: () => void }) => {} },
   setupScript: null as null | string,
   rpc: vi.fn(),
   alert: vi.fn(),
@@ -73,6 +74,9 @@ vi.mock("expo-router", () => ({
     useEffect(effect, [effect, state.focusCount]),
   useLocalSearchParams: () => ({ spaceId: "space-other", name: "Work" }),
   useRouter: () => ({ push: state.push, back: state.back }),
+  usePreventRemove: (active: boolean, onRemove: typeof state.preventRemove.onRemove) => {
+    state.preventRemove = { active, onRemove };
+  },
 }));
 vi.mock("react-native", () => ({
   ActivityIndicator: () => null,
@@ -176,6 +180,13 @@ async function render() {
 }
 async function press(node: HTMLElement) {
   await act(async () => node.click());
+}
+async function typeScript(value: string) {
+  const box = container.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, value);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
 }
 const detail = (title: string) =>
   container.querySelector(`[data-row="${title}"]`)?.getAttribute("data-detail") ?? null;
@@ -355,13 +366,7 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
   await act(async () => root.render(createElement(SetupScriptScreen)));
   await act(flush);
   const box = container.querySelector("textarea")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-      box,
-      "echo hi",
-    );
-    box.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  await typeScript("echo hi");
   const respond = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) => {
     if (proc === "spaceSettings/setSetupScript") throw new Error("offline");
@@ -369,8 +374,7 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
   });
   await act(async () => state.header.mock.lastCall![0].action.onPress());
   await act(flush);
-  expect(state.announce).toHaveBeenLastCalledWith("Could not save setup script. offline");
-  expect(container.textContent).toContain("Could not save setup script. offline");
+  expect(state.alert).toHaveBeenLastCalledWith("Could not save setup script. offline");
   expect(box.value).toBe("echo hi");
   state.rpc.mockImplementation(respond);
 
@@ -381,6 +385,46 @@ it("edits the setup script of the open Space and shows it only to an owner", asy
     { script: "echo hi" },
     spaceContext,
   );
+  expect(state.back).toHaveBeenCalledOnce();
+});
+
+it("asks before going back with an unsaved setup script, and not after saving it", async () => {
+  state.setupScript = "echo one";
+  queryClient.clear();
+  await act(async () => root.render(createElement(SetupScriptScreen)));
+  await act(flush);
+  expect(state.preventRemove.active).toBe(false);
+  await typeScript("echo two");
+  expect(state.preventRemove.active).toBe(true);
+
+  // A script saved elsewhere does not replace the unsaved one.
+  state.setupScript = "echo three";
+  await act(async () => {
+    await refreshRpcQueries("spaceSettings/setupScript");
+    await flush();
+  });
+  expect(container.querySelector("textarea")!.value).toBe("echo two");
+
+  const repeat = vi.fn();
+  await act(async () => state.preventRemove.onRemove({ repeat }));
+  expect(state.alert).toHaveBeenLastCalledWith("Discard changes?", undefined, expect.any(Array));
+  expect(repeat).not.toHaveBeenCalled();
+  await act(async () => alertButton("Discard").onPress?.());
+  expect(repeat).toHaveBeenCalledOnce();
+  expect(state.preventRemove.active).toBe(false);
+
+  await act(async () => root.render(createElement("div")));
+  await act(async () => root.render(createElement(SetupScriptScreen)));
+  await act(flush);
+  // Saved as empty, so what was typed still differs from what is saved.
+  await typeScript(" ");
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(async (proc: string, input?: Record<string, unknown>) =>
+    respond(proc, proc === "spaceSettings/setSetupScript" ? { script: "" } : input),
+  );
+  state.back.mockImplementation(() => expect(state.preventRemove.active).toBe(false));
+  await act(async () => state.header.mock.lastCall![0].action.onPress());
+  await act(flush);
   expect(state.back).toHaveBeenCalledOnce();
 });
 

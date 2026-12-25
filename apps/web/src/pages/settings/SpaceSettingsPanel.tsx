@@ -28,6 +28,7 @@ export function SpaceSettingsPanel({
   onLeft,
   onClose,
   onBusyChange,
+  onUnsavedChange,
   onUpgrade,
 }: {
   space: SettingsSpace;
@@ -39,6 +40,8 @@ export function SpaceSettingsPanel({
   onLeft: (activeSpaceId: string) => void;
   onClose: () => void;
   onBusyChange?: (busy: boolean) => void;
+  /** Text that leaving would lose. */
+  onUnsavedChange?: (unsaved: boolean) => void;
   /** Opens billing, offered when a size above the plan is picked. */
   onUpgrade?: () => void;
 }) {
@@ -59,12 +62,13 @@ export function SpaceSettingsPanel({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [exportingBots, setExportingBots] = useState(false);
   const [overridesBusy, setOverridesBusy] = useState(false);
+  const [setupScriptBusy, setSetupScriptBusy] = useState(false);
   // `botCount` also counts archived bots, which the export does not list.
   const queries = useSpaceQueries();
   const hasBotsToExport = (useQuery(queries.bots.list.queryOptions()).data ?? []).length > 0;
-  // A rename in flight, or the export dialog that shows its own outcome, holds this one open, so
-  // a failure is shown, not lost on leaving.
-  const busy = pending || overridesBusy || exportingBots;
+  // A rename or setup script in flight, or the export dialog that shows its own outcome, holds
+  // this one open, so a failure is shown, not lost on leaving.
+  const busy = pending || overridesBusy || setupScriptBusy || exportingBots;
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
@@ -118,7 +122,12 @@ export function SpaceSettingsPanel({
       ) : null}
       <SpaceMembersSettings space={space} onLeft={onLeft} />
       {space.canRename ? <SpaceBrowserSetting /> : null}
-      {space.canRename ? <SpaceSetupScriptSetting /> : null}
+      {space.canRename ? (
+        <SpaceSetupScriptSetting
+          onBusyChange={setSetupScriptBusy}
+          onUnsavedChange={onUnsavedChange}
+        />
+      ) : null}
       {space.canRename ? <SpaceBrowserSyncSetting /> : null}
       <SpacePolicySettings spaceId={space.id} />
       <SpaceSettingOverrides

@@ -1,4 +1,4 @@
-import { useLingui } from "@lingui/react/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import { useTimeout } from "@rakazo/chat-ui/hooks";
 import type { Bot, BotAvatarSet, LabFeature } from "@rakazo/contracts";
 import {
@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlanUsage } from "../../components/billing/PlanUsage";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
   CloudComputerSizes,
   useCloudComputers,
@@ -141,6 +142,9 @@ export function SettingsOverlay({
   const usageRef = useRef<HTMLDivElement>(null);
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
+  // Where the person was going when asked about unsaved changes.
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [organizationPage, setOrganizationPage] = useState<OrganizationPage>("main");
   // A new object holds the hint for another four seconds; null lets it go.
   const [recoveryHold, setRecoveryHold] = useState<object | null>(null);
@@ -283,11 +287,18 @@ export function SettingsOverlay({
     await onVoiceStatusMaybeChanged?.();
   }
 
+  function leavePage(next: () => void) {
+    if (unsaved) setLeaving(() => next);
+    else next();
+  }
+
   // Leaving is immediate, so the URL updates in the same tick; voice readiness refreshes behind it.
   function leaveSettings(next: () => void) {
     if (panelBusy) return;
-    void refreshVoiceStatus();
-    next();
+    leavePage(() => {
+      void refreshVoiceStatus();
+      next();
+    });
   }
 
   function requestClose() {
@@ -299,10 +310,7 @@ export function SettingsOverlay({
       open
       onOpenChange={(open, details) => {
         if (open) return;
-        if (panelBusy) {
-          details.cancel();
-          return;
-        }
+        if (panelBusy || unsaved) details.cancel();
         requestClose();
       }}
     >
@@ -392,11 +400,13 @@ export function SettingsOverlay({
                       data-testid={label ? undefined : `settings-nav-${item.id}`}
                       aria-current={active ? "page" : undefined}
                       disabled={panelBusy}
-                      onClick={() => {
-                        if (item.id === "organization") setOrganizationPage("main");
-                        search.select(item.id, label);
-                        onSectionChange(item.id);
-                      }}
+                      onClick={() =>
+                        leavePage(() => {
+                          if (item.id === "organization") setOrganizationPage("main");
+                          search.select(item.id, label);
+                          onSectionChange(item.id);
+                        })
+                      }
                       className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-start text-body transition-colors disabled:pointer-events-none disabled:opacity-50 ${
                         active
                           ? "bg-accent text-accent-foreground"
@@ -442,7 +452,7 @@ export function SettingsOverlay({
                     className="-ms-2 shrink-0"
                     aria-label={t`Back`}
                     disabled={panelBusy}
-                    onClick={() => onSectionChange("spaces")}
+                    onClick={() => leavePage(() => onSectionChange("spaces"))}
                   >
                     <ChevronLeft className="rtl:rotate-180" />
                   </Button>
@@ -527,10 +537,11 @@ export function SettingsOverlay({
                       onLeft={(activeSpaceId) => onLeftSpace?.(space.id, activeSpaceId)}
                       onClose={requestClose}
                       onBusyChange={setVoiceBusy}
+                      onUnsavedChange={setUnsaved}
                       // Billing acts on the Space the app shows, so only its plan is offered.
                       onUpgrade={
                         billingEnabled && space.id === selectedSpaceId()
-                          ? () => onSectionChange("billing")
+                          ? () => leavePage(() => onSectionChange("billing"))
                           : undefined
                       }
                     />
@@ -614,6 +625,16 @@ export function SettingsOverlay({
             </SpaceRpcProvider>
           </div>
         </div>
+        <ConfirmDialog
+          open={leaving !== null}
+          onCancel={() => setLeaving(null)}
+          title={<Trans>Discard unsaved changes?</Trans>}
+          confirmLabel={<Trans>Discard</Trans>}
+          onConfirm={() => {
+            setLeaving(null);
+            leaving?.();
+          }}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,6 +28,10 @@ const LOG = "/tmp/rakazo-setup-script.log";
 const context = { signal: new AbortController().signal } as AdapterContext;
 const start = (script: string) =>
   launchSetupScript(sandbox, { kind: "docker" } as ComputerRef, script, context);
+const running = () =>
+  spawnSync("bash", ["-c", "grep -lsz '^RAKAZO_SETUP_SCRIPT=' /proc/[0-9]*/environ"], {
+    encoding: "utf8",
+  }).stdout;
 
 it.runIf(process.platform === "linux")(
   "keeps the first 1 MB of output while a noisy script finishes, then its exit status",
@@ -95,12 +99,26 @@ it.runIf(process.platform === "linux")(
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect(await read("again")).toBe(last);
       // Nothing is left, the reader of its output included.
-      expect(
-        await run(["bash", "-c", "! grep -lsz '^RAKAZO_SETUP_SCRIPT=' /proc/[0-9]*/environ"]),
-      ).toBe(0);
+      expect(running()).toBe("");
     } finally {
       await run(["bash", "-c", STOP_SETUP_SCRIPT]);
       await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+it.runIf(process.platform === "linux")(
+  "stops the last run and leaves no log once the script is cleared",
+  async () => {
+    try {
+      await start("echo ran; sleep 60");
+      await vi.waitFor(async () => expect(await readFile(LOG, "utf8")).toBe("ran\n"));
+      expect(running()).not.toBe("");
+      await start("");
+      expect(running()).toBe("");
+      await expect(stat(LOG)).rejects.toThrow("ENOENT");
+    } finally {
+      await run(["bash", "-c", STOP_SETUP_SCRIPT]);
     }
   },
 );

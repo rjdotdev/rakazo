@@ -15,6 +15,7 @@ const READS: Record<ReadChangeKind, readonly Procedure[]> = {
   browserRouting: [
     ["bots", "browserEgress"],
     ["spaceSettings", "browser"],
+    ["spaceSettings", "setupScript"],
   ],
   browserSync: [["browserSync", "status"]],
   deploymentModel: [],
