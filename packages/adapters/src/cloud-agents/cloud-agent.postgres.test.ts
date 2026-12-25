@@ -519,36 +519,41 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
         });
         await h.poll(id);
       };
-      const message = async () =>
-        asSystem(prisma).message.findFirstOrThrow({
-          where: { id: (await h.state(id)).messageId! },
+      const messages = () =>
+        asSystem(prisma).message.findMany({
+          where: { threadId: h.thread.id },
+          orderBy: { seq: "asc" },
         });
       const names = async () =>
-        ((await message()).blocks as Array<{ kind: string; name?: string }>).map(
-          (block) => block.name ?? block.kind,
+        (await messages()).flatMap(({ blocks }) =>
+          (blocks as Array<{ kind: string; name?: string }>).map(
+            (block) => block.name ?? block.kind,
+          ),
         );
-      return { h, id, end, message, names };
+      return { h, id, end, messages, names };
     }
 
-    it("shows them with the card, pictures then videos, in the update that wakes the bot", async () => {
-      const { h, id, end, message, names } = await launched();
+    it("posts each as a message of the turn it wakes, pictures then videos", async () => {
+      const { h, id, end, messages } = await launched();
       await end(
         ["notes.txt", "demo.mp4", "shot.png", "scratch.png", "tool.exe"],
         ["notes.txt", "demo.mp4", "shot.png", "tool.exe"],
       );
-      expect(await names()).toEqual(["cloud_agent", "shot.png", "demo.mp4", "notes.txt"]);
-      expect(await h.wakes()).toHaveLength(1);
-      const saved = await message();
-      const event = await asSystem(prisma).event.findFirstOrThrow({
-        where: { threadId: h.thread.id },
+      await h.poll(id);
+      const [wake, ...others] = await h.wakes();
+      expect(others).toEqual([]);
+      const turn = { role: "bot", runId: wake!.id };
+      expect(await messages()).toMatchObject([
+        { runId: h.run.id, blocks: [{ kind: "cloud_agent", status: "finished" }] },
+        { ...turn, blocks: [{ kind: "image", name: "shot.png" }] },
+        { ...turn, blocks: [{ kind: "file", name: "demo.mp4" }] },
+        { ...turn, blocks: [{ kind: "file", name: "notes.txt" }] },
+      ]);
+      const { seq } = await asSystem(prisma).event.findFirstOrThrow({
+        where: { threadId: h.thread.id, runId: wake!.id, type: "thread.message.created" },
         orderBy: { seq: "desc" },
       });
-      expect(event).toMatchObject({
-        type: "thread.message.updated",
-        runId: h.run.id,
-        payload: { messageId: saved.id, role: "bot", blocks: saved.blocks },
-      });
-      await h.poll(id);
+      expect(h.deps.events.notify).toHaveBeenLastCalledWith(h.thread.id, seq);
       expect(await asSystem(prisma).artifact.count({ where: { spaceId: h.id } })).toBe(3);
     });
 
@@ -594,40 +599,24 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       expect(await names()).toEqual(["cloud_agent"]);
     });
 
-    it("posts a follow-up's files once each at the end of the chat, even after a stop", async () => {
-      const { h, id, end, message, names } = await launched();
+    it("posts a follow-up's files at the end of the chat, in the turn that follow-up wakes", async () => {
+      const { h, id, end, messages, names } = await launched();
       await end(["demo.mp4"]);
+      const [first] = await h.wakes();
       await h.tool("reply", { id, prompt: "Again" });
       await h.poll(id);
-      await asSystem(prisma).run.update({
-        where: { id: h.run.id },
-        data: { status: "cancelled" },
-      });
       await end(["notes.txt", "mobile.png"]);
       await h.poll(id);
-      expect(await names()).toEqual(["cloud_agent", "demo.mp4"]);
-      const card = await message();
-      expect(card.blocks).toMatchObject([{ status: "finished" }, {}]);
-      const posted = await asSystem(prisma).message.findMany({
-        where: { threadId: h.thread.id, seq: { gt: card.seq } },
-        orderBy: { seq: "asc" },
-      });
-      expect(posted).toMatchObject([
-        { role: "bot", runId: h.run.id, blocks: [{ kind: "image", name: "mobile.png" }] },
-        { role: "bot", runId: h.run.id, blocks: [{ kind: "file", name: "notes.txt" }] },
+      expect(await names()).toEqual(["cloud_agent", "demo.mp4", "mobile.png", "notes.txt"]);
+      const wakes = await h.wakes();
+      expect(wakes).toHaveLength(2);
+      const second = wakes.find((run) => run.id !== first!.id)!;
+      expect((await messages()).map((message) => message.runId)).toEqual([
+        h.run.id,
+        first!.id,
+        second.id,
+        second.id,
       ]);
-      const events = await asSystem(prisma).event.findMany({
-        where: { threadId: h.thread.id },
-        orderBy: { seq: "desc" },
-        take: 3,
-      });
-      expect(events.map((event) => event.type)).toEqual([
-        "thread.message.created",
-        "thread.message.created",
-        "thread.cloud_agent",
-      ]);
-      expect(h.deps.events.notify).toHaveBeenLastCalledWith(h.thread.id, events[0]!.seq);
-      expect(await h.wakes()).toHaveLength(2);
     });
 
     it("saves and posts nothing when the chat is cleared during the copy", async () => {

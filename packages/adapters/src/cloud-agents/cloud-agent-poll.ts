@@ -15,7 +15,6 @@ import {
   changeMessageBlocks,
   LeaseHeldError,
   Prisma,
-  storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
 } from "@rakazo/db";
@@ -454,7 +453,6 @@ async function finishPoll(
     let wakeRunId: string | undefined;
     if (message && !detached) {
       const nextBlock = cloudAgentBlock(saved);
-      const cardFiles = saved.generation === 0 ? files : [];
       const next = changeMessageBlocks(message, (block) =>
         block.kind === "cloud_agent" &&
         block.agentId === agent.id &&
@@ -463,46 +461,16 @@ async function finishPoll(
           : block,
       );
       if (next) {
-        const stored = [...next.stored, ...cardFiles];
-        await tx.message.update({ where: { id: message.id }, data: { blocks: stored } });
+        await tx.message.update({ where: { id: message.id }, data: { blocks: next.stored } });
         const event = await appendEventInTransaction(tx, {
           spaceId: agent.spaceId,
           threadId: agent.threadId,
           botId: agent.botId,
-          ...(cardFiles.length
-            ? {
-                type: "thread.message.updated" as const,
-                // Clients take the message's run from this event, even one that was stopped.
-                runId: message.runId ?? undefined,
-                allowCancelledRun: true,
-                payload: {
-                  messageId: message.id,
-                  role: "bot",
-                  blocks: storedMessageBlocks({ id: message.id, blocks: stored }),
-                },
-              }
-            : {
-                type: "thread.cloud_agent" as const,
-                payload: { messageId: message.id, ...nextBlock },
-              }),
+          type: "thread.cloud_agent",
+          payload: { messageId: message.id, ...nextBlock },
         });
         seq = event.seq;
       }
-      // A follow-up's card is far up the chat. One message per file, as history expects.
-      if (saved.generation > 0 && message.runId)
-        for (const file of files) {
-          const run = { ...agent, id: message.runId };
-          const posted = await persistMessageInTransaction(
-            tx,
-            run,
-            "bot",
-            [file],
-            undefined,
-            undefined,
-            true,
-          );
-          seq = posted.eventSeq;
-        }
       if (terminal && saved.wakeGeneration < saved.generation) {
         // Provider text is untrusted. Wake with local identity and status only.
         const task = await tx.task.create({
@@ -532,6 +500,10 @@ async function finishPoll(
           data: { wakeGeneration: saved.generation },
         });
         wakeRunId = run.id;
+        // One message per file, as history expects.
+        const woken = { ...agent, id: run.id };
+        for (const file of files)
+          seq = (await persistMessageInTransaction(tx, woken, "bot", [file])).eventSeq;
       }
     }
     return { seq, wakeRunId, nextPollAt };
