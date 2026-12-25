@@ -231,7 +231,9 @@ export function WatchTriggerCard({
               placeholder={
                 watch.kind === "restock"
                   ? "https://example.com/products/item"
-                  : "https://example.com/status"
+                  : watch.kind === "webpage"
+                    ? "https://example.com/news"
+                    : "https://example.com/status"
               }
               value={watch.url}
               onChange={(e) => onChange({ ...watch, url: e.target.value })}
