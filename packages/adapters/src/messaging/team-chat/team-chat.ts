@@ -663,6 +663,7 @@ export class TeamChat {
         externalConversationId: conversation.id,
         externalConversation: { externalKey: { startsWith: PERSONAL_CONVERSATION_KEY } },
         replyThreadId: latest.replyThreadId,
+        senderIsBot: true,
         providerEventId: { lt: judged[0]?.providerEventId },
       },
       orderBy: { providerEventId: "desc" },

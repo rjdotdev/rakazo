@@ -514,7 +514,7 @@ export class ChatSdkMessagingSurface implements MessagingSurface {
     return fetched.messages
       .slice(0, end)
       .slice(-options.limit)
-      .filter((message) => options.includeOwn || !message.author.isMe)
+      .filter((message) => !message.author.isMe || (options.includeOwn && message.text))
       .flatMap((message) => this.toInbound(mounted, adapterThreadId, isDirect, message) ?? []);
   }
 

@@ -838,7 +838,7 @@ export interface MessagingSurface {
   acknowledge(threadId: string, handle: string, context: AdapterContext): Promise<void>;
   /**
    * Up to `limit` messages posted in a thread before the `before` handle,
-   * oldest first, normalized like inbound events. This app's own posts, whichever bot wrote
+   * oldest first, normalized like inbound events. This app's own text posts, whichever bot wrote
    * them, come along only with `includeOwn`. Absent when no platform can.
    */
   fetchThreadHistory?(

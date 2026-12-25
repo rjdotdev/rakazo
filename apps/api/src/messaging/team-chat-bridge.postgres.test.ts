@@ -880,7 +880,7 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       expect(times(lees, answer.content)).toBe(1);
       expect(times(lees, "Slack message from Iris:")).toBe(1);
 
-      // The question comes first, though only the person's reply is waiting to be judged.
+      // The bot's question comes first, but not the tag, which already has its answer.
       const decide = vi.fn(async (_input: { messages: Array<{ content: string }> }) => ({
         act: false,
       }));
@@ -894,7 +894,6 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       });
       await chat.ambientJob(conversationId);
       expect(decide.mock.calls[0]?.[0].messages.map(({ content }) => content)).toEqual([
-        "Does that work for me?",
         answer.content,
         since.content,
         yes.content,
