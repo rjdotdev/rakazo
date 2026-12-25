@@ -1,6 +1,7 @@
-import type { Prisma, PrismaClient } from "../database/client.js";
+import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { activeRunSelection } from "../threads/thread-listing.js";
-import { businessVisibleWhere, othersBusinessChatWhere } from "./business-chats.js";
+import { businessThreadsSql, businessVisibleWhere } from "./business-chats.js";
 import { ensureMemberThreads, isPrivateBot, memberVisibleWhere } from "./member-threads.js";
 
 /** A bot's active runs as a viewer may know of them: another member's private or Business chat stays idle. */
@@ -15,24 +16,19 @@ export function viewerActiveRuns(userId: string) {
 }
 
 /**
- * A bot's events a member may read: on a private bot their own chat's, on a shared one all but
- * those of another member's Business chat and of background helpers started there.
+ * Raw SQL over `events e`: a bot's events a member may read. On a private bot their own chat's,
+ * on a shared one all but those of another member's Business chat and of helpers started there.
  */
-export function botEventsVisibleWhere(
+export function botEventsVisibleSql(
   bot: { conversationMode?: string | null },
   userId: string,
-): Prisma.EventWhereInput {
-  if (isPrivateBot(bot)) return { thread: { memberUserId: userId } };
-  const externalConversation = { is: othersBusinessChatWhere(userId) };
-  return {
-    thread: businessVisibleWhere(userId),
-    NOT: {
-      thread: {
-        helperBotId: { not: null },
-        runs: { some: { sourceMessage: { thread: { externalConversation } } } },
-      },
-    },
-  };
+): Prisma.Sql {
+  return isPrivateBot(bot)
+    ? Prisma.sql`EXISTS (
+        SELECT 1 FROM threads t WHERE t.id = e."threadId" AND t."memberUserId" = ${userId})`
+    : Prisma.sql`NOT EXISTS (
+        SELECT 1 FROM ${businessThreadsSql} business
+        WHERE business.id = e."threadId" AND business."memberUserId" <> ${userId})`;
 }
 
 /**

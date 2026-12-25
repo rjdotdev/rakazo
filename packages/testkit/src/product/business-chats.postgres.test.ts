@@ -470,4 +470,60 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
     expect(await seen(spaceOwner)).toEqual(["idle", "idle", "idle"]);
     expect(await seen(teammate)).toEqual(["idle", "idle", "idle"]);
   });
+
+  describe("after chat history retention deletes what started a helper", () => {
+    const commandsSeenBy = async (person: Person) => (await seenBy(person)).commands;
+    const helperFileOpens = async ({ helper }: Seeded, name: string) => {
+      const { artifactId } = await attachWorkspaceFileToThread(
+        { prisma: db(), artifacts: new LocalArtifactStore(dataDir) },
+        {
+          spaceId,
+          userId: accountOwner.id,
+          botId,
+          runId: helper.active,
+          filePath: `${name}.txt`,
+          bytes: new TextEncoder().encode(name),
+          operationId: name,
+        },
+      );
+      const opens = async (person: Person) =>
+        (await person.request("artifacts/get", { botId, artifactId })).status;
+      return [await opens(accountOwner), await opens(spaceOwner), await opens(teammate)];
+    };
+
+    beforeAll(async () => {
+      const threadId = { in: [customer.threadId, channel.threadId] };
+      await db().message.deleteMany({ where: { threadId } });
+    });
+
+    it("keeps a Business chat helper's commands from the Space owner and teammates", async () => {
+      expect(await commandsSeenBy(accountOwner)).toEqual([
+        "Bob",
+        "Bob helper",
+        "launch",
+        "launch helper",
+      ]);
+      const shared = ["launch", "launch helper"];
+      expect([await commandsSeenBy(spaceOwner), await commandsSeenBy(teammate)]).toEqual([
+        shared,
+        shared,
+      ]);
+    });
+
+    it("saves a Business chat helper's new file as that person's alone", async () => {
+      expect(await helperFileOpens(customer, "later")).toEqual([200, 404, 404]);
+      expect(await helperFileOpens(channel, "later launch")).toEqual([200, 200, 200]);
+    });
+
+    it("keeps a helper private to its person when the run that started it is gone too", async () => {
+      await db().run.delete({ where: { id: customer.active } });
+      expect(await commandsSeenBy(accountOwner)).toContain("Bob helper");
+      const shared = ["launch", "launch helper"];
+      expect([await commandsSeenBy(spaceOwner), await commandsSeenBy(teammate)]).toEqual([
+        shared,
+        shared,
+      ]);
+      expect(await helperFileOpens(customer, "last")).toEqual([200, 404, 404]);
+    });
+  });
 });
