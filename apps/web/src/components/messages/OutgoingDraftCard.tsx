@@ -24,7 +24,8 @@ import { Notice } from "../Notice";
 import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 
-const inlineField = "rounded-sm border-transparent px-0 py-0 shadow-none dark:bg-transparent";
+const inlineField =
+  "rounded-sm border-transparent px-0 py-0 shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
 
 export function OutgoingDraftCard({
   block,
@@ -50,6 +51,7 @@ export function OutgoingDraftCard({
   const open = status === "pending";
   const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
+  const bccInvalid = !outgoingDraftSubmission(draft, draft.values, extras);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const [copying, setCopying] = useState(false);
@@ -124,6 +126,7 @@ export function OutgoingDraftCard({
             open={open}
             isEmail
             value={bcc}
+            invalid={bccInvalid}
             onChange={(bcc) => setExtras({ ...extras, bcc })}
           />
         ) : null}
@@ -144,14 +147,14 @@ export function OutgoingDraftCard({
           )}
         </div>
         {extras.signature && (open || status === "inactive") ? (
-          <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 text-body-sm text-muted-foreground">
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 text-body-sm text-muted-foreground">
             <Trans>Your Gmail signature will be added</Trans>
             {open ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="-me-2 text-muted-foreground"
+                className="-me-2 ms-auto text-muted-foreground"
                 onClick={() => setExtras({ ...extras, signature: false })}
               >
                 <Trans>Remove signature</Trans>
@@ -232,12 +235,14 @@ function AddressRow({
   open,
   isEmail,
   value,
+  invalid,
   onChange,
 }: {
   label: string;
   open: boolean;
   isEmail: boolean;
   value: string;
+  invalid?: boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
@@ -257,12 +262,13 @@ function AddressRow({
           inputMode={isEmail ? "email" : "text"}
           spellCheck={false}
           autoCapitalize="none"
-          className={`${inlineField} min-h-0 resize-none break-all`}
+          aria-invalid={invalid || undefined}
+          className={`${inlineField} min-h-0 resize-none break-words`}
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <p className="min-w-0 break-all text-body">{value}</p>
+        <p className="min-w-0 break-words text-body">{value}</p>
       )}
     </div>
   );

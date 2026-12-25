@@ -39,6 +39,7 @@ test("an email shows its Bcc, files and signature, and sends only valid ones", a
 
   await bcc.fill("archive@example.test, nobody");
   await expect(send).toBeDisabled();
+  await expect(bcc).toHaveAttribute("aria-invalid", "true");
   await bcc.fill("");
   await expect(send).toBeEnabled();
   await draft.getByRole("button", { name: "Remove signature" }).click();

@@ -52,6 +52,7 @@ export function OutgoingDraftCard({
   const open = status === "pending";
   const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
+  const bccInvalid = !outgoingDraftSubmission(draft, draft.values, extras);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -127,6 +128,7 @@ export function OutgoingDraftCard({
           editable={editable}
           isEmail
           value={bcc}
+          invalid={bccInvalid}
           onChange={(bcc) => setExtras({ ...extras, bcc })}
         />
       ) : null}
@@ -215,6 +217,7 @@ function AddressRow({
   editable,
   isEmail,
   value,
+  invalid,
   onChange,
 }: {
   label: string;
@@ -222,6 +225,7 @@ function AddressRow({
   editable: boolean;
   isEmail: boolean;
   value: string;
+  invalid?: boolean;
   onChange: (value: string) => void;
 }) {
   const tokens = useMobileTokens();
@@ -238,7 +242,12 @@ function AddressRow({
           multiline
           value={value}
           onChangeText={onChange}
-          style={[styles.input, styles.recipientValue, ...body]}
+          style={[
+            styles.input,
+            styles.recipientValue,
+            ...body,
+            invalid && { color: tokens.destructive },
+          ]}
           editable={editable}
         />
       ) : (
