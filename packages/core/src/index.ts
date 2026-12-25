@@ -127,6 +127,7 @@ export * from "./mail/mailbox.js";
 export * from "./meetings/calendar-availability.js";
 export * from "./meetings/local-recording.js";
 export * from "./meetings/meeting-display.js";
+export * from "./memory/memory-import.prompt.js";
 export * from "./messages/attachments.js";
 export * from "./messages/events.js";
 export * from "./messages/markdown-plain.js";

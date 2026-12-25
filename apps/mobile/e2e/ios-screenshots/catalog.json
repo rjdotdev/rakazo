@@ -109,7 +109,7 @@
     "id": "memory",
     "title": "Memory",
     "flow": "flows/memory.yaml",
-    "screens": ["memory", "memory-note"]
+    "screens": ["memory", "memory-note", "memory/import"]
   },
   {
     "id": "workspace",

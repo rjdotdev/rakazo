@@ -58,6 +58,15 @@ export default function MemoryScreen() {
           ))}
         </SettingsGroup>
       ) : null}
+      <SettingsGroup>
+        <SettingsRow
+          key="import"
+          accessibilityRole="button"
+          chevron="right"
+          onPress={() => router.push("/memory/import")}
+          title={t`Import memory`}
+        />
+      </SettingsGroup>
       {error && !notes ? (
         <LoadFailure
           message={error}
