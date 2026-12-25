@@ -26,6 +26,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  businessChatOfRun,
   privateMemberOfRun,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
@@ -89,7 +90,10 @@ export async function attachWorkspaceFileToThread(
     botId: input.botId,
     signal: new AbortController().signal,
   };
-  const memberUserId = await runPrivateMember(deps.prisma, input.runId);
+  const memberUserId =
+    (await runPrivateMember(deps.prisma, input.runId)) ??
+    (await businessChatOfRun(deps.prisma, input.runId))?.memberUserId ??
+    null;
   const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
   const hash = createHash("sha256").update(input.bytes).digest("hex");
   // Once the callback returns, a lost commit response can hide a committed row.
