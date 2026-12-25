@@ -616,7 +616,7 @@ test("change-trigger screenshot walkthrough", { tag: "@nightly" }, async ({ page
   await expect(card.getByRole("textbox", { name: "Files or folders, one per line" })).toBeEmpty();
   await captureScreenshot(page, testInfo, "routine-watch-04-empty-card");
   await kind.click();
-  await expect(page.getByRole("option")).toHaveCount(6);
+  await expect(page.getByRole("option")).toHaveCount(7);
   await captureScreenshot(page, testInfo, "routine-watch-05-kind-menu");
   await page.keyboard.press("Escape");
   await card
