@@ -48,7 +48,9 @@ const unopenableLink = (marksOpen: boolean) =>
 export type MentionLink = { color: string; open: () => void };
 
 /** Opens a phone number, email address or date in a bot's message; without it a mark is plain. */
-export const ContactLinkContext = createContext<((url: string) => void) | undefined>(undefined);
+export const ContactLinkContext = createContext<
+  ((url: string, title?: string) => void) | undefined
+>(undefined);
 
 function escapeRegExp(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -295,10 +297,13 @@ export function NativeMarkdown({
         onOpenPage?.(pageId);
         return;
       }
-      if (openContact && CONTACT_LINK.test(url)) openContact(url);
-      else if (sanitizeMarkdownUrl(url)) onOpenLink(url);
+      if (openContact && CONTACT_LINK.test(url)) {
+        // A press tells only the address, so two events at one time open without a name.
+        const titles = new Set(links.flatMap((l) => (l.url === url && l.title ? [l.title] : [])));
+        openContact(url, titles.size === 1 ? [...titles][0] : undefined);
+      } else if (sanitizeMarkdownUrl(url)) onOpenLink(url);
     },
-    [mentionLink, onOpenPage, openContact, onOpenLink],
+    [links, mentionLink, onOpenPage, openContact, onOpenLink],
   );
 
   // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.

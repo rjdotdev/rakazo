@@ -43,6 +43,19 @@ describe("pageLinksAsTitles", () => {
     expect(pageLinksAsTitles("[+1 415](phone:+1 415)")).toBe("+1 415");
   });
 
+  it("drops the event's name with its mark, whatever the name holds", () => {
+    for (const name of [
+      '"Dentist visit"',
+      `"${"Quarterly planning ".repeat(20)}"`,
+      '"Lunch (with Ana) at Café 🎉"',
+      String.raw`"The \"big\" day :)"`,
+      '"The "big" day"',
+      "“Dentist visit”",
+    ]) {
+      expect(pageLinksAsTitles(`On [Friday](event:2026-12-18 ${name}).`, null)).toBe("On Friday.");
+    }
+  });
+
   it("leaves tilde fences as written and keeps a backslash that escapes nothing", () => {
     expect(pageLinksAsTitles("~~~md\n[d](page:p4)\n~~~\nand [e](page:p5)")).toBe(
       "~~~md\n[d](page:p4)\n~~~\nand e",
@@ -101,6 +114,8 @@ describe("pageLinksAsTitles", () => {
       `[${"\\[".repeat(50_000)}`,
       `[${"\\]".repeat(50_000)}`,
       `[a](page:${"a".repeat(100_000)}`,
+      '[a](event:x "'.repeat(10_000),
+      String.raw`[a](event:"\"`.repeat(10_000),
       "[a]".repeat(33_000),
       "` ".repeat(50_000),
       Array.from({ length: 400 }, (_, n) => `${"`".repeat(n + 1)}x`).join(""),

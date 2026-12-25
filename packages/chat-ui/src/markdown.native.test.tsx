@@ -1086,7 +1086,7 @@ describe("native contact links", () => {
       </ContactLinkContext.Provider>,
     );
     for (const url of urls) await pressLink(url);
-    expect(openContact.mock.calls).toEqual(urls.map((url) => [url]));
+    expect(openContact.mock.calls).toEqual(urls.map((url) => [url, undefined]));
     // No variant is the default link style, which is underlined.
     for (const url of urls) expect(variantFor(url)).toBeUndefined();
     expect(nativeProps().markdownStyle?.link).toMatchObject({ underline: true });
@@ -1105,6 +1105,29 @@ describe("native contact links", () => {
     expect(linking.openURL).not.toHaveBeenCalled();
     await view.cleanup();
   });
+});
+
+it("hands over an event's name, unless events at the same time have different ones", async () => {
+  const openContact = vi.fn();
+  const view = await mount(
+    <ContactLinkContext.Provider value={openContact}>
+      <ChatMarkdown>{"Links"}</ChatMarkdown>
+    </ContactLinkContext.Provider>,
+  );
+  const [one, two] = ["event:2026-12-18T15:00", "event:2026-12-19"];
+  await reportLinks([
+    { ...link(one), title: "Dentist visit" },
+    link(one),
+    { ...link(two), title: "Lunch" },
+    { ...link(two), title: "Rent due" },
+  ]);
+  await pressLink(one);
+  await pressLink(two);
+  expect(openContact.mock.calls).toEqual([
+    [one, "Dentist visit"],
+    [two, undefined],
+  ]);
+  await view.cleanup();
 });
 
 describe("native external link confirmation", () => {

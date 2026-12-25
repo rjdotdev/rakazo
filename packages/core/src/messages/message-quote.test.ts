@@ -350,6 +350,12 @@ const visibleBlocks: Array<[MessageBlock, string]> = [
 it.each(visibleBlocks)("previews a visible $kind block", (block, expected) => {
   expect(messageReplyExcerpt([block], "bot")).toBe(expected);
 });
+it("previews a marked date in a handoff as its words", () => {
+  const text = '@Ana book [Friday](event:2026-12-18 "Dentist visit")';
+  expect(
+    messageReplyExcerpt([{ kind: "handoff", fromBotId: "one", toBotId: "two", text }], "bot"),
+  ).toBe("@Ana book Friday");
+});
 it("prefers narration over attachments and bounds every block's preview", () => {
   expect(
     messageReplyExcerpt(

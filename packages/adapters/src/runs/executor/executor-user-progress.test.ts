@@ -1759,6 +1759,30 @@ describe("text written before a question", () => {
     expect(ask.detailMarkdown).toBe(true);
   });
 
+  it("asks with the words of a marked date, on the card and in what the answer resumes", async () => {
+    const mark = '[Friday](event:2026-12-18 "Dentist visit")';
+    const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
+      runtimeEvents: [
+        { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+        {
+          type: "ask",
+          text: `Is ${mark} good?`,
+          detail: `Free on ${mark}.`,
+          actions: [{ id: "choice-1", label: mark }],
+        },
+      ],
+    });
+    const actions = [{ id: "choice-1", label: "Friday" }];
+    expect(pauseRunForInput).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        blocks: [
+          expect.objectContaining({ text: "Is Friday good?", detail: "Free on Friday.", actions }),
+        ],
+        offeredActions: actions,
+      }),
+    );
+  });
+
   it("keeps a detail-less ask block exactly as it was", async () => {
     const { pauseRunForInput } = await runTurn("", false, "", [], "fyi", {
       runtimeEvents: [

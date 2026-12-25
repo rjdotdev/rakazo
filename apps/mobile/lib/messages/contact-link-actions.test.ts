@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { contactLinkMenu } from "./contact-link-actions";
 
-function open(url: string, options: { os?: string; oneBot?: boolean } = {}) {
+function open(url: string, options: { os?: string; oneBot?: boolean; title?: string } = {}) {
   const phone = {
     os: options.os ?? "ios",
     locale: "en-US",
@@ -11,7 +11,11 @@ function open(url: string, options: { os?: string; oneBot?: boolean } = {}) {
     failed: vi.fn(),
   };
   const offer = vi.fn();
-  const menu = contactLinkMenu(url, { ...phone, offer: options.oneBot === false ? null : offer });
+  const menu = contactLinkMenu(
+    url,
+    { ...phone, offer: options.oneBot === false ? null : offer },
+    options.title,
+  );
   return {
     ...phone,
     offer,
@@ -38,29 +42,37 @@ it("shows the number behind the link, keeps its country code, and only drafts fo
 });
 
 it("shows everyone an email link writes to", async () => {
-  const menu = open("mailto:a@example.test?bcc=b@example.test");
-  expect(menu.title).toBe("a@example.test?bcc=b@example.test");
-  expect(menu.rows).toEqual(["Send email", "Email with Bot"]);
+  const url =
+    "mailto:a+news@example.test?subject=Hi%20Ana?&cc=c%40example.test&BCC=b@example.test,d@example.test&body=100%&to=e@example.test";
+  const everyone =
+    "a+news@example.test, c@example.test, b@example.test,d@example.test, e@example.test";
+  const menu = open(url);
+  expect(menu.title).toBe(everyone);
+  expect(menu.rows).toEqual(["Send email", "Copy", "Email with Bot"]);
   await menu.press();
-  expect(menu.openURL).toHaveBeenCalledExactlyOnceWith("mailto:a@example.test?bcc=b@example.test");
-  expect(menu.offer).toHaveBeenCalledExactlyOnceWith(
-    "Send an email to a@example.test?bcc=b@example.test",
-  );
+  expect(menu.openURL).toHaveBeenCalledExactlyOnceWith(url);
+  expect(menu.copy).toHaveBeenCalledExactlyOnceWith(everyone);
+  expect(menu.offer).toHaveBeenCalledExactlyOnceWith(`Send an email to ${everyone}`);
 });
 
 it("leaves the bot out where the chat is not with one bot", () => {
   expect(open("tel:+1415", { oneBot: false }).rows).toEqual(["Call", "Message", "Copy"]);
-  expect(open("mailto:a@example.test", { oneBot: false }).rows).toEqual(["Send email"]);
+  expect(open("mailto:a@example.test", { oneBot: false }).rows).toEqual(["Send email", "Copy"]);
 });
 
 it("fills the phone's event editor and opens its calendar at a timed date", async () => {
-  const menu = open("event:2026-12-18T15:45");
+  const menu = open("event:2026-12-18T15:45", { title: "Dentist visit" });
   expect(menu.title).toContain("December 18, 2026");
   expect(menu.rows).toEqual(["Add to calendar", "Show in calendar"]);
   await menu.press();
   const startDate = new Date(2026, 11, 18, 15, 45);
   const endDate = new Date(2026, 11, 18, 16, 45);
-  expect(menu.createEvent).toHaveBeenCalledWith({ startDate, endDate, allDay: false });
+  expect(menu.createEvent).toHaveBeenCalledWith({
+    title: "Dentist visit",
+    startDate,
+    endDate,
+    allDay: false,
+  });
   const seconds = Number(menu.openURL.mock.lastCall![0].slice("calshow:".length));
   expect(Date.UTC(2001, 0, 1) + seconds * 1000).toBe(startDate.getTime());
 });

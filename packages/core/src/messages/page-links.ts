@@ -1,8 +1,9 @@
 import type { MessageBlock } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
-// A phone number or date the bot marked for the mobile app; everywhere else it is only its words.
-const MARK = /^\((?:phone|event):[^()\n]{0,64}\)/;
+// A phone number or date the bot marked for the mobile app, with the event's name in quotes;
+// everywhere else it is only its words.
+const MARK = /\((?:phone|event):(?:"(?:\\.|[^"\\\n])*"|[^()"\\\n])*\)/y;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 
@@ -138,9 +139,10 @@ export function pageLinksAsTitles(
         end += 1;
       }
     }
-    const target = closed ? text.slice(end + 1, end + 2 + 6 + 64 + 1) : "";
-    const page = link === null ? null : PAGE_ID.exec(target);
-    const found = page ?? MARK.exec(target);
+    const page =
+      closed && link !== null ? PAGE_ID.exec(text.slice(end + 1, end + 2 + 6 + 64 + 1)) : null;
+    MARK.lastIndex = end + 1;
+    const found = page ?? (closed ? MARK.exec(text) : null);
     if (found) {
       out += text.slice(copied, at) + (page && link ? link({ id: page[1]!, title }) : title);
       at = end + 1 + found[0].length;

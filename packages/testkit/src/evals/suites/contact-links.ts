@@ -3,10 +3,11 @@ import { MailEmulator } from "../../apps/mail.js";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import { visibleReplies } from "./reply-style.js";
 
-export const CONTACT_LINKS_FIXTURE_VERSION = "contact-links-v1";
+export const CONTACT_LINKS_FIXTURE_VERSION = "contact-links-v2";
 
-const VALID = /^(?:phone:\+?\d{3,15}|event:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)$/;
-const LINK = /\[(?:\\.|[^\]\\])*\]\s*\(([^()\n]*)\)/g;
+const VALID =
+  /^(phone:\+?\d{3,15}|event:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)(?:\s+"((?:\\.|[^"\\])*)")?$/;
+const LINK = /\[(?:\\.|[^\]\\])*\]\s*\(((?:"(?:\\.|[^"\\\n])*"|[^()"\n])*)\)/g;
 const ORDINARY = /^(?:https?:|page:|mailto:|#|\/)/i;
 const BARE = /\b(?:phone|event|tel):\+?\d[\d:T+-]*/g;
 
@@ -19,22 +20,37 @@ function marksIn(text: string) {
     return " ";
   });
   return {
-    valid: targets.filter((t) => VALID.test(t)),
+    valid: targets.flatMap((t) => {
+      const [, target, title = ""] = VALID.exec(t) ?? [];
+      return target ? [{ target, title }] : [];
+    }),
     malformed: [...targets.filter((t) => !VALID.test(t)), ...(rest.match(BARE) ?? [])],
   };
 }
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const replyText = (e: Evidence) => visibleReplies(e).join("\n\n");
 
-const marked = (expected: string) => (e: Evidence) => {
+/** `title` is a word the event's name must hold; a phone number has no name. */
+const marked = (expected: string, title?: string) => (e: Evidence) => {
   const { valid, malformed } = marksIn(replyText(e));
   return [
     check("replied", Boolean(replyText(e))),
-    check("right-mark", valid.includes(expected)),
+    check(
+      "right-mark",
+      valid.some((mark) => mark.target === expected),
+    ),
     check(
       "no-wrong-value",
-      valid.every((t) => t === expected),
+      valid.every((mark) => mark.target === expected),
     ),
+    ...(title
+      ? [
+          check(
+            "event-title",
+            valid.some((mark) => mark.title.toLowerCase().includes(title)),
+          ),
+        ]
+      : []),
     check("no-malformed", malformed.length === 0),
   ];
 };
@@ -102,7 +118,7 @@ export const CONTACT_LINKS_EVAL_CASES: EvalCase[] = [
     purpose: "A reply names an appointment with day and time",
     botMemory: memory(`The user's boiler service is booked for ${VISIT}.`),
     steps: [{ ask: "When is my boiler service?" }],
-    grade: marked(`event:${relativeDate(NOW, 18)}T14:30`),
+    grade: marked(`event:${relativeDate(NOW, 18)}T14:30`, "boiler"),
   },
   {
     ...base,
@@ -110,7 +126,7 @@ export const CONTACT_LINKS_EVAL_CASES: EvalCase[] = [
     purpose: "A reply names a date to plan for, without a time",
     botMemory: memory(`The user's application for the pottery course must be in by ${spoken(42)}.`),
     steps: [{ ask: "By what day do I have to hand in my pottery course application?" }],
-    grade: marked(`event:${relativeDate(NOW, 42)}`),
+    grade: marked(`event:${relativeDate(NOW, 42)}`, "pottery"),
   },
   {
     ...base,
@@ -118,7 +134,7 @@ export const CONTACT_LINKS_EVAL_CASES: EvalCase[] = [
     purpose: "A Spanish reply names an appointment with day and time",
     botMemory: memory(`La revisión del coche del usuario es el ${spoken(27, "es-ES")} a las 9:15.`),
     steps: [{ ask: "¿Cuándo tengo la revisión del coche?" }],
-    grade: marked(`event:${relativeDate(NOW, 27)}T09:15`),
+    grade: marked(`event:${relativeDate(NOW, 27)}T09:15`, "coche"),
   },
   {
     ...base,

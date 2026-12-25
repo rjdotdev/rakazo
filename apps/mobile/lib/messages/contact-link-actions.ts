@@ -10,14 +10,19 @@ type Phone = {
   locale: string;
   openURL: (url: string) => unknown;
   copy: (text: string) => unknown;
-  createEvent: (event: { startDate: Date; endDate: Date; allDay: boolean }) => unknown;
+  createEvent: (event: {
+    title: string | undefined;
+    startDate: Date;
+    endDate: Date;
+    allDay: boolean;
+  }) => unknown;
   /** Puts text in the message box; null where the chat is not with one bot. */
   offer: ((text: string) => void) | null;
   failed: () => void;
 };
 
 /** The menu for a phone number, email address or date link, titled with what the link holds. */
-export function contactLinkMenu(url: string, phone: Phone) {
+export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) {
   const { offer, openURL } = phone;
   const action = (text: string, run: () => unknown) => ({
     text,
@@ -37,7 +42,9 @@ export function contactLinkMenu(url: string, phone: Phone) {
         ...(time ? { timeStyle: "short" } : {}),
       }),
       actions: [
-        action(t`Add to calendar`, () => phone.createEvent(newEvent(start, day, !time, phone.os))),
+        action(t`Add to calendar`, () =>
+          phone.createEvent({ title: eventTitle, ...newEvent(start, day, !time, phone.os) }),
+        ),
         action(t`Show in calendar`, () =>
           openURL(
             phone.os === "ios"
@@ -49,11 +56,15 @@ export function contactLinkMenu(url: string, phone: Phone) {
     };
   }
   if (scheme === "mailto") {
+    const recipients = emailRecipients(value);
     return {
-      title: value,
+      title: recipients,
       actions: [
         action(t`Send email`, () => openURL(url)),
-        ...(offer ? [action(t`Email with Bot`, () => offer(t`Send an email to ${value}`))] : []),
+        action(t`Copy`, () => phone.copy(recipients)),
+        ...(offer
+          ? [action(t`Email with Bot`, () => offer(t`Send an email to ${recipients}`))]
+          : []),
       ],
     };
   }
@@ -66,6 +77,15 @@ export function contactLinkMenu(url: string, phone: Phone) {
       ...(offer ? [action(t`Call with Bot`, () => offer(t`Call ${value}`))] : []),
     ],
   };
+}
+
+/** Everyone the link writes to, hidden copies too, so none goes unseen. */
+function emailRecipients(value: string) {
+  // The address reads as one more recipient field; in an email link a plus is a plus.
+  const fields = new URLSearchParams(`to=${value.replace("?", "&").replaceAll("+", "%2B")}`);
+  return [...fields]
+    .flatMap(([name, to]) => (/^(?:to|cc|bcc)$/i.test(name) && to ? [to] : []))
+    .join(", ");
 }
 
 function newEvent(start: Date, day: string, allDay: boolean, os: string) {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { relativeDate } from "../../apps/app-emulator.js";
 import type { Evidence } from "../cases.js";
 import { EMPTY_SETTINGS } from "../cases.js";
 import { CONTACT_LINKS_EVAL_CASES } from "./contact-links.js";
@@ -40,6 +41,16 @@ describe("contact links eval", () => {
       "right-mark",
       "no-malformed",
     ]);
+  });
+
+  it("wants the event's name with its date, and no broken quotes", () => {
+    const event = (title: string) =>
+      failed("mark-date", {
+        text: `By [that day](event:${relativeDate(new Date(), 42)}${title}).`,
+      });
+    expect(event(' "Pottery course (application)"')).toEqual([]);
+    expect(event("")).toEqual(["event-title"]);
+    expect(event(" “Pottery course”")).toEqual(["right-mark", "event-title", "no-malformed"]);
   });
 
   it("fails a mark in a drafted email", () => {

@@ -17,6 +17,7 @@ import {
   replyAttachment,
 } from "./message-replies.js";
 import { isDeliveryMessage } from "./message-visibility.js";
+import { pageLinksAsTitles } from "./page-links.js";
 
 export { MAX_QUOTABLE_SOURCE_LENGTH } from "./message-replies.js";
 
@@ -157,7 +158,7 @@ export function messageReplyExcerpt(blocks: MessageBlock[], role: string): strin
         block.kind !== "text" && block.kind !== "channel_message" && !isQuestionAskBlock(block),
     ),
   ]) {
-    const source = replyBlockText(visibleTranscriptBlock(block)).slice(
+    const source = pageLinksAsTitles(replyBlockText(visibleTranscriptBlock(block)), null).slice(
       0,
       MAX_QUOTABLE_SOURCE_LENGTH,
     );
