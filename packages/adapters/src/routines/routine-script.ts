@@ -14,6 +14,7 @@ const savedScript = z.strictObject({
   code: z.string().min(1).max(16000),
   // The run that wrote this script; absent on scripts saved before it was recorded.
   writtenBy: z.string().optional(),
+  connectorTools: z.record(z.string(), z.string()).optional(),
 });
 
 function parseSavedScript(raw: string) {
@@ -168,18 +169,28 @@ export async function prepareRoutineScript(
   const raw = previous?.status === "completed" && previous.task.routineScript;
   let code: string | undefined;
   let writtenBy: string | undefined;
+  let connectorTools: Record<string, string> | undefined;
   if (raw) {
     const saved = parseSavedScript(raw);
     if (saved?.key === key && !containsSecret(saved.code, ctx.secrets))
-      ({ code, writtenBy } = saved);
+      ({ code, writtenBy, connectorTools } = saved);
   }
   return {
     code,
-    save(source) {
+    connectorTools,
+    save(source, usedConnectorTools) {
       if (containsSecret(source, ctx.secrets)) return;
       // A replay keeps its writer; any other save is a new script, even with the same text.
       const writer = source === code ? writtenBy : run.id;
-      ctx.state.routineScript = JSON.stringify({ key, code: source, writtenBy: writer });
+      ctx.state.routineScript = JSON.stringify({
+        key,
+        code: source,
+        writtenBy: writer,
+        connectorTools:
+          usedConnectorTools && Object.keys(usedConnectorTools).length > 0
+            ? usedConnectorTools
+            : undefined,
+      });
     },
   };
 }

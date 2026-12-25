@@ -42,6 +42,7 @@ import {
   checkSaveBackoff,
   diskUpdate,
   measureComputerDisk,
+  recordSaveLimit,
   SAVE_LIMIT_RETRY_MS,
   saveLimitDisk,
 } from "./computer-disk.js";
@@ -55,7 +56,7 @@ import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js"
 import { BrowserStillRunningError } from "./screens/computer-screens.js";
 import { normalizeWorkspacePath, teamBotWorkspaceDirectory } from "./screens/computer-support.js";
 import type { StreamAttempt } from "./stored-file-export.js";
-import { nextStreamAttempt, StoredFileExport } from "./stored-file-export.js";
+import { keepExported, nextStreamAttempt, StoredFileExport } from "./stored-file-export.js";
 import { ExportCacheMiss, WorkspaceExport } from "./workspace-export.js";
 
 export {
@@ -414,7 +415,8 @@ export async function checkpointComputerWorkspace(
   context: AdapterContext,
   /** The computer saved; its deleted bots' folders are read after the export, just before saving. */
   record?: {
-    prisma: Pick<PrismaClient, "botDeletion" | "computer">;
+    prisma: Pick<PrismaClient, "botDeletion" | "computer"> &
+      Partial<Pick<PrismaClient, "$executeRaw">>;
     computer: { id: string; scope: string; spaceId: string };
     /** Called once the export has finished, just before the files are stored. */
     onExported?: () => void;
@@ -437,7 +439,6 @@ export async function checkpointComputerWorkspace(
         homeSaveLimit: true,
         diskUsedBytes: true,
         providerRef: true,
-        updatedAt: true,
       },
     });
   const before = await lifecycle();
@@ -504,14 +505,8 @@ export async function checkpointComputerWorkspace(
     async function* files(stock?: StoredParts) {
       new StoredFileExport(limits, stock);
       for await (const file of sandbox.exportWorkspace(computer, context, limits)) {
-        const relative = normalizeWorkspacePath(file.path);
-        const folder = relative.split("/", 2).join("/");
-        if (shouldSkipPortableWorkspaceFile(relative) || excluded?.has(folder)) continue;
-        copied.files++;
-        copied.bytes += "body" in file ? (file.size ?? 0) : file.content.length;
-        if (copied.files > limits.maxFiles) throw new WorkspaceTooLargeError("files");
-        if (copied.bytes > limits.maxBytes) throw new WorkspaceTooLargeError("bytes");
-        yield { ...file, path: relative };
+        const kept = keepExported(file, excluded, copied, limits);
+        if (kept) yield kept;
       }
       exportedAt = performance.now();
       record?.onExported?.();
@@ -658,40 +653,33 @@ export async function checkpointComputerWorkspace(
         (await record.diskReading)?.diskUsedBytes ??
         before.diskUsedBytes;
       const attemptedAt = Date.now();
-      // Keep our own renewed stamp when recording a refusal.
-      const stamp =
-        record.trigger === "run" && record.claim ? record.claim.updatedAt.gte : before.updatedAt;
-      await bestEffort(
-        "remember oversized computer save",
-        record.prisma.computer.updateMany({
-          where: {
-            id: record.computer.id,
-            screenGeneration: before.screenGeneration,
+      if (computer.providerRef && computer.providerRef === before.providerRef) {
+        const saveLimit = {
+          limit: error.limit,
+          ...(selected ? { selected } : {}),
+          maxBytes: saveLimits.maxBytes,
+          maxFiles: saveLimits.maxFiles,
+          revision: before.homeRevision,
+          savedAt: before.homeRevisionAt?.getTime() ?? null,
+          generation: before.screenGeneration,
+          disk: saveLimitDisk(computer.kind, computer.providerRef),
+          diskUsedBytes: used == null ? null : Number(used),
+          attemptedAt,
+          retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
+        };
+        await bestEffort(
+          "remember oversized computer save",
+          recordSaveLimit(record.prisma, {
+            computerId: record.computer.id,
+            kind: computer.kind,
+            providerRef: computer.providerRef,
             homeRevision: before.homeRevision,
             homeRevisionAt: before.homeRevisionAt,
-            updatedAt: stamp,
-          },
-          data: {
-            updatedAt: stamp,
-            ...(measured && diskUpdate(measured)),
-            homeSaveLimit: {
-              limit: error.limit,
-              ...(selected ? { selected } : {}),
-              maxBytes: saveLimits.maxBytes,
-              maxFiles: saveLimits.maxFiles,
-              revision: before.homeRevision,
-              savedAt: before.homeRevisionAt?.getTime() ?? null,
-              generation: before.screenGeneration,
-              ...(computer.providerRef && computer.providerRef === before.providerRef
-                ? { disk: saveLimitDisk(computer.kind, computer.providerRef) }
-                : {}),
-              diskUsedBytes: used == null ? null : Number(used),
-              attemptedAt,
-              retryAt: attemptedAt + SAVE_LIMIT_RETRY_MS,
-            },
-          },
-        }),
-      );
+            disk: measured ? diskUpdate(measured) : undefined,
+            saveLimit,
+          }),
+        );
+      }
     }
     throw error;
   } finally {
