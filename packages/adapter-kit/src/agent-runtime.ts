@@ -264,8 +264,15 @@ export interface AgentRunRequest {
      * wrote it replays the turn from it, so the request starts as the earlier one did.
      */
     transcript?: string;
-    /** Groups a stored reply with its own progress, approvals, published tool outputs and files. */
-    turn?: { runId: string; kind: "reply" | "progress" | "approval" | "outbound" | "file" };
+    /**
+     * Groups a stored reply with its own progress, approvals and published tool outputs. `files`
+     * names the files of a message that holds nothing else.
+     */
+    turn?: {
+      runId: string;
+      kind: "reply" | "progress" | "approval" | "outbound";
+      files?: string[];
+    };
   }>;
   currentTurnImages?: AgentInputImage[];
   loadTurnMedia?: (

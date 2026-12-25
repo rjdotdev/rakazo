@@ -1134,7 +1134,7 @@ describe("stored turn safety", () => {
               id: "file",
               role: "assistant",
               content: marker,
-              turn: { runId: "own", kind: "file" },
+              turn: { runId: "own", kind: "outbound", files: ["Plan.pptx"] },
             },
             {
               id: "reply",

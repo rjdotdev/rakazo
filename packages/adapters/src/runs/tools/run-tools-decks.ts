@@ -133,8 +133,9 @@ async function postSamples(
     const bytes = await plotSvgToPng(svg);
     samples.push({ filePath: `Slide sample ${style}.png`, bytes });
   }
+  const files = samples.map(({ filePath }) => filePath);
   const { filePath: path, bytes } = samples.pop()!;
-  const result = () => ({ ok: true, samples: DECK_STYLES });
+  const result = () => ({ ok: true, styles: DECK_STYLES, files });
   return postFile(ctx, call, { path, bytes }, result, samples);
 }
 

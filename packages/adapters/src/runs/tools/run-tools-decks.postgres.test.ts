@@ -149,7 +149,8 @@ postgres("make_deck (PostgreSQL)", () => {
   it("posts one message with a sample of each style", async () => {
     expect(await makeDeck({ title: "Garden", slides })).toEqual({
       ok: true,
-      samples: ["Clean", "Bold", "Warm"],
+      styles: ["Clean", "Bold", "Warm"],
+      files: ["Slide sample Clean.png", "Slide sample Bold.png", "Slide sample Warm.png"],
     });
     expect((await state()).messages).toEqual([
       ["Clean", "Bold", "Warm"].map((style) =>

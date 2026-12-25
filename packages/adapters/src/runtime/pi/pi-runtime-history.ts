@@ -348,10 +348,7 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       return true;
     });
   const notes = interim
-    .filter(
-      ({ turn, content }) =>
-        turn?.kind !== "file" && (turn?.kind !== "progress" || !narrated(content.trim())),
-    )
+    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
     .map((m) => m.content);
   if (!notes.length) return messages;
   const content = [...reply.content];
@@ -522,6 +519,17 @@ export function speakerText(speaker: string, text: string): string {
 }
 
 /**
+ * Whether the reply a file was sent with replays the call that names it. The file's own marker
+ * would then sit in the bot's past replies, where it learns to write one.
+ */
+function namedByItsCall({ turn }: HistoryEntry, history: AgentRunRequest["history"]): boolean {
+  if (!turn?.files) return false;
+  const reply = history.find((m) => m.turn?.kind === "reply" && m.turn.runId === turn.runId);
+  const replayed = `${reply?.transcript}${JSON.stringify(reply?.segments)}`;
+  return turn.files.every((name) => replayed.includes(name));
+}
+
+/**
  * Replays stored messages with their real roles. This bot's own replies are assistant turns,
  * with any tool steps as tool calls and results when `toolCalls` is set;
  * a message with a `speaker` (another bot, or the human in a group) is a user turn that starts
@@ -555,7 +563,10 @@ export function toHistory(
     }
   }
   const prior = history.filter(
-    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+    (message, index) =>
+      index !== duplicatePromptIndex &&
+      !isEmptySystemNotice(message) &&
+      !(offered.size > 0 && namedByItsCall(message, history)),
   );
   const stored = storedTurns(prior, offered, deferred);
   if (visibleTurnCache) {
@@ -569,17 +580,7 @@ export function toHistory(
       stored.prefixes.set(parsed.promptId, parsed.cache);
     }
   }
-  const showsCalls = (m: HistoryEntry) =>
-    offered.size > 0 && m.segments !== undefined && replaysAsToolCalls(m.segments);
-  const runsWithCalls = new Set(
-    stored.prior.flatMap((m, index) =>
-      m.turn?.kind === "reply" && (stored.turns.has(index) || showsCalls(m)) ? [m.turn.runId] : [],
-    ),
-  );
   return stored.prior.flatMap((m, index): HistoryMessage[] => {
-    // The replayed call already names the file. Its marker would sit in the bot's own past
-    // replies, where it learns to write one.
-    if (m.turn?.kind === "file" && runsWithCalls.has(m.turn.runId)) return [];
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
     const common = {
@@ -608,7 +609,7 @@ export function toHistory(
     }
     if (stored.covered.has(index)) return [];
     if (m.role === "assistant" && !m.speaker) {
-      if (m.segments && showsCalls(m))
+      if (offered.size > 0 && m.segments && replaysAsToolCalls(m.segments))
         return replayedToolReply(m, m.segments, common, offered, deferred);
       // A reply whose blocks render to nothing has no text to replay.
       if (!m.content.trim()) return [];

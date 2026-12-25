@@ -62,8 +62,10 @@ function historyTurn(
   if (transcript) return { runId, kind: "reply" } as const;
   const { blocks, intact } = readMessageBlocks(message);
   if (!intact || !blocks.length) return;
-  if (blocks.every(({ kind }) => kind === "file" || kind === "image"))
-    return { runId, kind: "file" } as const;
+  const files = blocks.flatMap((block) =>
+    block.kind === "file" || block.kind === "image" ? [block.name] : [],
+  );
+  if (files.length === blocks.length) return { runId, kind: "outbound", files } as const;
   if (blocks.length !== 1) return;
   const block = blocks[0]!;
   // Tools publish these alongside their result. Keep the visible description
