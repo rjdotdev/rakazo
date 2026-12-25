@@ -1129,6 +1129,7 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
     const [org, spaceId, botId, firstId, secondId] = Array.from({ length: 5 }, () =>
       randomUUID(),
     ) as [string, string, string, string, string];
+    const otherBotId = randomUUID();
     const first = { spaceId, userId: firstId };
     const second = { spaceId, userId: secondId };
     const now = new Date("2026-11-18T10:00:00Z");
@@ -1193,6 +1194,9 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
         }
         await prisma.bot.create({
           data: { id: botId, spaceId, userId: firstId, name: "Atlas", color: "ink" },
+        });
+        await prisma.bot.create({
+          data: { id: otherBotId, spaceId, userId: firstId, name: "Nova", color: "ink" },
         });
       });
       const one = await connect(first);
@@ -1265,6 +1269,19 @@ postgres("meeting calendar reconciliation (PostgreSQL)", () => {
       await withVoice.sync(two.id);
       expect(schedule).toHaveBeenCalledOnce();
       expect(await booked(two.review.id)).toMatchObject(silenced);
+
+      // An answer about one bot does not let another one speak.
+      const answered = await booked(two.review.id);
+      await runAsSystem("answer for one bot", () =>
+        prisma.meetingSession.update({
+          where: { id: answered.id },
+          data: { speechChoice: "external" },
+        }),
+      );
+      await runAsTenant(second, () =>
+        withVoice.updateSelection(second, otherBotId, two.review.id, "once"),
+      );
+      expect(await booked(two.review.id)).toMatchObject({ botId: otherBotId, speechChoice: null });
     } finally {
       await runAsSystem("clean kept choices fixture", async () => {
         await prisma.organization.deleteMany({ where: { id: org } });

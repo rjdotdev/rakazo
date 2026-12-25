@@ -519,7 +519,7 @@ export class MeetingCalendarService {
                   continue;
                 }
                 // Removing the old time can hand its session to another booker, who has not answered.
-                reservation.answer = prior?.answer;
+                reservation.answer = prior?.botId === bot.id ? prior.answer : null;
                 if (prior?.activeKey !== key && !(await remove(previous))) continue;
               }
 
