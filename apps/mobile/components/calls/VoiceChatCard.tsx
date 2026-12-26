@@ -87,7 +87,6 @@ export function VoiceChatCard({
             const choosable = !selectedIds && onStartSelection && canSelectMessage(message);
             const turn = money ? (
               <MoneyCard
-                messageId={message.id}
                 block={money}
                 actionProps={choosable ? { onLongPress: () => onStartSelection(message) } : {}}
               />

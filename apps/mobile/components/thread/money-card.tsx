@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { DrawnMessage } from "@rakazo/chat-ui/use-drawn";
 import { useDrawn } from "@rakazo/chat-ui/use-drawn";
 import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
@@ -36,18 +37,19 @@ const ICONS: Record<
   entertainment: { ios: "film", android: "film-outline" },
   transport: { ios: "car", android: "car-outline" },
   travel: { ios: "airplane", android: "airplane-outline" },
-  personal: { ios: "person", android: "person-outline" },
-  health: { ios: "cross.case", android: "medkit-outline" },
+  personal: { ios: "heart", android: "heart-outline" },
+  health: { ios: "cross", android: "medkit-outline" },
   other: { ios: "tag", android: "pricetag-outline" },
 };
 
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
 export function MoneyCard({
-  messageId,
+  message,
   block: { card, currency },
   actionProps,
 }: {
-  messageId: string;
+  /** Set in the chat, where a new card draws itself. */
+  message?: DrawnMessage;
   block: MoneyBlock;
   actionProps: MessageActionProps;
 }) {
@@ -55,7 +57,7 @@ export function MoneyCard({
   const locale = useDateLocale();
   const tokens = useMobileTokens();
   const [open, setOpen] = useState(false);
-  const drawn = useDrawn(0, useReducedMotion(), messageId);
+  const drawn = useDrawn(0, useReducedMotion(), message);
   const title =
     card.type === "spending"
       ? t`Spending`

@@ -32,9 +32,7 @@ const month = (from: string, to: string, amount: number) => ({
   categories: [{ name: "Rent", icon: "home" as const, amount }],
 });
 const show = (card: MoneyBlock["card"]) => {
-  act(() =>
-    root.render(<MoneyCard messageId="m1" block={{ kind: "money", currency: "USD", card }} />),
-  );
+  act(() => root.render(<MoneyCard block={{ kind: "money", currency: "USD", card }} />));
   act(() => button("Show more")!.click());
   return document.querySelector('[role="dialog"]')!;
 };

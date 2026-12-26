@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import type { DrawnMessage } from "@rakazo/chat-ui/use-drawn";
 import { useDrawn } from "@rakazo/chat-ui/use-drawn";
 import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
@@ -19,12 +20,12 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   Clapperboard,
-  HeartPulse,
+  Cross,
+  Heart,
   House,
   Plane,
   ShoppingBag,
   Tag,
-  User,
   Utensils,
 } from "lucide-react";
 import { useState } from "react";
@@ -39,8 +40,8 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
   entertainment: Clapperboard,
   transport: Car,
   travel: Plane,
-  personal: User,
-  health: HeartPulse,
+  personal: Heart,
+  health: Cross,
   other: Tag,
 };
 
@@ -57,10 +58,11 @@ type Spending = ReturnType<typeof moneySpending>;
 
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
 export function MoneyCard({
-  messageId,
+  message,
   block: { card, currency },
 }: {
-  messageId: string;
+  /** Set in the chat, where a new card draws itself. */
+  message?: DrawnMessage;
   block: MoneyBlock;
 }) {
   const { i18n, t } = useLingui();
@@ -74,7 +76,9 @@ export function MoneyCard({
   const subtitle = card.type === "balances" ? undefined : card.subtitle;
   const newest = card.type === "spending" ? moneySpending(card, currency, i18n.locale) : undefined;
   const list = card.type === "spending" ? undefined : moneyList(card, currency, i18n.locale);
-  const total = list?.total && <div className="text-heading1 tabular-nums">{list.total}</div>;
+  const total = list?.total && (
+    <div className="text-heading1 tabular-nums wrap-anywhere">{list.total}</div>
+  );
   const hasMore = !list || list.rows.length > CARD_ROWS;
   return (
     <>
@@ -82,7 +86,7 @@ export function MoneyCard({
         <div className="text-body-lg font-medium">{title}</div>
         {subtitle && <div className="text-body-sm text-muted-foreground">{subtitle}</div>}
         {total}
-        {newest && <SpendingSummary messageId={messageId} shown={newest} />}
+        {newest && <SpendingSummary message={message} shown={newest} />}
         {list && <Rows className="mt-2" rows={list.rows.slice(0, CARD_ROWS)} />}
         {hasMore && (
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -110,15 +114,15 @@ export function MoneyCard({
   );
 }
 
-function SpendingSummary({ messageId, shown }: { messageId: string; shown: Spending }) {
+function SpendingSummary({ message, shown }: { message?: DrawnMessage; shown: Spending }) {
   const [active, setActive] = useState<number | null>(null);
-  const drawn = useDrawn(0, standsStill(), messageId);
+  const drawn = useDrawn(0, standsStill(), message);
   const { label, cardRows } = shown;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-7">
         <div className="min-w-0">
-          <div className="text-heading1 tabular-nums">
+          <div className="text-heading1 tabular-nums wrap-anywhere">
             <Total shown={shown} drawn={drawn} />
           </div>
           <div className="text-body-sm text-muted-foreground">{label}</div>

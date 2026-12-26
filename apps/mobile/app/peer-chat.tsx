@@ -218,14 +218,7 @@ export default function PeerChat() {
                   if (block.kind === "chart")
                     return <Text key={index} style={styles.muted}>{`[chart: ${block.name}]`}</Text>;
                   if (block.kind === "money")
-                    return (
-                      <MoneyCard
-                        key={index}
-                        messageId={item.messageId}
-                        block={block}
-                        actionProps={{}}
-                      />
-                    );
+                    return <MoneyCard key={index} block={block} actionProps={{}} />;
                   if (block.kind === "products")
                     return (
                       <Text key={index} style={styles.muted}>

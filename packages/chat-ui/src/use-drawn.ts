@@ -1,17 +1,26 @@
 import { useEffect, useState } from "react";
 
 const DRAWING_MS = 700;
+const NEW_MS = 60_000;
 const drawnMessages = new Set<string>();
 
+export type DrawnMessage = { id: string; createdAt: string };
+
 /**
- * How much of a spending card's ring and total shows, from 0 to 1. A message's card draws itself
- * the first time it is seen, not when it scrolls back into view. Any new month draws itself.
+ * How much of a spending card's ring and total shows, from 0 to 1. A new message's card draws
+ * itself once, not when it scrolls back into view or loads again. Any new month draws itself.
  */
-export function useDrawn(month: number, still: boolean, messageId?: string): number {
-  const [drawn, setDrawn] = useState({
+export function useDrawn(month: number, still: boolean, message?: DrawnMessage): number {
+  const messageId = message?.id;
+  const [drawn, setDrawn] = useState(() => ({
     month,
-    part: !messageId || drawnMessages.has(messageId) ? 1 : 0,
-  });
+    part:
+      message &&
+      !drawnMessages.has(message.id) &&
+      Date.now() - Date.parse(message.createdAt) < NEW_MS
+        ? 0
+        : 1,
+  }));
   const part = still ? 1 : drawn.month === month ? drawn.part : 0;
   const drawing = part < 1;
   useEffect(() => {

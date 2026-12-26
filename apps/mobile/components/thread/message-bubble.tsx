@@ -197,7 +197,7 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
       return (
         <MoneyCard
           key={`money-${index}`}
-          messageId={message.id}
+          message={message}
           block={first}
           actionProps={props.actionProps}
         />
