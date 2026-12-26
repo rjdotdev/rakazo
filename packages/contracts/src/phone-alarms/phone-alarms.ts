@@ -6,7 +6,7 @@ const minute = z.number().int().min(0).max(59);
 /** Android's Clock app takes at most a day. */
 const seconds = z.number().int().min(1).max(86_400);
 
-/** Written as the approval card shows them; the phone gets hour and minute, or seconds. */
+/** Written the way people say them; the phone gets hour and minute, or seconds. */
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Write time as 24-hour HH:MM.");
 const duration = {
   hours: z.number().int().min(1).max(24).optional(),

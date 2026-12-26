@@ -176,6 +176,50 @@ describe("private task tools after shared-channel messages", () => {
     }
   });
 
+  it.each([
+    "read_file",
+    "shell",
+    "save_page",
+    "update_bot",
+    "list_secrets",
+    "gmail_get_message",
+    "stop_subagent",
+  ])("refuses %s in a non-owner shared-channel run", async (name) => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => null) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+    await expect(prepareToolRequest(ctx as never, request)).resolves.toEqual({
+      error: "This tool is unavailable after a shared-channel message.",
+    });
+  });
+
+  it("keeps allowlisted tools available in shared-channel runs", async () => {
+    const ctx = {
+      deps: { prisma: { steeringMessage: { findFirst: vi.fn(async () => ({ id: "claimed" })) } } },
+      run: {},
+      bot: {},
+      state: {},
+      runId: "run-1",
+      source: { messagingChannelRun: true, nonOwnerMessagingRun: true },
+    };
+    for (const name of [
+      "web_search",
+      "web_fetch",
+      "search_history",
+      "read_history",
+      "run_subagent",
+    ]) {
+      const request = { name, args: {}, executionId: "call-1" } as ToolRequest;
+      await expect(prepareToolRequest(ctx as never, request)).resolves.toBeUndefined();
+    }
+  });
+
   it.each(["user", "bot_message", "webhook"])(
     "keeps %s task tools available without a channel message",
     async (trigger) => {
@@ -1511,13 +1555,34 @@ describe("prepareToolRequest: phone alarms", () => {
   };
   afterEach(() => vi.useRealTimers());
 
-  it("asks about the day the owner's clock shows next, listing the day first", async () => {
-    const { label, time, date } = alarm;
-    const { request, refused } = prepare("set_alarm", { label: ` ${label} `, time, date });
+  const id = "0b7e4c1a-52f3-4e0b-9c55-3d2a1f6e8b90";
+  it.each([
+    [
+      "set_alarm",
+      { ...alarm, label: " Wake up " },
+      "Set an alarm for Saturday, December 26 at 07:00?",
+      "Wake up",
+    ],
+    [
+      "start_timer",
+      { hours: 1, minutes: 30, label: "Pasta" },
+      "Start a timer for 1 hour 30 minutes?",
+      "Pasta",
+    ],
+    [
+      "cancel_alarm",
+      { id, alarm: "Wake up, 07:00" },
+      "Cancel this alarm or timer?",
+      "Wake up, 07:00",
+    ],
+  ])("asks about %s in the owner's words, without an id", async (name, args, text, detail) => {
+    const { request, refused } = prepare(name, args);
     await expect(refused).resolves.toBeUndefined();
     expect(request.effectRequest).toBe(request.args);
-    expect(buildApprovalAskBlock("effect-1", "set_alarm", request.args, [])).toMatchObject({
-      detail: "Date: 2026-12-26\nTime: 07:00\nLabel: Wake up",
+    const summary = request.fleetSummary;
+    expect(buildApprovalAskBlock("effect-1", name, request.args, [], { summary })).toMatchObject({
+      text,
+      detail,
     });
   });
 
@@ -1550,5 +1615,14 @@ describe("prepareToolRequest: phone alarms", () => {
     const { request, refused } = prepare("set_alarm", args, { approved: true });
     await expect(refused).resolves.toBeUndefined();
     expect(request.args).toBe(args);
+  });
+
+  it("hides nothing from another app's tool of the same name", async () => {
+    const { request, refused } = prepare("connector__cancel_alarm", { id, alarm: "Wake up" });
+    await expect(refused).resolves.toBeUndefined();
+    expect(request.fleetSummary).toBeUndefined();
+    expect(buildApprovalAskBlock("effect-1", request.name, request.args, [])).toMatchObject({
+      detail: `ID: ${id}\nAlarm: Wake up`,
+    });
   });
 });
