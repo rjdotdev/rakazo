@@ -286,14 +286,14 @@ describe("deleteArtifactFamily", () => {
     let rootChecks = 0;
     const deferRootDeletes = { count: 0 };
     const prisma = {
+      bot: { findMany: vi.fn(async () => []) },
       artifact: {
-        findFirst: vi.fn(async () => ({ id: "root", rootArtifactId: null, botId: "bot-1" })),
+        findFirst: vi.fn(async () => ({ id: "root", rootArtifactId: null })),
         findMany: vi.fn(async () => {
           const page = listings[Math.min(read, listings.length - 1)] ?? [];
           read += 1;
           return page;
         }),
-        count: vi.fn(async () => 0),
         delete: vi.fn(async ({ where }: { where: { id: string } }) => {
           calls.push(`delete:${where.id}`);
         }),

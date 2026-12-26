@@ -168,40 +168,86 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     }
   });
 
-  it("deletes nothing of a file with a version from a bot the person cannot see", async () => {
-    const memberId = `${userId}-member`;
-    const member: Actor = { ...actor, userId: memberId, email: `${memberId}@rakazo.test` };
-    await system.user.create({ data: { id: memberId, name: "Member", email: member.email } });
-    const hidden = await system.bot.create({
-      data: { spaceId, userId, name: "Hidden", color: "ink", access: "selected" },
+  it("deletes a file only for who may change the bot of every version", async () => {
+    const person = async (role: "owner" | "admin" | "member") => {
+      const id = `${userId}-${role}`;
+      await system.user.create({ data: { id, name: role, email: `${id}@rakazo.test` } });
+      // Joins the organization's default Space too.
+      await system.member.create({
+        data: { id: `${id}-org`, organizationId, userId: id, role, createdAt: new Date() },
+      });
+      return { ...actor, userId: id, email: `${id}@rakazo.test` } satisfies Actor;
+    };
+    const [owner, admin, member] = [
+      await person("owner"),
+      await person("admin"),
+      await person("member"),
+    ];
+    const bot = (name: string, limits: { access?: string; spaceRole?: string }) =>
+      system.bot.create({ data: { spaceId, userId, name, color: "ink", ...limits } });
+    const readOnly = await bot("Read only", { spaceRole: "user" });
+    const hidden = await bot("Hidden", { access: "selected" });
+    const edited = await bot("Edited", { access: "selected" });
+    await system.botMember.createMany({
+      data: [admin, member].map((as) => ({
+        ...{ spaceId, botId: edited.id, userId: as.userId, role: "editor" },
+      })),
     });
-    const files = { spaceId, userId, mimeType: "text/plain", size: 1, hash: "h" };
-    const first = await system.artifact.create({
-      data: { ...files, botId, name: "Club.txt", storageKey: "club" },
-    });
-    const later = { rootArtifactId: first.id, version: 3 };
-    await system.artifact.createMany({
-      data: [
-        { ...files, ...later, version: 2, botId, name: "Club v2.txt", storageKey: "club-2" },
-        { ...files, ...later, botId: hidden.id, name: "Club v3.txt", storageKey: "club-3" },
-      ],
-    });
-    for (const key of ["club", "club-2", "club-3"]) stored.add(key);
-    const family = { OR: [{ id: first.id }, { rootArtifactId: first.id }] };
-    const remove = (as: Actor) =>
-      runAsTenant(as, () =>
-        deleteArtifactFamily({ prisma, artifacts }, as, { familyId: first.id }),
+    let files = 0;
+    const save = async (bots: (string | null)[], memberUserId?: string) => {
+      let root: string | undefined;
+      for (const [index, from] of bots.entries()) {
+        files += 1;
+        const name = `rule-${files}`;
+        stored.add(name);
+        const { id } = await system.artifact.create({
+          data: {
+            ...{ spaceId, userId, botId: from, name, mimeType: "text/plain", size: 1, hash: name },
+            ...{ storageKey: name, version: index + 1, rootArtifactId: root, memberUserId },
+          },
+        });
+        root ??= id;
+      }
+      return root!;
+    };
+    /** What deleting it came to, and how many versions are left. */
+    const remove = async (as: Actor, id: string) => {
+      const outcome = await runAsTenant(as, () =>
+        deleteArtifactFamily({ prisma, artifacts }, as, { familyId: id }),
+      ).then(
+        () => "deleted",
+        (error: { kind?: string; message: string }) => {
+          if (error.kind === "FORBIDDEN")
+            expect(error.message).toContain("a bot you cannot change");
+          return error.kind ?? error.message;
+        },
       );
+      const family = { OR: [{ id }, { rootArtifactId: id }] };
+      return [outcome, await system.artifact.count({ where: family })];
+    };
 
-    await expect(remove(member)).rejects.toMatchObject({
-      kind: "FORBIDDEN",
-      message: expect.stringContaining("a bot you cannot see"),
-    });
-    expect(await system.artifact.count({ where: family })).toBe(3);
-    expect(stored).toContain("club-2");
-    await expect(remove(actor)).resolves.toEqual({ ok: true });
-    expect(await system.artifact.count({ where: family })).toBe(0);
-    await system.user.delete({ where: { id: memberId } });
+    const refusals = [
+      [botId, readOnly.id],
+      [readOnly.id, botId],
+      [botId, botId, hidden.id],
+      [readOnly.id],
+    ];
+    for (const bots of refusals) {
+      for (const as of [member, admin])
+        expect(await remove(as, await save(bots))).toEqual(["FORBIDDEN", bots.length]);
+      // The bots' creator and an owner of the space may change every bot.
+      for (const as of [actor, owner])
+        expect(await remove(as, await save(bots))).toEqual(["deleted", 0]);
+    }
+    for (const as of [member, admin, owner, actor])
+      for (const bots of [[botId], [botId, edited.id, otherBotId], [null, botId]])
+        expect(await remove(as, await save(bots))).toEqual(["deleted", 0]);
+
+    // A member's private file is theirs, whatever the bot, and nobody else's.
+    const own = await save([readOnly.id, readOnly.id], member.userId);
+    for (const as of [admin, owner, actor])
+      expect(await remove(as, own)).toEqual(["Resource not found", 2]);
+    expect(await remove(member, own)).toEqual(["deleted", 0]);
   });
 
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {

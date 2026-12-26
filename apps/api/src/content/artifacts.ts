@@ -30,7 +30,6 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   artifactVisibilityFilters,
   artifactVisibilitySql,
-  assertEditableBotInSpace,
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
@@ -44,7 +43,7 @@ import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachme
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
 import {
-  assertSeesEveryVersion,
+  assertCanDeleteFile,
   lockedPrivateMember,
   privateMemberFor,
   sideUpload,
@@ -776,18 +775,16 @@ export async function deleteArtifactFamily(
   const visibility = await artifactVisibilityFilters(deps.prisma, actor);
   const anchor = await deps.prisma.artifact.findFirst({
     where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
-    select: { id: true, rootArtifactId: true, botId: true, memberUserId: true },
+    select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
-  if (anchor.botId && anchor.memberUserId === null)
-    await assertEditableBotInSpace(deps.prisma, actor, anchor.botId);
   const rootId = anchor.rootArtifactId ?? anchor.id;
   const family = {
     spaceId: actor.spaceId,
     OR: [{ id: rootId }, { rootArtifactId: rootId }],
   } satisfies Prisma.ArtifactWhereInput;
   for (;;) {
-    await assertSeesEveryVersion(deps.prisma, family, visibility);
+    await assertCanDeleteFile(deps.prisma, actor, family);
     const members = await deps.prisma.artifact.findMany({
       take: 2, // One child even if the root comes first. Recheck visibility after each removal.
       where: { ...family, AND: visibility },

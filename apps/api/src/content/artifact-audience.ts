@@ -1,7 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isPrivateBot } from "@rakazo/db";
+import { canEditBotRecord, isPrivateBot, safeIsSpaceOwner } from "@rakazo/db";
 
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
@@ -62,22 +62,36 @@ export async function lockedPrivateMember(
   return bot && isPrivateBot(bot) ? actor.userId : null;
 }
 
-class HiddenVersionError extends ClientError {
+class FileFromOtherBotError extends ClientError {
   constructor() {
     super(
       "FORBIDDEN",
-      "This file has a version from a bot you cannot see, so you cannot delete it.",
+      "You cannot delete this file: a bot you cannot change made it or one of its versions.",
     );
-    this.name = "HiddenVersionError";
+    this.name = "FileFromOtherBotError";
   }
 }
 
-/** Another bot of a group can add a version to a file, also while someone deletes the others. */
-export async function assertSeesEveryVersion(
-  prisma: Pick<PrismaClient, "artifact">,
-  family: Prisma.ArtifactWhereInput,
-  visibility: Prisma.ArtifactWhereInput[],
+/**
+ * A file goes with all its versions, so only who may change the bot of each deletes it. Another bot
+ * of a group can add one, also while someone deletes the others. A member's private files are theirs.
+ */
+export async function assertCanDeleteFile(
+  prisma: PrismaClient,
+  actor: ArtifactOwner,
+  versions: Prisma.ArtifactWhereInput,
 ) {
-  if (await prisma.artifact.count({ where: { ...family, NOT: { AND: visibility } } }))
-    throw new HiddenVersionError();
+  const bots = await prisma.bot.findMany({
+    where: { artifacts: { some: { ...versions, memberUserId: null } } },
+    select: {
+      userId: true,
+      conversationMode: true,
+      access: true,
+      spaceRole: true,
+      members: { where: { userId: actor.userId }, select: { role: true } },
+    },
+  });
+  const spaceOwner = await safeIsSpaceOwner(prisma, actor);
+  if (bots.some((bot) => !canEditBotRecord(bot, actor.userId, spaceOwner, bot.members[0]?.role)))
+    throw new FileFromOtherBotError();
 }
