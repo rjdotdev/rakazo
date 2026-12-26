@@ -224,6 +224,13 @@ describe("what leaves open code by a change in place", () => {
       "a list given anew",
       "(() => { let rows = [...team]; rows = rows.slice(0, 2); rows.push(1); return rows; })()",
     ],
+    ["a timer", "(() => { window.setTimeout(() => {}, 1); return team; })()"],
+    ["the look of a button", "team} onClick={(e) => { e.currentTarget.style.opacity = 0.5; }"],
+    ["a scroll", "team} onClick={() => { document.body.scrollTop = 0; }"],
+    [
+      "a drawing",
+      '(() => { const pen = document.createElement("canvas").getContext("2d"); pen.fillStyle = "red"; return team; })()',
+    ],
   ])("asks without saying that something else changes: %s", async (_, code) => {
     const source = page(`<Table rows={team} />${NAMES}`, TEAM);
     const result = await check(source, await at(source, "<Table"), [

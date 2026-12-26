@@ -217,6 +217,7 @@ it("says how to do a change in place without reaching other parts", async () => 
   });
   const sorted = change("Ship on Friday.", "{days.sort().join()}");
   expect(await save(sorted)).toMatchObject(refusal("days.sort(). Nothing was saved. Make a new"));
+  expect(await save(sorted)).toMatchObject(refusal("cannot be told that no other part has it"));
   const copied = change("Ship on Friday.", "{[...days].sort().join()}");
   expect(await save(copied)).toMatchObject({ version: 2 });
 });
