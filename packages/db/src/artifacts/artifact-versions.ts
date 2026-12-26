@@ -77,9 +77,8 @@ export async function resolveNextArtifactVersion(
           ? Prisma.sql`${family} = (
               SELECT COALESCE("rootArtifactId", "id") FROM "artifacts" WHERE "id" = ${params.versionOf}
             )`
-          : Prisma.sql`"botId" = ${params.botId} AND lower("name") = lower(${name})`
+          : Prisma.sql`"botId" = ${params.botId} AND lower("name") = lower(${name}) AND "standalone" = false`
       }
-      AND "standalone" = false
       AND "mimeType" NOT IN (${Prisma.join(HIDDEN_ARTIFACT_MIME_TYPES)})
     ORDER BY "version" DESC, "createdAt" DESC
     LIMIT 1

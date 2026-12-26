@@ -284,6 +284,15 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
   expect(svg).toContain('width="960" height="1440"');
 });
 
+it("leaves number emoji and pictures out of a sample, and draws signs a font has", () => {
+  const texts = ["1️⃣ Soil 🗓", "Beds ⏱", "Paths ✔ ©"];
+  const { slides } = place({ layout: "bullets", title: "Plan", bullets: texts });
+  const { svg, missing } = deckSampleSvg(slides, "Clean", (char) => char !== "🗓" && char !== "⏱");
+  expect(missing).toEqual(["1️⃣", "🗓", "⏱"]);
+  for (const line of ["Soil", "Beds", "Paths ✔ ©"]) expect(svg).toContain(`>${line}<`);
+  expect(deckSampleSvg(slides, "Clean").missing).toEqual(["1️⃣", "🗓"]);
+});
+
 it("draws a given picture in a sample, and a box for one not given yet", () => {
   const { slides } = place({ layout: "picture", title: "Site", picture: "map" });
   const picture = { mimeType: "image/png" as const, bytes: Uint8Array.of(1), width: 4, height: 3 };

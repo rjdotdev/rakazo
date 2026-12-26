@@ -4,8 +4,10 @@ import { promisify } from "node:util";
 export * from "@rakazo/core/plot";
 
 /** Whether an installed font has a character; undefined on a server that cannot list its fonts. */
-export async function installedGlyphs(): Promise<((char: string) => boolean) | undefined> {
-  const args = ["--format", "%{charset} "];
+export async function installedGlyphs(
+  fonts = ":",
+): Promise<((char: string) => boolean) | undefined> {
+  const args = ["--format", "%{charset} ", fonts];
   const { stdout } = await promisify(execFile)("fc-list", args, { maxBuffer: 2 ** 26 }).catch(
     () => ({ stdout: "" }),
   );

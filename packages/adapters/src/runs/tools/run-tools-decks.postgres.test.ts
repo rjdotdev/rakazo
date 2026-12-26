@@ -389,7 +389,7 @@ postgres("make_deck (PostgreSQL)", () => {
     ]);
     const second = both.find(({ error }) => !error)!;
     const newest = { artifactId: second.artifactId, name: second.name };
-    const refused = { error: expect.stringContaining("newer version"), newest };
+    const refused = { error: expect.stringContaining("Read that one"), newest };
     expect(both).toContainEqual(refused);
     expect(await change({ artifactId: first.artifactId })).toEqual(refused);
     expect(await makeDeck({ artifactId: first.artifactId })).toMatchObject({ newest, slides });
@@ -434,6 +434,25 @@ postgres("make_deck (PostgreSQL)", () => {
     const refused = { error: expect.stringContaining("edited since") };
     expect(await copy({ storageKey: stored.id })).toMatchObject(refused);
     expect(await copy({ size: ATTACHMENT_MAX_BYTES + 1 })).toMatchObject(refused);
+  });
+
+  it("counts a deck that came by email as the first version of its change", async () => {
+    const { artifactId } = await makeDeck({ title: "Mail", style: "Clean", slides });
+    const { id: _, ...sent } = await fixture(() =>
+      prisma.artifact.findUniqueOrThrow({ where: { id: artifactId } }),
+    );
+    const mailed = await fixture(() =>
+      prisma.artifact.create({
+        data: { ...sent, runId: null, name: "Mailed.pptx", standalone: true },
+      }),
+    );
+    await makeDeck({ artifactId: mailed.id, slides });
+    expect((await state()).files.at(-1)).toMatchObject({
+      name: "Mailed v2.pptx",
+      version: 2,
+      rootArtifactId: mailed.id,
+    });
+    expect((await makeDeck({ title: "Mailed", style: "Clean", slides })).name).toBe("Mailed.pptx");
   });
 
   it("gives a new deck a free name, and each change its version's name", async () => {

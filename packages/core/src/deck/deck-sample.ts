@@ -10,12 +10,13 @@ const GAP = 120;
 // from a wider font, drawn smaller to keep the file's lines.
 const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
 const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
-// The library that makes the samples draws emoji as blots, so lines are drawn without them.
 const EMOJI =
-  /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f)(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
+  /(?:[0-9#*]\ufe0f?\u20e3|\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
+// Signs such as ✔ and ☀ are drawn like letters unless the text asks for the picture.
+const COLORED = /[\ufe0f\u20e3]|\p{Emoji_Presentation}/u;
 // What the server's Latin font can draw, for a server that cannot list its fonts.
 const LATIN_FONT =
-  /^(?![\u3000-\u303f\uff00-\uffef\p{Emoji_Presentation}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}]$/u;
+  /^(?![\u3000-\u303f\uff00-\uffef\u{10000}-\u{10ffff}\p{Emoji_Presentation}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}]$/u;
 const latinGlyph = (char: string) => LATIN_FONT.test(char);
 
 type Pen = {
@@ -24,7 +25,7 @@ type Pen = {
   pictures: Record<string, DeckPicture>;
   /** Collects what a line was to show and does not. */
   missing: Set<string>;
-  /** Whether emoji are drawn, where a font has them. */
+  /** Whether the program that draws this has color. The one for samples makes emoji blots. */
   emoji: boolean;
 };
 
@@ -78,8 +79,15 @@ function drawLine(
   { bold, color }: { bold: boolean; color: string },
   { rtl, hasGlyph, missing, emoji }: Pen,
 ): string {
-  for (const left of (!emoji && words.match(EMOJI)) || []) missing.add(left);
-  const line = emoji ? words : words.replace(EMOJI, "").trim();
+  const line = emoji
+    ? words
+    : words
+        .replace(EMOJI, (sign) => {
+          if (!COLORED.test(sign) && hasGlyph(sign)) return sign;
+          missing.add(sign);
+          return "";
+        })
+        .trim();
   const height = lineHeight(size);
   const width = textWidth(line || words, size, bold);
   // Joiners and the like show nothing, so no font needs them.

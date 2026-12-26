@@ -38,7 +38,7 @@ const SAMPLE_SLIDES = 2;
 const SAMPLE_PICTURE_EDGE = 1_000;
 const REFUSED = "Nothing was sent. Fix these and call make_deck again.";
 const NOT_NEWEST =
-  "Nothing was sent: this deck has a newer version. Change that one instead, or pass its artifactId as newest to go back to this one.";
+  "Nothing was sent: this deck has a newer version. Read that one with only its artifactId, then change it, or pass its artifactId as newest to go back to this one.";
 /** A subagent's chat is its own: the user would be asked about samples they do not see. */
 const NO_SUBAGENT_SAMPLES =
   "The user cannot choose a style here. Pass one only if they named it or do not want to choose. Otherwise do not ask: end now with the title, every slide and the images as your result, and say that the look is still open, so the bot shows the samples with make_deck and asks.";
@@ -232,7 +232,7 @@ async function postSamples(
     picture.bytes = await sharp(picture.bytes)
       .resize(SAMPLE_PICTURE_EDGE, SAMPLE_PICTURE_EDGE, { fit: "inside", withoutEnlargement: true })
       .toBuffer();
-  const hasGlyph = await installedGlyphs();
+  const hasGlyph = await installedGlyphs(":color=false");
   const samples: { filePath: string; bytes: Uint8Array; mimeType: string }[] = [];
   const notes = [...pictures.problems];
   for (const { style, slides } of looks) {
