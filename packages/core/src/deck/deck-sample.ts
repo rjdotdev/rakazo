@@ -4,7 +4,7 @@ import { BASELINE } from "./deck-page.js";
 import type { DeckShape, PlacedSlide, Side } from "./deck-shapes.js";
 import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck-shapes.js";
 import type { DisplayFace } from "./deck-text.js";
-import { lineHeight, markIndent, runsFromRight, textWidth } from "./deck-text.js";
+import { arabicScale, lineHeight, markIndent, runsFromRight, textWidth } from "./deck-text.js";
 
 /** Above, between and below the slides; two slides make the 2:3 picture mobile shows uncropped. */
 const GAP = 120;
@@ -12,7 +12,7 @@ const GAP = 120;
 // from a wider font, drawn smaller to keep the file's lines.
 const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
 const SERIF_FONTS = `Liberation Serif, Times New Roman, ${FONTS}`;
-const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
+const ARABIC_FONTS = "DejaVu Sans, sans-serif";
 const EMOJI =
   /(?:[0-9#*]\ufe0f?\u20e3|\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
 // The library that makes the samples draws color as blots, so they leave these emoji out. Signs such
@@ -106,9 +106,9 @@ function drawLine(
   const share = side === "center" ? 0.5 : atLeft ? 0 : 1;
   if (!line || unknown.length)
     return `<rect x="${x - width * share}" y="${base - size * 0.7}" width="${width}" height="${size * 0.65}" rx="${size * 0.15}" fill="#${color}" opacity="0.5"/>`;
-  const arabic = /\p{Script=Arabic}/u.test(line);
-  const drawn = arabic ? size * (bold ? ARABIC.bold : ARABIC.regular) : size;
-  const fonts = arabic ? ARABIC.fonts : serif && SERIF_FONTS;
+  const scale = arabicScale(line, bold);
+  const drawn = size * (scale ?? 1);
+  const fonts = scale ? ARABIC_FONTS : serif && SERIF_FONTS;
   const fromRight = runsFromRight(line, rtl);
   const anchor =
     side === "center" ? ' text-anchor="middle"' : atLeft === fromRight ? ' text-anchor="end"' : "";

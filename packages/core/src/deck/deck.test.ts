@@ -7,7 +7,7 @@ import { readDeckFile, writeDeckFile } from "./deck-file.js";
 import { deckSampleSvg } from "./deck-sample.js";
 import type { DeckShape } from "./deck-shapes.js";
 import { pictureInBox } from "./deck-shapes.js";
-import { lineHeight, paragraphGap, wrapText } from "./deck-text.js";
+import { lineHeight, paragraphGap, textWidth, wrapText } from "./deck-text.js";
 
 const sampleSvg = (...args: Parameters<typeof deckSampleSvg>) => deckSampleSvg(...args).svg;
 const place = (...slides: Deck["slides"]) => placeDeck({ style: "Clean", slides });
@@ -275,6 +275,14 @@ describe("placeDeck", () => {
     // It is 543 wide in Arial at 36 points.
     const line = "فتح ثلاثة متاجر جديدة في المدينة قبل نهاية العام";
     expect(wrapText(line, 600, 36, false).lines).toEqual([line]);
+  });
+
+  it("leaves room for a wider font in a large Arabic title", () => {
+    const size = (title: string) =>
+      textShapes(place({ layout: "title", title }).slides[0]!.shapes)[0]!;
+    const { size: points, w } = size("ميزانية الربع الأول");
+    // Its width in DejaVu Sans, which stands in where Arial is missing.
+    expect(textWidth("ميزانية الربع الأول", points, false) / 0.74).toBeLessThanOrEqual(w);
   });
 
   it("counts a Korean syllable once", () => {

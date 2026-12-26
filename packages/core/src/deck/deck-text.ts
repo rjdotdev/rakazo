@@ -76,6 +76,9 @@ const ARABIC_WIDTHS = new Map(
     Array.from(letters, (letter) => [letter, widths] as const),
   ),
 );
+/** How much smaller a common font without Arial's narrow Arabic must be to take the same width. */
+export const arabicScale = (text: string, bold: boolean) =>
+  /\p{Script=Arabic}/u.test(text) ? (bold ? 0.65 : 0.74) : undefined;
 // Common punctuation; both weights take the bold width.
 const PUNCTUATION: Record<string, number> = {
   "‘": 278,
@@ -246,10 +249,12 @@ export function fitDisplay(
 ): { size: number; pitch: number; lines: string[]; serif: boolean } | undefined {
   const parts = pieces(text);
   const italic = serif && hasSerif(text);
-  // The reader may have only Arial, so the italic must fit in that too. Widths at size 1000.
+  // The reader may lack the italic, or Arial's Arabic, so the text must fit in what replaces them.
+  // Widths at size 1000.
+  const wider = Math.max(1, CHECKED_WIDTH / (arabicScale(text, bold) ?? 1));
   const measure = (part: string) =>
     Math.max(
-      textWidth(part, 1000, bold),
+      textWidth(part, 1000, bold) * wider,
       italic ? letters(part).reduce((sum, char) => sum + serifWidth(char), 0) : 0,
     );
   const widths = parts.map((part) => ({ all: measure(part), end: measure(part.trimEnd()) }));
