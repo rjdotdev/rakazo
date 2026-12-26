@@ -18,7 +18,8 @@ export function PageCommentToggle({
   const label = on ? t`Done commenting` : t`Comment`;
   return (
     <div className="relative">
-      <IconTooltip label={label}>
+      {/* The first Escape is for the mode, not for a tooltip that keyboard focus opened. */}
+      <IconTooltip label={label} openOnFocus={false}>
         <Button
           variant={on ? "default" : "floating"}
           size="icon-lg"

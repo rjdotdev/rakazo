@@ -37,7 +37,7 @@ type Send = {
   unanswered?: true;
 };
 
-export type WaitingPageComments = {
+type WaitingPageComments = {
   /** Everything that goes with the next message: comments, and passages quoted from pages. */
   citations: readonly PageCitation[];
   /** The page whose parts can be picked now. */

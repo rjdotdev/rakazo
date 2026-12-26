@@ -111,7 +111,13 @@ test("comments on a figure, words and a row follow their blocks and wait when on
 
   await frame.getByText("$16,300").click();
   await writeComment(page, "Call this Profit.");
-  await frame.getByText("grows every spring").selectText();
+  // Dragged past the end of the line, which also gives the page the focus it needs to be heard.
+  const sentence = (await frame.getByText("grows every spring").boundingBox())!;
+  const middle = sentence.y + sentence.height / 2;
+  await page.mouse.move(sentence.x + 220, middle);
+  await page.mouse.down();
+  await page.mouse.move(sentence.x + 420, middle, { steps: 5 });
+  await page.mouse.up();
   await frame.getByRole("button", { name: "Comment", exact: true }).click();
   await writeComment(page, "Say rises.");
   await frame.getByRole("cell", { name: "Payroll" }).click();

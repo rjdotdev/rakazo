@@ -87,7 +87,7 @@ export function changedPageMarks(
   /** A block that did not change is still where the comments on it are answered. */
   function same(old: Node, now: Node): void {
     if (isCommented(old)) asked.push(now.mark);
-    else old.children.forEach((child, index) => same(child, now.children[index]!));
+    else for (const [index, child] of old.children.entries()) same(child, now.children[index]!);
   }
   /** False when nothing in there is new. */
   function fresh({ mark, children }: Node): boolean {
