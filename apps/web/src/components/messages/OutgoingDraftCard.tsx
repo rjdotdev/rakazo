@@ -27,6 +27,8 @@ import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
 import { AnsweredEmail, EmailSignature, useEmailContext } from "./EmailContextView";
 
+export { EmailContextDetails } from "./EmailContextView";
+
 const inlineField =
   "rounded-sm border-transparent px-0 py-0 shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
 
@@ -273,6 +275,7 @@ function AddressRow({
           onChange={(event) => onChange(event.target.value)}
         />
       ) : (
+        // off-scale: 16px below md, like the text fields in the rows beside it.
         <p className={`min-w-0 break-words ${open ? "text-[16px]/6 md:text-body" : "text-body"}`}>
           {value}
         </p>

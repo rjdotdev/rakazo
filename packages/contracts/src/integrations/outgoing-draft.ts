@@ -34,9 +34,9 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
 ]);
 export type OutgoingDraftValues = z.infer<typeof OutgoingDraftValues>;
 
-const DraftAddresses = z.array(z.email().max(254)).max(100);
-const DRAFT_FILE_LIMIT = 20;
-const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
+export const DraftAddresses = z.array(z.email().max(254)).max(100);
+export const DRAFT_FILE_LIMIT = 20;
+export const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
 
 /** A file as it was when the card was made; the hash pins the contents the person approves. */
 export const OutgoingDraftFile = z.object({
@@ -97,33 +97,6 @@ export const EmailContextOutline = z.object({
 });
 export type EmailContextOutline = z.infer<typeof EmailContextOutline>;
 
-export const REPLY_RECIPIENT_LIMIT = 500;
-
-/** The same with what the mailbox holds. Shown only to its owner; never sent or answered. */
-export const EmailContext = z.object({
-  /** The address it goes out from. */
-  from: z.string().max(320).optional(),
-  /** Without `text` when that could not be read. */
-  signature: z.object({ text: z.string().min(1).max(2_000).optional() }).optional(),
-  /** Empty when the email it answers could not be read. */
-  answered: z
-    .object({
-      toAll: z.literal(true).optional(),
-      subject: z.string().max(998).optional(),
-      from: z.string().max(320).optional(),
-      /** Everyone the mail service sends the reply to, when that is not just `from`. */
-      replyTo: z.array(z.string().max(320)).min(1).max(REPLY_RECIPIENT_LIMIT).optional(),
-      date: z.iso.datetime().optional(),
-      text: z.string().max(4_000).optional(),
-      link: z
-        .url({ protocol: /^https$/ })
-        .max(2_048)
-        .optional(),
-    })
-    .optional(),
-});
-export type EmailContext = z.infer<typeof EmailContext>;
-
 /**
  * An email with a Cc, a Bcc, files or anything else that apps of the previous release would leave off
  * their draft card. Those apps show the block's own title and detail, which name every argument.
@@ -142,76 +115,6 @@ export function cardDraft(block: DraftBlock): { draft?: OutgoingDraft; reason?: 
   return emailDraft
     ? { draft: emailDraft, reason: emailDraft.reason }
     : { draft: outgoingDraft, reason: outgoingDraft && block.detail };
-}
-
-/** Only a committed card replaces local edits with the server's reviewed values. */
-export function outgoingDraftPresentation(
-  card: {
-    status?: "pending" | "answered";
-    answer?: string;
-    expired?: true;
-    emailContext?: EmailContextOutline;
-  },
-  stored: OutgoingDraftValues,
-  edited: OutgoingDraftValues,
-  canAnswer: boolean,
-  submitted?: string,
-) {
-  const resolved = card.status === "answered" ? card.answer : undefined;
-  const decision = resolved ?? submitted;
-  const status = card.expired
-    ? "expired"
-    : decision === "deny"
-      ? "discarded"
-      : decision
-        ? "approved"
-        : canAnswer
-          ? "pending"
-          : "inactive";
-  const shown = card.status === "answered" ? stored : edited;
-  const isPost = shown.kind === "post";
-  return {
-    status,
-    shown,
-    isEmail: shown.kind === "email",
-    isPost,
-    isReply: Boolean(isPost ? shown.replyTo : card.emailContext?.answered),
-  };
-}
-
-/** Repeats the Cc, Bcc and file hashes the card showed, which an app that hid them cannot do. */
-export const OutgoingDraftAnswer = z.strictObject({
-  outgoingDraft: OutgoingDraftValues,
-  cc: DraftAddresses.optional(),
-  bcc: DraftAddresses.optional(),
-  files: z.array(DraftFileHash).max(DRAFT_FILE_LIMIT).optional(),
-  signature: z.literal(false).optional(),
-});
-
-/** What a person can change on an email besides its text. */
-export function outgoingDraftExtras(draft: OutgoingDraft) {
-  return {
-    cc: draft.cc?.join(", ") ?? "",
-    bcc: draft.bcc?.join(", ") ?? "",
-    signature: draft.signature === true,
-  };
-}
-
-/** The answer Send submits, or undefined while a field is not valid. */
-export function outgoingDraftSubmission(
-  draft: OutgoingDraft,
-  values: OutgoingDraftValues,
-  extras: ReturnType<typeof outgoingDraftExtras>,
-): string | undefined {
-  const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
-  const { success, data } = OutgoingDraftAnswer.safeParse({
-    outgoingDraft: values,
-    ...(draft.cc ? { cc: addresses(extras.cc) } : {}),
-    ...(draft.bcc ? { bcc: addresses(extras.bcc) } : {}),
-    ...(draft.files ? { files: draft.files.map(({ hash }) => hash) } : {}),
-    ...(draft.signature && !extras.signature ? { signature: false } : {}),
-  });
-  return success ? JSON.stringify(data) : undefined;
 }
 
 export const CATALOG_APPROVAL_TOOL = "__rakazoCatalogTool";

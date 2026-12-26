@@ -6,7 +6,7 @@ import {
   selectedAskActionLabel,
   settledApprovalTitle,
 } from "@rakazo/core";
-import { expiredApprovalLabel } from "@rakazo/i18n/approval-action";
+import { expiredApprovalLabel } from "@rakazo/i18n/expired-approval";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";

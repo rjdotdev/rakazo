@@ -1,3 +1,4 @@
+import { textPreview } from "@rakazo/contracts";
 import { CARD_TITLE_ESCAPED_CHARACTERS, isApprovalAskBlock } from "../action-approval.js";
 
 const CARD_TITLE_ESCAPE_RE = new RegExp(`\\\\(${CARD_TITLE_ESCAPED_CHARACTERS})`, "g");
@@ -61,23 +62,4 @@ export function emailApprovalContent(detail: string, expanded: boolean) {
   const body = separator < 0 ? detail : detail.slice(separator + 2);
   const { text, long } = textPreview(body, expanded, { lines: 8, length: 600 });
   return { subject, body: text, long };
-}
-
-/** The email a reply answers: its first lines, or all of it. */
-export function answeredEmailText(text: string, expanded: boolean) {
-  return textPreview(text, expanded, { lines: 3, length: 240 });
-}
-
-function textPreview(
-  text: string,
-  expanded: boolean,
-  { lines, length }: { lines: number; length: number },
-) {
-  const preview = text
-    .split("\n", lines)
-    .join("\n")
-    .slice(0, length)
-    .replace(/[\uD800-\uDBFF]$/, "");
-  const long = preview.length < text.length;
-  return { text: long && !expanded ? preview.trimEnd() + "…" : text, long };
 }

@@ -6,7 +6,7 @@ import type {
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
 import { cardDraft, outgoingDraftExtras } from "@rakazo/contracts";
-import { expiredApprovalLabel } from "../approval-action.js";
+import { expiredApprovalLabel } from "../expired-approval.js";
 import { errorText } from "../user-error.js";
 
 type Status = ReturnType<typeof outgoingDraftPresentation>["status"];

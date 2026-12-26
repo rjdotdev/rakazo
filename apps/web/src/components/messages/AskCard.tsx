@@ -26,11 +26,8 @@ import {
   settledApprovalTitle,
   toggleAskChoice,
 } from "@rakazo/core";
-import {
-  allowEverySiteLabel,
-  alwaysAllowActionLabel,
-  expiredApprovalLabel,
-} from "@rakazo/i18n/approval-action";
+import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import { expiredApprovalLabel } from "@rakazo/i18n/expired-approval";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
@@ -58,7 +55,7 @@ import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
-import { EmailContextDetails } from "./EmailContextView";
+import { LazyEmailContextDetails } from "./LazyOutgoingDraftCard";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -601,7 +598,7 @@ function PromptAskCard({
           </pre>
         )
       ) : null}
-      {block.emailContext ? <EmailContextDetails block={block} /> : null}
+      {block.emailContext ? <LazyEmailContextDetails block={block} /> : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form
           className="mt-3 space-y-2"

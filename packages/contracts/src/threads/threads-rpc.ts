@@ -3,7 +3,7 @@ import * as z from "zod";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
 import { Id } from "../ids.js";
-import { EmailContext } from "../integrations/outgoing-draft.js";
+import { EmailContext } from "../integrations/email-context.js";
 import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,

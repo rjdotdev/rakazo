@@ -759,8 +759,8 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     const { enqueueIn } = mail.handles.jobs;
     const crashed = deferred<void>();
     const failing = vi.spyOn(mail.handles.jobs, "enqueueIn").mockImplementation(async (...job) => {
-      const [effect] = await mail.db.externalEffect.findMany({ where: { runId: mail.runId } });
-      if (effect?.status !== "approved") return enqueueIn.apply(mail.handles.jobs, job);
+      if (!(await mail.effects()).includes("approved"))
+        return enqueueIn.apply(mail.handles.jobs, job);
       crashed.resolve();
       throw new Error("worker died");
     });

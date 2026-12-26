@@ -4,8 +4,8 @@ import {
   outgoingDraftExtras,
   outgoingDraftPresentation,
   outgoingDraftSubmission,
+  textPreview,
 } from "@rakazo/contracts";
-import { answeredEmailText } from "@rakazo/core";
 import { useState } from "react";
 
 /** A drafted email, message or post as the person edits it, and the answer Send submits. */
@@ -74,7 +74,7 @@ export function useAnsweredEmail(
   return {
     expanded,
     toggle: () => setExpanded((now) => !now),
-    quoted: text ? answeredEmailText(text, expanded) : undefined,
+    quoted: text ? textPreview(text, expanded, { lines: 3, length: 240 }) : undefined,
     sent: date
       ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(
           new Date(date),
