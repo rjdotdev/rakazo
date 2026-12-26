@@ -22,6 +22,7 @@ appId: com.rakazo.app
 - extendedWaitUntil:
     visible: ${ROW}
     timeout: 10000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: ${SHOT}

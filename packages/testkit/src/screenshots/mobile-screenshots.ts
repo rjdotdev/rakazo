@@ -471,7 +471,7 @@ async function seedFixture(app: App, prisma: PrismaClient) {
   for (const text of [
     `[${long}, Friday at 3 pm](event:${friday} "${long}")`,
     `You see Dr. Ana Example on [Friday, 3 pm](event:${friday} "Dentist visit"). To move it, call [+1 415 555 0142](phone:+14155550142) or write to [the front desk](mailto:desk@example.test?subject=New%20time&cc=ana@example.test). The [insurance form](event:${monday} "Insurance form due") is due on Monday.`,
-    "[+1 415 555 0142, Harbour Lane front desk](phone:+14155550142)",
+    "[+1 415 555 0142, front desk](phone:+14155550142)",
     "[Write to the Harbour Lane front desk](mailto:desk@example.test?subject=New%20time%20please&cc=ana@example.test&bcc=sam@example.test)",
     `Monday's plan:\n\n| Where | When |\n| --- | --- |\n| [12 Harbour Lane](address:12+Harbour+Lane,+Bristol) | [Friday, 3 pm](event:${friday} "Dentist visit") |\n| Front desk | [+1 415 555 0142](phone:+14155550142) |`,
     `Two visits at [3 pm on Friday](event:${friday} "Dentist visit") and [the same time](event:${friday} "Eye test"), both at [12 Harbour Lane](address:12+Harbour+Lane,+Bristol+BS1+4TR).`,

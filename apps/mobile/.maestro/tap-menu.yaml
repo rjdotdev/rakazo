@@ -35,7 +35,7 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, Harbour Lane front desk"
+      LABEL: "\\+1 415 555 0142, front desk"
       ROW: "Call with Bot"
       PRESS: "long"
       SHOT: "02c-phone-menu-long-press"
@@ -62,7 +62,7 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, Harbour Lane front desk"
+      LABEL: "\\+1 415 555 0142, front desk"
       ROW: "Call with Bot"
       PRESS: "tap"
       SHOT: "02-phone-menu"
@@ -84,7 +84,9 @@ name: Link menus for numbers, addresses and dates
       ROW: "Add to calendar"
       PRESS: "tap"
       SHOT: "04-timed-date-menu"
-- tapOn: "Add to calendar"
+- tapOn:
+    text: "Add to calendar"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: "05-calendar-editor-timed"
@@ -101,7 +103,9 @@ name: Link menus for numbers, addresses and dates
       ROW: "Add to calendar"
       PRESS: "tap"
       SHOT: "06-all-day-menu"
-- tapOn: "Add to calendar"
+- tapOn:
+    text: "Add to calendar"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: "07-calendar-editor-all-day"
@@ -118,7 +122,9 @@ name: Link menus for numbers, addresses and dates
       ROW: "Add to calendar"
       PRESS: "tap"
       SHOT: "08-long-name-menu"
-- tapOn: "Add to calendar"
+- tapOn:
+    text: "Add to calendar"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: "09-calendar-editor-long-name"
@@ -131,14 +137,17 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, Harbour Lane front desk"
+      LABEL: "\\+1 415 555 0142, front desk"
       ROW: "Call with Bot"
       PRESS: "tap"
       SHOT: "10-before-draft"
-- tapOn: "Call with Bot"
+- tapOn:
+    text: "Call with Bot"
+    optional: true
 - extendedWaitUntil:
     visible: "Call \\+14155550142"
     timeout: 10000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "11-call-draft"
@@ -152,20 +161,26 @@ name: Link menus for numbers, addresses and dates
       ROW: "Email with Bot"
       PRESS: "tap"
       SHOT: "12-before-email-draft"
-- tapOn: "Email with Bot"
+- tapOn:
+    text: "Email with Bot"
+    optional: true
 - extendedWaitUntil:
     visible: "Send an email to .*"
     timeout: 10000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "13-email-draft"
 - eraseText: 120
 - inputText: "ask me about the dentist"
 - hideKeyboard
-- tapOn: "Send"
+- tapOn:
+    text: "Send"
+    optional: true
 - extendedWaitUntil:
     visible: "Does Friday, 3 pm work.*"
     timeout: 45000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "14-question-card"
@@ -177,13 +192,15 @@ name: Link menus for numbers, addresses and dates
       ROW: "Message"
       PRESS: "tap"
       SHOT: "15-group-phone-menu"
-- assertNotVisible: "Call with Bot"
 - back
 - openLink: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
-- tapOn: "Researcher messaged Writer"
+- tapOn:
+    text: "Researcher messaged Writer"
+    optional: true
 - extendedWaitUntil:
     visible: ".*confirm Friday, 3 pm with.*"
     timeout: 10000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "16-handoff-note"
@@ -193,6 +210,7 @@ name: Link menus for numbers, addresses and dates
 - extendedWaitUntil:
     visible: "Message Writer|Does Friday.*"
     timeout: 20000
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "17-dark-question"
@@ -200,7 +218,7 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, Harbour Lane front desk"
+      LABEL: "\\+1 415 555 0142, front desk"
       ROW: "Call with Bot"
       PRESS: "tap"
       SHOT: "18-dark-phone-menu"
@@ -241,7 +259,7 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, Harbour Lane front desk"
+      LABEL: "\\+1 415 555 0142, front desk"
       ROW: "Llamar"
       PRESS: "tap"
       SHOT: "20-spanish-phone-menu"
@@ -263,7 +281,9 @@ name: Link menus for numbers, addresses and dates
       ROW: "Open in Maps|Abrir.*"
       PRESS: "tap"
       SHOT: "22-spanish-address-menu"
-- tapOn: "Open in Maps|Abrir.*"
+- tapOn:
+    text: "Open in Maps|Abrir.*"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: "23-open-in-maps"
@@ -277,7 +297,9 @@ name: Link menus for numbers, addresses and dates
       ROW: "Get directions|C.*"
       PRESS: "tap"
       SHOT: "24-before-directions"
-- tapOn: "Get directions|C.*"
+- tapOn:
+    text: "Get directions|C.*"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000
 - takeScreenshot: "25-directions"

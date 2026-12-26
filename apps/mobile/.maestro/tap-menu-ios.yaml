@@ -84,14 +84,14 @@ name: Link menus on iPhone
 - waitForAnimationToEnd:
     timeout: 3000
 - scrollUntilVisible:
-    element: "\\+1 415 555 0142, Harbour Lane front desk"
+    element: "\\+1 415 555 0142, front desk"
     direction: UP
     timeout: 20000
     visibilityPercentage: 100
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-06-scrolled"
-- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- tapOn: "\\+1 415 555 0142, front desk"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-07-phone-tap"
@@ -102,7 +102,7 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- longPressOn: "\\+1 415 555 0142, front desk"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-08-phone-long"
@@ -171,7 +171,7 @@ name: Link menus on iPhone
 - evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- tapOn: "\\+1 415 555 0142, front desk"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-14-dark-phone-tap"
@@ -182,7 +182,7 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- longPressOn: "\\+1 415 555 0142, front desk"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-15-dark-phone-long"
@@ -193,7 +193,7 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- tapOn: "\\+1 415 555 0142, front desk"
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-16-before-draft"
