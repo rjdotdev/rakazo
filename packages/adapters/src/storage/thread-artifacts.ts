@@ -44,6 +44,9 @@ export type MaterializedThreadFile = {
   path: string;
 };
 
+/** What a change of a file adds to its name: "Plan v2". */
+export const VERSION_ENDING = / v(\d+)$/;
+
 export async function attachWorkspaceFileToThread(
   deps: {
     prisma: PrismaClient;
@@ -139,7 +142,7 @@ export async function attachWorkspaceFileToThread(
               });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
-            const [ending = "", first = 1] = / v(\d+)$/.exec(name) ?? [];
+            const [ending = "", first = 1] = VERSION_ENDING.exec(name) ?? [];
             const base = name.slice(0, name.length - ending.length);
             const saved =
               change && versionOf ? `${base} v${Number(first) + version.version - 1}` : name;

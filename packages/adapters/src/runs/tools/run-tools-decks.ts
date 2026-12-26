@@ -13,6 +13,7 @@ import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
 import { deckSampleSvg } from "@rakazo/core/deck/deck-sample";
 import { conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
+import { VERSION_ENDING } from "../../storage/thread-artifacts.js";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -29,8 +30,6 @@ const SAMPLE_SLIDES = 2;
 /** Pixels of a picture's longer side in a sample: enough to look sharp, small enough for an SVG. */
 const SAMPLE_PICTURE_EDGE = 1_000;
 const REFUSED = "Nothing was sent. Fix these and call make_deck again.";
-/** What a change adds to the name of its file: "Garden v2". */
-const VERSION_ENDING = / v\d+$/;
 
 export const deckTools: ToolHandlers = {
   async [MAKE_DECK_TOOL](ctx, call) {
