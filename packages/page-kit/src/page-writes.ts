@@ -13,7 +13,7 @@ export const isFunction = (node: Node | null | undefined): node is FunctionNode 
   node?.type === "FunctionDeclaration";
 
 /** Code that changes a value where it stands; `key` tells it from the same code on another value. */
-export type PageWrite = { node: Node; root?: Node; key: string };
+type PageWrite = { node: Node; root?: Node; key: string };
 
 /** What a node changes: a variable, or an object that it writes into. */
 type Target = { of: Node; isObject: boolean };
