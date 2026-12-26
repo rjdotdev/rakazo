@@ -97,12 +97,12 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
   /** Ends the helper and returns what its parent chat was shown. */
   async function finish(
     h: Awaited<ReturnType<typeof helper>>,
-    status: "completed" | "stopped" = "completed",
+    status: "completed" | "failed" | "stopped" = "completed",
   ) {
     return runAsSystem("helper widgets fixture", async () => {
       await system.run.update({
         where: { id: h.run.id },
-        data: { status: status === "stopped" ? "cancelled" : "completed" },
+        data: { status: status === "stopped" ? "cancelled" : status },
       });
       await returnHelperOutcome(
         { prisma: db.prisma, events: { notify: vi.fn(async () => undefined) } } as never,
@@ -331,6 +331,16 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     // All of it belongs to the result, which a chat app without the question gets alone.
     expect(await finish(h)).toEqual([picture("Clean"), picture("Bold"), products, picture("Deck")]);
     expect(await parentChat(me)).toEqual([...asked, "Deck"]);
+  });
+
+  it("shows nothing twice when a helper fails after its question and its end is retried", async () => {
+    const me = await provision("helper-question-failed");
+    const h = await helper(me, me.threadId);
+    await post(me, h, [picture("Clean")]);
+    await ask(h, "Which look?");
+    await finish(h, "failed");
+    await finish(h, "failed");
+    expect(await parentChat(me)).toEqual(["Clean", "Which look?"]);
   });
 
   it("keeps what was shown before a question once when the helper is stopped after it", async () => {
