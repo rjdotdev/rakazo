@@ -8,6 +8,7 @@ import {
   pendingNativeCalendar,
   settleCallRequest,
   stopThreadRuns,
+  visibleCodeModeActivity,
   wakeRun,
 } from "@rakazo/adapters";
 import type { Actor, CardAnswer } from "@rakazo/contracts";
@@ -31,7 +32,6 @@ import {
   isUniqueViolation,
   loadMessageAuthor,
   lockSpaceGroup,
-  readCodeModeActivity,
   readRunDiagnostics,
   runAsTenant,
   storedMessageBlocks,
@@ -332,7 +332,13 @@ export function threadsRoutes(ctx: RouterContext) {
         return { ok: true };
       }),
       codeModeActivity: authed.threads.codeModeActivity.handler(({ context, input }) =>
-        readCodeModeActivity(deps.prisma, context.actor, input.messageId, input.threadId),
+        visibleCodeModeActivity(
+          deps.prisma,
+          deps.secrets,
+          context.actor,
+          input.messageId,
+          input.threadId,
+        ),
       ),
       messages: authed.threads.messages.handler(async ({ context, input }) => {
         const target = await resolveThreadTarget(deps.prisma, context.actor, input, {

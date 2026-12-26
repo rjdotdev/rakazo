@@ -19,11 +19,13 @@ describe("history tool arguments", () => {
       durationMs: 5,
       replay: false,
     };
-    const read = vi.fn(async () => ({ runId: "r" }));
+    const read = vi.fn(async () => ({ runId: "r", thread: { memberBotId: null } }));
     const ctx = {
       deps: {
         prisma: {
           message: { findFirst: read },
+          spaceSettingOverride: { findUnique: async () => null },
+          vaultCredential: { findMany: async () => [] },
           run: { findFirst: async () => ({ task: { codeModeActivity: JSON.stringify([entry]) } }) },
         },
       },

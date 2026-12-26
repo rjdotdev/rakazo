@@ -53,6 +53,8 @@ import { followSpaceChanges, publishSpaceChange } from "../spaces/space-changes.
 import { SpaceDeletionInProgressError, spaceTakesWork } from "../spaces/spaces.js";
 import type { ChatAlerts } from "./chat-alerts.js";
 import { createChatAlerts } from "./chat-alerts.js";
+import type { SavedRoutineScript } from "./code-mode.js";
+import { retireRoutineScripts } from "./code-mode.js";
 import { completedRunBlocks, pinRoutineReply } from "./completed-reply.js";
 import {
   followIncomingCallSignals,
@@ -203,7 +205,7 @@ export type FinalizeRunInput = FinalizeRunBase &
         /** Only an explicit false permits team-chat files. Older completions lack this decision. */
         explicitSilence?: boolean;
         enqueueReplyBackups?: (tx: Prisma.TransactionClient) => Promise<void>;
-        routineScript?: string;
+        routineScript?: SavedRoutineScript;
         /** The runtime's record of the turn as sent, kept with the reply's tool history. */
         transcript?: string;
         visibleTurnCache?: string;
@@ -396,6 +398,7 @@ export async function clearThread(
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
     });
     await tx.event.deleteMany({ where: cleared });
+    const scripts = await retireRoutineScripts(tx, [input.threadId, ...helperThreadIds]);
     await tx.thread.updateMany({
       where: { id: { in: helperThreadIds }, historyCompactionSummary: { not: null } },
       data: { historyCompactionSummary: null, historyCompactionGeneration: { increment: 1 } },
@@ -438,12 +441,13 @@ export async function clearThread(
       event,
       userId: thread.userId,
       cancelledRunIds: runIds,
+      scriptsRemoved: Boolean(scripts?.count),
       historyCompactionGeneration: thread.historyCompactionGeneration,
       removedStorageKeys: screenshots.map((row) => row.storageKey),
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);
-  if (committed.cancelledRunIds.length > 0)
+  if (committed.scriptsRemoved || committed.cancelledRunIds.length > 0)
     await publishSpaceChange(realtime, input.spaceId, "runs");
   if (!input.groupId && committed.userId)
     await realtime?.publish(`incoming-calls:${committed.userId}`, "").catch(() => undefined);
@@ -844,7 +848,8 @@ async function finalizeRunOnce(
 } | null> {
   await loadSpaceContentKeys(prisma, input.spaceId);
   return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    await tx.$queryRaw`SELECT id FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
+    const locked = await tx.$queryRaw<Array<{ historyCompactionGeneration: number }>>`
+      SELECT "historyCompactionGeneration" FROM threads WHERE id = ${input.threadId} FOR UPDATE`;
     let writableRun: Awaited<ReturnType<typeof assertRunCanWriteHistory>>;
     try {
       writableRun = await assertRunCanWriteHistory(tx, input.runId);
@@ -897,11 +902,17 @@ async function finalizeRunOnce(
     });
     if (attempt.count !== 1) throw new Error("Active run attempt was not available to finalize");
 
+    const script = input.outcome === "completed" ? input.routineScript : undefined;
+    const current =
+      script && script.info.generation === locked[0]?.historyCompactionGeneration
+        ? script
+        : undefined;
     const task = await tx.task.updateMany({
       where: { id: input.taskId, ...scope },
       data: {
         status: input.outcome,
-        routineScript: input.outcome === "completed" ? input.routineScript : undefined,
+        routineScript: current?.source,
+        routineScriptInfo: current?.info,
       },
     });
     if (task.count !== 1) throw new Error("Run task was not available to finalize");

@@ -27,10 +27,15 @@ export function useRoutineRuns(routineId: string) {
       if (routineId) void refetch();
     }, [routineId, refetch]),
   );
-  useSpaceChanges("runs", refetch, useIsFocused() && Boolean(routineId));
+  const enabled = useIsFocused() && Boolean(routineId);
+  useSpaceChanges("runs", refetch, enabled);
+  useSpaceChanges("routines", refetch, enabled, { onForeground: false });
+  useSpaceChanges("vault", refetch, enabled, { onForeground: false });
   return {
-    runs: query.data ? mergeRoutineRunPages(query.data.pages) : null,
-    script: query.data?.pages[0]?.script,
+    get runs() {
+      return query.data ? mergeRoutineRunPages(query.data.pages) : null;
+    },
+    script: query.isFetching || query.isError ? undefined : query.data?.pages[0]?.script,
     failed: query.isError,
     hasOlder: query.hasNextPage,
     loadingOlder: query.isFetchingNextPage,

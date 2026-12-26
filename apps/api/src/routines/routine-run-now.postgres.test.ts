@@ -7,6 +7,7 @@ import { MarkdownMemoryStore } from "@rakazo/memory";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { listRoutineRuns } from "./routine-runs.js";
 
 // The runtime login applies row-level security as a deployment does; the owner login seeds.
 const runtimeUrl = process.env.DATABASE_URL;
@@ -107,6 +108,115 @@ describe.skipIf(!enabled)("Run now (API, PostgreSQL)", () => {
     for (let press = 0; press < 9; press += 1) runIds.add(await runNow());
     expect(await runCount()).toBe(1);
     expect(runIds.size).toBe(1);
+  });
+
+  it("shows only the latest private tick to its owner and compares customer usage across the window", async () => {
+    vi.stubEnv("CODE_MODE_DENO", process.execPath);
+    vi.stubEnv("CODE_MODE_BOT_IDS", "");
+    const mode = (conversationMode: string) =>
+      system.bot.update({ where: { id: botId }, data: { conversationMode } });
+    const history = async (userId = ada, space = spaceId) =>
+      (
+        await listRoutineRuns(
+          system,
+          { load: vi.fn() },
+          { userId, spaceId: space, email: `${userId}@rakazo.test`, isDeploymentOwner: false },
+          routineId,
+        )
+      ).script;
+    const privateChat = await system.thread.create({
+      data: { spaceId, memberBotId: botId, userId: ada, memberUserId: ada },
+    });
+    let tick = 0;
+    const save = async (chat: string, writer?: string, userId = ada) => {
+      const createdAt = new Date(Date.UTC(2025, 0, ++tick));
+      const id = `${routineId}-${tick}`;
+      const common = { threadId: chat, spaceId, botId, userId, status: "completed", createdAt };
+      const task = await system.task.create({
+        data: {
+          ...common,
+          prompt: PROMPT,
+          routineScript: JSON.stringify({ code: "return 1", key: "key" }),
+          routineScriptInfo: {
+            generation: 0,
+            writtenBy: writer ?? id,
+            replay: Boolean(writer),
+            quiet: false,
+          },
+        },
+      });
+      return system.run.create({
+        data: {
+          ...common,
+          id,
+          taskId: task.id,
+          routineId,
+          trigger: "routine",
+          clientNonce: `routine-timer:${routineId}:${createdAt.toISOString()}`,
+        },
+      });
+    };
+    try {
+      await mode("private");
+      const writer = await save(privateChat.id);
+      expect(await history()).toEqual({ code: "return 1" });
+      await expect(history(bob)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(history(ada, "other-space")).rejects.toMatchObject({ code: "NOT_FOUND" });
+      for (let i = 0; i < 20; i++) await save(privateChat.id, writer.id);
+      const replay = await save(privateChat.id, writer.id);
+      const usage = (runId: string, totalTokens: number | null, fundingSource = "customer") => ({
+        spaceId,
+        userId: ada,
+        provider: "test",
+        model: "test",
+        runId,
+        totalTokens,
+        fundingSource,
+      });
+      await system.usageRecord.createMany({
+        data: [
+          usage(writer.id, 100),
+          usage(writer.id, 50, "operator"),
+          usage(replay.id, null, "operator"),
+          { ...usage("helper", 100), parentRunId: replay.id },
+          usage(`${routineId}-20`, null),
+          usage(`${routineId}-20`, 600),
+        ],
+      });
+      expect(await history()).toMatchObject({
+        tokens: { writing: 100, replaying: 100 },
+        replay: { replied: false },
+      });
+      await system.routine.update({ where: { id: routineId }, data: { prompt: "Changed" } });
+      expect(await history()).toBeUndefined();
+      await system.routine.update({ where: { id: routineId }, data: { prompt: PROMPT } });
+      await mode("shared");
+      expect(await history()).toBeUndefined();
+      await save(threadId);
+      expect(await history()).toBeUndefined();
+      await mode("private");
+      expect(await history()).toBeUndefined();
+      const group = await system.chatGroup.create({
+        data: { spaceId, userId: ada, name: "Group" },
+      });
+      const groupChat = await system.thread.create({
+        data: { spaceId, userId: ada, groupId: group.id },
+      });
+      await save(groupChat.id);
+      expect(await history()).toBeUndefined();
+      await system.routine.update({ where: { id: routineId }, data: { userId: bob } });
+      const other = await system.thread.create({
+        data: { spaceId, userId: bob, memberBotId: botId, memberUserId: bob },
+      });
+      await save(other.id, undefined, bob);
+      expect((await history(bob))?.code).toBe("return 1");
+      await mode("shared");
+      expect(await history(ada)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+      await mode("shared");
+      await system.usageRecord.deleteMany({ where: { spaceId } });
+    }
   });
 
   it("starts one run for nine presses at once", async () => {

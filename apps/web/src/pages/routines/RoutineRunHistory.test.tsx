@@ -110,6 +110,44 @@ async function mounted({
   };
 }
 
+it.each([1000, 1001, 999])(
+  "reads the replay values and drops cached source on clear (%i)",
+  async (replaying) => {
+    i18n.load("en", {});
+    i18n.activate("en");
+    const client = new QueryClient();
+    routines.history
+      .mockResolvedValueOnce({
+        ...page([run]),
+        script: {
+          code: "return 123",
+          replay: { at: run.createdAt, replied: false },
+          tokens: { writing: 1000, replaying },
+        },
+      })
+      .mockResolvedValue(page([run]));
+    const view = await mounted({ client });
+    try {
+      await view.settled(() =>
+        expect(view.container.querySelector("code")?.textContent).toBe("return 123"),
+      );
+      expect(view.container.textContent).toContain("No reply");
+      expect(view.container.textContent).toContain("About the same");
+      expect(
+        [...view.container.querySelectorAll('[role="progressbar"]')].map((bar) =>
+          bar.getAttribute("aria-valuetext"),
+        ),
+      ).toEqual(["1,000 tokens", `${replaying.toLocaleString("en")} tokens`]);
+      await act(async () => {
+        await spaceChanged("runs", client);
+      });
+      await view.settled(() => expect(view.container.querySelector("code")).toBeNull());
+    } finally {
+      await view.close();
+    }
+  },
+);
+
 it("shows loading, then the latest runs as rows that open their chat", async () => {
   const finish = deferred<RoutineHistory>();
   routines.history.mockReturnValue(finish.promise);

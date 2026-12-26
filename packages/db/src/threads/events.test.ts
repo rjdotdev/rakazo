@@ -619,6 +619,7 @@ describe("thread lock transaction budget", () => {
 
   it("clears a thread with the explicit budget", async () => {
     const tx = {
+      task: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       $queryRaw: vi.fn(async () => []),
       $executeRaw: vi.fn(async () => 0),
       threadRead: {

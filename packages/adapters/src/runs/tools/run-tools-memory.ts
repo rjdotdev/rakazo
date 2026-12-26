@@ -14,7 +14,6 @@ import {
   createMemorySuggestion,
   isPrivateBot,
   isSpaceOwner,
-  readCodeModeActivity,
   readHistory,
   searchHistory,
 } from "@rakazo/db";
@@ -37,6 +36,7 @@ import {
 } from "../../memory/memory-suggestions.prompt.js";
 import { droppedQuotes, editMemory, readMemoryArchiveEntries } from "../../memory/memory-tools.js";
 import { shownRecalledMemory } from "../../memory/recalled-memory.js";
+import { visibleCodeModeActivity } from "../../routines/script-source.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
 import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -95,7 +95,13 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
       args.scriptIndex < 0
     )
       return call.finish({ available: false });
-    const records = await readCodeModeActivity(deps.prisma, run, args.messageId, run.threadId);
+    const records = await visibleCodeModeActivity(
+      deps.prisma,
+      deps.secretStore,
+      run,
+      args.messageId,
+      run.threadId,
+    );
     const entry = records[args.scriptIndex];
     if (!entry) return call.finish({ available: false, count: records.length });
     const offset =

@@ -178,9 +178,15 @@ export function codeModeAgentTool(
                     usedConnectors[name] = connectorId;
                 }
               }
-              if (Object.keys(usedConnectors).length > 0)
-                host.request.routineScript?.save(code, usedConnectors);
-              else host.request.routineScript?.save(code);
+              host.request.routineScript?.save(
+                code,
+                Object.keys(usedConnectors).length ? usedConnectors : undefined,
+                script.start
+                  ? data.quiet && data.value === null
+                    ? "quiet"
+                    : "returned"
+                  : undefined,
+              );
             }
             if (data.quiet && data.value === null && host.request.routineScript) {
               if (!canSave) {

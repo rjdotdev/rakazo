@@ -3,7 +3,7 @@ import type { PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { asSystem, runAsSystem } from "../database/row-security.js";
 import { provisionMessagingIdentity } from "../messaging/messaging.js";
-import { sendUserMessage } from "../threads/events.js";
+import { clearThread, finalizeRun, sendUserMessage } from "../threads/events.js";
 import { pruneChatHistory } from "./history-retention.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -121,6 +121,49 @@ describePostgres("chat history retention (PostgreSQL)", () => {
       historyCompactedUpToSeq: 2,
     });
   });
+
+  it.each(["clear", "prune"])(
+    "retires saved scripts at %s and fences late saves",
+    async (action) => {
+      await seed([90, 1], null);
+      const run = await startRun("completed");
+      const source = JSON.stringify({ key: "key", code: "return 1" });
+      const info = { generation: 0, replay: false, quiet: false, writtenBy: run.id };
+      await system.task.update({
+        where: { id: run.taskId },
+        data: { routineScript: source, routineScriptInfo: info },
+      });
+      if (action === "clear") await clearThread(system, { spaceId, threadId, botId });
+      else await prune();
+      const stored = (id: string) =>
+        system.task.findUniqueOrThrow({
+          where: { id },
+          select: { routineScript: true, routineScriptInfo: true },
+        });
+      expect(await stored(run.taskId)).toEqual({ routineScript: null, routineScriptInfo: null });
+      const late = await startRun("running");
+      const lease = { leaseFence: 1, leaseOwner: "worker" };
+      await system.run.update({ where: { id: late.id }, data: lease });
+      const attempt = await system.attempt.create({
+        data: { runId: late.id, fence: 1, status: "running" },
+      });
+      expect(
+        await finalizeRun(system, {
+          spaceId,
+          threadId,
+          botId,
+          runId: late.id,
+          taskId: late.taskId,
+          attemptId: attempt.id,
+          ...lease,
+          outcome: "completed",
+          blocks: [],
+          routineScript: { source, info },
+        }),
+      ).not.toBe(false);
+      expect(await stored(late.taskId)).toEqual({ routineScript: null, routineScriptInfo: null });
+    },
+  );
 
   it("deletes an older message that sits behind a newer one only up to the first recent message", async () => {
     // A message created in a late transaction can be stamped before its neighbour; deleting

@@ -93,7 +93,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       routineId: "timer",
       clientNonce: routineTimerNonce("timer", "2026-01-01T08:00:00.000Z"),
     };
-    const state: { routineScript?: string } = {};
+    const state: Pick<RunContext["state"], "routineScript"> = {};
     const ctx = {
       run,
       fence: 1,
@@ -104,7 +104,17 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: { run: { findFirst: async () => ({ status: "completed", task: { ...state } }) } },
+        prisma: {
+          run: {
+            findFirst: async () => ({
+              status: "completed",
+              task: {
+                routineScript: state.routineScript?.source,
+                routineScriptInfo: state.routineScript?.info,
+              },
+            }),
+          },
+        },
       },
     } as unknown as RunContext;
     const first = hostFor(async () => ({ subject: "Yesterday" }));
@@ -112,8 +122,9 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     const code = 'return (await tools.call({name:"inbox"})).subject';
     await script(first)!.execute("initial", { code, save: true });
     expect(state.routineScript).toBeDefined();
-    expect(state.routineScript).not.toContain("Yesterday");
-    expect(JSON.parse(state.routineScript!)).toMatchObject({ writtenBy: run.id });
+    expect(state.routineScript?.source).not.toContain("Yesterday");
+    expect(state.routineScript?.info).toMatchObject({ writtenBy: run.id });
+    expect(Object.keys(JSON.parse(state.routineScript!.source)).sort()).toEqual(["code", "key"]);
     const writer = run.id;
     run.id = "replay-run";
     const today = hostFor(async () => ({ subject: "Today" }));
@@ -133,7 +144,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect((await prepareRoutineScript(ctx, today.request, ctx.task.prompt))?.code).toBeUndefined();
     ctx.thread.historyCompactionGeneration--;
     today.request.routineScript = await prepareRoutineScript(ctx, today.request, ctx.task.prompt);
-    delete state.routineScript;
+    Reflect.deleteProperty(state, "routineScript");
     const tool = script(today)!;
     const turn = await preparePiTurn(today, [tool]);
     const inputs: unknown[] = [];
@@ -167,11 +178,11 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       { role: "toolResult", content: [{ type: "text", text: '"Today"' }] },
     ]);
     expect(state.routineScript).toBeDefined();
-    expect(JSON.parse(state.routineScript!)).toMatchObject({ writtenBy: writer });
+    expect(state.routineScript?.info).toMatchObject({ writtenBy: writer });
     expect(today.request.routineScript?.code).toBeUndefined();
   });
   it("saves deferred connector bindings after find_tool and replays them on the next tick", async () => {
-    const state: { routineScript?: string } = {};
+    const state: Pick<RunContext["state"], "routineScript"> = {};
     const run = {
       trigger: "routine",
       routineId: "routine-deferred",
@@ -192,7 +203,17 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
       secrets: [],
       state,
       deps: {
-        prisma: { run: { findFirst: async () => ({ status: "completed", task: { ...state } }) } },
+        prisma: {
+          run: {
+            findFirst: async () => ({
+              status: "completed",
+              task: {
+                routineScript: state.routineScript?.source,
+                routineScriptInfo: state.routineScript?.info,
+              },
+            }),
+          },
+        },
       },
     } as unknown as RunContext;
     const mcpRunner = {
@@ -225,7 +246,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     const firstScript = toAgentTools([mcpRunner], first).find((t) => t.name === "code_mode")!;
     await firstScript.execute("initial", { code, save: true });
     expect(state.routineScript).toBeDefined();
-    expect(JSON.parse(state.routineScript!).connectorTools).toEqual({
+    expect(JSON.parse(state.routineScript!.source).connectorTools).toEqual({
       "srv:list_mail": "mcp",
       "srv:notify_team": "mcp",
     });
@@ -307,7 +328,7 @@ describe.runIf(Boolean(testDeno || codeModeRuntime("bot")))("isolated code mode"
     expect(activity).toHaveBeenCalledWith(
       expect.objectContaining({ replay: true, outcome: "quiet", source: code }),
     );
-    expect(save).toHaveBeenCalledWith(code);
+    expect(save).toHaveBeenCalledWith(code, undefined, "quiet");
   });
 
   it("does not silence failed checks or treat returned data as a control signal", async () => {

@@ -26,7 +26,15 @@ import {
   isToolEffectIdempotencyKey,
   toolEffectIdempotencyKey,
 } from "@rakazo/core/node/approval-effect-key";
-import type { Bot, Computer, effectiveMemoryScope, Run, Task, Thread } from "@rakazo/db";
+import type {
+  Bot,
+  Computer,
+  effectiveMemoryScope,
+  Run,
+  SavedRoutineScript,
+  Task,
+  Thread,
+} from "@rakazo/db";
 import { businessChatOfRun, dropRunTurnCheckpoint, saveRunTurnCheckpoint } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type {
@@ -206,7 +214,7 @@ export interface ScreenState {
 
 /** What one attempt changes while it runs. Every piece shares these objects by reference. */
 export interface RunState {
-  routineScript?: string;
+  routineScript?: SavedRoutineScript;
   lease: RunLeaseState;
   computerUse: RunComputerUseState;
   /**

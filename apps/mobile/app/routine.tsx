@@ -281,7 +281,7 @@ function RoutineView({
           {routine.prompt}
         </Text>
       </View>
-      <RoutineScript routineId={routine.id} />
+      <RoutineScript key={routine.id} routineId={routine.id} />
       <SettingsGroup label={t`When to run`}>
         {triggers.map((trigger) => (
           <SettingsRow

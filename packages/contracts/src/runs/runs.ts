@@ -145,7 +145,7 @@ export const RoutineHistorySchema = z.object({
   script: z
     .object({
       code: z.string().nullable(),
-      replayedAt: z.string().optional(),
+      replay: z.object({ at: IsoDate, replied: z.boolean() }).optional(),
       /** Average measured tokens per run. */
       tokens: z.object({ writing: z.number(), replaying: z.number() }).optional(),
     })

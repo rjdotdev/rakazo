@@ -1259,6 +1259,7 @@ describePostgres("chat replies during screen takeover (PostgreSQL)", () => {
     const {
       id,
       threadId: _from,
+      routineScriptInfo: _scriptInfo,
       createdAt,
       updatedAt,
       ...task

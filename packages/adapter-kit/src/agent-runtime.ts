@@ -193,7 +193,11 @@ export interface AgentRunRequest {
   routineScript?: {
     code?: string;
     connectorTools?: Record<string, string>;
-    save: (code: string, connectorTools?: Record<string, string>) => void;
+    save: (
+      code: string,
+      connectorTools?: Record<string, string>,
+      replay?: "quiet" | "returned",
+    ) => void;
   };
   /** Awaited producer-side accounting, independent of event-consumer cancellation. */
   onUsage?: (event: Extract<AgentRuntimeEvent, { type: "usage" }>) => void | Promise<void>;

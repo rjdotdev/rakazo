@@ -8,7 +8,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { conversationRunsWhere } from "../runs/cancel-runs.js";
-import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
+import { retireRoutineScripts, SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -93,6 +93,7 @@ async function pruneThreadChunk(
       });
 
       const last = due.at(-1);
+      const scripts = last ? await retireRoutineScripts(tx, [threadId]) : null;
       if (last) {
         // A signed delivery stays valid after its message goes, so its nonce must still stop a replay.
         await tx.prunedMessageNonce.createMany({
@@ -121,6 +122,7 @@ async function pruneThreadChunk(
         await tx.event.deleteMany({ where: { id: { in: oldEvents.map((event) => event.id) } } });
       return {
         removed: due.length + oldEvents.length,
+        scriptsRemoved: Boolean(scripts?.count),
         pinsRemoved: due.some((message) => Boolean(message.pinnedAt)),
         cartRemoved: due.some((message) => Boolean(message.cartedAt)),
       };
@@ -137,7 +139,7 @@ export async function pruneChatHistory(
   prisma: PrismaClient,
   retentionDays: number,
   now = new Date(),
-  onChange?: (spaceId: string, kind: "messagePins" | "cart") => void | Promise<void>,
+  onChange?: (spaceId: string, kind: "messagePins" | "cart" | "runs") => void | Promise<void>,
 ): Promise<number> {
   const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
   let removed = 0;
@@ -163,6 +165,7 @@ export async function pruneChatHistory(
         );
         if (!chunk?.removed) break;
         removed += chunk.removed;
+        if (chunk.scriptsRemoved) await onChange?.(spaceId, "runs");
         if (chunk.pinsRemoved) await onChange?.(spaceId, "messagePins");
         if (chunk.cartRemoved) await onChange?.(spaceId, "cart");
       }
@@ -180,7 +183,7 @@ export function createChatHistoryPruner(
   options: {
     intervalMs?: number;
     now?: () => Date;
-    onChange?: (spaceId: string, kind: "messagePins" | "cart") => void | Promise<void>;
+    onChange?: (spaceId: string, kind: "messagePins" | "cart" | "runs") => void | Promise<void>;
   } = {},
 ): () => Promise<void> {
   return createRetentionPruner(

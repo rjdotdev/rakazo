@@ -321,6 +321,7 @@ export {
   transferredToolWatch,
   watchBinding,
 } from "./routines/routine-watch-binding.js";
+export { visibleCodeModeActivity } from "./routines/script-source.js";
 export * from "./routines/strategic-initiative.js";
 export {
   CUT_REPLY_CONTINUATION_PROMPT,

@@ -1,7 +1,7 @@
-import type { OnboardingChecklist, SpaceChangeKind } from "@rakazo/contracts";
+import type { OnboardingChecklist, RoutineHistory, SpaceChangeKind } from "@rakazo/contracts";
 import { affectsAvatarGeneration, CAPABILITY_READ_PATHS } from "@rakazo/contracts";
 import { refreshQueriesAfterInFlight, refreshQueriesAfterSignal } from "@rakazo/core";
-import type { QueryFilters } from "@tanstack/react-query";
+import type { InfiniteData, QueryFilters } from "@tanstack/react-query";
 import { queryClient } from "./query";
 import type { RpcClient } from "./rpc";
 
@@ -161,8 +161,10 @@ export function refreshSpaceMembers() {
 export async function spaceChanged(kind: ReadChangeKind, client = queryClient): Promise<void> {
   const procedures = READS[kind].map((procedure) => procedure.join("."));
   const filters: QueryFilters = {
-    predicate: ({ queryKey: [path, options, segment] }) => {
+    predicate: ({ queryKey: [path, options, segment], state }) => {
       if (!Array.isArray(path)) return false;
+      if ((kind === "routines" || kind === "vault") && path.slice(-2).join(".") === "routines.history")
+        return state.fetchStatus === "fetching" || Boolean((state.data as InfiniteData<RoutineHistory> | undefined)?.pages?.[0]?.script);
       // The credential provider reads, kept under their own key in the space's.
       if (kind === "vault" && segment === "credential-providers") return true;
       if (kind === "deploymentModel")

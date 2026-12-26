@@ -20,7 +20,6 @@ import { RoutineEditor } from "./RoutineEditor";
 vi.mock("./routine-editor/model-settings", () => ({ RoutineModelSettings: () => null }));
 vi.mock("./RoutineRunHistory", () => ({
   RoutineRunHistory: () => null,
-  RoutineScript: () => null,
 }));
 vi.mock("../../lib/query/rpc", () => {
   const rpc = new Proxy({}, { get: () => new Proxy({}, { get: () => vi.fn(async () => null) }) });

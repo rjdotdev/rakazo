@@ -1,11 +1,28 @@
 import { CodeModeActivity } from "@rakazo/contracts";
 import { z } from "zod";
 import type { PrismaClient } from "../database/client.js";
+import { Prisma } from "../database/client.js";
 import { contentEncryptionOf } from "../encryption/content-encryption.js";
+
+export const RoutineScriptInfo = z.object({
+  generation: z.number(),
+  writtenBy: z.string().optional(),
+  replay: z.boolean(),
+  quiet: z.boolean(),
+});
+export type RoutineScriptInfo = z.infer<typeof RoutineScriptInfo>;
+export type SavedRoutineScript = { source: string; info: RoutineScriptInfo };
+
+export function retireRoutineScripts(tx: Prisma.TransactionClient, threadIds: string[]) {
+  return tx.task.updateMany({
+    where: { threadId: { in: threadIds }, routineScript: { not: null } },
+    data: { routineScript: null, routineScriptInfo: Prisma.DbNull },
+  });
+}
 
 export const SCRIPT_RETENTION_MS = 7 * 86400000;
 const records = z.array(CodeModeActivity.extend({ runId: z.string() }));
-function parseCodeModeActivity(text: string | null) {
+export function parseCodeModeActivity(text: string | null) {
   if (!text) return [];
   return records.parse(JSON.parse(text));
 }
@@ -39,6 +56,22 @@ export function codeModeRecorder(
   };
 }
 
+export function privateRoutineRunWhere(
+  { spaceId, userId }: { spaceId: string; userId: string },
+  botId: string,
+) {
+  return {
+    routine: {
+      spaceId,
+      userId,
+      botId,
+      bot: { conversationMode: "private" },
+      OR: [{ threadId: null }, { thread: { groupId: null } }],
+    },
+    thread: { spaceId, userId, groupId: null, memberBotId: botId, memberUserId: userId },
+  };
+}
+
 // Require a surviving message in a personal thread and the original run owner.
 export async function readCodeModeActivity(
   prisma: PrismaClient,
@@ -49,7 +82,7 @@ export async function readCodeModeActivity(
   const { spaceId, userId } = owner;
   const message = await prisma.message.findFirst({
     where: { id: messageId, threadId, thread: { spaceId, userId, groupId: null } },
-    select: { runId: true },
+    select: { runId: true, thread: { select: { memberBotId: true } } },
   });
   if (!message?.runId) return [];
   const run = await prisma.run.findFirst({
@@ -58,6 +91,17 @@ export async function readCodeModeActivity(
       spaceId,
       userId,
       threadId,
+      OR: [
+        { trigger: { not: "routine" } },
+        ...(message.thread.memberBotId
+          ? [
+              {
+                botId: message.thread.memberBotId,
+                ...privateRoutineRunWhere(owner, message.thread.memberBotId),
+              },
+            ]
+          : []),
+      ],
       task: { createdAt: { gte: new Date(Date.now() - SCRIPT_RETENTION_MS) } },
     },
     select: { task: { select: { codeModeActivity: true } } },
