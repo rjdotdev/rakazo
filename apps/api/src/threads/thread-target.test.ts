@@ -4819,6 +4819,7 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(
       {
         prisma,
+        jobs: { enqueue: vi.fn() },
         sandbox: { releaseScreen, execute } as unknown as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
       },
@@ -4961,6 +4962,7 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(
       {
         prisma,
+        jobs: { enqueue: vi.fn() },
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
       },
@@ -5068,6 +5070,7 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(
       {
         prisma,
+        jobs: { enqueue: vi.fn() },
         sandbox: {} as SandboxProvider,
         events: { notify } as never,
       },
@@ -5101,6 +5104,7 @@ describe("stopThreadRuns", () => {
     await stopThreadRuns(
       {
         prisma,
+        jobs: { enqueue: vi.fn() },
         sandbox: {} as SandboxProvider,
         events: { notify: vi.fn().mockResolvedValue(undefined) } as never,
       },

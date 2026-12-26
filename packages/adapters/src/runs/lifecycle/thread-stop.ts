@@ -1,4 +1,4 @@
-import type { SandboxProvider } from "@rakazo/adapter-kit";
+import type { JobPublisher, SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
@@ -17,11 +17,12 @@ import {
   THREAD_LOCK_TRANSACTION_OPTIONS,
   transientRunEventsWhere,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import { screenLeaseIdForRun } from "../../computers/computer-execution-lease.js";
 import { cancelComputerRunWork } from "../../computers/computer-idle.js";
 import { toComputerRef } from "../../computers/screens/computer-support.js";
 import { returnHelperOutcome } from "../../tasks/background-helpers.js";
+import { startNextRunWaitingOnChat } from "./chat-wait.js";
 
 type StopTarget =
   | { kind: "bot"; botId: string; threadId: string }
@@ -40,12 +41,23 @@ export function isStopMessage(input: {
   );
 }
 
-/** A recap that has not started. Behind other work it only waits, so stopping that work keeps it. */
-const WAITING_RECAP = {
-  trigger: MEETING_RECAP_TRIGGER,
-  status: "queued",
-  startedAt: null,
-} satisfies Prisma.RunWhereInput;
+/**
+ * A recap that has not started while its chat has other work, a background helper included. Stop
+ * ends that work and keeps the recap; with nothing else to stop, it ends the recap.
+ */
+function recapBehindOtherWork(active: Prisma.RunWhereInput): Prisma.RunWhereInput {
+  const waitingRecap = { trigger: MEETING_RECAP_TRIGGER, status: "queued", startedAt: null };
+  const helper = { ...active, trigger: BACKGROUND_HELPER_TRIGGER };
+  return {
+    ...waitingRecap,
+    thread: {
+      OR: [
+        { runs: { some: { ...active, NOT: waitingRecap } } },
+        { messages: { some: { sourceRuns: { some: helper } } } },
+      ],
+    },
+  };
+}
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";
 
@@ -72,6 +84,7 @@ const stopRunSelect = {
 export async function stopThreadRuns(
   deps: {
     prisma: PrismaClient;
+    jobs: Pick<JobPublisher, "enqueue">;
     sandbox: SandboxProvider;
     events: ThreadEvents;
   },
@@ -118,23 +131,18 @@ export function cancelThreadRuns(
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const stoppedAt = new Date();
-    const cancel = (runs: Prisma.RunWhereInput) =>
-      tx.run.updateManyAndReturn({
-        where: { ...work, ...runs, status: runStatusSources("cancelled") },
-        data: { status: "cancelled", completedAt: stoppedAt },
-        select: stopRunSelect,
-      });
-    let cancelled = routineRun
+    const active = { status: runStatusSources("cancelled") };
+    const cancelled = routineRun
       ? await cancelRunsInTransaction(
           tx,
-          await tx.run.findMany({
-            where: { ...work, status: runStatusSources("cancelled") },
-            select: stopRunSelect,
-          }),
+          await tx.run.findMany({ where: { ...work, ...active }, select: stopRunSelect }),
           stoppedAt,
         )
-      : await cancel({ NOT: WAITING_RECAP });
-    if (!scope && cancelled.length === 0) cancelled = await cancel({});
+      : await tx.run.updateManyAndReturn({
+          where: { ...work, ...active, NOT: recapBehindOtherWork(active) },
+          data: { status: "cancelled", completedAt: stoppedAt },
+          select: stopRunSelect,
+        });
     const ids = cancelled.map((run) => run.id);
     if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {
@@ -224,6 +232,7 @@ export function cancelThreadRuns(
     }
     return {
       runIds: ids,
+      chatRuns: cancelled.filter((run) => run.threadId === target.threadId),
       computers,
       leases,
       eventSeq,
@@ -232,10 +241,11 @@ export function cancelThreadRuns(
   };
 }
 
-/** Stop's after-commit half: wakes subscribers, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */
+/** Stop's after-commit half: wakes subscribers and the next waiting run, settles stopped helpers' cards, and tears down the cancelled runs' computer work. */
 export async function finishThreadStop(
   deps: {
     prisma: PrismaClient;
+    jobs: Pick<JobPublisher, "enqueue">;
     sandbox: SandboxProvider;
     events: Pick<ThreadEvents, "notify" | "publishSpaceChange">;
   },
@@ -243,6 +253,7 @@ export async function finishThreadStop(
   target: { threadId: string },
   {
     runIds,
+    chatRuns,
     computers,
     leases,
     eventSeq,
@@ -254,6 +265,10 @@ export async function finishThreadStop(
     await deps.events.notify(target.threadId, eventSeq);
   }
   if (runIds.length > 0) await deps.events.publishSpaceChange?.(actor.spaceId, "runs");
+  // A stopped run that was paused has no worker to start the run waiting behind it.
+  for (const run of new Map(chatRuns.map((run) => [run.botId, run])).values()) {
+    await bestEffort("start next run after stop", startNextRunWaitingOnChat(deps, run));
+  }
   for (const helper of stoppedHelpers) {
     await returnHelperOutcome(deps, helper, { status: "stopped", text: "" }).catch((error) => {
       getLogger().error("stopped helper card", error);

@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { BackgroundJob } from "@rakazo/adapter-kit";
-import { APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX, GROUP_HANDOFF_NONCE_PREFIX } from "@rakazo/core";
+import {
+  APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX,
+  BACKGROUND_HELPER_TRIGGER,
+  GROUP_HANDOFF_NONCE_PREFIX,
+  MEETING_RECAP_TRIGGER,
+} from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
@@ -22,6 +27,7 @@ import type { ExecutorDeps } from "../executor/executor-deps.js";
 import { CHAT_WAIT_MS, holdRunForChat, startNextRunWaitingOnChat } from "./chat-wait.js";
 import { findContinuableRun } from "./run-attempt.js";
 import { claimRun } from "./run-lifecycle.js";
+import { stopThreadRuns } from "./thread-stop.js";
 
 const url = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE === "1" && url ? describe : describe.skip;
@@ -700,6 +706,55 @@ describePostgres("queued turns share a chat one at a time (PostgreSQL)", () => {
       expect(await claimRun(deps, next, "worker-2")).toBeDefined();
       ending = next;
     }
+  });
+
+  async function stop() {
+    const { botId, threadId } = identity;
+    const actor = { ...identity, email: address, isDeploymentOwner: false };
+    await stopThreadRuns(deps, actor, { kind: "bot", botId, threadId });
+  }
+
+  it("starts a waiting recap once Stop ends a run paused for a person", async () => {
+    await createRun({ trigger: "user", status: "waiting_takeover", startedAt: new Date() });
+    const recap = await createRun({ trigger: MEETING_RECAP_TRIGGER, status: "queued" });
+    await holdRunForChat(deps, recap);
+    // The job publisher records the wait; this double does not.
+    await system.run.update({ where: { id: recap.id }, data: { wakeAt: jobs[0]!.availableAt } });
+    jobs = [];
+
+    await stop();
+
+    expect(jobs.map((job) => [job.payload, job.availableAt])).toEqual([
+      [expect.objectContaining({ runId: recap.id }), undefined],
+    ]);
+  });
+
+  it("keeps a recap when Stop ends a background helper, the chat's only other work", async () => {
+    const request = await createThreadMessage(system, {
+      threadId: identity.threadId,
+      role: "user",
+      authorUserId: identity.userId,
+      blocks: [{ kind: "text", text: "Look into it" }],
+    });
+    const helper = await createRun({
+      trigger: BACKGROUND_HELPER_TRIGGER,
+      status: "running",
+      startedAt: new Date(),
+    });
+    const { spaceId, userId, botId } = identity;
+    const own = await system.thread.create({ data: { spaceId, userId, helperBotId: botId } });
+    await system.run.update({
+      where: { id: helper.id },
+      data: { threadId: own.id, sourceMessageId: request.id },
+    });
+    const recap = await createRun({ trigger: MEETING_RECAP_TRIGGER, status: "queued" });
+    const statusOf = async ({ id }: { id: string }) =>
+      (await system.run.findUniqueOrThrow({ where: { id } })).status;
+
+    await stop();
+    expect([await statusOf(helper), await statusOf(recap)]).toEqual(["cancelled", "queued"]);
+    await stop();
+    expect(await statusOf(recap)).toBe("cancelled");
   });
 
   it("keeps another bot's message waiting for a turn of its own instead of handing it over", async () => {
