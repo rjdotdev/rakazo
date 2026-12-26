@@ -3,6 +3,18 @@ name: Link menus on iPhone
 ---
 - launchApp:
     stopApp: true
+- repeat:
+    times: 6
+    while:
+      notVisible: "Sign up for Rakazo|Sign in to Rakazo"
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign up for Rakazo|Sign in to Rakazo|Try again|Retry"
+          timeout: 60000
+          optional: true
+      - tapOn:
+          text: "Try again|Retry"
+          optional: true
 - extendedWaitUntil:
     visible: "Sign up for Rakazo|Sign in to Rakazo"
     timeout: 120000
