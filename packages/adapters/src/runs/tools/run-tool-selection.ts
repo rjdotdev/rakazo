@@ -10,6 +10,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   isBackgroundRunTrigger,
   isOwnerStartedRun,
+  MEETING_RECAP_TRIGGER,
   PERSON_RUN_TRIGGERS,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging";
@@ -193,7 +194,6 @@ export function offersAgentConnectionTools(options: {
     options.crossSpaceCommunication &&
     !isBackgroundRunTrigger(options.trigger) &&
     options.trigger !== "created" &&
-    options.trigger !== "meeting" &&
     options.trigger !== BACKGROUND_HELPER_TRIGGER
   );
 }
@@ -224,6 +224,14 @@ export const NON_OWNER_CHAT_ALLOWED_TOOLS: ReadonlySet<string> = new Set([
   GET_TEAM_CHAT_MESSAGE_LINK,
   DELETE_TEAM_CHAT_MESSAGE,
 ]);
+
+/** A recap reads what strangers said with nobody watching, so it can do nothing but read. */
+const MEETING_RECAP_TOOLS: ReadonlySet<string> = new Set([READ_MEETING_TRANSCRIPT]);
+
+/** The only built-ins a run that carries other people's words may use, when offered and when called. */
+export function nonOwnerRunTools(trigger: string): ReadonlySet<string> {
+  return trigger === MEETING_RECAP_TRIGGER ? MEETING_RECAP_TOOLS : NON_OWNER_CHAT_ALLOWED_TOOLS;
+}
 
 export function selectBuiltinToolsForRun(options: {
   calendarEnabled?: boolean;
@@ -366,8 +374,6 @@ export function selectBuiltinToolsForRun(options: {
       ((ownerStartedRun && options.devSandboxesAvailable === true) ||
         tool.name !== DEV_SANDBOX_TOOL) &&
       (options.trigger !== "created" || CREATED_RUN_TOOL_NAMES.has(tool.name)) &&
-      // A recap reads other people's speech with nobody watching, so it can do nothing else.
-      (options.trigger !== "meeting" || tool.name === READ_MEETING_TRANSCRIPT) &&
       (options.trigger !== BACKGROUND_HELPER_TRIGGER || !SUBAGENT_HIDDEN_TOOLS.has(tool.name)) &&
       (!FLEET_TOOL_NAMES_SET.has(tool.name) || fleetToolsOffered) &&
       (tool.name !== "diagnose" || (ownChatRun && options.trigger === "user")) &&
@@ -420,7 +426,7 @@ export function selectBuiltinToolsForRun(options: {
       (options.teamChatCapabilities?.broadcastReply || tool.name !== BROADCAST_TEAM_CHAT_REPLY) &&
       (options.teamChatCapabilities?.messageLinks || tool.name !== GET_TEAM_CHAT_MESSAGE_LINK) &&
       (options.teamChatCapabilities?.deleteOwnMessage || tool.name !== DELETE_TEAM_CHAT_MESSAGE) &&
-      (!options.messagingChannelRun || NON_OWNER_CHAT_ALLOWED_TOOLS.has(tool.name)),
+      (!options.messagingChannelRun || nonOwnerRunTools(options.trigger).has(tool.name)),
   );
   const routed =
     options.hasTeammates !== false && offered.some((tool) => tool.name === "create_child_routine")

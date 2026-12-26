@@ -37,11 +37,16 @@ export function groupHandoffStage(nonce: string | null) {
   if (requestId && stage) return { requestId, stage: Number(stage) };
 }
 export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
+/**
+ * A bot's recap of a meeting it left. The release before this one already reads "call_end" runs,
+ * so during a deploy its chats and activity lists still open; it refuses a trigger it does not know.
+ */
+export const MEETING_RECAP_TRIGGER = "call_end";
 /** Turns that wait for their chat to be free instead of joining the run working in it. */
 export const CHAT_WAITING_RUN_TRIGGERS = [
   "routine",
   "bot_message",
-  "meeting",
+  MEETING_RECAP_TRIGGER,
 ] as const satisfies readonly RunTrigger[];
 
 export function isAppConnectionFollowUp(run: { trigger: string; clientNonce: string | null }) {
@@ -64,7 +69,7 @@ const NON_CONVERSATIONAL_RUN_TRIGGERS = new Set([
   "tickets",
   "bot_message",
   "helper",
-  "meeting",
+  MEETING_RECAP_TRIGGER,
 ]);
 
 /**

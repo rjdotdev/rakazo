@@ -621,7 +621,7 @@ it("keeps background ticket runs silent", async () => {
 
 it("keeps a meeting recap out of the chat's saved agent session", async () => {
   for (const [trigger, besideChat] of [
-    ["meeting", true],
+    ["call_end", true],
     ["user", false],
   ] as const) {
     let request: AgentRunRequest | undefined;
@@ -3346,12 +3346,16 @@ describe("text written before a step on a live voice call", () => {
     expect(speechFromBlocks(blocks).replace(/\s+/g, " ")).toContain("is [redacted] saved.");
   });
 
-  it("leaves the call-end wrap-up run unchanged", async () => {
-    const { finalizeRun } = await runTurn("", false, undefined, [], "fyi", {
+  it("posts a meeting recap without the text before its steps", async () => {
+    const { finalizeRun, messages } = await runTurn("", false, undefined, [], "fyi", {
       runtimeEvents: events,
       trigger: "call_end",
     });
-    expect(stepNotes(finalizeRun)).toEqual([long]);
+    expect(messages).toEqual([]);
+    expect(stepNotes(finalizeRun)).toEqual([]);
+    expect(blocksOf(finalizeRun).filter((block) => block.kind === "text")).toEqual([
+      { kind: "text", text: short },
+    ]);
   });
 
   it("leaves a chat turn unchanged: the text before the step stays its note", async () => {

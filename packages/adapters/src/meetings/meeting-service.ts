@@ -15,7 +15,7 @@ import {
   MeetingPlatformSchema,
   MeetingStatusSchema,
 } from "@rakazo/contracts";
-import { ClientError, deadlineSignal } from "@rakazo/core";
+import { ClientError, deadlineSignal, MEETING_RECAP_TRIGGER } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
@@ -830,7 +830,12 @@ export async function createMeetingRecap(
   const owner = { spaceId, userId, botId, threadId: chat.id, status: "queued" };
   const task = await tx.task.create({ data: { ...owner, prompt: meetingRecapPrompt(id) } });
   const run = await tx.run.create({
-    data: { ...owner, taskId: task.id, trigger: "meeting", clientNonce: `meeting-recap:${id}` },
+    data: {
+      ...owner,
+      taskId: task.id,
+      trigger: MEETING_RECAP_TRIGGER,
+      clientNonce: `meeting-recap:${id}`,
+    },
     select: { id: true },
   });
   return run.id;

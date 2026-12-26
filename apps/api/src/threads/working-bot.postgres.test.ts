@@ -6,6 +6,7 @@ import {
   stopThreadRuns,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { MEETING_RECAP_TRIGGER } from "@rakazo/core";
 import type { ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -298,6 +299,18 @@ describe.skipIf(!enabled)("working bot visibility (PostgreSQL)", () => {
         expect((await noteTexts()).slice(3).sort()).toEqual(
           [stoppedRoutineNote("Sample report"), STOPPED_BY_MESSAGE_NOTE].sort(),
         );
+
+        // Stop ends the work under way. A meeting recap behind it still comes, until it is alone.
+        const [working, recap] = await Promise.all(
+          [
+            { status: "running", trigger: "user", startedAt: new Date() },
+            { status: "queued", trigger: MEETING_RECAP_TRIGGER },
+          ].map((run) => prisma.run.create({ data: { ...scope, taskId: task.id, ...run } })),
+        );
+        const stop = () => prisma.$transaction(cancelThreadRuns(actor, target));
+        expect((await stop()).runIds).toEqual([working!.id]);
+        expect((await threadSnapshot({ prisma }, target)).run?.id).toBe(recap!.id);
+        expect((await stop()).runIds).toEqual([recap!.id]);
       });
     } finally {
       await runAsSystem("test fixture cleanup", async () => {

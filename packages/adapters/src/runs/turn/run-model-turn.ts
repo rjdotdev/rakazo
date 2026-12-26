@@ -6,6 +6,7 @@ import {
   containsMeetingTranscript,
   isAppConnectionFollowUp,
   isOwnerStartedRun,
+  MEETING_RECAP_TRIGGER,
   redactSecrets,
 } from "@rakazo/core";
 import {
@@ -296,7 +297,8 @@ function modelTurnRequest(
     contextStrategy: deps.contextStrategy,
     ...(run.trigger === BACKGROUND_HELPER_TRIGGER ? HELPER_RUN_LIMITS : {}),
     // A recap reads other people's speech, so it stays out of an agent CLI's saved chat session too.
-    recentRoutineHistory: turn.records.historyReach === "recent" || run.trigger === "meeting",
+    recentRoutineHistory:
+      turn.records.historyReach === "recent" || run.trigger === MEETING_RECAP_TRIGGER,
     ...(shouldUseLongRoutineCache(run.trigger, routineNextRunAt, hold.executionStartedAt)
       ? { preferLongAnthropicCache: true }
       : {}),

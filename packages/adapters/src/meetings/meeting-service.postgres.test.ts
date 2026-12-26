@@ -1,12 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { MeetingProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
+import type { Prisma } from "@rakazo/db";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
-import { listChatTranscripts, readChatMeeting, recentChatMeetings } from "./meeting-chat.js";
+import {
+  listChatTranscripts,
+  meetingChatOf,
+  readChatMeeting,
+  recentChatMeetings,
+} from "./meeting-chat.js";
 import { ATTENDANCE_DEADLINE, MeetingService } from "./meeting-service.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
@@ -228,9 +234,10 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         });
         return prisma.thread.create({ data: { spaceId, botId, userId } });
       });
-      const attend = async (share: boolean) => {
+      const attend = async (share: boolean, beforeLeave?: () => Promise<unknown>) => {
         await service.join(actor, botId, "https://meet.google.com/abc-defg-hij", share);
         const { id } = (await service.list(actor, botId)).meetings[0]!;
+        await beforeLeave?.();
         await service.leave(actor, id);
         await service.work({ sessionId: id, action: "transcript" });
         await service.work({ sessionId: id, action: "transcript" });
@@ -239,7 +246,7 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
       };
       await runAsTenant(actor, async () => {
         expect(await attend(true)).toMatchObject([
-          { userId, threadId: shared.id, trigger: "meeting", status: "queued" },
+          { userId, threadId: shared.id, trigger: "call_end", status: "queued" },
         ]);
         expect(await attend(false)).toEqual([]);
 
@@ -247,16 +254,32 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect(await attend(true)).toEqual([]);
         silent.mockRestore();
 
-        const setBot = (data: { disabledBuiltinTools: string[]; conversationMode?: string }) =>
+        const setBot = (data: Prisma.BotUpdateInput) =>
           prisma.bot.update({ where: { id: botId }, data });
         await setBot({ disabledBuiltinTools: ["read_meeting_transcript"] });
         expect(await attend(true)).toEqual([]);
 
-        await setBot({ disabledBuiltinTools: [], conversationMode: "private" });
+        await setBot({ disabledBuiltinTools: [] });
+        expect(await attend(true, () => setBot({ archivedAt: new Date() }))).toEqual([]);
+
+        await setBot({ archivedAt: null, conversationMode: "private" });
         const [own] = await attend(true);
-        expect(
-          await prisma.thread.findUniqueOrThrow({ where: { id: own!.threadId } }),
-        ).toMatchObject({ memberBotId: botId, memberUserId: userId });
+        const chat = await prisma.thread.findUniqueOrThrow({ where: { id: own!.threadId } });
+        expect(chat).toMatchObject({ memberBotId: botId, memberUserId: userId });
+
+        // A failed recap leaves the transcript to ask about, for the person who sent the bot alone.
+        await prisma.run.update({ where: { id: own!.id }, data: { status: "failed" } });
+        const meetingId = own!.clientNonce!.slice("meeting-recap:".length);
+        const asking = { ...actor, botId, trigger: "user" };
+        const mine = meetingChatOf(asking, chat, null)!;
+        expect((await recentChatMeetings(prisma, mine))[0]?.id).toBe(meetingId);
+        expect((await readChatMeeting(prisma, mine, meetingId, 0))?.transcript).toContain("Friday");
+        const other = { ...asking, userId: randomUUID() };
+        expect(meetingChatOf(other, chat, null)).toBeUndefined();
+        const theirs = meetingChatOf(other, { ...chat, memberUserId: other.userId }, null)!;
+        expect(await recentChatMeetings(prisma, theirs)).toEqual([]);
+        expect((await listChatTranscripts(prisma, theirs)).meetings).toEqual([]);
+        expect(await readChatMeeting(prisma, theirs, meetingId, 0)).toBeNull();
       });
     } finally {
       await jobs.close();

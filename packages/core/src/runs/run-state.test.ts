@@ -13,6 +13,7 @@ import {
   isRunWaitingOnUser,
   isRunWorking,
   isTerminal,
+  MEETING_RECAP_TRIGGER,
   messageBypassesTakeoverWait,
   messageSteersRun,
   QUEUE_HOLDING_RUN_STATUSES,
@@ -115,7 +116,7 @@ describe("run state machine", () => {
     expect(isConversationalRun("created")).toBe(false);
     expect(isConversationalRun("tickets")).toBe(false);
     expect(isConversationalRun("bot_message")).toBe(false);
-    expect(isConversationalRun("meeting")).toBe(false);
+    expect(isConversationalRun(MEETING_RECAP_TRIGGER)).toBe(false);
   });
 
   it("marks ticket runs as background work that stays out of the chat", () => {

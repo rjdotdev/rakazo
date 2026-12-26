@@ -1,6 +1,11 @@
 import type { SandboxProvider } from "@rakazo/adapter-kit";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { BACKGROUND_HELPER_TRIGGER, parseMessagingCommand, runStatusSources } from "@rakazo/core";
+import {
+  BACKGROUND_HELPER_TRIGGER,
+  MEETING_RECAP_TRIGGER,
+  parseMessagingCommand,
+  runStatusSources,
+} from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -34,6 +39,13 @@ export function isStopMessage(input: {
     parseMessagingCommand(input.text ?? "") === "stop"
   );
 }
+
+/** A recap that has not started. Behind other work it only waits, so stopping that work keeps it. */
+const WAITING_RECAP = {
+  trigger: MEETING_RECAP_TRIGGER,
+  status: "queued",
+  startedAt: null,
+} satisfies Prisma.RunWhereInput;
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";
 
@@ -105,19 +117,24 @@ export function cancelThreadRuns(
       : conversationRunsWhere(target.threadId);
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
-    const where = { ...work, status: runStatusSources("cancelled") };
     const stoppedAt = new Date();
-    const cancelled = routineRun
+    const cancel = (runs: Prisma.RunWhereInput) =>
+      tx.run.updateManyAndReturn({
+        where: { ...work, ...runs, status: runStatusSources("cancelled") },
+        data: { status: "cancelled", completedAt: stoppedAt },
+        select: stopRunSelect,
+      });
+    let cancelled = routineRun
       ? await cancelRunsInTransaction(
           tx,
-          await tx.run.findMany({ where, select: stopRunSelect }),
+          await tx.run.findMany({
+            where: { ...work, status: runStatusSources("cancelled") },
+            select: stopRunSelect,
+          }),
           stoppedAt,
         )
-      : await tx.run.updateManyAndReturn({
-          where,
-          data: { status: "cancelled", completedAt: stoppedAt },
-          select: stopRunSelect,
-        });
+      : await cancel({ NOT: WAITING_RECAP });
+    if (!scope && cancelled.length === 0) cancelled = await cancel({});
     const ids = cancelled.map((run) => run.id);
     if (!routineRun) await clearEndedRunState(tx, ids);
     if (!scope) {

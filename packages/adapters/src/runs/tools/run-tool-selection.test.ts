@@ -42,12 +42,12 @@ describe("devSandboxAvailability", () => {
 
 it("offers a meeting recap nothing but the transcript", () => {
   const tools = selectBuiltinToolsForRun({
-    trigger: "meeting",
+    trigger: "call_end",
     groupId: null,
     meetingTranscriptsAvailable: true,
     graphicalToolsAllowed: true,
     semanticMemoryEnabled: true,
-    messagingChannelRun: false,
+    messagingChannelRun: true,
   });
   expect(tools.map(({ name }) => name)).toEqual(["read_meeting_transcript"]);
 });

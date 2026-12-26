@@ -10,6 +10,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   expandSkillReferencesInPrompt,
   isMessagingChannelRun,
+  MEETING_RECAP_TRIGGER,
   messagingChannelId,
 } from "@rakazo/core";
 import {
@@ -192,7 +193,7 @@ export function runHistoryReach(run: {
   trigger: string;
   routine?: { inChat: boolean } | null;
 }): HistoryReach {
-  if (run.trigger === "created" || run.trigger === "meeting") return "none";
+  if (run.trigger === "created" || run.trigger === MEETING_RECAP_TRIGGER) return "none";
   if (run.trigger !== "routine") return "all";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
@@ -433,8 +434,10 @@ export async function loadRunRecords(
   const conversationThread = origin?.thread ?? thread;
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
+  // A recap repeats what other people said in a meeting, so it gets the same limits.
   const nonOwnerMessagingRun =
     messagingChannelRun ||
+    run.trigger === MEETING_RECAP_TRIGGER ||
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
@@ -662,10 +665,7 @@ export async function connectRun(
       ),
     );
 
-  const connector =
-    run.trigger === "created" || run.trigger === "meeting" || nonOwnerMessagingRun
-      ? undefined
-      : deps.connector;
+  const connector = run.trigger === "created" || nonOwnerMessagingRun ? undefined : deps.connector;
   // Pinned watches call discoverTools directly without mcpDiscovery; saved routine scripts
   // persist their deferred connector tool bindings alongside the script.
   const mcpDiscovery = parts.records.checkpointNeedsDirectTools ? "resume" : "deferred";

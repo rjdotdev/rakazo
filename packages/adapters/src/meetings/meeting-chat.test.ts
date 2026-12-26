@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { isMeetingChat, readChatMeeting } from "./meeting-chat.js";
+import { meetingChatOf, readChatMeeting } from "./meeting-chat.js";
 import { meetingTranscriptText } from "./meeting-transcript.js";
 
 it("keeps a character spanning the transcript page boundary intact across tool calls", async () => {
@@ -18,9 +18,18 @@ it("keeps a character spanning the transcript page boundary intact across tool c
   expect(second?.next_offset).toBeNull();
 });
 
-it("lets a recap read its meeting in a member's private chat, and nothing else there", () => {
-  const memberChat = { id: "t", botId: null, groupId: null, externalConversationId: null };
-  const run = { spaceId: "s", botId: "b" };
-  expect(isMeetingChat({ ...run, trigger: "meeting" }, memberChat, null)).toBe(true);
-  expect(isMeetingChat({ ...run, trigger: "user" }, memberChat, null)).toBe(false);
+it("reads every shared meeting in the bot's chat, and only a member's own in their private chat", () => {
+  const thread = { id: "t", botId: "b", groupId: null, externalConversationId: null };
+  const privateChat = { ...thread, botId: null, memberBotId: "b", memberUserId: "ana" };
+  const bot = { spaceId: "s", botId: "b" };
+  for (const trigger of ["user", "call_end"]) {
+    const run = { ...bot, userId: "ana", trigger };
+    expect(meetingChatOf(run, thread, null)).toEqual(bot);
+    expect(meetingChatOf(run, privateChat, null)).toEqual({ ...bot, memberUserId: "ana" });
+    expect(meetingChatOf({ ...run, userId: "ben" }, privateChat, null)).toBeUndefined();
+    expect(meetingChatOf(run, { ...thread, groupId: "g" }, null)).toBeUndefined();
+  }
+  expect(
+    meetingChatOf({ ...bot, userId: "ana", trigger: "routine" }, thread, null),
+  ).toBeUndefined();
 });

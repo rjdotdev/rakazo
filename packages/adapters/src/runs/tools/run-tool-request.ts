@@ -64,7 +64,7 @@ import { prepareOwnBotUpdate } from "./own-bot-update-request.js";
 import {
   dispatchToolName,
   FLEET_WRITE_TOOL_NAMES_SET,
-  NON_OWNER_CHAT_ALLOWED_TOOLS,
+  nonOwnerRunTools,
 } from "./run-tool-selection.js";
 import {
   prepareApprovalRuleSuggestion,
@@ -447,7 +447,7 @@ export async function prepareToolRequest(
       return refusal("screenshot_with_path", "Choose either a workspace path or a screenshot.");
     }
   }
-  if (ctx.source?.nonOwnerMessagingRun && !NON_OWNER_CHAT_ALLOWED_TOOLS.has(name)) {
+  if (ctx.source?.nonOwnerMessagingRun && !nonOwnerRunTools(run.trigger).has(name)) {
     return refusal(
       "shared_channel_tool_unavailable",
       "This tool is unavailable after a shared-channel message.",

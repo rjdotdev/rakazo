@@ -3,6 +3,7 @@ import {
   BACKGROUND_HELPER_TRIGGER,
   isBackgroundRunTrigger,
   isConversationalRun,
+  MEETING_RECAP_TRIGGER,
 } from "@rakazo/core";
 import { messageUserMaxLength } from "../lifecycle/user-progress.js";
 import { NO_RESPONSE } from "./silent-reply.js";
@@ -50,7 +51,7 @@ export function runPromotesMidTurnNarration(trigger: string): boolean {
     trigger !== "routine" &&
     trigger !== "webhook" &&
     trigger !== "bot_message" &&
-    trigger !== "meeting" &&
+    trigger !== MEETING_RECAP_TRIGGER &&
     !isBackgroundRunTrigger(trigger)
   );
 }

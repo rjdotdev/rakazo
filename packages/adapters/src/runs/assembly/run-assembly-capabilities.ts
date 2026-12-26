@@ -8,6 +8,7 @@ import {
   isCallClientNonce,
   isConversationalRun,
   isOwnerStartedRun,
+  MEETING_RECAP_TRIGGER,
   messagingChannelPrivacyBlock,
   messagingDmSurfaceNote,
   nonOwnerChatPrivacyBlock,
@@ -614,7 +615,7 @@ export async function resolveRunCapabilities(
         : null,
       messagingChannelRun
         ? messagingChannelPrivacyBlock()
-        : nonOwnerChatRun
+        : nonOwnerChatRun && run.trigger !== MEETING_RECAP_TRIGGER
           ? nonOwnerChatPrivacyBlock()
           : null,
     ]
