@@ -53,11 +53,14 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   let settledOrWaiting: (work: Promise<unknown>) => Promise<void>;
   let botId: string;
   let otherBotId: string;
-  const upload = (clientNonce: string | undefined, target: { botId: string; groupId?: string }) =>
+  const upload = (
+    clientNonce: string | undefined,
+    target: { botId: string; groupId?: string; name?: string },
+  ) =>
     runAsTenant(actor, () =>
       createOwnedArtifact({ prisma, artifacts }, actor, {
-        ...target,
         name: "notes.txt",
+        ...target,
         mimeType: "text/plain",
         contentBase64: Buffer.from("hello").toString("base64"),
         clientNonce,
@@ -370,7 +373,7 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   );
 
   it("deletes a file whose bytes the store takes long to remove", async () => {
-    const { id } = await upload("send-slow:0", { botId });
+    const { id } = await upload("send-slow:0", { botId, name: "slow.txt" });
     const slow = {
       remove: () => new Promise<void>((done) => setTimeout(done, 5_500)),
     } as unknown as ArtifactStore;
