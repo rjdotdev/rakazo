@@ -53,10 +53,11 @@ describe("model context budget", () => {
     expect(selected.estimatedInputTokens).toBeLessThan(budget.contextWindow - budget.outputReserve);
   });
 
-  it("still refuses an 8k window the same tools cannot fit", () => {
+  it("still refuses a window half the size of the listed tools", () => {
+    const toolTokens = estimateContextTokens(typicalBotBudget(32_768).tools);
     expect(() =>
       selectContext([{ role: "user", content: "hi" }], {
-        budget: typicalBotBudget(8_192),
+        budget: typicalBotBudget(Math.floor(toolTokens / 2)),
         strategy: "current",
       }),
     ).toThrow(MODEL_CONTEXT_TOO_SMALL_ERROR);
