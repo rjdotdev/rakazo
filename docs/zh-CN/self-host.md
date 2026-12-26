@@ -149,7 +149,7 @@ pnpm dev
 桌面端的“这台电脑”选项会自行安装镜像版服务，默认使用 `45173` 端口，与开发服务不同。
 该服务只监听回环地址，手机无法连接；见[桌面端“这台电脑”服务（英文）](../self-host-clients.md#desktop-this-computer-servers)。
 
-在直接运行 API 和 worker 的无头 Linux 主机上，请安装 Fontconfig 和一种拉丁字体，用于 PNG 图表标签。Debian 和 Ubuntu 上安装 `fontconfig` 和 `fonts-dejavu-core`。幻灯片样例还需要与 Arial 字宽相同的 `fonts-liberation2`。如需在图表和幻灯片样例中显示中文、日文、韩文、泰文和印地文，请再安装 `fonts-wqy-microhei`、`fonts-tlwg-loma-otf` 和 `fonts-lohit-deva`。孟加拉文、古吉拉特文、旁遮普文、卡纳达文、马拉雅拉姆文、奥里亚文、泰米尔文、泰卢固文、高棉文、僧伽罗文、阿姆哈拉文和缅甸文依次需要 `fonts-lohit-beng-bengali`、`fonts-lohit-gujr`、`fonts-lohit-guru`、`fonts-lohit-knda`、`fonts-lohit-mlym`、`fonts-lohit-orya`、`fonts-lohit-taml`、`fonts-lohit-telu`、`fonts-khmeros`、`fonts-lklug-sinhala`、`fonts-sil-abyssinica`、`fonts-sil-padauk`。表情符号需要 `fonts-noto-color-emoji`。
+在直接运行 API 和 worker 的无头 Linux 主机上，请安装 Fontconfig 和一种拉丁字体，用于 PNG 图表标签。Debian 和 Ubuntu 上安装 `fontconfig` 和 `fonts-dejavu-core`。幻灯片样例还需要与 Arial 字宽相同的 `fonts-liberation2`。如需在图表和幻灯片样例中显示中文、日文、韩文、泰文和印地文，请再安装 `fonts-wqy-microhei`、`fonts-tlwg-loma-otf` 和 `fonts-lohit-deva`。孟加拉文、古吉拉特文、旁遮普文、卡纳达文、马拉雅拉姆文、奥里亚文、泰米尔文、泰卢固文、高棉文、僧伽罗文、阿姆哈拉文和缅甸文依次需要 `fonts-lohit-beng-bengali`、`fonts-lohit-gujr`、`fonts-lohit-guru`、`fonts-lohit-knda`、`fonts-lohit-mlym`、`fonts-lohit-orya`、`fonts-lohit-taml`、`fonts-lohit-telu`、`fonts-khmeros`、`fonts-lklug-sinhala`、`fonts-sil-abyssinica`、`fonts-sil-padauk`。表情符号需要 `fonts-noto-color-emoji`。安装 `librsvg2-bin` 后，每份新幻灯片会附带一份 PDF；未安装或缺少所需字体时只发送 PowerPoint 文件。
 
 在 WSL 中开发时，将仓库和 `data` 放在 Linux 文件系统中，例如 `~/rakazo`，并以普通用户运行。
 宿主机运行的监督服务会让机器人容器使用该用户的 UID/GID。
