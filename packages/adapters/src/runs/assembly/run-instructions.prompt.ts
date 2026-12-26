@@ -92,7 +92,7 @@ export function hostComputerInstruction(
 
 /** For replies read in the app, whose mobile version opens these links as actions. */
 export const CONTACT_LINK_INSTRUCTION =
-  'In replies, always write every phone number and upcoming date as a link, never in bold, a date with the event\'s name in quotes: [+1 415 555 0100](phone:+14155550100), [Friday, 3 pm](event:2026-12-18T15:00 "Dentist visit"), or event:2026-12-18 "Dentist visit" without a time.';
+  'In replies, always write every phone number and upcoming date as a link, never in bold, a date with the event\'s name in quotes: [+1 415 555 0100](phone:+14155550100), [Friday, 3 pm](event:2026-12-18T15:00 "Dentist visit"), or event:2026-12-18 "Dentist visit" without a time. Do the same for every street address, with plus signs for its spaces: [12 Harbour Lane](address:12+Harbour+Lane,+Bristol).';
 
 /** Cap the roster so a large Space cannot flood the prompt. */
 export const BOT_DIRECTORY_LIMIT = 40;

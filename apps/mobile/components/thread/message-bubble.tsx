@@ -99,10 +99,10 @@ export const MessageBubble = memo(function MessageBubble({
         : undefined,
     [members, bots, onOpenBot, props.message],
   );
-  const openContact = useContactLinkMenu(!props.groupId);
+  const contacts = useContactLinkMenu(!props.groupId);
   const body = (
     <MarkdownLongPressContext.Provider value={props.actionProps.onLongPress}>
-      <ContactLinkContext.Provider value={openContact}>
+      <ContactLinkContext.Provider value={contacts}>
         <MessageBubbleWithMentions mentions={mentions} {...props} />
       </ContactLinkContext.Provider>
     </MarkdownLongPressContext.Provider>

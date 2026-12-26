@@ -211,7 +211,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
   it("finds a real word behind many marks, and a phrase that runs into one", () =>
     system(async () => {
       const marked =
-        'Dentist on [Friday, 3 pm](event:2026-12-18T15:00 "Tooth check :)") is booked, ring [+1 415 555 0177](phone:+14155550177) now or [*611](phone:*611) later.';
+        'Dentist on [Friday, 3 pm](event:2026-12-18T15:00 "Tooth check :)") is booked, ring [+1 415 555 0177](phone:+14155550177) now or [*611](phone:*611) later, at [the \\[new\\] shop](address:1+High+Street+(rear),+Leeds) or home.';
       for (const [db, word, firstSeq] of [
         [off, "phone", 30_000],
         [on, "event", 40_000],
@@ -234,6 +234,7 @@ describePostgres("space search with CONTENT_ENCRYPTION on and off (PostgreSQL)",
           "3 pm is booked",
           "Ring +1 415 555 0177 now",
           "or *611 later",
+          "the [new] shop or home",
         ])
           expect(await messageIds(db.prisma, phrase), phrase).not.toEqual([]);
         await db.prisma.message.deleteMany({ where: { threadId, seq: { gte: firstSeq } } });

@@ -23,6 +23,7 @@ import type { LinkifiedTextProps, UserPart } from "./user-markdown";
 import "./markdown.web.css";
 import "./markdown-table.css";
 import { droppedTableHtmlText, linkLabel } from "@rakazo/contracts";
+import { marksAsWords } from "@rakazo/core/page-links";
 import { cssVariableName, pageIconBars } from "@rakazo/ui-tokens";
 import {
   AlertDialog,
@@ -938,12 +939,13 @@ function splitSource(text: string, previous: SplitSource | undefined): SplitSour
 }
 
 export const ChatMarkdown = memo(function ChatMarkdown({
-  children,
+  children: written,
   streaming = false,
   renderMention,
   onOpenPage,
 }: ChatMarkdownProps) {
   const { request, dialog } = useExternalLinkConfirm();
+  const children = useMemo(() => marksAsWords(written, { markdown: true }), [written]);
   // A streamed reply stays split once it finishes, so its blocks are not drawn again.
   const [split, setSplit] = useState(streaming);
   if (streaming && !split) setSplit(true);

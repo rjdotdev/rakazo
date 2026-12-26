@@ -2,6 +2,7 @@ import type { MessageBlock } from "@rakazo/contracts";
 import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import {
+  marksAsLinks,
   marksAsWords,
   newestPageCards,
   pageCardSuperseded,
@@ -55,6 +56,35 @@ describe("pageLinksAsTitles", () => {
     ]) {
       expect(marksAsWords(`On [Friday](event:2026-12-18 ${name}).`)).toBe("On Friday.");
     }
+  });
+
+  it("writes marks as links that hold their value and an event's name", () => {
+    for (const [mark, link] of [
+      ["[a\\*b](phone:+44 20 7946 0958)", "[a\\*b](phone:+442079460958)"],
+      ["[us](address:12 Harbour Lane, (rear))", "[us](address:12+Harbour+Lane,+%28rear%29)"],
+      ["[us](address:5+O'Connell+Street,+Köln)", "[us](address:5+O'Connell+Street,+Köln)"],
+      ["[Fri](event:2026-12-18T15:00)", "[Fri](event:2026-12-18T15:00)"],
+      [
+        '[Fri](event:2026-12-18 "The "big" day (50%)")',
+        "[Fri](event:2026-12-18#The%20%22big%22%20day%20%2850%25%29)",
+      ],
+      [
+        String.raw`[Fri](event:2026-12-18 "The \"big\" day")`,
+        "[Fri](event:2026-12-18#The%20%22big%22%20day)",
+      ],
+      ["[Fri](event:2026-12-18 “Lunch”)", "[Fri](event:2026-12-18#Lunch)"],
+    ]) {
+      expect(marksAsLinks(`On ${mark}, [Plan](page:p1).`)).toBe(`On ${link}, [Plan](page:p1).`);
+      expect(marksAsWords(link!)).not.toContain("](");
+    }
+    const code = "`[x](address:1 High Street)`";
+    expect(marksAsLinks(code)).toBe(code);
+  });
+
+  it("reads an address as its words and keeps their escapes for Markdown", () => {
+    const text = "At [the \\*new\\* shop](address:1+High+Street+(rear),+Leeds).";
+    expect(marksAsWords(text)).toBe("At the *new* shop.");
+    expect(marksAsWords(text, { markdown: true })).toBe("At the \\*new\\* shop.");
   });
 
   it("drops marks with brackets or a line break in their words, or a single-quoted name", () => {
@@ -141,6 +171,8 @@ describe("pageLinksAsTitles", () => {
       String.raw`[a](event:1"\"`.repeat(10_000),
       "[a](event:1 '".repeat(10_000),
       `[a](event:1${" '".repeat(50_000)}(`,
+      "[a](address:1(".repeat(10_000),
+      `[a](event:1 "${'" '.repeat(50_000)})`,
       `${"[".repeat(30_000)}\n\n${"](event:1)".repeat(30_000)}`,
       "[a]".repeat(33_000),
       "` ".repeat(50_000),

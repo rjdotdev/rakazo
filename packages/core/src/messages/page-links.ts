@@ -1,10 +1,10 @@
 import type { MessageBlock } from "@rakazo/contracts";
 
 const PAGE_ID = /^\(page:([A-Za-z0-9_-]{1,64})\)/;
-// A phone number or date the bot marked for the mobile app, with the event's name in quotes;
-// everywhere else it is only its words.
+// A phone number, street address or date the bot marked for the mobile app, with the event's name
+// in quotes; everywhere else it is only its words.
 const MARK =
-  /\((?:phone:[^A-Za-z\s()"\\]|event:\d)(?:"(?:\\.|[^"\\])*"|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
+  /\((?:phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|event:\d)(?:"(?:\\.|[^"\\])*"|\([^()"\\]*\)|[^()"\\])*(?:\s'(?:\\.|[^'\\])*'\s*)?\)/sy;
 const BLANK_LINE = /\n[ \t\r]*\n/g;
 // Markdown escapes only ASCII punctuation; any other backslash is part of the title.
 const ESCAPED = /\\([!-/:-@[-`{-~])/g;
@@ -113,7 +113,15 @@ export function closerAt(text: string, open: string, close: string): Array<numbe
   return closeAt;
 }
 
-type AppLink = { start: number; end: number; title: string; pageId?: string };
+/** `label` is the words as written, and `target` what a mark points at. */
+type AppLink = {
+  start: number;
+  end: number;
+  label: string;
+  title: string;
+  target: string;
+  pageId?: string;
+};
 
 /** The page links and marks outside code, in one linear pass so no input can make it slow. */
 function* appLinks(text: string): Generator<AppLink> {
@@ -143,19 +151,21 @@ function* appLinks(text: string): Generator<AppLink> {
     }
     const page = PAGE_ID.exec(text.slice(close + 1, close + 2 + 6 + 64 + 1));
     MARK.lastIndex = close + 1;
-    const target = page ?? MARK.exec(text);
-    const end = close + 1 + (target?.[0].length ?? 0);
-    if (!target || end > paragraphEnd) {
+    const link = page ?? MARK.exec(text);
+    const end = close + 1 + (link?.[0].length ?? 0);
+    if (!link || end > paragraphEnd) {
       at += 1;
       continue;
     }
-    const title = text.slice(at + 1, close).replace(ESCAPED, "$1");
-    yield { start: at, end, title, pageId: page?.[1] };
+    const label = text.slice(at + 1, close);
+    const title = label.replace(ESCAPED, "$1");
+    yield { start: at, end, label, title, target: link[0].slice(1, -1), pageId: page?.[1] };
     at = end;
   }
 }
 
 function replaceLinks(text: string, write: (link: AppLink) => string | undefined): string {
+  if (!text.includes("](")) return text;
   let out = "";
   let copied = 0;
   for (const link of appLinks(text)) {
@@ -168,14 +178,39 @@ function replaceLinks(text: string, write: (link: AppLink) => string | undefined
 }
 
 /**
- * The bot's phone and date marks as their words; page links stay links. With `markdown`, for text
+ * The bot's phone, address and date marks as their words; page links stay links. With `markdown`, for text
  * that is still read as Markdown, a day such as "18." is escaped so it starts no numbered list.
  */
 export function marksAsWords(text: string, { markdown = false } = {}): string {
-  return replaceLinks(text, ({ pageId, title }) => {
+  return replaceLinks(text, ({ pageId, title, label }) => {
     if (pageId) return undefined;
-    return markdown ? title.replace(/^(\s*\d+)(?=[.)]\s)/, "$1\\") : title;
+    return markdown ? label.replace(/^(\s*\d+)(?=[.)]\s)/, "$1\\") : title;
   });
+}
+
+/**
+ * The bot's marks as links every Markdown reader accepts: no spaces or brackets in what they point
+ * at, and an event's name after a "#", so two events at the same time stay apart.
+ */
+export function marksAsLinks(text: string): string {
+  return replaceLinks(text, ({ pageId, label, target }) =>
+    pageId ? undefined : `[${label}](${markUrl(target)})`,
+  );
+}
+
+function markUrl(target: string): string {
+  const scheme = target.slice(0, target.indexOf(":"));
+  if (scheme !== "event")
+    return inUrl(target.trim().replace(/\s+/g, scheme === "address" ? "+" : ""), /[()<>"\\`|&]/g);
+  const [, time = target, name = ""] = /^(\S+)\s+["'“](.*)["'”]\s*$/s.exec(target) ?? [];
+  const title = name.replace(ESCAPED, "$1").replace(/\s+/g, " ").trim();
+  return inUrl(time, /[\s()<>"\\`|&]/g) + (title && `#${inUrl(title, /[\s()<>"\\`|&%#]/g)}`);
+}
+
+function inUrl(text: string, unsafe: RegExp): string {
+  return text.replace(unsafe, (char) =>
+    char === "(" ? "%28" : char === ")" ? "%29" : encodeURIComponent(char),
+  );
 }
 
 /**

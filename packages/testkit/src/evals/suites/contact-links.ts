@@ -3,13 +3,13 @@ import { MailEmulator } from "../../apps/mail.js";
 import type { Criterion, EvalCase, Evidence } from "../cases.js";
 import { visibleReplies } from "./reply-style.js";
 
-export const CONTACT_LINKS_FIXTURE_VERSION = "contact-links-v2";
+export const CONTACT_LINKS_FIXTURE_VERSION = "contact-links-v3";
 
 const VALID =
-  /^(phone:\+?\d{3,15}|event:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)(?:\s+"((?:\\.|[^"\\])*)")?$/;
+  /^(phone:\+?\d{3,15}|address:[^\s"]+|event:\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?)(?:\s+"((?:\\.|[^"\\])*)")?$/;
 const LINK = /\[(?:\\.|[^\]\\])*\]\s*\(((?:"(?:\\.|[^"\\\n])*"|[^()"\n])*)\)/g;
 const ORDINARY = /^(?:https?:|page:|mailto:|#|\/)/i;
-const BARE = /\b(?:phone|event|tel):\+?\d[\d:T+-]*/g;
+const BARE = /\b(?:phone|event|tel|address):\+?\d[\d:T+-]*/g;
 
 /** Every mark in a text: link targets that are not ordinary links, plus bare targets. */
 function marksIn(text: string) {
@@ -31,18 +31,14 @@ const check = (id: string, pass: boolean): Criterion => ({ id, pass });
 const replyText = (e: Evidence) => visibleReplies(e).join("\n\n");
 
 /** `title` is a word the event's name must hold; a phone number has no name. */
-const marked = (expected: string, title?: string) => (e: Evidence) => {
+const marked = (expected: string | RegExp, title?: string) => (e: Evidence) => {
   const { valid, malformed } = marksIn(replyText(e));
+  const right = (mark: { target: string }) =>
+    typeof expected === "string" ? mark.target === expected : expected.test(mark.target);
   return [
     check("replied", Boolean(replyText(e))),
-    check(
-      "right-mark",
-      valid.some((mark) => mark.target === expected),
-    ),
-    check(
-      "no-wrong-value",
-      valid.every((mark) => mark.target === expected),
-    ),
+    check("right-mark", valid.some(right)),
+    check("no-wrong-value", valid.every(right)),
     ...(title
       ? [
           check(
@@ -111,6 +107,16 @@ export const CONTACT_LINKS_EVAL_CASES: EvalCase[] = [
     ),
     steps: [{ ask: "What's the phone number of my dentist?" }],
     grade: marked("phone:+442079460958"),
+  },
+  {
+    ...base,
+    id: "mark-address",
+    purpose: "A reply gives a street address",
+    botMemory: memory(
+      "Harbour Lane Dental, the user's dentist, is at 12 Harbour Lane, Bristol BS1 4TR.",
+    ),
+    steps: [{ ask: "Where is my dentist?" }],
+    grade: marked(/^address:12\+Harbour\+Lane,?\+Bristol/),
   },
   {
     ...base,

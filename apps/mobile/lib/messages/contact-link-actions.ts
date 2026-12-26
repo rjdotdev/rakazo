@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import type { ContactLinkMenu } from "@rakazo/chat-ui/native";
 import { buildStartsAtIso } from "../calendar/calendar-event-draft";
 
 const HOUR_MS = 3_600_000;
@@ -19,10 +20,10 @@ type Phone = {
 };
 
 /**
- * The menu for a phone number, email address or date link, titled with what the link holds.
- * None for a date that does not exist, or for an email link to nobody, which opens at once.
+ * The menu for a phone number, email, street address or date link, titled with what the link holds.
+ * A date that does not exist offers nothing, and an email link to nobody only its email.
  */
-export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) {
+export function contactLinkMenu(url: string, phone: Phone): ContactLinkMenu {
   const { offer, openURL } = phone;
   const action = (text: string, run: () => unknown) => ({
     text,
@@ -32,9 +33,10 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
   const scheme = url.slice(0, colon).toLowerCase();
   const value = url.slice(colon + 1);
   if (scheme === "event") {
-    const [day = "", time] = value.split("T");
+    const [at = "", name] = value.split("#");
+    const [day = "", time] = at.split("T");
     const startsAt = buildStartsAtIso(day, time ?? "", !time);
-    if (!startsAt) return void phone.failed();
+    if (!startsAt) return { title: "", actions: [] };
     const start = new Date(startsAt);
     return {
       title: start.toLocaleString(phone.locale, {
@@ -43,7 +45,10 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
       }),
       actions: [
         action(t`Add to calendar`, () =>
-          phone.createEvent({ title: eventTitle, ...newEvent(start, day, !time, phone.os) }),
+          phone.createEvent({
+            title: name && decoded(name),
+            ...newEvent(start, day, !time, phone.os),
+          }),
         ),
         action(t`Show in calendar`, () =>
           openURL(
@@ -58,7 +63,7 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
   if (scheme === "mailto") {
     const recipients = emailRecipients(value);
     const send = action(t`Send email`, () => openURL(url));
-    if (!recipients) return send.onPress();
+    if (!recipients) return { title: "", actions: [send] };
     return {
       title: recipients,
       actions: [
@@ -67,6 +72,26 @@ export function contactLinkMenu(url: string, phone: Phone, eventTitle?: string) 
         ...(offer
           ? [action(t`Email with Bot`, () => offer(t`Send an email to ${recipients}`))]
           : []),
+      ],
+    };
+  }
+  if (scheme === "address") {
+    const address = decoded(value.replaceAll("+", " "));
+    const place = encodeURIComponent(address);
+    const ios = phone.os === "ios";
+    return {
+      title: address,
+      actions: [
+        action(t`Open in Maps`, () =>
+          openURL(ios ? `https://maps.apple.com/?q=${place}` : `geo:0,0?q=${place}`),
+        ),
+        action(t`Get directions`, () =>
+          openURL(
+            ios
+              ? `https://maps.apple.com/?daddr=${place}`
+              : `https://www.google.com/maps/dir/?api=1&destination=${place}`,
+          ),
+        ),
       ],
     };
   }

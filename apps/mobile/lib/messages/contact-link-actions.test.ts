@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { contactLinkMenu, openEventEditor } from "./contact-link-actions";
 
-function open(url: string, options: { os?: string; oneBot?: boolean; title?: string } = {}) {
+function open(url: string, options: { os?: string; oneBot?: boolean } = {}) {
   const phone = {
     os: options.os ?? "ios",
     locale: "en-US",
@@ -11,19 +11,15 @@ function open(url: string, options: { os?: string; oneBot?: boolean; title?: str
     failed: vi.fn(),
   };
   const offer = vi.fn();
-  const menu = contactLinkMenu(
-    url,
-    { ...phone, offer: options.oneBot === false ? null : offer },
-    options.title,
-  );
+  const menu = contactLinkMenu(url, { ...phone, offer: options.oneBot === false ? null : offer });
   return {
     ...phone,
     offer,
-    title: menu?.title,
-    rows: menu?.actions.map((action) => action.text),
+    title: menu.title,
+    rows: menu.actions.map((action) => action.text),
     /** Presses these rows, or all of them, and waits for what they start. */
     press: async (...rows: string[]) => {
-      for (const action of menu!.actions)
+      for (const action of menu.actions)
         if (!rows.length || rows.includes(action.text)) action.onPress();
       await new Promise((resolve) => setImmediate(resolve));
     },
@@ -55,10 +51,10 @@ it("shows everyone an email link writes to", async () => {
   expect(menu.offer).toHaveBeenCalledExactlyOnceWith(`Send an email to ${everyone}`);
 });
 
-it("opens an email link to nobody at once, without a menu", async () => {
+it("offers only the email of a link to nobody", async () => {
   const menu = open("mailto:?subject=Look");
-  expect(menu.rows).toBeUndefined();
-  await Promise.resolve();
+  expect(menu.rows).toEqual(["Send email"]);
+  await menu.press();
   expect(menu.openURL).toHaveBeenCalledExactlyOnceWith("mailto:?subject=Look");
 });
 
@@ -82,14 +78,14 @@ it("leaves the bot out where the chat is not with one bot", () => {
 });
 
 it("fills the phone's event editor and opens its calendar at a timed date", async () => {
-  const menu = open("event:2026-12-18T15:45", { title: "Dentist visit" });
+  const menu = open("event:2026-12-18T15:45#Dentist%20visit%20%231");
   expect(menu.title).toContain("December 18, 2026");
   expect(menu.rows).toEqual(["Add to calendar", "Show in calendar"]);
   await menu.press();
   const startDate = new Date(2026, 11, 18, 15, 45);
   const endDate = new Date(2026, 11, 18, 16, 45);
   expect(menu.createEvent).toHaveBeenCalledWith({
-    title: "Dentist visit",
+    title: "Dentist visit #1",
     startDate,
     endDate,
     allDay: false,
@@ -115,6 +111,19 @@ it("gives each platform an event on only the marked day", async () => {
   );
 });
 
+it.each([
+  ["ios", "https://maps.apple.com/?q=", "https://maps.apple.com/?daddr="],
+  ["android", "geo:0,0?q=", "https://www.google.com/maps/dir/?api=1&destination="],
+])("finds the address, and the way to it, in the maps app on %s", async (os, map, way) => {
+  const menu = open("address:12+Harbour+Lane,+Flat+%232+%28rear%29,+Bristol", { os });
+  expect(menu.title).toBe("12 Harbour Lane, Flat #2 (rear), Bristol");
+  expect(menu.rows).toEqual(["Open in Maps", "Get directions"]);
+  expect(menu.openURL).not.toHaveBeenCalled();
+  await menu.press();
+  const place = encodeURIComponent(menu.title);
+  expect(menu.openURL.mock.calls).toEqual([[map + place], [way + place]]);
+});
+
 it("asks for calendar access only where the event editor needs it, and stops when refused", async () => {
   const event = {
     title: "Dentist visit",
@@ -135,12 +144,10 @@ it("asks for calendar access only where the event editor needs it, and stops whe
   expect(await add(true, false)).toEqual([1, 0, 1]);
 });
 
-it("reports an action that fails, and has no menu for a date that does not exist", async () => {
+it("reports an action that fails, and offers nothing for a date that does not exist", async () => {
   const menu = open("phone:911");
   menu.openURL.mockRejectedValueOnce(new Error("No app"));
   await menu.press("Call");
   expect(menu.failed).toHaveBeenCalledOnce();
-  const missing = open("event:2026-02-31");
-  expect(missing.title).toBeUndefined();
-  expect(missing.failed).toHaveBeenCalledOnce();
+  expect(open("event:2026-02-31").rows).toEqual([]);
 });

@@ -1,10 +1,12 @@
 import { linkLabel } from "@rakazo/contracts";
+import { marksAsLinks } from "@rakazo/core/page-links";
 import type { ColorTokens, ResolvedAppearance } from "@rakazo/ui-tokens";
 import { fontWeight, MAX_FONT_SCALE, typeScale } from "@rakazo/ui-tokens";
 import type { ReactElement } from "react";
 import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { I18nManager, Platform } from "react-native";
 import type {
+  EnrichedMarkdownTextProps,
   LinkPillContent,
   MarkdownCodeBlock,
   MarkdownImageBlock,
@@ -38,7 +40,8 @@ const WEBSITE_LINK = "^[Hh][Tt][Tt][Pp][Ss]?://";
 const MENTION_LINK = "^rakazo-mention:";
 const PAGE_LINK = "^page:";
 // The links a bot writes for the phone's own actions. Every other surface shows only their words.
-const MARK_LINK = "^(?:phone:\\+?\\d{3,15}|event:\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2})?)$";
+const MARK_LINK =
+  "^(?:phone:\\+?\\d{3,15}|address:\\S+|event:\\d{4}-\\d{2}-\\d{2}(?:T\\d{2}:\\d{2})?(?:#\\S*)?)$";
 const CONTACT_LINK = new RegExp(`${MARK_LINK}|^(?:tel|mailto):`, "i");
 // Addresses the app will not open (any scheme but these) read as plain text, as they do on web.
 const unopenableLink = (marksOpen: boolean) =>
@@ -47,9 +50,12 @@ const unopenableLink = (marksOpen: boolean) =>
 /** How a mention link draws and opens: its bot's color, or nothing for a bot that is gone. */
 export type MentionLink = { color: string; open: () => void };
 
-/** Opens a phone number, email address or date in a bot's message; without it a mark is plain. */
+/** What a phone number, email, address or date offers; fewer than two actions need no menu. */
+export type ContactLinkMenu = { title: string; actions: { text: string; onPress: () => void }[] };
+
+/** The menus of a bot's phone numbers, emails, addresses and dates; without it a mark is plain. */
 export const ContactLinkContext = createContext<
-  ((url: string, title?: string) => void) | undefined
+  { menu: (url: string) => ContactLinkMenu; open: (url: string) => void } | undefined
 >(undefined);
 
 function escapeRegExp(text: string) {
@@ -201,10 +207,21 @@ export function NativeMarkdown({
     () => new Map<string, string>(JSON.parse(mentionColorList)),
     [mentionColorList],
   );
-  const openContact = useContext(ContactLinkContext);
+  const contacts = useContext(ContactLinkContext);
+  // iOS opens these itself, above or below the text; elsewhere `open` shows them.
+  const contactMenus = useMemo(() => {
+    const menus: NonNullable<EnrichedMarkdownTextProps["linkContextMenuItems"]> = {};
+    if (!contacts) return menus;
+    for (const url of new Set(links.map((link) => link.url))) {
+      if (!CONTACT_LINK.test(url)) continue;
+      const { title, actions } = contacts.menu(url);
+      if (actions.length > 1) menus[`^${escapeRegExp(url)}$`] = { title, items: actions };
+    }
+    return menus;
+  }, [links, contacts]);
   const style = useMemo(
-    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage), Boolean(openContact)),
-    [palette, mentionColors, onOpenPage, openContact],
+    () => nativeMarkdownStyle(palette, mentionColors, Boolean(onOpenPage), Boolean(contacts)),
+    [palette, mentionColors, onOpenPage, contacts],
   );
   // A pill label applies to every occurrence of its URL. Preserve the original text
   // everywhere if even one occurrence has a label of its own.
@@ -297,13 +314,16 @@ export function NativeMarkdown({
         onOpenPage?.(pageId);
         return;
       }
-      if (openContact && CONTACT_LINK.test(url)) {
-        // A press tells only the address, so two events at one time open without a name.
-        const titles = new Set(links.flatMap((l) => (l.url === url && l.title ? [l.title] : [])));
-        openContact(url, titles.size === 1 ? [...titles][0] : undefined);
-      } else if (sanitizeMarkdownUrl(url)) onOpenLink(url);
+      if (contacts && CONTACT_LINK.test(url)) contacts.open(url);
+      else if (sanitizeMarkdownUrl(url)) onOpenLink(url);
     },
-    [links, mentionLink, onOpenPage, openContact, onOpenLink],
+    [mentionLink, onOpenPage, contacts, onOpenLink],
+  );
+  const onLinkLongPress = useCallback(
+    ({ url }: { url: string }) => {
+      if (CONTACT_LINK.test(url)) contacts?.open(url);
+    },
+    [contacts],
   );
 
   // iOS lays table columns out left-to-right regardless of app direction; Android follows isRTL.
@@ -311,7 +331,7 @@ export function NativeMarkdown({
   const renderedMarkdown = useMemo(
     () =>
       reorderRtlTables(
-        markBlockDirections(separateTablesFromParagraphs(markdown), labels),
+        markBlockDirections(separateTablesFromParagraphs(marksAsLinks(markdown)), labels),
         nativeLayoutRtl,
       ),
     [markdown, labels, nativeLayoutRtl],
@@ -328,6 +348,8 @@ export function NativeMarkdown({
       linkPillContent={pillContent}
       onLinksChange={setLinks}
       onLinkPress={onLinkPress}
+      onLinkLongPress={onLinkLongPress}
+      linkContextMenuItems={contactMenus}
       renderers={renderers}
       resolveImageSource={resolveImageSource}
       streamingAnimation={streaming}

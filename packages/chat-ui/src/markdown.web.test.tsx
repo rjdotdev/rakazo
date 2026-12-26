@@ -1085,6 +1085,15 @@ describe("web markdown streaming", () => {
     expect(html).not.toMatch(/event:|Dent|example|\[|<a|<img|<button/);
   });
 
+  it("shows marks as their words, also where they are no valid Markdown link", () => {
+    const html = renderToStaticMarkup(
+      <ChatMarkdown>
+        {'[18. Dec](event:2026-12-18 "A "big" day") at [1 \\*High\\* St](address:1 High St)'}
+      </ChatMarkdown>,
+    );
+    expect(html).toContain(">18. Dec at 1 *High* St</p>");
+  });
+
   it("keeps a streamed table's sort when text before it changes", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const table = "| Item | Qty |\n| --- | --- |\n| a | 2 |\n| b | 1 |";

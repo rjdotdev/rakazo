@@ -36,8 +36,8 @@ const UNINDEXED_SCAN_LIMIT = 200;
  */
 const NOT_DELIVERY = Prisma.sql`NOT (m.blocks @> ${JSON.stringify([{ kind: "delivery" }])}::jsonb)`;
 
-/** A phone or date mark after its words, as JSONB text holds it (quotes escaped). */
-const MARK_TARGET = String.raw`\]\((?:phone:[^A-Za-z\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
+/** A phone, address or date mark after its words, as JSONB text holds it (quotes escaped). */
+const MARK_TARGET = String.raw`\]\((?:phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|event:[0-9])(?:\\"(?:\\[^"]|[^"\\])*\\"|\([^()"\\]*\)| '(?:\\.|[^'"\\])*'|\\[^"]|[^()"\\])*\)`;
 
 /**
  * Matches a stored message on the words people see, so marks neither fill the row limit nor
@@ -48,6 +48,7 @@ function plaintextMatch(query: string): Prisma.Sql {
   const holds = (text: string) => `%${escapeJsonSearchWildcards(text)}%`;
   return Prisma.sql`(
     SELECT CASE WHEN content LIKE '%](phone:%' OR content LIKE '%](event:%'
+        OR content LIKE '%](address:%'
       THEN replace(regexp_replace(content, ${MARK_TARGET}, '', 'g'), '[', '')
         ILIKE ${holds(query.replaceAll("[", ""))}
       ELSE content ILIKE ${holds(query)} END
