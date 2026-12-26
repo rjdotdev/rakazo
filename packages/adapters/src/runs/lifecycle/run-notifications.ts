@@ -13,7 +13,8 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botChatThreadId,
-  businessChatOfThread,
+  businessChatMember,
+  businessChatOfThreadId,
   chatHoldsFor,
   chatMutedByDefault,
   countUnreadInboxChats,
@@ -120,25 +121,36 @@ async function runNotice(
       },
       thread: {
         select: {
-          id: true,
           groupId: true,
           externalConversationId: true,
-          helperBotId: true,
+          externalConversation: { select: { workspaceId: true, userId: true } },
           memberUserId: true,
         },
       },
     },
   });
   if (!source) return null;
-  const businessChat = await businessChatOfThread(prisma, source.thread);
   return {
     routineNotify: routine?.notify ?? null,
     mutedByDefault: chatMutedByDefault(source.bot, source.thread.groupId),
-    privateTo: source.thread.memberUserId ?? businessChat?.memberUserId,
+    privateTo: source.thread.memberUserId ?? businessChatMember(source.thread.externalConversation),
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
     bot: source.bot,
   };
+}
+
+/** Everyone in the Space, or only the person whose Business chat a background helper works for. */
+async function replyRecipients(
+  prisma: PrismaClient,
+  run: { spaceId: string; threadId: string },
+  notice: { groupId: string | null; externalConversationId?: string | null },
+): Promise<string[]> {
+  const businessChat =
+    notice.groupId || notice.externalConversationId
+      ? null
+      : await businessChatOfThreadId(prisma, run.threadId);
+  return businessChat ? [businessChat.memberUserId] : spaceMemberIds(prisma, run.spaceId);
 }
 
 export async function notifyRun(
@@ -213,7 +225,7 @@ export async function notifyRun(
   const rawRecipients = notice.privateTo
     ? [notice.privateTo]
     : message.kind === "completion" && run.trigger !== "bot_message"
-      ? await spaceMemberIds(deps.prisma, run.spaceId).catch((error) => {
+      ? await replyRecipients(deps.prisma, run, notice).catch((error) => {
           if (options.retryOnFailure) throw error;
           getLogger().error("notification recipients", error);
           return [run.userId];

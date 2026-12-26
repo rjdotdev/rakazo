@@ -772,8 +772,7 @@ export function computerRoutes(ctx: RouterContext) {
           deps.prisma,
           Prisma.sql`
             SELECT e.id FROM events e
-            WHERE e."spaceId" = ${context.actor.spaceId} AND e."botId" = ${bot.id}
-              AND e.type = 'computer.command'
+            WHERE e."spaceId" = ${context.actor.spaceId} AND e."botId" = ${bot.id} AND e.type = 'computer.command'
               AND ${botEventsVisibleSql(bot, context.actor.userId)}
             ORDER BY e."createdAt" DESC, e.id DESC
             LIMIT ${COMPUTER_COMMAND_HISTORY_EVENTS}`,

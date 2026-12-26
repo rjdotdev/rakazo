@@ -100,7 +100,7 @@ function deps({
   );
   const value = {
     prisma: {
-      $queryRaw: async () => (workspaceId.startsWith("biz:") ? [{ memberUserId: "user-1" }] : []),
+      $queryRaw: async () => [],
       spaceMember: {
         findMany: async ({ where }: { where: { spaceId: string } }) =>
           where.spaceId === "space-1" ? members.map((userId) => ({ userId })) : [],
@@ -120,6 +120,7 @@ function deps({
           thread: {
             groupId,
             externalConversationId,
+            externalConversation: externalConversationId ? { workspaceId, userId: "user-1" } : null,
           },
         }),
       },

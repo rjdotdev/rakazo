@@ -657,7 +657,6 @@ describe.skipIf(!hasDb)("who sees a bot's outside chats", () => {
           kind: "completion",
           title: "Finished",
           body: "Done",
-          spaceId,
           botId,
           threadId: helper.threadId,
           runId: run.id,
