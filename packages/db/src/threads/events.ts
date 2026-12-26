@@ -1,11 +1,6 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  SLIDE_SAMPLE_MIME_TYPE,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { hasThinkingActivityMarker, ThreadActivityPayloadSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
@@ -19,6 +14,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { MESSAGE_PICTURE_MIME_TYPES } from "../artifacts/artifact-versions.js";
 import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange, RosterSignal } from "../bots/roster-changes.js";
 import {
@@ -385,7 +381,7 @@ export async function clearThread(
     const pictures = await tx.artifact.findMany({
       where: {
         spaceId: input.spaceId,
-        mimeType: { in: [...STEP_SCREENSHOT_MIME_TYPES, SLIDE_SAMPLE_MIME_TYPE] },
+        mimeType: { in: MESSAGE_PICTURE_MIME_TYPES },
         runId: { in: clearedRuns.flatMap((message) => (message.runId ? [message.runId] : [])) },
       },
       select: { id: true, storageKey: true },

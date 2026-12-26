@@ -8,15 +8,14 @@ import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { storedText } from "../database/text-sanitization.js";
 
+/** Pictures that belong to a message, and go with it: a reply's kept screenshots and slide samples. */
+export const MESSAGE_PICTURE_MIME_TYPES = [...STEP_SCREENSHOT_MIME_TYPES, SLIDE_SAMPLE_MIME_TYPE];
+
 /**
  * Files people and bots see. An MCP app's HTML is kept as an artifact only for its chat card, a
  * reply's kept screenshot only for the bot's later turns, and a slide sample only for its message.
  */
-export const HIDDEN_ARTIFACT_MIME_TYPES = [
-  MCP_APP_MIME_TYPE,
-  ...STEP_SCREENSHOT_MIME_TYPES,
-  SLIDE_SAMPLE_MIME_TYPE,
-];
+export const HIDDEN_ARTIFACT_MIME_TYPES = [MCP_APP_MIME_TYPE, ...MESSAGE_PICTURE_MIME_TYPES];
 export const LISTED_ARTIFACT = {
   mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES },
 } satisfies Prisma.ArtifactWhereInput;

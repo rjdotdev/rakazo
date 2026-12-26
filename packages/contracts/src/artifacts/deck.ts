@@ -2,7 +2,7 @@ import * as z from "zod";
 
 const DECK_MAX_SLIDES = 30;
 /** One-line bullets and table rows that fit a slide in the smallest comfortable size. */
-export const DECK_MAX_BULLETS = 12;
+const DECK_MAX_BULLETS = 12;
 export const DECK_MAX_ROWS = 11;
 const DECK_MAX_COLUMNS = 8;
 export const DECK_STYLES = ["Clean", "Bold", "Warm"] as const;

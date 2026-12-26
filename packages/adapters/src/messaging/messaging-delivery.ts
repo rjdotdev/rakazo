@@ -46,6 +46,7 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
+import { teamChatFileRows } from "./outbound-files.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply, sentFiles } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
@@ -984,21 +985,6 @@ function extractText(
     )
     .join("\n")
     .trim();
-}
-
-/** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
-function teamChatFileRows(
-  files: TeamChatReply["files"],
-  baseKey: string,
-  threadId: string,
-): OutboundRow[] {
-  return files.map(({ messageId, artifactId }) => ({
-    idempotencyKey: `${baseKey}:file:${artifactId}`,
-    kind: "team",
-    threadId,
-    body: "",
-    sourceMessageId: messageId,
-  }));
 }
 
 /** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */
