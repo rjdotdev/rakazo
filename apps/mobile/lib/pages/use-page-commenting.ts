@@ -14,7 +14,7 @@ import {
   pageCommentsMessage,
   pageEditInput,
   pageEditProgress,
-  pagePickKey,
+  waitingPagePicks,
 } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useIsFocused } from "expo-router";
@@ -44,8 +44,10 @@ export function usePageCommenting({
   const [store] = useState(() => createWaitingPageComments());
   const waiting = useSyncExternalStore(store.subscribe, store.get);
   const { citations, note } = waiting;
-  const commenting = available && waiting.picking === page?.id;
-  const comments = citations.filter(isPageComment);
+  const comments = useMemo(() => citations.filter(isPageComment), [citations]);
+  /** The page on screen has said that its parts can be picked. */
+  const [heard, setHeard] = useState(false);
+  const commenting = available && heard && waiting.picking === page?.id;
   const lost = comments.some((comment) => comment.lost);
   const canRepeat = store.unansweredNonce("") !== null;
   const sending = waiting.send !== null && !waiting.send.unanswered;
@@ -61,13 +63,13 @@ export function usePageCommenting({
     [store, takeOver, page?.id, page?.version, marks],
   );
 
-  const picks = comments.filter((comment) => !comment.lost).map((comment) => comment.pick);
-  if (note && !note.lost && !picks.some((pick) => pagePickKey(pick) === pagePickKey(note.pick)))
-    picks.push(note.pick);
-  const told = JSON.stringify(
-    available ? pageCommentsMessage(commenting, commenting ? picks : []) : null,
+  const message = useMemo(
+    () =>
+      available
+        ? pageCommentsMessage(commenting, commenting ? waitingPagePicks(comments, note) : [])
+        : undefined,
+    [available, commenting, comments, note?.pick, note?.lost],
   );
-  const message = useMemo<object | undefined>(() => JSON.parse(told) ?? undefined, [told]);
 
   // The turn the last comments started is followed until it answers or ends.
   const [following, setFollowing] = useState(false);
@@ -98,7 +100,7 @@ export function usePageCommenting({
       await rpc("threads/send", {
         ...(page.groupId ? { groupId: page.groupId } : { botId: page.botId! }),
         text: pageCitationText(citations),
-        pageEdit,
+        fromPage: pageEdit,
         clientNonce: nonce,
       });
     } catch (error) {
@@ -117,11 +119,16 @@ export function usePageCommenting({
     citations,
     note,
     available,
+    heard,
     on: commenting,
     toggle: () => page && store.togglePicking(page.id),
     message,
     onTakeOver,
-    onScroll: takeOver.scrolled,
+    onScroll(data: unknown) {
+      const scrolled = takeOver.scrolled(data);
+      if (scrolled) setHeard(true);
+      return scrolled;
+    },
     count: comments.length,
     lost,
     canSend: !lost || canRepeat,

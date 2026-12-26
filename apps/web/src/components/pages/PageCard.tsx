@@ -38,12 +38,14 @@ function PagePreview({
   failed,
   lists,
   onOpen,
+  onApproach,
 }: {
   document: string | null;
   title: string;
   failed: boolean;
   lists?: ComponentProps<typeof PageFrame>["lists"];
   onOpen: () => void;
+  onApproach?: () => void;
 }) {
   const { t } = useLingui();
   const box = useRef<HTMLDivElement>(null);
@@ -131,6 +133,7 @@ function PagePreview({
       tabIndex={-1}
       className="absolute inset-0 hidden pointer-fine:pointer-events-auto pointer-fine:block pointer-fine:cursor-pointer"
       onMouseDown={(event) => event.preventDefault()}
+      onPointerEnter={onApproach}
       onClick={() => {
         scrollport.current?.focus({ preventScroll: true });
         onOpen();
@@ -229,6 +232,7 @@ export function PageCard({
   title,
   document,
   onOpen,
+  onApproach,
   updated = false,
   updatedAt,
   visibility,
@@ -248,6 +252,8 @@ export function PageCard({
   lists?: ComponentProps<typeof PageFrame>["lists"];
   /** Absent once the page is deleted: the card stays in the chat and opens nothing. */
   onOpen?: () => void;
+  /** The pointer or keyboard focus came to the card. */
+  onApproach?: () => void;
   /** A newer version of this page appears further down the chat. */
   updated?: boolean;
 }) {
@@ -267,6 +273,7 @@ export function PageCard({
           failed={failed}
           lists={lists}
           onOpen={onOpen}
+          onApproach={onApproach}
         />
       ) : null}
       <div
@@ -300,6 +307,8 @@ export function PageCard({
             type="button"
             aria-label={t`Open ${title}`}
             onClick={onOpen}
+            onPointerEnter={onApproach}
+            onFocus={onApproach}
             className="absolute inset-0 rounded-[24px] outline-none pointer-fine:cursor-pointer forced-colors:focus-visible:outline-2 forced-colors:focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-solid"
           />
         ) : null}

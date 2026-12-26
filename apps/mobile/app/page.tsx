@@ -482,6 +482,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
                   icon={{ ios: "hand.tap", android: "hand-left-outline", size: 20 }}
                   prominence="secondary"
                   selected={commenting.on}
+                  disabled={!commenting.heard}
                   style={round}
                   onPress={commenting.toggle}
                 />
@@ -535,6 +536,7 @@ function PageActions({
         <Stack.Toolbar.Button
           icon={commenting.on ? "hand.tap.fill" : "hand.tap"}
           accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
+          disabled={!commenting.heard}
           onPress={commenting.toggle}
         />
       ) : null}

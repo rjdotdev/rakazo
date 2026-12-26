@@ -68,3 +68,18 @@ describe("threads.send screen sources", () => {
     ).toBe(true);
   });
 });
+
+describe("threads.send comments on a page", () => {
+  const spots = [{ start: 0, end: 10, hash: "aaaaaaaa", text: "First" }];
+  const fromPage = { pageId: "page-1", spots };
+  const accepts = (input: object) =>
+    threadSendInput.safeParse({ botId: "bot-1", text: "Shorter", fromPage, ...input }).success;
+
+  it("takes their places with the words, also next to quotes from the chat", () => {
+    expect(accepts({})).toBe(true);
+    expect(accepts({ replyQuotes: [{ messageId: "message-1", text: "Quoted" }] })).toBe(true);
+    expect(accepts({ text: " ", artifactIds: ["artifact-1"] })).toBe(false);
+    expect(accepts({ helperReply: true })).toBe(false);
+    expect(accepts({ fromPage: { pageId: "page-1", spots: [] } })).toBe(false);
+  });
+});

@@ -6,7 +6,7 @@ import { ChatMovedError, IsolationError, turnPageEdit } from "@rakazo/db";
 import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import type { RouterDeps } from "../router.js";
-import type { UserSendInput } from "../threads/thread-send.js";
+import type { RequestedSend, UserSendInput } from "../threads/thread-send.js";
 
 export class PageSpotsChangedError extends ClientError {
   constructor() {
@@ -24,18 +24,23 @@ export class PageSpotsChangedError extends ClientError {
 export async function withPageEdit(
   deps: RouterDeps,
   actor: Actor,
-  input: UserSendInput,
+  { fromPage, ...input }: RequestedSend,
 ): Promise<UserSendInput> {
-  if (!input.pageEdit) return input;
+  if (typeof fromPage !== "object") return { ...input, fromPage };
   const chat = input.groupId ? { groupId: input.groupId } : { botId: input.botId };
-  const page = await ownedPage(deps.prisma, actor, input.pageEdit.pageId, chat);
+  const page = await ownedPage(deps.prisma, actor, fromPage.pageId, chat);
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
   // A service the bot runs without may stay declined, as for any other message.
   if (consent.recipients.some((item) => !item.allowed && !(item.optional && item.declined)))
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
-  return page.groupId && page.botId
-    ? { ...input, mentions: [...(input.mentions ?? []), { kind: "bot", id: page.botId }] }
-    : input;
+  return {
+    ...input,
+    fromPage: true,
+    pageEdit: fromPage,
+    ...(page.groupId && page.botId
+      ? { mentions: [...(input.mentions ?? []), { kind: "bot", id: page.botId }] }
+      : {}),
+  };
 }
 
 type PageReader = Pick<Prisma.TransactionClient, "page">;

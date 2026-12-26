@@ -5,9 +5,6 @@ import type { Prisma, PrismaClient } from "../database/client.js";
 import { runAsSystem, runAsSystemInTransaction } from "../database/row-security.js";
 import { readMessageBlocks } from "./message-blocks.js";
 
-/** Turns that may lead to one another before the first is given up on. */
-const MAX_STEPS = 16;
-
 type Client = Pick<
   Prisma.TransactionClient,
   "run" | "message" | "purchase" | "cloudAgent" | "externalEffect" | "phoneCall"
@@ -118,8 +115,9 @@ export async function turnPageEdit(
   const first = await read(runId);
   if (!first) return null;
 
-  async function limitOf(run: Run, steps: number): Promise<PageEditBlock | "unreadable" | null> {
-    if (!steps) return "unreadable";
+  const seen = new Set([runId]);
+
+  async function limitOf(run: Run): Promise<PageEditBlock | "unreadable" | null> {
     // The source of a helper's turn is the card that shows it, not the request.
     if (run.sourceMessage && !run.delegatedFromRunId) {
       const { blocks, intact } = readMessageBlocks(run.sourceMessage);
@@ -134,10 +132,12 @@ export async function turnPageEdit(
     const origin =
       run.delegatedFromRunId ?? (await TURN_ORIGINS[run.trigger as RunTrigger](client, run));
     if (origin === null) return null;
-    if (!origin) return "unreadable";
+    // Turns that only lead back to one another never reach the request behind them.
+    if (!origin || seen.has(origin)) return "unreadable";
+    seen.add(origin);
     const goOn = async () => {
       const before = await read(origin);
-      return before ? limitOf(before, steps - 1) : "unreadable";
+      return before ? limitOf(before) : "unreadable";
     };
     if (!isFromOutside(run)) return goOn();
     // From here on the rows belong to someone else's Space, until the way back to this one.
@@ -147,5 +147,5 @@ export async function turnPageEdit(
       ? runAsSystem(reason, goOn)
       : runAsSystemInTransaction(client as Pick<PrismaClient, "$queryRaw">, reason, goOn);
   }
-  return limitOf(first, MAX_STEPS);
+  return limitOf(first);
 }

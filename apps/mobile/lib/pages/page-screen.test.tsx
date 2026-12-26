@@ -136,12 +136,14 @@ vi.mock("../../components/native/native-action-button", () => ({
     label?: string;
     accessibilityLabel?: string;
     icon?: { ios: string; android: string };
+    disabled?: boolean;
     onPress: () => void;
   }) =>
     createElement(
       "button",
       {
         type: "button",
+        disabled: props.disabled,
         "aria-label": props.accessibilityLabel ?? props.label,
         "data-icon": props.icon ? `${props.icon.ios} ${props.icon.android}` : undefined,
         onClick: props.onPress,
@@ -902,6 +904,9 @@ it("sends comments on tapped parts from the page and shows the version they brin
     await press("Save");
   };
   try {
+    // A page drawn by a server from before comments never says that it can be picked.
+    expect(button("Comment")!.disabled).toBe(true);
+    await post({ type: "rakazo-page:scroll", top: 0 });
     // Nothing on the page can be picked until the person turns commenting on.
     await pick(0, "aaaaaaaa", "First");
     expect(container.querySelector("input:not([type=checkbox])")).toBeNull();
@@ -945,9 +950,9 @@ it("sends comments on tapped parts from the page and shows the version they brin
     await act(async () => {
       (button("Bolder")!.nextElementSibling as HTMLButtonElement).click();
     });
-    const [first, second] = host.sent as { clientNonce: string; pageEdit: object }[];
+    const [first, second] = host.sent as { clientNonce: string; fromPage: object }[];
     expect(second!.clientNonce).toBe(first!.clientNonce);
-    expect(second!.pageEdit).toMatchObject({
+    expect(second!.fromPage).toMatchObject({
       pageId: "page-1",
       spots: [{ start: 0 }, { start: 20 }],
     });

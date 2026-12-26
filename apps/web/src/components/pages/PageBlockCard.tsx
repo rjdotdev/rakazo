@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import type { PageBlock } from "../../lib/pages/page-cards";
 import {
+  openPageQuery,
   useOpenPage,
   usePageDocument,
   usePagePreviewLists,
@@ -72,6 +73,8 @@ export function PageBlockCard({
       updatedAt={current.data?.updatedAt}
       visibility={current.data?.visibility}
       spaceWide={current.data?.spaceWide}
+      // Asked for on the way to the card, so opening it does not wait for the places to comment on.
+      onApproach={() => void queryClient.prefetchQuery(openPageQuery(queries, block.pageId))}
       onOpen={
         deleted
           ? undefined

@@ -73,19 +73,21 @@ const sendFields = chatTarget.safeExtend({
   /** Passages picked from messages in this chat, in order, each with an optional comment. */
   replyQuotes: z.array(ReplyQuoteInputSchema).min(1).max(MAX_REPLY_QUOTES).optional(),
   nativeCalendarDeviceKey: NativeCalendarDeviceKey.optional(),
-  /** Sent from the open page: a reply to its card that quotes nothing. */
-  fromPage: z.literal(true).optional(),
+  /**
+   * Sent from a page: a reply to its card that quotes nothing, or comments on these places of it,
+   * which `text` holds and the turn is limited to. A server that knows no comments refuses them
+   * here, where a field of their own would be dropped and the turn left without its limit.
+   */
+  fromPage: z.union([z.literal(true), PageEditInputSchema]).optional(),
   pointSources: z.array(PointSourceInputSchema).min(1).max(MAX_POINT_SOURCES).optional(),
-  /** The places on a page the comments in `text` are about; the turn may change only those. */
-  pageEdit: PageEditInputSchema.optional(),
   clientNonce: z.string().min(1).max(200).optional(),
   /** The chat the client shows; the send is refused when the bot's chat for this person moved. */
   expectedThreadId: Id.optional(),
 });
 
 const threadSendFields = sendFields.superRefine((input, ctx) => {
-  if (input.pageEdit && (!input.text?.trim() || input.helperReply))
-    ctx.addIssue({ code: "custom", path: ["pageEdit"] });
+  if (typeof input.fromPage === "object" && (!input.text?.trim() || input.helperReply))
+    ctx.addIssue({ code: "custom", path: ["fromPage"] });
   if (!input.pointSources) return;
   if (!input.botId || input.groupId) ctx.addIssue({ code: "custom", path: ["pointSources"] });
   const crops = new Set<string>();
@@ -131,7 +133,6 @@ export const threadSendInput = threadSendFields
         !input.expectedThreadId ||
         sendHasContent(input) ||
         input.mentions?.length ||
-        input.pageEdit ||
         input.replyToMessageId ||
         input.replyQuote ||
         input.fromPage
@@ -150,7 +151,10 @@ export const threadSendInput = threadSendFields
         path: ["text"],
       });
     }
-    if (input.replyQuotes && (input.replyToMessageId || input.replyQuote || input.fromPage)) {
+    if (
+      input.replyQuotes &&
+      (input.replyToMessageId || input.replyQuote || input.fromPage === true)
+    ) {
       ctx.addIssue({
         code: "custom",
         message: "replyQuotes replaces replyToMessageId and replyQuote",

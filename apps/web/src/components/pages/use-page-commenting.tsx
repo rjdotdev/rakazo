@@ -7,7 +7,7 @@ import {
   pageCommentPick,
   pageCommentPlaces,
   pageCommentsMessage,
-  pagePickKey,
+  waitingPagePicks,
 } from "@rakazo/core";
 import {
   useCallback,
@@ -60,7 +60,9 @@ export function usePageCommenting(page: ShownPage | undefined, session: PageSess
     queue !== null &&
     (page?.groupId ? queue.chat.groupId === page.groupId : queue.chat.botId === page?.botId) &&
     Boolean(page?.groupId || page?.botId);
-  const commenting = available && waiting.picking === page?.id;
+  /** The page on screen has said that its parts can be picked. */
+  const [heard, setHeard] = useState(false);
+  const commenting = available && heard && waiting.picking === page?.id;
 
   const takeOver = useMemo(createPageTakeOver, [page?.id]);
   const onTakeOver = useCallback(
@@ -77,7 +79,7 @@ export function usePageCommenting(page: ShownPage | undefined, session: PageSess
   useEffect(() => (openId ? () => store.closePage(openId) : undefined), [store, openId]);
 
   const toggle = () => page && store.togglePicking(page.id);
-  useEventListener(available ? window : null, "keydown", (event) => {
+  useEventListener(available && heard ? window : null, "keydown", (event) => {
     if (event.repeat || event.altKey || !event.shiftKey || event.key.toLowerCase() !== "c") return;
     if (!primaryModifier(event, isApplePlatform())) return;
     event.preventDefault();
@@ -85,13 +87,13 @@ export function usePageCommenting(page: ShownPage | undefined, session: PageSess
   });
 
   const message = useMemo(() => {
-    const picks = mine.filter((item) => !item.lost).map((item) => item.pick);
-    if (note && !note.lost && !picks.some((item) => pagePickKey(item) === pagePickKey(note.pick)))
-      picks.push(note.pick);
-    return pageCommentsMessage(commenting, commenting ? picks : []);
+    return pageCommentsMessage(commenting, commenting ? waitingPagePicks(mine, note) : []);
   }, [commenting, mine, note?.pick, note?.lost]);
   const receive = useEffectEvent((data: unknown) => {
-    if (takeOver.scrolled(data)) return true;
+    if (takeOver.scrolled(data)) {
+      setHeard(true);
+      return true;
+    }
     const next = pageCommentPlaces(data);
     if (next) setPlaces(next);
     return next !== null;
@@ -131,6 +133,7 @@ export function usePageCommenting(page: ShownPage | undefined, session: PageSess
     toggle: available ? (
       <PageCommentToggle
         on={commenting}
+        disabled={!heard}
         hint={!note && (waiting.moving !== null || mine.length === 0)}
         onToggle={toggle}
       />

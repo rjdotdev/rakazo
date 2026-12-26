@@ -54,8 +54,8 @@ function Commenting({ page, open }: { page: Page; open: boolean }) {
   );
 }
 
-function render(page = plan, chat = "first", open: boolean | "closing" = true) {
-  return act(async () => {
+async function render(page = plan, chat = "first", open: boolean | "closing" = true) {
+  await act(async () => {
     root.render(
       <PagesProvider value={{ open: () => {}, session }}>
         {open ? <Commenting page={page} open={open === true} /> : null}
@@ -88,6 +88,9 @@ function render(page = plan, chat = "first", open: boolean | "closing" = true) {
       </PagesProvider>,
     );
   });
+  // A page says that its parts can be picked once it draws.
+  if (button("Comment")?.disabled)
+    await act(async () => view.frame!.receive({ type: "rakazo-page:scroll", top: 0 }));
 }
 
 beforeEach(async () => {

@@ -6,10 +6,13 @@ import { IconTooltip } from "../IconTooltip";
 /** Turns commenting on parts of the page on and off, with what to do next under it. */
 export function PageCommentToggle({
   on,
+  disabled,
   hint,
   onToggle,
 }: {
   on: boolean;
+  /** The page has not drawn yet, or draws with a runtime that knows no comments. */
+  disabled: boolean;
   /** Nothing is picked yet, so the button says how to start. */
   hint: boolean;
   onToggle: () => void;
@@ -27,6 +30,7 @@ export function PageCommentToggle({
           aria-pressed={on}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
           className="rounded-full"
+          disabled={disabled}
           onClick={onToggle}
         >
           <MessageCircle className="size-4" strokeWidth={1.75} />

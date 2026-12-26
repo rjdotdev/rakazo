@@ -1,10 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type {
-  PageAccessLevel,
-  PageDetail,
-  PageSectionAnchor,
-  PageVisibility,
-} from "@rakazo/contracts";
+import type { PageAccessLevel, PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
@@ -27,6 +22,7 @@ import {
   PAGE_PARAM,
   pageAskChat,
   useMedia,
+  useOpenedPage,
   usePageDocument,
   usePageLists,
   usePageSourceReader,
@@ -67,17 +63,9 @@ export default function OpenPage({
   const [, setSearchParams] = useSearchParams();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
-  const page = useQuery({
-    ...queries.pages.get.queryOptions({ input: { pageId: shownId, marks: true } }),
-    enabled: pageId !== null,
-    // What the page's card already read shows until the places to comment on are here too.
-    placeholderData: () =>
-      queryClient.getQueryData<PageDetail>(
-        queries.pages.get.queryKey({ input: { pageId: shownId } }),
-      ),
-  });
-  const savedState = pageId === null ? undefined : page.data?.readerState;
-  const content = useReviewedPageContent(shownId, page.data);
+  const { read: page, page: data, drawn } = useOpenedPage(shownId, pageId !== null);
+  const savedState = pageId === null ? undefined : data?.readerState;
+  const content = useReviewedPageContent(shownId, drawn);
   const rpc = useSpaceRpc();
   // Questions still waiting end when the page closes, which happens before it animates out.
   const asking = useRef<AbortController | null>(null);
@@ -87,18 +75,16 @@ export default function OpenPage({
     return () => controller.abort();
   }, [pageId]);
   const askChat =
-    pageId !== null &&
-    page.data?.abilities.includes("ask") === true &&
-    pageAskChat(page.data) !== null;
-  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : page.data);
-  const lists = usePageLists(rpc, pageId === null ? undefined : page.data);
+    pageId !== null && data?.abilities.includes("ask") === true && pageAskChat(data) !== null;
+  const readSource = usePageSourceReader(rpc, pageId === null ? undefined : data);
+  const lists = usePageLists(rpc, pageId === null ? undefined : data);
   // Keep the iframe document unchanged while it animates out after browser Back.
   // Loading a new srcdoc during Back can consume the Forward history entry.
-  const canRunRoutine = !!page.data && pageOffersRoutine(page.data);
-  const routineVersion = canRunRoutine ? page.data?.version : undefined;
+  const canRunRoutine = !!data && pageOffersRoutine(data);
+  const routineVersion = canRunRoutine ? data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
-  const partComments = usePageCommenting(page.data, session, pageId !== null);
+  const partComments = usePageCommenting(data, session, pageId !== null);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -112,7 +98,7 @@ export default function OpenPage({
     canRunRoutine,
     routineVersion,
     true,
-    partComments.marked || page.isPlaceholderData,
+    partComments.marked,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(
@@ -148,7 +134,7 @@ export default function OpenPage({
   }
 
   // A page that is gone or not yours says so, rather than closing under the user.
-  const failed = page.isError && page.data === undefined;
+  const failed = page.isError && data === undefined;
   const code = errorCode(page.error);
   const gone = failed && (code === "NOT_FOUND" || code === "FORBIDDEN");
 
@@ -185,10 +171,10 @@ export default function OpenPage({
   // A failed change may have been saved with only its answer lost: until the page is read again,
   // who can view it is unknown, and either choice is sent, so the link can always be turned off.
   const shownVisibility =
-    visibility.error && (page.isError || page.isFetching) ? null : (page.data?.visibility ?? null);
+    visibility.error && (page.isError || page.isFetching) ? null : (data?.visibility ?? null);
 
   // Share asked for with this page opens once it has loaded; any other request is dropped.
-  const loaded = page.data !== undefined;
+  const loaded = data !== undefined;
   useEffect(() => {
     if (loaded && pageId && session.takeShare(pageId)) setShareOpen(true);
   }, [loaded, pageId, session]);
@@ -196,7 +182,6 @@ export default function OpenPage({
     (node: HTMLDivElement | null) => session.dock.set({ node }),
     [session],
   );
-  const data = page.data;
   const open = pageId !== null && (data !== undefined || failed || page.isPending);
   const dockPage = pageId !== null && data ? { id: data.id, title: data.title } : null;
   useEffect(() => {

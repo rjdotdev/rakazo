@@ -1,7 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import type { CodexLiveCatalog } from "@rakazo/adapters";
 import { isStopMessage, nativeCalendarDeviceDigest } from "@rakazo/adapters";
-import type { Actor } from "@rakazo/contracts";
+import type { Actor, PageEditInput } from "@rakazo/contracts";
 import { AttachmentValidationError, ClientError, MODEL_REQUIRED_SEND_ERROR } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { finishQueryTiming, loadMessageAuthor, withQueryTiming, withReadCache } from "@rakazo/db";
@@ -26,6 +26,10 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
   nativeCalendarDeviceKey?: string;
   expectedThreadId?: string;
 };
+/** The same as a client asks for it: comments on a page say where they are in `fromPage`. */
+export type RequestedSend = Omit<UserSendInput, "fromPage" | "pageEdit"> & {
+  fromPage?: true | PageEditInput;
+};
 
 /**
  * A message the signed-in person sends into a chat, from the composer or on their behalf: the
@@ -34,7 +38,7 @@ export type UserSendInput = Parameters<typeof sendThreadMessage>[3] & {
 export async function sendAsUser(
   deps: RouterDeps & { codexCatalog?: CodexLiveCatalog },
   actor: Actor,
-  requested: UserSendInput,
+  requested: RequestedSend,
   startRoutines?: Parameters<typeof sendThreadMessage>[5],
   nativeSessionId?: string,
 ) {

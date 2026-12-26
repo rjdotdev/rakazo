@@ -93,6 +93,15 @@ export function pageScrollTop(message: unknown): number | null {
     : null;
 }
 
+/** The parts to outline: those with a waiting comment and the one being written about. */
+export function waitingPagePicks(
+  comments: readonly WaitingPageComment[],
+  note: { pick: PagePick; lost?: true } | null,
+): PagePick[] {
+  const shown = [...comments, ...(note ? [note] : [])].filter(({ lost }) => !lost);
+  return [...new Map(shown.map(({ pick }) => [pagePickKey(pick), pick])).values()];
+}
+
 export function pageCommentsMessage(on: boolean, picks: readonly PagePick[]) {
   return {
     type: "rakazo-page:comments" as const,

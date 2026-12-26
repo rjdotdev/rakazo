@@ -108,8 +108,11 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       spots: [{ start: mark.start, end: mark.end, hash: mark.hash, text }],
     };
   }
-  const send = (input: Partial<Parameters<typeof sendAsUser>[2]>, actor = owner) =>
-    runAsTenant(actor, () => sendAsUser(deps, actor, { botId, text: "Shorter, please", ...input }));
+  type Sent = Partial<Parameters<typeof sendAsUser>[2]> & { pageEdit?: PageEditInput };
+  const send = ({ pageEdit: fromPage, ...input }: Sent, actor = owner) =>
+    runAsTenant(actor, () =>
+      sendAsUser(deps, actor, { botId, text: "Shorter, please", fromPage, ...input }),
+    );
   async function saveVersion(source: string) {
     await system.pageVersion.create({
       data: { pageId, version: 2, title: "Plan", source, code: "", abilities: [] },
@@ -460,6 +463,22 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
         prisma.$transaction((tx) => turnPageEdit(tx, limited.id)),
       );
       expect(edit).toMatchObject({ pageId });
+    });
+
+    it("goes back to the first turn however many lie between", async () => {
+      const farFrom = async (turn: string) => {
+        for (let count = 0; count < 20; count += 1)
+          turn = (await startTurn("helper", { delegatedFromRunId: turn })).id;
+        return turn;
+      };
+      expect(await limitOf(await farFrom((await asked(false)).id))).toBeNull();
+      expect(await limitOf(await farFrom((await asked(true)).id))).toEqual(["First"]);
+      const [one, other] = [await startTurn("helper"), await startTurn("helper")];
+      const link = (id: string, delegatedFromRunId: string) =>
+        system.run.update({ where: { id }, data: { delegatedFromRunId } });
+      await link(one.id, other.id);
+      await link(other.id, one.id);
+      expect(await limitOf(one.id)).toBe("unreadable");
     });
 
     it("counts a job, card or turn that is gone as unreadable", async () => {

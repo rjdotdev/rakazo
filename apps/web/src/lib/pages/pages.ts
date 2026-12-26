@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type {
   AiDataUse,
   MessageBlock,
+  PageDetail,
   PageImageSource,
   PageImages,
   PageSectionAnchor,
@@ -14,6 +15,7 @@ import {
   createPageSourceFollower,
   ensureAiDataConsent,
   followStream,
+  isRetryableError,
   newClientId,
   PAGE_RUNTIME_PATH,
   pageReply,
@@ -37,6 +39,7 @@ import {
 import { useSearchParams } from "react-router-dom";
 import { promptDataConsent } from "../calls/voice-consent";
 import { appVisible } from "../platform/app-visible";
+import type { SpaceQueries } from "../query/query";
 import { useSpaceQueries } from "../query/query";
 import type { RpcClient } from "../query/rpc";
 import { errorCode } from "../query/user-error";
@@ -76,6 +79,51 @@ async function fetchPageRuntime(): Promise<string> {
   const response = await fetch(PAGE_RUNTIME_PATH);
   if (!response.ok) throw new Error(`Page runtime returned ${response.status}`);
   return response.text();
+}
+
+/**
+ * The read of an opened page, with the places its owner can comment on. A server from before
+ * comments refuses that question; its pages open without them.
+ */
+export function openPageQuery(queries: SpaceQueries, pageId: string) {
+  const { get } = queries.pages;
+  return get.queryOptions({
+    input: { pageId, marks: true },
+    queryFn: ({ signal }) =>
+      get.call({ pageId, marks: true }, { signal }).catch((error: unknown) => {
+        if (errorCode(error) !== "BAD_REQUEST") throw error;
+        return get.call({ pageId }, { signal });
+      }),
+  });
+}
+
+/**
+ * The opened page. What its card already read names it at once, but it is drawn only when the
+ * places to comment on are here too: drawing it again for them would lose what the reader did in
+ * it. The card's copy is drawn when the server cannot be reached.
+ */
+export function useOpenedPage(pageId: string, open: boolean) {
+  const queries = useSpaceQueries();
+  const queryClient = useQueryClient();
+  const card = () =>
+    queryClient.getQueryData<PageDetail>(queries.pages.get.queryKey({ input: { pageId } }));
+  const read = useQuery({
+    ...openPageQuery(queries, pageId),
+    enabled: open,
+    placeholderData: card,
+  });
+  const unreachable =
+    read.isPaused || (read.failureReason !== null && isRetryableError(read.failureReason));
+  const latest = read.data ?? (unreachable ? card() : undefined);
+  const [drawn, setDrawn] = useState<PageDetail>();
+  if (latest && latest.version !== drawn?.version && (unreachable || !read.isPlaceholderData))
+    setDrawn(latest);
+  // A version on screen keeps the code it was drawn with, however often it is read.
+  const page = useMemo(
+    () => latest && drawn && { ...latest, code: drawn.code, marks: drawn.marks },
+    [latest, drawn],
+  );
+  return { read, page: page ?? latest, drawn: page };
 }
 
 export type PageContent = {

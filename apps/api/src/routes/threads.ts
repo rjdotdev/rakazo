@@ -76,7 +76,7 @@ import {
   setThreadUnreadState,
 } from "../threads/thread-read-state.js";
 import { retryThreadRun } from "../threads/thread-retry.js";
-import type { UserSendInput } from "../threads/thread-send.js";
+import type { RequestedSend } from "../threads/thread-send.js";
 import { sendAsUser } from "../threads/thread-send.js";
 import { threadSnapshot } from "../threads/thread-snapshot.js";
 import { takeoverReleaser } from "../threads/thread-takeover.js";
@@ -134,7 +134,7 @@ export function threadsRoutes(ctx: RouterContext) {
         )?.botId ?? target.memberBotIds[0]!);
   const send = async (
     actor: Actor,
-    input: UserSendInput,
+    input: RequestedSend,
     startRoutines?: Parameters<typeof sendAsUser>[3],
     nativeSessionId?: string,
   ) => {
