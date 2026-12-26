@@ -1,12 +1,14 @@
 import { useLingui } from "@lingui/react/macro";
+import { useDrawn } from "@rakazo/chat-ui/use-drawn";
 import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
 import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
-import type { ColorValue } from "react-native";
+import type { ColorValue, StyleProp, TextStyle } from "react-native";
 import { I18nManager, Pressable, StyleSheet, Text, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 import Svg, { Circle } from "react-native-svg";
 import { useDateLocale } from "../../lib/i18n/i18n";
 import { useMobileTokens } from "../../lib/native/native";
@@ -41,9 +43,11 @@ const ICONS: Record<
 
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
 export function MoneyCard({
+  messageId,
   block: { card, currency },
   actionProps,
 }: {
+  messageId: string;
   block: MoneyBlock;
   actionProps: MessageActionProps;
 }) {
@@ -51,6 +55,7 @@ export function MoneyCard({
   const locale = useDateLocale();
   const tokens = useMobileTokens();
   const [open, setOpen] = useState(false);
+  const drawn = useDrawn(0, useReducedMotion(), messageId);
   const title =
     card.type === "spending"
       ? t`Spending`
@@ -75,10 +80,10 @@ export function MoneyCard({
           <View style={styles.shrink}>
             <Text style={heading}>{title}</Text>
             {subtitle && <Text style={muted}>{subtitle}</Text>}
-            <Text style={total}>{newest.total}</Text>
+            <Total shown={newest} drawn={drawn} style={total} />
             <Text style={muted}>{newest.label}</Text>
           </View>
-          <Ring rows={newest.cardRows} size={84} />
+          <Ring rows={newest.cardRows} drawn={drawn} size={84} />
         </View>
         <Rows rows={newest.cardRows} />
       </>
@@ -150,6 +155,7 @@ function SpendingDetails({
   const tokens = useMobileTokens();
   const [back, setBack] = useState(0);
   const shown = moneySpending(card, currency, locale, back);
+  const drawn = useDrawn(back, useReducedMotion());
   const last = card.periods.length - 1;
   const dates = [
     shown.range !== shown.label && shown.range,
@@ -181,10 +187,12 @@ function SpendingDetails({
         {arrow(t`Later spending`, back > 0, -1)}
       </View>
       <View style={styles.ring}>
-        <Ring rows={shown.cardRows} size={220} />
+        <Ring rows={shown.cardRows} drawn={drawn} size={220} />
         <View style={[StyleSheet.absoluteFill, styles.centered]}>
           {/* A long total shrinks to stay inside the ring. */}
-          <Text
+          <Total
+            shown={shown}
+            drawn={drawn}
             style={[
               styles.ringTotal,
               {
@@ -192,9 +200,7 @@ function SpendingDetails({
                 fontSize: Math.min(typeScale.title.fontSize, 250 / shown.total.length),
               },
             ]}
-          >
-            {shown.total}
-          </Text>
+          />
           {shown.change && (
             <Text style={muted}>{t`${shown.change.percent} from ${shown.change.from}`}</Text>
           )}
@@ -218,24 +224,62 @@ function SpendingDetails({
   );
 }
 
+/** While it counts up, the final total keeps the place and is what a screen reader finds. */
+function Total({
+  shown,
+  drawn,
+  style,
+}: {
+  shown: ReturnType<typeof moneySpending>;
+  drawn: number;
+  style: StyleProp<TextStyle>;
+}) {
+  return (
+    <View>
+      <Text style={[style, drawn < 1 && styles.unseen]}>{shown.total}</Text>
+      {drawn < 1 && (
+        <Text
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+          style={[style, styles.counting]}
+        >
+          {shown.totalAt(drawn)}
+        </Text>
+      )}
+    </View>
+  );
+}
+
 /** Hidden from screen readers: the rows beside it say the same. */
-function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number }) {
+function Ring({
+  rows,
+  drawn,
+  size,
+}: {
+  rows: readonly MoneyCategoryRow[];
+  drawn: number;
+  size: number;
+}) {
   const tokens = useMobileTokens();
-  const drawn = rows.filter(({ length }) => length > 0).length;
+  const parts = rows.filter(({ length }) => length > 0).length;
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
-        {drawn === 0 && <Circle {...circle} stroke={tokens.secondary} />}
+        {parts === 0 && <Circle {...circle} stroke={tokens.secondary} />}
         {rows.map(
           ({ name, start, length }, index) =>
-            length > 0 && (
+            length > 0 &&
+            drawn * 100 > start && (
               <Circle
                 key={index}
                 {...circle}
                 stroke={partColor(name, index, tokens.mutedForeground)}
-                strokeDasharray={[drawn > 1 ? Math.max(length - 0.8, 0.2) : length, 100]}
+                strokeDasharray={[
+                  Math.min(parts > 1 ? Math.max(length - 0.8, 0.2) : length, drawn * 100 - start),
+                  100,
+                ]}
                 strokeDashoffset={-start}
               />
             ),
@@ -305,7 +349,14 @@ const styles = StyleSheet.create({
   summary: { gap: 12 },
   heading: typeScale.cardTitle,
   total: { fontSize: 28, lineHeight: 34, fontVariant: ["tabular-nums"] },
-  ringTotal: { ...typeScale.title, fontWeight: fontWeight.semibold, fontVariant: ["tabular-nums"] },
+  ringTotal: {
+    ...typeScale.title,
+    fontWeight: fontWeight.semibold,
+    fontVariant: ["tabular-nums"],
+    textAlign: "center",
+  },
+  unseen: { color: "transparent" },
+  counting: { position: "absolute", start: 0, end: 0 },
   body: { ...typeScale.body, fontVariant: ["tabular-nums"] },
   detail: typeScale.secondary,
   row: { flexDirection: "row", alignItems: "center", gap: 12 },

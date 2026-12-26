@@ -178,6 +178,8 @@ export function moneySpending(
       : rangeText(period, locale, known),
     range: rangeText(period, locale, known),
     total: money(total),
+    /** The total while it still counts up, `part` being how much of it is counted. */
+    totalAt: (part: number) => money(Math.round(total * part)),
     change: comparable
       ? {
           // iOS ignores the number format's own sign option. The left-to-right mark keeps the plus

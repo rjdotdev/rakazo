@@ -628,7 +628,7 @@ export const MessageView = memo(function MessageView({
             return (
               <ErrorBoundary key={i} fallback={<SectionLoadFailed />}>
                 <Suspense fallback={null}>
-                  <MoneyCard block={block} />
+                  <MoneyCard messageId={message.id} block={block} />
                 </Suspense>
               </ErrorBoundary>
             );

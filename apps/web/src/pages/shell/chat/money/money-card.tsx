@@ -1,4 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useDrawn } from "@rakazo/chat-ui/use-drawn";
 import type { MoneyBlock, MoneyCategoryIcon, MoneySpending } from "@rakazo/contracts";
 import type { MoneyCategoryRow, MoneyRow } from "@rakazo/core";
 import { moneyList, moneySpending } from "@rakazo/core";
@@ -48,11 +49,20 @@ const PART_COLORS = chartStyle.series.slice(0, 4);
 const partColor = (name: string | undefined, part: number) =>
   (name && PART_COLORS[part]) || "var(--muted-foreground)";
 const FADES = "transition-opacity data-faded:opacity-30";
+const standsStill = () => !window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches;
 const faded = (active: number | null, index: number) =>
   (active !== null && active !== index) || undefined;
 
+type Spending = ReturnType<typeof moneySpending>;
+
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
-export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) {
+export function MoneyCard({
+  messageId,
+  block: { card, currency },
+}: {
+  messageId: string;
+  block: MoneyBlock;
+}) {
   const { i18n, t } = useLingui();
   const [open, setOpen] = useState(false);
   const title =
@@ -72,7 +82,7 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
         <div className="text-body-lg font-medium">{title}</div>
         {subtitle && <div className="text-body-sm text-muted-foreground">{subtitle}</div>}
         {total}
-        {newest && <SpendingSummary shown={newest} />}
+        {newest && <SpendingSummary messageId={messageId} shown={newest} />}
         {list && <Rows className="mt-2" rows={list.rows.slice(0, CARD_ROWS)} />}
         {hasMore && (
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -100,20 +110,20 @@ export function MoneyCard({ block: { card, currency } }: { block: MoneyBlock }) 
   );
 }
 
-function SpendingSummary({
-  shown: { total, label, cardRows },
-}: {
-  shown: ReturnType<typeof moneySpending>;
-}) {
+function SpendingSummary({ messageId, shown }: { messageId: string; shown: Spending }) {
   const [active, setActive] = useState<number | null>(null);
+  const drawn = useDrawn(0, standsStill(), messageId);
+  const { label, cardRows } = shown;
   return (
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-7">
         <div className="min-w-0">
-          <div className="text-heading1 tabular-nums">{total}</div>
+          <div className="text-heading1 tabular-nums">
+            <Total shown={shown} drawn={drawn} />
+          </div>
           <div className="text-body-sm text-muted-foreground">{label}</div>
         </div>
-        <Ring rows={cardRows} active={active} className="-mt-5 size-22 shrink-0" />
+        <Ring rows={cardRows} drawn={drawn} active={active} className="-mt-5 size-22 shrink-0" />
       </div>
       <Rows rows={cardRows} active={active} onActive={setActive} />
     </>
@@ -125,6 +135,7 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
   const [back, setBack] = useState(0);
   const [active, setActive] = useState<number | null>(null);
   const shown = moneySpending(card, currency, i18n.locale, back);
+  const drawn = useDrawn(back, standsStill());
   const last = card.periods.length - 1;
   const dates = [
     shown.range !== shown.label && shown.range,
@@ -163,16 +174,17 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
         <div className="relative mx-auto mt-3 size-52">
           <Ring
             rows={shown.cardRows}
+            drawn={drawn}
             active={active === null ? null : Math.min(active, PART_COLORS.length)}
             className="size-full"
           />
           <div className="absolute inset-0 flex flex-col items-center justify-center text-heading3">
             {/* A long total shrinks to stay inside the ring. */}
             <div
-              className="font-semibold tabular-nums"
+              className="text-center font-semibold tabular-nums"
               style={{ fontSize: `min(1em, ${240 / shown.total.length}px)` }}
             >
-              {shown.total}
+              <Total shown={shown} drawn={drawn} />
             </div>
             {shown.change && (
               <div className="text-label text-muted-foreground">
@@ -202,30 +214,46 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
   );
 }
 
+/** While it counts up, the final total keeps the place and is what a screen reader finds. */
+function Total({ shown, drawn }: { shown: Spending; drawn: number }) {
+  if (drawn === 1) return shown.total;
+  return (
+    <span className="relative inline-block text-transparent">
+      {shown.total}
+      <span className="absolute inset-0 text-foreground" aria-hidden="true">
+        {shown.totalAt(drawn)}
+      </span>
+    </span>
+  );
+}
+
 /** Hidden from screen readers: the rows beside it say the same. */
 function Ring({
   rows,
+  drawn,
   active,
   className,
 }: {
   rows: readonly MoneyCategoryRow[];
+  drawn: number;
   active: number | null;
   className: string;
 }) {
-  const drawn = rows.filter(({ length }) => length > 0).length;
+  const parts = rows.filter(({ length }) => length > 0).length;
   // This radius makes the ring 100 units around, the unit of its parts.
   const circle = { cx: 21, cy: 21, r: 15.9155, fill: "none", strokeWidth: 5 };
   return (
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
-      {drawn === 0 && <circle {...circle} className="stroke-secondary" />}
+      {parts === 0 && <circle {...circle} className="stroke-secondary" />}
       {rows.map(
         ({ name, start, length }, index) =>
-          length > 0 && (
+          length > 0 &&
+          drawn * 100 > start && (
             <circle
               key={index}
               {...circle}
               stroke={partColor(name, index)}
-              strokeDasharray={`${drawn > 1 ? Math.max(length - 0.8, 0.2) : length} 100`}
+              strokeDasharray={`${Math.min(parts > 1 ? Math.max(length - 0.8, 0.2) : length, drawn * 100 - start)} 100`}
               strokeDashoffset={-start}
               data-faded={faded(active, index)}
               className={FADES}

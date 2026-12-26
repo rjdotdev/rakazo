@@ -194,7 +194,14 @@ function MessageBubbleBody(props: ComponentProps<typeof MessageBubbleContent>) {
         />
       );
     if (first.kind === "money")
-      return <MoneyCard key={`money-${index}`} block={first} actionProps={props.actionProps} />;
+      return (
+        <MoneyCard
+          key={`money-${index}`}
+          messageId={message.id}
+          block={first}
+          actionProps={props.actionProps}
+        />
+      );
     if (first.kind === "app")
       return <McpAppCard key={`app-${index}`} block={first} target={target} />;
     return isSpecialMessageBlock(first) ? (

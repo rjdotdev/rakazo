@@ -240,7 +240,7 @@ export function PeerMessagesOverlay({
                         ) : block.kind === "products" ? (
                           <ProductsBlockView key={index} items={block.items} />
                         ) : block.kind === "money" ? (
-                          <MoneyCard key={index} block={block} />
+                          <MoneyCard key={index} messageId={peerMessage.messageId} block={block} />
                         ) : block.kind === "page" ? (
                           <PageBlockCard
                             key={index}

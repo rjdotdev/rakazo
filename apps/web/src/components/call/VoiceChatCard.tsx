@@ -150,7 +150,7 @@ export function VoiceChatCard({
                 return (
                   <div key={line.id} data-message-id={line.id}>
                     <Suspense fallback={null}>
-                      <MoneyCard block={line.money} />
+                      <MoneyCard messageId={line.id} block={line.money} />
                     </Suspense>
                   </div>
                 );
