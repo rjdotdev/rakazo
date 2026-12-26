@@ -18,6 +18,7 @@ const COLORED = /[\ufe0f\u20e3]|\p{Emoji_Presentation}/u;
 // What the server's Latin font can draw, for a server that cannot list its fonts.
 const LATIN_FONT =
   /^(?![\u3000-\u303f\uff00-\uffef\u{10000}-\u{10ffff}\p{Emoji_Presentation}])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}]$/u;
+const latinGlyph = (char: string) => LATIN_FONT.test(char);
 
 type Pen = {
   rtl: boolean;
@@ -25,6 +26,8 @@ type Pen = {
   pictures: Record<string, DeckPicture>;
   /** Collects what a line was to show and does not. */
   missing: Set<string>;
+  /** Whether the program that draws this has color. */
+  emoji: boolean;
 };
 
 /**
@@ -35,17 +38,37 @@ type Pen = {
 export function deckSampleSvg(
   slides: PlacedSlide[],
   name: string,
-  hasGlyph: Pen["hasGlyph"] = (char) => LATIN_FONT.test(char),
+  hasGlyph: Pen["hasGlyph"] = latinGlyph,
   pictures: Pen["pictures"] = {},
 ): { svg: string; missing: string[] } {
   const height = slides.length * (SLIDE.h + GAP) + GAP;
   const missing = new Set<string>();
   const drawn = slides.map(
-    ({ background, rtl, shapes }, index) =>
-      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures, missing })).join("")}</g>`,
+    (slide, index) =>
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})">${drawSlide(slide, { hasGlyph, pictures, missing, emoji: false }, "#D5D9E0")}</g>`,
   );
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
   return { svg, missing: [...missing] };
+}
+
+/** One slide as an SVG, a page of the PDF, and what it was to show and does not. */
+export function deckPageSvg(
+  slide: PlacedSlide,
+  { hasGlyph = latinGlyph, pictures = {} }: Partial<Pick<Pen, "hasGlyph" | "pictures">>,
+): { svg: string; missing: string[] } {
+  const missing = new Set<string>();
+  const drawn = drawSlide(slide, { hasGlyph, pictures, missing, emoji: true });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}pt" height="${SLIDE.h}pt" viewBox="0 0 ${SLIDE.w} ${SLIDE.h}" font-family="${FONTS}">${drawn}</svg>`;
+  return { svg, missing: [...missing] };
+}
+
+function drawSlide(
+  { background, rtl, shapes }: PlacedSlide,
+  pen: Omit<Pen, "rtl">,
+  edge = "none",
+): string {
+  const ground = `<rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="${edge}"/>`;
+  return ground + shapes.map((shape) => drawShape(shape, { ...pen, rtl })).join("");
 }
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */
@@ -55,15 +78,17 @@ function drawLine(
   top: number,
   size: number,
   { bold, color }: { bold: boolean; color: string },
-  { rtl, hasGlyph, missing }: Pen,
+  { rtl, hasGlyph, missing, emoji }: Pen,
 ): string {
-  const line = words
-    .replace(EMOJI, (sign) => {
-      if (!COLORED.test(sign) && hasGlyph(sign)) return sign;
-      missing.add(sign);
-      return "";
-    })
-    .trim();
+  const line = emoji
+    ? words
+    : words
+        .replace(EMOJI, (sign) => {
+          if (!COLORED.test(sign) && hasGlyph(sign)) return sign;
+          missing.add(sign);
+          return "";
+        })
+        .trim();
   const height = lineHeight(size);
   const width = textWidth(line || words, size, bold);
   // Joiners and the like show nothing, so no font needs them.
