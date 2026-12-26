@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { Actor, MessageBlock, PageEditInput } from "@rakazo/contracts";
+import type { Actor, MessageBlock, PageEditInput, RunTrigger } from "@rakazo/contracts";
+import { RUN_TRIGGERS } from "@rakazo/contracts";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   asSystem,
@@ -8,7 +9,6 @@ import {
   createThreadEvents,
   finalizeRun,
   IsolationError,
-  pageEditLink,
   pauseRunForInput,
   provisionMessagingIdentity,
   runAsSystem,
@@ -317,8 +317,163 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     const result = await busyRun();
     await link(result.id, helper.id);
     expect(await limitOf(result.id)).toEqual(["First"]);
-    expect(await runAsTenant(owner, () => pageEditLink(prisma, result.id))).toEqual({
-      delegatedFromRunId: result.id,
+  });
+
+  describe("every way a turn can start", () => {
+    const NEW = "a request of its own";
+    type Asked = { id: string; cardId: string };
+    type Started = Partial<Prisma.RunUncheckedCreateInput>;
+    const chat = () => ({ ...owner, botId, threadId });
+    let count = 0;
+    async function startTurn(trigger: RunTrigger, data: Started = {}, where = chat()) {
+      const task = await system.task.create({ data: { ...where, prompt: "Go", status: "queued" } });
+      return system.run.create({
+        data: { ...where, taskId: task.id, status: "queued", trigger, ...data },
+      });
+    }
+    const say = (data: Partial<Prisma.MessageUncheckedCreateInput>) =>
+      system.message.create({
+        data: { threadId, seq: 1_000 + ++count, role: "user", blocks: [], ...data },
+      });
+    const key = (runId: string, tool: string) => `${runId}:${tool}:${randomUUID()}`;
+    const jobs = {
+      purchase: ({ id }: Asked) =>
+        system.purchase.create({
+          data: {
+            ...chat(),
+            operationKey: key(id, "request_purchase"),
+            threadGeneration: 0,
+            provider: "test",
+            remoteId: randomUUID(),
+            merchantName: "Shop",
+            merchantUrl: "https://shop.example.test",
+            amount: 100,
+            currency: "usd",
+            status: "approved",
+          },
+        }),
+      cloudAgent: ({ id }: Asked) =>
+        system.cloudAgent.create({
+          data: {
+            ...chat(),
+            operationKey: key(id, "cloud_agent_launch"),
+            providerKey: "test",
+            title: "Task",
+            launchRequest: {},
+          },
+        }),
+      video: ({ id }: Asked) =>
+        system.externalEffect.create({
+          data: {
+            spaceId: owner.spaceId,
+            runId: id,
+            kind: "media.video",
+            idempotencyKey: `media:${id}:0`,
+            status: "completed",
+            request: {},
+          },
+        }),
+      call: ({ id }: Asked) =>
+        system.phoneCall.create({
+          data: {
+            ...chat(),
+            id: randomUUID(),
+            runId: id,
+            provider: "test",
+            toNumber: "+15555550100",
+            toLabel: "Shop",
+            goal: "Ask",
+            status: "ended",
+            streamTokenHash: "0",
+            maxSeconds: 60,
+          },
+        }),
+    };
+    /**
+     * What each kind of turn stores when a turn that comments started leads to it. A new kind does
+     * not compile until it is decided here, and in the lookup itself.
+     */
+    const WAYS: Record<RunTrigger, typeof NEW | ((asked: Asked) => Promise<Started>)> = {
+      user: async ({ cardId }) => ({ clientNonce: `mcp-connected:${cardId}:${randomUUID()}` }),
+      follow_up: async ({ cardId }) => ({ clientNonce: `app-connected:${cardId}` }),
+      spawn: async ({ id }) => ({ clientNonce: `spawn:${key(id, "spawn_bot")}` }),
+      helper: async ({ id }) => ({ delegatedFromRunId: id }),
+      helper_result: async ({ id }) => ({ delegatedFromRunId: id }),
+      purchase: async (asked) => ({
+        clientNonce: `purchase-wake:${(await jobs.purchase(asked)).id}:approved`,
+      }),
+      cloud_agent: async (asked) => ({
+        clientNonce: `cloud-agent-wake-run:${(await jobs.cloudAgent(asked)).id}:0`,
+      }),
+      media: async (asked) => ({ clientNonce: `media-wake:${(await jobs.video(asked)).id}` }),
+      phone_call: async (asked) => ({
+        clientNonce: `phone-call-wake:${(await jobs.call(asked)).id}`,
+      }),
+      bot_message: async ({ id }) => {
+        const other = await person();
+        const theirs = await say({
+          threadId: other.threadId,
+          clientNonce: `agent-message:${key(id, "message_agent")}`,
+        });
+        const { actor, ...where } = other;
+        const there = await startTurn(
+          "bot_message",
+          { sourceMessageId: theirs.id },
+          { ...actor, ...where },
+        );
+        // What the other person's bot does for them is not limited by comments of ours.
+        expect(await runAsTenant(actor, () => turnPageEdit(prisma, there.id))).toBeNull();
+        const reply = await say({ clientNonce: `agent-message:${key(there.id, "message_agent")}` });
+        return { sourceMessageId: reply.id };
+      },
+      routine: NEW,
+      resume: NEW,
+      reaction: NEW,
+      call_end: NEW,
+      skill: NEW,
+      webhook: NEW,
+      messaging: NEW,
+      created: NEW,
+      tickets: NEW,
+    };
+    async function asked(comments: boolean): Promise<Asked> {
+      // An earlier turn still at work would take the message instead of a new one.
+      await system.run.updateMany({ where: { threadId }, data: { status: "completed" } });
+      await send(comments ? { pageEdit: commentOn("First") } : { text: "Hello" });
+      const id = (await sentMessages()).findLast((message) => message.runId)!.runId!;
+      const card = await say({ role: "bot", botId, runId: id });
+      return { id, cardId: card.id };
+    }
+
+    it.each(RUN_TRIGGERS)("%s", async (trigger) => {
+      const way = WAYS[trigger];
+      expect(await limitOf((await startTurn(trigger)).id)).toEqual(
+        way === NEW || ["user", "follow_up", "bot_message"].includes(trigger) ? null : "unreadable",
+      );
+      if (way === NEW) return;
+      const ordinary = await startTurn(trigger, await way(await asked(false)));
+      expect(await limitOf(ordinary.id)).toBeNull();
+      const limited = await startTurn(trigger, await way(await asked(true)));
+      expect(await limitOf(limited.id)).toEqual(["First"]);
+      // Also inside a transaction, which has its own way across Spaces.
+      const edit = await runAsTenant(owner, () =>
+        prisma.$transaction((tx) => turnPageEdit(tx, limited.id)),
+      );
+      expect(edit).toMatchObject({ pageId });
+    });
+
+    it("counts a job, card or turn that is gone as unreadable", async () => {
+      const gone: [RunTrigger, Started][] = [
+        ["user", { clientNonce: "mcp-connected:gone:1" }],
+        ["purchase", { clientNonce: "purchase-wake:gone:approved" }],
+        ["cloud_agent", { clientNonce: "cloud-agent-wake-run:gone:0" }],
+        ["media", { clientNonce: "media-wake:gone" }],
+        ["phone_call", { clientNonce: "phone-call-wake:gone" }],
+        ["spawn", { clientNonce: "spawn:gone:spawn_bot:0" }],
+        ["helper_result", { delegatedFromRunId: "gone" }],
+      ];
+      for (const [trigger, data] of gone)
+        expect(await limitOf((await startTurn(trigger, data)).id)).toBe("unreadable");
     });
   });
 

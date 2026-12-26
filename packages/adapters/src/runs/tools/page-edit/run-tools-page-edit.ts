@@ -25,10 +25,7 @@ const FOLLOWED_VERSIONS_MAX = 20;
 type PageNow = { id: string; title: string; currentVersion: number };
 
 /** The comments this turn answers, which limit what it may change. */
-export async function loadPageEdit({ deps, run }: RunContext) {
-  if (!run.sourceMessageId && !run.delegatedFromRunId) return null;
-  return turnPageEdit(deps.prisma, run.id);
-}
+export const loadPageEdit = ({ deps, run }: RunContext) => turnPageEdit(deps.prisma, run.id);
 
 /** Why a turn that answers comments may not make this save, whatever it does to the source. */
 export function pageEditRefusal(

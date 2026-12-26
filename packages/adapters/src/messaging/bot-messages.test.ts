@@ -82,7 +82,7 @@ function deps(
       findFirst: vi
         .fn()
         .mockResolvedValue(options.senderRunning === false ? null : { id: "run-1" }),
-      findUnique: vi.fn().mockResolvedValue({ status: "running" }),
+      findUnique: vi.fn().mockResolvedValue({ status: "running", trigger: "user" }),
       create: vi.fn().mockResolvedValue({ id: "run-2" }),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -322,6 +322,7 @@ describe("messaging another bot", () => {
       harness.tx.run.findUnique.mockResolvedValue({
         status: "running",
         delegatedFromRunId: null,
+        trigger: "user",
         sourceMessage: { id: "source", blocks },
       });
     const send = () =>
@@ -549,6 +550,7 @@ describe("messaging another bot", () => {
     const harness = deps();
     harness.tx.run.findUnique.mockResolvedValue({
       status: "running",
+      trigger: "user",
       leaseOwner: "worker-2",
       leaseFence: 2,
     });

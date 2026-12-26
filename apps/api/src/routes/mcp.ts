@@ -120,6 +120,7 @@ export function mcpRoutes(ctx: RouterContext) {
                 botId: input.botId,
                 serverId: input.serverId,
                 threadId: input.threadId,
+                messageId: input.messageId,
               })
             : null;
         return { assignment, runId };

@@ -406,6 +406,23 @@ describe("queueMcpConnectedRun", () => {
     });
   });
 
+  it("names the card it answers, apart from an earlier approval of the same card", async () => {
+    const tx = connectedFixture();
+    const nonces = [];
+    for (const _ of [1, 2]) {
+      await queueMcpConnectedRun(tx, actor, { ...input, messageId: "card" });
+      const [created] = tx.run.create.mock.lastCall as unknown as [
+        { data: { clientNonce: string } },
+      ];
+      nonces.push(created.data.clientNonce);
+    }
+    expect(nonces).toEqual([
+      expect.stringMatching(/^mcp-connected:card:/),
+      expect.stringMatching(/^mcp-connected:card:/),
+    ]);
+    expect(nonces[0]).not.toBe(nonces[1]);
+  });
+
   it("does not queue while the bot is still busy in that chat", async () => {
     const tx = connectedFixture({ busy: true });
     await expect(queueMcpConnectedRun(tx, actor, input)).resolves.toBeNull();

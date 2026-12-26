@@ -13,7 +13,6 @@ import {
   changeMessageBlocks,
   LeaseHeldError,
   Prisma,
-  pageEditLink,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withLease,
 } from "@rakazo/db";
@@ -422,7 +421,6 @@ async function finishPoll(
             status: "queued",
             trigger: "cloud_agent",
             clientNonce: `cloud-agent-wake-run:${agent.id}:${saved.generation}`,
-            ...(message.runId ? await pageEditLink(tx, message.runId) : {}),
           },
         });
         await tx.cloudAgent.update({

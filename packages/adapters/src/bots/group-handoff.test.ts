@@ -42,6 +42,7 @@ function harness(
       findUnique: vi.fn(async () => ({
         status: "running",
         delegatedFromRunId: null,
+        trigger: "user",
         sourceMessage: { id: "source", blocks: sourceBlocks },
       })),
       create: runCreate,

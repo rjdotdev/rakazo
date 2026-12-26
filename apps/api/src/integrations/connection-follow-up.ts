@@ -6,7 +6,7 @@ export async function queueConnectionFollowUp(
   tx: Prisma.TransactionClient,
   actor: Actor,
   input: { botId: string; threadId: string; prompt: string } & (
-    | { trigger: "user" }
+    | { trigger: "user"; clientNonce?: string }
     | { trigger: "follow_up"; clientNonce: string; sourceMessageId?: string }
   ),
 ) {

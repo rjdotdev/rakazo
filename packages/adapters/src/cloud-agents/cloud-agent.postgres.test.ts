@@ -9,6 +9,7 @@ import {
   RunHistoryWriteError,
   runAsSystem,
   runAsTenant,
+  turnPageEdit,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { OAuthMaterial } from "../mcp/oauth/mcp-oauth.js";
@@ -335,10 +336,13 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
       });
       await prisma.run.update({ where: { id: h.run.id }, data: { sourceMessageId: message.id } });
     });
+    h.context.operationId = `${h.run.id}:cloud_agent_launch:0`;
     const id = await h.launch();
     await h.poll(id);
     await h.finish(id);
-    expect(await h.wakes()).toMatchObject([{ delegatedFromRunId: h.run.id }]);
+    const [wake] = await h.wakes();
+    const limit = await runAsSystem("test fixture", () => turnPageEdit(prisma, wake!.id));
+    expect(limit).toMatchObject({ pageId: "page-1" });
   });
 
   it("recovers an accepted launch whose response was lost without creating a second remote agent", async () => {

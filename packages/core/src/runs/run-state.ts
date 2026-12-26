@@ -37,6 +37,7 @@ export function groupHandoffStage(nonce: string | null) {
   if (requestId && stage) return { requestId, stage: Number(stage) };
 }
 export const APP_CONNECTION_FOLLOW_UP_NONCE_PREFIX = "app-connected:";
+export const MCP_CONNECTED_NONCE_PREFIX = "mcp-connected:";
 /** Turns that wait for their chat to be free instead of joining the run working in it. */
 export const CHAT_WAITING_RUN_TRIGGERS = [
   "routine",

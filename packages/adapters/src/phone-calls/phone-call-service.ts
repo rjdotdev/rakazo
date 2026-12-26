@@ -608,7 +608,6 @@ export class PhoneCallService {
             botId: true,
             threadId: true,
             toLabel: true,
-            runId: true,
             externalId: true,
             status: true,
             endReason: true,
@@ -709,7 +708,6 @@ export class PhoneCallService {
             threadId: true,
             userId: true,
             toLabel: true,
-            runId: true,
             endReason: true,
           },
         });

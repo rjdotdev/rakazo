@@ -11,7 +11,15 @@ import type {
 import { MediaGenerationError } from "@rakazo/adapter-kit";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, chargeMedia, clearThread, createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  asSystem,
+  chargeMedia,
+  clearThread,
+  createDb,
+  runAsSystem,
+  runAsTenant,
+  turnPageEdit,
+} from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { FakeMediaGenerationProvider } from "./media-generation-provider.js";
@@ -327,7 +335,9 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     const jobId = await h.submit();
     h.media.remote = "completed";
     await h.poll(jobId);
-    expect(await h.wakes()).toMatchObject([{ delegatedFromRunId: h.user.run.id }]);
+    const [wake] = await h.wakes();
+    const limit = await runAsSystem("test fixture", () => turnPageEdit(prisma, wake!.id));
+    expect(limit).toMatchObject({ pageId: "page-1" });
   });
 
   it("records what a video made on the owner's own key cost, with its model", async () => {

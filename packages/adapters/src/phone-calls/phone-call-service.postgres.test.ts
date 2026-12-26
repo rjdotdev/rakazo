@@ -1,7 +1,7 @@
 import { phoneCallRecoverJobKey, phoneCallWakeJobKey } from "@rakazo/adapter-kit";
 import { ClientError } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
-import { clearThread, LeaseLostError, withLease } from "@rakazo/db";
+import { clearThread, LeaseLostError, turnPageEdit, withLease } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { phoneCallFixture, postgresOnly } from "./phone-call.test-support.js";
 import {
@@ -597,7 +597,9 @@ postgres("phone calls (PostgreSQL)", () => {
     });
     const { calls } = service();
     await calls.finish(await placed(calls, run), { reason: "completed" });
-    expect(await wakes(run)).toMatchObject([{ delegatedFromRunId: run.id }]);
+    const [wake] = await wakes(run);
+    const limit = await fixture(() => turnPageEdit(db.prisma, wake!.id));
+    expect(limit).toMatchObject({ pageId: "page-1" });
   });
 
   it("does not bring a delayed follow-up back into a cleared chat", async () => {

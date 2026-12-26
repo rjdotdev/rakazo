@@ -8,7 +8,7 @@ import { mediaPollJob } from "@rakazo/adapter-kit";
 import type { MediaJobStatus } from "@rakazo/core";
 import { mediaJobStatusSources } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { chargeMedia, pageEditLink } from "@rakazo/db";
+import { chargeMedia } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { persistMessageInTransaction } from "../runs/assembly/run-messages.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -352,7 +352,6 @@ async function queueWake(
       status: "queued",
       trigger: "media",
       clientNonce,
-      ...(await pageEditLink(tx, run.id)),
     },
   });
   return wake.id;

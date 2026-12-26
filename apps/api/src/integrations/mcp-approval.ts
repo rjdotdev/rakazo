@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock } from "@rakazo/contracts";
-import { ClientError, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
+import { ClientError, MCP_CONNECTED_NONCE_PREFIX, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -480,7 +481,7 @@ export async function revertConnectedMcpApprovals(
 export async function queueMcpConnectedRun(
   tx: Prisma.TransactionClient,
   actor: Actor,
-  input: { botId: string; serverId: string; threadId: string },
+  input: { botId: string; serverId: string; threadId: string; messageId?: string },
 ): Promise<string | null> {
   const thread = await tx.thread.findFirst({
     where: {
@@ -520,5 +521,9 @@ export async function queueMcpConnectedRun(
     threadId: thread.id,
     prompt: mcpConnectedPrompt(server.name),
     trigger: "user",
+    // Names the card it answers. A card can be reopened and approved again, so each is its own.
+    ...(input.messageId && {
+      clientNonce: `${MCP_CONNECTED_NONCE_PREFIX}${input.messageId}:${randomUUID()}`,
+    }),
   });
 }
