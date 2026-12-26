@@ -30,13 +30,18 @@ const fullEmailDraftAsk: DraftAsk = {
   approvalEffectId: "full-draft-effect",
   outgoingDraft: {
     ...emailDraft,
-    keys: { ...emailDraft.keys, bcc: "bcc", signature: "include_signature" },
+    keys: { ...emailDraft.keys, cc: "cc", bcc: "bcc", signature: "include_signature" },
+    cc: ["priya@example.test"],
     bcc: ["archive@example.test"],
     files: [
       { name: "friday-report.pdf", size: 248_320, hash: "a".repeat(64) },
       { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
     ],
     signature: true,
+  },
+  emailContext: {
+    from: "morgan@example.test",
+    signature: { text: "Morgan Reyes\nOperations · Example Ltd" },
   },
 };
 
@@ -45,7 +50,7 @@ const changedFileDraftAsk: DraftAsk = {
   ...fullEmailDraftAsk,
   approvalEffectId: "changed-draft-effect",
   detail:
-    "An attached file changed, so this email was not sent. Check the new file and send again.",
+    "The file changed after you approved this, so nothing was sent. Check it and approve again.",
   outgoingDraft: {
     ...fullEmailDraftAsk.outgoingDraft!,
     files: [
@@ -54,6 +59,46 @@ const changedFileDraftAsk: DraftAsk = {
     ],
     signature: undefined,
   },
+};
+
+const answered = {
+  subject: "Q4 numbers",
+  from: "Sam Lee <sam@example.test>",
+  date: "2026-12-24T09:30:00.000Z",
+  text: "Hi Morgan,\n\nCould you send me the Q4 numbers before the review on Friday?\nA short summary is fine. I also need the list of open questions, so we can go through them with Priya.\n\nThanks,\nSam",
+  link: "https://mail.example.test/thread/1",
+};
+
+const replyDraftAsk: DraftAsk = {
+  ...emailDraftAsk,
+  approvalEffectId: "reply-draft-effect",
+  outgoingDraft: {
+    source: "Gmail",
+    keys: { to: "recipient_email", body: "message_body", signature: "include_signature" },
+    values: {
+      kind: "email",
+      to: "sam@example.test",
+      subject: "",
+      body: "Hi Sam,\n\nThe numbers are ready. I will send them tomorrow morning.",
+    },
+    signature: true,
+  },
+  emailContext: { ...fullEmailDraftAsk.emailContext, answered },
+};
+
+// Its tool names no recipient, so it keeps the full approval card.
+const outlookReplyAsk: DraftAsk = {
+  kind: "ask",
+  text: "Allow Outlook reply email?",
+  approvalEffectId: "outlook-reply-effect",
+  status: "pending",
+  detail: "Comment: The numbers are ready. I will send them tomorrow morning.",
+  emailContext: { answered: { ...answered, replyTo: "review@example.test" } },
+  actions: [
+    { id: "allow", label: "Allow once" },
+    { id: "always", label: "Always allow this tool" },
+    { id: "deny", label: "Deny" },
+  ],
 };
 
 // A public reply: the card edits its words, never which post it answers.
@@ -95,6 +140,14 @@ export const draftScenarios = (
         runId: "old-draft-run",
       }),
       bot([changedFileDraftAsk], { runId: "changed-draft-run" }),
+    ],
+  },
+  {
+    id: "email-replies",
+    label: "Email replies",
+    messages: [
+      bot([replyDraftAsk], { runId: "reply-draft-run" }),
+      bot([outlookReplyAsk], { runId: "outlook-reply-run" }),
     ],
   },
 ];

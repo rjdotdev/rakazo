@@ -775,7 +775,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       call: "an address that leads to the bot's own file",
       tool: {
         tool_slug: SEND,
-        arguments: { ...full, attachment: "https://x/../../reports/q4.pdf" },
+        arguments: { ...full, attachment: ["https://x/../../reports/q4.pdf"] },
       },
     },
     {
@@ -808,17 +808,19 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
   it("keeps the approval for the retry when the computer fails to start after Send", async () => {
     const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
     const { sandbox } = mail.handles;
-    const writeFile = sandbox.writeFile.bind(sandbox);
+    const prepare = sandbox.prepare.bind(sandbox);
     const statuses: string[] = [];
-    vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
-      const [status] = await mail.effects();
-      if (status === "approved" && !statuses.length) {
-        statuses.push(status);
-        throw new Error("503 service unavailable");
-      }
-      return writeFile(...input);
+    vi.spyOn(sandbox, "prepare").mockImplementation(async (...input) => {
+      if (statuses.length) return prepare(...input);
+      statuses.push(...(await mail.effects()));
+      throw new Error("503 service unavailable");
     });
     await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await mail.runIs("queued");
+    await expect(mail.effects()).resolves.toEqual(["approved"]);
+    await runAsSystem("worker fixture", () =>
+      mail.handles.executor.continueRun(mail.runId, "next-worker"),
+    );
     await mail.runIs("completed");
     expect(statuses).toEqual(["approved"]);
     expect(await mail.cards()).toHaveLength(1);

@@ -1,7 +1,7 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { EmailContext } from "@rakazo/contracts";
 import { answeredEmailText } from "@rakazo/core";
-import { Button, buttonVariants } from "@rakazo/ui-web";
+import { Button, buttonVariants, cn } from "@rakazo/ui-web";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
@@ -25,7 +25,10 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
           href={link}
           target="_blank"
           rel="noreferrer"
-          className={`${buttonVariants({ variant: "link", size: "sm" })} h-auto max-w-full shrink justify-start px-0 text-start whitespace-normal`}
+          className={cn(
+            buttonVariants({ variant: "link", size: "sm" }),
+            "h-auto max-w-full shrink justify-start border-0 px-0 text-start whitespace-normal",
+          )}
         >
           <span className="min-w-0 break-words">{title}</span>
           <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -47,7 +50,7 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
           type="button"
           variant="link"
           size="sm"
-          className="h-auto px-0"
+          className="h-auto border-0 px-0"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >

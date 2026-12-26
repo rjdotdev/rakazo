@@ -23,6 +23,7 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     keys: { to: "recipient_email", body: "message_body" },
     defaults: { user_id: "me", is_html: false, extra_recipients: [] },
     preservedKeys: ["thread_id", "timezone"],
+    conversation: "thread_id",
     extras: gmailExtras,
   },
   OUTLOOK_SEND_EMAIL: {

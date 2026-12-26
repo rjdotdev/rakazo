@@ -581,7 +581,8 @@ function withoutConversationId(
   args: Record<string, unknown>,
   descriptor: ConnectorTool["outgoingDraft"],
 ) {
-  return descriptor?.kind === "reply" ? { ...args, [descriptor.conversation]: undefined } : args;
+  const key = descriptor && "conversation" in descriptor ? descriptor.conversation : undefined;
+  return key ? { ...args, [key]: undefined } : args;
 }
 
 /** Longer text goes below the short values, so recipients and places always come first. */

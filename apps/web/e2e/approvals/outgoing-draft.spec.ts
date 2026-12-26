@@ -26,7 +26,7 @@ test("an outgoing email can be reviewed and edited before sending", async ({ pag
   await expect(draft.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
 });
 
-test("an email shows its Bcc, files and signature, and sends only valid ones", async ({
+test("an email shows its Cc, Bcc, files and signature, and sends only valid ones", async ({
   page,
 }, testInfo) => {
   await page.goto("/e2e/fixtures/gallery.html?embed&scenario=email-drafts&theme=light");
@@ -34,6 +34,8 @@ test("an email shows its Bcc, files and signature, and sends only valid ones", a
   const send = draft.getByRole("button", { name: "Send", exact: true });
   const bcc = draft.getByRole("textbox", { name: "Bcc" });
   await expect(bcc).toHaveValue("archive@example.test");
+  await expect(draft.getByRole("textbox", { name: "Cc" })).toHaveValue("priya@example.test");
+  await expect(draft).toContainText("morgan@example.test");
   await expect(draft.getByRole("listitem")).toHaveCount(2);
   await captureScreenshot(page, testInfo, "outgoing-email-draft-details");
 
@@ -43,8 +45,23 @@ test("an email shows its Bcc, files and signature, and sends only valid ones", a
   await bcc.fill("");
   await expect(send).toBeEnabled();
   await draft.getByRole("button", { name: "Remove signature" }).click();
-  await expect(draft.getByText("Your Gmail signature will be added")).toHaveCount(0);
+  await expect(draft.getByText("Morgan Reyes")).toHaveCount(0);
   await expect(send).toBeEnabled();
+});
+
+test("an email reply shows the email it answers", async ({ page }, testInfo) => {
+  await page.goto("/e2e/fixtures/gallery.html?embed&scenario=email-replies&theme=light");
+  const draft = page.getByTestId("outgoing-draft-card");
+  await expect(draft.getByRole("link", { name: "In reply to Q4 numbers" })).toHaveAttribute(
+    "href",
+    "https://mail.example.test/thread/1",
+  );
+  await expect(draft.getByRole("textbox", { name: "Subject" })).toHaveCount(0);
+  await expect(draft).not.toContainText("open questions");
+  await captureScreenshot(page, testInfo, "email-replies");
+  await draft.getByRole("button", { name: "See more" }).click();
+  await expect(draft).toContainText("open questions");
+  await expect(page.getByText("Replies go to review@example.test")).toBeVisible();
 });
 
 test("a public reply can be edited and posted without a recipient", async ({ page }, testInfo) => {

@@ -41,6 +41,8 @@ export type OutgoingDraftDescriptor = {
       kind: "email" | "message";
       keys: { to: string; body: string; subject?: string };
       recipientAlias?: string;
+      /** The argument with the conversation's id, on a tool that only ever replies. */
+      conversation?: string;
       /** Email arguments the card shows beside the text; an email using others keeps the full card. */
       extras?: {
         /** Plain lists of addresses. */
