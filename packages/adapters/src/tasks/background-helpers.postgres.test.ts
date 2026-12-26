@@ -8,12 +8,15 @@ import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import {
   asSystem,
   createDb,
+  createThreadEvents,
   createThreadMessage,
   provisionMessagingIdentity,
   runAsSystem,
   storedMessageBlocks,
 } from "@rakazo/db";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import type { RunContext } from "../runs/assembly/run-context.js";
+import { pauseForAnswer } from "../runs/turn/run-turn-pause.js";
 import { createArtifactStore } from "../storage/artifact-store-factory.js";
 import { storeMcpAppHtml } from "../storage/thread-artifacts.js";
 import { returnHelperOutcome } from "./background-helpers.js";
@@ -116,6 +119,73 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
       return messages.flatMap((message) => storedMessageBlocks(message));
     });
   }
+
+  /** The helper asks, and its run waits. */
+  const ask = (h: Awaited<ReturnType<typeof helper>>, text: string) =>
+    runAsSystem("helper widgets fixture", async () => {
+      const lease = { leaseOwner: "worker", leaseFence: 1 };
+      await system.run.update({ where: { id: h.run.id }, data: { status: "running", ...lease } });
+      const attempt = await system.attempt.create({
+        data: { runId: h.run.id, fence: 1, status: "running" },
+      });
+      const ctx = {
+        deps: {
+          prisma: db.prisma,
+          events: withRequestThread(h),
+          jobs: { enqueueIn: async () => undefined },
+        },
+        run: h.run,
+        runId: h.run.id,
+        bot: { id: h.run.botId, name: "Bot" },
+        thread: { id: h.threadId },
+        workerId: lease.leaseOwner,
+        fence: lease.leaseFence,
+        attempt,
+        secrets: [],
+        computer: { checkpoint: { flush: async () => undefined } },
+        settleRunningHelpers: async () => undefined,
+        state: {
+          reply: {
+            messageSegments: [],
+            currentTextSegment: "",
+            narrationSoFar: "",
+            workingNotes: [],
+          },
+          effects: { pendingTurnCheckpoints: new Map() },
+        },
+      } as unknown as RunContext;
+      await pauseForAnswer(ctx, { type: "ask", text } as never);
+    });
+  const withRequestThread = (h: Awaited<ReturnType<typeof helper>>) => {
+    const events = createThreadEvents(db.prisma);
+    return {
+      ...events,
+      pauseRunForInput: async (input: Parameters<typeof events.pauseRunForInput>[0]) => {
+        const { threadId } = await system.message.findUniqueOrThrow({
+          where: { id: h.run.sourceMessageId! },
+        });
+        return events.pauseRunForInput({ ...input, requestThreadId: threadId });
+      },
+    };
+  };
+  const parentChat = async (me: Identity) => {
+    const messages = await system.message.findMany({
+      where: { threadId: me.threadId, role: "bot" },
+      orderBy: { seq: "asc" },
+    });
+    return messages
+      .flatMap((message) => storedMessageBlocks(message))
+      .filter((block) => block.kind !== "subagent")
+      .map((block) =>
+        block.kind === "ask" ? block.text : "name" in block ? block.name : block.kind,
+      );
+  };
+  const picture = (name: string): MessageBlock => ({
+    kind: "image",
+    artifactId: name,
+    name,
+    mimeType: "image/png",
+  });
 
   const widget = (me: Identity, runId: string, html: string, groupId?: string) =>
     runAsSystem("helper widgets fixture", () =>
@@ -243,6 +313,34 @@ describePostgres("a helper's widgets and cards in its parent chat (PostgreSQL)",
     const linked = await system.message.findUniqueOrThrow({ where: { id: block.filesMessageId } });
     expect(linked.threadId).toBe(me.threadId);
     expect(storedMessageBlocks(linked)).toEqual([file]);
+  });
+
+  it("shows what a helper made so far before each question, and only the rest at the end", async () => {
+    const me = await provision("helper-question");
+    const h = await helper(me, me.threadId);
+    await post(me, h, [{ kind: "text", text: "private" }, picture("Clean"), picture("Bold")]);
+    await ask(h, "Which look?");
+    expect(await parentChat(me)).toEqual(["Clean", "Bold", "Which look?"]);
+    await post(me, h, [products]);
+    await ask(h, "Which kettle?");
+    await ask(h, "Sure?");
+    const asked = ["Clean", "Bold", "Which look?", "products", "Which kettle?", "Sure?"];
+    expect(await parentChat(me)).toEqual(asked);
+
+    await post(me, h, [picture("Deck")]);
+    // All of it belongs to the result, which a chat app without the question gets alone.
+    expect(await finish(h)).toEqual([picture("Clean"), picture("Bold"), products, picture("Deck")]);
+    expect(await parentChat(me)).toEqual([...asked, "Deck"]);
+  });
+
+  it("keeps what was shown before a question once when the helper is stopped after it", async () => {
+    const me = await provision("helper-question-stopped");
+    const h = await helper(me, me.threadId);
+    await post(me, h, [picture("Clean")]);
+    await ask(h, "Which look?");
+    await post(me, h, [picture("Deck")]);
+    expect(await finish(h, "stopped")).toBeNull();
+    expect(await parentChat(me)).toEqual(["Clean", "Which look?"]);
   });
 
   it("shows a group chat the widget a helper filed under that group", async () => {

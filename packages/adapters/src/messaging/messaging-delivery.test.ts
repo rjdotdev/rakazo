@@ -1622,6 +1622,8 @@ describe("independent subagent delivery", () => {
       status: "waiting_input",
       replies: [
         { id: "m-1", blocks: [image] },
+        // The app's own chat shows it before a question too.
+        ...(first.length > 1 ? [{ id: "m-1b", blocks: [image] }] : []),
         { id: "m-2", blocks: [{ kind: "ask", text: "Go on?", status: "pending", ...ask }] },
       ],
     });
