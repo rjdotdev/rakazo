@@ -1,4 +1,4 @@
-import type { SemanticMemoryResult } from "@rakazo/adapter-kit";
+import type { AgentRunRequest, SemanticMemoryResult } from "@rakazo/adapter-kit";
 import { isModelImageBlock } from "@rakazo/contracts";
 import {
   botMessageAllowsSilence,
@@ -24,6 +24,7 @@ import {
   selectCompactedHistory,
 } from "../../runtime/context/history-compaction.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
+import { sentImageNote } from "../../runtime/context/history-replay.prompt.js";
 import {
   historySpeaker,
   loadSpacePeople,
@@ -55,17 +56,23 @@ function historyTurn(
   message: Awaited<RunRecords["messages"]>[number],
   content: string,
   transcript?: string,
-) {
+): { turn?: AgentRunRequest["history"][number]["turn"]; notice?: string } {
   const { runId, clientNonce } = message;
-  if (!runId) return;
-  if (transcript) return { runId, kind: "reply" } as const;
+  if (!runId) return {};
+  if (transcript) return { turn: { runId, kind: "reply" } };
   const { blocks, intact } = readMessageBlocks(message);
-  if (!intact || !blocks.length) return;
+  if (!intact || !blocks.length) return {};
+  const outbound = { runId, kind: "outbound" } as const;
+  // Keep attachment metadata out of the examples of what the bot wrote.
+  const images = blocks.flatMap((block) =>
+    block.kind === "image" ? [sentImageNote(block.name)] : [],
+  );
+  if (images.length === blocks.length) return { turn: outbound, notice: images.join("\n") };
   const files = blocks.flatMap((block) =>
     block.kind === "file" || block.kind === "image" ? [block.artifactId] : [],
   );
-  if (files.length === blocks.length) return { runId, kind: "outbound", files } as const;
-  if (blocks.length !== 1) return;
+  if (files.length === blocks.length) return { turn: { ...outbound, files } };
+  if (blocks.length !== 1) return {};
   const block = blocks[0]!;
   // Tools publish these alongside their result. Keep the visible description
   // with the final reply without splitting the tool call from its result.
@@ -75,17 +82,18 @@ function historyTurn(
     case "chart":
     case "products":
     case "app":
-      return { runId, kind: "outbound" } as const;
+      return { turn: outbound };
   }
   // A display-only card contributes no message to the model. Steps can still
   // carry structured calls even without text.
-  if (block.kind !== "steps" && !content.trim()) return { runId, kind: "outbound" } as const;
+  if (block.kind !== "steps" && !content.trim()) return { turn: outbound };
   if (block.kind === "ask" && block.status === "answered" && block.settingsUpdate)
-    return { runId, kind: "outbound" } as const;
+    return { turn: outbound };
   if (block.kind === "text" && isUserProgressClientNonce(clientNonce))
-    return { runId, kind: "progress" } as const;
+    return { turn: { runId, kind: "progress" } };
   if (block.kind === "ask" && block.status === "answered" && isApprovalAskBlock(block))
-    return { runId, kind: "approval" } as const;
+    return { turn: { runId, kind: "approval" } };
+  return {};
 }
 
 export async function readThreadHistory(hold: RunHold, parts: { records: RunRecords }) {
@@ -222,22 +230,22 @@ export async function readThreadHistory(hold: RunHold, parts: { records: RunReco
                 kind === "result" || kind === "reply" ? neutral(value) : value,
               )
             : stored;
-        const turn =
-          m.role === "bot" && !speaker && !partial
-            ? historyTurn(m, content, transcript)
-            : undefined;
+        const { turn, notice } =
+          m.role === "bot" && !speaker && !partial ? historyTurn(m, content, transcript) : {};
+        const historyText = notice ?? content;
         return {
           ...(turn && { turn }),
           id: m.id,
           createdAt: m.createdAt?.toISOString(),
           seq: m.seq,
-          role: (m.role === "user" ? "user" : m.role === "system" ? "system" : "assistant") as
-            | "user"
-            | "assistant"
-            | "system",
+          role: (m.role === "user"
+            ? "user"
+            : m.role === "system" || notice
+              ? "system"
+              : "assistant") as "user" | "assistant" | "system",
           ...(speaker ? { speaker } : {}),
           waiting: m.steeringMessages.length > 0 || laterTurn(m),
-          content: boundedReplay ? clipRoutineReplay(content) : content,
+          content: boundedReplay ? clipRoutineReplay(historyText) : historyText,
           ...(segments
             ? { segments: partial ? [...segments, { text: PARTIAL_REPLY_NOTE }] : segments }
             : {}),
