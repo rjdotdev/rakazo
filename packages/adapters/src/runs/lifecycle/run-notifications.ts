@@ -20,6 +20,7 @@ import {
   isOwnerRole,
   isPrivateBot,
   memorySuggestionReviewerIds,
+  PERSONAL_CONVERSATION_KEY,
   runAsSystem,
   runAttentionHears,
 } from "@rakazo/db";
@@ -79,7 +80,7 @@ async function runNotice(
   routineNotify: boolean | null;
   /** Muted for whoever never muted or unmuted the chat: a bot's chat with its own switch off. */
   mutedByDefault: boolean;
-  /** The member a private chat belongs to: nobody else hears about it. */
+  /** The member a private chat or their own bot's channel conversation belongs to, alone told. */
   privateTo?: string | null;
   groupId: string | null;
   externalConversationId?: string | null;
@@ -117,14 +118,23 @@ async function runNotice(
           access: true,
         },
       },
-      thread: { select: { groupId: true, externalConversationId: true, memberUserId: true } },
+      thread: {
+        select: {
+          groupId: true,
+          externalConversationId: true,
+          memberUserId: true,
+          externalConversation: { select: { externalKey: true } },
+        },
+      },
     },
   });
   if (!source) return null;
   return {
     routineNotify: routine?.notify ?? null,
     mutedByDefault: chatMutedByDefault(source.bot, source.thread.groupId),
-    privateTo: source.thread.memberUserId,
+    privateTo: source.thread.externalConversation?.externalKey.startsWith(PERSONAL_CONVERSATION_KEY)
+      ? run.userId
+      : source.thread.memberUserId,
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
     bot: source.bot,

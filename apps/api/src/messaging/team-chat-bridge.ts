@@ -7,6 +7,7 @@ import { teamChatEngageJob } from "@rakazo/adapter-kit";
 import type { TeamChat, TranscriptFiles } from "@rakazo/adapters";
 import {
   mentionEditFileKey,
+  resolveMessagingThreadId,
   TEAM_CHAT_ENGAGE_BACKUP_MS,
   TEAM_CHAT_ROUTING_MS,
   teamChatAttachmentNonce,
@@ -15,9 +16,15 @@ import {
   voiceTranscriptsFor,
 } from "@rakazo/adapters";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import { deadlineSignal, withAbort } from "@rakazo/core";
+import { deadlineSignal, teamChatPrompt, withAbort } from "@rakazo/core";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
-import { isUniqueViolation, LeaseHeldError, spacePaused, withLease } from "@rakazo/db";
+import {
+  isUniqueViolation,
+  LeaseHeldError,
+  PERSONAL_CONVERSATION_KEY,
+  spacePaused,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import type { InboundAttachmentStore, InboundVoiceTranscriber } from "./inbound-attachments.js";
 import {
@@ -358,7 +365,7 @@ export class TeamChatBridge {
           const claimed = await tx.externalMessage.updateMany({
             where: {
               id: existing.id,
-              ...(history ? { engagementReason: "thread_history" } : unanswered),
+              ...(history ? { kind: "ambient", status: "ignored" } : unanswered),
             },
             data: live,
           });
@@ -469,9 +476,11 @@ export class TeamChatBridge {
     const pending = this.threadBackfills.get(key);
     if (pending) return pending;
     const fetchThreadHistory = this.deps.fetchThreadHistory;
-    if (!fetchThreadHistory || message.kind === "ambient") return;
+    const { rereadThread } = message;
+    if (!fetchThreadHistory || (message.kind === "ambient" && !rereadThread)) return;
     const backfill = (async () => {
-      if (await this.knowsReplyThread(message)) return;
+      // Each bot hears only its own part of such a thread live, so it always reads it again.
+      if (!rereadThread && (await this.knowsReplyThread(message))) return;
       const downloadDeadline = Date.now() + 2_000;
       try {
         await this.receiveHistory(await fetchThreadHistory(message), downloadDeadline);
@@ -533,16 +542,31 @@ export class TeamChatBridge {
       },
     });
     const byEvent = new Map(rows.map((row) => [row.providerEventId, row]));
+    // What this conversation's bot posted itself is in its Rakazo thread already.
+    const own = first.rereadThread
+      ? await this.deps.prisma.$queryRaw<Array<{ handle: string }>>`
+          SELECT o."providerHandle" AS handle
+          FROM messaging_outbound o JOIN messages m ON m.id = o."sourceMessageId"
+          WHERE m."threadId" = ${conversation.thread.id} AND o."providerHandle" IS NOT NULL
+            AND o."threadId" = ${resolveMessagingThreadId(first.conversationId, first.replyThreadId)}`
+      : [];
+    const mirrored = new Set(own.map(({ handle }) => `${first.workspaceId}:${handle}`));
     for (const [index, message] of messages.entries()) {
       const recorded = byEvent.get(message.eventId);
-      if (!recorded || recorded.threadMessageId) continue;
+      if (!recorded || recorded.threadMessageId || mirrored.has(message.eventId)) continue;
       byEvent.delete(message.eventId);
       const files = await this.storeFiles(recorded.id, conversation, message.attachments ?? [], {
         limit: fileLimits[index],
         downloadDeadline,
       });
       await this.deps.teamChat.mirrorTranscript(
-        { ...recorded, externalConversation: conversation },
+        {
+          ...recorded,
+          ...(message.rereadThread && {
+            content: teamChatPrompt(this.deps.providerId, recorded.senderName, recorded.content),
+          }),
+          externalConversation: conversation,
+        },
         files,
       );
     }
@@ -587,6 +611,10 @@ export class TeamChatBridge {
         spaceId: target.spaceId,
         botId: target.id,
         userId: target.userId,
+        // Its person's replies without a mention reach the bot too, and it decides on them.
+        ...(message.conversationKey.startsWith(PERSONAL_CONVERSATION_KEY) && {
+          teamChatAmbientEnabled: true,
+        }),
         thread: { create: { spaceId: target.spaceId, userId: target.userId } },
       },
       update: {

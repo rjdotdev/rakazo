@@ -17,6 +17,15 @@ export interface MessagingCapabilities {
   messageLinks?: boolean;
   /** Deletes a message this bot posted. */
   deleteOwnMessage?: boolean;
+  /** Posts under the name and picture of the bot that wrote the message. */
+  senderIdentity?: boolean;
+}
+
+/** The bot a message is posted as. */
+export interface MessagingSender {
+  name: string;
+  /** A picture the platform can fetch without signing in; anything but HTTPS is ignored. */
+  avatarUrl?: string;
 }
 
 /**
@@ -58,6 +67,8 @@ export interface MessagingSendRequest {
   attachment?: MessagingOutboundAttachment;
   /** Also show this thread reply in its parent channel; needs `broadcastReply`. */
   broadcastToChannel?: boolean;
+  /** Who the message is posted as, on platforms with `senderIdentity`. */
+  sender?: MessagingSender;
 }
 
 /** An outbound file, already read from the artifact store. */
@@ -118,6 +129,8 @@ export interface MessagingInboundMessage {
   mentionsBot?: boolean;
   /** An edit of a message already delivered, sent on because it newly @-mentions the bot. */
   editId?: string;
+  /** Several bots answer in its thread and hear only their own part, so it is read again. */
+  rereadThread?: boolean;
   /** Team-room workspace/team id when the platform reports one (Slack team_id, …). */
   workspaceId?: string;
   /**
@@ -168,6 +181,8 @@ export interface TeamChatInboundMessage {
   senderId: string;
   senderName: string;
   senderIsBot?: boolean;
+  /** As on the inbound message. */
+  rereadThread?: boolean;
   content: string;
   attachments?: MessagingInboundAttachment[];
 }

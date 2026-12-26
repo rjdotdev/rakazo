@@ -41,6 +41,8 @@ export const ExternalConversationPolicySchema = z.object({
   teamChatAmbientEnabled: z.boolean().nullable(),
   teamChatRules: z.string().max(TEAM_CHAT_RULES_MAX_LENGTH).nullable(),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
+  /** Linked people who mention the bot get their own; left out, the saved choice stays. */
+  personalBots: z.boolean().optional(),
 });
 export type ExternalConversationPolicy = z.infer<typeof ExternalConversationPolicySchema>;
 
@@ -65,6 +67,8 @@ export const ExternalConversationSchema = z.object({
   teamChatRules: z.string().nullable(),
   automatedSenderPolicies: AutomatedSenderPoliciesSchema,
   automatedSenders: z.array(AutomatedSenderSchema),
+  /** An older server leaves it out. */
+  personalBots: z.boolean().optional(),
   threadId: Id,
   preview: z.string(),
   unread: z.boolean(),

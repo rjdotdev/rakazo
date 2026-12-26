@@ -10,6 +10,9 @@ import { withNewestThreadMessages } from "../threads/preview-messages.js";
 import { previewFromBlocks } from "../threads/thread-listing.js";
 import { readStateFor, unreadFor } from "../threads/thread-reads.js";
 
+/** Opens the key of a person's conversation with their own bot in a channel that offers it. */
+export const PERSONAL_CONVERSATION_KEY = "own:";
+
 interface ExternalBotSenderRow {
   externalConversationId: string;
   senderId: string;
@@ -32,6 +35,10 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
       if (ownerSpaceIds.length === 0 && memberSpaceIds.length === 0) return [];
       const where: Prisma.ExternalConversationWhereInput = {
         thread: { isNot: null },
+        NOT: {
+          externalKey: { startsWith: PERSONAL_CONVERSATION_KEY },
+          userId: { not: userId },
+        },
         OR: [
           ...(ownerSpaceIds.length > 0
             ? [{ spaceId: { in: ownerSpaceIds }, bot: { archivedAt: null } }]
@@ -58,6 +65,9 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
           teamChatAmbientEnabled: true,
           teamChatRules: true,
           automatedSenderPolicies: true,
+          personalBots: true,
+          externalKey: true,
+          bot: { select: { name: true } },
           updatedAt: true,
           thread: { select: { id: true, reads: readStateFor(userId) } },
         },
@@ -98,18 +108,24 @@ export function createExternalConversationRepos(prisma: PrismaClient) {
         if (!conversation.thread) {
           throw new IsolationError("External conversation is missing its thread");
         }
+        const { displayName } = conversation;
         return {
           id: conversation.id,
           spaceId: conversation.spaceId,
           botId: conversation.botId,
           provider: conversation.provider,
-          displayName: conversation.displayName,
+          // The person sees it beside the channel itself, so it says which bot it is with.
+          displayName:
+            displayName && conversation.externalKey.startsWith(PERSONAL_CONVERSATION_KEY)
+              ? `${displayName} · ${conversation.bot.name}`
+              : displayName,
           participantNames: conversation.participantNames,
           teamChatAmbientEnabled: conversation.teamChatAmbientEnabled,
           teamChatRules: conversation.teamChatRules,
           automatedSenderPolicies: AutomatedSenderPoliciesSchema.parse(
             conversation.automatedSenderPolicies,
           ),
+          personalBots: conversation.personalBots,
           automatedSenders: [
             ...new Map(
               conversation.messages.map(({ senderId, senderName }) => [
