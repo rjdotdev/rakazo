@@ -276,6 +276,16 @@ describe("lists in a turn that answers comments", () => {
     expect(await pageEditListProblem(table, "c-people")).toBeUndefined();
   });
 
+  it("closes a list the commented part links to when another part shows it too", async () => {
+    const both = LISTS.replace(
+      "<Text>Mine</Text>",
+      '<Text>{useCollection("people").length}</Text>',
+    );
+    const table = turn("<RecordTable", both);
+    expect(await pageEditListProblem(table, "c-tasks")).toBeUndefined();
+    expect(await pageEditListProblem(table, "c-people")).toEqual(closed("people"));
+  });
+
   it("follows only the links the page shows", async () => {
     const hidden = LISTS.replace('"c-tasks"}', '"c-tasks", "fields": ["title"]}');
     // Nothing shows it now, which cannot be told from a use that was missed.
