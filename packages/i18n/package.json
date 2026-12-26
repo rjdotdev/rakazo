@@ -21,7 +21,7 @@
     "./computer-preview": "./src/computer-preview.ts",
     "./computer-usage": "./src/computer-usage.ts",
     "./cron": "./src/cron.ts",
-    "./expired-approval": "./src/expired-approval.ts",
+    "./expired-approval": "./src/chat/expired-approval.ts",
     "./image-skip": "./src/image-skip.ts",
     "./import-need": "./src/import-need.ts",
     "./integration-summary": "./src/integration-summary.ts",
