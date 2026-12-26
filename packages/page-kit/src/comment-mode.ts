@@ -390,12 +390,16 @@ export function startCommentMode(root: Element, words: WordPicker) {
     post({ type: "rakazo-page:comment-key" });
   });
 
-  const outlineChanged = (marks: readonly Pick<PageMark, "start" | "end">[]) => {
+  const outlineChanged = (
+    marks: readonly (Pick<PageMark, "start" | "end"> & { repeat?: unknown })[],
+  ) => {
     known = undefined;
     const all = elements();
     const blocks = new Set<Element>();
     for (const mark of marks) {
-      for (const { host } of copies(all, mark)) {
+      const same = copies(all, mark);
+      const one = isIndex(mark.repeat) ? same[mark.repeat as number] : undefined;
+      for (const { host } of one ? [one] : same) {
         const block = blockAt(host, all);
         if (block) blocks.add(block.mark.host);
       }

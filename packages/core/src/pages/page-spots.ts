@@ -55,6 +55,8 @@ export function pagePickKey({ spot, path, words }: PagePick): string {
 }
 
 type Range = Pick<PageMark, "start" | "end">;
+/** A block to outline; `repeat` names the copy when only one of several was asked for. */
+type ChangedPageMark = PageMark & Pick<PageSpot, "repeat">;
 type Node = { mark: PageMark; children: Node[] };
 
 function markTree(marks: readonly PageMark[]): Node[] {
@@ -77,16 +79,22 @@ function markTree(marks: readonly PageMark[]): Node[] {
 export function changedPageMarks(
   before: readonly PageMark[],
   after: readonly PageMark[],
-  commented: readonly Range[] = [],
-): PageMark[] {
+  commented: readonly (Range & Pick<PageSpot, "repeat">)[] = [],
+): ChangedPageMark[] {
   const known = new Set(before.map((mark) => mark.hash));
-  const isCommented = ({ mark }: Node) =>
-    commented.some((spot) => spot.start === mark.start && spot.end === mark.end);
-  const asked: PageMark[] = [];
-  const other: PageMark[] = [];
+  const commentsOn = ({ mark }: Node) =>
+    commented.filter((spot) => spot.start === mark.start && spot.end === mark.end);
+  const asked: ChangedPageMark[] = [];
+  const other: ChangedPageMark[] = [];
+  const answer = (old: Node, { mark }: Node) => {
+    // In a list that grew or shrank, the number no longer says which copy it was.
+    const same = old.mark.copies?.length === mark.copies?.length;
+    for (const { repeat } of commentsOn(old))
+      asked.push({ ...mark, ...(same && repeat !== undefined ? { repeat } : {}) });
+  };
   /** A block that did not change is still where the comments on it are answered. */
   function same(old: Node, now: Node): void {
-    if (isCommented(old)) asked.push(now.mark);
+    if (commentsOn(old).length) answer(old, now);
     else for (const [index, child] of old.children.entries()) same(child, now.children[index]!);
   }
   /** False when nothing in there is new. */
@@ -108,11 +116,11 @@ export function changedPageMarks(
         gone.forEach((node, index) => {
           const next = came[index]!;
           explained = true;
-          if (isCommented(node)) asked.push(next.mark);
+          if (commentsOn(node).length) answer(node, next);
           else if (!compare(node.children, next.children) && !known.has(next.mark.hash))
             other.push(next.mark);
         });
-      } else if (gone.some(isCommented)) {
+      } else if (gone.some((node) => commentsOn(node).length)) {
         explained = true;
         asked.push(...came.filter(({ mark }) => !known.has(mark.hash)).map(({ mark }) => mark));
       } else explained = came.map(fresh).includes(true) || explained;

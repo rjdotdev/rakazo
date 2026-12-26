@@ -19,6 +19,7 @@ import {
 import type { PageSession } from "../../lib/pages/pages";
 import { createPageSession, PagesProvider } from "../../lib/pages/pages";
 import { Composer } from "../../pages/shell/composer/composer";
+import { usePageCommentSend } from "../../pages/shell/composer/use-page-comment-send";
 import { PageEditRow } from "./PageEditRow";
 import { usePageCommenting } from "./use-page-commenting";
 
@@ -292,6 +293,33 @@ it("keeps the words of a comment whose part is gone, and moves it to the part pi
   await submit();
   expect(readDraftCitations(KEY)).toMatchObject([{ comment: "Shorter", pick: { spot: spot(20) } }]);
   expect(button("Send")!.disabled).toBe(false);
+});
+
+it("shows which comment lost its part when a send fails with the page closed", async () => {
+  await click("Comment");
+  await add(0, "Shorter");
+  await render(plan, "first", false);
+  const get = vi.fn(async () => ({ marks: marks("cccccccc") }));
+  let send!: ReturnType<typeof usePageCommentSend>;
+  function Chat() {
+    const rpc = { pages: { get } } as unknown as Parameters<typeof usePageCommentSend>[0]["rpc"];
+    send = usePageCommentSend({
+      draftKey: KEY,
+      chat: null,
+      faces: [],
+      snapshot: null,
+      rpc,
+      onError() {},
+    });
+    return null;
+  }
+  const chat = createRoot(document.createElement("div"));
+  await act(async () => chat.render(<Chat />));
+  await act(() => send.refollow({ pageId: "p1", spots: [spot(0)] }));
+  expect(draftPageComments(KEY).get().citations).toMatchObject([
+    { comment: "Shorter", lost: true },
+  ]);
+  await act(async () => chat.unmount());
 });
 
 it("repeats a send whose answer was lost as the same message until the comments change", async () => {

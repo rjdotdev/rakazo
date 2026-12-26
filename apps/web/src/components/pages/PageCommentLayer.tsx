@@ -7,14 +7,24 @@ import { ArrowUp, Trash2 } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { PageCommentFace } from "../../lib/pages/page-comments";
 
-/** Centred on the lower edge of its block, and always whole inside the page's view. */
-function atLowerEdge(rect: PageRect, width: string, height: number): CSSProperties {
-  return {
-    maxWidth: width,
-    left: `clamp(8px, calc(${rect.x + rect.width / 2}px - ${width} / 2), calc(100% - ${width} - 8px))`,
-    top: `clamp(8px, ${rect.y + rect.height - height / 2}px, calc(100% - ${height + 8}px))`,
-  };
-}
+const centred = (rect: PageRect, width: string): CSSProperties => ({
+  maxWidth: width,
+  left: `clamp(8px, calc(${rect.x + rect.width / 2}px - ${width} / 2), calc(100% - ${width} - 8px))`,
+});
+const lowerEdge = (rect: PageRect, height: number) => `${rect.y + rect.height - height / 2}px`;
+/** The lowest place that the message box over the page leaves free. */
+const lowest = (height: number) => `calc(100% - var(--page-dock, 0px) - ${height + 8}px)`;
+
+/** On the lower edge of its block, or as low as can be seen of a taller one; it scrolls away too. */
+const bubbleAt = (rect: PageRect): CSSProperties => ({
+  ...centred(rect, BUBBLE_WIDTH),
+  top: `min(${lowerEdge(rect, 32)}, max(${rect.y + 8}px, ${lowest(32)}))`,
+});
+/** On the lower edge of its block, and always whole inside the page's view. */
+const boxAt = (rect: PageRect): CSSProperties => ({
+  ...centred(rect, BOX_WIDTH),
+  top: `clamp(8px, ${lowerEdge(rect, 44)}, ${lowest(44)})`,
+});
 
 const BOX_WIDTH = "min(340px, 100cqw - 16px)";
 const BUBBLE_WIDTH = "min(280px, 100cqw - 16px)";
@@ -53,11 +63,7 @@ export function PageCommentLayer({
         const rect = places.get(key);
         if (!rect || comment.lost || citationKey(comment) === note?.edits) return null;
         return (
-          <div
-            key={key}
-            className="absolute flex w-full justify-center"
-            style={atLowerEdge(rect, BUBBLE_WIDTH, 32)}
-          >
+          <div key={key} className="absolute flex w-full justify-center" style={bubbleAt(rect)}>
             <button
               type="button"
               dir="auto"
@@ -73,7 +79,7 @@ export function PageCommentLayer({
       {note ? (
         <form
           className="absolute w-full motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
-          style={atLowerEdge(places.get(pagePickKey(note.pick)) ?? pickedAt, BOX_WIDTH, 44)}
+          style={boxAt(places.get(pagePickKey(note.pick)) ?? pickedAt)}
           onSubmit={(event) => {
             event.preventDefault();
             if (ready) store.save();

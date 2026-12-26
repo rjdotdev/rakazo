@@ -150,6 +150,13 @@ it("a new version takes over where the last one was, outlining what it was asked
   expect(takeOver.next(1, MARKS, asked)).toMatchObject({ top: 90, changed: [] });
   const now = [mark(0, "dddddddd"), mark(20, "bbbbbbbb")];
   expect(takeOver.next(2, now, asked)).toMatchObject({ top: 90, changed: [{ start: 0 }] });
+  // Of several cards drawn by one block, only the commented one is outlined.
+  const cards = [mark(0, "eeeeeeee", ["11111111", "22222222"])];
+  const changed = [mark(0, "ffffffff", ["11111111", "33333333"])];
+  const cardsShown = createPageTakeOver();
+  cardsShown.opened(1, cards);
+  const card = spot(0, "eeeeeeee", { repeat: 1, copy: "22222222" });
+  expect(cardsShown.next(2, changed, () => [card]).changed).toMatchObject([{ repeat: 1 }]);
   takeOver.jump();
   expect(takeOver.next(2, now, asked)).not.toHaveProperty("top");
 });

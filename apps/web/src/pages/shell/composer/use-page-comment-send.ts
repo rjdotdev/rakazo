@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { PageEditInput, ThreadSnapshot } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useMemo, useState } from "react";
 import { draftPageComments } from "../../../lib/composer/composer-draft";
 import type { PageCommentFace } from "../../../lib/pages/page-comments";
@@ -65,6 +66,11 @@ export function usePageCommentSend({
       } finally {
         setAsking(false);
       }
+    },
+    /** After a send that failed: shows which comments lost their part, also with the page closed. */
+    async refollow({ pageId }: PageEditInput) {
+      const page = await bestEffort("follow page comments", rpc.pages.get({ pageId }));
+      if (page?.marks) draftPageComments(draftKey).follow({ id: pageId, marks: page.marks });
     },
   };
 }

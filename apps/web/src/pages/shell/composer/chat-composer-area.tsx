@@ -177,7 +177,11 @@ export function ChatComposerArea({
       return true;
     }
     const question = inGroup || !active ? null : sideChatQuestion(text);
-    if (question === null) return composer.sendMessage(text, ...rest);
+    if (question === null) {
+      const sent = await composer.sendMessage(text, ...rest);
+      if (!sent && pageEdit) void pageComments.refollow(pageEdit);
+      return sent;
+    }
     if (pageEdit) {
       toast.error(t`Send or remove your comments before starting a side chat.`);
       return false;

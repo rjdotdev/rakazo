@@ -1,6 +1,6 @@
 import type { MessageBlock, PageEditInput, PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
-import { changedPageMarks, findPageSpot, followPageSpot, pagePickKey } from "./page-spots.js";
+import { changedPageMarks, followPageSpot, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
 import { citationKey } from "./review.js";
 
@@ -122,12 +122,17 @@ export function pageResumeMessage(
   after: readonly PageMark[],
   commented: readonly PageSpot[],
 ) {
-  const spots = commented.flatMap((spot) => findPageSpot(before, spot) ?? []);
+  const spots = commented.flatMap((spot) => followPageSpot(before, spot) ?? []);
   const changed = changedPageMarks(before, after, spots);
   return {
     type: "rakazo-page:resume" as const,
     ...(top === null ? {} : { top }),
-    changed: changed.map(({ start, end, hash }) => ({ start, end, hash })),
+    changed: changed.map(({ start, end, hash, repeat }) => ({
+      start,
+      end,
+      hash,
+      ...(repeat === undefined ? {} : { repeat }),
+    })),
   };
 }
 

@@ -13,13 +13,16 @@ import {
   TooltipProvider,
 } from "@rakazo/ui-web";
 import { Pencil, X } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
-import { useRef, useState } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import { useCallback, useRef, useState } from "react";
 import { pageHeader } from "../../lib/pages/page-header";
 import { DARWIN_WINDOW_CONTROLS_WIDTH_PX } from "../../lib/platform/desktop";
 import { IconTooltip } from "../IconTooltip";
 import { DownloadPdfButton } from "./DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "./PageDrawing";
+
+/** The message box floats this far above the lower edge of the page. */
+const DOCK_GAP = 12.5;
 
 /**
  * A page full screen: close at the top left, the title pill in the middle (click to rename),
@@ -90,6 +93,14 @@ export function PageView({
 }) {
   const { t } = useLingui();
   const closeButton = useRef<HTMLButtonElement>(null);
+  /** How much of the page the message box covers, for what is written over the page. */
+  const [dock, setDock] = useState(0);
+  const measureDock = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    const observer = new ResizeObserver(() => setDock(node.offsetHeight + DOCK_GAP));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
   const drawing = usePageDrawing(document, notice === null, routineVersion, onTakeOver);
   // In the macOS app the window controls sit in the top-left corner over a full-window page, so
   // its top row starts below them, as the main window's rows do.
@@ -223,7 +234,11 @@ export function PageView({
               {share}
             </div>
             {/* After the controls, so Tab reaches Close, Download PDF and Share before the page's stops. */}
-            <section aria-label={title || undefined} className="absolute inset-0 print:static">
+            <section
+              aria-label={title || undefined}
+              className="absolute inset-0 print:static"
+              style={{ "--page-dock": `${dock}px` } as CSSProperties}
+            >
               {notice ?? (
                 <PageDrawing
                   drawing={drawing}
@@ -248,7 +263,10 @@ export function PageView({
           </div>
         </TooltipProvider>
         {composer ? (
-          <div className="absolute inset-x-0 bottom-[12.5px] flex justify-center px-3 print:hidden">
+          <div
+            ref={measureDock}
+            className="absolute inset-x-0 bottom-[12.5px] flex justify-center px-3 print:hidden"
+          >
             <div className="w-full max-w-[551px]">{composer}</div>
           </div>
         ) : null}

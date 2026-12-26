@@ -185,6 +185,8 @@ it("shows the outline under the pointer only while it points at a block", async 
 it("outlines what changed once a new version took over", async () => {
   await send({ type: "rakazo-page:resume", top: 0, changed: [markOf("<Text>"), { start: "x" }] });
   await vi.waitFor(() => expect(document.querySelectorAll(".rk-changed")).toHaveLength(1));
+  await send({ type: "rakazo-page:resume", changed: [{ ...markOf("<Text key"), repeat: 1 }] });
+  expect(document.querySelectorAll(".rk-changed")).toHaveLength(2);
 });
 
 it("passes the shortcut on, since the app never sees keys pressed in the page", () => {
