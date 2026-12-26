@@ -656,21 +656,17 @@ export const fileTools: ToolHandlers = {
 };
 
 /**
- * Saves a file and posts it, after any `earlier` files and before its companions, with the call's
- * result. They commit together, so a retry cannot post twice and a failure leaves no file behind.
+ * Saves a file and posts it, after any `earlier` files, with the call's result. They commit
+ * together, so a retry cannot post twice and a failure leaves no file behind.
  */
 export async function postFile(
   ctx: RunContext,
   call: ToolCall,
   file: { path: string; bytes: Uint8Array } & Pick<
     AttachInput,
-    "name" | "mimeType" | "description" | "versionOf" | "companions"
+    "name" | "mimeType" | "description" | "versionOf"
   >,
-  result: (
-    saved: { id: string; name: string },
-    earlier: { id: string; name: string }[],
-    companions: { id: string; name: string }[],
-  ) => object,
+  result: (saved: { id: string; name: string }, earlier: { id: string; name: string }[]) => object,
   earlier: AttachInput["earlier"] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
@@ -687,14 +683,14 @@ export async function postFile(
     bytes,
     { botId: bot.id, groupId: await artifactGroupId(ctx) },
     { ...meta, earlier },
-    async (tx, artifact, before, after) => {
-      posted = result(artifact, before, after);
+    async (tx, artifact, before) => {
+      posted = result(artifact, before);
       if (background) return;
       committed = await persistMessageInTransaction(
         tx,
         run,
         "bot",
-        [...before, artifact, ...after].map(messageBlockForArtifact),
+        [...before, artifact].map(messageBlockForArtifact),
         run.trigger === "bot_message" ? false : undefined,
         undefined,
         false,
@@ -821,10 +817,7 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: Pick<
-    AttachInput,
-    "name" | "mimeType" | "description" | "versionOf" | "earlier" | "companions"
-  > = {},
+  meta: Pick<AttachInput, "name" | "mimeType" | "description" | "versionOf" | "earlier"> = {},
   onAttached?: AttachInput["onAttached"],
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;

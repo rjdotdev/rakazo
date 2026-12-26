@@ -7,7 +7,6 @@ import {
 import type { Deck, DeckColors } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
-import type { PlacedSlide } from "@rakazo/core/deck/deck";
 import { placeDeck } from "@rakazo/core/deck/deck";
 import type { DeckPicture } from "@rakazo/core/deck/deck-file";
 import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
@@ -16,7 +15,6 @@ import { artifactHistory, conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
 import { NewerVersionError } from "../../storage/thread-artifacts.js";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
-import { deckPdf } from "../../tools/deck-pdf.js";
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
@@ -36,7 +34,6 @@ const NOT_NEWEST =
   "Nothing was sent: this deck has a newer version. Read that one with only its artifactId, then change it, or pass its artifactId as newest to go back to this one.";
 /** The most characters named that a server cannot draw. */
 const NAMED_CHARACTERS = 10;
-const NO_PDF = "No PDF could be made of this deck.";
 
 export const deckTools: ToolHandlers = {
   async [MAKE_DECK_TOOL](ctx, call) {
@@ -60,17 +57,19 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   const input = MakeDeckInput.safeParse(call.args);
   if (!input.success)
     return call.finish({ error: REFUSED, problems: [z.prettifyError(input.error)] });
-  const { artifactId, newest, images = {}, pdf, ...changes } = input.data;
+  const { artifactId, newest, images = {}, ...changes } = input.data;
   if (!ctx.deps.artifacts) return call.finish({ error: "File storage is unavailable." });
 
   const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
   const newer = previous?.newer;
-  if (previous && !(newer && newest) && !Object.keys({ ...changes, ...images }).length) {
-    const known = newer && { newest: fileOf(newer) };
-    if (pdf) return postPdf(ctx, call, previous, known);
-    return call.finish({ artifactId, name: previous.name, ...known, ...previous.deck });
-  }
+  if (previous && !(newer && newest) && !Object.keys({ ...changes, ...images }).length)
+    return call.finish({
+      artifactId,
+      name: previous.name,
+      ...(newer && { newest: fileOf(newer) }),
+      ...previous.deck,
+    });
   if (newer && newest !== newer.id) throw new NewerVersionError(newer);
   const slides = changes.slides ?? previous?.deck.slides;
   if (!slides) return call.finish({ error: "A new deck needs slides." });
@@ -108,48 +107,13 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
       ],
     });
   const stem = name.replace(/[\\/:*?"<>|\s]+/g, " ").replace(/^ |[ .]+$/g, "") || "Slides";
-  const wantsPdf = pdf ?? !previous;
-  const pages = wantsPdf ? await sendablePdf(ctx, placed.slides, pictures.ready) : undefined;
-  const file = {
-    path: `${stem}.pptx`,
-    bytes,
-    versionOf: previous?.versionOf ?? null,
-    companions: pages && "bytes" in pages ? [{ extension: ".pdf", bytes: pages.bytes }] : [],
-  };
-  return postFile(ctx, call, file, (saved, _earlier, [companion]) => ({
+  const file = { path: `${stem}.pptx`, bytes, versionOf: previous?.versionOf ?? null };
+  return postFile(ctx, call, file, (saved) => ({
     ok: true,
     artifactId: saved.id,
     name: saved.name,
     slides: slides.length,
-    ...(pages && { pdf: "problem" in pages ? pages.problem : companion!.name }),
   }));
-}
-
-/** The PDF of a saved deck by itself: no new version of the deck. */
-async function postPdf(
-  ctx: RunContext,
-  call: ToolCall,
-  { deck, pictures: kept, name }: Exclude<Awaited<ReturnType<typeof savedDeck>>, { error: string }>,
-  known: object | undefined,
-) {
-  const pictures = await deckPictures(ctx, call, deck.slides, {}, kept);
-  const pages = await sendablePdf(ctx, placeDeck(deck).slides, pictures.ready);
-  if ("problem" in pages) return call.finish({ error: pages.problem });
-  const file = { path: name.replace(/\.pptx$/i, ".pdf"), bytes: pages.bytes };
-  return postFile(ctx, call, file, (saved) => ({ ok: true, pdf: saved.name, ...known }));
-}
-
-/** The deck as a PDF, or why there is none: one that leaves something out is never sent. */
-async function sendablePdf(
-  ctx: RunContext,
-  ...deck: [PlacedSlide[], Record<string, DeckPicture>]
-): Promise<{ bytes: Uint8Array } | { problem: string }> {
-  const { bytes, missing } = await deckPdf(...deck, ctx.context.signal);
-  if (missing.length)
-    return {
-      problem: `No PDF was sent: this server cannot draw ${named(missing)}. The PowerPoint file has it. Tell the user.`,
-    };
-  return bytes && bytes.byteLength <= maxBytes(ctx) ? { bytes } : { problem: NO_PDF };
 }
 
 const maxBytes = (ctx: RunContext) => ctx.deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES;
