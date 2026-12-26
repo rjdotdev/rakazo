@@ -10,14 +10,14 @@ export const PAGE_EDIT_METADATA = `The user commented on parts of the page, so i
 
 export const PAGE_EDIT_GONE = `The parts the user commented on are no longer on the page, so nothing in it can change in this turn. ${NOT_SAVED} Tell the user the page changed meanwhile.`;
 
-const OR_TELL = "or tell the user what else would have to change.";
+const OR_ASK = "If that cannot do it, tell the user what else would change and ask for a yes.";
 
 /** Why a block that one piece of code draws several times has limits of its own. */
 const COPIES = {
   entry:
-    "The commented block is one of several drawn by the same code: change its listEntry; the shared code may only start to read a field that no other entry has.",
+    "The commented block is one of several drawn by the same code: change its listEntry. A look of its own needs that code, so ask first.",
   unknown:
-    "The commented block is one of several drawn by the same code, and it cannot be told which data only it uses, so that code stays as it is.",
+    "The commented block is one of several drawn by the same code, and it cannot be told which data only it uses, so ask first.",
 };
 
 /** What a save would change apart from the commented parts, for the bot to leave alone. */
@@ -29,16 +29,15 @@ export function pageEditOutside(problem: {
   const shared = problem.shared.length
     ? [
         `This changes ${problem.shared.join(", ")}, which other parts of the page use too.`,
-        "Write the values into the commented part itself,",
+        "Write the new values into the commented code itself.",
       ]
     : null;
   const what = problem.outside.length ? `: ${problem.outside.join("; ")}` : "";
   const [reason, advice] = shared ?? [
     `This changes the page outside the parts the user commented on${what}.`,
-    "Keep everything apart from commentedSpots and commentedValues exactly as it is,",
+    "Change only commentedSpots and commentedValues: write new values there instead of changing what is handed in, and put null in place of a block to remove.",
   ];
-  const copies = problem.copies ? ` ${COPIES[problem.copies]}` : "";
-  return `${reason} ${NOT_SAVED} ${advice} ${OR_TELL}${copies}`;
+  return `${reason} ${NOT_SAVED} ${problem.copies ? COPIES[problem.copies] : `${advice} ${OR_ASK}`}`;
 }
 
 export function pageEditSharedImage(name: string): string {
@@ -46,5 +45,5 @@ export function pageEditSharedImage(name: string): string {
 }
 
 export function pageEditSharedLists(names: readonly string[]): string {
-  return `The page also shows ${names.join(", ")} outside the parts the user commented on, so its records stay as they are in this turn. ${NOT_SAVED} Change the commented part itself, ${OR_TELL}`;
+  return `The page also shows ${names.join(", ")} outside the parts the user commented on, so its records stay as they are in this turn. ${NOT_SAVED} Change the commented part itself. ${OR_ASK}`;
 }

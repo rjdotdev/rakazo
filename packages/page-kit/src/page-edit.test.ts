@@ -8,6 +8,7 @@ import {
   pageSpotValues,
 } from "./page-edit.js";
 import { markPageSource, pageSourceMarks } from "./page-marks.js";
+import { readPageTree } from "./page-source.js";
 import { checkPageSource } from "./validate.js";
 
 const SPENDING_PAGE = `/* page-sources
@@ -59,6 +60,14 @@ async function spot(code: string, source = SPENDING_PAGE) {
   const mark = (await pageSourceMarks(source)).find(({ start }) => source.startsWith(code, start));
   if (!mark) throw new Error(`no element starts with ${code}`);
   return mark;
+}
+
+/** The same for an element that may have no mark of its own. */
+async function place(code: string, source: string) {
+  const { elements } = (await readPageTree(source))!;
+  const { start, end } = elements.find((item) => source.startsWith(code, item.start!))!;
+  const marks = await pageSourceMarks(source);
+  return marks.find((mark) => mark.start === start) ?? { start: start!, end: end!, copies: [] };
 }
 
 function edit(changes: [string, string][], ...spots: { start: number; end: number }[]) {
@@ -375,13 +384,14 @@ describe("what belongs to a commented part", async () => {
     });
   });
 
-  it("lets the shared card read a field that only the commented entry has", async () => {
+  it("asks before the shared card gets a look for the commented entry", async () => {
     const note: [string, string] = ['role: "Engineer"', 'role: "Engineer", note: "New"'];
     const read: [string, string] = [
       "<Text>{person.role}</Text>",
       "<Text>{person.role}</Text>\n            {person.note && <Text>{person.note}</Text>}",
     ];
-    expect(await change([note, read], ben)).toEqual(ok);
+    expect(await change([note], ben)).toEqual(ok);
+    expect(await change([note, read], ben)).toMatchObject({ ok: false, copies: "entry" });
     expect(
       await change([note, ['role: "Designer"', 'role: "Designer", note: "Old"'], read], ben),
     ).toMatchObject({ ok: false });
@@ -476,16 +486,7 @@ describe("one card of a list, however the page draws it", () => {
       "  return (",
       "  const shown = useMemo(() => team.filter((p) => open || p.active), [open]);\n  return (",
     ),
-    "one of two orders": listPage(cards("(open ? team : team.toReversed())")),
     "or nothing": listPage(cards("(team ?? [])")),
-    "handed to a component": listPage(
-      "<People people={team} />",
-      `const People = ({ people }) => ${cards("people")};`,
-    ),
-    "handed on as props": listPage(
-      "<People people={team.filter((p) => p.active)} />",
-      `function People(props) { return ${cards("props.people")}; }`,
-    ),
     "a condition around the card": listPage(
       `<Grid>{team.map((person) => person.active && ${CARD})}</Grid>`,
     ),
@@ -506,6 +507,15 @@ describe("one card of a list, however the page draws it", () => {
     "a condition around the list": listPage(`{open && ${cards("team.filter((p) => p.active)")}}`),
   };
   const NOT_FOLLOWED: Record<string, string> = {
+    "one of two orders": listPage(cards("(open ? team : team.toReversed())")),
+    "handed to a component": listPage(
+      "<People people={team} />",
+      `const People = ({ people }) => ${cards("people")};`,
+    ),
+    "handed on as props": listPage(
+      "<People people={team.filter((p) => p.active)} />",
+      `function People(props) { return ${cards("props.people")}; }`,
+    ),
     "mixed with another list": listPage(cards("[...team, ...others]")),
     "made anew": listPage(cards("team.map((p) => ({ ...p, role: p.role + '!' }))")),
     "a list in every group": listPage(
@@ -521,11 +531,9 @@ describe("one card of a list, however the page draws it", () => {
     ),
   };
   const comment = async (source: string, entry = 1) => {
-    const mark = (await pageSourceMarks(source)).find(({ start }) =>
-      source.startsWith("<Callout key", start),
-    )!;
-    const copy = mark.copies?.[entry];
-    return { start: mark.start, end: mark.end, repeat: entry, ...(copy ? { copy } : {}) };
+    const { start, end, copies } = await place("<Callout key", source);
+    const copy = copies?.[entry];
+    return { start, end, repeat: entry, ...(copy ? { copy } : {}) };
   };
   const change = async (source: string, ...changes: [string, string][]) => {
     const after = changes.reduce((code, [find, replace]) => {
@@ -556,11 +564,12 @@ describe("one card of a list, however the page draws it", () => {
   });
 
   it.each(Object.entries(SHAPES).filter(([, source]) => source.includes("person.role")))(
-    "gives it a look of its own: %s",
+    "asks before it gets a look of its own: %s",
     async (_, source) => {
       const text = TEXT.exec(source)![0];
       const own: [string, string] = [text, `${text}{person.note && <Text>{person.note}</Text>}`];
-      expect(await change(source, NOTED, own)).toMatchObject({ ok: true });
+      expect(await change(source, NOTED)).toMatchObject({ ok: true });
+      expect(await change(source, NOTED, own)).toMatchObject({ ok: false });
       expect(
         await change(source, NOTED, ['role: "Designer"', 'role: "Designer", note: "Old"'], own),
       ).toMatchObject({ ok: false });
@@ -653,7 +662,7 @@ describe("a block that a component or a condition draws", () => {
     },
   };
   const comment = async (source: string) => {
-    const { start, end } = await spot("<Section", source);
+    const { start, end } = await place("<Section", source);
     return { start, end };
   };
   const checked = async (source: string, after: string) => {
@@ -662,13 +671,20 @@ describe("a block that a component or a condition draws", () => {
     return checkPageEdit(source, after, [await comment(source)]);
   };
 
-  it.each(Object.entries(SHAPES))("goes with what draws only it: %s", async (_, shape) => {
+  it.each(Object.entries(SHAPES))("goes, but what draws it asks first: %s", async (_, shape) => {
     const { source, use, made } = shape;
-    const removed = source.replace(use, "");
-    expect(await checked(source, removed)).toMatchObject({ ok: true });
-    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok: true });
-    expect(await checked(source, source.replace(use, "<Callout>Paid</Callout>"))).toMatchObject({
+    const block = /<Section.*<\/Section>/.exec(source)![0];
+    const instead = source.includes(`return ${block}`) || source.includes(`costs = ${block}`);
+    const gone = source.replace(block, instead || use !== block ? "null" : "");
+    if (!use.startsWith("<>")) expect(await checked(source, gone)).toMatchObject({ ok: true });
+    expect(await checked(source, source.replace(block, "<Callout>Paid</Callout>"))).toMatchObject({
       ok: true,
+    });
+    const removed = source.replace(use, "");
+    expect(await checked(source, removed)).toMatchObject({ ok: false });
+    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok: false });
+    expect(await checked(source, source.replace(use, "<Callout>Paid</Callout>"))).toMatchObject({
+      ok: false,
     });
     expect(await checked(source, removed.replace("The end", "An end"))).toMatchObject({
       ok: false,
@@ -677,18 +693,16 @@ describe("a block that a component or a condition draws", () => {
     const once = source.replace("Rent", "All rent");
     const spots = await followPageSpots([source, once], [await comment(source)]);
     expect(once.slice(spots[0]!.start, spots[0]!.end)).toMatch(/^<Section/);
-    expect(
-      await checkPageEdit(once, once.replace(use.replace("Rent", "All rent"), ""), spots),
-    ).toMatchObject({
+    expect(await checkPageEdit(once, once.replace("All rent", "The rent"), spots)).toMatchObject({
       ok: true,
     });
   });
 
-  it("takes a new value for the component", async () => {
+  it("asks before the component gets a new value", async () => {
     const { source } = SHAPES["a component used once"]!;
     expect(
       await checked(source, source.replace("<Costs />", "<Costs rent={1300} />")),
-    ).toMatchObject({ ok: true });
+    ).toMatchObject({ ok: false });
   });
 
   it("leaves alone what also draws something else", async () => {
@@ -704,6 +718,99 @@ describe("a block that a component or a condition draws", () => {
     expect(await checked(framed, framed.replace(`<Grid>${PLAIN}</Grid>`, ""))).toMatchObject({
       ok: false,
     });
+  });
+});
+
+describe("code that a page draws in several places", () => {
+  const DAY = "const Day = ({ text }) => <Section><Text>{text}</Text></Section>;\n";
+  const TABS = listPage('{open && <Day text="Mon" />}{!open && <Day text="Tue" />}', DAY);
+  const names = async (source: string) =>
+    (await pageSourceMarks(source)).map(({ name }) => name).filter((name) => name !== "Page.title");
+
+  it("has no place of its own, so a comment goes to what uses it", async () => {
+    expect((await names(TABS)).filter((name) => name !== "Text")).toEqual(["Page", "Day", "Day"]);
+    const once = listPage('{open && <Day text="Mon" />}', DAY);
+    expect(await names(once)).toContain("Section");
+    const nested = `${DAY}const Outer = () => <Day text="Mon" />;\n`;
+    expect(await names(listPage("<Outer /><Outer />", nested))).not.toContain("Section");
+    const held = listPage("{open && note}{!open && note}", "const note = <Section>Hi</Section>;\n");
+    expect(await names(held)).not.toContain("Section");
+    const each = listPage(
+      "<Grid>{team.map((p) => <Day key={p.name} text={p.role} />)}</Grid>",
+      DAY,
+    );
+    expect(await names(each)).toContain("Day");
+    expect(await names(each)).not.toContain("Section");
+  });
+
+  it("changes at one use, and stays closed itself", async () => {
+    const use = await spot('<Day text="Mon"', TABS);
+    const check = (find: string, replace: string) =>
+      checkPageEdit(TABS, TABS.replace(find, replace), [use]);
+    expect(await check('"Mon"', '"Monday"')).toMatchObject({ ok: true });
+    expect(await check('"Tue"', '"Tuesday"')).toMatchObject({ ok: false });
+    expect(await check("<Text>{text}", "<Text>New {text}")).toMatchObject({
+      ok: false,
+      shared: ["Day"],
+    });
+    const inside = await place("<Section><Text>", TABS);
+    expect(
+      await checkPageEdit(TABS, TABS.replace("<Text>{text}", "<Text>New {text}"), [inside]),
+    ).toMatchObject({ ok: false });
+  });
+
+  it("stays closed when the page shows one card of a list it cannot follow", async () => {
+    const source = listPage(cards("[...team, ...others]"));
+    const { start, end } = await place("<Callout key", source);
+    const after = source.replace("<Text>{person.role}", "<Text>New {person.role}");
+    expect(await checkPageEdit(source, after, [{ start, end }])).toMatchObject({
+      ok: false,
+      copies: "unknown",
+    });
+  });
+
+  it("asks when a card or a filter may read the whole list", async () => {
+    for (const list of [
+      "team.map((person, at, all) =>",
+      "team.filter((p, at, all) => all[1].active).map((person) =>",
+    ]) {
+      const source = listPage(`<Grid>{${list} ${CARD})}</Grid>`);
+      const { start, end, copies } = await place("<Callout key", source);
+      expect(copies ?? []).toEqual([]);
+      const after = source.replace('"Engineer"', '"Lead"');
+      expect(await checkPageEdit(source, after, [{ start, end, repeat: 1 }])).toMatchObject({
+        ok: false,
+      });
+    }
+  });
+});
+
+it("refuses to reorder a list in place that another part shows too", async () => {
+  const table = "<Table rows={team} />";
+  const source = listPage(`${table}<Rows rows={team} />`);
+  const change = async (from: string, to: string) =>
+    checkPageEdit(source, source.replace(from, to), [await spot(from, source)]);
+  const sorted = (list: string) => `<Table rows={${list}.sort((a, b) => a.years - b.years)} />`;
+  expect(await change(table, sorted("team"))).toMatchObject({ ok: false, shared: ["team"] });
+  expect(await change(table, sorted("[...team]"))).toMatchObject({ ok: true });
+  const alone = listPage(table);
+  expect(
+    await checkPageEdit(alone, alone.replace(table, sorted("team")), [await spot(table, alone)]),
+  ).toMatchObject({ ok: true });
+});
+
+it("fills a part again that its own save left empty", async () => {
+  const text = "        <Text>Up from last month.</Text>\n";
+  const gone = SPENDING_PAGE.replace(text, "");
+  const spots = await followPageSpots([SPENDING_PAGE, gone], [await spot("<Text>Up")]);
+  expect(spots).toHaveLength(1);
+  const back = (code: string) => gone.replace("format={money} />\n", `format={money} />\n${code}`);
+  expect(await checkPageEdit(gone, back(text), spots)).toMatchObject({ ok: true });
+  expect(await checkPageEdit(gone, back(text).replace("Autumn", "Winter"), spots)).toMatchObject({
+    ok: false,
+  });
+  expect(await checkPageEdit(gone, gone.replace("<Grid>", `${text}<Grid>`), spots)).toMatchObject({
+    ok: false,
   });
 });
 

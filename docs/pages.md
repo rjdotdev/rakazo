@@ -36,9 +36,20 @@ the top right, or press Cmd/Ctrl+Shift+C on a computer.
 
 On a phone, tap **Comment**, tap a block, save your comment and send them all from the page.
 
-The bot changes only the parts you picked. Numbers, text or data that another part of the page
-uses too stay as they are, and the bot tells you when your request needs more than you picked. If
-the bot is busy, your comments wait for their own turn. If the page changes first and a part you
+The bot changes only the parts you picked. When your request needs more than that, the bot says what
+else would change and asks. Answer yes and it goes ahead. It asks before it changes:
+
+- numbers, text or data that another part of the page uses too
+- how one card of a list looks, when the same code draws the others. Its own text and numbers
+  change without asking, also in a sorted or filtered list that the page uses once
+- a card of a list that the page uses in several places or hands to a component
+- a component's code, or what it is given, when you picked something inside it
+- the frame or condition around a part. The part itself can go without asking
+
+A component that the page shows in several places is commented on where it is used, so the others
+stay as they are.
+
+If the bot is busy, your comments wait for their own turn. If the page changes first and a part you
 commented on is gone, pick it again or remove the comment.
 
 Comments wait in the window where you wrote them and are gone after a reload. On a phone they are

@@ -17,7 +17,7 @@ export type PageTree = {
 };
 
 const SKIPPED = new Set(["loc", "range", "extra", "errors", "comments", "tokens"]);
-const isNode = (value: unknown): value is Node =>
+export const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 
 /** What a node is made of, without where it stands and how it was written. */

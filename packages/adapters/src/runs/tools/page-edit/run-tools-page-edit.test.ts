@@ -271,6 +271,17 @@ it("shows the code of each commented part when the page is read, as outside cont
       { comment: 2, code: "<Text>Review on Tuesday.</Text>" },
     ],
   });
+
+  const long = SOURCE.replace("Ship on Friday.", "Ship it. ".repeat(500));
+  const { start, end, hash } = (await pageSourceMarks(long)).find((mark) =>
+    long.startsWith("<Text>Ship", mark.start),
+  )!;
+  const { save: read } = await commentTurn([], {
+    versions: [long],
+    spots: [{ start, end, hash, text: "Ship it." }],
+  });
+  const [spot] = (await read({})).commentedSpots as { code: string }[];
+  expect(spot!.code).toHaveLength(3_001);
 });
 
 const LISTS = `/* page-sources

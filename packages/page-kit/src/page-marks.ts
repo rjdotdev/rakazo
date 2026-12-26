@@ -1,9 +1,10 @@
 import type { PageMark } from "@rakazo/contracts";
 import { fingerprint } from "./fingerprint.js";
-import type { PageTree } from "./page-source.js";
+import { readPageCards } from "./page-cards.js";
+import { readPageNames } from "./page-names.js";
+import type { PageRead } from "./page-open.js";
+import { readPage } from "./page-open.js";
 import { elementName, rangeOf, readPageTree } from "./page-source.js";
-import type { PageValues } from "./page-values.js";
-import { readPageValues } from "./page-values.js";
 
 const FIELDS = new Set(["title", "summary"]);
 
@@ -14,12 +15,15 @@ type ElementMark = {
   fields: { name: string; mark: PageMark }[];
 };
 
-/** Each element's mark, with those of the title and summary written on a Page. */
-function elementMarks(tree: PageTree, values: PageValues | null): ElementMark[] {
+/**
+ * The mark of each element that has a place of its own, with those of the title and summary written
+ * on a Page. What a component used in several places draws has none: a comment goes to its use.
+ */
+function elementMarks({ tree, isShared, cardsOf }: PageRead): ElementMark[] {
   const { source } = tree;
   return tree.elements.flatMap((element) => {
     const name = elementName(tree, element);
-    if (!name) return [];
+    if (!name || isShared(element)) return [];
     const { start, end } = rangeOf(element);
     const { attributes, name: tag } = element.openingElement;
     const fields = (name === "Page" ? attributes : []).flatMap((attribute) => {
@@ -30,23 +34,22 @@ function elementMarks(tree: PageTree, values: PageValues | null): ElementMark[] 
       const hash = fingerprint(`${field}:${source.slice(at.start, at.end)}`);
       return [{ name: field, mark: { name: `Page.${field}`, ...at, hash } }];
     });
-    const copies = values?.copiesOf(element);
+    const cards = cardsOf(element);
     const mark: PageMark = { name, start, end, hash: fingerprint(source.slice(start, end)) };
-    if (copies) mark.copies = copies.fingerprints;
-    return [{ mark, nameEnd: tag.end!, says: copies?.says, fields }];
+    if (cards) mark.copies = cards.fingerprints;
+    return [{ mark, nameEnd: tag.end!, says: cards?.says, fields }];
   });
 }
 
 const flat = (elements: readonly ElementMark[]) =>
   elements.flatMap(({ mark, fields }) => [mark, ...fields.map((field) => field.mark)]);
 
-export const pageMarks = ({ tree, ...values }: PageValues) =>
-  flat(elementMarks(tree, { tree, ...values }));
+export const pageMarks = (read: PageRead) => flat(elementMarks(read));
 
 /** Every place of a page a comment can point at; none when the source does not parse. */
 export async function pageSourceMarks(source: string): Promise<PageMark[]> {
-  const tree = await readPageTree(source);
-  return tree ? flat(elementMarks(tree, await readPageValues(tree))) : [];
+  const read = await readPage(source);
+  return read ? pageMarks(read) : [];
 }
 
 /**
@@ -61,9 +64,9 @@ export async function markPageSource(
 ): Promise<{ source: string; marks: PageMark[] } | null> {
   const tree = await readPageTree(source);
   await rest();
-  const values = tree && (await readPageValues(tree));
+  const names = tree && (await readPageNames(tree));
   await rest();
-  const elements = tree ? elementMarks(tree, values) : [];
+  const elements = names ? elementMarks({ ...names, ...readPageCards(names) }) : [];
   if (!elements.length) return null;
   const text = (attribute: string, mark: PageMark) =>
     ` ${attribute}="${mark.start}:${mark.end}:${mark.hash}:${mark.name}"`;

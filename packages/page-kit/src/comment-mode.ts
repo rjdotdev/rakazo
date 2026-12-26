@@ -117,16 +117,8 @@ function blockAt(target: Node, all: readonly Marked[]) {
   if (!start) return null;
   const around = all.filter((item) => item.host.contains(start));
   const blocks = around.filter(isBlock);
-  let mark = blocks[blocks.length - 1];
+  const mark = blocks[blocks.length - 1];
   if (!mark) return null;
-  // A component used in several places is commented on where it is used, not in the code they share.
-  while (copies(all, mark).length > 1) {
-    const { start: from, end: to } = mark;
-    const root = around.findIndex((item) => item.start <= from && item.end >= to);
-    const use = around[root - 1];
-    if (!use || !isBlock(use) || copies(all, around[root]!).length === 1) break;
-    mark = use;
-  }
   const part = start.closest(INNER);
   const inner = part && part !== mark.host && mark.host.contains(part) ? part : null;
   return { mark, inner, element: inner ?? mark.host };
