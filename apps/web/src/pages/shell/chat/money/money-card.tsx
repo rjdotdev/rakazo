@@ -45,7 +45,8 @@ const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {
 
 // The fifth chart colour is red, which would read as a warning on the smaller categories.
 const PART_COLORS = chartStyle.series.slice(0, 4);
-const partColor = (part: number) => PART_COLORS[part] ?? "var(--muted-foreground)";
+const partColor = (name: string | undefined, part: number) =>
+  (name && PART_COLORS[part]) || "var(--muted-foreground)";
 const FADES = "transition-opacity data-faded:opacity-30";
 const faded = (active: number | null, index: number) =>
   (active !== null && active !== index) || undefined;
@@ -213,12 +214,12 @@ function Ring({
     <svg viewBox="2 2 38 38" className={cn("-rotate-90", className)} aria-hidden="true">
       {drawn === 0 && <circle {...circle} className="stroke-secondary" />}
       {rows.map(
-        ({ start, length }, index) =>
+        ({ name, start, length }, index) =>
           length > 0 && (
             <circle
               key={index}
               {...circle}
-              stroke={partColor(index)}
+              stroke={partColor(name, index)}
               strokeDasharray={`${drawn > 1 ? Math.max(length - 0.8, 0.2) : length} 100`}
               strokeDashoffset={-start}
               data-faded={faded(active, index)}
@@ -246,7 +247,7 @@ function Rows({
   const { t } = useLingui();
   return (
     <ul className={cn("list-none divide-y divide-border", className)}>
-      {rows.map(({ name = t`Other`, detail, icon, amount, percent }, index) => {
+      {rows.map(({ name, detail, icon, amount, percent }, index) => {
         const Icon = icon && ICONS[icon];
         return (
           <li
@@ -259,7 +260,7 @@ function Rows({
             {Icon ? (
               <Icon
                 className="size-4.5 shrink-0"
-                style={{ color: partColor(index) }}
+                style={{ color: partColor(name, index) }}
                 aria-hidden="true"
               />
             ) : (
@@ -267,11 +268,11 @@ function Rows({
                 className="grid size-9 shrink-0 place-items-center rounded-lg bg-secondary text-muted-foreground"
                 aria-hidden="true"
               >
-                {Array.from(name)[0]?.toUpperCase()}
+                {Array.from(name ?? "")[0]?.toUpperCase()}
               </span>
             )}
             <span className="min-w-0 wrap-anywhere">
-              <bdi>{name}</bdi>
+              <bdi>{name ?? t`Other`}</bdi>
               {detail && <span className="block text-body-sm text-muted-foreground">{detail}</span>}
             </span>
             {percents && percent && (

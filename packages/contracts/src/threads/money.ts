@@ -32,7 +32,7 @@ const SpendingPeriod = z
     from: Day,
     to: Day,
     categories: z
-      .array(z.strictObject({ name: Name, icon: MoneyCategoryIcon, amount: Amount }))
+      .array(z.strictObject({ name: Name.optional(), icon: MoneyCategoryIcon, amount: Amount }))
       .min(1)
       .max(15),
     pending: Amount.min(0).optional(),

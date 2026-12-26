@@ -16,7 +16,7 @@ type Dates = { from: string; to: string };
 export type MoneyRow = { name: string; detail: string; amount: string };
 
 export type MoneyCategoryRow = {
-  /** Absent for the row that gathers the smaller categories. */
+  /** Absent for the row "Other": what the service leaves unnamed and, on the card, the smaller ones. */
   name?: string;
   icon: MoneyCategoryIcon;
   amount: string;
@@ -126,9 +126,12 @@ export function moneySpending(
   const add = (rows: typeof categories, key: "minor" | "spent") => sum(rows.map((row) => row[key]));
   const total = add(categories, "minor");
   const allSpent = add(categories, "spent");
-  const rest = categories.slice(TOP_CATEGORIES);
-  const other = { icon: "other" as const, minor: add(rest, "minor"), spent: add(rest, "spent") };
-  const cardCategories = [...categories.slice(0, TOP_CATEGORIES), ...(rest.length ? [other] : [])];
+  const named = categories.filter(({ name }) => name);
+  const unnamed = categories.filter(({ name }) => !name);
+  const other = (rows: typeof categories) =>
+    rows.length
+      ? [{ icon: "other" as const, minor: add(rows, "minor"), spent: add(rows, "spent") }]
+      : [];
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
   const toRows = (
     rows: Array<{ name?: string; icon: MoneyCategoryIcon; minor: number; spent: number }>,
@@ -184,8 +187,11 @@ export function moneySpending(
           from: dateText(earlier.from, locale, known, { month: "short" }),
         }
       : undefined,
-    cardRows: toRows(cardCategories),
-    rows: toRows(categories),
+    cardRows: toRows([
+      ...named.slice(0, TOP_CATEGORIES),
+      ...other([...named.slice(TOP_CATEGORIES), ...unnamed]),
+    ]),
+    rows: toRows([...named, ...other(unnamed)]),
     pending: period.pending ? isolated(money(minorUnits(period.pending, currency))) : undefined,
     largest: transactionRows(period.largest ?? [], currency, locale, known),
   };
@@ -205,7 +211,7 @@ function cardLines({ card, currency }: MoneyBlock): string[] {
     const spending = moneySpending(card, currency, "en-US", back, null);
     return [
       `Spending${card.subtitle ? ` (${card.subtitle})` : ""}, ${spending.range}: ${spending.total}`,
-      ...spending.rows.map(({ name, amount }) => `${name}: ${amount}`),
+      ...spending.rows.map(({ name = "Other", amount }) => `${name}: ${amount}`),
       ...(spending.pending ? [`Pending, not in the total: ${spending.pending}`] : []),
       ...(spending.largest.length ? ["Largest transactions:"] : []),
       ...spending.largest.map(rowLine),

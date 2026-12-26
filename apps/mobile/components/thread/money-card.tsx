@@ -5,6 +5,7 @@ import { moneyList, moneySpending } from "@rakazo/core";
 import { chartStyle, fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps, ReactNode } from "react";
 import { useState } from "react";
+import type { ColorValue } from "react-native";
 import { I18nManager, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { useDateLocale } from "../../lib/i18n/i18n";
@@ -20,6 +21,8 @@ import type { MessageActionProps } from "./message-bubble";
 const CARD_ROWS = 5;
 // The fifth chart colour is red, which would read as a warning on the smaller categories.
 const PART_COLORS = chartStyle.series.slice(0, 4);
+const partColor = (name: string | undefined, part: number, rest: ColorValue) =>
+  (name && PART_COLORS[part]) || rest;
 
 const ICONS: Record<
   MoneyCategoryIcon,
@@ -218,12 +221,12 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
       <Svg width={size} height={size} viewBox="2 2 38 38" style={styles.fromTop}>
         {drawn === 0 && <Circle {...circle} stroke={tokens.secondary} />}
         {rows.map(
-          ({ start, length }, index) =>
+          ({ name, start, length }, index) =>
             length > 0 && (
               <Circle
                 key={index}
                 {...circle}
-                stroke={PART_COLORS[index] ?? tokens.mutedForeground}
+                stroke={partColor(name, index, tokens.mutedForeground)}
                 strokeDasharray={[drawn > 1 ? Math.max(length - 0.8, 0.2) : length, 100]}
                 strokeDashoffset={-start}
               />
@@ -247,7 +250,7 @@ function Rows({
   const muted = [styles.detail, { color: tokens.mutedForeground }];
   return (
     <View>
-      {rows.map(({ name = t`Other`, detail, icon, amount, percent }, index) => (
+      {rows.map(({ name, detail, icon, amount, percent }, index) => (
         <View
           key={index}
           style={[
@@ -257,7 +260,10 @@ function Rows({
           ]}
         >
           {icon ? (
-            <NativeSymbol {...ICONS[icon]} color={PART_COLORS[index] ?? tokens.mutedForeground} />
+            <NativeSymbol
+              {...ICONS[icon]}
+              color={partColor(name, index, tokens.mutedForeground)}
+            />
           ) : (
             <View
               accessibilityElementsHidden
@@ -265,12 +271,12 @@ function Rows({
               style={[styles.mark, { backgroundColor: tokens.secondary }]}
             >
               <Text style={[styles.body, { color: tokens.mutedForeground }]}>
-                {Array.from(name)[0]?.toUpperCase()}
+                {Array.from(name ?? "")[0]?.toUpperCase()}
               </Text>
             </View>
           )}
           <View style={styles.shrink}>
-            <Text style={text}>{name}</Text>
+            <Text style={text}>{name ?? t`Other`}</Text>
             {detail ? <Text style={muted}>{detail}</Text> : null}
           </View>
           {percents && percent && <Text style={muted}>{percent}</Text>}

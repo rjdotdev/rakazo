@@ -62,6 +62,38 @@ describe("moneySpending", () => {
     ]);
   });
 
+  it("adds what the service leaves unnamed to the last row, however large, and names no second Other", () => {
+    const { name: _, ...unnamed } = category("", 900, "other");
+    const categories = [
+      unnamed,
+      { ...unnamed, amount: 50 },
+      ...[500, 400, 300, 200, 100].map((amount) => category(`${amount}`, amount)),
+    ];
+    const block = { ...november, categories };
+    const amounts = (rows: ReturnType<typeof spending>["rows"]) =>
+      rows.map(({ name, amount }) => [name, amount]);
+    const card = spending([block]);
+    expect(card.total).toBe("$2,450.00");
+    expect(amounts(card.cardRows)).toEqual([
+      ["500", "$500.00"],
+      ["400", "$400.00"],
+      ["300", "$300.00"],
+      ["200", "$200.00"],
+      [undefined, "$1,050.00"],
+    ]);
+    expect(amounts(card.rows)).toEqual([
+      ...amounts(card.cardRows.slice(0, 4)),
+      ["100", "$100.00"],
+      [undefined, "$950.00"],
+    ]);
+    const text = moneyTextLines({
+      kind: "money",
+      currency: "USD",
+      card: { type: "spending", periods: [block] },
+    });
+    expect(text.at(-1)).toBe("Other: $950.00");
+  });
+
   it("compares months of a filtered card only when both list the same categories", () => {
     const change = (names: string[]) =>
       moneySpending(
