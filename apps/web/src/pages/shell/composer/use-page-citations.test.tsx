@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import "../../../components/pages/start-page-comments";
 import { readDraftCitations, writeDraftCitations } from "../../../lib/composer/composer-draft";
 import { createPageSession } from "../../../lib/pages/pages";
 import { usePageCitations } from "./use-page-citations";

@@ -1,7 +1,8 @@
 import { deferred, flush } from "@rakazo/core/test-async";
 import { describe, expect, it, vi } from "vitest";
 import { pendingVoiceConsent } from "../calls/voice-consent";
-import { askPageBot, createPageSession, readPageSource } from "./pages";
+import { askPageBot, readPageSource } from "./open-page";
+import { createPageSession } from "./pages";
 
 const card = {
   id: "m1",

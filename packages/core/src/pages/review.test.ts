@@ -1,8 +1,8 @@
 import type { PageReview } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { pageReviewSections, pageSelectionRequest } from "../computers/artifact-sandbox.js";
+import { pageCitationText } from "./page-citations.js";
 import {
-  pageCitationText,
   pageCommentSubmission,
   pageCommentTarget,
   pageReviewContent,

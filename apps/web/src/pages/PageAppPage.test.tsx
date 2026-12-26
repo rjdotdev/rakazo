@@ -8,12 +8,14 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import PageAppPage from "./PageAppPage";
 
-vi.mock("../lib/pages/pages", () => ({
+vi.mock("../lib/pages/open-page", () => ({
   askPageBot: async () => null,
   pageAskChat: () => null,
-  useReviewedPageContent: () => undefined,
   usePageLists: () => undefined,
   usePageSourceReader: () => undefined,
+}));
+vi.mock("../lib/pages/pages", () => ({
+  useReviewedPageContent: () => undefined,
   usePageDocument: () => ({ document: "<p>page</p>", failed: false, retry: () => undefined }),
 }));
 vi.mock("../lib/pages/page-state", () => ({

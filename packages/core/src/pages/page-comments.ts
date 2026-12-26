@@ -1,8 +1,8 @@
 import type { MessageBlock, PageEditInput, PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
-import { changedPageMarks, followPageSpot, pagePickKey } from "./page-spots.js";
-import type { PageCitation } from "./review.js";
-import { citationKey } from "./review.js";
+import type { PageCitation } from "./page-citations.js";
+import { citationKey, isPageComment, pagePickKey } from "./page-citations.js";
+import { changedPageMarks, followPageSpot } from "./page-spots.js";
 
 export type PageRect = { x: number; y: number; width: number; height: number };
 
@@ -23,9 +23,6 @@ const PATH_MAX = 40;
 const ID_MAX_LENGTH = 1_000;
 /** The waiting comments and the open box. */
 const PLACES_MAX = PAGE_COMMENTS_MAX + 1;
-
-export const isPageComment = (citation: PageCitation): citation is WaitingPageComment =>
-  citation.pick !== undefined;
 
 function pageRect(value: unknown): PageRect | null {
   if (!value || typeof value !== "object") return null;

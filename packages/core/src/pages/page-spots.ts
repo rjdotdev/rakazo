@@ -1,6 +1,5 @@
 import type { PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_CHANGED_MAX } from "@rakazo/contracts";
-import type { PagePick } from "./page-comments.js";
 
 /** Where a comment is, without the words that were there. */
 export type PageSpotPlace = Omit<PageSpot, "text">;
@@ -40,18 +39,6 @@ export function followPageSpot<T extends PageSpotPlace>(
   // The page may show one of several copies, and a list of one entry draws no copies.
   if (copies.length) repeat = copies.length > 1 ? (repeat ?? 0) : undefined;
   return { ...spot, start, end, repeat };
-}
-
-/** Two picks of the same place are one comment. */
-export function pagePickKey({ spot, path, words }: PagePick): string {
-  return JSON.stringify([
-    spot.start,
-    spot.end,
-    spot.hash,
-    spot.copy ?? spot.repeat ?? 0,
-    path ?? [],
-    words ? spot.text : "",
-  ]);
 }
 
 type Range = Pick<PageMark, "start" | "end">;

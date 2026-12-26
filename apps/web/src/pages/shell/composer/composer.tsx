@@ -46,6 +46,7 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { pageCommentCode } from "../../../lib/pages/page-comments";
 import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -70,7 +71,6 @@ import type { QuoteActions } from "./composer-quotes";
 import { ComposerQuotes } from "./composer-quotes";
 import { recordMessageSent } from "./github-star-prompt";
 import { HoldToTalkStrip, useHoldToTalk } from "./hold-to-talk";
-import { PageCommentPill } from "./page-comment-pill";
 import type { ArmedQuote } from "./use-composer-actions";
 import { useComposerFileDrop } from "./use-composer-file-drop";
 import { useComposerLayout } from "./use-composer-layout";
@@ -272,6 +272,7 @@ const ComposerBody = memo(function Composer({
   const onCall = useCallSession() !== null;
   const pageSession = usePageSession();
   const citations = usePageCitations(draftKey, pageSession, markEdited);
+  const PageCommentPill = pageCommentCode()?.PageCommentPill;
   const hasExtras =
     citations.waiting ||
     selectedSkills.length > 0 ||
@@ -376,7 +377,7 @@ const ComposerBody = memo(function Composer({
     composerBarRef,
     composerFieldRef,
     expanded,
-  } = useComposerLayout(draft, selectedSkills.length > 0 || citations.comments.items.length > 0);
+  } = useComposerLayout(draft, selectedSkills.length > 0 || citations.comments.length > 0);
   const grid = composerGrid(expanded, docked, Boolean(modelPicker));
   // Cmd/Ctrl+D in the message field dictates hands-free, like a keyboard press on the mic button,
   // and sends once pressed again. The field hides while recording, so the key is heard window-wide.
@@ -817,7 +818,9 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          <PageCommentPill {...citations.comments} disabled={Boolean(disabled || sending)} />
+          {PageCommentPill ? (
+            <PageCommentPill draftKey={draftKey} disabled={Boolean(disabled || sending)} />
+          ) : null}
           {selectedSkills.map((selectedSkill) => (
             <ComposerChip
               key={selectedSkill.id}

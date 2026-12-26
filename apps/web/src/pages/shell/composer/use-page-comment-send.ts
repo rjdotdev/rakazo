@@ -4,11 +4,12 @@ import type { ComposerMention } from "@rakazo/core";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { useEffect, useMemo, useState } from "react";
-import { draftPageComments } from "../../../lib/composer/composer-draft";
+import { ensurePageChatConsent } from "../../../lib/pages/open-page";
 import type { PageCommentFace } from "../../../lib/pages/page-comments";
-import { ensurePageChatConsent, usePageSession } from "../../../lib/pages/pages";
+import { usePageSession } from "../../../lib/pages/pages";
 import type { RpcClient } from "../../../lib/query/rpc";
 import { errorText } from "../../../lib/query/user-error";
+import { useDraftPageComments } from "./use-page-citations";
 
 /** Connects a chat's composer with the page open over it: its waiting comments, and their send. */
 export function usePageCommentSend({
@@ -29,12 +30,13 @@ export function usePageCommentSend({
 }) {
   const { t } = useLingui();
   const shared = usePageSession()?.comments;
+  const waiting = useDraftPageComments(draftKey);
   const [asking, setAsking] = useState(false);
   const chatKey = JSON.stringify([chat, faces]);
   useEffect(() => {
-    if (!shared || !chat) return;
-    return shared.attach({ chat: { ...chat, faces }, waiting: draftPageComments(draftKey) });
-  }, [shared, draftKey, chatKey]);
+    if (!shared || !chat || !waiting) return;
+    return shared.attach({ chat: { ...chat, faces }, waiting });
+  }, [shared, waiting, chatKey]);
   const messages = snapshot?.messages;
   const runs = useMemo(
     () =>
@@ -67,11 +69,11 @@ export function usePageCommentSend({
         setAsking(false);
       }
     },
-    failed: (nonce: string, error: unknown) => draftPageComments(draftKey).failed(nonce, error),
+    failed: (nonce: string, error: unknown) => waiting?.failed(nonce, error),
     /** After a send that failed: shows which comments lost their part, also with the page closed. */
     async refollow({ pageId }: PageEditInput) {
       const page = await bestEffort("follow page comments", rpc.pages.get({ pageId, marks: true }));
-      if (page?.marks) draftPageComments(draftKey).follow({ id: pageId, marks: page.marks });
+      if (page?.marks) waiting?.follow({ id: pageId, marks: page.marks });
     },
   };
 }

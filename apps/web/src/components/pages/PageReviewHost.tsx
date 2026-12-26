@@ -8,14 +8,10 @@ import { Button, Dialog, DialogContent, DialogTitle, Spinner } from "@rakazo/ui-
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { usePageLists } from "../../lib/pages/open-page";
 import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
-import {
-  useMedia,
-  usePageDocument,
-  usePageLists,
-  useReviewedPageContent,
-} from "../../lib/pages/pages";
+import { useMedia, usePageDocument, useReviewedPageContent } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { spaceChanged } from "../../lib/query/space-changes";
 import { useSpaceRpc } from "../../lib/query/space-rpc";

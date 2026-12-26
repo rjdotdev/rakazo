@@ -114,7 +114,7 @@ beforeEach(async () => {
   session = createPageSession();
   session.comments.attach({
     chat: { botId: "bot-1", faces: [{ id: "bot-1", color: "#000000" }] },
-    waiting: draftPageComments(KEY),
+    waiting: draftPageComments(KEY)!,
   });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -123,7 +123,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  draftPageComments(KEY).clear();
+  draftPageComments(KEY)!.clear();
   container.remove();
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -290,7 +290,7 @@ it("keeps the words of a comment whose part is gone, and moves it to the part pi
   expect(container.textContent).toContain("A commented part changed.");
   expect(button("Send")!.disabled).toBe(true);
 
-  await act(async () => draftPageComments(KEY).pickAgain(readDraftCitations(KEY)![0]!));
+  await act(async () => draftPageComments(KEY)!.pickAgain(readDraftCitations(KEY)![0]!));
   await pick(20);
   expect(box()!.value).toBe("Shorter");
   await submit();
@@ -319,7 +319,7 @@ it("shows which comment lost its part when a send fails with the page closed", a
   const chat = createRoot(document.createElement("div"));
   await act(async () => chat.render(<Chat />));
   await act(() => send.refollow({ pageId: "p1", spots: [spot(0)] }));
-  expect(draftPageComments(KEY).get().citations).toMatchObject([
+  expect(draftPageComments(KEY)!.get().citations).toMatchObject([
     { comment: "Shorter", lost: true },
   ]);
   await act(async () => chat.unmount());

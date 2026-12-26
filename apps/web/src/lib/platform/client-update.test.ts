@@ -1,3 +1,4 @@
+import { createWaitingPageComments } from "@rakazo/core";
 import type { Deferred } from "@rakazo/core/test-async";
 import { deferred, flush } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import {
   writeComposerDraft,
   writeDraftCitations,
 } from "../composer/composer-draft";
+import { startPageCommentCode } from "../pages/page-comments";
 import type { ClientUpdateDeps } from "./client-update";
 import {
   CLIENT_UPDATE_CHECK_SPACING_MS,
@@ -296,7 +298,8 @@ describe("client updates", () => {
         blocksRequiredReload: composerBlocksRequiredReload,
       });
       if (kind === "text") writeComposerDraft("unsaved", "keep me", null);
-      else
+      else {
+        startPageCommentCode({ createWaitingPageComments } as never);
         writeDraftCitations("unsaved", [
           {
             page: { id: "p1", title: "Plan" },
@@ -305,6 +308,7 @@ describe("client updates", () => {
             comment: "Later",
           },
         ]);
+      }
       try {
         reply(426);
         await flush();

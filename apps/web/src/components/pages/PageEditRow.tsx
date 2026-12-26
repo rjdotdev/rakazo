@@ -1,10 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { pageEditProgress } from "@rakazo/core";
+import { pageEditProgress, plainTextFromMarkdown } from "@rakazo/core";
 import { BotAvatar } from "@rakazo/ui-web";
 import type { ReactNode } from "react";
 import { useRef, useSyncExternalStore } from "react";
 import type { PageSession } from "../../lib/pages/pages";
-import { FALLBACK_BOT_COLOR, previewMessageText } from "../../pages/shell/chat/chat-shared";
 import { Shimmer } from "../ai/primitives";
 
 /** The open page's message box, under what became of the comments sent from it. */
@@ -36,15 +35,16 @@ export function PageEditRow({
       <div role="status">
         {shown ? (
           <div className="flex items-center gap-2 px-2 pb-1.5 pt-1 text-body-sm text-muted-foreground">
-            <BotAvatar
-              avatarSet={face?.avatarSet}
-              color={face?.color ?? FALLBACK_BOT_COLOR}
-              identity={botId}
-              size={20}
-            />
+            {face ? (
+              <BotAvatar avatarSet={face.avatarSet} color={face.color} identity={botId} size={20} />
+            ) : null}
             {reply ? (
               <span className="line-clamp-2 min-w-0" dir="auto">
-                {previewMessageText(reply)}
+                {reply.blocks
+                  .flatMap((block) =>
+                    block.kind === "text" ? [plainTextFromMarkdown(block.text)] : [],
+                  )
+                  .join(" ")}
               </span>
             ) : run?.status.startsWith("waiting") ? (
               t`Waiting for your answer in the chat`

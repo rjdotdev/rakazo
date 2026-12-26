@@ -21,6 +21,7 @@ vi.mock("../../../components/billing/SubscriptionGate", () => ({
   useBilling: () => ({ status: billing.status, showPlans: () => {} }),
 }));
 
+import "../../../components/pages/start-page-comments";
 import { dictation } from "../../../lib/calls/dictation";
 import {
   composerHoldsUnsavedWork,

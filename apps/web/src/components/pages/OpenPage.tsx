@@ -14,18 +14,20 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import {
+  askPageBot,
+  pageAskChat,
+  useOpenedPage,
+  usePageLists,
+  usePageSourceReader,
+} from "../../lib/pages/open-page";
 import { pageHeader } from "../../lib/pages/page-header";
 import { usePageStateSaver } from "../../lib/pages/page-state";
 import type { PageSession } from "../../lib/pages/pages";
 import {
-  askPageBot,
   PAGE_PARAM,
-  pageAskChat,
   useMedia,
-  useOpenedPage,
   usePageDocument,
-  usePageLists,
-  usePageSourceReader,
   useReviewedPageContent,
 } from "../../lib/pages/pages";
 import { useSave, useSpaceQueries } from "../../lib/query/query";

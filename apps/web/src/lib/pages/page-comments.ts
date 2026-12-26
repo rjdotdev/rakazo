@@ -1,5 +1,8 @@
 import type { BotAvatarSet, Run, ThreadMessage } from "@rakazo/contracts";
-import type { WaitingPageCommentStore } from "@rakazo/core";
+import type { createWaitingPageComments, WaitingPageCommentStore } from "@rakazo/core";
+import { useSyncExternalStore } from "react";
+import type { PageCommentSend } from "../../pages/shell/composer/PageCommentSend";
+import type { PageCommentPill } from "../../pages/shell/composer/page-comment-pill";
 
 export type PageCommentFace = { id: string; color: string; avatarSet?: BotAvatarSet };
 
@@ -40,6 +43,22 @@ function createListeners() {
     },
   };
 }
+
+type PageCommentCode = {
+  createWaitingPageComments: typeof createWaitingPageComments;
+  PageCommentPill: typeof PageCommentPill;
+  PageCommentSend: typeof PageCommentSend;
+};
+let code: PageCommentCode | undefined;
+const started = createListeners();
+
+/** Only an open page can be commented on or quoted, so the code for both arrives with the first. */
+export function startPageCommentCode(next: PageCommentCode) {
+  code = next;
+  started.emit();
+}
+export const pageCommentCode = () => code;
+export const usePageCommentCode = () => useSyncExternalStore(started.subscribe, pageCommentCode);
 
 /** How the open page and the chat's composer share the comments waiting between them. */
 export function createPageComments() {

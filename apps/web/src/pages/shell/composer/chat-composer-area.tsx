@@ -16,19 +16,20 @@ import {
 } from "@rakazo/core";
 import { Button, toast } from "@rakazo/ui-web";
 import type { ComponentProps } from "react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "../../../components/ErrorBoundary";
 import { forwardComposerOffers } from "../../../lib/composer/composer-draft";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
+import { usePageCommentCode } from "../../../lib/pages/page-comments";
 import { lazyComponent } from "../../../lib/platform/preload-recovery";
 import { useMemberLimits } from "../../../lib/spaces/space-policy";
 import type { Panel } from "../right-panel-state";
 import type { SettingsSection } from "../shell-overlay-url";
 import { Composer } from "./composer";
 import { DiagnoseReply } from "./diagnose-reply";
+import type { PageCommentSendHandle } from "./PageCommentSend";
 import type { useComposerActions } from "./use-composer-actions";
 import { useModelSignInRecovery } from "./use-model-sign-in-recovery";
-import { usePageCommentSend } from "./use-page-comment-send";
 
 const ComposerModelPicker = lazyComponent(() =>
   import("./composer-model-picker").then((module) => module.ComposerModelPicker),
@@ -126,30 +127,9 @@ export function ChatComposerArea({
     () => (acceptsOffers ? forwardComposerOffers(chatKey, draftKey) : undefined),
     [chatKey, draftKey, acceptsOffers],
   );
-  const pageComments = usePageCommentSend({
-    draftKey,
-    chat: !acceptsOffers
-      ? null
-      : inGroup
-        ? groupId
-          ? { groupId }
-          : null
-        : active
-          ? { botId: active.id }
-          : null,
-    faces: (inGroup
-      ? (activeSnapshot?.members ?? activeGroup?.members ?? []).map((member) => ({
-          ...member,
-          id: member.botId,
-        }))
-      : active
-        ? [active]
-        : []
-    ).map(({ id, color, avatarSet }) => ({ id, color, avatarSet })),
-    snapshot: activeSnapshot,
-    rpc: composer.transcriptProps.rpc,
-    onError: composer.setSendError,
-  });
+  const pageComments = useRef<PageCommentSendHandle>(null);
+  const [askingToSend, setAskingToSend] = useState(false);
+  const PageCommentSend = usePageCommentCode()?.PageCommentSend;
   if (!active && !activeGroup) return null;
   const { replyTarget } = composer;
   const authorOf = (message: ThreadMessage) =>
@@ -171,7 +151,7 @@ export function ChatComposerArea({
   };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
     const [mentions, clientNonce, imageHandling, pageEdit] = rest;
-    if (!(await pageComments.allow(pageEdit, mentions))) return false;
+    if (pageEdit && !(await pageComments.current?.allow(pageEdit, mentions))) return false;
     if (isDiagnoseCommand(text) && !composer.activePendingAttachments.length) {
       setDiagnosing(true);
       return true;
@@ -184,9 +164,9 @@ export function ChatComposerArea({
         clientNonce,
         imageHandling,
         pageEdit,
-        (error) => pageComments.failed(clientNonce, error),
+        (error) => pageComments.current?.failed(clientNonce, error),
       );
-      if (!sent && pageEdit) void pageComments.refollow(pageEdit);
+      if (!sent && pageEdit) void pageComments.current?.refollow(pageEdit);
       return sent;
     }
     if (pageEdit) {
@@ -223,6 +203,36 @@ export function ChatComposerArea({
         <div className="pointer-events-auto bg-background px-6 pb-2 text-center text-body-sm text-destructive">
           <Trans>Teaching in progress. Stop teaching before sending a new message.</Trans>
         </div>
+      ) : null}
+      {PageCommentSend ? (
+        <PageCommentSend
+          ref={pageComments}
+          onAsking={setAskingToSend}
+          draftKey={draftKey}
+          chat={
+            !acceptsOffers
+              ? null
+              : inGroup
+                ? groupId
+                  ? { groupId }
+                  : null
+                : active
+                  ? { botId: active.id }
+                  : null
+          }
+          faces={(inGroup
+            ? (activeSnapshot?.members ?? activeGroup?.members ?? []).map((member) => ({
+                ...member,
+                id: member.botId,
+              }))
+            : active
+              ? [active]
+              : []
+          ).map(({ id, color, avatarSet }) => ({ id, color, avatarSet }))}
+          snapshot={activeSnapshot}
+          rpc={composer.transcriptProps.rpc}
+          onError={composer.setSendError}
+        />
       ) : null}
       <Composer
         key={draftKey}
@@ -276,7 +286,7 @@ export function ChatComposerArea({
         onRunErrorPresented={composer.handleRunErrorPresented}
         onDismissError={composer.dismissComposerError}
         onRetryRun={composer.retryRun}
-        sending={composer.sending || composer.stopping || pageComments.asking}
+        sending={composer.sending || composer.stopping || askingToSend}
         stopping={composer.stopping}
         fileInputRef={composer.fileInputRef}
         onAttachmentPick={composer.onAttachmentPick}

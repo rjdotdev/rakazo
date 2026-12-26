@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import type { PageCitation } from "./page-citations.js";
+import { citationKey, pageCitationText, pagePickKey } from "./page-citations.js";
 import {
   followPageComments,
   pageComment,
@@ -10,9 +12,7 @@ import {
   pageScrollTop,
   withPageComment,
 } from "./page-comments.js";
-import { changedPageMarks, pagePickKey } from "./page-spots.js";
-import type { PageCitation } from "./review.js";
-import { citationKey, pageCitationText } from "./review.js";
+import { changedPageMarks } from "./page-spots.js";
 
 const mark = (start: number, end: number, hash: string, name = "Text") => ({
   start,

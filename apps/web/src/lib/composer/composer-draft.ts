@@ -2,10 +2,10 @@ import type { ComposerMentionBinding, PageCitation, WaitingPageCommentStore } fr
 import {
   composerDraftKey,
   createKeyedListeners,
-  createWaitingPageComments,
   legacyBotDraftKey,
   validateComposerMentionBindings,
 } from "@rakazo/core";
+import { pageCommentCode } from "../pages/page-comments";
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = "rakazo.composerDraft.";
 const COMPOSER_BINDINGS_STORAGE_PREFIX = "rakazo.composerBindings.";
@@ -34,11 +34,15 @@ const acceptedListeners = new Map<string, Set<(text: string) => void>>();
 // Keep quoted page content in this tab only, including while another chat is open.
 const waitingComments = new Map<string, WaitingPageCommentStore>();
 
-/** What waits about pages in one chat's composer: comments on their parts, and quotes from them. */
-export function draftPageComments(key: string): WaitingPageCommentStore {
+/**
+ * What waits about pages in one chat's composer: comments on their parts, and quotes from them.
+ * There is none until a page was opened.
+ */
+export function draftPageComments(key: string): WaitingPageCommentStore | undefined {
   let store = waitingComments.get(key);
-  if (!store) {
-    store = createWaitingPageComments(() => key !== "" && !chatWasDeleted(key));
+  const create = pageCommentCode()?.createWaitingPageComments;
+  if (!store && create) {
+    store = create(() => key !== "" && !chatWasDeleted(key));
     waitingComments.set(key, store);
   }
   return store;
@@ -50,7 +54,7 @@ export function readDraftCitations(key: string): readonly PageCitation[] | undef
 }
 
 export function writeDraftCitations(key: string, quotes: readonly PageCitation[]) {
-  draftPageComments(key).setCitations(quotes);
+  draftPageComments(key)?.setCitations(quotes);
 }
 
 const replacedDrafts = createKeyedListeners<string>();

@@ -1,25 +1,23 @@
 import { Plural, useLingui } from "@lingui/react/macro";
 import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
-import { citationKey } from "@rakazo/core";
+import { citationKey, isPageComment } from "@rakazo/core";
 import { Button, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import { Input } from "@rakazo/ui-web/components/ui/input";
 import { MessageCircle, X } from "lucide-react";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useOpenPage, usePageSession } from "../../../lib/pages/pages";
-import type { usePageCitations } from "./use-page-citations";
+import { useDraftPageComments } from "./use-page-citations";
 
 /** The comments on a page that go with the next message, each to edit or take back. */
-export function PageCommentPill({
-  items,
-  edit,
-  remove,
-  dropEmpty,
-  disabled,
-}: ReturnType<typeof usePageCitations>["comments"] & { disabled: boolean }) {
+export function PageCommentPill({ draftKey, disabled }: { draftKey: string; disabled: boolean }) {
   const { t } = useLingui();
   const session = usePageSession();
   const openPage = useOpenPage();
   const [open, setOpen] = useState(false);
+  const waiting = useDraftPageComments(draftKey)!;
+  const items = useSyncExternalStore(waiting.subscribe, waiting.get).citations.filter(
+    isPageComment,
+  );
   if (!items.length) return null;
   const lost = items.some((comment) => comment.lost);
   return (
@@ -27,7 +25,7 @@ export function PageCommentPill({
       <Popover
         open={open}
         onOpenChange={(next) => {
-          if (!next) dropEmpty();
+          if (!next) waiting.dropEmpty();
           setOpen(next);
         }}
       >
@@ -54,12 +52,12 @@ export function PageCommentPill({
                     aria-label={t`Comment on: ${excerpt}`}
                     value={comment.comment ?? ""}
                     maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
-                    onChange={(event) => edit(comment, event.target.value)}
+                    onChange={(event) => waiting.reword(comment, event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key !== "Enter") return;
                       event.preventDefault();
                       if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                      dropEmpty();
+                      waiting.dropEmpty();
                       setOpen(false);
                     }}
                   />
@@ -68,7 +66,7 @@ export function PageCommentPill({
                     size="icon-sm"
                     aria-label={t`Remove comment: ${excerpt}`}
                     className="shrink-0 text-muted-foreground"
-                    onClick={() => remove(comment)}
+                    onClick={() => waiting.remove(comment)}
                   >
                     <X />
                   </Button>
@@ -80,7 +78,7 @@ export function PageCommentPill({
                     className="self-start"
                     onClick={() => {
                       setOpen(false);
-                      session?.comments.get()?.waiting.pickAgain(comment);
+                      waiting.pickAgain(comment);
                       if (session?.dock.get().page?.id !== comment.page.id)
                         openPage(comment.page.id);
                     }}

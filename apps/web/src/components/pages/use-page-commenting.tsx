@@ -23,6 +23,7 @@ import { useEventListener } from "../../lib/use-event-listener";
 import { isApplePlatform, primaryModifier } from "../../pages/shell/shell-shortcuts";
 import { PageCommentLayer } from "./PageCommentLayer";
 import { PageCommentToggle } from "./PageCommentToggle";
+import "./start-page-comments";
 
 const NO_MARKS: readonly PageMark[] = [];
 const NO_PLACES: ReadonlyMap<string, PageRect | null> = new Map();

@@ -12,15 +12,9 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { DownloadPdfButton } from "../components/pages/DownloadPdfButton";
 import { PageDrawing, usePageDrawing } from "../components/pages/PageDrawing";
 import { PageNotice } from "../components/pages/PageNotice";
+import { askPageBot, pageAskChat, usePageLists, usePageSourceReader } from "../lib/pages/open-page";
 import { usePageStateSaver } from "../lib/pages/page-state";
-import {
-  askPageBot,
-  pageAskChat,
-  usePageDocument,
-  usePageLists,
-  usePageSourceReader,
-  useReviewedPageContent,
-} from "../lib/pages/pages";
+import { usePageDocument, useReviewedPageContent } from "../lib/pages/pages";
 import { useSpaceQueries } from "../lib/query/query";
 import { spaceChanged } from "../lib/query/space-changes";
 import { SpaceRpcProvider, useSpaceRpc } from "../lib/query/space-rpc";

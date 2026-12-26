@@ -5,7 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RpcClient } from "../query/rpc";
-import { usePageSourceReader } from "./pages";
+import { usePageSourceReader } from "./open-page";
 
 afterEach(() => {
   vi.unstubAllGlobals();
