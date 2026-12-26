@@ -492,6 +492,11 @@ describe("one card of a list, however the page draws it", () => {
       "const Callout = ({ person }) => <Section heading={person.name}><Text>{person.role}</Text></Section>;",
     ),
     "a condition around the list": listPage(`{open && ${cards("team")}}`),
+    "or nothing": listPage(cards("(team ?? [])")),
+    "handed to a component": listPage(
+      "<People people={team} />",
+      `const People = ({ people }) => ${cards("people")};`,
+    ),
   };
   const NOT_FOLLOWED: Record<string, string> = {
     filtered: listPage(cards("team.filter((person) => person.active)")),
@@ -506,13 +511,8 @@ describe("one card of a list, however the page draws it", () => {
       "  return (",
       "  const shown = useMemo(() => team.filter((p) => open || p.active), [open]);\n  return (",
     ),
-    "or nothing": listPage(cards("(team ?? [])")),
     "filtered, in a condition": listPage(`{open && ${cards("team.filter((p) => p.active)")}}`),
     "one of two orders": listPage(cards("(open ? team : team.toReversed())")),
-    "handed to a component": listPage(
-      "<People people={team} />",
-      `const People = ({ people }) => ${cards("people")};`,
-    ),
     "handed on as props": listPage(
       "<People people={team.filter((p) => p.active)} />",
       `function People(props) { return ${cards("props.people")}; }`,
@@ -682,8 +682,10 @@ describe("a block that a component or a condition draws", () => {
       ok: true,
     });
     const removed = source.replace(use, "");
-    expect(await checked(source, removed)).toMatchObject({ ok: false });
-    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok: false });
+    // Only what holds nothing but the block goes with it.
+    const ok = use.startsWith("<>") || use === "{costs}";
+    expect(await checked(source, removed)).toMatchObject({ ok });
+    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok });
     expect(await checked(source, source.replace(use, "<Callout>Paid</Callout>"))).toMatchObject({
       ok: false,
     });
@@ -735,7 +737,8 @@ describe("code that a page draws in several places", () => {
     const nested = `${DAY}const Outer = () => <Day text="Mon" />;\n`;
     expect(await names(listPage("<Outer /><Outer />", nested))).not.toContain("Section");
     const held = listPage("{open && note}{!open && note}", "const note = <Section>Hi</Section>;\n");
-    expect(await names(held)).not.toContain("Section");
+    // What uses it is no element, so a click has nothing else to pick.
+    expect(await names(held)).toContain("Section");
     const each = listPage(
       "<Grid>{team.map((p) => <Day key={p.name} text={p.role} />)}</Grid>",
       DAY,

@@ -25,7 +25,10 @@ export function pageEditOutside(problem: {
   shared: readonly string[];
   outside: readonly string[];
   copies?: "entry" | "unknown";
+  inPlace?: readonly string[];
 }): string {
+  if (problem.inPlace?.length)
+    return `This code changes a value it did not make, which other parts of the page may show too: ${problem.inPlace.join("; ")}. ${NOT_SAVED} Make a new value in the commented code instead: [...list].sort(...), new Date(day), or in reduce ({ ...all, [key]: value }). ${OR_ASK}`;
   const shared = problem.shared.length
     ? [
         `This changes ${problem.shared.join(", ")}, which other parts of the page use too.`,

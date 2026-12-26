@@ -1,9 +1,8 @@
 import type { PageMark } from "@rakazo/contracts";
 import { fingerprint } from "./fingerprint.js";
-import { readPageCards } from "./page-cards.js";
 import { readPageNames } from "./page-names.js";
 import type { PageRead } from "./page-open.js";
-import { readPage } from "./page-open.js";
+import { readPage, withCards } from "./page-open.js";
 import { elementName, rangeOf, readPageTree } from "./page-source.js";
 
 const FIELDS = new Set(["title", "summary"]);
@@ -17,7 +16,8 @@ type ElementMark = {
 
 /**
  * The mark of each element that has a place of its own, with those of the title and summary written
- * on a Page. What a component used in several places draws has none: a comment goes to its use.
+ * on a Page. What a component used as an element in several places draws has none: a comment goes to
+ * its use.
  */
 function elementMarks({ tree, isShared, cardsOf }: PageRead): ElementMark[] {
   const { source } = tree;
@@ -66,7 +66,7 @@ export async function markPageSource(
   await rest();
   const names = tree && (await readPageNames(tree));
   await rest();
-  const elements = names ? elementMarks({ ...names, ...readPageCards(names) }) : [];
+  const elements = names ? elementMarks(withCards(names)) : [];
   if (!elements.length) return null;
   const text = (attribute: string, mark: PageMark) =>
     ` ${attribute}="${mark.start}:${mark.end}:${mark.hash}:${mark.name}"`;

@@ -206,6 +206,21 @@ it("names what a save would change outside the commented parts", async () => {
   );
 });
 
+it("says how to do a change in place without reaching other parts", async () => {
+  const source = SOURCE.replace("const App", "const days = [3, 1];\nconst App").replace(
+    "Review on Monday.",
+    "{days[0]}",
+  );
+  const { save } = await commentTurn([], {
+    versions: [source],
+    spots: [await spotOf("<Text>Ship", source)],
+  });
+  const sorted = change("Ship on Friday.", "{days.sort().join()}");
+  expect(await save(sorted)).toMatchObject(refusal("days.sort(). Nothing was saved. Make a new"));
+  const copied = change("Ship on Friday.", "{[...days].sort().join()}");
+  expect(await save(copied)).toMatchObject({ version: 2 });
+});
+
 const CARDS = `const team = [
   { name: "Ana", role: "Lead" },
   { name: "Ben", role: "Engineer" },

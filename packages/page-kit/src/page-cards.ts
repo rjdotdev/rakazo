@@ -1,3 +1,4 @@
+import type { Binding } from "@babel/traverse";
 import { fingerprint } from "./fingerprint.js";
 import type { PageNames } from "./page-names.js";
 import {
@@ -7,17 +8,13 @@ import {
   memberKey,
   propertyKey,
   propertyValue,
+  valueKeys,
 } from "./page-names.js";
 import type { Node, NodeOf } from "./page-source.js";
+import type { FunctionNode, PageWrites } from "./page-writes.js";
+import { isFunction } from "./page-writes.js";
 
-type FunctionNode = NodeOf<
-  "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration"
->;
 type CallNode = NodeOf<"CallExpression">;
-const isFunction = (node: Node | undefined): node is FunctionNode =>
-  node?.type === "ArrowFunctionExpression" ||
-  node?.type === "FunctionExpression" ||
-  node?.type === "FunctionDeclaration";
 
 /** The cards a block draws from a list that is written out and used nowhere else. */
 export type Cards = {
@@ -45,49 +42,61 @@ export function readPageCards({
   readsOf,
   bindingOf,
   sourceOf,
-}: PageNames): PageCards {
+  writesOf,
+  handsOn,
+}: PageNames & PageWrites): PageCards {
   const { parents } = tree;
+  const textOf = (node: Node) => tree.source.slice(node.start!, node.end!);
   const page = tree.file.program;
-  const isDefault = (node: Node) => parents.get(node)?.type === "ExportDefaultDeclaration";
+  function isDefault(node: Node): boolean {
+    const parent = parents.get(node);
+    if (parent?.type !== "ExportSpecifier") return parent?.type === "ExportDefaultDeclaration";
+    return textOf(parent.exported).replace(/['"]/g, "") === "default";
+  }
   const isMap = (call: Node | undefined, fn: Node) =>
     isCall(call) &&
     call.arguments[0] === fn &&
     isMember(call.callee) &&
     memberKey(call.callee) === "map";
-  const isMemo = (call: Node | undefined): call is CallNode =>
+  const isCallOf = (call: Node | undefined, name: string): call is CallNode =>
     isCall(call) &&
     (isMember(call.callee)
-      ? memberKey(call.callee) === "useMemo"
-      : call.callee.type === "Identifier" && call.callee.name === "useMemo");
+      ? memberKey(call.callee) === name
+      : call.callee.type === "Identifier" && call.callee.name === name);
 
   /**
    * The function that draws a node, or the page itself, by way of the constants that hold it.
    * Undefined when it may be drawn several times: in a loop, or through a name used twice.
    */
   function drawnIn(node: Node): FunctionNode | typeof page | undefined {
-    let isListed = false;
     const seen = new Set<Node>();
     for (let at = parents.get(node); at; at = parents.get(at)) {
       if (isFunction(at)) return at;
       if (seen.has(at) || /^For|WhileStatement$|Method$/.test(at.type)) return undefined;
       seen.add(at);
-      // An entry of a list has no name of its own, so what reads the list says nothing about it.
-      isListed ||= at.type === "ArrayExpression";
       const uses = usesOf(at);
-      if (!uses?.length || (isListed && uses.length > 1)) continue;
+      if (!uses?.length) continue;
       if (uses.length > 1) return undefined;
       at = uses[0]!;
     }
     return page;
   }
   /** What a function is declared with: itself, or the constant that holds it. */
-  function declarationOf(fn: FunctionNode): Node | undefined {
+  function declarationOf(fn: Node): Node | undefined {
     const parent = parents.get(fn);
     if (fn.type === "FunctionDeclaration") return fn;
     return parent?.type === "VariableDeclarator" ? parent : undefined;
   }
+  /** A component, or what `React.memo` makes of it, under the name that is used. */
+  function remembered(fn: Node): Node {
+    const holder = declarationOf(fn);
+    const [use, second] = holder ? readsOf(holder) : [fn];
+    const call = use && parents.get(use);
+    return !second && isCallOf(call, "memo") && call.arguments[0] === use ? call : fn;
+  }
   /** The one place where a function is used to draw something. */
-  function siteOf(fn: FunctionNode): Site | undefined {
+  function siteOf(inner: FunctionNode): Site | undefined {
+    const fn = remembered(inner);
     if (isDefault(fn)) return { at: page, each: false };
     const holder = declarationOf(fn);
     const [use, second] = holder ? readsOf(holder) : [fn];
@@ -96,7 +105,8 @@ export function readPageCards({
     const outer = parents.get(use)!;
     if (outer.type === "JSXOpeningElement") return { at: parents.get(outer)!, each: false };
     if (isMap(outer, use)) return { at: outer, each: true };
-    const isCalled = isCall(outer) && (outer.callee === use || (use === fn && isMemo(outer)));
+    const isCalled =
+      isCall(outer) && (outer.callee === use || (use === fn && isCallOf(outer, "useMemo")));
     return isCalled ? { at: outer, each: false } : undefined;
   }
 
@@ -108,25 +118,53 @@ export function readPageCards({
     return site.at === page || isDrawnOnce(site.at, [...seen, fn]);
   }
 
-  /** Whether code belongs to a component drawn in several places, so to none of them alone. */
+  /** Whether code belongs to a component whose elements stand in several places. */
   function isShared(node: Node): boolean {
     const fn = drawnIn(node);
-    if (!fn || fn === page) return !fn;
-    const holder = declarationOf(fn as FunctionNode);
+    if (!fn || !isFunction(fn)) return false;
+    const holder = declarationOf(remembered(fn));
     if (!holder) return isShared(fn);
-    const site = siteOf(fn as FunctionNode);
-    if (!site) return readsOf(holder).length > 1;
+    const site = siteOf(fn);
+    if (!site) {
+      const uses = readsOf(holder);
+      return uses.length > 1 && uses.every((use) => parents.get(use)?.type === "JSXOpeningElement");
+    }
     if (site.at === page) return false;
-    return site.each ? isShared(site.at) : !isDrawnOnce(site.at);
+    return site.at.type === "JSXElement" ? !isDrawnOnce(site.at) : isShared(site.at);
   }
 
-  /** Whether the function that draws the cards sees an entry and its number, not the list. */
-  const seesEntryOnly = (fn: Node) =>
-    isFunction(fn) &&
-    fn.params.length < 3 &&
-    fn.params.every((item) => item.type !== "RestElement") &&
-    (fn.type === "ArrowFunctionExpression" ||
-      !tree.source.slice(fn.start!, fn.end!).includes("arguments"));
+  const isKey = (node: Node) => {
+    for (let at: Node | undefined = node; at && !isFunction(at); at = parents.get(at))
+      if (at.type === "JSXAttribute") return at.name.name === "key";
+    return false;
+  };
+  /** Whether each card is drawn from its own entry alone, and nothing else gets that entry. */
+  function drawsEntryOnly(fn: FunctionNode): boolean {
+    const [, number, list] = fn.params;
+    if (list || fn.params.some((item) => item.type === "RestElement")) return false;
+    if (fn.type !== "ArrowFunctionExpression" && /\barguments\b/.test(textOf(fn))) return false;
+    if (number) {
+      const binding = number.type === "Identifier" ? bindingOf(number) : undefined;
+      // As a key the number draws nothing.
+      if (!binding?.constant || !binding.referencePaths.every(({ node }) => isKey(node)))
+        return false;
+    }
+    return !writesOf([fn]).length && !handsOn(fn);
+  }
+
+  /** What a component used once is handed under a name that is read once, or undefined. */
+  function handed(binding: Binding, node: Node): Node | undefined {
+    const fn = binding.scope.block;
+    const element = isFunction(fn) ? siteOf(fn)?.at : undefined;
+    if (!isFunction(fn) || element?.type !== "JSXElement") return undefined;
+    if (!binding.constant || binding.referencePaths.length !== 1) return undefined;
+    const [props] = fn.params;
+    const key = isMember(node) ? memberKey(node) : props && keyIn(props, binding.identifier.name);
+    const { attributes } = element.openingElement;
+    const own = attributes.filter((item) => item.type !== "JSXAttribute" || item.name.name === key);
+    const value = own.length === 1 && own[0]?.type === "JSXAttribute" ? own[0].value : undefined;
+    return value?.type === "JSXExpressionContainer" ? value.expression : undefined;
+  }
 
   /** The literal that a name or property stands for, when a list it gives is used only there. */
   function literalOf(node: Node | null | undefined, seen: readonly Node[] = []): Node | undefined {
@@ -139,8 +177,18 @@ export function readPageCards({
         return node.elements.every((item) => item && item.type !== "SpreadElement")
           ? node
           : undefined;
+      case "LogicalExpression":
+        return node.operator !== "&&" &&
+          node.right.type === "ArrayExpression" &&
+          !node.right.elements.length
+          ? inner(node.left)
+          : undefined;
       case "MemberExpression":
       case "OptionalMemberExpression":
+        if (node.object.type === "Identifier") {
+          const props = bindingOf(node.object);
+          if (props?.kind === "param") return inner(handed(props, node));
+        }
         return part(inner(node.object), memberKey(node));
       case "CallExpression":
       case "OptionalCallExpression":
@@ -148,6 +196,7 @@ export function readPageCards({
       case "Identifier": {
         const binding = bindingOf(node);
         const from = binding?.path.node;
+        if (binding?.kind === "param") return inner(handed(binding, node));
         if (!binding?.constant || from?.type !== "VariableDeclarator") return undefined;
         if (from.id.type === "ObjectPattern") {
           const own = from.id.properties.find((item) => boundNames(item).includes(node.name));
@@ -165,16 +214,17 @@ export function readPageCards({
   function part(object: Node | undefined, key: string | undefined): Node | undefined {
     if (!object || key === undefined) return undefined;
     const isEntry = parents.get(parents.get(object)!) === tree.data;
-    const found = propertyValue(object, isEntry && key === "value" ? "snapshot" : key);
+    const keys = isEntry && key === "value" ? valueKeys(object) : [key];
+    const found = keys.length === 1 ? propertyValue(object, keys[0]!) : undefined;
     if (found?.type !== "ArrayExpression") return found;
     return usesOf(parents.get(found)!)?.length === 1 ? found : undefined;
   }
 
   function cardsOf(element: Node): Cards | undefined {
     const fn = drawnIn(element);
-    if (!fn || !isFunction(fn) || !seesEntryOnly(fn)) return undefined;
+    if (!fn || !isFunction(fn)) return undefined;
     const site = siteOf(fn);
-    if (!site?.each || !isDrawnOnce(site.at)) return undefined;
+    if (!site?.each || !isDrawnOnce(site.at) || !drawsEntryOnly(fn)) return undefined;
     const { callee } = site.at as CallNode;
     const list = isMember(callee) ? literalOf(callee.object) : undefined;
     if (list?.type !== "ArrayExpression") return undefined;

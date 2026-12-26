@@ -1,10 +1,14 @@
 import type { OpenPage, PagePlace, PageRead } from "./page-open.js";
-import { covers, isSame, openPage } from "./page-open.js";
+import { covers, framesOf, isSame, openPage } from "./page-open.js";
 import type { Node, NodeOf, Range } from "./page-source.js";
 import { elementName, isNode, nodeFields, rangeOf } from "./page-source.js";
 
-/** Something outside the commented places that would change, or that new code was `added` to. */
-export type PageProblem = { node: Node; page: OpenPage; added?: Node };
+/**
+ * Something outside the commented places that would change, that new code was `added` to, or that
+ * open code `writes` to without having made it.
+ */
+export type PageProblem = { node: Node; page: OpenPage; added?: Node; writes?: Node };
+type Compared = { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[] };
 
 /** A word or a space that JSX draws. */
 type Word = Range & { type: "word"; text: string };
@@ -60,7 +64,25 @@ export function comparePages(
   before: PageRead,
   after: PageRead,
   places: readonly PagePlace[],
-): { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[] } {
+): Compared {
+  const result = compare(before, after, places);
+  if ("places" in result) return result;
+  // A block may also be removed together with what holds only it.
+  const frames = places.map((place) => framesOf(before, place));
+  if (frames.every((frame, index) => frame === places[index])) return result;
+  const framed = compare(before, after, frames);
+  if ("problems" in framed) return result;
+  const found = places.flatMap((place, index): [PagePlace, PagePlace][] => {
+    const now = framed.places.get(frames[index]!);
+    return now ? [[place, now]] : [];
+  });
+  const isGone = ([place, { start, end }]: [PagePlace, PagePlace]) =>
+    frames[places.indexOf(place)] === place ||
+    /^(?:null)?$/.test(after.tree.source.slice(start, end));
+  return found.every(isGone) ? { places: new Map(found) } : result;
+}
+
+function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]): Compared {
   const old = openPage(before, places);
   let moved: [place: PagePlace, now: Partial<PagePlace>][] = [];
   /** New code that has to belong to the places too, known once all of them are found. */
@@ -158,8 +180,13 @@ export function comparePages(
       if (start >= 0) found.push([items[start] as Slot, at, next]);
       at = next + run.length;
     }
-    for (const [slot, first, last] of found)
+    for (const [slot, first, last] of found) {
+      const isBlock = slot.spots.some((spot) => !spot.isEntry);
+      // What stands after a block in a list is found by its position.
+      if (parent.type === "ArrayExpression" && isBlock && last - first !== slot.was.length)
+        return differs(parent);
       settle(slot, now.slice(first, last), now[first - 1]?.end ?? startOfNow);
+    }
     return true;
   }
 
@@ -270,13 +297,19 @@ export function comparePages(
   const isSameData = sameParts(before.tree.data ?? program, from!, to!);
   if (!same(program, after.tree.file.program) || !isSameData) return { problems };
 
+  const pieces = new Map<PagePlace, Partial<PagePlace>>();
+  for (const [place, now] of moved) pieces.set(place, { ...pieces.get(place), ...now });
   const found = new Map<PagePlace, PagePlace>();
-  for (const [place, now] of moved) found.set(place, { ...place, ...found.get(place), ...now });
+  for (const [place, now] of pieces)
+    if (now.start !== undefined && (now.entries || !old.entries.has(place)))
+      found.set(place, { ...place, ...now });
   for (const place of places) {
     if (found.has(place)) continue;
-    // Its block was in something that only the commented places used.
+    // What is not found whole is now part of the commented block around it.
     const outer = [...found].find(([other]) => covers(other, place))?.[1];
-    if (outer) found.set(place, { start: outer.start, end: outer.end });
+    if (!outer) continue;
+    const { start, end } = outer;
+    found.set(place, { start, end, repeat: undefined, copy: undefined, entries: undefined });
   }
   const now = openPage(after, [...found.values()]);
   for (const { node, wasOwned } of asked) {
@@ -284,10 +317,12 @@ export function comparePages(
     const isUnused = now.ownership(node) === "unread" && (wasOwned || isData(after, node));
     if (!isUnused && !now.isOpen(node)) differs(node, undefined, now);
   }
-  for (const [node, thing] of after.changedInPlace(now.ranges)) {
-    const { start, end } = rangeOf(node);
-    const isNew = !before.tree.source.includes(after.tree.source.slice(start, end));
-    if (isNew && !now.isOpen(thing)) differs(thing, undefined, now);
+  const known = before.writesOf(old.open()).map(({ key }) => key);
+  for (const { node, root, key } of after.writesOf(now.open())) {
+    const at = known.indexOf(key);
+    if (at >= 0) known.splice(at, 1);
+    else if (problems.length < PROBLEMS_MAX)
+      problems.push({ node: root ?? node, page: now, writes: node });
   }
   return problems.length ? { problems } : { places: found };
 }

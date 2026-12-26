@@ -5,11 +5,12 @@ import { pageCollectionBindings } from "./compile.js";
 import type { PageProblem } from "./page-compare.js";
 import { comparePages } from "./page-compare.js";
 import { pageMarks } from "./page-marks.js";
-import { propertyKey } from "./page-names.js";
+import { isCall, isMember, propertyKey } from "./page-names.js";
 import type { OpenPage, PagePlace, PageRead } from "./page-open.js";
 import { covers, isSame, openPage, readPage } from "./page-open.js";
 import type { Node, Range } from "./page-source.js";
 import { childNodes, rangeOf } from "./page-source.js";
+import { isFunction } from "./page-writes.js";
 
 type PageEditCheck =
   | { ok: true; spots: Range[] }
@@ -22,6 +23,8 @@ type PageEditCheck =
       /** The code that would change draws every copy of a commented block; `entry` when the copy's
        * own list entry is known. */
       copies?: "entry" | "unknown";
+      /** Code that would change, in place, a value it did not make. */
+      inPlace?: string[];
     };
 
 const EXCERPT_MAX_LENGTH = 80;
@@ -40,9 +43,15 @@ function refusal(
 ): PageEditCheck {
   const shared = new Set<string>();
   const outside = new Set<string>();
+  const inPlace = new Set<string>();
   let copies: "entry" | "unknown" | undefined;
-  for (const { node, page, added } of problems) {
+  for (const { node, page, added, writes } of problems) {
     const { tree, usesOf, nameOf } = page.read;
+    if (writes) {
+      inPlace.add(excerpt(after, rangeOf(writes)));
+      if (usesOf(node)?.length) shared.add(nameOf(node));
+      continue;
+    }
     for (const place of places)
       if (!whole.includes(place) && covers(place, node))
         copies = copies === "entry" || entries.has(place) ? "entry" : "unknown";
@@ -55,7 +64,13 @@ function refusal(
     else if (value && !block) outside.add(nameOf(value));
     else outside.add(excerpt(tree.source, rangeOf(block ?? node)));
   }
-  return { ok: false, shared: [...shared], outside: [...outside], ...(copies ? { copies } : {}) };
+  return {
+    ok: false,
+    shared: [...shared],
+    outside: [...outside],
+    ...(copies ? { copies } : {}),
+    ...(inPlace.size ? { inPlace: [...inPlace] } : {}),
+  };
 }
 
 /** Whether `after` changes only the commented places of `before`, and where they stand then. */
@@ -75,18 +90,8 @@ export async function checkPageEdit(
 }
 
 /** The code and data that only the commented places use, outermost first. */
-function ownValues({ read, ranges, ownership }: OpenPage): Node[] {
-  const { data, file } = read.tree;
-  const found: Node[] = [];
-  const pending: Node[] = data ? [file.program, data] : [file.program];
-  for (let node = pending.pop(); node; node = pending.pop()) {
-    const here = node;
-    if (ranges.some((range) => covers(range, here))) continue;
-    if (ownership(here) === "owned") found.push(here);
-    else pending.push(...childNodes(here).reverse());
-  }
-  return found;
-}
+const ownValues = ({ ranges, open }: OpenPage) =>
+  open().filter((node) => !ranges.some((range) => covers(range, node)));
 
 /** The page's text outside the commented places and what belongs to them. */
 export async function outsidePageSpots(
@@ -118,6 +123,16 @@ export async function pageSpotValues(source: string, places: readonly PagePlace[
   return { own: own.slice(0, OWN_VALUES_MAX), entries };
 }
 
+/** Whether open code gives an entry of a list it draws to a part outside the commented places. */
+function handsRecordsOn(page: OpenPage, code: Node): boolean {
+  const { tree, handsOn } = page.read;
+  const parent = tree.parents.get(code);
+  const isPerEntry =
+    parent?.type === "ObjectProperty" || (isCall(parent) && isMember(parent.callee));
+  if (isPerEntry && isFunction(code) && handsOn(code, page.isOpen)) return true;
+  return childNodes(code).some((node) => handsRecordsOn(page, node));
+}
+
 /**
  * Where the page shows each list it declares, by its id there: only in the commented places, also
  * outside them, or nowhere by name, though a list that links to it may still show it.
@@ -126,12 +141,14 @@ export async function pageListUses(source: string, places: readonly PagePlace[])
   const uses = new Map<string, "inside" | "outside" | "unread">();
   const read = await readPage(source);
   const page = read && openPage(read, places);
+  const isPicked = page?.open().some((node) => handsRecordsOn(page, node));
   for (const id of Object.keys(pageCollectionBindings(source))) {
     const entry = read?.tree.data?.properties.findLast((item) => propertyKey(item) === id);
-    const reads = entry && read?.usesOf(entry);
+    // Whether a list is still loading says nothing about its records.
+    const reads = entry && read?.usesOf(entry, "status");
     if (!page || !reads) uses.set(id, "outside");
     else if (!reads.length) uses.set(id, "unread");
-    else uses.set(id, reads.every(page.isOpen) ? "inside" : "outside");
+    else uses.set(id, !isPicked && reads.every(page.isOpen) ? "inside" : "outside");
   }
   return uses;
 }

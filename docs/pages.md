@@ -42,9 +42,13 @@ else would change and asks. Answer yes and it goes ahead. It asks before it chan
 - numbers, text or data that another part of the page uses too
 - how one card of a list looks, when the same code draws the others. Its own text and numbers
   change without asking when the page shows the whole list once
-- a card of a list that the page filters, sorts, uses in several places or hands to a component
+- a card of a list that the page filters, sorts, numbers or uses in several places, or a card that
+  hands its entry on, such as to a panel that shows the one you clicked
+- a value in place that the part did not make itself, such as sorting a list without copying it
+- the tool of a live source whose date the page also shows
 - a component's code, or what it is given, when you picked something inside it
-- the frame or condition around a part. The part itself can go without asking
+- the frame or condition around a part, or a component around it. The part itself can go without
+  asking
 
 A component that the page shows in several places is commented on where it is used, so the others
 stay as they are.

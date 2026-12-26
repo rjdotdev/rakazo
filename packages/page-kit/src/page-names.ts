@@ -1,6 +1,6 @@
 import type { Binding, NodePath, Scope } from "@babel/traverse";
 import { PAGE_KIT_MODULE } from "./components.js";
-import type { Node, NodeOf, PageTree, Range } from "./page-source.js";
+import type { Node, NodeOf, PageTree } from "./page-source.js";
 
 /** Loads with the first page read. */
 async function loadTraverse() {
@@ -18,24 +18,26 @@ type Read = { path: string[]; node: Node };
 
 /** Kit names that read an entry of the page's data by the id they are given. */
 const READERS = new Set(["useSource", "useCollection", "WidgetPreview"]);
-/** List methods that change the list itself. */
-const CHANGES = /^(?:sort|reverse|push|pop|shift|unshift|splice|fill|copyWithin)$/;
+const STAMPS = new Set(["SourceStamp"]);
 /** Constants that only give another value a name; code that goes in circles ends there. */
 const MAX_HOPS = 20;
 
 /** Every name of a page and what reads it. */
 export type PageNames = {
   tree: PageTree;
-  /** What reads a named thing, apart from itself; undefined for a node that is not one. */
-  usesOf: (node: Node) => Node[] | undefined;
+  /**
+   * What reads a named thing, apart from itself; undefined for a node that is not one. Reads of a
+   * property called `except` are left out.
+   */
+  usesOf: (node: Node, except?: string) => Node[] | undefined;
   /** What reads the name a function or constant is declared with. */
   readsOf: (node: Node) => Node[];
+  /** What a node that reads a name reads; undefined for any other node. */
+  referenceOf: (node: Node) => Binding | undefined;
   /** The constant or parameter that a name stands for where it is used. */
   bindingOf: (node: NodeOf<"Identifier">, name?: string) => Binding | undefined;
   /** The entry of the page's data that a call reads. */
   sourceOf: (call: Node) => Node | undefined;
-  /** Code in these ranges that changes a named thing in place, for everyone who uses it. */
-  changedInPlace: (ranges: readonly Range[]) => [code: Node, thing: Node][];
   /** What a named thing is called when the page is explained. */
   nameOf: (node: Node) => string;
 };
@@ -67,6 +69,10 @@ export function propertyValue(object: Node | undefined, key: string): Node | und
   return found?.type === "ObjectProperty" ? found.value : undefined;
 }
 
+/** Where an entry of the page's data keeps what `useSource` gives as `value`. */
+export const valueKeys = (entry: Node | undefined) =>
+  ["value", "snapshot"].filter((key) => propertyValue(entry, key));
+
 /** The names a pattern gives values to. */
 export function boundNames(pattern: Node | null): string[] {
   switch (pattern?.type) {
@@ -95,15 +101,18 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
   const whole = new Set<Node>();
   const scopes = new Map<Node, Scope>();
   const missed = new Map<Binding, NodePath[]>();
+  const references = new Map<Node, Binding>();
   const readers: NodePath[] = [];
-  function isReader(path: NodePath, name: string): boolean {
+  const stamps = new Set<Node>();
+  /** Whether a name is one of these from the kit, which a page may import or not. */
+  function isKit(path: NodePath, name: string, names: ReadonlySet<string>): boolean {
     const binding = path.scope.getBinding(name);
-    if (!binding) return READERS.has(name);
+    if (!binding) return names.has(name);
     const { node, parent } = binding.path;
     if (parent.type !== "ImportDeclaration" || parent.source.value !== PAGE_KIT_MODULE)
       return false;
     if (node.type === "ImportNamespaceSpecifier") return true;
-    return node.type === "ImportSpecifier" && READERS.has(keyOf(node.imported, false) ?? "");
+    return node.type === "ImportSpecifier" && names.has(keyOf(node.imported, false) ?? "");
   }
   try {
     traverse(tree.file, {
@@ -119,9 +128,11 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
         if (member && path.parentPath?.parent.type === "JSXClosingElement") return;
         if (!member && !path.isReferencedIdentifier()) return;
         const binding = path.scope.getBinding(node.name);
+        if (binding) references.set(node, binding);
         if (binding && !binding.referencePaths.includes(path))
           missed.set(binding, [...(missed.get(binding) ?? []), path]);
-        if (isReader(path, node.name)) readers.push(path);
+        if (isKit(path, node.name, READERS)) readers.push(path);
+        if (isKit(path, node.name, STAMPS)) stamps.add(node);
       },
     });
   } catch {
@@ -177,18 +188,31 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     }
     return id?.type === "StringLiteral" ? id.value : undefined;
   }
+  /** Whether a source is given to a SourceStamp, which shows its date and state only. */
+  function isStamped(node: Node): boolean {
+    const attribute = parents.get(parents.get(node)!);
+    const opening = attribute?.type === "JSXAttribute" ? parents.get(attribute) : undefined;
+    return opening?.type === "JSXOpeningElement" && stamps.has(opening.name);
+  }
   const dataReads: Read[] = readers.flatMap((path) => {
     const outer = path.parentPath!;
     const id = sourceId(outer.node, path.node);
     if (id === undefined) return [{ path: [], node: path.node }];
-    return isCall(outer.node) ? follow(outer, [id]) : [{ path: [id], node: outer.node }];
+    if (!isCall(outer.node)) return [{ path: [id], node: outer.node }];
+    const keys = valueKeys(data ? propertyValue(data, id) : undefined);
+    return follow(outer, [id]).flatMap((read) => {
+      if (isStamped(read.node)) return [{ ...read, path: [id, "asOf"] }];
+      if (read.path[1] !== "value") return [read];
+      return (keys.length ? keys : ["snapshot"]).map((key) => ({
+        ...read,
+        path: [id, key, ...read.path.slice(2)],
+      }));
+    });
   });
   for (const entry of data?.properties ?? [])
     if (entry.type === "ObjectProperty" && propertyValue(entry.value, "widget"))
       // The Home Screen widget shows its entry too, outside the page.
       dataReads.push({ path: [propertyKey(entry) ?? ""], node: tree.file.program });
-  // `useSource` gives what an entry holds as its snapshot under the name `value`.
-  for (const { path } of dataReads) if (path[1] === "value") path[1] = "snapshot";
 
   const known = new Map<Named["root"], Read[]>([["data", dataReads]]);
   function readsAt(root: Named["root"]): Read[] {
@@ -199,11 +223,11 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     return found;
   }
 
-  /** An entry the host refreshes, links or shows elsewhere is read as a whole. */
+  /** An entry the host links or shows elsewhere is read as a whole. */
   const splits = (object: Node) =>
     !whole.has(object) &&
     (parents.get(parents.get(object)!) !== data ||
-      ["live", "widget", "collection"].every((key) => !propertyValue(object, key)));
+      ["widget", "collection"].every((key) => !propertyValue(object, key)));
 
   function declared(node: Node, name: string): Named[] {
     // Its own scope starts with its parameters, one of which may have the same name.
@@ -251,16 +275,20 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     for (let at: Node | undefined = node; at; at = parents.get(at)) if (at === outer) return true;
     return false;
   };
-  function usesOf(node: Node): Node[] | undefined {
+  function usesOf(node: Node, except?: string): Node[] | undefined {
     const things = named(node);
     if (!things.length) return undefined;
     return (
       things
-        .flatMap(({ root, path }) =>
-          readsAt(root).filter((read) =>
-            read.path.every((key, index) => index >= path.length || path[index] === key),
-          ),
-        )
+        .flatMap(({ root, path }) => {
+          // The tool that refreshes an entry gives all of it, its date and state too.
+          const own = root === "data" && path[1] === "live" ? path.slice(0, 1) : path;
+          return readsAt(root).filter(
+            (read) =>
+              read.path.every((key, index) => index >= own.length || own[index] === key) &&
+              (except === undefined || read.path[own.length] !== except),
+          );
+        })
         .map((read) => read.node)
         // A function that calls itself is not used by that.
         .filter((use) => !isWithin(use, node))
@@ -274,44 +302,21 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     const id = reader && sourceId(call, reader.node);
     return data && id !== undefined ? propertyValue(data, id) : undefined;
   }
-  /** The declaration, or the property in it, that a name or member stands for. */
-  function thingAt(node: Node): Node | undefined {
-    if (node.type === "Identifier") {
-      const from = bindingOf(node)?.path.node;
-      return from?.type === "VariableDeclarator" ? from : undefined;
-    }
-    const outer = isMember(node) ? thingAt(node.object) : undefined;
-    if (!outer || !isMember(node)) return undefined;
-    const given = outer.type === "VariableDeclarator" ? outer.init : outer;
-    const entry = given ? sourceOf(given) : undefined;
-    const key = memberKey(node) ?? "";
-    return (
-      propertyValue(entry ?? given ?? outer, entry && key === "value" ? "snapshot" : key) ?? outer
-    );
-  }
-  const changedInPlace: PageNames["changedInPlace"] = (ranges) =>
-    [...parents.keys()].flatMap((node): [Node, Node][] => {
-      if (!ranges.some(({ start, end }) => start <= node.start! && end >= node.end!)) return [];
-      let target: Node | undefined;
-      if (isCall(node) && isMember(node.callee) && CHANGES.test(memberKey(node.callee) ?? ""))
-        target = node.callee.object;
-      else if (node.type === "AssignmentExpression" && isMember(node.left)) target = node.left;
-      else if (node.type === "UpdateExpression" && isMember(node.argument)) target = node.argument;
-      const thing = target && thingAt(target);
-      return thing ? [[node, thing]] : [];
-    });
   function nameOf(node: Node): string {
     if (node.type === "VariableDeclarator" && node.id.type !== "Identifier")
       return boundNames(node.id).join(", ");
     const [thing] = named(node);
     if (!thing) return "";
     const { root, path } = thing;
-    const keys = path.filter((key, index) => root !== "data" || index !== 1 || key !== "snapshot");
-    return [...(root === "data" ? [] : [root.identifier.name]), ...keys].slice(0, 3).join(".");
+    const keys = path.filter(
+      (key, index) => root !== "data" || index !== 1 || !/^(?:snapshot|value)$/.test(key),
+    );
+    return [...(root === "data" ? [] : [root.identifier.name]), ...keys].join(".");
   }
   const readsOf = (node: Node) =>
     named(node).flatMap(({ root }) =>
       root === "data" ? [] : readPaths(root).map((read) => read.node),
     );
-  return { tree, usesOf, readsOf, bindingOf, sourceOf, changedInPlace, nameOf };
+  const referenceOf = (node: Node) => references.get(node);
+  return { tree, usesOf, readsOf, referenceOf, bindingOf, sourceOf, nameOf };
 }
