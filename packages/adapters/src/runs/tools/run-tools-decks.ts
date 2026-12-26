@@ -1,11 +1,13 @@
+import { isDeepStrictEqual } from "node:util";
 import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
-import type { Deck } from "@rakazo/contracts/deck";
+import type { Deck, DeckColors } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { placeDeck } from "@rakazo/core/deck/deck";
 import type { DeckPicture } from "@rakazo/core/deck/deck-file";
 import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
 import { deckSampleSvg } from "@rakazo/core/deck/deck-sample";
+import { conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
@@ -23,6 +25,8 @@ const SAMPLE_SLIDES = 2;
 /** Pixels of a picture's longer side in a sample: enough to look sharp, small enough for an SVG. */
 const SAMPLE_PICTURE_EDGE = 1_000;
 const REFUSED = "Nothing was sent. Fix these and call make_deck again.";
+/** What a change adds to the name of its file: "Garden v2". */
+const VERSION_ENDING = / v\d+$/;
 
 export const deckTools: ToolHandlers = {
   async [MAKE_DECK_TOOL](ctx, call) {
@@ -42,35 +46,43 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   const input = MakeDeckInput.safeParse(call.args);
   if (!input.success)
     return call.finish({ error: REFUSED, problems: [z.prettifyError(input.error)] });
-  const { artifactId, title, images = {} } = input.data;
+  const { artifactId, images = {}, ...changes } = input.data;
   if (!ctx.deps.artifacts) return call.finish({ error: "File storage is unavailable." });
 
   const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
-  if (previous && !input.data.slides && !input.data.style && !Object.keys(images).length)
+  if (previous && !Object.keys({ ...changes, ...images }).length)
     return call.finish({ artifactId, name: previous.name, ...previous.deck });
-  const slides = input.data.slides ?? previous?.deck.slides;
+  const slides = changes.slides ?? previous?.deck.slides;
   if (!slides) return call.finish({ error: "A new deck needs slides." });
-  const name = (previous?.title ?? title)?.replace(/\.pptx$/i, "");
+  const given = (changes.title ?? previous?.name)?.replace(/\.pptx$/i, "");
+  // The first file keeps its own ending, and each version counts on from it.
+  const name = previous ? given?.replace(VERSION_ENDING, "") : given;
   if (!name) return call.finish({ error: "A new deck needs a title." });
   if (containsSecret([slides, name], ctx.secrets))
     return call.finish({ error: "The deck contains a secret value; remove it and try again." });
 
-  const style = input.data.style ?? previous?.deck.style;
-  if (!style) return postSamples(ctx, call, slides, images);
+  const style = changes.style ?? previous?.deck.style;
+  // A look chosen again without colors has its own back.
+  const colors = changes.colors ?? (changes.style ? undefined : previous?.deck.colors);
+  if (!style) return postSamples(ctx, call, slides, images, colors);
 
-  const deck: Deck = { style, slides };
+  const deck: Deck = { style, ...(colors && { colors }), slides };
   const placed = placeDeck(deck);
-  if (placed.problems.length) return call.finish({ error: REFUSED, problems: placed.problems });
-  const pictures = await deckPictures(ctx, call, slides, images, previous?.pictures ?? {});
-  if ("problems" in pictures) return call.finish({ error: REFUSED, problems: pictures.problems });
-  const missing = pictureNames(slides).filter((name) => !Object.hasOwn(pictures.ready, name));
-  if (missing.length)
-    return call.finish({
-      error: REFUSED,
-      problems: missing.map((name) => `Picture ${name} is not in images.`),
-    });
+  const kept = previous?.pictures ?? {};
+  const missing = pictureNames(slides).filter(
+    (name) => !Object.hasOwn(images, name) && !Object.hasOwn(kept, name),
+  );
+  const problems = [
+    ...placed.problems,
+    ...missing.map((name) => `Picture ${name} is not in images.`),
+  ];
+  if (problems.length) return call.finish({ error: REFUSED, problems });
+  const pictures = await deckPictures(ctx, call, slides, images, kept);
+  if (pictures.problems.length) return call.finish({ error: REFUSED, problems: pictures.problems });
   const bytes = await writeDeckFile(name, deck, placed.slides, pictures.ready);
+  if (!isDeepStrictEqual(readDeckFile(bytes)?.deck, deck))
+    return call.finish({ error: "The file did not come out right, so nothing was sent." });
   if (bytes.byteLength > maxBytes(ctx))
     return call.finish({
       error: REFUSED,
@@ -79,7 +91,11 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
       ],
     });
   const stem = name.replace(/[\\/:*?"<>|\s]+/g, " ").replace(/^ |[ .]+$/g, "") || "Slides";
-  const file = { path: `${stem}.pptx`, bytes, versionOf: previous?.versionOf ?? null };
+  const file = {
+    path: `${stem}${previous?.ending ?? ""}.pptx`,
+    bytes,
+    versionOf: previous?.versionOf ?? null,
+  };
   return postFile(ctx, call, file, (saved) => ({
     ok: true,
     artifactId: saved.id,
@@ -107,9 +123,9 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
       rootArtifact: { select: { id: true, name: true } },
     },
   });
+  const chat = conversationRunsWhere(ctx.source.conversationThreadId ?? run.threadId);
   const madeHere =
-    row?.runId &&
-    (await prisma.run.count({ where: { id: row.runId, threadId: run.threadId } })) > 0;
+    row?.runId && (await prisma.run.count({ where: { id: row.runId, ...chat } })) > 0;
   if (
     !row ||
     !(madeHere || (await prisma.artifact.count({ where: await reachableFiles(ctx, [artifactId]) })))
@@ -128,7 +144,8 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
   const savedHere =
     row.groupId === ((await artifactGroupId(ctx)) ?? null) &&
     row.memberUserId === ctx.privateMemberUserId;
-  return { ...saved, name: row.name, title: root.name, versionOf: savedHere ? root.id : null };
+  const [ending = ""] = VERSION_ENDING.exec(root.name.replace(/\.pptx$/i, "")) ?? [];
+  return { ...saved, name: row.name, ending, versionOf: savedHere ? root.id : null };
 }
 
 async function postSamples(
@@ -136,15 +153,18 @@ async function postSamples(
   call: ToolCall,
   slides: Deck["slides"],
   images: Record<string, string>,
+  colors: DeckColors | undefined,
 ) {
   if (isBackgroundRunTrigger(ctx.run.trigger))
     return call.finish({ error: "Nobody can choose a style here; pass one." });
   const shown = slides.slice(0, SAMPLE_SLIDES);
-  const looks = DECK_STYLES.map((style) => ({ style, ...placeDeck({ style, slides: shown }) }));
+  const looks = DECK_STYLES.map((style) => ({
+    style,
+    ...placeDeck({ style, colors, slides: shown }),
+  }));
   const { problems } = looks[0]!;
   if (problems.length) return call.finish({ error: REFUSED, problems });
   const pictures = await deckPictures(ctx, call, shown, images, {});
-  if ("problems" in pictures) return call.finish({ error: REFUSED, problems: pictures.problems });
   const { default: sharp } = await import("sharp");
   for (const picture of Object.values(pictures.ready))
     picture.bytes = await sharp(picture.bytes)
@@ -168,6 +188,7 @@ async function postSamples(
         style: DECK_STYLES[index],
         artifactId: id,
       })),
+      ...(pictures.problems.length ? { problems: pictures.problems } : {}),
     }),
     samples,
   );
@@ -176,31 +197,38 @@ async function postSamples(
 const pictureNames = (slides: Deck["slides"]) =>
   slides.flatMap((slide) => (slide.layout === "picture" ? [slide.picture] : []));
 
-/** The pictures the slides name, as far as they are newly given or already in the deck. */
+/**
+ * The pictures the slides name, as far as they are newly given or already in the deck, and why
+ * the others could not be had.
+ */
 async function deckPictures(
   ctx: RunContext,
   call: ToolCall,
   slides: Deck["slides"],
   images: Record<string, string>,
   kept: Record<string, Pick<DeckPicture, "mimeType" | "bytes">>,
-): Promise<{ ready: Record<string, DeckPicture> } | { problems: string[] }> {
-  const names = pictureNames(slides);
+): Promise<{ ready: Record<string, DeckPicture>; problems: string[] }> {
+  const names = new Set(pictureNames(slides));
   const sources = parsePageImageSources(
-    Object.fromEntries(Object.entries(images).filter(([name]) => names.includes(name))),
+    Object.fromEntries(Object.entries(images).filter(([name]) => names.has(name))),
   );
-  if (typeof sources === "string") return { problems: [sources] };
-  const prepared = await preparePageImages(ctx, call, sources);
-  if ("problems" in prepared) return prepared;
+  if (typeof sources === "string") return { ready: {}, problems: [sources] };
   const { default: sharp } = await import("sharp");
-  const ready: Record<string, DeckPicture> = {};
-  for (const name of new Set(names)) {
-    const given = prepared.images[name];
-    if (!given) {
+  const ready: [string, DeckPicture][] = [];
+  const problems: string[] = [];
+  for (const name of names) {
+    if (!Object.hasOwn(sources, name)) {
       if (!Object.hasOwn(kept, name)) continue;
       const { width, height } = await sharp(kept[name]!.bytes).metadata();
-      ready[name] = { ...kept[name]!, width, height };
+      ready.push([name, { ...kept[name]!, width, height }]);
       continue;
     }
+    const prepared = await preparePageImages(ctx, call, { [name]: sources[name]! });
+    if ("problems" in prepared) {
+      problems.push(...prepared.problems);
+      continue;
+    }
+    const given = prepared.images[name]!;
     // Older PowerPoint versions cannot show WebP.
     const image = sharp(given.bytes);
     const mimeType = (await image.metadata()).hasAlpha ? "image/png" : "image/jpeg";
@@ -208,7 +236,11 @@ async function deckPictures(
       ? image.png()
       : image.jpeg({ quality: 85 })
     ).toBuffer();
-    ready[name] = { mimeType, bytes, width: given.width, height: given.height };
+    ready.push([name, { mimeType, bytes, width: given.width, height: given.height }]);
   }
-  return { ready };
+  if (problems.length)
+    problems.push(
+      "If a picture cannot be had, give its slide bullets instead or leave the slide out.",
+    );
+  return { ready: Object.fromEntries(ready), problems };
 }

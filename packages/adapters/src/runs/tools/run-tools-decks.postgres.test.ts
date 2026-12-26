@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -100,6 +101,7 @@ postgres("make_deck (PostgreSQL)", () => {
       inRun = run,
       groupId = null as string | null,
       privateMemberUserId = null as string | null,
+      conversationThreadId = undefined as string | undefined,
       maxUploadSizeBytes = ATTACHMENT_MAX_BYTES,
     } = {},
   ) => {
@@ -121,7 +123,7 @@ postgres("make_deck (PostgreSQL)", () => {
       thread: { id: inRun.threadId, groupId },
       privateMemberUserId,
       context: context(),
-      source: {},
+      source: { conversationThreadId },
       secrets: ["hunter2-secret"],
       computer: { available: false },
       tools: { offered: [] },
@@ -138,6 +140,7 @@ postgres("make_deck (PostgreSQL)", () => {
       artifactId: string;
       name: string;
       error?: string;
+      problems?: string[];
     };
   };
   const state = () =>
@@ -238,7 +241,7 @@ postgres("make_deck (PostgreSQL)", () => {
     const before = await state();
     const long = [
       title,
-      { layout: "bullets", title: "Why", bullets: Array(12).fill("word ".repeat(120)) },
+      { layout: "bullets", title: "Why", bullets: Array(12).fill("word ".repeat(90)) },
     ];
     const style = "Clean";
     expect(await makeDeck({ title: "A", style, slides: long })).toMatchObject({
@@ -261,6 +264,83 @@ postgres("make_deck (PostgreSQL)", () => {
     expect(await makeDeck({ title: "A", style, slides }, { fence: 0 })).toMatchObject(lost);
     expect(await makeDeck({ title: "A", slides }, { fence: 0 })).toMatchObject(lost);
     expect(await state()).toEqual(before);
+  });
+
+  it("names every missing picture and text that does not fit before it loads any picture", async () => {
+    const picture = (name: string) => ({ layout: "picture", title: "P", picture: name });
+    const long = { layout: "bullets", title: "Why", bullets: Array(12).fill("word ".repeat(90)) };
+    const { problems } = await makeDeck({
+      title: "A",
+      style: "Clean",
+      slides: [picture("constructor"), long, picture("bad")],
+      images: { bad: "no-such-file" },
+    });
+    expect(problems).toEqual([
+      expect.stringMatching(/^Slide 2/),
+      "Picture constructor is not in images.",
+    ]);
+    const loaded = await makeDeck({
+      title: "A",
+      style: "Clean",
+      slides: [picture("bad")],
+      images: { bad: "no-such-file" },
+    });
+    expect(loaded.problems).toEqual([
+      expect.stringMatching(/^Image bad: /),
+      expect.stringContaining("bullets instead"),
+    ]);
+  });
+
+  it("sends samples without a picture that cannot be loaded, and says which", async () => {
+    const before = await state();
+    const sent = await makeDeck({
+      title: "Garden",
+      slides: [title, { layout: "picture", title: "The roof", picture: "roof" }],
+      images: { roof: "no-such-file" },
+    });
+    expect(sent).toMatchObject({ ok: true, samples: [{}, {}, {}] });
+    expect(sent.problems?.[0]).toMatch(/^Image roof: /);
+    expect((await state()).messages).toHaveLength(before.messages.length + 1);
+  });
+
+  it("keeps colors and notes through a change, until a style is chosen without colors", async () => {
+    const colors = { background: "0B3D2E", text: "FFFFFF", accent: "F2C14E" };
+    const withNotes = [{ ...title, notes: "Welcome everyone" }, slides[1]];
+    const first = await makeDeck({ title: "Green", style: "Bold", colors, slides: withNotes });
+    const read = ({ artifactId }: { artifactId: string }) => makeDeck({ artifactId });
+    expect(await read(first)).toMatchObject({ style: "Bold", colors, slides: withNotes });
+    const second = await makeDeck({ artifactId: first.artifactId, slides: withNotes.slice(0, 1) });
+    expect(await read(second)).toMatchObject({ colors, slides: withNotes.slice(0, 1) });
+    const third = await makeDeck({ artifactId: second.artifactId, style: "Warm" });
+    expect(await read(third)).not.toHaveProperty("colors");
+
+    const sample = async (args: object) => {
+      await makeDeck({ title: "Green", slides, ...args });
+      return store.get((await state()).files.at(-1)!.storageKey, context());
+    };
+    expect(await sample({ colors })).not.toEqual(await sample({}));
+    expect(
+      await makeDeck({ title: "Pale", slides, colors: { ...colors, text: "0B4D3E" } }),
+    ).toMatchObject({ problems: [expect.stringContaining("too close to the background")] });
+  });
+
+  it("renames a deck within its history, and counts on from an uploaded file's own name", async () => {
+    const first = await makeDeck({ title: "Draft", style: "Clean", slides });
+    const second = await makeDeck({ artifactId: first.artifactId, title: "Final" });
+    const third = await makeDeck({ artifactId: second.artifactId, slides });
+    expect((await state()).files.slice(-2)).toMatchObject([
+      { name: "Final v2.pptx", version: 2, rootArtifactId: first.artifactId },
+      { id: third.artifactId, name: "Final v3.pptx", version: 3, rootArtifactId: first.artifactId },
+    ]);
+    const { id: _, ...sent } = await fixture(() =>
+      prisma.artifact.findUniqueOrThrow({ where: { id: first.artifactId } }),
+    );
+    const upload = await fixture(() =>
+      prisma.artifact.create({ data: { ...sent, runId: null, name: "Other v2.pptx" } }),
+    );
+    const changed = await makeDeck({ artifactId: upload.id, slides });
+    expect(changed.name).toBe("Other v3.pptx");
+    expect((await makeDeck({ artifactId: changed.artifactId, slides })).name).toBe("Other v4.pptx");
   });
 
   it("asks for a style where nobody can pick one", async () => {
@@ -317,7 +397,7 @@ postgres("make_deck (PostgreSQL)", () => {
     await makeDeck({ artifactId: other.artifactId, slides });
     expect((await state()).files.slice(-2)).toMatchObject([
       { name: "Roof v2.pptx", version: 2, rootArtifactId: plan.artifactId },
-      { name: "Roof v2 v2.pptx", version: 2, rootArtifactId: other.artifactId },
+      { name: "Roof v3.pptx", version: 2, rootArtifactId: other.artifactId },
     ]);
   });
 
@@ -375,6 +455,45 @@ postgres("make_deck (PostgreSQL)", () => {
         name: "Shared v2.pptx",
         rootArtifactId: deck.artifactId,
       });
+    });
+
+    it("changes a deck a subagent made for this chat, and only from this chat", async () => {
+      const helper = await fixture(async () => {
+        const { id: sourceMessageId } = await prisma.message.create({
+          data: { threadId: run.threadId, seq: 1_000_000, role: "user", blocks: [] },
+        });
+        const { id: threadId } = await prisma.thread.create({
+          data: { spaceId, userId, helperBotId: run.botId },
+        });
+        const task = await prisma.task.create({
+          data: { spaceId, userId, botId: run.botId, threadId, prompt: "Deck", status: "running" },
+        });
+        return prisma.run.create({
+          data: {
+            spaceId,
+            userId,
+            botId: run.botId,
+            threadId,
+            taskId: task.id,
+            sourceMessageId,
+            status: "running",
+            trigger: BACKGROUND_HELPER_TRIGGER,
+            leaseOwner: "worker-1",
+            leaseFence: 1,
+          },
+          select: { id: true, spaceId: true, userId: true, threadId: true, botId: true },
+        });
+      });
+      const asHelper = {
+        inRun: helper,
+        trigger: BACKGROUND_HELPER_TRIGGER,
+        conversationThreadId: run.threadId,
+      };
+      const deck = await makeDeck({ title: "Helped", style: "Clean", slides }, asHelper);
+      expect(await change(deck, { ...(await startGroup("Away")), asUser: other })).toEqual(refused);
+      const second = await change(deck, { asUser: other });
+      expect(second.name).toBe("Helped v2.pptx");
+      expect((await change(second, { ...asHelper, asUser: other })).name).toBe("Helped v3.pptx");
     });
 
     it("joins the history of a deck another bot of the group made", async () => {

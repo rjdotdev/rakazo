@@ -63,7 +63,8 @@ export async function attachWorkspaceFileToThread(
     name?: string;
     description?: string;
     /**
-     * The first version's id when this changes a file of this chat: it is saved as "Plan v2.pptx".
+     * The first version's id when this changes a file of this chat: it is saved as "Plan v2.pptx",
+     * or counting on from the name's own ending, "Plan v2.pptx" as "Plan v3.pptx".
      * Null for a new file: a name another file has becomes the next free one, "Plan 2.pptx".
      * Unset, a file joins the versions of any file with its name.
      */
@@ -131,7 +132,10 @@ export async function attachWorkspaceFileToThread(
               const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
-            const saved = change && versionOf ? `${name} v${version.version}` : name;
+            const [ending = "", first = 1] = / v(\d+)$/.exec(name) ?? [];
+            const base = name.slice(0, name.length - ending.length);
+            const saved =
+              change && versionOf ? `${base} v${Number(first) + version.version - 1}` : name;
             const artifact = await tx.artifact.create({
               data: { ...last, name: `${saved}${ext}`, ...version },
             });
