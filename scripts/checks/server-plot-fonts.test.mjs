@@ -33,6 +33,7 @@ for (const dockerfile of [
       "fonts-sil-abyssinica",
       "fonts-sil-padauk",
       "fonts-noto-color-emoji",
+      "librsvg2-bin",
     ]) {
       assert.ok(
         installCommands?.some((command) => command.split(/\s+/).includes(pkg)),
