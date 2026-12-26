@@ -109,7 +109,9 @@ function fixture(
       },
       artifact: {
         ...empty,
-        findMany: async () => [{ id: "fixture-image", storageKey: "fixture-image-key" }],
+        findMany: async () => [
+          { id: "fixture-image", mimeType: "image/png", storageKey: "fixture-image-key" },
+        ],
       },
       steeringMessage: {
         ...empty,
