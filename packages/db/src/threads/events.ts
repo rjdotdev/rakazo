@@ -169,7 +169,7 @@ export interface ClearThreadInput {
 export interface ClearThreadResult {
   event: ProductEvent;
   cancelledRunIds: string[];
-  /** Stored files of the cleared replies' kept screenshots, for the caller to remove. */
+  /** Stored files of the cleared replies' kept screenshots and slide samples, for the caller to remove. */
   removedStorageKeys: string[];
   historyCompactionGeneration: number;
 }

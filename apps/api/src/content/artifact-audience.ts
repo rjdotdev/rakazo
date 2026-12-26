@@ -77,7 +77,7 @@ class FileFromOtherBotError extends ClientError {
  * of a group can add one, also while someone deletes the others. A member's private files are theirs.
  */
 export async function assertCanDeleteFile(
-  prisma: PrismaClient,
+  prisma: Pick<Prisma.TransactionClient, "bot" | "spaceMember">,
   actor: ArtifactOwner,
   versions: Prisma.ArtifactWhereInput,
 ) {

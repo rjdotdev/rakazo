@@ -5,7 +5,7 @@ import {
 } from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
-import { isUniqueViolation } from "../database/prisma-errors.js";
+import { isForeignKeyViolation, isUniqueViolation } from "../database/prisma-errors.js";
 import { storedText } from "../database/text-sanitization.js";
 
 /** Pictures that belong to a message, and go with it: a reply's kept screenshots and slide samples. */
@@ -33,8 +33,13 @@ type ArtifactVersionRow = {
   version: number;
 };
 
+/**
+ * The next version of a file, looked up under its name's lock. The transaction holds the lock to its
+ * end, so files of one name saved at once wait for each other. One that saves several files looks
+ * each up here, always in the same order.
+ */
 export async function resolveNextArtifactVersion(
-  prisma: Pick<PrismaClient, "$queryRaw">,
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   params: {
     spaceId: string;
     botId: string;
@@ -50,6 +55,12 @@ export async function resolveNextArtifactVersion(
   if (params.mimeType && HIDDEN_ARTIFACT_MIME_TYPES.includes(params.mimeType))
     return { rootArtifactId: null, version: 1 };
   const name = storedArtifactName(params.name);
+  // Same database `lower()` case fold as the lookup, so matching names serialize on one lock.
+  await tx.$queryRaw(Prisma.sql`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended(${artifactVersionLockPrefix(params)} || lower(${name}), 0)
+    )::text AS "lock"
+  `);
   const groupId = params.groupId ?? null;
   const groupFilter =
     groupId !== null ? Prisma.sql`"groupId" = ${groupId}` : Prisma.sql`"groupId" IS NULL`;
@@ -63,7 +74,7 @@ export async function resolveNextArtifactVersion(
   // Literal case-insensitive equality: Prisma's insensitive `equals` compiles to ILIKE, where `_`
   // and `%` act as wildcards and can merge distinct filenames into one version family.
   // A later version can have a name of its own, so the newest is looked up in the whole family.
-  const [previous] = await prisma.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
+  const [previous] = await tx.$queryRaw<ArtifactVersionRow[]>(Prisma.sql`
     SELECT "id", "rootArtifactId", (
       SELECT max(member."version") FROM "artifacts" member
       WHERE COALESCE(member."rootArtifactId", member."id") = ${family}
@@ -115,7 +126,8 @@ type ArtifactVersionWrite = {
 };
 
 // A family is the space's: any member's same-name publish is its next version.
-// Advisory lock queues same-name publishes; retry a unique family-version clash.
+// Same-name publishes queue on the lookup's lock; retry a unique family-version clash, and a file
+// deleted meanwhile, whose next version then starts a file of its own.
 export async function withResolvedArtifactVersion<T>(
   prisma: Pick<PrismaClient, "$transaction">,
   params: {
@@ -130,23 +142,15 @@ export async function withResolvedArtifactVersion<T>(
   attempt: (db: Prisma.TransactionClient, version: ArtifactVersionWrite) => Promise<T>,
   options?: { timeout?: number },
 ): Promise<T> {
-  const lockPrefix = artifactVersionLockPrefix(params);
-  const name = storedArtifactName(params.name);
   let lastError: unknown;
   for (let i = 0; i < MAX_VERSION_ALLOCATION_ATTEMPTS; i++) {
     try {
       return await prisma.$transaction(async (tx) => {
-        // Same database `lower()` case fold as the lookup, so matching names serialize on one lock.
-        await tx.$queryRaw(Prisma.sql`
-          SELECT pg_advisory_xact_lock(
-            hashtextextended(${lockPrefix} || lower(${name}), 0)
-          )::text AS "lock"
-        `);
         const version = await resolveNextArtifactVersion(tx, params);
         return await attempt(tx, version);
       }, options);
     } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
+      if (!isUniqueViolation(error) && !isForeignKeyViolation(error)) throw error;
       lastError = error;
     }
   }

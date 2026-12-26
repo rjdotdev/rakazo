@@ -28,7 +28,7 @@ describe("resolveNextArtifactVersion", () => {
     const result = await resolveNextArtifactVersion(prisma, params);
 
     expect(result).toEqual({ rootArtifactId: null, version: 1 });
-    const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    const sql = queryRaw.mock.lastCall?.[0] as { strings: string[]; values: unknown[] };
     const text = sql.strings.join(" ");
     expect(text).toContain('lower("name") = lower(');
     expect(text).toContain('"groupId" IS NULL');
@@ -75,7 +75,7 @@ describe("resolveNextArtifactVersion", () => {
       name: "Q3\u0000 Content\u202E Calendar\u202C",
     });
 
-    const sql = queryRaw.mock.calls[0]?.[0] as { values: unknown[] };
+    const sql = queryRaw.mock.lastCall?.[0] as { values: unknown[] };
     expect(sql.values).toContain("Q3\uFFFD Content Calendar");
   });
 
@@ -85,7 +85,7 @@ describe("resolveNextArtifactVersion", () => {
 
     await resolveNextArtifactVersion(prisma, { ...params, groupId: "group-1" });
 
-    const sql = queryRaw.mock.calls[0]?.[0] as { strings: string[]; values: unknown[] };
+    const sql = queryRaw.mock.lastCall?.[0] as { strings: string[]; values: unknown[] };
     expect(sql.strings.join(" ")).toContain('"groupId" =');
     expect(sql.values).toContain("group-1");
   });

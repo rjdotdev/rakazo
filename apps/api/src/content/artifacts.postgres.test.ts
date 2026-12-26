@@ -2,8 +2,15 @@ import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
 import { MCP_APP_MIME_TYPE, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, clearThread, createDb, IsolationError, runAsTenant } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import {
+  asSystem,
+  clearThread,
+  createDb,
+  IsolationError,
+  runAsTenant,
+  withResolvedArtifactVersion,
+} from "@rakazo/db";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createOwnedArtifact,
   deleteArtifactFamily,
@@ -42,6 +49,8 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   let prisma: PrismaClient;
   let system: PrismaClient;
   let close: () => Promise<void>;
+  /** Waits until the work is over, or until it waits for a row or a name someone else holds. */
+  let settledOrWaiting: (work: Promise<unknown>) => Promise<void>;
   let botId: string;
   let otherBotId: string;
   const upload = (clientNonce: string | undefined, target: { botId: string; groupId?: string }) =>
@@ -59,6 +68,19 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     const db = createDb(databaseUrl!);
     prisma = db.prisma;
     system = asSystem(prisma);
+    settledOrWaiting = async (work) => {
+      let settled = false;
+      const end = () => {
+        settled = true;
+      };
+      work.then(end, end);
+      await vi.waitUntil(async () => {
+        const { rows } = await db.pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        return settled || rows.length > 0;
+      });
+    };
     close = async () => {
       await db.prisma.$disconnect();
       await db.pool.end();
@@ -168,6 +190,40 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     }
   });
 
+  it("keeps later pages to the versions there were when the first was read", async () => {
+    const group = await system.bot.createManyAndReturn({
+      data: ["Lister", "Other"].map((name) => ({ spaceId, userId, name, color: "ink" })),
+    });
+    const [lister, other] = group.map(({ id }) => id) as [string, string];
+    const save = (
+      bot: string,
+      name: string,
+      createdAt: string,
+      family?: { rootArtifactId: string; version: number },
+    ) =>
+      system.artifact.create({
+        data: {
+          ...{ spaceId, userId, botId: bot, name, mimeType: "text/plain", size: 1 },
+          ...{ hash: name, storageKey: name, createdAt: new Date(createdAt), ...family },
+        },
+      });
+    const older = await save(other, "Older.txt", "2026-01-01");
+    await save(lister, "Second.txt", "2026-01-02");
+    await save(lister, "First.txt", "2026-01-03");
+    const page = (cursor?: string) =>
+      runAsTenant(actor, () =>
+        listSpaceArtifacts({ prisma }, actor, { botId: lister, limit: 1, cursor }),
+      );
+    const first = await page();
+    await save(lister, "Older v2.txt", "2999-01-01", { rootArtifactId: older.id, version: 2 });
+    const second = await page(first.nextCursor!);
+    expect([...first.items, ...second.items].map(({ name }) => name)).toEqual([
+      "First.txt",
+      "Second.txt",
+    ]);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it("deletes a file only for who may change the bot of every version", async () => {
     const person = async (role: "owner" | "admin" | "member") => {
       const id = `${userId}-${role}`;
@@ -249,6 +305,69 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       expect(await remove(as, own)).toEqual(["Resource not found", 2]);
     expect(await remove(member, own)).toEqual(["deleted", 0]);
   });
+
+  it.each([
+    { versions: 1, during: 1, outcome: "deleted", left: [1] },
+    { versions: 2, during: 2, outcome: "deleted", left: [1] },
+    { versions: 2, during: 1, outcome: "FORBIDDEN", left: [1, 3] },
+  ])(
+    "keeps a version another bot adds while round $during of deleting $versions checks the rights",
+    async ({ versions, during, outcome, left }) => {
+      const as = { ...actor, userId: `${userId}-racer-${versions}-${during}` };
+      await system.user.create({
+        data: { id: as.userId, name: "Racer", email: `${as.userId}@rakazo.test` },
+      });
+      await system.member.create({
+        data: {
+          ...{ id: `${as.userId}-org`, organizationId, userId: as.userId, role: "member" },
+          createdAt: new Date(),
+        },
+      });
+      const { id: readOnly } = await system.bot.create({
+        data: { spaceId, userId, name: "Locked", color: "ink", spaceRole: "user" },
+      });
+      const name = `race-${versions}-${during}.txt`;
+      const save = (bot: string, versionOf?: string) =>
+        withResolvedArtifactVersion(system, { spaceId, botId: bot, name, versionOf }, (tx, next) =>
+          tx.artifact.create({
+            data: {
+              ...{ spaceId, userId, botId: bot, name, mimeType: "text/plain", size: 1 },
+              ...{ hash: name, storageKey: `${name}-${bot}`, ...next },
+            },
+          }),
+        );
+      const { id } = await save(botId);
+      for (let version = 2; version <= versions; version += 1) await save(botId);
+
+      let round = 0;
+      let added: ReturnType<typeof save> | undefined;
+      const racing = prisma.$extends({
+        query: {
+          bot: {
+            async findMany({ args, query }) {
+              const bots = await query(args);
+              round += 1;
+              if (round === during) {
+                added = save(readOnly, id);
+                await settledOrWaiting(added);
+              }
+              return bots;
+            },
+          },
+        },
+      }) as unknown as PrismaClient;
+      const result = await runAsTenant(as, () =>
+        deleteArtifactFamily({ prisma: racing, artifacts }, as, { familyId: id }),
+      ).then(
+        () => "deleted",
+        (error: { kind?: string }) => error.kind,
+      );
+      await added;
+      const rows = await system.artifact.findMany({ where: { name }, orderBy: { version: "asc" } });
+      expect([result, rows.map((row) => row.version)]).toEqual([outcome, left]);
+      expect(rows.at(-1)!.botId).toBe(readOnly);
+    },
+  );
 
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {
     const owner = { spaceId, userId, botId };
