@@ -1,10 +1,6 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { hasThinkingActivityMarker, ThreadActivityPayloadSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
@@ -38,7 +34,6 @@ import {
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, runsForChatClear } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
-import { deleteEmailContexts } from "../runs/email-context.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -63,6 +58,7 @@ import {
   notifyCommittedEvent,
   notifyRealtime,
 } from "./event-stream.js";
+import { deleteKeptWithMessages } from "./kept-with-messages.js";
 import { readMessageBlocks } from "./message-blocks.js";
 import type { RunLease } from "./messages.js";
 import {
@@ -376,23 +372,7 @@ export async function clearThread(
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
     const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
-    // A reply's kept screenshots belong to its messages, so they go with them.
-    const clearedRuns = await tx.message.findMany({
-      where: { ...cleared, runId: { not: null } },
-      select: { runId: true },
-      distinct: ["runId"],
-    });
-    const screenshots = await tx.artifact.findMany({
-      where: {
-        spaceId: input.spaceId,
-        mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
-        runId: { in: clearedRuns.flatMap((message) => (message.runId ? [message.runId] : [])) },
-      },
-      select: { id: true, storageKey: true },
-    });
-    if (screenshots.length > 0)
-      await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
-    await deleteEmailContexts(tx, clearedRuns);
+    const screenshots = await deleteKeptWithMessages(tx, input.spaceId, cleared);
     // The anchor cascade deletes side threads and runs before their source messages.
     await tx.message.deleteMany({
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },

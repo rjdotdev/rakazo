@@ -1,5 +1,5 @@
 import { Trans, useLingui } from "@lingui/react/macro";
-import { useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
+import { emailContextRead, useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
 import type { EmailContext, MessageBlock } from "@rakazo/contracts";
 import { replyRecipients, signatureText } from "@rakazo/i18n/outgoing-draft";
 import { Button, buttonVariants, cn } from "@rakazo/ui-web";
@@ -8,24 +8,18 @@ import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { useSpaceQueries } from "../../lib/query/query";
 
+type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
+
 /** What a card's mailbox said, for its owner; for anyone else, only what the card itself says. */
-export function useEmailContext({
-  emailContext,
-}: Extract<MessageBlock, { kind: "ask" }>): EmailContext | undefined {
+export function useEmailContext({ emailContext }: AskBlock): EmailContext | undefined {
   const { threads } = useSpaceQueries();
-  const id = emailContext?.id;
-  const { data } = useQuery({
-    ...threads.emailContext.queryOptions({ input: { id: id ?? "" } }),
-    enabled: Boolean(id),
-    // It is written once, with the card.
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnMount: true,
-  });
+  const read = emailContextRead(emailContext?.id);
+  const { data } = useQuery({ ...threads.emailContext.queryOptions(read), refetchOnMount: true });
   return data ?? emailContext;
 }
 
 /** What the mailbox adds to an email that keeps the full approval card. */
-export function EmailContextDetails({ block }: { block: Extract<MessageBlock, { kind: "ask" }> }) {
+export function EmailContextDetails({ block }: { block: AskBlock }) {
   const context = useEmailContext(block);
   return (
     <>

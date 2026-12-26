@@ -64,6 +64,11 @@ test("an email reply shows the email it answers", async ({ page }, testInfo) => 
   await draft.getByRole("button", { name: "See more" }).click();
   await expect(draft).toContainText("open questions");
   await expect(page.getByText("Replies go to review@example.test")).toBeVisible();
+  await expect(
+    page.getByText(
+      "Replies go to sam@example.test, priya@example.test, finance-review@example.test",
+    ),
+  ).toBeVisible();
 });
 
 test("a public reply can be edited and posted without a recipient", async ({ page }, testInfo) => {

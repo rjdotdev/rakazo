@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
+import { emailContextRead, useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
 import type { EmailContext, MessageBlock } from "@rakazo/contracts";
 import { replyRecipients, signatureText } from "@rakazo/i18n/outgoing-draft";
 import { typeScale } from "@rakazo/ui-tokens";
@@ -12,32 +12,16 @@ import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
 
+type AskBlock = Extract<MessageBlock, { kind: "ask" }>;
+
 /** What a card's mailbox said, for its owner; for anyone else, only what the card itself says. */
-export function useEmailContext({
-  emailContext,
-}: Extract<MessageBlock, { kind: "ask" }>): EmailContext | undefined {
-  const id = emailContext?.id;
+export function useEmailContext({ emailContext }: AskBlock): EmailContext | undefined {
+  const { input, ...options } = emailContextRead(emailContext?.id);
   const { data } = useQuery(
-    {
-      ...rpcQuery("threads/emailContext", { id: id ?? "" }),
-      enabled: Boolean(id),
-      // It is written once, with the card.
-      staleTime: Number.POSITIVE_INFINITY,
-    },
+    { ...rpcQuery("threads/emailContext", input), ...options },
     queryClient,
   );
   return data ?? emailContext;
-}
-
-/** What the mailbox adds to an email that keeps the full approval card. */
-export function EmailContextDetails({ block }: { block: Extract<MessageBlock, { kind: "ask" }> }) {
-  const context = useEmailContext(block);
-  return (
-    <>
-      {context?.signature ? <EmailSignature signature={context.signature} /> : null}
-      {context?.answered ? <AnsweredEmail answered={context.answered} /> : null}
-    </>
-  );
 }
 
 /** The email a reply answers, as the person's mailbox has it. */
@@ -112,6 +96,17 @@ export function EmailSignature({
       </Text>
       {children}
     </View>
+  );
+}
+
+/** What the mailbox adds to an email that keeps the full approval card. */
+export function EmailContextDetails({ block }: { block: AskBlock }) {
+  const context = useEmailContext(block);
+  return (
+    <>
+      {context?.signature ? <EmailSignature signature={context.signature} /> : null}
+      {context?.answered ? <AnsweredEmail answered={context.answered} /> : null}
+    </>
   );
 }
 

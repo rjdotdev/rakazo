@@ -60,6 +60,11 @@ export function useOutgoingDraft(
   };
 }
 
+/** How an app reads what a card's mailbox said: once, since it is written once, with the card. */
+export function emailContextRead(id: string | undefined) {
+  return { input: { id: id ?? "" }, enabled: Boolean(id), staleTime: Number.POSITIVE_INFINITY };
+}
+
 /** The email a reply answers: its first lines until the person opens it. */
 export function useAnsweredEmail(
   { text, date }: NonNullable<EmailContext["answered"]>,

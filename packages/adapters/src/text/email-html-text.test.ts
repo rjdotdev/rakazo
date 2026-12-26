@@ -1,3 +1,4 @@
+import { expectLinearTime } from "@rakazo/contracts/test-timing";
 import { describe, expect, it } from "vitest";
 import { mailText } from "../integrations/email-context.js";
 import { emailHtmlText } from "./email-html-text.js";
@@ -62,9 +63,10 @@ describe("mailText", () => {
     const filled = fill(part, size);
     const email = name.includes("attribute") ? `<p title="${filled}">Hi</p>` : filled;
     for (const isHtml of [undefined, true, false]) {
-      const started = performance.now();
-      const text = mailText(email, isHtml);
-      expect(performance.now() - started).toBeLessThan(1_000);
+      let text = "";
+      expectLinearTime(() => {
+        text = mailText(email, isHtml);
+      });
       expect(text.length).toBeLessThanOrEqual(8_000);
     }
   });
