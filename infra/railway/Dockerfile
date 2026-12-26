@@ -3,7 +3,7 @@ COPY --chmod=755 infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
 RUN /tmp/apt-security.sh \
   && apt-get update && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends gosu tini fontconfig fonts-dejavu-core \
-    fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
+    fonts-liberation2 fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
   && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force

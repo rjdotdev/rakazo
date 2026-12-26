@@ -1,42 +1,63 @@
 import * as z from "zod";
 
 const DECK_MAX_SLIDES = 30;
+/** One-line bullets and table rows that fit a slide in the smallest comfortable size. */
+export const DECK_MAX_BULLETS = 12;
+export const DECK_MAX_ROWS = 11;
+const DECK_MAX_COLUMNS = 8;
 export const DECK_STYLES = ["Clean", "Bold", "Warm"] as const;
 export type DeckStyle = (typeof DECK_STYLES)[number];
 
 /** One line of clean text: PowerPoint files cannot hold control characters. */
-export const line = (max: number) =>
+export const line = (max: number, what = "text") =>
   z
     .string()
-    .max(max)
+    .max(max, { error: `At most ${max} characters fit this ${what}; shorten it.` })
     .overwrite((text) => text.replace(/[\p{Cc}\p{Cs}\s\uFFFE\uFFFF]+/gu, " ").trim());
-// These limits only stop abuse: whether a text fits its slide is checked when it is placed.
-const title = line(1_000).min(1);
-const text = line(2_000);
-const bullets = z.array(text.min(1)).min(1).max(100);
+const title = line(200, "title").min(1);
+const text = line(300);
+const bullets = z
+  .array(line(500, "bullet").min(1))
+  .min(1)
+  .max(DECK_MAX_BULLETS, {
+    error: `At most ${DECK_MAX_BULLETS} bullets fit; use right (a second column) or another slide.`,
+  });
+const slide = {
+  title,
+  notes: line(2_000, "note").optional().describe("What the speaker says; not shown on the slide."),
+};
 
 const DeckSlideSchema = z.discriminatedUnion("layout", [
-  z.strictObject({ layout: z.literal("title"), title, text: text.optional() }),
-  z.strictObject({ layout: z.literal("section"), title, text: text.optional() }),
+  z.strictObject({ layout: z.literal("title"), ...slide, text: text.optional() }),
+  z.strictObject({ layout: z.literal("section"), ...slide, text: text.optional() }),
   z.strictObject({
     layout: z.literal("bullets"),
-    title,
+    ...slide,
     bullets,
     right: bullets.optional().describe("A second column."),
   }),
   z.strictObject({
     layout: z.literal("picture"),
-    title,
+    ...slide,
     picture: z.string().describe("A name from images."),
     bullets: bullets.optional().describe("Shown beside the picture."),
   }),
   z.strictObject({
     layout: z.literal("table"),
-    title,
+    ...slide,
     rows: z
-      .array(z.array(text).min(2).max(20))
+      .array(
+        z
+          .array(line(200, "cell"))
+          .min(2)
+          .max(DECK_MAX_COLUMNS, {
+            error: `At most ${DECK_MAX_COLUMNS} columns fit; use fewer, or another table.`,
+          }),
+      )
       .min(2)
-      .max(100)
+      .max(DECK_MAX_ROWS, {
+        error: `At most ${DECK_MAX_ROWS} rows fit, header included; continue on another slide.`,
+      })
       .refine((rows) => rows.every((row) => row.length === rows[0]?.length), {
         error: "Every row needs the same number of cells.",
       })
@@ -44,5 +65,17 @@ const DeckSlideSchema = z.discriminatedUnion("layout", [
   }),
 ]);
 export const DeckSlidesSchema = z.array(DeckSlideSchema).min(1).max(DECK_MAX_SLIDES);
-export const DeckSchema = z.object({ style: z.enum(DECK_STYLES), slides: DeckSlidesSchema });
+
+const color = z
+  .string()
+  .regex(/^#?[\da-f]{6}$/i, { error: "Give a color as six hex digits, like 1F5FD0." })
+  .overwrite((hex) => hex.replace("#", "").toUpperCase());
+export const DeckColorsSchema = z.strictObject({ background: color, text: color, accent: color });
+export type DeckColors = z.infer<typeof DeckColorsSchema>;
+
+export const DeckSchema = z.object({
+  style: z.enum(DECK_STYLES),
+  colors: DeckColorsSchema.optional(),
+  slides: DeckSlidesSchema,
+});
 export type Deck = z.infer<typeof DeckSchema>;

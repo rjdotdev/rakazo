@@ -1,12 +1,12 @@
 import type { Deck } from "@rakazo/contracts/deck";
-import { DeckSlidesSchema } from "@rakazo/contracts/deck";
+import { DECK_STYLES, DeckColorsSchema, DeckSlidesSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import type { DeckShape } from "./deck.js";
 import { placeDeck } from "./deck.js";
 import { readDeckFile, writeDeckFile } from "./deck-file.js";
 import { deckSampleSvg } from "./deck-sample.js";
-import { lineHeight, paragraphGap } from "./deck-text.js";
+import { lineHeight, paragraphGap, wrapText } from "./deck-text.js";
 
 const place = (...slides: Deck["slides"]) => placeDeck({ style: "Clean", slides });
 const bullets = (text: string, count = 5): Deck["slides"][number] => ({
@@ -14,6 +14,13 @@ const bullets = (text: string, count = 5): Deck["slides"][number] => ({
   title: "Plan",
   bullets: Array.from({ length: count }, () => text),
 });
+const table = (header: string, cell: string, count: number): Deck["slides"][number] => ({
+  layout: "table",
+  title: "Cost",
+  rows: [[header, "Price"], ...Array.from({ length: count - 1 }, () => [cell, "40"])],
+});
+const tableShapes = (shapes: DeckShape[]) =>
+  shapes.flatMap((shape) => (shape.kind === "table" ? [shape] : []));
 const textShapes = (shapes: DeckShape[]) =>
   shapes.flatMap((shape) => (shape.kind === "text" ? [shape] : []));
 
@@ -51,29 +58,38 @@ describe("placeDeck", () => {
     const sentence = "Open and close on time, or tell the team lead as early as you can.";
     const sizes = (...deck: Deck["slides"]) =>
       place(...deck).slides.map(({ shapes }) => textShapes(shapes)[1]!.size);
-    const [some, more, most] = [bullets(sentence, 4), bullets(sentence, 7), bullets(sentence, 9)];
+    const [some, more, most] = [
+      bullets("Open and close on time", 5),
+      bullets(sentence, 7),
+      bullets(sentence, 9),
+    ];
     expect([sizes(some), sizes(more), sizes(most)]).toEqual([[28], [24], [22]]);
     expect(sizes(some, more, most)).toEqual([24, 24, 22]);
   });
 
   it("says how much would fit, and where the rest can go", () => {
-    const table = (count: number): Deck["slides"][number] => ({
-      layout: "table",
-      title: "Cost",
-      rows: Array.from({ length: count }, () => ["Soil", "40"]),
-    });
     const list = (count: number) => ({
       layout: "bullets" as const,
       title: "Why",
       bullets: Array<string>(count).fill("Open"),
     });
-    expect(place(list(12), { ...list(12), right: list(12).bullets }, table(13)).problems).toEqual(
-      [],
-    );
-    expect(place(list(45), { ...list(5), right: list(13).bullets }, table(14)).problems).toEqual([
-      expect.stringMatching(/the bullet list .* first 12 of its 45 bullets fit.* right \(/),
-      expect.stringMatching(/the right column .* first 12 of its 13 bullets fit.* another slide/),
-      expect.stringMatching(/the table .* 13 rows fit/),
+    const full = [list(12), { ...list(12), right: list(12).bullets }, table("Item", "Soil", 11)];
+    expect(DeckSlidesSchema.safeParse(full).success).toBe(true);
+    expect(place(...full).problems).toEqual([]);
+    const over = [{ ...list(13), right: list(13).bullets }, table("Item", "Soil", 12)];
+    expect(DeckSlidesSchema.safeParse(over).error?.issues.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/At most 12 bullets fit; use right \(/),
+      expect.stringMatching(/At most 12 bullets fit; use right \(/),
+      expect.stringMatching(/At most 11 rows fit, header included; continue on another slide/),
+    ]);
+    const long = Array<string>(12).fill("Open and close on time. ".repeat(6));
+    const cells = table("Item", "Open and close on time. ".repeat(8), 9);
+    expect(
+      place({ ...list(1), bullets: long }, { ...list(5), right: long }, cells).problems,
+    ).toEqual([
+      expect.stringMatching(/the bullet list .* first \d+ of its 12 bullets fit.* right \(/),
+      expect.stringMatching(/the right column .* first \d+ of its 12 bullets fit.* another slide/),
+      expect.stringMatching(/the table .* 11 rows fit/),
     ]);
     expect(place(bullets("Open and close on time. ".repeat(80), 1)).problems).toEqual([
       expect.stringMatching(/it takes \d+ lines and 17 fit/),
@@ -81,18 +97,65 @@ describe("placeDeck", () => {
   });
 
   it("shows tables with about as much text in one size", () => {
-    const table = (cell: string, count: number): Deck["slides"][number] => ({
-      layout: "table",
-      title: "Cost",
-      rows: Array.from({ length: count }, () => [cell, "40"]),
-    });
     const sizes = (...deck: Deck["slides"]) =>
-      place(...deck).slides.flatMap(({ shapes }) =>
-        shapes.flatMap((shape) => (shape.kind === "table" ? [shape.size] : [])),
-      );
-    const [small, more, full] = [table("Soil", 3), table("Soil", 11), table("Soil", 13)];
-    expect([sizes(small), sizes(more), sizes(full)]).toEqual([[20], [16], [12]]);
+      place(...deck).slides.flatMap(({ shapes }) => tableShapes(shapes).map(({ size }) => size));
+    const [small, more] = [table("Item", "Soil", 3), table("Part", "Soil", 11)];
+    const full = table("Task", "Open and close on time. ".repeat(4), 9);
+    expect([sizes(small), sizes(more), sizes(full)]).toEqual([[24], [16], [12]]);
     expect(sizes(small, more, full)).toEqual([16, 16, 12]);
+  });
+
+  it("shows a table split over two slides in one size and with the same columns", () => {
+    const long = "Tool with a long name on the shelf";
+    const { slides } = place(table("Item", "Tool", 11), table("Item", long, 3));
+    const [first, second] = slides.flatMap(({ shapes }) => tableShapes(shapes));
+    expect([first!.size, first!.colW]).toEqual([second!.size, second!.colW]);
+    const [alone] = place(table("Item", "Tool", 11)).slides.flatMap(({ shapes }) =>
+      tableShapes(shapes),
+    );
+    expect(alone!.colW).not.toEqual(first!.colW);
+  });
+
+  it.each([1, 2, 3, 4])("fills a slide with %i short bullets as panels", (count) => {
+    const { slides } = place({
+      layout: "bullets",
+      title: "Plan",
+      bullets: Array<string>(count).fill("Open on time"),
+      right: ["Tell the lead"],
+    });
+    const texts = textShapes(slides[0]!.shapes).slice(1);
+    expect(texts.map(({ bulleted, size }) => [bulleted, size])).toEqual(
+      Array(count + 1).fill([false, 36]),
+    );
+    const boxes = slides[0]!.shapes.filter(({ kind, w }) => kind === "rect" && w === 405);
+    const left = boxes.slice(0, count);
+    expect(left[0]!.y).toBe(144);
+    expect(left.at(-1)!.y + left.at(-1)!.h).toBeGreaterThan(488);
+    for (const [index, box] of left.slice(1).entries())
+      expect(box.y).toBeGreaterThan(left[index]!.y + left[index]!.h);
+    expect(boxes[count]!.x).toBeGreaterThan(left[0]!.x + left[0]!.w);
+  });
+
+  it("gives panels one size over the deck, and keeps more or longer bullets a list", () => {
+    const some = bullets("Open and close on time, or tell the lead", 4);
+    const { slides } = place(
+      bullets("Open", 2),
+      some,
+      bullets("Open", 5),
+      bullets("Open. ".repeat(60), 2),
+    );
+    const texts = slides.map(({ shapes }) => textShapes(shapes)[1]!);
+    expect(texts.map(({ bulleted }) => bulleted)).toEqual([false, false, true, true]);
+    expect(texts[0]!.size).toBe(texts[1]!.size);
+    expect(
+      place(bullets("Open", 2)).slides.map(({ shapes }) => textShapes(shapes)[1]!.size),
+    ).toEqual([36]);
+  });
+
+  it("keeps an Arabic line whole that Arial keeps whole", () => {
+    // It is 543 wide in Arial at 36 points.
+    const line = "فتح ثلاثة متاجر جديدة في المدينة قبل نهاية العام";
+    expect(wrapText(line, 600, 36, false).lines).toEqual([line]);
   });
 
   it("counts a Korean syllable once", () => {
@@ -158,6 +221,15 @@ describe("deck file", () => {
     expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["141B34", "FFFFFF", "FFFFFF"]);
   });
 
+  it("keeps the speaker's notes, in the slide's notes page too", async () => {
+    const noted: Deck = { ...deck, slides: [{ ...deck.slides[0]!, notes: "Say <hello> first" }] };
+    const bytes = await writeDeckFile("Plan", noted, placeDeck(noted).slides, {});
+    expect(readDeckFile(bytes)?.deck).toEqual(noted);
+    const page = strFromU8(unzipSync(bytes)["ppt/notesSlides/notesSlide1.xml"]!);
+    expect(page).toContain("Say &lt;hello&gt; first");
+    expect(deckSampleSvg(placeDeck(noted).slides, "Bold")).not.toContain("first");
+  });
+
   it("names the product as its author", async () => {
     const parts = unzipSync(await write());
     const properties = ["core", "app"].map((name) => strFromU8(parts[`docProps/${name}.xml`]!));
@@ -192,8 +264,8 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
   const svg = deckSampleSvg(slides, "Clean");
   expect(svg).toContain(">Garden &amp; план<");
   expect(svg).not.toContain("屋");
-  // Marks take no width: four letters at 28 points.
-  expect(svg).toMatch(/width="112" [^>]*opacity="0.5"/);
+  // Marks take no width: four letters at 36 points.
+  expect(svg).toMatch(/width="144" [^>]*opacity="0.5"/);
   expect(svg.match(/opacity/g)).toHaveLength(3);
   expect(deckSampleSvg(slides, "Clean", (char) => char !== "屋")).toContain(">ग्राहक<");
   // Mobile crops pictures of other proportions.
@@ -208,7 +280,7 @@ it("draws a given picture in a sample, and a box for one not given yet", () => {
   expect(deckSampleSvg(slides, "Clean")).not.toContain("<image");
 });
 
-it("writes and draws a deck mostly in Hebrew or Arabic from the right", async () => {
+it("writes and draws a slide mostly in Hebrew or Arabic from the right", async () => {
   const deck: Deck = {
     style: "Clean",
     slides: [
@@ -227,13 +299,58 @@ it("writes and draws a deck mostly in Hebrew or Arabic from the right", async ()
   const [first, second] = textShapes(slides[0]!.shapes).slice(1);
   expect(first!.x).toBeGreaterThan(second!.x);
   const svg = deckSampleSvg(slides, "Clean");
-  expect(svg.match(/direction="rtl"/g)).toHaveLength(10);
+  expect(svg.match(/direction="rtl"/g)).toHaveLength(8);
   expect(svg.indexOf("מחיר")).toBeLessThan(svg.indexOf("פריט"));
   const file = unzipSync(await writeDeckFile("Plan", deck, slides, {}));
   const [text, table] = [1, 2].map((n) => strFromU8(file[`ppt/slides/slide${n}.xml`]!));
   expect(text!.match(/<a:pPr rtl="1" {2}algn="r"/g)).toHaveLength(3);
   expect(table!.indexOf("מחיר")).toBeLessThan(table!.indexOf("פריט"));
 
-  const oneWord = place(bullets("Revenue grew"), { ...bullets("Costs fell"), title: "תוכנית" });
-  expect(oneWord.slides.map(({ rtl }) => rtl)).toEqual([false, false]);
+  const oneWord = "The word שלום means peace";
+  const hebrew = { ...bullets("Costs fell"), title: "תוכנית" };
+  const number: Deck["slides"][number] = { layout: "section", title: "2027" };
+  const directions = (...deck: Deck["slides"]) => place(...deck).slides.map(({ rtl }) => rtl);
+  expect(directions(number, hebrew, number, { ...bullets("Hi"), title: oneWord })).toEqual([
+    false,
+    true,
+    true,
+    false,
+  ]);
+  // A sample knows only the first slides, and runs as they do in the whole deck.
+  expect(directions(number, hebrew)).toEqual([false, true]);
+});
+
+describe("colors", () => {
+  const colors = DeckColorsSchema.parse({
+    background: "#0f2a1d",
+    text: "F3F7F2",
+    accent: "7bd389",
+  });
+  const slides: Deck["slides"] = [{ layout: "title", title: "Garden" }, table("Item", "Soil", 3)];
+
+  it("take the place of a style's own in the sample, the file and its data", async () => {
+    for (const style of DECK_STYLES) {
+      const deck: Deck = { style, colors, slides };
+      const placed = placeDeck(deck);
+      expect(placed.problems).toEqual([]);
+      const own = deckSampleSvg(placeDeck({ style, slides }).slides, style);
+      const svg = deckSampleSvg(placed.slides, style);
+      const bytes = await writeDeckFile("Garden", deck, placed.slides, {});
+      const file = strFromU8(unzipSync(bytes)["ppt/slides/slide2.xml"]!);
+      for (const color of Object.values(colors)) {
+        expect(svg).toContain(`#${color}`);
+        expect(own).not.toContain(`#${color}`);
+        expect(file).toContain(`"${color}"`);
+      }
+      expect(readDeckFile(bytes)?.deck).toEqual(deck);
+    }
+  });
+
+  it("refuses text too close to the background, and no accent", () => {
+    const problems = (change: object) =>
+      placeDeck({ style: "Bold", colors: { ...colors, ...change }, slides }).problems;
+    expect(problems({ text: "3A6A4F" })).toEqual([expect.stringContaining("too close")]);
+    expect(problems({ background: "FFFFFF", text: "767676", accent: "000000" })).toHaveLength(1);
+    expect(problems({ accent: "777777" })).toEqual([]);
+  });
 });

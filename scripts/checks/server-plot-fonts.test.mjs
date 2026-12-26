@@ -16,6 +16,7 @@ for (const dockerfile of [
     for (const pkg of [
       "fontconfig",
       "fonts-dejavu-core",
+      "fonts-liberation2",
       "fonts-wqy-microhei",
       "fonts-tlwg-loma-otf",
       "fonts-lohit-deva",

@@ -6,9 +6,10 @@ import { bulletIndent, lineHeight, textWidth } from "./deck-text.js";
 
 /** Above, between and below the slides; two slides make the 2:3 picture mobile shows uncropped. */
 const GAP = 120;
-// The server's font is wider than the file's Arial, so its letters are drawn smaller to keep the
-// file's lines.
-const SCALE = { regular: 0.86, bold: 0.82 };
+// Liberation Sans has the widths of the file's Arial. It has no Arabic, so lines with Arabic come
+// from a wider font, drawn smaller to keep the file's lines.
+const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
+const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
 // Servers have no emoji font, so lines are drawn without them.
 const EMOJI =
   /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f)(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
@@ -38,7 +39,7 @@ export function deckSampleSvg(
     ({ background, rtl, shapes }, index) =>
       `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures })).join("")}</g>`,
   );
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="DejaVu Sans, sans-serif">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
 }
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */
@@ -55,8 +56,9 @@ function drawLine(
   const width = textWidth(line || words, size, bold);
   if (!line || ![...line].every(hasGlyph))
     return `<rect x="${rtl ? x - width : x}" y="${top + height * 0.22}" width="${width}" height="${size * 0.65}" rx="${size * 0.15}" fill="#${color}" opacity="0.5"/>`;
-  const scaled = size * (bold ? SCALE.bold : SCALE.regular);
-  return `<text x="${x}" y="${top + height * 0.78}" font-size="${scaled}"${bold ? ' font-weight="bold"' : ""}${rtl ? ' direction="rtl"' : ""} fill="#${color}">${escapeXml(line)}</text>`;
+  const arabic = /\p{Script=Arabic}/u.test(line);
+  const drawn = arabic ? size * (bold ? ARABIC.bold : ARABIC.regular) : size;
+  return `<text x="${x}" y="${top + height * 0.78}" font-size="${drawn}"${arabic ? ` font-family="${ARABIC.fonts}"` : ""}${bold ? ' font-weight="bold"' : ""}${rtl ? ' direction="rtl"' : ""} fill="#${color}">${escapeXml(line)}</text>`;
 }
 
 function drawShape(shape: DeckShape, pen: Pen): string {
@@ -78,11 +80,12 @@ function drawShape(shape: DeckShape, pen: Pen): string {
       for (const [column, cell] of row.cells.entries()) {
         const w = shape.colW[column]!;
         out += `<rect x="${x}" y="${y}" width="${w}" height="${row.h}" fill="#${cell.fill}"/>`;
+        const top = (row.h - cell.lines.length * lineHeight(shape.size)) / 2;
         for (const [index, line] of cell.lines.entries())
           out += drawLine(
             line,
             rtl ? x + w - CELL_MARGIN.x : x + CELL_MARGIN.x,
-            y + CELL_MARGIN.y + index * lineHeight(shape.size),
+            y + top + index * lineHeight(shape.size),
             shape.size,
             cell,
             pen,

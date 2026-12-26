@@ -34,8 +34,10 @@ export async function writeDeckFile(
   file.subject = title;
   file.author = "Rakazo";
   file.company = "Rakazo";
-  for (const { background, rtl, shapes } of placed) {
+  for (const [index, { background, rtl, shapes }] of placed.entries()) {
     const slide = file.addSlide();
+    const { notes } = deck.slides[index]!;
+    if (notes) slide.addNotes(notes);
     slide.background = { color: background };
     const align = rtl ? "right" : "left";
     for (const shape of shapes) {
@@ -69,7 +71,7 @@ export async function writeDeckFile(
             fontFace: "Arial",
             fontSize: shape.size,
             align,
-            valign: "top",
+            valign: "middle",
           },
         );
       } else {
