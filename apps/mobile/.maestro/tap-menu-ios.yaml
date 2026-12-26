@@ -1,0 +1,251 @@
+appId: com.rakazo.app
+name: Link menus on iPhone
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Sign up for Rakazo|Sign in to Rakazo"
+    timeout: 120000
+- runFlow:
+    when:
+      visible: "Sign up for Rakazo"
+    commands:
+      - tapOn: "Sign in"
+- extendedWaitUntil:
+    visible: "Sign in to Rakazo"
+    timeout: 15000
+- tapOn: "Email"
+- inputText: ${RAKAZO_SCREENSHOT_EMAIL}
+- tapOn: "Sign in to Rakazo"
+- tapOn: "Password"
+- inputText: ${RAKAZO_SCREENSHOT_PASSWORD}
+- pressKey: Enter
+- tapOn:
+    text: "Not Now"
+    optional: true
+- tapOn:
+    text: "Don.t [Aa]llow"
+    optional: true
+- extendedWaitUntil:
+    visible: "Researcher.*"
+    timeout: 60000
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Harbour Lane Dental, 12 Harbour Lane"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-01-chat"
+- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-02-address-tap"
+- assertVisible:
+    text: "Get directions"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "Harbour Lane Dental, 12 Harbour Lane"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-03-address-long"
+- assertVisible:
+    text: "Get directions"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Dentist visit on Friday at 3 pm sharp"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-04-date-tap"
+- assertVisible:
+    text: "Add to calendar"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "Dentist visit on Friday at 3 pm sharp"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-05-date-long"
+- assertVisible:
+    text: "Add to calendar"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- scrollUntilVisible:
+    element: "\\+1 415 555 0142, Harbour Lane front desk"
+    direction: UP
+    timeout: 20000
+    visibilityPercentage: 100
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-06-scrolled"
+- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-07-phone-tap"
+- assertVisible:
+    text: "Call with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-08-phone-long"
+- assertVisible:
+    text: "Call with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "Write to the Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-09-email-tap"
+- assertVisible:
+    text: "Email with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "Write to the Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-10-email-long"
+- assertVisible:
+    text: "Email with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "You see Dr. Ana.*"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-11-mixed-long"
+- assertVisible:
+    text: "Reply"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "Two visits at.*"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-12-two-visits-long"
+- assertVisible:
+    text: "Reply"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "Monday's plan.*"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-13-table-long"
+- assertVisible:
+    text: "Reply"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-14-dark-phone-tap"
+- assertVisible:
+    text: "Call with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-15-dark-phone-long"
+- assertVisible:
+    text: "Call with Bot"
+    optional: true
+- tapOn:
+    point: "95%,12%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: "\\+1 415 555 0142, Harbour Lane front desk"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-16-before-draft"
+- assertVisible:
+    text: "Call with Bot"
+    optional: true
+- tapOn: "Call with Bot"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-17-call-draft"
+- tapOn: "Dentist visit on Friday at 3 pm sharp"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-18-before-calendar"
+- assertVisible:
+    text: "Add to calendar"
+    optional: true
+- tapOn: "Add to calendar"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-19-calendar-editor"
+- launchApp:
+    stopApp: true
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-20-before-maps"
+- assertVisible:
+    text: "Get directions"
+    optional: true
+- tapOn: "Open in Maps"
+- waitForAnimationToEnd:
+    timeout: 3000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: "ios-21-maps"
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "ios-22-before-directions"
+- assertVisible:
+    text: "Get directions"
+    optional: true
+- tapOn: "Get directions"
+- waitForAnimationToEnd:
+    timeout: 3000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: "ios-23-directions"

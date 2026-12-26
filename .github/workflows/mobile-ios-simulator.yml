@@ -44,8 +44,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-        with:
-          filter: "@rakazo/mobile..."
       - name: Cache CocoaPods
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -72,7 +70,10 @@ jobs:
         run: pnpm --filter @rakazo/mobile exec expo prebuild --platform ios --clean
         env:
           CI: "1"
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
       - name: Build for the Simulator, code signing off
+        env:
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
         working-directory: apps/mobile/ios
         run: |
           set -euo pipefail
@@ -80,7 +81,7 @@ jobs:
           scheme="$(basename "$workspace" .xcworkspace)"
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath "$RUNNER_TEMP/ios-derived-data" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+            -derivedDataPath "$RUNNER_TEMP/ios-derived-data" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
       - name: Check the app bundle
         working-directory: apps/mobile
         run: |
@@ -117,4 +118,38 @@ jobs:
           name: ios-UNSIGNED-simulator-${{ github.sha }}
           path: ${{ runner.temp }}/ios-simulator-unsigned.zip
           if-no-files-found: error
+          retention-days: 7
+      - name: Capture the menus on an iPhone simulator
+        env:
+          TAP_IOS: "1"
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/rakazo_shots
+        run: |
+          set -euo pipefail
+          mkdir -p test-report/mobile-screenshots
+          exec > >(tee "$RUNNER_TEMP/capture.log") 2>&1
+          brew install postgresql@18 || brew install postgresql@17
+          pg="$(ls -d "$(brew --prefix)"/opt/postgresql@1* | tail -1)"
+          "$pg/bin/initdb" -U postgres -D "$RUNNER_TEMP/pg" >/dev/null
+          "$pg/bin/pg_ctl" -D "$RUNNER_TEMP/pg" -o "-p 5432" -l "$RUNNER_TEMP/pg.log" -w start
+          "$pg/bin/createdb" -U postgres -h 127.0.0.1 rakazo_shots
+          curl -fsSL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.6.1/maestro.zip
+          echo "3440825f514f537c6a96bcf5de995780c2a4a7f83a43208fdc95d4f1fecfad3b  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/maestro/bin:$PATH"
+          export JAVA_HOME="${JAVA_HOME_17_arm64:-${JAVA_HOME_21_arm64:-$(/usr/libexec/java_home)}}"
+          xcrun simctl list devices available
+          udid="$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const all=Object.entries(d).filter(([k])=>k.includes("iOS")).sort(([a],[b])=>a.localeCompare(b,undefined,{numeric:true})).flatMap(([,v])=>v).filter((x)=>/^iPhone \d+( Pro)?$/.test(x.name));console.log(all.at(-1).udid)')"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
+          xcrun simctl install "$udid" "$app"
+          pnpm test:mobile-screenshots
+      - name: Keep simulator logs
+        if: always()
+        run: cp "$RUNNER_TEMP/capture.log" "$RUNNER_TEMP/pg.log" test-report/mobile-screenshots/ || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ios-tap-menu-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-report/mobile-screenshots
           retention-days: 7

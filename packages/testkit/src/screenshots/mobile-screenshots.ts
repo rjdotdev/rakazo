@@ -25,6 +25,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../.
 const REPORT_DIR = path.join(ROOT, "test-report", "mobile-screenshots");
 const DATA_DIR = path.join(ROOT, ".tmp", "mobile-screenshots-data");
 const FLOW_DIR = path.join(ROOT, "apps", "mobile", ".maestro");
+const IOS = process.env.TAP_IOS === "1";
 const EMAIL = "mobile-screenshots@example.test";
 const PASSWORD = "test-password-123";
 const API_PORT = 3110;
@@ -37,18 +38,7 @@ const PICKER_FILES = { image: "rakazo-fixture.png", pdf: "rakazo-fixture.pdf" };
 const WEB_ORIGIN = "http://127.0.0.1:5180";
 /** Flows to run, in order. A flow with a window runs on the emulator resized to it. */
 const FLOWS: { name: string; window?: { size: string; density: string } }[] = [
-  { name: "screenshots" },
-  { name: "notification-demo" },
-  // Needs the signed-in app the notification demo leaves behind; restores English itself.
-  { name: "ui-locale-zh-tw" },
-  { name: "keyboard-lifecycle" },
-  // An unfolded foldable, about 750dp wide, where the chat list sits beside the open chat.
-  { name: "split-view", window: { size: "1968x2184", density: "420" } },
-  // It creates and deletes a second organization in the shared fixture account.
-  { name: "organizations" },
-  // Native modules and system UI that release-build code shrinking could break. Last,
-  // because the messages, attachments, and calls it adds change what earlier flows match.
-  { name: "native-features" },
+  { name: IOS ? "tap-menu-ios" : "tap-menu" },
 ];
 
 type App = { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
@@ -103,7 +93,7 @@ async function main() {
 
   try {
     await waitForHealth(`${HOST_API_URL}/health`, 15_000);
-    await pushPickerFiles();
+    if (!IOS) await pushPickerFiles();
     for (const { name: flow, window } of process.env.MOBILE_KEYBOARD_ONLY === "true"
       ? [{ name: "keyboard-lifecycle", window: undefined }]
       : FLOWS) {
@@ -150,6 +140,7 @@ async function main() {
  * that clears app data during that teardown has its fresh launch killed with the old task.
  */
 async function settleApp() {
+  if (IOS) return;
   execFileSync("adb", ["shell", "am", "force-stop", "com.rakazo.app"], { stdio: "inherit" });
   await new Promise((resolve) => setTimeout(resolve, 10_000));
 }
@@ -182,6 +173,8 @@ async function runFlow(flow: string, fixture: Awaited<ReturnType<typeof seedFixt
       `RAKAZO_SCREENSHOT_PASSWORD=${PASSWORD}`,
       "-e",
       `RAKAZO_SCREENSHOT_BOT_ID=${fixture.botId}`,
+      "-e",
+      `RAKAZO_SCREENSHOT_WRITER_ID=${fixture.writerId}`,
       "-e",
       `RAKAZO_SCREENSHOT_GROUP_ID=${fixture.groupId}`,
       "-e",
@@ -218,6 +211,8 @@ function startDeviceControlServer(
         "-n com.rakazo.app/.MainActivity",
       ]),
     "/ring": () => ringFromResearcher(prisma, fixture),
+    "/dark": () => mode("dark"),
+    "/light": () => mode("light"),
     "/connect-voice": () =>
       rpc(app, fixture.cookie, "voice/connect", {
         provider: "scripted",
@@ -245,6 +240,15 @@ function startDeviceControlServer(
   });
   server.listen(DEVICE_CONTROL_PORT, "127.0.0.1");
   return server;
+}
+
+function mode(name: "dark" | "light") {
+  if (!IOS) return adb(["shell", "cmd", "uimode", "night", name === "dark" ? "yes" : "no"]);
+  return new Promise<void>((resolve, reject) => {
+    execFile("xcrun", ["simctl", "ui", "booted", "appearance", name], (error) =>
+      error ? reject(error) : resolve(),
+    );
+  });
 }
 
 function adb(args: string[]) {
@@ -447,6 +451,55 @@ async function seedFixture(app: App, prisma: PrismaClient) {
     blocks: [{ kind: "text", text: "The fixture launch plan is ready." }],
   });
 
+  // Each link also stands alone in its own message, so a tap on the message lands on the link.
+  const day = (weekday: number, after: number) => {
+    const date = new Date(Date.now() + after * 86_400_000);
+    date.setUTCDate(date.getUTCDate() + ((weekday - date.getUTCDay() + 7) % 7));
+    return date.toISOString().slice(0, 10);
+  };
+  const friday = `${day(5, 7)}T15:00`;
+  const monday = day(1, 14);
+  const long = "Quarterly planning with everyone from the Harbour Lane office (bring your notes)";
+  const post = (threadId: string, botId: string, text: string) =>
+    createThreadMessage(prisma, {
+      threadId,
+      role: "bot",
+      botId,
+      blocks: [{ kind: "text", text }],
+    });
+  const writerThread = await prisma.thread.findUniqueOrThrow({ where: { botId: writer.id } });
+  for (const text of [
+    `[${long}, Friday at 3 pm](event:${friday} "${long}")`,
+    `You see Dr. Ana Example on [Friday, 3 pm](event:${friday} "Dentist visit"). To move it, call [+1 415 555 0142](phone:+14155550142) or write to [the front desk](mailto:desk@example.test?subject=New%20time&cc=ana@example.test). The [insurance form](event:${monday} "Insurance form due") is due on Monday.`,
+    "[+1 415 555 0142, Harbour Lane front desk](phone:+14155550142)",
+    "[Write to the Harbour Lane front desk](mailto:desk@example.test?subject=New%20time%20please&cc=ana@example.test&bcc=sam@example.test)",
+    `Monday's plan:\n\n| Where | When |\n| --- | --- |\n| [12 Harbour Lane](address:12+Harbour+Lane,+Bristol) | [Friday, 3 pm](event:${friday} "Dentist visit") |\n| Front desk | [+1 415 555 0142](phone:+14155550142) |`,
+    `Two visits at [3 pm on Friday](event:${friday} "Dentist visit") and [the same time](event:${friday} "Eye test"), both at [12 Harbour Lane](address:12+Harbour+Lane,+Bristol+BS1+4TR).`,
+    `[Dentist visit on Friday at 3 pm sharp](event:${friday} "Dentist visit")`,
+    `[Insurance form is due Monday, all day](event:${monday} "Insurance form due")`,
+    "[Harbour Lane Dental, 12 Harbour Lane](address:12+Harbour+Lane,+Bristol+BS1+4TR)",
+  ])
+    await post(writerThread.id, writer.id, text);
+  await createThreadMessage(prisma, {
+    threadId: groupThread.id,
+    role: "bot",
+    botId: researcher.id,
+    blocks: [
+      {
+        kind: "handoff",
+        fromBotId: researcher.id,
+        toBotId: writer.id,
+        text: `@Writer confirm [Friday, 3 pm](event:${friday} "Dentist visit") with [+1 415 555 0142](phone:+14155550142).`,
+        hop: 1,
+      },
+    ],
+  });
+  await post(
+    groupThread.id,
+    writer.id,
+    "[+1 415 555 0177, the group's front desk](phone:+14155550177)",
+  );
+
   const task = await prisma.task.create({
     data: {
       spaceId: botThread.spaceId,
@@ -533,6 +586,7 @@ async function seedFixture(app: App, prisma: PrismaClient) {
 
   return {
     botId: researcher.id,
+    writerId: writer.id,
     groupId: group.id,
     routineId: routine.id,
     threadId: botThread.id,

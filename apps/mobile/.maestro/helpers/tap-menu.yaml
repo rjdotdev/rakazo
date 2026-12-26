@@ -1,0 +1,27 @@
+appId: com.rakazo.app
+---
+# Presses the message that is only this link and photographs its menu.
+- openLink: ${CHAT}
+- scrollUntilVisible:
+    element: ${LABEL}
+    direction: UP
+    timeout: 20000
+    visibilityPercentage: 100
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      true: ${PRESS == 'long'}
+    commands:
+      - longPressOn: ${LABEL}
+- runFlow:
+    when:
+      true: ${PRESS != 'long'}
+    commands:
+      - tapOn: ${LABEL}
+- extendedWaitUntil:
+    visible: ${ROW}
+    timeout: 10000
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: ${SHOT}
