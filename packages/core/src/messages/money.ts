@@ -133,6 +133,8 @@ export function moneySpending(
       ? [{ icon: "other" as const, minor: add(rows, "minor"), spent: add(rows, "spent") }]
       : [];
   const percent = new Intl.NumberFormat(locale, { style: "percent" });
+  const shareText = (share: number) =>
+    share < 0.01 ? `<${percent.format(0.01)}` : percent.format(share);
   const toRows = (
     rows: Array<{ name?: string; icon: MoneyCategoryIcon; minor: number; spent: number }>,
   ): MoneyCategoryRow[] => {
@@ -145,7 +147,7 @@ export function moneySpending(
         name,
         icon,
         amount: money(minor),
-        percent: share ? percent.format(share) : undefined,
+        percent: share ? shareText(share) : undefined,
         start,
         length: share * 100,
       };

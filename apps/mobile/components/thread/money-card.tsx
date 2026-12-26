@@ -150,9 +150,16 @@ function SpendingDetails({
   const tokens = useMobileTokens();
   const [back, setBack] = useState(0);
   const shown = moneySpending(card, currency, locale, back);
+  const last = card.periods.length - 1;
+  const dates = [
+    shown.range !== shown.label && shown.range,
+    last > 0 && back === last && t`Earliest shown`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const muted = [styles.detail, { color: tokens.mutedForeground }];
   const arrow = (label: string, enabled: boolean, by: number) =>
-    card.periods.length > 1 && (
+    last > 0 && (
       <GlassIconButton
         accessibilityLabel={label}
         ios={by > 0 ? "chevron.backward" : "chevron.forward"}
@@ -166,10 +173,10 @@ function SpendingDetails({
   return (
     <>
       <View style={styles.row}>
-        {arrow(t`Earlier spending`, back < card.periods.length - 1, 1)}
+        {arrow(t`Earlier spending`, back < last, 1)}
         <View style={[styles.grow, styles.centered]}>
           <Text style={[styles.heading, { color: tokens.foreground }]}>{shown.label}</Text>
-          {shown.range !== shown.label && <Text style={muted}>{shown.range}</Text>}
+          {dates !== "" && <Text style={muted}>{dates}</Text>}
         </View>
         {arrow(t`Later spending`, back > 0, -1)}
       </View>
@@ -203,7 +210,8 @@ function SpendingDetails({
           <Text style={[styles.heading, { color: tokens.foreground }]}>
             {t`Largest transactions`}
           </Text>
-          <Rows rows={shown.largest} />
+          <Text style={muted}>{shown.label}</Text>
+          <Rows rows={shown.largest} lines={false} />
         </View>
       )}
     </>
@@ -240,9 +248,11 @@ function Ring({ rows, size }: { rows: readonly MoneyCategoryRow[]; size: number 
 function Rows({
   rows,
   percents = false,
+  lines = true,
 }: {
   rows: ReadonlyArray<Partial<MoneyCategoryRow & MoneyRow>>;
   percents?: boolean;
+  lines?: boolean;
 }) {
   const { t } = useLingui();
   const tokens = useMobileTokens();
@@ -251,19 +261,12 @@ function Rows({
   return (
     <View>
       {rows.map(({ name, detail, icon, amount, percent }, index) => (
-        <View
-          key={index}
-          style={[
-            styles.row,
-            styles.line,
-            index > 0 && [styles.rule, { borderColor: tokens.border }],
-          ]}
-        >
+        <View key={index} style={[styles.row, styles.line]}>
+          {lines && index > 0 && (
+            <View style={[styles.rule, { start: icon ? 0 : 48, backgroundColor: tokens.border }]} />
+          )}
           {icon ? (
-            <NativeSymbol
-              {...ICONS[icon]}
-              color={partColor(name, index, tokens.mutedForeground)}
-            />
+            <NativeSymbol {...ICONS[icon]} color={partColor(name, index, tokens.mutedForeground)} />
           ) : (
             <View
               accessibilityElementsHidden
@@ -309,7 +312,7 @@ const styles = StyleSheet.create({
   header: { flexWrap: "wrap", justifyContent: "space-between" },
   footer: { flexWrap: "wrap" },
   line: { paddingVertical: 10 },
-  rule: { borderTopWidth: StyleSheet.hairlineWidth },
+  rule: { position: "absolute", top: 0, end: 0, height: StyleSheet.hairlineWidth },
   grow: { flex: 1, minWidth: 0 },
   shrink: { flexShrink: 1 },
   end: { marginStart: "auto" },

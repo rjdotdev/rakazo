@@ -133,6 +133,12 @@ describe("moneySpending", () => {
     expect(rows[0]!.percent).toBe("22%");
   });
 
+  it("never rounds a share that is there down to 0%", () => {
+    const categories = [category("Rent", 995), category("Food", 4), category("Films", 1)];
+    const { rows } = spending([{ ...november, categories: [...categories, category("Fuel", 0)] }]);
+    expect(rows.map(({ percent }) => percent)).toEqual(["100%", "<1%", "<1%", undefined]);
+  });
+
   it("opens on the newest period in any order and leaves pending out of the total", () => {
     const periods = [october, { ...november, pending: 12.5 }];
     expect(spending(periods)).toMatchObject({

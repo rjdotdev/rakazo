@@ -126,6 +126,12 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
   const [active, setActive] = useState<number | null>(null);
   const shown = moneySpending(card, currency, i18n.locale, back);
   const last = card.periods.length - 1;
+  const dates = [
+    shown.range !== shown.label && shown.range,
+    last > 0 && back === last && t`Earliest shown`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const arrow = (label: string, Icon: LucideIcon, enabled: boolean, by: number) =>
     last > 0 && (
       <Button
@@ -150,9 +156,7 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
           {arrow(t`Earlier spending`, ChevronLeftIcon, back < last, 1)}
           <div className="flex-1 text-center" aria-live="polite">
             <div className="text-body-lg font-medium">{shown.label}</div>
-            {shown.range !== shown.label && (
-              <div className="text-label text-muted-foreground">{shown.range}</div>
-            )}
+            {dates && <div className="text-label text-muted-foreground">{dates}</div>}
           </div>
           {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
@@ -190,7 +194,8 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
           <div className="text-body-lg font-medium">
             <Trans>Largest transactions</Trans>
           </div>
-          <Rows className="mt-2" rows={shown.largest} />
+          <div className="text-body-sm text-muted-foreground">{shown.label}</div>
+          <Rows className="mt-2" rows={shown.largest} lines={false} />
         </div>
       )}
     </div>
@@ -236,17 +241,19 @@ function Rows({
   active = null,
   onActive,
   percents = false,
+  lines = true,
   className,
 }: {
   rows: ReadonlyArray<Partial<MoneyCategoryRow & MoneyRow>>;
   active?: number | null;
   onActive?: (index: number | null) => void;
   percents?: boolean;
+  lines?: boolean;
   className?: string;
 }) {
   const { t } = useLingui();
   return (
-    <ul className={cn("list-none divide-y divide-border", className)}>
+    <ul className={cn("list-none", className)}>
       {rows.map(({ name, detail, icon, amount, percent }, index) => {
         const Icon = icon && ICONS[icon];
         return (
@@ -255,7 +262,13 @@ function Rows({
             onPointerEnter={(event) => event.pointerType === "mouse" && onActive?.(index)}
             onPointerLeave={() => onActive?.(null)}
             data-faded={faded(active, index)}
-            className={cn("flex items-center gap-3 py-2.5 text-body-lg", FADES)}
+            className={cn(
+              "relative flex items-center gap-3 py-2.5 text-body-lg",
+              lines &&
+                "not-first:before:absolute before:end-0 before:top-0 before:h-px before:bg-border",
+              Icon ? "before:start-0" : "before:start-12",
+              FADES,
+            )}
           >
             {Icon ? (
               <Icon

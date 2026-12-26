@@ -44,8 +44,10 @@ it("moves between the months sent and stops at both ends", () => {
   });
   expect(dialog.textContent).toContain("+10% from Oct");
   expect(button("Later spending")!.ariaDisabled).toBe("true");
+  expect(dialog.textContent).not.toContain("Earliest shown");
   act(() => button("Earlier spending")!.click());
   expect(dialog.textContent).toContain("$1,000.00");
+  expect(dialog.textContent).toContain("Earliest shown");
   expect(button("Earlier spending")!.ariaDisabled).toBe("true");
   expect(button("Later spending")!.ariaDisabled).toBe("false");
   // The card in the chat stays on the newest month.
