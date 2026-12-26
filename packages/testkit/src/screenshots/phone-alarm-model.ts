@@ -1,7 +1,6 @@
 import type { ServerResponse } from "node:http";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { localDateKey } from "@rakazo/core";
 import type { ModelEmulatorRequest } from "../model-emulator.js";
 
 /** Exactly 100 characters, the longest name an alarm can have. */
@@ -20,15 +19,6 @@ interface Scenario {
 
 const day = (hour: number, minute: number, now: Date) =>
   now.getHours() * 60 + now.getMinutes() < hour * 60 + minute ? "today" : "tomorrow";
-
-/** Adds the day an alarm rings, which the phone checks against its own clock. */
-function toolArguments({ tool, args }: Scenario, now: Date) {
-  if (tool !== "set_alarm") return args;
-  const [hour, minute] = String(args.time).split(":").map(Number) as [number, number];
-  const date = new Date(now);
-  if (day(hour, minute, now) === "tomorrow") date.setDate(date.getDate() + 1);
-  return { date: localDateKey(date), ...args };
-}
 
 /** What the scripted owner asks. Every ask is ASCII, the only text Maestro types on Android. */
 const PHONE_ALARM_SCENARIOS: readonly Scenario[] = [
@@ -140,7 +130,7 @@ function phoneAlarmReply(request: ModelEmulatorRequest, now: Date): Reply {
   return {
     call: {
       name: "use_tool",
-      arguments: { name: scenario.tool, arguments: toolArguments(scenario, now) },
+      arguments: { name: scenario.tool, arguments: scenario.args },
     },
   };
 }
