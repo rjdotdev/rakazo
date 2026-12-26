@@ -5,24 +5,23 @@ import type {
   PhoneJoinStep,
   PhoneStreamTarget,
 } from "@rakazo/adapter-kit";
-import { phoneCallRecoverJobKey, phoneCallTakeoverJob } from "@rakazo/adapter-kit";
+import {
+  phoneCallRecoverJob,
+  phoneCallRecoverJobKey,
+  phoneCallTakeoverJob,
+} from "@rakazo/adapter-kit";
 import { PHONE_CALL_MAX_RINGS } from "@rakazo/contracts";
 import { ClientError, callableNumber, errorStatus } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { runAsSystem, THREAD_LOCK_TRANSACTION_OPTIONS } from "@rakazo/db";
+import { runAsSystem } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { USER_JOINED_NOTE, USER_MISSED_NOTE } from "./call-agent.prompt.js";
 import type { PhoneCallBlock } from "./phone-call-cards.js";
-import { appendPhoneCallLines, changePhoneCallCard } from "./phone-call-cards.js";
+import { NO_PENDING_HANGUP, transitionPhoneCall } from "./phone-call-cards.js";
 import { hashToken, returnToken } from "./phone-call-identity.js";
-import {
-  hangUpProviderCall,
-  phoneCallRecoverAt,
-  renewPhoneCallRecovery,
-  TAKEN_OVER,
-} from "./phone-call-recovery.js";
+import { hangUpProviderCall, phoneCallRecoverAt } from "./phone-call-recovery.js";
 import type { PhoneCallActor, PhoneCallService } from "./phone-call-service.js";
-import { NO_PENDING_HANGUP, PHONE_CALL_ROUTES } from "./phone-call-service.js";
+import { PHONE_CALL_ROUTES } from "./phone-call-service.js";
 import { takeoverLine } from "./phone-call-takeover-lines.js";
 
 const NOT_NOW = "This call cannot be taken over right now. Try again in a moment.";
@@ -50,13 +49,14 @@ export async function takeOverPhoneCall(
   if ("error" in to) throw new ClientError("BAD_REQUEST", to.error);
   const call = await findOwnCall(service, actor, callId);
   const { status, streamTokenHash, externalId, line } = call;
+  if (status === "ended") throw new ClientError("CONFLICT", "The call has ended.");
   if ((status !== "connected" && status !== "on_hold") || !externalId || !line)
     throw new ClientError("CONFLICT", NOT_NOW);
   const { jobs } = service.deps;
   // Names this ring and the status to go back to. It fills `streamTokenHash` until the ring ends,
   // so no media stream opens meanwhile and the steps of an earlier ring no longer match.
   const ring = `${status}.${randomUUID()}`;
-  const started = await change(service, call, {
+  const started = await transitionPhoneCall(service.deps, call, {
     // Matching what was just read lets only one of two taps ring the phone. A process moving the
     // AI's audio to a new stream would replace the ring, so that finishes first.
     from: {
@@ -89,7 +89,7 @@ export async function takeOverPhoneCall(
   } catch (error) {
     getLogger().warn("phone_call.takeover_failed", { callId, error });
     if ((errorStatus(error) ?? 500) < 500) {
-      await change(service, call, {
+      await transitionPhoneCall(service.deps, call, {
         from: { status: "ringing_user", streamTokenHash: ring },
         data: { status, streamTokenHash },
         card: ({ takeoverRings = 1 }) => ({
@@ -97,8 +97,8 @@ export async function takeOverPhoneCall(
           takeover: undefined,
           takeoverRings: takeoverRings - 1,
         }),
+        alongside: (tx) => jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
       });
-      await renewPhoneCallRecovery(service.deps, callId);
     } else {
       // Without a clear refusal the phone may ring all the same, so the ring counts.
       const ended = await bestEffort(
@@ -124,7 +124,7 @@ function countRing({ takeoverRings = 0 }: PhoneCallBlock): Partial<PhoneCallBloc
       "CONFLICT",
       "Your phone was already called three times. The AI is still on the call.",
     );
-  return { takeover: "ringing", takeoverRings: takeoverRings + 1 };
+  return { status: "connected", takeover: "ringing", takeoverRings: takeoverRings + 1 };
 }
 
 /** The user stops their phone from ringing, for example because they gave a wrong number. */
@@ -166,13 +166,20 @@ export async function phoneTakeoverStep(
     return call.status === "ringing_user"
       ? { ask: takeoverLine("join", call.user.locale) }
       : "hang_up";
-  const joined = await change(service, call, {
-    from: { status: { in: TAKEN_OVER }, streamTokenHash: ring },
+  const joined = await transitionPhoneCall(service.deps, call, {
+    from: { status: "ringing_user", streamTokenHash: ring },
     data: { status: "with_user" },
-    card: () => ({ takeover: "joined" }),
+    card: () => ({ status: "connected", takeover: "joined" }),
     note: USER_JOINED_NOTE,
   });
-  return joined ? "join" : "hang_up";
+  if (joined) return "join";
+  const alreadyJoined = await findCall(service, {
+    id: callId,
+    status: "with_user",
+    streamTokenHash: ring,
+    ...NO_PENDING_HANGUP,
+  });
+  return alreadyJoined ? "join" : "hang_up";
 }
 
 /** Where the AI comes back to the call, which the far end hears first. */
@@ -195,16 +202,15 @@ async function closeRing(
   if (!call) return undefined;
   const status = ring.startsWith("on_hold.") ? "on_hold" : "connected";
   // Only a key press joins them. The provider reports voicemail as an answered call too.
-  const closed = await change(service, call, {
+  const closed = await transitionPhoneCall(service.deps, call, {
     from: { status: "ringing_user", streamTokenHash: ring },
     data: { status, streamTokenHash: hashToken(returnToken(callId)) },
     card: () => ({ status, takeover }),
     note: USER_MISSED_NOTE,
+    alongside: (tx) =>
+      service.deps.jobs.enqueueIn(tx, phoneCallRecoverJob(callId, phoneCallRecoverAt())),
   });
-  if (!closed) return undefined;
-  // The recover job must not redirect the call before the new stream starts.
-  await renewPhoneCallRecovery(service.deps, callId);
-  return returnStream(service, call);
+  return closed ? returnStream(service, call) : undefined;
 }
 
 /** Closes an open ring and points the call at the AI. False when the ring was not open. */
@@ -234,8 +240,17 @@ export async function watchPhoneTakeover(
   if (call.streamTokenHash !== ring || call.status === "ended") return;
   // Settles a call the provider already ended.
   await service.recover(callId);
-  if (!(await endRing(service, watch, "missed")))
-    await service.deps.jobs.enqueue(phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
+  if (await endRing(service, watch, "missed")) return;
+  const { prisma, jobs } = service.deps;
+  await runAsSystem("keep watching a joined call", () =>
+    prisma.$transaction(async (tx) => {
+      const current = await tx.$queryRaw<unknown[]>`
+        SELECT id FROM phone_calls WHERE id = ${callId} AND "streamTokenHash" = ${ring}
+        AND status = 'with_user' FOR UPDATE`;
+      if (current.length)
+        await jobs.enqueueIn(tx, phoneCallTakeoverJob(watch, phoneCallRecoverAt()));
+    }),
+  );
 }
 
 type TakeoverCall = NonNullable<Awaited<ReturnType<typeof findCall>>>;
@@ -272,57 +287,4 @@ async function findOwnCall(
 /** A call stores a language only when it is not the user's own. */
 function farLanguage({ language, user }: TakeoverCall): string | null {
   return language ?? user.locale;
-}
-
-/** Moves the call and its card together. Returns false when the call no longer matched `from`. */
-async function change(
-  { deps }: PhoneCallService,
-  call: TakeoverCall,
-  {
-    from,
-    data,
-    card,
-    note,
-    alongside,
-  }: {
-    from: Prisma.PhoneCallWhereInput;
-    data: Prisma.PhoneCallUpdateManyMutationInput;
-    card: (block: PhoneCallBlock) => Partial<PhoneCallBlock>;
-    note?: string;
-    /** More writes of the same transaction; `shown` is false once the card is gone. */
-    alongside?: (tx: Prisma.TransactionClient, shown: boolean) => Promise<unknown>;
-  },
-): Promise<boolean> {
-  const changed = await runAsSystem("change who is on a phone call", () =>
-    deps.prisma.$transaction(async (tx) => {
-      // Thread before call, as finishing a call takes them.
-      await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
-      const moved = await tx.phoneCall.updateMany({
-        where: { id: call.id, ...from, ...NO_PENDING_HANGUP },
-        data,
-      });
-      if (!moved.count) return false as const;
-      const atMs = call.connectedAt ? Math.max(0, Date.now() - call.connectedAt.getTime()) : 0;
-      const { length } = await appendPhoneCallLines(
-        tx,
-        call.id,
-        note ? [{ speaker: "note", text: note, atMs }] : [],
-        "user",
-      );
-      const shown = await changePhoneCallCard(tx, call, (block) => ({
-        ...block,
-        status: "connected",
-        ...card(block),
-        lines: Math.max(block.lines, length),
-      }));
-      await alongside?.(tx, shown !== null);
-      return shown;
-    }, THREAD_LOCK_TRANSACTION_OPTIONS),
-  );
-  if (changed)
-    void bestEffort(
-      "notify a phone call card change",
-      deps.events.notify(call.threadId, changed.seq),
-    );
-  return changed !== false;
 }

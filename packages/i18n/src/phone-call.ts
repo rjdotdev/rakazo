@@ -33,7 +33,9 @@ export function phoneCallMissedLine(block: PhoneCallBlock): string | undefined {
   if (!phoneCallLive(block) || (takeover !== "missed" && takeover !== "unreachable"))
     return undefined;
   if (!phoneCallCanTakeOver(block))
-    return t`Your phone was already called three times. The AI is still on the call.`;
+    return takeover === "missed"
+      ? t`You did not join. Your phone was already called three times, so the AI stays on the call.`
+      : t`Your phone could not be reached. It was already called three times, so the AI stays on the call.`;
   return takeover === "missed"
     ? t`You did not join, so the AI is still on the call.`
     : t`Your phone could not be reached, so the AI is still on the call.`;

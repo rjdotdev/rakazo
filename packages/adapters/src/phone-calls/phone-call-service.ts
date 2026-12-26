@@ -48,7 +48,9 @@ import type { PhoneCallBlock } from "./phone-call-cards.js";
 import {
   appendPhoneCallLines,
   changePhoneCallCard,
+  NO_PENDING_HANGUP,
   phoneCallCardNonce,
+  transitionPhoneCall,
   updatePhoneCallCard,
 } from "./phone-call-cards.js";
 import { callIdFor, hashToken } from "./phone-call-identity.js";
@@ -67,8 +69,6 @@ import {
   TAKEN_OVER,
 } from "./phone-call-recovery.js";
 import { createCallWake } from "./phone-call-wakes.js";
-
-export const NO_PENDING_HANGUP = { endReason: null, userHangupPending: false } as const;
 
 export const PHONE_CALL_ROUTES = {
   media: "/api/phone-calls/media",
@@ -486,33 +486,12 @@ export class PhoneCallService {
     status: "connected" | "on_hold",
     source: Date | HeldLease,
   ): Promise<boolean> {
-    const card = await runAsSystem("update a call's status", () =>
-      this.deps.prisma.$transaction(async (tx) => {
-        // Match finish and thread deletion: lock the thread before updating the call.
-        await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
-        const moved = await tx.phoneCall.updateMany({
-          where: {
-            id: call.id,
-            threadId: call.threadId,
-            status: from === "dialing" ? from : { in: [from, status] },
-            ...NO_PENDING_HANGUP,
-          },
-          data: { status, connectedAt: source instanceof Date ? source : undefined },
-        });
-        if (!moved.count) return false as const;
-        if (!(source instanceof Date)) await assertLeaseHeld(tx, source);
-        return changePhoneCallCard(tx, call, (block) =>
-          block.status === status ? null : { ...block, status },
-        );
-      }, THREAD_LOCK_TRANSACTION_OPTIONS),
-    );
-    if (card) {
-      void bestEffort(
-        "notify a phone call card change",
-        this.deps.events.notify(call.threadId, card.seq),
-      );
-    }
-    return card !== false;
+    return transitionPhoneCall(this.deps, call, {
+      from: { status: from === "dialing" ? from : { in: [from, status] } },
+      data: { status, connectedAt: source instanceof Date ? source : undefined },
+      card: (block) => (block.status === status ? null : { status }),
+      alongside: source instanceof Date ? undefined : (tx) => assertLeaseHeld(tx, source),
+    });
   }
 
   /** Records transcript lines, refreshes the card's count, and returns how many fit. */

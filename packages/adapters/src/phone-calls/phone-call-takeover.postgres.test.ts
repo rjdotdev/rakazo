@@ -62,7 +62,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     const late = { speaker: "user", text: "Hello", atMs: 0 } as const;
     expect(await calls.addLines({ ...run, id: callId }, [late], "user")).toBe(0);
 
-    expect(await step("accepted")).toBe("join");
+    expect(await Promise.all([step("accepted"), step("accepted")])).toEqual(["join", "join"]);
     expect(await card(run, callId)).toMatchObject({ takeover: "joined", lines: 1 });
     expect(await calls.transcript(run, callId)).toMatchObject({
       status: "connected",
@@ -78,6 +78,22 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     });
     expect(await wakes()).toBe(1);
     expect(JSON.stringify(await calls.readForBot(run, callId))).not.toContain("5550123");
+  });
+
+  it("keeps the takeover note in the room reserved for the user", async () => {
+    const { run, calls, callId, takeOver, step } = await connected();
+    await withLease(db.prisma, phoneCallLeaseKey(callId), { ttlMs: PHONE_CALL_LEASE_MS }, (lease) =>
+      calls.addLines(
+        { id: callId, threadId: run.threadId },
+        Array.from({ length: 551 }, () => ({ speaker: "party", text: "Hello", atMs: 0 })),
+        lease,
+      ),
+    );
+    await takeOver();
+    await step("accepted");
+    const { lines } = await calls.transcript(run, callId);
+    expect(lines).toHaveLength(551);
+    expect(lines.at(-1)?.speaker).toBe("note");
   });
 
   it("gives the call back to the AI when nobody pressed a key", async () => {
@@ -106,12 +122,16 @@ postgres("taking over a phone call (PostgreSQL)", () => {
   });
 
   it("puts a held call back on hold when nobody pressed a key", async () => {
-    const { run, callId, takeOver, step } = await connected();
+    const { run, calls, callId, takeOver, step } = await connected();
+    const dial = vi.spyOn(calls.telephony, "ringUser");
     await fixture(() =>
       db.prisma.phoneCall.update({ where: { id: callId }, data: { status: "on_hold" } }),
     );
     await takeOver();
-    await step("finished");
+    const ring = new URL(dial.mock.lastCall![1].stepUrl).searchParams.get("ring");
+    dial.mockRestore();
+    expect(ring).toMatch(/^on_hold\./);
+    await step("finished", ring!);
     expect((await row(callId)).status).toBe("on_hold");
     expect(await card(run, callId)).toMatchObject({ status: "on_hold", takeover: "missed" });
   });
@@ -219,8 +239,28 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     await watch();
     expect((await row(callId)).status).toBe("with_user");
     expect(dialed.redirects).toEqual([]);
-    expect(jobs.enqueue).toHaveBeenLastCalledWith(
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
       expect.objectContaining({ name: "phone_call.takeover" }),
+    );
+  });
+
+  it("does not replace a newer ring's job during a provider lookup", async () => {
+    const { calls, jobs, takeOver, step, ring, watch, externalId } = await connected();
+    await takeOver();
+    vi.spyOn(calls.telephony, "getCall").mockImplementationOnce(async () => {
+      await step("finished");
+      await takeOver();
+      return { externalId, status: "answered" };
+    });
+    const first = await ring();
+    await watch(first);
+    const second = await ring();
+    expect(second).not.toBe(first);
+    expect(jobs.enqueue).not.toHaveBeenCalled();
+    expect(jobs.enqueueIn).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ payload: expect.objectContaining({ ring: second }) }),
     );
   });
 
@@ -347,6 +387,7 @@ postgres("taking over a phone call (PostgreSQL)", () => {
     await takeOver();
     if (state === "joined") await step("accepted");
     await calls.end(run, callId);
+    await expect(takeOver()).rejects.toThrow("The call has ended.");
     expect(dialed.status).toBe("completed");
     expect(await step("finished")).toBe("hang_up");
     expect(await step("accepted")).toBe("hang_up");
