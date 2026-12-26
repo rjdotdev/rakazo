@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [resign, build]
+        mode: [build]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -93,6 +93,16 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+      - name: Pack the signed app
+        run: |
+          app="$(ls -d "$RUNNER_TEMP"/ios-derived-data/Build/Products/Release-iphonesimulator/*.app)"
+          codesign -dv "$app" 2>&1 | head -5
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ios-signed.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ios-signed-simulator
+          path: ${{ runner.temp }}/ios-signed.zip
+          retention-days: 7
       - name: Generate the database client
         run: pnpm --filter @rakazo/db generate
       - name: Capture the menus on an iPhone simulator
