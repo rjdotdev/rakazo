@@ -50,7 +50,7 @@ const RESULT_LIMIT = 12_000;
  */
 export const HELPER_RUN_LIMITS = { contextBudgetTokens: 128_000, wrapUpAfterToolCalls: 60 };
 
-// Stop only settles a card, so it brings no job queue.
+// Only a helper that finished queues a run for its result; settling a stopped one needs no jobs.
 type HelperDeps = Pick<ExecutorDeps, "prisma"> & {
   events: Pick<ExecutorDeps["events"], "notify">;
   jobs?: Pick<ExecutorDeps["jobs"], "enqueue">;

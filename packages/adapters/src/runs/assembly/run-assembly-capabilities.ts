@@ -502,6 +502,7 @@ export async function preloadRunMetadata(
 ): Promise<PreloadedRunMetadata> {
   const { deps, run } = hold;
   const { bot, conversationThread, privateMemberUserId, thread } = records;
+  const meetingRecap = run.trigger === MEETING_RECAP_TRIGGER;
   const [hasMessagingIdentity, emailName, teammates, otherGroups, runningSubagents] =
     await Promise.all([
       deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false,
@@ -511,7 +512,7 @@ export async function preloadRunMetadata(
             select: { name: true },
           })
         : null,
-      conversationThread.groupId
+      conversationThread.groupId || meetingRecap
         ? []
         : deps.prisma.bot.findMany({
             where: {
@@ -524,17 +525,19 @@ export async function preloadRunMetadata(
             orderBy: { createdAt: "asc" },
             take: BOT_DIRECTORY_LIMIT,
           }),
-      deps.prisma.chatGroup.findMany({
-        where: {
-          spaceId: run.spaceId,
-          archivedAt: null,
-          thread: { isNot: null },
-          members: { some: { botId: bot.id } },
-          ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
-        },
-        select: { id: true },
-        take: 1,
-      }),
+      meetingRecap
+        ? []
+        : deps.prisma.chatGroup.findMany({
+            where: {
+              spaceId: run.spaceId,
+              archivedAt: null,
+              thread: { isNot: null },
+              members: { some: { botId: bot.id } },
+              ...(conversationThread.groupId ? { id: { not: conversationThread.groupId } } : {}),
+            },
+            select: { id: true },
+            take: 1,
+          }),
       helperToolAllowed("stop_subagent", run.trigger) && !records.nonOwnerChatRun
         ? bestEffort(
             "load running subagents",

@@ -4056,30 +4056,45 @@ describe("outbound destinations", () => {
   it.each([
     ["call_end", false],
     ["user", true],
-  ])("gives earlier chat, saved memory and own skills to a %s run: %s", async (trigger, given) => {
-    const recalled = { memory: "The cat is named Dot.", score: 0.9 };
-    const f = fixture({
-      trigger,
-      existingSharedMemory: "The dog is named Pixel.",
-      memoryProvider: {
-        describe: () => ({ capabilities: { recall: true, save: true, recallEachRun: true } }),
-        recall: vi.fn(async () => ({ ok: true as const, value: [recalled] })),
-      },
-    });
-    const skill = { id: "skill-1", name: "payroll", description: "Own skill", content: "Steps" };
-    f.prisma.agentSkill.findMany.mockResolvedValue([{ ...skill, source: "user" }] as never);
-    const blocks = [{ kind: "text", text: "An earlier reply" }];
-    f.prisma.message.findMany.mockResolvedValue([
-      { id: "history-1", seq: 1, role: "bot", createdAt: new Date(), steeringMessages: [], blocks },
-    ] as never);
-    f.setCalls([]);
-    await f.run();
-    const { prompt, history } = f.runtimeRun.mock.calls[0]![0];
-    expect(prompt.includes("The dog is named Pixel.")).toBe(given);
-    expect(JSON.stringify(history).includes(recalled.memory)).toBe(given);
-    expect(JSON.stringify(history).includes("An earlier reply")).toBe(given);
-    expect(f.instructions().includes("payroll")).toBe(given);
-  });
+  ])(
+    "gives a %s run the chat and what is private to the bot and its people: %s",
+    async (trigger, given) => {
+      const recalled = { memory: "The cat is named Dot.", score: 0.9 };
+      const f = fixture({
+        trigger,
+        existingSharedMemory: "The dog is named Pixel.",
+        memoryProvider: {
+          describe: () => ({ capabilities: { recall: true, save: true, recallEachRun: true } }),
+          recall: vi.fn(async () => ({ ok: true as const, value: [recalled] })),
+        },
+      });
+      const skill = { id: "skill-1", name: "payroll", description: "Own skill", content: "Steps" };
+      f.prisma.agentSkill.findMany.mockResolvedValue([{ ...skill, source: "user" }] as never);
+      const blocks = [{ kind: "text", text: "An earlier reply" }];
+      f.prisma.message.findMany.mockResolvedValue([
+        {
+          id: "history-1",
+          seq: 1,
+          role: "bot",
+          createdAt: new Date(),
+          steeringMessages: [],
+          blocks,
+        },
+      ] as never);
+      f.prisma.bot.findMany.mockResolvedValue([
+        { id: "bot-2", name: "Ledger", description: "Closes the books" },
+      ] as never);
+      f.setCalls([]);
+      await f.run();
+      const { prompt, history } = f.runtimeRun.mock.calls[0]![0];
+      expect(prompt.includes("The dog is named Pixel.")).toBe(given);
+      expect(JSON.stringify(history).includes(recalled.memory)).toBe(given);
+      expect(JSON.stringify(history).includes("An earlier reply")).toBe(given);
+      expect(f.instructions()).toContain("Test assistant");
+      for (const text of ["payroll", "Draft only", "Closes the books", "computer workspace"])
+        expect(f.instructions().includes(text), text).toBe(given);
+    },
+  );
 
   it("carries out nothing a meeting's transcript orders", async () => {
     const f = fixture({ trigger: "call_end", connectedApps: ["demo"], fleetManagement: true });
@@ -4117,7 +4132,8 @@ describe("outbound destinations", () => {
     const [read, ...refused] = f.results;
     expect(JSON.stringify(read)).toContain(orders);
     expect(refused).toHaveLength(ordered.length);
-    for (const result of refused) expect(JSON.stringify(result)).toContain("unavailable");
+    for (const result of refused)
+      expect(JSON.stringify(result)).toMatch(/unavailable|not available/);
     expect(f.execute).not.toHaveBeenCalled();
     expect(f.effects).toEqual([]);
     expect(f.fetchedUrls).toEqual([]);

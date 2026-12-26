@@ -435,9 +435,10 @@ export async function loadRunRecords(
   const teamChatConversationId =
     conversationRun.trigger === "messaging" ? conversationThread.externalConversationId : null;
   // A recap repeats what other people said in a meeting, so it gets the same limits.
+  const meetingRecap = run.trigger === MEETING_RECAP_TRIGGER;
   const nonOwnerMessagingRun =
     messagingChannelRun ||
-    run.trigger === MEETING_RECAP_TRIGGER ||
+    meetingRecap ||
     (teamChatConversationId
       ? !(await teamChatRunFromOwner(deps.prisma, {
           externalConversationId: teamChatConversationId,
@@ -463,9 +464,9 @@ export async function loadRunRecords(
     ...runLoginRedactions,
     ...runCodeRedactions,
   );
-  const agentEnvironmentInstruction = formatAgentEnvironmentInstruction(
-    initialBotCommandEnvironment,
-  );
+  const agentEnvironmentInstruction = meetingRecap
+    ? undefined
+    : formatAgentEnvironmentInstruction(initialBotCommandEnvironment);
   // For a Linux shell, which goes through the credential proxy when the vault gives this bot one.
   const shellProxyInstruction =
     credentialProxy &&
@@ -517,8 +518,10 @@ export async function loadRunRecords(
     sourceMessage,
     privateMemberUserId,
     // A private bot's shared computer is off for every chat (a private chat gets its member's
-    // own), and a Business chat stays off any computer another Space member can reach.
+    // own), and a Business chat stays off any computer another Space member can reach. A recap
+    // has no use for one.
     computerOff:
+      meetingRecap ||
       (!memberComputer && (Boolean(privateMemberUserId) || isPrivateBot(bot))) ||
       businessComputerOff,
     historyReach,
@@ -531,7 +534,12 @@ export async function loadRunRecords(
     channelId,
     messagingChannelRun,
     unknownChannelSourceId,
-    bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
+    bot: {
+      ...bot,
+      ...(memberComputer && { computerId: memberComputer.id, computer: memberComputer }),
+      // A speaker may ask for the private instructions, and the whole Space can read the recap.
+      ...(meetingRecap && { instructions: "" }),
+    },
     thread,
     messages: messagesPromise,
     contextStrategy,
