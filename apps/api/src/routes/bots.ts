@@ -390,18 +390,15 @@ export function botsRoutes(ctx: RouterContext) {
           conversationMode: conversationModeOf(source),
           seed: (tx, botId) => copyBotRules(tx, context.actor, source.id, botId),
         });
+        const { spaceId, userId } = context.actor;
         const assignments = await deps.prisma.botMcpServer.findMany({
-          where: {
-            botId: source.id,
-            spaceId: context.actor.spaceId,
-            userId: context.actor.userId,
-          },
+          where: { botId: source.id, spaceId, userId },
         });
         if (assignments.length) {
           await deps.prisma.botMcpServer.createMany({
             data: assignments.map((assignment) => ({
-              spaceId: context.actor.spaceId,
-              userId: context.actor.userId,
+              spaceId,
+              userId,
               botId: duplicate.id,
               serverId: assignment.serverId,
               allowAllTools: assignment.allowAllTools,
