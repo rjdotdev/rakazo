@@ -34,7 +34,9 @@ test("an email shows its Cc, Bcc, files and signature, and sends only valid ones
   const send = draft.getByRole("button", { name: "Send", exact: true });
   const bcc = draft.getByRole("textbox", { name: "Bcc" });
   await expect(bcc).toHaveValue("archive@example.test");
-  await expect(draft.getByRole("textbox", { name: "Cc", exact: true })).toHaveValue("priya@example.test");
+  await expect(draft.getByRole("textbox", { name: "Cc", exact: true })).toHaveValue(
+    "priya@example.test",
+  );
   await expect(draft).toContainText("morgan@example.test");
   await expect(draft.getByRole("listitem")).toHaveCount(2);
   await captureScreenshot(page, testInfo, "outgoing-email-draft-details");
