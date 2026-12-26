@@ -93,6 +93,9 @@ async function main() {
 
   try {
     await waitForHealth(`${HOST_API_URL}/health`, 15_000);
+    if (IOS) {
+      for (let i = 0; i < 5; i++) await fetch(`${HOST_API_URL}/health`);
+    }
     if (!IOS) {
       await pushPickerFiles();
       execFileSync(

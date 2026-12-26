@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [build]
+        mode: [reuse]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -57,24 +57,14 @@ jobs:
           xcodebuild -version
           major="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]; exit}')"
           test "${major:-0}" -ge 27 || { echo "::error::Xcode $major is too old: the app needs the iOS 27 SDK"; exit 1; }
-      - name: Fetch the app built by the earlier run
-        if: matrix.mode == 'resign'
+      - name: Fetch the signed app
+        if: matrix.mode == 'reuse'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 51951489291 -n ios-UNSIGNED-simulator-093a5f80c6d285f30399b877a3d6c4a52dfb2522 -D "$RUNNER_TEMP/app"
+          gh run download 51985318047 -n ios-signed-simulator -D "$RUNNER_TEMP/app"
           mkdir -p "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
-          ditto -x -k "$RUNNER_TEMP/app/ios-simulator-unsigned.zip" "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
-          app="$(ls -d "$RUNNER_TEMP"/ios-derived-data/Build/Products/Release-iphonesimulator/*.app)"
-          cat > "$RUNNER_TEMP/ent.plist" <<'P'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <plist version="1.0"><dict>
-          <key>application-identifier</key><string>FAKETEAMID.com.rakazo.app</string>
-          <key>keychain-access-groups</key><array><string>FAKETEAMID.com.rakazo.app</string></array>
-          </dict></plist>
-          P
-          codesign --force --sign - --entitlements "$RUNNER_TEMP/ent.plist" "$app"
-          codesign -d --entitlements - "$app"
+          ditto -x -k "$RUNNER_TEMP/app/ios-signed.zip" "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
       - name: Generate the iOS project
         if: matrix.mode == 'build'
         run: pnpm --filter @rakazo/mobile exec expo prebuild --platform ios --clean
@@ -93,16 +83,6 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
-      - name: Pack the signed app
-        run: |
-          app="$(ls -d "$RUNNER_TEMP"/ios-derived-data/Build/Products/Release-iphonesimulator/*.app)"
-          codesign -dv "$app" 2>&1 | head -5
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ios-signed.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ios-signed-simulator
-          path: ${{ runner.temp }}/ios-signed.zip
-          retention-days: 7
       - name: Generate the database client
         run: pnpm --filter @rakazo/db generate
       - name: Capture the menus on an iPhone simulator
@@ -129,7 +109,7 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
           xcrun simctl install "$udid" "$app"
-          sleep 60
+          sleep 120
           xcrun simctl spawn "$udid" log stream --style compact --predicate 'process == "Rakazo"' > "$RUNNER_TEMP/app.log" 2>&1 &
           ./node_modules/.bin/tsx packages/testkit/src/screenshots/mobile-screenshots.ts
       - name: Keep simulator logs

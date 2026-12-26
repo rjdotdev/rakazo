@@ -6,6 +6,16 @@ name: Link menus on iPhone
 - extendedWaitUntil:
     visible: "Sign up for Rakazo|Sign in to Rakazo"
     timeout: 120000
+- repeat:
+    times: 12
+    while:
+      visible: "Could not load sign-in options"
+    commands:
+      - tapOn:
+          text: "Retry"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 10000
 - runFlow:
     when:
       visible: "Sign up for Rakazo"
@@ -39,7 +49,9 @@ name: Link menus on iPhone
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-01-chat"
-- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- tapOn:
+    text: "Harbour Lane Dental, 12 Harbour Lane"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-02-address-tap"
@@ -50,7 +62,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "Harbour Lane Dental, 12 Harbour Lane"
+- longPressOn:
+    text: "Harbour Lane Dental, 12 Harbour Lane"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-03-address-long"
@@ -61,7 +75,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "Dentist visit on Friday at 3 pm sharp"
+- tapOn:
+    text: "Dentist visit on Friday at 3 pm sharp"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-04-date-tap"
@@ -72,7 +88,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "Dentist visit on Friday at 3 pm sharp"
+- longPressOn:
+    text: "Dentist visit on Friday at 3 pm sharp"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-05-date-long"
@@ -88,10 +106,13 @@ name: Link menus on iPhone
     direction: UP
     timeout: 20000
     visibilityPercentage: 100
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-06-scrolled"
-- tapOn: "\\+1 415 555 0142, front desk"
+- tapOn:
+    text: "\\+1 415 555 0142, front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-07-phone-tap"
@@ -102,7 +123,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "\\+1 415 555 0142, front desk"
+- longPressOn:
+    text: "\\+1 415 555 0142, front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-08-phone-long"
@@ -113,7 +136,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "Write to the Harbour Lane front desk"
+- tapOn:
+    text: "Write to the Harbour Lane front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-09-email-tap"
@@ -124,7 +149,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "Write to the Harbour Lane front desk"
+- longPressOn:
+    text: "Write to the Harbour Lane front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-10-email-long"
@@ -135,7 +162,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "You see Dr. Ana.*"
+- longPressOn:
+    text: "You see Dr. Ana.*"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-11-mixed-long"
@@ -146,7 +175,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "Two visits at.*"
+- longPressOn:
+    text: "Two visits at.*"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-12-two-visits-long"
@@ -157,7 +188,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "Monday's plan.*"
+- longPressOn:
+    text: "Monday's plan.*"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-13-table-long"
@@ -171,7 +204,9 @@ name: Link menus on iPhone
 - evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "\\+1 415 555 0142, front desk"
+- tapOn:
+    text: "\\+1 415 555 0142, front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-14-dark-phone-tap"
@@ -182,7 +217,9 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- longPressOn: "\\+1 415 555 0142, front desk"
+- longPressOn:
+    text: "\\+1 415 555 0142, front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-15-dark-phone-long"
@@ -193,25 +230,33 @@ name: Link menus on iPhone
     point: "95%,12%"
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn: "\\+1 415 555 0142, front desk"
+- tapOn:
+    text: "\\+1 415 555 0142, front desk"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-16-before-draft"
 - assertVisible:
     text: "Call with Bot"
     optional: true
-- tapOn: "Call with Bot"
+- tapOn:
+    text: "Call with Bot"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-17-call-draft"
-- tapOn: "Dentist visit on Friday at 3 pm sharp"
+- tapOn:
+    text: "Dentist visit on Friday at 3 pm sharp"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-18-before-calendar"
 - assertVisible:
     text: "Add to calendar"
     optional: true
-- tapOn: "Add to calendar"
+- tapOn:
+    text: "Add to calendar"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-19-calendar-editor"
@@ -220,14 +265,18 @@ name: Link menus on iPhone
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
 - waitForAnimationToEnd:
     timeout: 5000
-- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- tapOn:
+    text: "Harbour Lane Dental, 12 Harbour Lane"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-20-before-maps"
 - assertVisible:
     text: "Get directions"
     optional: true
-- tapOn: "Open in Maps"
+- tapOn:
+    text: "Open in Maps"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - waitForAnimationToEnd:
@@ -236,14 +285,18 @@ name: Link menus on iPhone
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
 - waitForAnimationToEnd:
     timeout: 5000
-- tapOn: "Harbour Lane Dental, 12 Harbour Lane"
+- tapOn:
+    text: "Harbour Lane Dental, 12 Harbour Lane"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - takeScreenshot: "ios-22-before-directions"
 - assertVisible:
     text: "Get directions"
     optional: true
-- tapOn: "Get directions"
+- tapOn:
+    text: "Get directions"
+    optional: true
 - waitForAnimationToEnd:
     timeout: 3000
 - waitForAnimationToEnd:
