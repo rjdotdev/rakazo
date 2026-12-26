@@ -35,21 +35,17 @@ export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): stri
 export function isStepScreenshotMimeType(mimeType: string): boolean {
   return mimeType.endsWith(STEP_SCREENSHOT_PROFILE);
 }
-const SLIDE_SAMPLE_PROFILE = ";profile=slide-sample";
 /**
  * A picture of one style of a deck, posted so a person can pick. A message shows it like any
  * image, but this type keeps it out of file lists and lets the apps draw the styles large.
  */
-export const SLIDE_SAMPLE_MIME_TYPE = `image/png${SLIDE_SAMPLE_PROFILE}`;
-export function isSlideSampleMimeType(mimeType: string | undefined): boolean {
-  return mimeType === SLIDE_SAMPLE_MIME_TYPE;
-}
+export const SLIDE_SAMPLE_MIME_TYPE = "image/png;profile=slide-sample";
 /** The image type a kept screenshot, a slide sample or an image attachment shows as; else undefined. */
 export function storedImageMimeType(mimeType: string): AttachmentImageMimeType | undefined {
-  const profile = [STEP_SCREENSHOT_PROFILE, SLIDE_SAMPLE_PROFILE].find((end) =>
-    mimeType.endsWith(end),
-  );
-  const type = profile ? mimeType.slice(0, -profile.length) : mimeType;
+  if (mimeType === SLIDE_SAMPLE_MIME_TYPE) return "image/png";
+  const type = mimeType.endsWith(STEP_SCREENSHOT_PROFILE)
+    ? mimeType.slice(0, -STEP_SCREENSHOT_PROFILE.length)
+    : mimeType;
   return (ATTACHMENT_IMAGE_MIME_TYPES as readonly string[]).includes(type)
     ? (type as AttachmentImageMimeType)
     : undefined;

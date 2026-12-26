@@ -545,8 +545,12 @@ export function inferAttachmentMimeType(
 }
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
-  const type = storedImageMimeType(mimeType) ?? mimeType;
-  return isAllowedAttachmentMimeType(type) ? MIME_TYPE_EXTENSIONS[type] : "";
+  return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+}
+
+/** The extension a stored file is copied under. A kept screenshot or slide sample ends as its image type does. */
+export function storedFileExtension(mimeType: string): string {
+  return attachmentExtensionForMimeType(storedImageMimeType(mimeType) ?? mimeType);
 }
 
 const OFFICE_MIME_TYPES: ReadonlySet<string> = new Set([
@@ -572,7 +576,7 @@ export function attachmentStoredName(name: string, mimeType: string): string {
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */
 export function attachmentComputerPath(artifactId: string, mimeType: string): string {
-  return `attachments/${artifactId}${attachmentExtensionForMimeType(mimeType)}`;
+  return `attachments/${artifactId}${storedFileExtension(mimeType)}`;
 }
 
 export function attachmentsForThread<T extends { threadKey: string }>(

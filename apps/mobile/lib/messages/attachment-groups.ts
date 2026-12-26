@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { consecutiveImageRun, isSlideSampleMimeType } from "@rakazo/contracts";
+import { consecutiveImageRun, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { isInlineImageBlock } from "./inline-image";
 
 type InlineImageBlock = Extract<MessageBlock, { kind: "image" }>;
@@ -30,7 +30,7 @@ export function attachmentGroups(blocks: readonly MessageBlock[]): AttachmentGro
     groups.push(
       run.length > 1
         ? {
-            kind: run.every((image) => isSlideSampleMimeType(image.mimeType))
+            kind: run.every((image) => image.mimeType === SLIDE_SAMPLE_MIME_TYPE)
               ? "samples"
               : "pictures",
             pictures: run,

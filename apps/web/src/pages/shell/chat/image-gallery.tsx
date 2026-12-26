@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { isMarkableImageMimeType, isSlideSampleMimeType } from "@rakazo/contracts";
+import { isMarkableImageMimeType, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -61,14 +61,14 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
   const visible = useNearViewport(row);
   const shown = images.slice(0, 3);
   const rest = images.length - 2;
-  const samples = images.every((image) => isSlideSampleMimeType(image.mimeType));
+  const samples = images.every((image) => image.mimeType === SLIDE_SAMPLE_MIME_TYPE);
   return (
     <div
       ref={row}
       className={cn(
         "flex max-w-full gap-2",
         shown.length > 2 ? "w-[32.5rem]" : "w-[21.5rem]",
-        samples && "max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto",
+        samples && "snap-x snap-mandatory max-md:overflow-x-auto",
       )}
     >
       {shown.map((image, position) => {
@@ -86,7 +86,7 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
             onClick={() => openImage?.(image)}
             className={cn(
               "relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted",
-              samples && "max-md:shrink-0 max-md:basis-[86%] max-md:snap-start",
+              samples && "snap-start max-md:min-w-[86%]",
             )}
           >
             <TileImage image={image} name={counts ? "" : image.name} visible={visible} />
