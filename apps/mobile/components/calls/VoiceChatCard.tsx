@@ -2,12 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { CallClock } from "@rakazo/chat-ui/hooks";
 import { useVoiceChatDuration } from "@rakazo/chat-ui/hooks";
 import type { VoiceChatGroup } from "@rakazo/core";
-import {
-  moneyTextLines,
-  selectableMessageText,
-  speechFromBlocks,
-  voiceChatSummary,
-} from "@rakazo/core";
+import { selectableMessageText, speechFromBlocks, voiceChatSummary } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { Fragment, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -86,7 +81,7 @@ export function VoiceChatCard({
             if (message === group.marker) return null;
             const money = message.blocks.find((block) => block.kind === "money");
             const text = money
-              ? selectableMessageText(message, moneyTextLines)
+              ? selectableMessageText(message)
               : speechFromBlocks(message.blocks).trim();
             if (!text) return null;
             const choosable = !selectedIds && onStartSelection && canSelectMessage(message);

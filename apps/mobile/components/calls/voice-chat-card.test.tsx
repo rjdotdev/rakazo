@@ -166,9 +166,8 @@ describe("VoiceChatCard", () => {
   it("draws a money card shown during the call", async () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const card = { type: "balances", accounts: [{ name: "Everyday", amount: 5 }] };
-    const messages = [
-      { id: "m1", role: "bot", blocks: [{ kind: "money", currency: "USD", card }] },
-    ];
+    const money = { kind: "money", currency: "USD", card, lines: ["Balances: $5.00"] };
+    const messages = [{ id: "m1", role: "bot", blocks: [money] }];
     const group = {
       kind: "voiceChat",
       key: "call:1",

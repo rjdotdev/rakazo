@@ -47,7 +47,6 @@ import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
 import { useOpenPage } from "../../../lib/pages/pages";
 import { useSave } from "../../../lib/query/query";
 import { useMessagePins } from "./message-pins";
-import { awaitsMoneyCard, loadMoneyCard, moneyText } from "./money/lazy-money-card";
 
 type MessageHoverActionsProps = {
   markdown?: { original: boolean; toggle: () => void };
@@ -178,12 +177,10 @@ function MessageActions({
   else if (speakerName) groupLabel = t`Message actions, ${speakerName}`;
   else if (when) groupLabel = t`Message actions, ${when}`;
   const copied =
-    copiedNow &&
-    (copiedText === copyableMessageText(message, moneyText) || copiedText === message.id);
+    copiedNow && (copiedText === copyableMessageText(message) || copiedText === message.id);
 
   function copyMessage() {
-    if (awaitsMoneyCard(message.blocks)) return void loadMoneyCard().then(copyMessage, () => {});
-    const text = copyableMessageText(message, moneyText);
+    const text = copyableMessageText(message);
     if (!text) return;
     void copy(text).then((ok) => {
       if (ok) setCopiedText(text);

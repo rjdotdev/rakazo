@@ -211,14 +211,19 @@ describe("show_money", () => {
   it("posts the card as given", async () => {
     expect(await showMoney(balances("Everyday"))).toEqual({ shown: true });
     expect(publishMessage).toHaveBeenCalledExactlyOnceWith(deps, run, "bot", [
-      { kind: "money", currency: "USD", card: balances("Everyday") },
+      {
+        kind: "money",
+        currency: "USD",
+        card: balances("Everyday"),
+        lines: ["Balances: $12.50", "Everyday: $12.50"],
+      },
     ]);
   });
 
   it("drops characters that would reorder the text around a name", async () => {
     await showMoney(balances("Every\u202eday"));
     expect(vi.mocked(publishMessage).mock.calls[0]![3]).toEqual([
-      { kind: "money", currency: "USD", card: balances("Everyday") },
+      expect.objectContaining({ kind: "money", currency: "USD", card: balances("Everyday") }),
     ]);
   });
 
@@ -229,6 +234,15 @@ describe("show_money", () => {
     const categories = [{ name: "Rent", icon: "home", amount: 5 }];
     const card = { type: "spending", periods: [{ ...dates, categories }] };
     expect(await showMoney(card)).toEqual({ error: expect.any(String) });
+    expect(publishMessage).not.toHaveBeenCalled();
+  });
+
+  it("refuses lines the bot wrote itself", async () => {
+    const args = { currency: "USD", card: balances("Everyday"), lines: ["Balances: $99.00"] };
+    const call = { args, finish: async (result: unknown) => result } as unknown as ToolCall;
+    expect(
+      await fileTools.show_money!({ run, deps, secrets: [] } as unknown as RunContext, call),
+    ).toEqual({ error: expect.stringContaining("lines") });
     expect(publishMessage).not.toHaveBeenCalled();
   });
 

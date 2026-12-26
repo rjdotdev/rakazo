@@ -1,4 +1,9 @@
-import type { MoneyCategoryIcon, MoneySpending, MoneyTransaction } from "@rakazo/contracts";
+import type {
+  MessageBlock,
+  MoneyCategoryIcon,
+  MoneySpending,
+  MoneyTransaction,
+} from "@rakazo/contracts";
 import { MoneyBlock } from "@rakazo/contracts";
 import { formatMinorAmount } from "../billing/spending.js";
 import { flatProductText } from "./product-text.js";
@@ -38,18 +43,22 @@ const utcDay = (date: string) => new Date(`${date}T00:00:00Z`);
 const nextDay = (date: string) =>
   new Date(utcDay(date).getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-/** A calendar date as written, naming the year only when it is not this one. */
-function dateText(date: string, locale: string, options: Intl.DateTimeFormatOptions): string {
+const thisYear = () => new Date().getFullYear();
+
+/** A calendar date as written, naming its year unless that is the `known` one. */
+function dateText(
+  date: string,
+  locale: string,
+  known: number | null,
+  options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" },
+): string {
   const day = utcDay(date);
-  const year = day.getUTCFullYear() === new Date().getFullYear() ? undefined : "numeric";
+  const year = day.getUTCFullYear() === known ? undefined : "numeric";
   return new Intl.DateTimeFormat(locale, { ...options, year, timeZone: "UTC" }).format(day);
 }
 
-const shortDate = (date: string, locale: string) =>
-  dateText(date, locale, { month: "short", day: "numeric" });
-
-const rangeText = ({ from, to }: Dates, locale: string) =>
-  from === to ? shortDate(from, locale) : `${shortDate(from, locale)} – ${shortDate(to, locale)}`;
+const rangeText = ({ from, to }: Dates, locale: string, known: number | null) =>
+  [...new Set([from, to])].map((date) => dateText(date, locale, known)).join(" – ");
 
 /** Keeps a date or an amount whole and in its own order inside text that runs the other way. */
 const isolated = (text: string) => `\u2068${text.replace(/\s/g, "\u00A0")}\u2069`;
@@ -61,11 +70,12 @@ function transactionRows(
   transactions: readonly MoneyTransaction[],
   currency: string,
   locale: string,
+  known: number | null,
 ): MoneyRow[] {
   return transactions.map(({ name, amount, date, account }) => {
     const minor = minorUnits(amount, currency);
     const shown = formatMinorAmount(Math.abs(minor), currency, locale);
-    const day = isolated(shortDate(date, locale));
+    const day = isolated(dateText(date, locale, known));
     return {
       name,
       detail: account ? `${account} · ${day}` : day,
@@ -79,9 +89,10 @@ export function moneyList(
   card: Exclude<MoneyBlock["card"], { type: "spending" }>,
   currency: string,
   locale: string,
+  known: number | null = thisYear(),
 ): { total?: string; rows: MoneyRow[] } {
   if (card.type === "transactions")
-    return { rows: transactionRows(card.transactions, currency, locale) };
+    return { rows: transactionRows(card.transactions, currency, locale, known) };
   const money = (minor: number) => formatMinorAmount(minor, currency, locale);
   const amounts = card.accounts.map(({ amount }) => minorUnits(amount, currency));
   return {
@@ -100,6 +111,7 @@ export function moneySpending(
   currency: string,
   locale: string,
   back = 0,
+  known: number | null = thisYear(),
 ) {
   const money = (minor: number) => formatMinorAmount(minor, currency, locale);
   const newestFirst = [...periods].sort((a, b) => b.from.localeCompare(a.from));
@@ -157,9 +169,9 @@ export function moneySpending(
     : 0;
   return {
     label: isFullMonth(period)
-      ? dateText(period.from, locale, { month: "long" })
-      : rangeText(period, locale),
-    range: rangeText(period, locale),
+      ? dateText(period.from, locale, known, { month: "long" })
+      : rangeText(period, locale, known),
+    range: rangeText(period, locale, known),
     total: money(total),
     change: comparable
       ? {
@@ -169,34 +181,28 @@ export function moneySpending(
             style: "percent",
             maximumFractionDigits: 1,
           }).format(change)}`,
-          from: dateText(earlier.from, locale, { month: "short" }),
+          from: dateText(earlier.from, locale, known, { month: "short" }),
         }
       : undefined,
     cardRows: toRows(cardCategories),
     rows: toRows(categories),
     pending: period.pending ? isolated(money(minorUnits(period.pending, currency))) : undefined,
-    largest: transactionRows(period.largest ?? [], currency, locale),
+    largest: transactionRows(period.largest ?? [], currency, locale, known),
   };
 }
 
-/** A money card as plain lines, its heading first, for exports, linked chats and the bot's history. */
-export function moneyTextLines(block: unknown): string[] {
-  const parsed = MoneyBlock.safeParse(block);
-  if (!parsed.success) return [];
-  return cardLines(parsed.data).flatMap((line) => flatProductText(line) ?? []);
-}
-
+/** The card as plain lines, its heading first, with the year in every date: it is read later too. */
 function cardLines({ card, currency }: MoneyBlock): string[] {
   const rowLine = ({ name, detail, amount }: MoneyRow) =>
     `${name}${detail ? ` (${detail})` : ""}: ${amount}`;
   if (card.type !== "spending") {
-    const { total, rows } = moneyList(card, currency, "en-US");
+    const { total, rows } = moneyList(card, currency, "en-US", null);
     const heading =
       card.type === "balances" ? `Balances: ${total}` : `Transactions: ${card.subtitle}`;
     return [heading, ...rows.map(rowLine)];
   }
   return card.periods.flatMap((_, back) => {
-    const spending = moneySpending(card, currency, "en-US", back);
+    const spending = moneySpending(card, currency, "en-US", back, null);
     return [
       `Spending${card.subtitle ? ` (${card.subtitle})` : ""}, ${spending.range}: ${spending.total}`,
       ...spending.rows.map(({ name, amount }) => `${name}: ${amount}`),
@@ -206,3 +212,17 @@ function cardLines({ card, currency }: MoneyBlock): string[] {
     ];
   });
 }
+
+/** A card's stored lines, or the same lines written now for a card posted before they were kept. */
+export function moneyTextLines(block: Record<string, unknown>): string[] {
+  const stored = MoneyBlock.shape.lines.safeParse(block.lines).data;
+  if (stored) return stored;
+  const parsed = MoneyBlock.safeParse(block);
+  return parsed.success
+    ? cardLines(parsed.data).flatMap((line) => flatProductText(line) ?? [])
+    : [];
+}
+
+/** The server puts the lines on each card it posts or sends, so an app only reads them. */
+export const withMoneyLines = (block: MessageBlock): MessageBlock =>
+  block.kind === "money" ? { ...block, lines: moneyTextLines(block) } : block;

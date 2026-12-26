@@ -29,8 +29,6 @@ import {
 import { useState } from "react";
 import { BuiCard } from "../../../../components/ai/primitives";
 
-export { moneyTextLines } from "@rakazo/core";
-
 const CARD_ROWS = 5;
 
 const ICONS: Record<MoneyCategoryIcon, LucideIcon> = {

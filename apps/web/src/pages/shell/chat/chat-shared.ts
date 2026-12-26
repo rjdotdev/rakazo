@@ -1,7 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ThreadMessage } from "@rakazo/contracts";
 import { previewMessageText as previewText } from "@rakazo/core";
-import { moneyText } from "./money/lazy-money-card";
 
 export type PendingAttachment = {
   id: string;
@@ -16,9 +15,5 @@ export type PendingAttachment = {
 export const FALLBACK_BOT_COLOR = "#85858A";
 
 export function previewMessageText(message: ThreadMessage): string {
-  return previewText(
-    message,
-    { photo: t`Photo`, attachment: t`Attachment`, message: t`Message` },
-    moneyText,
-  );
+  return previewText(message, { photo: t`Photo`, attachment: t`Attachment`, message: t`Message` });
 }

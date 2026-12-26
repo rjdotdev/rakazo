@@ -62,6 +62,10 @@ export const MoneyInputSchema = z.strictObject({
     }),
   ]),
 });
-export const MoneyBlock = MoneyInputSchema.extend({ kind: z.literal("money") });
+export const MoneyBlock = MoneyInputSchema.extend({
+  kind: z.literal("money"),
+  /** The card as text, its heading first. The server writes it; cards posted before have none. */
+  lines: z.array(z.string()).optional(),
+});
 export type MoneyBlock = z.infer<typeof MoneyBlock>;
 export type MoneySpending = Extract<MoneyBlock["card"], { type: "spending" }>;

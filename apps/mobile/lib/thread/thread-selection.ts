@@ -1,4 +1,4 @@
-import { copyableMessagesText, moneyTextLines } from "@rakazo/core";
+import { copyableMessagesText } from "@rakazo/core";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Keyboard } from "react-native";
@@ -66,7 +66,7 @@ export function useThreadSelection({
   }, [selecting, focused, cancel]);
 
   const copy = useCallback(async () => {
-    const text = copyableMessagesText(chosen, moneyTextLines);
+    const text = copyableMessagesText(chosen);
     if (!text) return;
     let written = false;
     try {

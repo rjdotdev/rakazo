@@ -10,7 +10,6 @@ import { displayName } from "../bots/display-name.js";
 import type { ThreadItem, VoiceChatMessage } from "../calls/voice-chat-groups.js";
 import { plainTextFromMarkdown } from "./markdown-plain.js";
 import { messageReaction } from "./message-reactions.js";
-import type { MoneyText } from "./message-text.js";
 import { isDeliveryMessage, isPeerReceiptBlocks } from "./message-visibility.js";
 
 /** Bound the source considered when deriving a reply excerpt. */
@@ -269,7 +268,6 @@ export function channelMessageSender(blocks: MessageBlock[]): string | undefined
 export function previewMessageText(
   message: { role: string; blocks: MessageBlock[] },
   labels: { photo: string; attachment: string; message: string },
-  moneyText?: MoneyText,
 ): string {
   if (isDeliveryMessage(message.blocks)) return labels.message;
   const text = message.blocks
@@ -279,7 +277,7 @@ export function previewMessageText(
         // Bot text is Markdown; user text is already plain.
         return message.role === "bot" ? plainTextFromMarkdown(block.text) : block.text;
       }
-      if (block.kind === "money") return moneyText?.(block)[0];
+      if (block.kind === "money") return block.lines?.[0];
       return "";
     })
     .filter(Boolean)

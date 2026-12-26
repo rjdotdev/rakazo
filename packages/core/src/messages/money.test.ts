@@ -196,12 +196,12 @@ describe("moneyTextLines", () => {
     const largest = [{ name: "Example\nHomes", amount: 1050, date: "2026-11-01" }];
     const card = { type: "spending", periods: [october, { ...november, pending: 3, largest }] };
     expect(moneyTextLines({ kind: "money", currency: "USD", card })).toEqual([
-      "Spending, Nov 1 – Nov 30: $1,076.00",
+      "Spending, Nov 1, 2026 – Nov 30, 2026: $1,076.00",
       "Rent: $1,076.00",
       "Pending, not in the total: $3.00",
       "Largest transactions:",
-      "Example Homes (Nov 1): $1,050.00",
-      "Spending, Oct 1 – Oct 31: $1,000.00",
+      "Example Homes (Nov 1, 2026): $1,050.00",
+      "Spending, Oct 1, 2026 – Oct 31, 2026: $1,000.00",
       "Rent: $1,000.00",
     ]);
   });
@@ -209,12 +209,18 @@ describe("moneyTextLines", () => {
   it("names the categories a card is limited to, and no pending line when it is zero", () => {
     const card = { type: "spending", subtitle: "Rent", periods: [{ ...november, pending: 0 }] };
     expect(moneyTextLines({ kind: "money", currency: "USD", card })).toEqual([
-      "Spending (Rent), Nov 1 – Nov 30: $1,076.00",
+      "Spending (Rent), Nov 1, 2026 – Nov 30, 2026: $1,076.00",
       "Rent: $1,076.00",
     ]);
   });
 
   it("skips a malformed stored card", () => {
     expect(moneyTextLines({ kind: "money", currency: "USD" })).toEqual([]);
+  });
+
+  it("gives a stored card's lines as they are, whatever else a later version put in the card", () => {
+    const lines = ["Spending, Nov 1, 2026: $5.00"];
+    const card = { type: "loans", rates: [4] };
+    expect(moneyTextLines({ kind: "money", currency: "USD", card, lines })).toEqual(lines);
   });
 });

@@ -1,4 +1,4 @@
-import type { MessageBlock, MoneyBlock } from "@rakazo/contracts";
+import type { MessageBlock } from "@rakazo/contracts";
 import { messagingProviderLabel } from "../messaging/messaging-providers.js";
 import { productTextLines } from "./product-text.js";
 
@@ -23,20 +23,14 @@ export function isMidTurnCardMessage(blocks: readonly MessageBlock[]): boolean {
   );
 }
 
-/** Writes a money card as lines. Callers pass it, as the web app loads that code with the card. */
-export type MoneyText = (block: MoneyBlock) => readonly string[];
-
 /** The message text available for selection, including receipt references. */
-export function selectableMessageText(
-  message: { blocks: readonly MessageBlock[] },
-  moneyText?: MoneyText,
-): string {
+export function selectableMessageText(message: { blocks: readonly MessageBlock[] }): string {
   return message.blocks
     .map((block) => {
       if (block.kind === "channel_message") return channelMessageLine(block);
       if (block.kind === "feedback_receipt") return feedbackReceiptText(block);
       if (block.kind === "products") return productTextLines(block).join("\n");
-      if (block.kind === "money") return moneyText?.(block).join("\n");
+      if (block.kind === "money") return block.lines?.join("\n");
       if (block.kind === "point_source") return `${block.app}: ${block.text ?? block.label}`;
       if (block.kind === "text" || block.kind === "progress" || block.kind === "ask")
         return block.text;
@@ -47,20 +41,13 @@ export function selectableMessageText(
 }
 
 /** Plain message text for clipboard copy. */
-export function copyableMessageText(
-  message: { blocks: readonly MessageBlock[] },
-  moneyText?: MoneyText,
-): string {
-  return selectableMessageText(message, moneyText).trim();
+export function copyableMessageText(message: { blocks: readonly MessageBlock[] }): string {
+  return selectableMessageText(message).trim();
 }
 
 /** Several messages for one clipboard copy, in the order given, a blank line between them. */
 export function copyableMessagesText(
   messages: readonly { blocks: readonly MessageBlock[] }[],
-  moneyText?: MoneyText,
 ): string {
-  return messages
-    .map((message) => copyableMessageText(message, moneyText))
-    .filter(Boolean)
-    .join("\n\n");
+  return messages.map(copyableMessageText).filter(Boolean).join("\n\n");
 }
