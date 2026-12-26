@@ -8,6 +8,7 @@ import {
   chatAppAskText,
   chatAppCardText,
   chatAppTakeoverText,
+  isQuestionAskBlock,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -111,6 +112,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
               const external = await this.deps.prisma.externalMessage.findUnique({
                 where: { runId: origin.id },
                 select: {
+                  id: true,
                   replyThreadId: true,
                   externalConversation: { select: { provider: true, conversationId: true } },
                 },
@@ -670,7 +672,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
   /**
    * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
    * its message came from with where the owner answers it in the app. The files posted before a
-   * request go first, under the keys the final reply uses, as it can be about them.
+   * question go first, under the keys the final reply uses, as it can be about them. An approval
+   * takes none along: a refused action's files stay in the app.
    */
   private async recordTeamChatAsks(run: {
     id: string;
@@ -697,8 +700,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
+    const question = waiting.some((reply) =>
+      storedMessageBlocks(reply).some(
+        (block) => block.kind === "ask" && block.status !== "answered" && isQuestionAskBlock(block),
+      ),
+    );
     const files = await this.teamChatFiles(
-      { silent: false, files: sentFiles(waiting) },
+      { silent: false, files: question ? sentFiles(waiting) : [] },
       conversation.provider,
     );
     const asked = waiting.flatMap((reply) => {
@@ -745,6 +753,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       bot: { name: string };
     },
     externalOrigin?: {
+      id: string;
       replyThreadId: string | null;
       externalConversation: { provider: string; conversationId: string };
     },
@@ -786,7 +795,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-        ...teamChatFileRows(files, baseKey, lane.threadId),
+        // A question of this chain may have sent them already, under the same keys.
+        ...teamChatFileRows(files, `external-message:${origin.id}`, lane.threadId),
       ]);
       return true;
     });
@@ -851,6 +861,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
         select: {
+          id: true,
           replyThreadId: true,
           externalConversation: { select: { provider: true, conversationId: true } },
         },

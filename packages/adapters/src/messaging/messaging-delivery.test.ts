@@ -1603,6 +1603,72 @@ describe("independent subagent delivery", () => {
     ]);
   });
 
+  it.each([
+    ["a question", {}, ["file:art-1", "ask:m-2"], ["file:art-1", "ask:m-2", "result"]],
+    ["an approval", { approvalEffectId: "e-1" }, ["ask:m-2"], ["ask:m-2", "result", "file:art-1"]],
+  ])("sends a helper's files once around %s and its result", async (_kind, ask, first, all) => {
+    const t = setup();
+    t.world.artifacts.push({
+      id: "art-1",
+      spaceId: "ws-1",
+      userId: "user-1",
+      name: "sample.png",
+      mimeType: "image/png",
+      storageKey: "key-1",
+    });
+    const image = { kind: "image", artifactId: "art-1", name: "sample.png" };
+    addRun(t.world, {
+      trigger: "helper",
+      status: "waiting_input",
+      replies: [
+        { id: "m-1", blocks: [image] },
+        { id: "m-2", blocks: [{ kind: "ask", text: "Go on?", status: "pending", ...ask }] },
+      ],
+    });
+    Object.assign(t.world.runs[0]!, { delegatedFromRunId: "parent" });
+    Object.assign(t.prisma.run, {
+      findFirst: vi.fn(async () => ({
+        id: "parent",
+        status: "completed",
+        trigger: "messaging",
+        sourceMessage: { blocks: [] },
+        thread: { externalConversationId: "conv-1" },
+      })),
+    });
+    t.world.externalMessages.push({
+      id: "em-1",
+      runId: "parent",
+      kind: "direct",
+      status: "delivered",
+      replyThreadId: "1700.1",
+      externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+    });
+    const sent = () =>
+      t.world.outbound.map((row) =>
+        row.idempotencyKey
+          .replace("external-message:em-1:", "")
+          .replace("team-chat-run:run-2", "result"),
+      );
+    await t.delivery.deliverRun("run-1");
+    expect(sent()).toEqual(first);
+
+    addRun(t.world, {
+      id: "run-2",
+      trigger: "helper_result",
+      replies: [{ id: "m-3", blocks: [image] }, text("m-4", "Here it is.")],
+    });
+    Object.assign(t.world.runs[1]!, { delegatedFromRunId: "run-1" });
+    t.world.events.push({
+      id: "completion",
+      type: "run.completed",
+      runId: "run-2",
+      payload: { explicitSilence: false },
+    });
+    await t.delivery.deliverRun("run-2");
+    await t.delivery.deliverRun("run-2");
+    expect(sent()).toEqual(all);
+  });
+
   it("returns a helper result to the originating direct chat", async () => {
     const t = delegated();
     await t.delivery.deliverRun("run-1");
@@ -2481,6 +2547,50 @@ describe("deliverRun for team chat", () => {
     },
   );
 
+  it.each([
+    ["completed", ["ask:m-3", "", "file:art-1"]],
+    ["failed", ["ask:m-3", "failure"]],
+    ["cancelled", ["ask:m-3", "failure"]],
+  ])(
+    "sends no file with an approval, only with the reply of a run that has %s",
+    async (status, all) => {
+      const t = setup();
+      t.world.artifacts.push({
+        id: "art-1",
+        spaceId: "ws-1",
+        userId: "user-1",
+        name: "sample.png",
+        mimeType: "image/png",
+        storageKey: "key-1",
+      });
+      const settings = { kind: "ask", text: "Settings updated", status: "answered" };
+      const approval = {
+        kind: "ask",
+        text: "Send it?",
+        status: "pending",
+        approvalEffectId: "e-1",
+      };
+      teamChatRun(t.world, {
+        status: "waiting_input",
+        replies: [
+          { id: "m-1", blocks: [{ kind: "image", artifactId: "art-1", name: "sample.png" }] },
+          { id: "m-2", blocks: [settings] },
+          { id: "m-3", blocks: [approval] },
+        ],
+      });
+      const sent = () =>
+        t.world.outbound.map((row) => row.idempotencyKey.replace(/^external-message:em-1:?/, ""));
+      await t.delivery.deliverRun("run-1");
+      expect(sent()).toEqual(["ask:m-3"]);
+
+      t.world.runs[0]!.status = status;
+      addReply(t.world, "run-1", text("m-4", "Done."));
+      await t.delivery.deliverRun("run-1");
+      await t.delivery.deliverRun("run-1");
+      expect(sent()).toEqual(all);
+    },
+  );
+
   it("sends no file and no question to an outside contact of a business chat", async () => {
     const t = setup();
     const file = { kind: "image", artifactId: "art-1", name: "sample.png" };
@@ -2898,7 +3008,7 @@ describe("delegated team-chat replies", () => {
         .map((request) => [request.idempotencyKey, request.attachment?.name ?? request.body]),
     ).toEqual([
       ["team-chat-run:run-c", "Helper found three flights."],
-      ["team-chat-run:run-c:file:art-1", "flights.csv"],
+      ["external-message:em-1:file:art-1", "flights.csv"],
     ]);
   });
 
