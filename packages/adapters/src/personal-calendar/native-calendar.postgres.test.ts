@@ -387,9 +387,13 @@ describe.skipIf(!url)("native device execution", () => {
     }
   }, 20_000);
 
-  it("sends alarms to the phone that asked and never to a Mac", async () => {
+  it.each([
+    ["the alarm asked for, in either letter case", (id: string) => id.toUpperCase(), true],
+    ["another alarm", () => randomUUID(), false],
+  ])("sends alarms to the phone that asked, never to a Mac: %s", async (_, answer, accepted) => {
     const deps = { prisma: db.prisma, events };
     const id = randomUUID();
+    const answered = answer(id);
     const cancel: PhoneAlarmOperation = { action: "cancel_alarm", input: { id, alarm: "Wake up" } };
     const mac = await run("user", sessionId, macDigest);
     const phone = await run();
@@ -433,11 +437,13 @@ describe.skipIf(!url)("native device execution", () => {
         expect(
           await finishNativeCalendar(deps, origin, target, {
             status: "ok",
-            data: { id },
+            data: { id: answered },
           }),
-        ).toBe(true);
+        ).toBe(accepted);
       });
-      await expect(result).resolves.toEqual({ status: "ok", data: { id } });
+      await expect(result).resolves.toEqual(
+        accepted ? { status: "ok", data: { id: answered } } : { status: "uncertain" },
+      );
     } finally {
       signal.abort();
       await settled;

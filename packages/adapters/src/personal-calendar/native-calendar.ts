@@ -20,6 +20,7 @@ import {
   NativeDeviceResults,
   NotesResults,
   nativeDeviceApp,
+  PhoneAlarmResults,
 } from "@rakazo/contracts";
 import { deadlineSignal, sanitizeJsonValue } from "@rakazo/core";
 import type { SealedBoxKey } from "@rakazo/core/node/sealed-box";
@@ -353,8 +354,13 @@ function matchesNativeTarget(operation: Operation, data: unknown) {
     case "set_alarm":
     case "start_timer":
     case "list_alarms":
-    case "cancel_alarm":
       return true;
+    // The phone ignores letter case in an id, so this does too.
+    case "cancel_alarm":
+      return (
+        PhoneAlarmResults.cancel_alarm.parse(data).id.toLowerCase() ===
+        operation.input.id.toLowerCase()
+      );
     case "read_mac_messages": {
       const { chat } = operation.input;
       const { messages } = MacMessagesResults.read_mac_messages.parse(data);

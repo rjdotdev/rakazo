@@ -488,7 +488,7 @@ export async function prepareToolRequest(
   if (Object.hasOwn(PhoneAlarmActions, name) && nextApprovedTool !== name) {
     const prepared = await preparePhoneAlarm(ctx, name, args);
     if ("error" in prepared) return prepared;
-    args = prepared.args;
+    ({ args, summary: request.fleetSummary } = prepared);
     request.effectRequest = args;
   }
   // The card shows and the effect stores the events in their short form, so padding can't hide one.
