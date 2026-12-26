@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ATTACHMENT_MAX_BYTES, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
+import { readDeckFile } from "@rakazo/core/deck/deck-file";
 import {
   answerRunInput,
   createDb,
@@ -270,6 +271,48 @@ postgres("make_deck (PostgreSQL)", () => {
       },
     ]);
     expect(after.messages.slice(before.messages.length)).toHaveLength(2);
+  });
+
+  it("puts JPEG, PNG and WebP pictures in the file, WebP as one PowerPoint shows", async () => {
+    const images: Record<string, string> = {};
+    for (const [index, format] of (["jpeg", "png", "webp"] as const).entries()) {
+      const background = { r: 0, g: 160, b: 0, alpha: format === "jpeg" ? 1 : 0.5 };
+      const bytes = await sharp({
+        create: { width: 40 + index, height: 30, channels: 4, background },
+      })
+        .toFormat(format)
+        .toBuffer();
+      const file = { name: `photo.${format}`, mimeType: `image/${format}` };
+      const { id: storageKey } = await store.put({ ...file, bytes }, context());
+      const { id } = await fixture(() =>
+        prisma.artifact.create({
+          data: {
+            ...{ spaceId, userId, botId: run.botId, ...file, size: bytes.length },
+            ...{ hash: format, storageKey },
+          },
+        }),
+      );
+      images[format] = id;
+    }
+    const { artifactId } = await makeDeck({
+      title: "Photos",
+      style: "Clean",
+      slides: Object.keys(images).map((picture) => ({ layout: "picture", title: "P", picture })),
+      images,
+    });
+    const { storageKey } = (await state()).files.find(({ id }) => id === artifactId)!;
+    const { pictures } = readDeckFile(await store.get(storageKey, context()))!;
+    const shown = await Promise.all(
+      Object.entries(pictures).map(async ([name, { mimeType, bytes }]) => {
+        const { format, width, height } = await sharp(bytes).metadata();
+        return [name, mimeType, format, width, height];
+      }),
+    );
+    expect(shown).toEqual([
+      ["jpeg", "image/jpeg", "jpeg", 40, 30],
+      ["png", "image/png", "png", 41, 30],
+      ["webp", "image/png", "png", 42, 30],
+    ]);
   });
 
   it("sends nothing for text that does not fit, a missing picture, a secret or a lost run", async () => {
