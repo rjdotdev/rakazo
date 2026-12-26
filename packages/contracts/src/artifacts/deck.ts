@@ -30,12 +30,28 @@ const slide = {
 const DeckSlideSchema = z.discriminatedUnion("layout", [
   z.strictObject({ layout: z.literal("title"), ...slide, text: text.optional() }),
   z.strictObject({ layout: z.literal("section"), ...slide, text: text.optional() }),
-  z.strictObject({
-    layout: z.literal("bullets"),
-    ...slide,
-    bullets,
-    right: bullets.optional().describe("A second column."),
-  }),
+  z
+    .strictObject({
+      layout: z.literal("bullets"),
+      ...slide,
+      bullets,
+      right: bullets.optional().describe("A second column."),
+      ordered: z
+        .literal(true)
+        .optional()
+        .describe("Number these actions in order. Use one column."),
+      headings: z
+        .array(title)
+        .length(2)
+        .optional()
+        .describe("Labels for the two columns, in reading order. Requires right."),
+    })
+    .refine(({ ordered, right }) => !ordered || !right, {
+      error: "Numbered actions use one column: leave out right and headings, or ordered.",
+    })
+    .refine(({ headings, right }) => !headings || right, {
+      error: "headings name two columns: add right, or leave headings out.",
+    }),
   z.strictObject({
     layout: z.literal("picture"),
     ...slide,

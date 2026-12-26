@@ -2,9 +2,9 @@ import type { Deck } from "@rakazo/contracts/deck";
 import { DeckSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { crc32 } from "../agent-import/archive.js";
-import type { PlacedSlide } from "./deck.js";
-import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck.js";
-import { bulletIndent, lineHeight } from "./deck-text.js";
+import type { PlacedSlide, Side } from "./deck-shapes.js";
+import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck-shapes.js";
+import { lineHeight, markIndent, runsFromRight } from "./deck-text.js";
 
 export type DeckPicture = {
   mimeType: "image/jpeg" | "image/png";
@@ -39,27 +39,35 @@ export async function writeDeckFile(
     const { notes } = deck.slides[index]!;
     if (notes) slide.addNotes(notes);
     slide.background = { color: background };
-    const align = rtl ? "right" : "left";
+    const align = (side: Side) =>
+      side === "center" ? side : (side === "end") === rtl ? "left" : "right";
     for (const shape of shapes) {
       const box = { x: shape.x / 72, y: shape.y / 72, w: shape.w / 72, h: shape.h / 72 };
       if (shape.kind === "rect") {
         slide.addShape("rect", { ...box, fill: { color: shape.color } });
       } else if (shape.kind === "picture") {
         const picture = pictures[shape.name]!;
+        const { x, y, w, h } = pictureInBox(shape, picture);
         slide.addImage({
           data: `${picture.mimeType};base64,${Buffer.from(picture.bytes).toString("base64")}`,
           altText: shape.name,
-          ...pictureInBox(box, picture),
+          ...{ x: x / 72, y: y / 72, w: w / 72, h: h / 72 },
         });
       } else if (shape.kind === "table") {
         const { x: side, y: top } = CELL_MARGIN;
         // The package writes this to the cell's paragraphs without typing it, and changes the object.
-        const spacing = (): object => ({ lineSpacing: lineHeight(shape.size), rtlMode: rtl });
+        const spacing = (text: string): object => ({
+          lineSpacing: lineHeight(shape.size),
+          rtlMode: runsFromRight(text, rtl),
+        });
         slide.addTable(
           shape.rows.map(({ cells }) =>
-            cells.map(({ text, bold, color, fill }) => ({
-              text: [{ text, options: spacing() }],
-              options: { bold, color, fill: { color: fill }, margin: [top, side, top, side] },
+            cells.map(({ text, bold, color, fill, side: edge }) => ({
+              text: [{ text, options: spacing(text) }],
+              options: {
+                ...{ bold, color, fill: { color: fill }, align: align(edge) },
+                margin: [top, side, top, side],
+              },
             })),
           ),
           {
@@ -70,30 +78,42 @@ export async function writeDeckFile(
             rowH: shape.rows.map((row) => row.h / 72),
             fontFace: "Arial",
             fontSize: shape.size,
-            align,
             valign: "middle",
           },
         );
       } else {
         slide.addText(
-          shape.paragraphs.map(({ text }, index) => ({
-            text,
-            options: {
-              breakLine: index < shape.paragraphs.length - 1,
-              rtlMode: rtl,
-              lineSpacing: lineHeight(shape.size),
-              paraSpaceAfter: index < shape.paragraphs.length - 1 ? shape.gap : 0,
-              ...(shape.bulleted ? { bullet: { indent: bulletIndent(shape.size) } } : {}),
+          shape.paragraphs.flatMap(
+            ({ text, lines, color = shape.color, side = shape.side }, index) => {
+              const last = index === shape.paragraphs.length - 1;
+              const indent = markIndent(shape.size, shape.marks, shape.paragraphs.length);
+              return (shape.broken ? lines : [text]).map((text, line, { length }) => ({
+                text,
+                options: {
+                  softBreakBefore: line > 0,
+                  breakLine: line === length - 1 && !last,
+                  rtlMode: shape.marks ? rtl : runsFromRight(text, rtl),
+                  color,
+                  align: align(side),
+                  lineSpacing: shape.pitch,
+                  paraSpaceAfter: last ? 0 : shape.gap,
+                  ...(shape.marks && {
+                    bullet: {
+                      indent,
+                      ...(shape.marks === "number" && { type: "number" as const }),
+                    },
+                  }),
+                },
+              }));
             },
-          })),
+          ),
           {
             ...box,
             margin: 0,
-            fontFace: "Arial",
+            fontFace: shape.serif ? "Times New Roman" : "Arial",
             fontSize: shape.size,
             bold: shape.bold,
-            color: shape.color,
-            align,
+            italic: shape.serif,
             valign: shape.align,
           },
         );

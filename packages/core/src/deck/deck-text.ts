@@ -1,7 +1,10 @@
 /** Exact spacing in the file, so a replacement font cannot make the text taller. */
 export const lineHeight = (size: number) => Math.round(size * 1.25);
 export const paragraphGap = (size: number) => Math.round(size * 0.5);
-export const bulletIndent = (size: number) => Math.round(size * 1.1);
+/** What stands before each paragraph of a list. */
+export type Marks = "bullet" | "number";
+export const markIndent = (size: number, marks: Marks | undefined, count: number) =>
+  Math.round(size * (marks === "number" ? (count > 9 ? 1.8 : 1.3) : marks ? 1.1 : 0));
 /** Share of a box's width text may fill when checked: the rest covers a slightly wider font. */
 export const CHECKED_WIDTH = 0.9;
 
@@ -86,6 +89,30 @@ const PUNCTUATION: Record<string, number> = {
   ß: 611,
 };
 
+/** The look of large text: Times New Roman italic for `serif`, otherwise Arial. */
+export type DisplayFace = { bold?: boolean; serif?: boolean };
+/** Times New Roman italic's widths from the space on, then those of common signs outside ASCII. */
+const SERIF_WIDTHS =
+  "250 333 420 500 500 833 778 214 333 333 500 675 250 333 250 278 500 500 500 500 500 500 500 500 500 500 333 333 675 675 675 500 920 611 611 667 722 611 611 722 722 333 444 667 556 833 667 722 611 722 611 500 556 722 611 833 611 556 556 389 278 389 422 500 333 500 500 444 500 444 278 500 500 278 278 444 278 722 500 500 500 500 389 389 278 500 444 667 444 444 389 400 275 400 541"
+    .split(" ")
+    .map(Number);
+const SERIF_SIGNS: Record<string, number> = {
+  "‘": 333,
+  "’": 333,
+  "“": 556,
+  "”": 556,
+  "–": 500,
+  "—": 889,
+  "…": 889,
+  "£": 500,
+  "€": 500,
+};
+const letters = (text: string) => Array.from(text.normalize("NFD").replace(/\p{Mark}/gu, ""));
+const serifWidth = (char: string) =>
+  SERIF_WIDTHS[char.charCodeAt(0) - 0x20] ?? SERIF_SIGNS[char] ?? 0;
+/** Whether the italic has every letter of a text. The others keep Arial, never a slanted copy. */
+const hasSerif = (text: string) => letters(text).every(serifWidth);
+
 /** Vowel signs that stand beside their letter in scripts with wide letters, and a keycap emoji. */
 const WIDE_MARK =
   /\u20e3|(?=\p{Mc})[\p{Script=Tamil}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Myanmar}]/u;
@@ -164,13 +191,13 @@ export function fitText(
   texts: string[],
   box: { w: number; h: number },
   sizes: number[],
-  { bold = false, bulleted = false }: { bold?: boolean; bulleted?: boolean },
+  { bold = false, marks }: { bold?: boolean; marks?: Marks },
 ):
-  | { size: number; gap: number; paragraphs: { text: string; lines: string[] }[] }
+  | { size: number; pitch: number; gap: number; paragraphs: { text: string; lines: string[] }[] }
   | { lines: number; most: number; whole: number } {
   let over = { lines: 0, most: 0, whole: 0 };
   for (const size of sizes) {
-    const width = box.w - (bulleted ? bulletIndent(size) : 0);
+    const width = box.w - markIndent(size, marks, texts.length);
     const checked = texts.map((text) => wrapText(text, width * CHECKED_WIDTH, size, bold));
     const lines = checked.reduce((sum, { lines }) => sum + lines.length, 0);
     let bottom = -paragraphGap(size);
@@ -181,6 +208,7 @@ export function fitText(
     if (cut < 0 && !checked.some(({ tooWide }) => tooWide))
       return {
         size,
+        pitch: lineHeight(size),
         // Spare height goes between the paragraphs, up to about a line.
         gap: Math.min(
           Math.round(size * 1.1),
@@ -196,3 +224,83 @@ export function fitText(
   }
   return over;
 }
+
+/** Scripts whose capitals and signs leave room for tight lines. A mark above or below needs more. */
+const TIGHT =
+  /^[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}]*$/u;
+
+/**
+ * Large text in as few lines as its size allows: each group of sizes is tried with one line, then
+ * two about as wide, then more, before the next group. Undefined when it fits in none.
+ */
+export function fitDisplay(
+  text: string,
+  box: { w: number; h: number },
+  sizes: number[][],
+  {
+    bold = false,
+    serif = false,
+    leading,
+    most = 3,
+  }: DisplayFace & { leading: number; most?: number },
+): { size: number; pitch: number; lines: string[]; serif: boolean } | undefined {
+  const parts = pieces(text);
+  const italic = serif && hasSerif(text);
+  // The reader may have only Arial, so the italic must fit in that too. Widths at size 1000.
+  const measure = (part: string) =>
+    Math.max(
+      textWidth(part, 1000, bold),
+      italic ? letters(part).reduce((sum, char) => sum + serifWidth(char), 0) : 0,
+    );
+  const widths = parts.map((part) => ({ all: measure(part), end: measure(part.trimEnd()) }));
+  const across = (from: number, to: number) =>
+    widths.slice(from, to - 1).reduce((sum, { all }) => sum + all, widths[to - 1]!.end);
+  /** Where each line ends. */
+  const inTwo = parts.slice(1).reduce(
+    (best, _, at) => {
+      const wider = Math.max(across(0, at + 1), across(at + 1, parts.length));
+      return wider <= best.wider * 1.1 ? { wider, at: at + 1 } : best;
+    },
+    { wider: Infinity, at: 0 },
+  ).at;
+  const filled = (room: number) => {
+    const ends: number[] = [];
+    for (let to = 1, from = 0; to <= parts.length; to += 1)
+      if (to === parts.length || across(from, to + 1) > room) {
+        ends.push(to);
+        from = to;
+      }
+    return ends;
+  };
+  const tight = TIGHT.test(text.normalize("NFD"));
+  for (const group of sizes)
+    for (let count = 1; count <= Math.min(most, parts.length); count += 1)
+      for (const size of group) {
+        const pitch = tight ? Math.round(size * leading) : lineHeight(size);
+        const room = (box.w * CHECKED_WIDTH * 1000) / size;
+        const ends = count < 3 ? [inTwo, parts.length].slice(-count) : filled(room);
+        const starts = [0, ...ends];
+        if (
+          ends.length === count &&
+          count * pitch <= box.h &&
+          ends.every((end, line) => across(starts[line]!, end) <= room)
+        )
+          return {
+            size,
+            pitch,
+            lines: ends.map((end, line) => parts.slice(starts[line], end).join("").trimEnd()),
+            serif: italic,
+          };
+      }
+  return undefined;
+}
+
+/** An amount by itself: digits with a sign, a currency, a percent sign or a short magnitude. */
+export const isAmount = (text: string) =>
+  /^[(+\-−±~]?\s?\p{Sc}?\s?[+\-−]?\p{Nd}[\p{Nd}.,'’٫٬\s]*(?:k|m|bn|b|tn|t|万|億|亿|만|억)?\s?(?:%|‰|٪|\p{Sc})?\)?$/iu.test(
+    text,
+  );
+/** Whether a line runs from the right. An amount never does: its sign would change sides. */
+export const runsFromRight = (text: string, rtl: boolean) => rtl && !isAmount(text);
+/** One word or amount that can stand alone as a figure. */
+export const isFigure = (text: string) => pieces(text).length === 1 || isAmount(text);

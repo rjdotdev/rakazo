@@ -2,15 +2,19 @@ import type { Deck } from "@rakazo/contracts/deck";
 import { DECK_STYLES, DeckColorsSchema, DeckSlidesSchema } from "@rakazo/contracts/deck";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import type { DeckShape } from "./deck.js";
 import { placeDeck } from "./deck.js";
 import { readDeckFile, writeDeckFile } from "./deck-file.js";
 import { deckSampleSvg } from "./deck-sample.js";
+import type { DeckShape } from "./deck-shapes.js";
+import { pictureInBox } from "./deck-shapes.js";
 import { lineHeight, paragraphGap, wrapText } from "./deck-text.js";
 
 const sampleSvg = (...args: Parameters<typeof deckSampleSvg>) => deckSampleSvg(...args).svg;
 const place = (...slides: Deck["slides"]) => placeDeck({ style: "Clean", slides });
-const bullets = (text: string, count = 5): Deck["slides"][number] => ({
+const bullets = (
+  text: string,
+  count = 5,
+): Extract<Deck["slides"][number], { layout: "bullets" }> => ({
   layout: "bullets",
   title: "Plan",
   bullets: Array.from({ length: count }, () => text),
@@ -84,7 +88,7 @@ describe("placeDeck", () => {
       expect.stringMatching(/At most 11 rows fit, header included; continue on another slide/),
     ]);
     const long = Array<string>(12).fill("Open and close on time. ".repeat(6));
-    const cells = table("Item", "Open and close on time. ".repeat(8), 9);
+    const cells = table("Item", "Open and close on time. ".repeat(8), 11);
     expect(
       place({ ...list(1), bullets: long }, { ...list(5), right: long }, cells).problems,
     ).toEqual([
@@ -119,7 +123,7 @@ describe("placeDeck", () => {
     expect(alone!.colW).not.toEqual(first!.colW);
   });
 
-  it.each([1, 2, 3, 4])("fills a slide with %i short bullets as panels", (count) => {
+  it.each([1, 2, 3, 4])("spreads %i short points over a column without marks", (count) => {
     const { slides } = place({
       layout: "bullets",
       title: "Plan",
@@ -127,19 +131,17 @@ describe("placeDeck", () => {
       right: ["Tell the lead"],
     });
     const texts = textShapes(slides[0]!.shapes).slice(1);
-    expect(texts.map(({ bulleted, size }) => [bulleted, size])).toEqual(
-      Array(count + 1).fill([false, 36]),
+    expect(texts.map(({ marks, size }) => [marks, size])).toEqual(
+      Array(count + 1).fill([undefined, 33]),
     );
-    const boxes = slides[0]!.shapes.filter(({ kind, w }) => kind === "rect" && w === 405);
-    const left = boxes.slice(0, count);
-    expect(left[0]!.y).toBe(144);
-    expect(left.at(-1)!.y + left.at(-1)!.h).toBeGreaterThan(488);
+    const left = texts.slice(0, count);
     for (const [index, box] of left.slice(1).entries())
       expect(box.y).toBeGreaterThan(left[index]!.y + left[index]!.h);
-    expect(boxes[count]!.x).toBeGreaterThan(left[0]!.x + left[0]!.w);
+    expect(texts[count]!.y).toBe(left[0]!.y);
+    expect(texts[count]!.x).toBeGreaterThan(left[0]!.x + left[0]!.w);
   });
 
-  it("gives panels one size over the deck, and keeps more or longer bullets a list", () => {
+  it("gives a few points one size over the deck, and keeps more or longer bullets a list", () => {
     const some = bullets("Open and close on time, or tell the lead", 4);
     const { slides } = place(
       bullets("Open", 2),
@@ -148,11 +150,125 @@ describe("placeDeck", () => {
       bullets("Open. ".repeat(60), 2),
     );
     const texts = slides.map(({ shapes }) => textShapes(shapes)[1]!);
-    expect(texts.map(({ bulleted }) => bulleted)).toEqual([false, false, true, true]);
+    expect(texts.map(({ marks }) => marks)).toEqual([undefined, undefined, "bullet", "bullet"]);
     expect(texts[0]!.size).toBe(texts[1]!.size);
     expect(
       place(bullets("Open", 2)).slides.map(({ shapes }) => textShapes(shapes)[1]!.size),
-    ).toEqual([36]);
+    ).toEqual([44]);
+  });
+
+  it.each(DECK_STYLES)("keeps every word on the slide, however long, in %s", (style) => {
+    const text = (length: number) =>
+      "Plan the garden with care ".repeat(20).slice(0, length).trim();
+    for (const length of [4, 30, 60, 90]) {
+      const [title, words] = [text(length), text(Math.min(length * 2, 300))];
+      const slides: Deck["slides"] = [
+        { layout: "title", title, text: words },
+        { layout: "title", title },
+        { layout: "section", title, text: words },
+        { layout: "picture", title, picture: "map" },
+        { layout: "picture", title, picture: "map", bullets: [words] },
+        ...[1, 2, 4, 5].map((count) => ({ ...bullets(words, count), title })),
+        { layout: "bullets", title, bullets: [words, words], ordered: true },
+        {
+          ...{ layout: "bullets", title, bullets: [words], right: [words, words] },
+          headings: [text(8), text(20)],
+        },
+      ];
+      const placed = placeDeck({ style, slides });
+      expect(placed.problems).toEqual([]);
+      for (const [index, { shapes }] of placed.slides.entries()) {
+        const { notes: _, layout: __, picture: ___, ...given } = { picture: "", ...slides[index]! };
+        const drawn = textShapes(shapes).flatMap((shape) => {
+          const lines = shape.paragraphs.flatMap((paragraph) => paragraph.lines);
+          const height = lines.length * shape.pitch + (shape.paragraphs.length - 1) * shape.gap;
+          expect(height).toBeLessThanOrEqual(shape.h + 0.01);
+          expect(shape.y).toBeGreaterThanOrEqual(0);
+          expect(shape.y + shape.h).toBeLessThanOrEqual(540);
+          return lines;
+        });
+        const letters = drawn.join("").replaceAll(" ", "");
+        for (const part of Object.values(given).flat())
+          if (typeof part === "string") expect(letters).toContain(part.replaceAll(" ", ""));
+      }
+    }
+  });
+
+  it("numbers only ordered points, large ones and those of a long list", () => {
+    const list = (count: number, ordered?: true) => ({ ...bullets("Open", count), ordered });
+    const { slides } = place(list(3), list(3, true), list(5), list(5, true));
+    const texts = slides.map(({ shapes }) => textShapes(shapes).slice(1));
+    const words = texts.map((shapes) => shapes.map(({ paragraphs }) => paragraphs[0]!.text));
+    expect(words[0]).toEqual(["Open", "Open", "Open"]);
+    expect(words[1]).toEqual(["01", "Open", "02", "Open", "03", "Open"]);
+    expect([texts[2]![0]!.marks, texts[3]![0]!.marks]).toEqual(["bullet", "number"]);
+  });
+
+  it("takes labels for two columns only, and numbers for one", () => {
+    const wrong = [
+      { ...bullets("Open"), headings: ["East", "West"] },
+      { ...bullets("Open"), right: ["Close"], ordered: true },
+    ];
+    expect(DeckSlidesSchema.safeParse(wrong).error?.issues.map(({ message }) => message)).toEqual([
+      expect.stringMatching(/add right/),
+      expect.stringMatching(/use one column/),
+    ]);
+    const compare = { ...bullets("Open", 2), right: ["Close"] };
+    const { problems } = place({ ...compare, headings: ["Garden ".repeat(20), "West"] });
+    expect(problems).toEqual([expect.stringMatching(/the headings does not fit; shorten them/)]);
+  });
+
+  it("counts the parts of a table, and only sections that are there", () => {
+    const { slides } = place(
+      { layout: "section", title: "Costs" },
+      table("Item", "Soil", 3),
+      table("Item", "Pots", 3),
+      { layout: "section", title: "Dates" },
+      table("Item", "Soil", 3),
+    );
+    const words = slides.map(({ shapes }) =>
+      textShapes(shapes).map(({ paragraphs }) => paragraphs[0]!.text),
+    );
+    expect(words).toEqual([
+      ["Costs", "01"],
+      ["Cost", "1 / 2"],
+      ["Cost", "2 / 2"],
+      ["Dates", "02"],
+      ["Cost"],
+    ]);
+  });
+
+  it("aligns a column of amounts at its end, and one with words at its start", () => {
+    const rows = [
+      ["Item", "Price", "Change", "Note"],
+      ["Soil", "$1.2m", "+18%", "40 bags"],
+      ["Pots", "(120)", "", "12"],
+    ];
+    const { slides } = place({ layout: "table", title: "Cost", rows });
+    const [shape] = tableShapes(slides[0]!.shapes);
+    for (const { cells } of shape!.rows)
+      expect(cells.map(({ side }) => side)).toEqual(["start", "end", "end", "start"]);
+  });
+
+  it("uses the italic only for text it has every letter of", () => {
+    const serif = (title: string) =>
+      textShapes(
+        placeDeck({ style: "Warm", slides: [{ layout: "title", title }] }).slides[0]!.shapes,
+      )[0]!.serif;
+    expect(["Trip to Japan", "Café “Ö”", "Reise 東京", "Сад"].map(serif)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("shows a whole picture, at the slide's edge where its box is", () => {
+    const portrait = { width: 100, height: 200 };
+    const box = { x: 0, y: 0, w: 504, h: 540 };
+    expect(pictureInBox(box, portrait)).toEqual({ x: 0, y: 0, w: 270, h: 540 });
+    expect(pictureInBox({ ...box, x: 456 }, portrait)).toMatchObject({ x: 690, w: 270 });
+    expect(pictureInBox({ ...box, w: 960 }, portrait)).toMatchObject({ x: 345, w: 270 });
   });
 
   it("keeps an Arabic line whole that Arial keeps whole", () => {
@@ -229,7 +345,7 @@ describe("deck file", () => {
       new RegExp(
         `<a:rPr[^>]*><a:solidFill><a:srgbClr val="(\\w+)"/>(?:(?!<a:t>).)*<a:t>${text}<`,
       ).exec(xml)?.[1];
-    expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["141B34", "FFFFFF", "FFFFFF"]);
+    expect([color("Item"), color("Soil"), color("Pots")]).toEqual(["19181C", "FFFCF4", "FFFCF4"]);
   });
 
   it("keeps the speaker's notes, in the slide's notes page too", async () => {
@@ -263,6 +379,23 @@ describe("deck file", () => {
       for (const bullet of slide.bullets) expect(xml("slides/slide")).toContain(`>${bullet}<`);
       expect(xml("notesSlides/notesSlide")).toContain(slide.notes);
     }
+  });
+
+  it("breaks a large title where the sample does", async () => {
+    const title = "Quarterly sales review for the whole team";
+    const own: Deck = { style: "Clean", slides: [{ layout: "section", title }] };
+    const { slides } = placeDeck(own);
+    const { lines } = textShapes(slides[0]!.shapes)[0]!.paragraphs[0]!;
+    expect(lines.length).toBeGreaterThan(1);
+    const xml = strFromU8(
+      unzipSync(await writeDeckFile("Plan", own, slides, {}))["ppt/slides/slide1.xml"]!,
+    );
+    const drawn = sampleSvg(slides, "Clean");
+    for (const line of lines) {
+      expect(xml).toContain(`<a:t>${line}</a:t>`);
+      expect(drawn).toContain(`>${line}</text>`);
+    }
+    expect(xml.match(/<a:br/g)).toHaveLength(lines.length - 1);
   });
 
   it("names the product as its author", async () => {
@@ -300,9 +433,9 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
   expect(missing).toEqual(["👩🏽‍💻", "❤️", ..."屋上庭園", ..."ग्राहक", "🎈"]);
   expect(svg).toContain(">Garden &amp; план<");
   expect(svg).not.toContain("屋");
-  // Marks take no width: four letters at 36 points.
-  expect(svg).toMatch(/width="144" [^>]*opacity="0.5"/);
-  expect(svg.match(/opacity/g)).toHaveLength(3);
+  // Marks take no width: four letters at 44 points.
+  expect(svg).toMatch(/width="176" [^>]*opacity="0.5"/);
+  expect(svg.match(/opacity/g)).toHaveLength(4);
   expect(sampleSvg(slides, "Clean", (char) => char !== "屋")).toContain(">ग्राहक<");
   // Mobile crops pictures of other proportions.
   expect(svg).toContain('width="960" height="1440"');
@@ -321,7 +454,7 @@ it("draws a given picture in a sample, and a box for one not given yet", () => {
   const { slides } = place({ layout: "picture", title: "Site", picture: "map" });
   const picture = { mimeType: "image/png" as const, bytes: Uint8Array.of(1), width: 4, height: 3 };
   const given = sampleSvg(slides, "Clean", undefined, { map: picture });
-  expect(given).toContain('width="464" height="348" href="data:image/png;base64,AQ=="');
+  expect(given).toContain('width="608" height="456" href="data:image/png;base64,AQ=="');
   expect(sampleSvg(slides, "Clean")).not.toContain("<image");
 });
 
@@ -341,10 +474,12 @@ it("writes and draws a slide mostly in Hebrew or Arabic from the right", async (
     ],
   };
   const { slides } = placeDeck(deck);
+  // All but the price, whose sign or currency would change sides.
   const [first, second] = textShapes(slides[0]!.shapes).slice(1);
   expect(first!.x).toBeGreaterThan(second!.x);
   const svg = sampleSvg(slides, "Clean");
-  expect(svg.match(/direction="rtl"/g)).toHaveLength(8);
+  expect(svg.match(/direction="rtl"/g)).toHaveLength(7);
+  expect(svg).toMatch(/<text (?:(?!direction)[^>])*>600</);
   expect(svg.indexOf("מחיר")).toBeLessThan(svg.indexOf("פריט"));
   const file = unzipSync(await writeDeckFile("Plan", deck, slides, {}));
   const [text, table] = [1, 2].map((n) => strFromU8(file[`ppt/slides/slide${n}.xml`]!));
@@ -381,7 +516,8 @@ describe("colors", () => {
       const own = sampleSvg(placeDeck({ style, slides }).slides, style);
       const svg = sampleSvg(placed.slides, style);
       const bytes = await writeDeckFile("Garden", deck, placed.slides, {});
-      const file = strFromU8(unzipSync(bytes)["ppt/slides/slide2.xml"]!);
+      const parts = unzipSync(bytes);
+      const file = [1, 2].map((n) => strFromU8(parts[`ppt/slides/slide${n}.xml`]!)).join("");
       for (const color of Object.values(colors)) {
         expect(svg).toContain(`#${color}`);
         expect(own).not.toContain(`#${color}`);

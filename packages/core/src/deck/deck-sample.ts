@@ -1,14 +1,17 @@
 import { escapeXml } from "../plot/plot-spec.js";
-import type { DeckShape, PlacedSlide } from "./deck.js";
-import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck.js";
 import type { DeckPicture } from "./deck-file.js";
-import { bulletIndent, lineHeight, textWidth } from "./deck-text.js";
+import { BASELINE } from "./deck-page.js";
+import type { DeckShape, PlacedSlide, Side } from "./deck-shapes.js";
+import { CELL_MARGIN, pictureInBox, SLIDE } from "./deck-shapes.js";
+import type { DisplayFace } from "./deck-text.js";
+import { lineHeight, markIndent, runsFromRight, textWidth } from "./deck-text.js";
 
 /** Above, between and below the slides; two slides make the 2:3 picture mobile shows uncropped. */
 const GAP = 120;
 // Liberation Sans has the widths of the file's Arial. It has no Arabic, so lines with Arabic come
 // from a wider font, drawn smaller to keep the file's lines.
 const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
+const SERIF_FONTS = `Liberation Serif, Times New Roman, ${FONTS}`;
 const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
 const EMOJI =
   /(?:[0-9#*]\ufe0f?\u20e3|\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
@@ -71,13 +74,17 @@ function drawSlide(
   return ground + shapes.map((shape) => drawShape(shape, { ...pen, rtl })).join("");
 }
 
-/** One line from its starting edge: the left one, or the right one for right-to-left slides. */
+/** Where a line of a box is anchored: its left edge, middle or right edge. */
+const anchorOf = ({ x, w }: { x: number; w: number }, side: Side, rtl: boolean) =>
+  side === "center" ? x + w / 2 : (side === "end") === rtl ? x : x + w;
+
+/** One line at its anchor. */
 function drawLine(
   words: string,
   x: number,
-  top: number,
+  base: number,
   size: number,
-  { bold, color }: { bold: boolean; color: string },
+  { bold = false, serif, color, side }: DisplayFace & { color: string; side: Side },
   { rtl, hasGlyph, missing, emoji }: Pen,
 ): string {
   const line = emoji
@@ -89,18 +96,23 @@ function drawLine(
           return "";
         })
         .trim();
-  const height = lineHeight(size);
   const width = textWidth(line || words, size, bold);
   // Joiners and the like show nothing, so no font needs them.
   const unknown = Array.from(line).filter(
     (char) => !hasGlyph(char) && !/\p{Default_Ignorable_Code_Point}/u.test(char),
   );
   for (const char of unknown) missing.add(char);
+  const atLeft = (side === "end") === rtl;
+  const share = side === "center" ? 0.5 : atLeft ? 0 : 1;
   if (!line || unknown.length)
-    return `<rect x="${rtl ? x - width : x}" y="${top + height * 0.22}" width="${width}" height="${size * 0.65}" rx="${size * 0.15}" fill="#${color}" opacity="0.5"/>`;
+    return `<rect x="${x - width * share}" y="${base - size * 0.7}" width="${width}" height="${size * 0.65}" rx="${size * 0.15}" fill="#${color}" opacity="0.5"/>`;
   const arabic = /\p{Script=Arabic}/u.test(line);
   const drawn = arabic ? size * (bold ? ARABIC.bold : ARABIC.regular) : size;
-  return `<text x="${x}" y="${top + height * 0.78}" font-size="${drawn}"${arabic ? ` font-family="${ARABIC.fonts}"` : ""}${bold ? ' font-weight="bold"' : ""}${rtl ? ' direction="rtl"' : ""} fill="#${color}">${escapeXml(line)}</text>`;
+  const fonts = arabic ? ARABIC.fonts : serif && SERIF_FONTS;
+  const fromRight = runsFromRight(line, rtl);
+  const anchor =
+    side === "center" ? ' text-anchor="middle"' : atLeft === fromRight ? ' text-anchor="end"' : "";
+  return `<text x="${x}" y="${base}" font-size="${drawn}"${fonts ? ` font-family="${fonts}"` : ""}${serif ? ' font-style="italic"' : ""}${anchor}${bold ? ' font-weight="bold"' : ""}${fromRight ? ' direction="rtl"' : ""} fill="#${color}">${escapeXml(line)}</text>`;
 }
 
 function drawShape(shape: DeckShape, pen: Pen): string {
@@ -126,8 +138,8 @@ function drawShape(shape: DeckShape, pen: Pen): string {
         for (const [index, line] of cell.lines.entries())
           out += drawLine(
             line,
-            rtl ? x + w - CELL_MARGIN.x : x + CELL_MARGIN.x,
-            y + top + index * lineHeight(shape.size),
+            anchorOf({ x: x + CELL_MARGIN.x, w: w - 2 * CELL_MARGIN.x }, cell.side, rtl),
+            y + top + (index + BASELINE) * lineHeight(shape.size),
             shape.size,
             cell,
             pen,
@@ -138,21 +150,25 @@ function drawShape(shape: DeckShape, pen: Pen): string {
     }
     return out;
   }
-  const { size, paragraphs, bulleted } = shape;
-  const start = rtl ? shape.x + shape.w : shape.x;
-  const indent = bulleted ? bulletIndent(size) * (rtl ? -1 : 1) : 0;
+  const { size, paragraphs, marks, pitch } = shape;
+  const indent = markIndent(size, marks, paragraphs.length);
+  const inside = { x: rtl ? shape.x : shape.x + indent, w: shape.w - indent };
   const used =
-    paragraphs.reduce((sum, { lines }) => sum + lines.length * lineHeight(size), 0) +
+    paragraphs.reduce((sum, { lines }) => sum + lines.length * pitch, 0) +
     (paragraphs.length - 1) * shape.gap;
   const spare = { top: 0, middle: 0.5, bottom: 1 }[shape.align] * (shape.h - used);
-  let y = shape.y + spare;
-  for (const { lines } of paragraphs) {
-    if (bulleted) out += drawLine("•", start, y, size, shape, pen);
-    for (const line of lines) {
-      out += drawLine(line, start + indent, y, size, shape, pen);
-      y += lineHeight(size);
+  let base = shape.y + spare + pitch * BASELINE;
+  for (const [index, { lines, color = shape.color, side = shape.side }] of paragraphs.entries()) {
+    const look = { ...shape, color, side };
+    if (marks) {
+      const mark = marks === "number" ? `${index + 1}.` : "•";
+      out += drawLine(mark, anchorOf(shape, "start", rtl), base, size, look, pen);
     }
-    y += shape.gap;
+    for (const line of lines) {
+      out += drawLine(line, anchorOf(inside, side, rtl), base, size, look, pen);
+      base += pitch;
+    }
+    base += shape.gap;
   }
   return out;
 }

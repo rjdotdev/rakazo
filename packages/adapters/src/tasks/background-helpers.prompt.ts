@@ -30,7 +30,7 @@ export function resultPrompt(
     "</helper_result>",
     ...(length > result.length
       ? [
-          `This result is cut off: only ${result.length} of its ${length} characters are here. Work out what is missing yourself, or tell the user what is missing.`,
+          `This result is cut off: only ${result.length} of its ${length} characters are here. Do the missing part again yourself, or tell the user what is missing.`,
         ]
       : []),
     "",
