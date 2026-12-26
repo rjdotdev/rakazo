@@ -286,11 +286,19 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       where: {
         runId: run.id,
         role: "bot",
-        ...(run.routineReplyMessageId ? { threadId: run.threadId } : {}),
+        // A routine sends only its final reply, led by the money cards it showed before.
+        ...(run.routineReplyMessageId
+          ? {
+              threadId: run.threadId,
+              OR: [
+                { id: run.routineReplyMessageId },
+                { blocks: { array_contains: [{ kind: "money" }] } },
+              ],
+            }
+          : {}),
       },
       orderBy: { seq: "asc" },
     });
-    // A routine sends only its final reply, led by the money cards it showed before.
     const messages = shown.filter(({ id }) => id === (run.routineReplyMessageId ?? id));
     const cards = shown
       .filter((message) => !messages.includes(message))

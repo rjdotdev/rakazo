@@ -54,6 +54,11 @@ const standsStill = () => !window.matchMedia?.("(prefers-reduced-motion: no-pref
 const faded = (active: number | null, index: number) =>
   (active !== null && active !== index) || undefined;
 
+/** A long total shrinks to stay inside the card or its ring. */
+const fitted = (total: string, room: number) => ({
+  fontSize: `min(1em, ${room / total.length}px)`,
+});
+
 type Spending = ReturnType<typeof moneySpending>;
 
 /** A spending, balances or transactions card, with everything it holds behind Show more. */
@@ -77,7 +82,11 @@ export function MoneyCard({
   const newest = card.type === "spending" ? moneySpending(card, currency, i18n.locale) : undefined;
   const list = card.type === "spending" ? undefined : moneyList(card, currency, i18n.locale);
   const total = list?.total && (
-    <div className="text-heading1 tabular-nums wrap-anywhere">{list.total}</div>
+    <div className="text-heading1">
+      <div className="tabular-nums" style={fitted(list.total, 480)}>
+        {list.total}
+      </div>
+    </div>
   );
   const hasMore = !list || list.rows.length > CARD_ROWS;
   return (
@@ -122,8 +131,10 @@ function SpendingSummary({ message, shown }: { message?: DrawnMessage; shown: Sp
     <>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-7">
         <div className="min-w-0">
-          <div className="text-heading1 tabular-nums wrap-anywhere">
-            <Total shown={shown} drawn={drawn} />
+          <div className="text-heading1">
+            <div className="tabular-nums" style={fitted(shown.total, 480)}>
+              <Total shown={shown} drawn={drawn} />
+            </div>
           </div>
           <div className="text-body-sm text-muted-foreground">{label}</div>
         </div>
@@ -184,15 +195,14 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
             className="size-full"
           />
           <div className="absolute inset-0 flex flex-col items-center justify-center text-heading3">
-            {/* A long total shrinks to stay inside the ring. */}
             <div
               className="text-center font-semibold tabular-nums"
-              style={{ fontSize: `min(1em, ${240 / shown.total.length}px)` }}
+              style={fitted(shown.total, 240)}
             >
               <Total shown={shown} drawn={drawn} />
             </div>
             {shown.change && (
-              <div className="text-label text-muted-foreground">
+              <div className="max-w-36 text-center text-label text-muted-foreground">
                 {t`${shown.change.percent} from ${shown.change.from}`}
               </div>
             )}
@@ -323,7 +333,7 @@ function Rows({
               {detail && <span className="block text-body-sm text-muted-foreground">{detail}</span>}
             </span>
             {percents && percent && (
-              <span className="text-body-sm text-muted-foreground">{percent}</span>
+              <bdi className="text-body-sm text-muted-foreground">{percent}</bdi>
             )}
             <span className="ms-auto shrink-0 tabular-nums">{amount}</span>
           </li>

@@ -199,7 +199,9 @@ function SpendingDetails({
             ]}
           />
           {shown.change && (
-            <Text style={muted}>{t`${shown.change.percent} from ${shown.change.from}`}</Text>
+            <Text style={[muted, styles.ringChange]}>
+              {t`${shown.change.percent} from ${shown.change.from}`}
+            </Text>
           )}
         </View>
       </View>
@@ -352,6 +354,7 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
     textAlign: "center",
   },
+  ringChange: { maxWidth: 150, textAlign: "center" },
   unseen: { color: "transparent" },
   counting: { position: "absolute", start: 0, end: 0 },
   body: { ...typeScale.body, fontVariant: ["tabular-nums"] },
