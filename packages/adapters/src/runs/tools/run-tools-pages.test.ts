@@ -42,6 +42,7 @@ function context(
           : null,
       ),
     },
+    run: { findUnique: vi.fn(async () => ({ trigger: "user" })) },
     pageReaderState: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
