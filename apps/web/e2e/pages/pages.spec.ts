@@ -604,7 +604,7 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   ).toBeVisible();
   await captureScreenshot(page, testInfo, "page-full-screen");
   // Opening lands on Close, and Tab reaches the title, Download PDF, Install as app, Pin page,
-  // Share and Comments before anything in the page.
+  // Comment, Share and Comments before anything in the page.
   await expect(view.getByRole("button", { name: "Close page" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: title })).toBeFocused();
@@ -623,6 +623,8 @@ test("a bot's page shows in its reply, opens full screen, is shared by link and 
   await captureScreenshot(page, testInfo, "page-pin-destinations");
   await page.keyboard.press("Escape");
   await expect(pinPage).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(view.getByRole("button", { name: "Comment", exact: true })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(view.getByRole("button", { name: "Share" })).toBeFocused();
   await page.keyboard.press("Tab");
