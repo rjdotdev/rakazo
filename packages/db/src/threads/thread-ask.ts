@@ -579,7 +579,7 @@ async function commitAnswerRunInput(
           ...(expired ? { expired: true as const } : {}),
           ...(input.remember === false ? { remembered: false as const } : {}),
           ...(editedDraft && pendingAsk.outgoingDraft
-            ? { outgoingDraft: { ...pendingAsk.outgoingDraft, values: editedDraft.values } }
+            ? { outgoingDraft: { ...pendingAsk.outgoingDraft, ...editedDraft, request: undefined } }
             : {}),
           ...(editedInstructions !== undefined && pendingAsk.instructionUpdate
             ? {

@@ -71,6 +71,10 @@ function isStringOrStringArraySchema(prop: unknown): boolean {
   return Boolean(variants?.some(isStringOrStringArraySchema));
 }
 
+function isStringListSchema(prop: Record<string, unknown> | undefined): boolean {
+  return prop?.type === "array" && isStringSchema(prop.items);
+}
+
 function pickKey(
   props: Record<string, Record<string, unknown>>,
   candidates: readonly string[],
@@ -143,6 +147,12 @@ export function mcpOutgoingDraft(
     if (Object.hasOwn(props, "userId")) defaults.userId = "me";
 
     const preservedKeys = EMAIL_PRESERVED_KEYS.filter((key) => Object.hasOwn(props, key));
+    const extras = {
+      ...(isStringListSchema(props.bcc) ? { bcc: "bcc" } : {}),
+      ...(isGmailHost && Object.hasOwn(props, "includeSignature")
+        ? { signature: "includeSignature" }
+        : {}),
+    };
 
     return {
       kind: "email",
@@ -150,6 +160,7 @@ export function mcpOutgoingDraft(
       keys: { to, subject, body },
       ...(Object.keys(defaults).length ? { defaults } : {}),
       ...(preservedKeys.length ? { preservedKeys } : {}),
+      ...(Object.keys(extras).length ? { extras } : {}),
     };
   }
 

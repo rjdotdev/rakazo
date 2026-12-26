@@ -1,10 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
-  OutgoingDraftValues,
-  outgoingDraftAnswer,
+  outgoingDraftExtras,
   outgoingDraftPresentation,
+  outgoingDraftSubmission,
 } from "@rakazo/contracts";
+import { formatFileSize } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
@@ -32,10 +33,11 @@ export function OutgoingDraftCard({
   canAnswer: boolean;
 }) {
   const draft = block.outgoingDraft!;
-  const { t } = useLingui();
+  const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
   const [values, setValues] = useState(draft.values);
+  const [extras, setExtras] = useState(() => outgoingDraftExtras(draft));
   const answer = useSave({
     save: (input: { runId: string; answer: string }, send) =>
       send("threads/answer", { ...target, messageId, ...input }),
@@ -48,6 +50,8 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input?.answer : undefined,
   );
   const open = status === "pending";
+  const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
+  const submission = outgoingDraftSubmission(draft, values, extras);
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -107,25 +111,25 @@ export function OutgoingDraftCard({
         ) : null
       ) : null}
       {shown.kind === "post" || values.kind === "post" ? null : (
-        <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
-          <Text style={caption}>{toLabel}</Text>
-          {open ? (
-            <TextInput
-              accessibilityLabel={toLabel}
-              keyboardType={isEmail ? "email-address" : "default"}
-              autoCapitalize="none"
-              autoCorrect={false}
-              multiline
-              value={values.to}
-              onChangeText={(to) => setValues({ ...values, to })}
-              style={[styles.input, styles.recipientValue, ...body]}
-              editable={editable}
-            />
-          ) : (
-            <Text style={[styles.recipientValue, ...body]}>{shown.to}</Text>
-          )}
-        </View>
+        <AddressRow
+          label={toLabel}
+          open={open}
+          editable={editable}
+          isEmail={isEmail}
+          value={open ? values.to : shown.to}
+          onChange={(to) => setValues({ ...values, to })}
+        />
       )}
+      {bcc || (open && draft.bcc) ? (
+        <AddressRow
+          label={t`Bcc`}
+          open={open}
+          editable={editable}
+          isEmail
+          value={bcc}
+          onChange={(bcc) => setExtras({ ...extras, bcc })}
+        />
+      ) : null}
       {open ? (
         <TextInput
           accessibilityLabel={t`Message`}
@@ -140,14 +144,41 @@ export function OutgoingDraftCard({
       ) : (
         <Text style={body}>{shown.body}</Text>
       )}
+      {open && extras.signature ? (
+        <View style={styles.signature}>
+          <Text style={[caption, styles.signatureLabel]}>
+            {t`Your Gmail signature will be added`}
+          </Text>
+          <NativeActionButton
+            label={t`Remove signature`}
+            prominence="quiet"
+            size="compact"
+            fill={false}
+            disabled={!editable}
+            onPress={() => setExtras({ ...extras, signature: false })}
+          />
+        </View>
+      ) : null}
+      {draft.files?.map((file, index) => (
+        <View key={`${index}:${file.hash}`} style={styles.file}>
+          <NativeSymbol
+            ios="paperclip"
+            android="attach-outline"
+            size={15}
+            color={tokens.mutedForeground}
+          />
+          <Text style={[body, styles.fileName]}>{file.name}</Text>
+          <Text style={caption}>{formatFileSize(file.size, i18n.locale)}</Text>
+        </View>
+      ))}
       {open && runId ? (
         <ThreadCardActions>
           <NativeActionButton
             label={isPost ? t`Post` : t`Send`}
             fill={false}
             busy={answer.pending && answer.input?.answer !== "deny"}
-            disabled={answer.pending || !OutgoingDraftValues.safeParse(values).success}
-            onPress={() => answer.run({ runId, answer: outgoingDraftAnswer(values) })}
+            disabled={answer.pending || !submission}
+            onPress={() => submission && answer.run({ runId, answer: submission })}
           />
           <NativeActionButton
             label={t`Discard`}
@@ -176,6 +207,45 @@ export function OutgoingDraftCard({
   );
 }
 
+function AddressRow({
+  label,
+  open,
+  editable,
+  isEmail,
+  value,
+  onChange,
+}: {
+  label: string;
+  open: boolean;
+  editable: boolean;
+  isEmail: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const tokens = useMobileTokens();
+  const body = [typeScale.body, { color: tokens.foreground }];
+  return (
+    <View style={[styles.recipient, { borderBottomColor: tokens.border }]}>
+      <Text style={[typeScale.caption, { color: tokens.mutedForeground }]}>{label}</Text>
+      {open ? (
+        <TextInput
+          accessibilityLabel={label}
+          keyboardType={isEmail ? "email-address" : "default"}
+          autoCapitalize="none"
+          autoCorrect={false}
+          multiline
+          value={value}
+          onChangeText={onChange}
+          style={[styles.input, styles.recipientValue, ...body]}
+          editable={editable}
+        />
+      ) : (
+        <Text style={[styles.recipientValue, ...body]}>{value}</Text>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 6 },
   headerLabel: { fontWeight: "500" },
@@ -191,6 +261,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   recipientValue: { flex: 1 },
+  signature: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  signatureLabel: { flexGrow: 1, flexShrink: 1 },
+  file: { flexDirection: "row", alignItems: "center", gap: 8 },
+  fileName: { flex: 1 },
   emailMessage: { minHeight: 72, textAlignVertical: "top" },
   postMessage: { minHeight: 24, textAlignVertical: "top" },
 });

@@ -73,6 +73,7 @@ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
+import { readDraftFiles, takeBackApproval } from "./run-tool-drafts.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
@@ -558,7 +559,7 @@ export async function gateToolCall(
     bypassApproval: gateDecision === "allow" && gated,
     spend: spends,
   });
-  const card = {
+  const card: ApprovalCardOptions = {
     ...(emailPreview ? { emailPreview } : {}),
     reviewReason,
     summary: request.fleetSummary,
@@ -572,6 +573,9 @@ export async function gateToolCall(
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
   };
+  const draft = await readDraftFiles(ctx, call, card, needsApproval);
+  if (draft === "changed") return { result: await requestApproval(ctx, call, card) };
+  if (draft) return { result: await call.finish(draft) };
 
   if (applied?.duplicate) {
     const gate = resolveDuplicateEffectGate(applied.effect, name);
@@ -773,6 +777,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     onPaused: async (tx) => {
+      await takeBackApproval(tx, applied!.effect);
       await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
       await scheduleApprovalExpiry(deps.jobs, tx, {
         trigger: run.trigger,

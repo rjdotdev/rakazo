@@ -72,6 +72,8 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
+  /** The attached files as they are now, which the arguments alone do not say. */
+  draftFiles?: OutgoingDraft["files"];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -616,21 +618,26 @@ export function truncate(value: string, maxLength: number): string {
 }
 
 function outgoingDraftForApproval(
-  options: { outgoingDraft?: ConnectorTool["outgoingDraft"]; batch?: ToolBatch },
+  options: ApprovalCardOptions,
   args: Record<string, unknown>,
   secrets: string[],
 ) {
-  if (options.outgoingDraft) return previewOutgoingDraft(options.outgoingDraft, args, secrets);
+  const target = outgoingDraftTarget(options, args);
+  if (!target) return undefined;
+  const draft = previewOutgoingDraft(target.descriptor, target.args, secrets, options.draftFiles);
+  return draft && { ...draft, batch: target.batch };
+}
+
+/** The one outgoing action a call makes, and that action's own arguments. */
+export function outgoingDraftTarget(options: ApprovalCardOptions, args: Record<string, unknown>) {
+  if (options.outgoingDraft) return { descriptor: options.outgoingDraft, args, batch: undefined };
   const batch = options.batch;
   if (!batch?.outgoingDrafts) return undefined;
   const { items, action, arguments: argumentKey } = batch;
   for (const [operation, descriptor] of Object.entries(batch.outgoingDrafts)) {
     const path = { items, action, arguments: argumentKey, operation };
     const entry = draftBatchEntry(args, path);
-    if (entry) {
-      const draft = previewOutgoingDraft(descriptor, entry.args, secrets);
-      return draft && { ...draft, batch: path };
-    }
+    if (entry) return { descriptor, args: entry.args, batch: path };
   }
   return undefined;
 }
@@ -658,15 +665,19 @@ function previewOutgoingDraft(
   descriptor: NonNullable<ConnectorTool["outgoingDraft"]>,
   args: Record<string, unknown>,
   secrets: string[],
+  files: OutgoingDraft["files"],
 ) {
   const { kind, source, defaults = {} } = descriptor;
   const keys = draftKeys(descriptor, args);
   const editable = new Set(Object.values(keys));
   const preserved = new Set(descriptor.preservedKeys ?? []);
+  const extras = descriptor.kind === "post" ? undefined : descriptor.extras;
   // Attachments, extra recipients, formatting and other options stay on the full approval card.
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
+      if (key === extras?.bcc && Array.isArray(value)) return false;
+      if (key === extras?.files && files) return false;
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;
@@ -693,9 +704,12 @@ function previewOutgoingDraft(
     ...(keys.subject ? { subject: args[keys.subject] } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
+  const listed = extras?.bcc ? args[extras.bcc] : undefined;
+  const bcc = Array.isArray(listed) && listed.length ? listed : undefined;
+  const signature = extras?.signature && args[extras.signature] !== false ? true : undefined;
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
-    Object.values(values).some(
+    [...Object.values(values), ...(bcc ?? []), ...(files ?? []).map(({ name }) => name)].some(
       (value) => typeof value === "string" && value !== redactSecrets(value, secrets),
     )
   )
@@ -704,6 +718,13 @@ function previewOutgoingDraft(
     descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
       ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
       : undefined;
-  return OutgoingDraft.safeParse({ source, keys, values, ...(replyLink ? { replyLink } : {}) })
-    .data;
+  return OutgoingDraft.safeParse({
+    source,
+    keys: { ...keys, bcc: bcc && extras?.bcc, signature: signature && extras?.signature },
+    values,
+    bcc,
+    files,
+    signature,
+    ...(replyLink ? { replyLink } : {}),
+  }).data;
 }

@@ -1544,3 +1544,56 @@ it("conversation lifecycle keeps one stream across the initial read and catch-up
     Reflect.deleteProperty(rpc, "notifications");
   }
 });
+
+it("sends a waiting email from the conversation page with the Bcc and files it shows", async () => {
+  const stop = deferred<void>();
+  const answer = vi.fn(async () => ({}));
+  const hash = "a".repeat(64);
+  const values = { kind: "email", to: "sam@example.test", subject: "Q4", body: "Attached." };
+  const outgoingDraft = {
+    source: "Gmail",
+    keys: { to: "to", subject: "subject", body: "body", bcc: "bcc" },
+    values,
+    bcc: ["books@example.test"],
+    files: [{ name: "q4.pdf", size: 3, hash }],
+  };
+  const block = { kind: "ask", text: "Gmail", status: "pending", outgoingDraft };
+  Object.assign(rpc, {
+    externalConversations: {
+      asks: async () => ({ title: "Planning", messages: [{ ...question, blocks: [block] }] }),
+      answer,
+    },
+    notifications: {
+      subscribe: async function* () {
+        await stop.promise;
+        yield { type: "runs" };
+      },
+    },
+  });
+  try {
+    await openConversation();
+    const send = () =>
+      [...container.querySelectorAll("button")].find((button) => button.textContent === "Send");
+    await vi.waitFor(async () => {
+      await act(flush);
+      expect(send()).toBeDefined();
+    });
+    expect(container.textContent).toContain("q4.pdf");
+    await act(async () => send()!.click());
+    expect(answer).toHaveBeenCalledWith({
+      externalConversationId: "sample",
+      runId: "run",
+      messageId: "message",
+      answer: JSON.stringify({
+        outgoingDraft: values,
+        bcc: ["books@example.test"],
+        files: [hash],
+      }),
+    });
+  } finally {
+    await act(async () => root.render(null));
+    stop.resolve();
+    Reflect.deleteProperty(rpc, "externalConversations");
+    Reflect.deleteProperty(rpc, "notifications");
+  }
+});

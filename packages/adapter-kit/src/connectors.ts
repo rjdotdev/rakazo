@@ -41,6 +41,15 @@ export type OutgoingDraftDescriptor = {
       kind: "email" | "message";
       keys: { to: string; body: string; subject?: string };
       recipientAlias?: string;
+      /** Email arguments the card shows beside the text; an email using others keeps the full card. */
+      extras?: {
+        /** A plain list of addresses. */
+        bcc?: string;
+        /** One path or a list of paths on the bot's computer. */
+        files?: string;
+        /** A switch that adds the mailbox's own signature. */
+        signature?: string;
+      };
     }
   | {
       kind: "post";
