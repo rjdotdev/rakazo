@@ -41,23 +41,25 @@ export function isStopMessage(input: {
   );
 }
 
+const active = { status: runStatusSources("cancelled") };
+const waitingRecap = { trigger: MEETING_RECAP_TRIGGER, status: "queued", startedAt: null };
 /**
  * A recap that has not started while its chat has other work, a background helper included. Stop
  * ends that work and keeps the recap; with nothing else to stop, it ends the recap.
  */
-function recapBehindOtherWork(active: Prisma.RunWhereInput): Prisma.RunWhereInput {
-  const waitingRecap = { trigger: MEETING_RECAP_TRIGGER, status: "queued", startedAt: null };
-  const helper = { ...active, trigger: BACKGROUND_HELPER_TRIGGER };
-  return {
-    ...waitingRecap,
-    thread: {
-      OR: [
-        { runs: { some: { ...active, NOT: waitingRecap } } },
-        { messages: { some: { sourceRuns: { some: helper } } } },
-      ],
-    },
-  };
-}
+const RECAP_BEHIND_OTHER_WORK: Prisma.RunWhereInput = {
+  ...waitingRecap,
+  thread: {
+    OR: [
+      { runs: { some: { ...active, NOT: waitingRecap } } },
+      {
+        messages: {
+          some: { sourceRuns: { some: { ...active, trigger: BACKGROUND_HELPER_TRIGGER } } },
+        },
+      },
+    ],
+  },
+};
 
 export const STOPPED_BY_MESSAGE_NOTE = "Stopped. Anything already done stays done.";
 
@@ -131,15 +133,17 @@ export function cancelThreadRuns(
   return async (tx: Prisma.TransactionClient) => {
     await tx.$queryRaw`SELECT id FROM threads WHERE id = ${target.threadId} FOR UPDATE`;
     const stoppedAt = new Date();
-    const active = { status: runStatusSources("cancelled") };
     const cancelled = routineRun
       ? await cancelRunsInTransaction(
           tx,
-          await tx.run.findMany({ where: { ...work, ...active }, select: stopRunSelect }),
+          await tx.run.findMany({
+            where: { ...work, status: runStatusSources("cancelled") },
+            select: stopRunSelect,
+          }),
           stoppedAt,
         )
       : await tx.run.updateManyAndReturn({
-          where: { ...work, ...active, NOT: recapBehindOtherWork(active) },
+          where: { ...work, status: runStatusSources("cancelled"), NOT: RECAP_BEHIND_OTHER_WORK },
           data: { status: "cancelled", completedAt: stoppedAt },
           select: stopRunSelect,
         });
