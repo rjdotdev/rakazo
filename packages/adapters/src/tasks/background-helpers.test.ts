@@ -557,7 +557,12 @@ describe("returning a helper's outcome", () => {
 describe("passing a helper's result back in a shared space", () => {
   // The bot was made by "creator"; "member" shares the space and started the helper.
   function shared(
-    overrides: { member?: boolean; archived?: boolean; attachments?: unknown[] } = {},
+    overrides: {
+      member?: boolean;
+      archived?: boolean;
+      attachments?: unknown[];
+      text?: string;
+    } = {},
   ) {
     const createRun = vi.fn(async (_args: unknown) => ({ id: "wake" }));
     const tx = {
@@ -589,7 +594,7 @@ describe("passing a helper's result back in a shared space", () => {
         ),
       },
       steeringMessage: { updateMany: vi.fn(async () => ({ count: 0 })) },
-      task: { create: vi.fn(async () => ({ id: "wake-task" })) },
+      task: { create: vi.fn(async (_args: { data: { prompt: string } }) => ({ id: "wake-task" })) },
     };
     const prisma = {
       message: { findUnique: vi.fn(async () => ({ threadId: "chat" })) },
@@ -606,9 +611,9 @@ describe("passing a helper's result back in a shared space", () => {
     const returned = returnHelperOutcome(
       { prisma, events: { notify: vi.fn(async () => undefined) }, jobs: { enqueue } } as never,
       run,
-      { status: "completed", text: "found three venues" },
+      { status: "completed", text: overrides.text ?? "found three venues" },
     );
-    return { returned, createRun, enqueue };
+    return { returned, createRun, createTask: tx.task.create, enqueue };
   }
 
   it("returns attached files to the conversation under the result run", async () => {
@@ -625,6 +630,16 @@ describe("passing a helper's result back in a shared space", () => {
       expect.anything(),
       expect.objectContaining({ threadId: "chat", runId: "wake", blocks: [file] }),
     );
+  });
+
+  it("tells the bot when a long result comes back cut off", async () => {
+    const prompt = async (length: number) => {
+      const h = shared({ text: "x".repeat(length) });
+      await h.returned;
+      return h.createTask.mock.calls[0]![0].data.prompt;
+    };
+    expect(await prompt(12_000)).not.toContain("cut off");
+    expect(await prompt(12_001)).toContain("only 12000 of its 12001 characters are here");
   });
 
   it("brings it back for a member who did not make the bot, as their own turn", async () => {

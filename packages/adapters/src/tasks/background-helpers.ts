@@ -370,10 +370,11 @@ export async function returnHelperOutcome(
         });
       }
     }
+    const text = outcome.text.trim() || "done.";
     const result =
       outcome.status === "stopped"
         ? STOPPED_HELPER_RESULT
-        : helperResultText(outcome.text.trim() || "done.", undefined, RESULT_LIMIT);
+        : helperResultText(text, undefined, RESULT_LIMIT);
     const settle = async (
       detail?: Pick<HelperBlock, "activity" | "filesMessageId">,
       wakeRunId?: string,
@@ -422,7 +423,7 @@ export async function returnHelperOutcome(
         botId: run.botId,
         threadId: card.threadId,
         userId: run.userId,
-        prompt: resultPrompt(helper.name, outcome.status, result),
+        prompt: resultPrompt(helper.name, outcome.status, result, text.length),
         status: "queued",
       },
     });

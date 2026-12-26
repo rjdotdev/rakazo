@@ -13,7 +13,13 @@ export function helperPrompt(input: { name: string; task: string; instructions: 
     .join("\n\n");
 }
 
-export function resultPrompt(name: string, status: "completed" | "failed", result: string) {
+/** `length` is the whole result's, of which `result` can be only the start. */
+export function resultPrompt(
+  name: string,
+  status: "completed" | "failed",
+  result: string,
+  length = result.length,
+) {
   const label = escapePromptData(name).replaceAll('"', "");
   const failed = status === "failed";
   return [
@@ -22,6 +28,11 @@ export function resultPrompt(name: string, status: "completed" | "failed", resul
     `<helper_result from="${label}" status="${status}">`,
     escapePromptData(result),
     "</helper_result>",
+    ...(length > result.length
+      ? [
+          `This result is cut off: only ${result.length} of its ${length} characters are here. Work out what is missing yourself, or tell the user what is missing.`,
+        ]
+      : []),
     "",
     failed
       ? "Tell the user briefly that it could not finish and why."
