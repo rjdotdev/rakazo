@@ -623,6 +623,11 @@ postgres("make_deck (PostgreSQL)", () => {
         trigger: BACKGROUND_HELPER_TRIGGER,
         conversationThreadId: run.threadId,
       };
+      // The user sees no samples in a subagent's own chat, so the bot shows them.
+      expect(await makeDeck({ title: "Helped", slides }, asHelper)).toEqual({
+        error: expect.stringContaining("so the bot shows the samples"),
+      });
+      expect(await fixture(() => prisma.artifact.count({ where: { runId: helper.id } }))).toBe(0);
       const deck = await makeDeck({ title: "Helped", style: "Clean", slides }, asHelper);
       expect(await change(deck, { ...(await startGroup("Away")), asUser: other })).toEqual(refused);
       const second = await change(deck, { asUser: other });
