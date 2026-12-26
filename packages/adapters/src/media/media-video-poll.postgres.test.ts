@@ -309,6 +309,27 @@ describePostgres("background video delivery (PostgreSQL)", () => {
     expect(h.recovered()).not.toContain(jobId);
   });
 
+  it("ties the turn it wakes to the comments on a page that asked for the video", async () => {
+    const h = await setup();
+    await runAsSystem("test fixture", async () => {
+      const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "First" }];
+      const message = await prisma.message.create({
+        data: {
+          threadId: h.user.thread.id,
+          seq: 1_000,
+          role: "user",
+          blocks: [{ kind: "page_edit", pageId: "page-1", version: 1, spots }],
+        },
+      });
+      const data = { sourceMessageId: message.id };
+      await prisma.run.update({ where: { id: h.user.run.id }, data });
+    });
+    const jobId = await h.submit();
+    h.media.remote = "completed";
+    await h.poll(jobId);
+    expect(await h.wakes()).toMatchObject([{ delegatedFromRunId: h.user.run.id }]);
+  });
+
   it("records what a video made on the owner's own key cost, with its model", async () => {
     const h = await setup();
     const source = { kind: "connection", connectionId: "connection", model: "lab/clip" } as const;

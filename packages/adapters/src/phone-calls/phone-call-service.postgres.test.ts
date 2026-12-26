@@ -581,6 +581,25 @@ postgres("phone calls (PostgreSQL)", () => {
     expect(jobs.cancelIn).toHaveBeenCalledWith(expect.anything(), phoneCallWakeJobKey(callId));
   });
 
+  it("ties the turn it wakes to the comments on a page that led to the call", async () => {
+    const run = await seed();
+    await fixture(async () => {
+      const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "First" }];
+      const message = await db.prisma.message.create({
+        data: {
+          threadId: run.threadId,
+          seq: 1_000,
+          role: "user",
+          blocks: [{ kind: "page_edit", pageId: "page-1", version: 1, spots }],
+        },
+      });
+      await db.prisma.run.update({ where: { id: run.id }, data: { sourceMessageId: message.id } });
+    });
+    const { calls } = service();
+    await calls.finish(await placed(calls, run), { reason: "completed" });
+    expect(await wakes(run)).toMatchObject([{ delegatedFromRunId: run.id }]);
+  });
+
   it("does not bring a delayed follow-up back into a cleared chat", async () => {
     const run = await seed();
     const { calls } = service();

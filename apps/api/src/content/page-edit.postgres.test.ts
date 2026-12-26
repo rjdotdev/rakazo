@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, PageEditInput } from "@rakazo/contracts";
-import type { PrismaClient } from "@rakazo/db";
+import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   asSystem,
   claimSteering,
@@ -290,7 +290,18 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
         hash: "0",
       },
     });
-    await send({ text: "", artifactIds: [picture.id] });
+    const [asked] = await sentMessages();
+    const keepBlocks = (blocks: unknown) =>
+      system.message.update({
+        where: { id: asked!.id },
+        data: { blocks: blocks as Prisma.InputJsonValue },
+      });
+    // Comments that cannot be read never turn into a turn without a limit.
+    await keepBlocks([{ kind: "page_edit" }]);
+    const answerWith = () => send({ text: "", artifactIds: [picture.id] });
+    await expect(answerWith()).rejects.toBeInstanceOf(PageSpotsChangedError);
+    await keepBlocks(asked!.blocks);
+    await answerWith();
     const answer = (await sentMessages()).at(-1)!;
     expect(answer.runId).not.toBe(runId);
     expect(await limitOf(answer.runId!)).toEqual(["First"]);

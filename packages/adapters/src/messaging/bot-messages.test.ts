@@ -314,6 +314,34 @@ describe("messaging another bot", () => {
     ]);
   });
 
+  it("limits the recipient to the parts of a page the sender's turn has comments on", async () => {
+    const harness = deps();
+    const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "Plan" }];
+    const comments = { kind: "page_edit", pageId: "page-1", version: 1, spots };
+    const startedBy = (blocks: unknown[]) =>
+      harness.tx.run.findUnique.mockResolvedValue({
+        status: "running",
+        delegatedFromRunId: null,
+        sourceMessage: { id: "source", blocks },
+      });
+    const send = () =>
+      messageBot(harness.deps, run, sender, { bot_id: "bot-target", message: "Do it" });
+    startedBy([{ kind: "page_edit" }]);
+    expect(await send()).toMatchObject({ ok: false });
+    expect(harness.tx.message.create).not.toHaveBeenCalled();
+
+    startedBy([comments]);
+    expect(await send()).toMatchObject({ ok: true });
+    expect(harness.tx.message.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          threadId: "thread-target",
+          blocks: [expect.objectContaining({ kind: "bot_message_received" }), comments],
+        }),
+      }),
+    );
+  });
+
   it("marks a forced failure return unread on both sides", async () => {
     const harness = deps({
       hopBlocks: [
