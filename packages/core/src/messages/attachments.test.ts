@@ -288,6 +288,17 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("sales.csv", "application/pdf")).toBe("application/pdf");
   });
 
+  it("accepts TSV files, also when the picker reports plain text", () => {
+    const tsv = "text/tab-separated-values";
+    for (const reported of ["", "text/plain", "application/octet-stream", tsv])
+      expect(inferAttachmentMimeType("Sales.TSV", reported)).toBe(tsv);
+    expect(attachmentExtensionForMimeType(tsv)).toBe(".tsv");
+  });
+
+  it("keeps a CSV a CSV when the picker reports plain text", () => {
+    expect(inferAttachmentMimeType("Sales.CSV", "text/plain")).toBe("text/csv");
+  });
+
   it.each([
     "",
     "application/zip",
@@ -510,6 +521,20 @@ describe("ask history", () => {
         { kind: "ask", text: "Which city?", status: "answered", answer: "Lisbon" },
       ]),
     ).toBe("Which city?\nAnswer: Lisbon");
+    expect(
+      blocksToAgentHistoryText([
+        {
+          kind: "ask",
+          text: "1. Which city?\n2. Which day?",
+          questions: [
+            { text: "Which city?", options: [{ id: "choice-1", label: "Berlin" }] },
+            { text: "Which day?", options: [{ id: "choice-2", label: "Monday" }] },
+          ],
+          status: "answered",
+          answer: "1. Berlin\n2. Skipped",
+        },
+      ]),
+    ).toBe("1. Which city?\nA. Berlin\n2. Which day?\nA. Monday\nAnswer: 1. Berlin\n2. Skipped");
     expect(
       blocksToAgentHistoryText([
         { kind: "ask", text: "API key", input: "secret", status: "answered", answer: "" },

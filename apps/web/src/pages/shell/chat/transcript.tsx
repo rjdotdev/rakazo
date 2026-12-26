@@ -85,6 +85,7 @@ const PAGE_PREVIEW_SCROLL = "[data-page-preview-scroll]";
 export const Transcript = memo(function Transcript({
   scrollRef,
   floatingHeader = false,
+  besideComputer = false,
   scrollRequest,
   onScrollRequestHandled,
   followRequest,
@@ -96,6 +97,7 @@ export const Transcript = memo(function Transcript({
   unreadAfterSeq,
   loadingOlder,
   answerableAskIds,
+  openAskIds,
   dismissableAskIds,
   running,
   workingBots,
@@ -135,6 +137,8 @@ export const Transcript = memo(function Transcript({
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   floatingHeader?: boolean;
+  /** The chat is in its narrower place beside the fullscreen computer. */
+  besideComputer?: boolean;
   scrollRequest: { messageId: string; nonce: number } | null;
   onScrollRequestHandled: () => void;
   /** Changes when you send: the view moves to the end and follows the reply. */
@@ -148,6 +152,7 @@ export const Transcript = memo(function Transcript({
   unreadAfterSeq: number | null;
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
+  openAskIds: Set<string>;
   dismissableAskIds: Set<string>;
   running: boolean;
   workingBots: GroupAvatarMember[];
@@ -209,6 +214,7 @@ export const Transcript = memo(function Transcript({
   const jumpScrolling = useRef(false);
   const autoScrolling = useRef(false);
   const touchScrollTop = useRef<number | null>(null);
+  const lastWidth = useRef(0);
   const lastScrollTop = useRef<number | null>(null);
   // Where the chat stood when an upward wheel started over a Page preview, until we know which
   // of the two it scrolled.
@@ -661,7 +667,7 @@ export const Transcript = memo(function Transcript({
     else if (element) {
       setAtEnd(transcriptIsNearEnd(element) && !isHeld(element, heldAt.current));
     }
-  }, [messages, running, showTail, scrollRef, snapToEnd]);
+  }, [messages, running, showTail, besideComputer, scrollRef, snapToEnd]);
 
   useLayoutEffect(() => {
     const button = jumpButtonRef.current;
@@ -752,6 +758,9 @@ export const Transcript = memo(function Transcript({
           }}
           onScroll={(event) => {
             const top = event.currentTarget.scrollTop;
+            // Text wrapping to a new width moves the scroll too; that is not the reader leaving.
+            const rewrapped = lastWidth.current !== event.currentTarget.clientWidth;
+            lastWidth.current = event.currentTarget.clientWidth;
             const scrolledDown = transcriptMovedDown(lastScrollTop.current, top);
             const wheelTop = previewWheelTop.current;
             if (wheelTop !== null && top < wheelTop) pauseFollowing(top);
@@ -775,7 +784,7 @@ export const Transcript = memo(function Transcript({
                 autoScrolling.current = false;
                 setAutoScrollFallback(null);
               }
-            } else if (!autoScrolling.current) {
+            } else if (!autoScrolling.current && !rewrapped) {
               following.current = false;
             }
           }}
@@ -878,6 +887,7 @@ export const Transcript = memo(function Transcript({
                         pages={pageView.pages.get(message.id)}
                         isPageSuperseded={pageView.isSuperseded}
                         canAnswer={answerableAskIds.has(message.id)}
+                        askClosed={!openAskIds.has(message.id)}
                         canDismiss={dismissableAskIds.has(message.id)}
                         onOpenBot={onOpenBot}
                         onOpenPeerMessages={onOpenPeerMessages}

@@ -1343,10 +1343,11 @@ describe("notes that can't be posted as messages", () => {
   });
 
   it("posts one heads-up at once once a fresh turn calls a browser or desktop tool", async () => {
-    const sent = async (trigger: string, step: string, graphical = true) => {
+    const sent = async (trigger: string, step: string, graphical = true, directChat = false) => {
       const { messages } = await runTurn("", false, undefined, [], "fyi", {
         trigger,
         graphical,
+        directChat,
         runtime: async function* (request) {
           await request.executeTool!(step, {}, "call-0").catch(() => undefined);
           for (const [index, message] of [
@@ -1362,7 +1363,7 @@ describe("notes that can't be posted as messages", () => {
     };
     const headsUp = ["This will take a few minutes."];
     expect(await sent("user", "computer_observe")).toEqual(headsUp);
-    expect(await sent("messaging", "browser_snapshot")).toEqual(headsUp);
+    expect(await sent("messaging", "browser_snapshot", true, true)).toEqual(headsUp);
     // Other steps, tools this computer lacks, and reactions keep the fresh-turn rule.
     expect(await sent("user", "shell")).toEqual([]);
     expect(await sent("user", "browser_snapshot", false)).toEqual([]);
@@ -1782,6 +1783,40 @@ describe("text written before a question", () => {
 
     it("also offers the agent import", async () => {
       expect(await offered({})).toEqual(["choice-1", AGENT_IMPORT_ASK_ACTION_ID]);
+    });
+
+    it("is not offered beside several questions, whose words are redacted like one's", async () => {
+      const { pauseRunForInput } = await runTurn("", false, "", ["typed-code-1"], "fyi", {
+        trigger: "created",
+        firstBot: true,
+        runtimeEvents: [
+          { type: "tool", name: "ask_user", args: {}, executionId: "ask-1" },
+          {
+            type: "ask",
+            text: "1. Which order?\n2. Keep typed-code-1?",
+            questions: [
+              { text: "Which order?", options: [{ id: "choice-1", label: "Art first" }] },
+              { text: "Keep typed-code-1?", options: [{ id: "choice-2", label: "typed-code-1" }] },
+            ],
+          },
+        ],
+      });
+      const paused = pauseRunForInput.mock.calls[0] as unknown as [
+        { blocks: MessageBlock[]; offeredActions: unknown },
+      ];
+      const ask = paused[0].blocks.find((block) => block.kind === "ask");
+      expect(ask).not.toHaveProperty("actions");
+      expect(ask).toMatchObject({
+        text: "1. Which order?\n2. Keep [redacted]?",
+        questions: [
+          { text: "Which order?" },
+          { text: "Keep [redacted]?", options: [{ id: "choice-2", label: "[redacted]" }] },
+        ],
+      });
+      expect(paused[0].offeredActions).toEqual([
+        { id: "choice-1", label: "Art first" },
+        { id: "choice-2", label: "typed-code-1" },
+      ]);
     });
 
     it("is not offered on any other bot", async () => {
