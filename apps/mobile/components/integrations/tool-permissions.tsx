@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AppPermissionTool, AppToolPermissionChange } from "@rakazo/core";
-import { appToolPermissions } from "@rakazo/i18n/approval-action";
+import { appToolPermissions } from "@rakazo/i18n/approval-settings";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { errorText } from "../../lib/api/user-error";

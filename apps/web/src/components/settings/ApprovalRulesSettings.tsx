@@ -17,7 +17,7 @@ import {
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
-import { approvalRulePickerChoices, approvalRuleTitle } from "@rakazo/i18n/approval-action";
+import { approvalRulePickerChoices, approvalRuleTitle } from "@rakazo/i18n/approval-settings";
 import {
   Button,
   Command,

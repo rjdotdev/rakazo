@@ -8,7 +8,7 @@ import {
   approvalRulePath,
   withSavedApprovalRule,
 } from "@rakazo/core";
-import { approvalRuleTitle } from "@rakazo/i18n/approval-action";
+import { approvalRuleTitle } from "@rakazo/i18n/approval-settings";
 import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
