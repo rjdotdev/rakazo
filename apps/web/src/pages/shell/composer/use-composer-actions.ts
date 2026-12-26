@@ -532,6 +532,7 @@ export function useComposerActions({
       clientNonce: string,
       imageHandling?: "file",
       pageEdit?: PageEditInput,
+      onFailed?: (error: unknown) => void,
     ) => {
       const initialBotTarget = activeBotId.current;
       const initialGroupTarget = activeGroupId.current;
@@ -822,6 +823,7 @@ export function useComposerActions({
         return true;
       } catch (error) {
         settlePendingSend();
+        onFailed?.(error);
         const isConfirmation = isImageInputConfirmation(error);
         // Offer the file resend only for the unchanged draft this send carried.
         const confirmation = isConfirmation && draftEdits.current === editsAtSend;

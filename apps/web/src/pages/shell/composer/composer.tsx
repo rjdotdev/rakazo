@@ -534,9 +534,9 @@ const ComposerBody = memo(function Composer({
         recordMessageSent();
         return;
       }
-      citations.unanswered(clientNonce);
+      citations.failed(clientNonce);
     } catch {
-      citations.unanswered(clientNonce);
+      citations.failed(clientNonce);
       settleComposerDraftSubmission(draftKey, submission, false);
       // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
       // draft still holds the words; only a recoverable plain text send keeps its nonce with

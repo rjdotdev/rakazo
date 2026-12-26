@@ -1,4 +1,5 @@
 import type { PageEditInput, PageMark, PageSpot } from "@rakazo/contracts";
+import { isServerUnreachable } from "../primitives/user-error.js";
 import type { PagePick, WaitingPageComment } from "./page-comments.js";
 import {
   followPageComments,
@@ -216,8 +217,10 @@ export function createWaitingPageComments(accepts: () => boolean = () => true) {
     beginSend(nonce: string, payload = "") {
       set({ send: { nonce, asks: asks(state.citations, payload) } });
     },
-    unanswered(nonce: string) {
-      if (state.send?.nonce === nonce) set({ send: { ...state.send, unanswered: true } });
+    /** A send did not go through: one the server refused is over, any other may have arrived. */
+    failed(nonce: string, error?: unknown) {
+      if (state.send?.nonce !== nonce) return;
+      set({ send: isRefusal(error) ? null : { ...state.send, unanswered: true } });
     },
     /** Takes out what was sent; what was written or changed meanwhile keeps waiting. */
     accepted(citations: readonly PageCitation[]) {
@@ -244,6 +247,11 @@ export function createWaitingPageComments(accepts: () => boolean = () => true) {
       return spots;
     },
   };
+}
+
+function isRefusal(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null | undefined)?.status;
+  return typeof status === "number" && status >= 400 && status < 500 && !isServerUnreachable(error);
 }
 
 const asks = (citations: readonly PageCitation[], payload: string) =>

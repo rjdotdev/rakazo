@@ -204,6 +204,10 @@ export function comparePages(
 
   /** Notes the first change in each stretch between blocks that are still the same. */
   function tellChildren(parent: Node, items: readonly (Item | Slot<Item>)[], now: readonly Item[]) {
+    // On a long page, comparing the code of blocks is far quicker than walking both.
+    const codeOf = ({ tree }: PageValues, { start, end }: Item) =>
+      tree.source.slice(start, end).replace(/\s+/g, "");
+    const codes = now.map((item) => codeOf(after, item));
     let from = 0;
     let open = false;
     let gone: Item | undefined;
@@ -228,7 +232,12 @@ export function comparePages(
         open = true;
         continue;
       }
-      const at = now.findIndex((other, index) => index >= from && matches(item, other));
+      const code = codeOf(before, item);
+      const holdsPlace = old.entries.size > 0 || old.ranges.some((range) => covers(item, range));
+      const at = now.findIndex(
+        (other, index) =>
+          index >= from && (holdsPlace ? matches(item, other) : codes[index] === code),
+      );
       if (at < 0) gone ??= item;
       else {
         tell(at);

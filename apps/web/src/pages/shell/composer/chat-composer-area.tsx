@@ -170,7 +170,7 @@ export function ChatComposerArea({
     } else openSettings("models");
   };
   const sendMessage: ComposerProps["onSend"] = async (text, ...rest) => {
-    const [mentions, , , pageEdit] = rest;
+    const [mentions, clientNonce, imageHandling, pageEdit] = rest;
     if (!(await pageComments.allow(pageEdit, mentions))) return false;
     if (isDiagnoseCommand(text) && !composer.activePendingAttachments.length) {
       setDiagnosing(true);
@@ -178,7 +178,14 @@ export function ChatComposerArea({
     }
     const question = inGroup || !active ? null : sideChatQuestion(text);
     if (question === null) {
-      const sent = await composer.sendMessage(text, ...rest);
+      const sent = await composer.sendMessage(
+        text,
+        mentions,
+        clientNonce,
+        imageHandling,
+        pageEdit,
+        (error) => pageComments.failed(clientNonce, error),
+      );
       if (!sent && pageEdit) void pageComments.refollow(pageEdit);
       return sent;
     }

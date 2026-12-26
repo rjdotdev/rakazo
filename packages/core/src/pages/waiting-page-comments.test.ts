@@ -65,12 +65,27 @@ it("repeats a send without an answer as the same message, also once its part cha
   add(A, "Shorter");
   waiting.beginSend("n1", "text");
   expect(waiting.unansweredNonce("text")).toBeNull();
-  waiting.unanswered("n1");
+  waiting.failed("n1");
   waiting.follow({ id: "p1", marks: [mark(0, "dddddddd")] });
   expect(waiting.unansweredNonce("text")).toBe("n1");
   expect(waiting.unansweredNonce("other")).toBeNull();
   add(B, "Warmer");
   expect(waiting.unansweredNonce("text")).toBeNull();
+});
+
+it("lets go of a send the server refused, but not of one it may have taken", () => {
+  const { waiting, add } = store();
+  add(A, "Shorter");
+  const fails = (status: number) => {
+    waiting.beginSend("n1");
+    waiting.failed("n1", Object.assign(new Error("no"), { status }));
+    // The composer reports the same failure once more, without knowing why.
+    waiting.failed("n1");
+    return waiting.unansweredNonce("");
+  };
+  expect(fails(409)).toBeNull();
+  expect(fails(500)).toBe("n1");
+  expect(fails(503)).toBe("n1");
 });
 
 it("moves a comment whose part is gone to the part picked next, and keeps only one of it", () => {

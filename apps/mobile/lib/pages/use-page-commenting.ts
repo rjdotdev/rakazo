@@ -102,7 +102,7 @@ export function usePageCommenting({
         clientNonce: nonce,
       });
     } catch (error) {
-      store.unanswered(nonce);
+      store.failed(nonce, error);
       if ((error as { code?: unknown } | null)?.code === "PAGE_SPOTS_CHANGED") onStale();
       Alert.alert(t`Could not send your comments`, errorText(error, t`Try again.`));
       return;

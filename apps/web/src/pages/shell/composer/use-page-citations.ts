@@ -88,7 +88,7 @@ export function usePageCitations(
     begin(nonce: string, payload: string) {
       if (all.length) waiting.beginSend(nonce, payload);
     },
-    unanswered: waiting.unanswered,
+    failed: waiting.failed,
     accepted() {
       if (!all.length) return;
       setFull(false);

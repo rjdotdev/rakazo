@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import type { PageSpotPlace } from "@rakazo/core/page-spots";
 import { followPageSpot } from "@rakazo/core/page-spots";
 import { pageCollectionBindings } from "./compile.js";
@@ -159,6 +160,8 @@ export async function followPageSpots<T extends PagePlace>(
   let old = versions.length > 1 ? await readValues(versions[0]!) : null;
   for (const version of versions.slice(1)) {
     if (!current.length) break;
+    // Reading a large page takes a while, so other work gets its turn before each.
+    await setImmediate();
     const now = await readValues(version);
     if (!old || !now) return [];
     const result = comparePages(old, now, current);
