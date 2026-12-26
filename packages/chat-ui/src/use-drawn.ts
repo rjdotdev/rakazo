@@ -4,7 +4,8 @@ const DRAWING_MS = 700;
 const NEW_MS = 60_000;
 const drawnMessages = new Set<string>();
 
-export type DrawnMessage = { id: string; createdAt: string };
+/** A message that just arrived may carry no date yet. */
+export type DrawnMessage = { id: string; createdAt?: string | undefined };
 
 /**
  * How much of a spending card's ring and total shows, from 0 to 1. A new message's card draws
@@ -17,7 +18,7 @@ export function useDrawn(month: number, still: boolean, message?: DrawnMessage):
     part:
       message &&
       !drawnMessages.has(message.id) &&
-      Date.now() - Date.parse(message.createdAt) < NEW_MS
+      (!message.createdAt || Date.now() - Date.parse(message.createdAt) < NEW_MS)
         ? 0
         : 1,
   }));
