@@ -16,7 +16,6 @@ const EMOJI =
 // What the server's Latin font can draw, for a server that cannot list its fonts.
 const LATIN_FONT =
   /^(?![\u3000-\u303f\uff00-\uffef])[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Common}\p{Script=Inherited}]$/u;
-const latinGlyph = (char: string) => LATIN_FONT.test(char);
 
 type Pen = {
   rtl: boolean;
@@ -32,30 +31,15 @@ type Pen = {
 export function deckSampleSvg(
   slides: PlacedSlide[],
   name: string,
-  hasGlyph: Pen["hasGlyph"] = latinGlyph,
+  hasGlyph: Pen["hasGlyph"] = (char) => LATIN_FONT.test(char),
   pictures: Pen["pictures"] = {},
 ): string {
   const height = slides.length * (SLIDE.h + GAP) + GAP;
   const drawn = slides.map(
-    (slide, index) =>
-      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})">${drawSlide(slide, { hasGlyph, pictures }, "#D5D9E0")}</g>`,
+    ({ background, rtl, shapes }, index) =>
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures })).join("")}</g>`,
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
-}
-
-/** One slide as an SVG, a page of the PDF. */
-export function deckPageSvg(slide: PlacedSlide, options: Partial<Omit<Pen, "rtl">>): string {
-  const { hasGlyph = latinGlyph, pictures = {} } = options;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}pt" height="${SLIDE.h}pt" viewBox="0 0 ${SLIDE.w} ${SLIDE.h}" font-family="${FONTS}">${drawSlide(slide, { hasGlyph, pictures })}</svg>`;
-}
-
-function drawSlide(
-  { background, rtl, shapes }: PlacedSlide,
-  pen: Omit<Pen, "rtl">,
-  edge = "none",
-): string {
-  const ground = `<rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="${edge}"/>`;
-  return ground + shapes.map((shape) => drawShape(shape, { ...pen, rtl })).join("");
 }
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */

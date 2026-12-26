@@ -85,7 +85,6 @@ RUN /tmp/apt-security.sh
 RUN apt-get update && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates openssl openssh-client fontconfig fonts-dejavu-core \
     fonts-liberation2 fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
-    librsvg2-bin \
   && rm -rf /var/lib/apt/lists/*
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force

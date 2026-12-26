@@ -77,23 +77,15 @@ export async function attachWorkspaceFileToThread(
     versionOf?: string | null;
     /** Files always saved with this one: in its transaction, before it, under its name's lock. */
     earlier?: { filePath: string; bytes: Uint8Array; mimeType?: string }[];
-    /** The same file in other formats, saved with it under its name: "Plan.pdf". */
-    companions?: { extension: string; bytes: Uint8Array }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
     onAttached?: (
       tx: Prisma.TransactionClient,
       artifact: Artifact,
       earlier: Artifact[],
-      companions: Artifact[],
     ) => Promise<void>;
   },
 ): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
-  const { earlier: before = [], companions: after = [] } = input;
-  const files = [
-    ...before,
-    input,
-    ...after.map(({ extension, bytes }) => ({ filePath: extension, bytes })),
-  ].map((file) => attachmentFile(deps, file));
+  const files = [...(input.earlier ?? []), input].map((file) => attachmentFile(deps, file));
 
   const context = {
     operationId: input.operationId,
@@ -126,10 +118,10 @@ export async function attachWorkspaceFileToThread(
         storageKey: stored.id,
       });
     }
-    const main = rows[before.length]!;
-    main.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
-    const ext = path.posix.extname(main.name);
-    const stem = main.name.slice(0, main.name.length - ext.length);
+    const last = rows.at(-1)!;
+    last.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
+    const ext = path.posix.extname(last.name);
+    const stem = last.name.slice(0, last.name.length - ext.length);
     // Concurrent runs in one thread contend for its sequence counters when onAttached posts
     // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
     const { versionOf } = input;
@@ -137,23 +129,12 @@ export async function attachWorkspaceFileToThread(
       withTransactionRetry(() =>
         withResolvedArtifactVersion(
           deps.prisma,
-          { ...owner, name: `${name}${ext}`, mimeType: main.mimeType, versionOf },
+          { ...owner, name: `${name}${ext}`, mimeType: last.mimeType, versionOf },
           async (tx, version) => {
             const change = version.version > 1;
             if (change && versionOf === null) return undefined;
-            const [ending = "", first = 1] = VERSION_ENDING.exec(name) ?? [];
-            const base = name.slice(0, name.length - ending.length);
-            const saved =
-              change && versionOf ? `${base} v${Number(first) + version.version - 1}` : name;
-            const others: Prisma.ArtifactUncheckedCreateInput[] = [];
-            for (const row of rows.slice(before.length + 1)) {
-              const named = { ...row, name: `${saved}${row.name}` };
-              const next = await resolveNextArtifactVersion(tx, { ...owner, name: named.name });
-              if (next.version > 1 && versionOf === null) return undefined;
-              others.push({ ...named, ...next });
-            }
             const earlier: Artifact[] = [];
-            for (const row of rows.slice(0, before.length)) {
+            for (const row of rows.slice(0, -1)) {
               const next = await resolveNextArtifactVersion(tx, {
                 ...owner,
                 name: row.name,
@@ -161,12 +142,14 @@ export async function attachWorkspaceFileToThread(
               });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
+            const [ending = "", first = 1] = VERSION_ENDING.exec(name) ?? [];
+            const base = name.slice(0, name.length - ending.length);
+            const saved =
+              change && versionOf ? `${base} v${Number(first) + version.version - 1}` : name;
             const artifact = await tx.artifact.create({
-              data: { ...main, name: `${saved}${ext}`, ...version },
+              data: { ...last, name: `${saved}${ext}`, ...version },
             });
-            const companions: Artifact[] = [];
-            for (const data of others) companions.push(await tx.artifact.create({ data }));
-            await input.onAttached?.(tx, artifact, earlier, companions);
+            await input.onAttached?.(tx, artifact, earlier);
             mayHaveCommitted = true;
             return artifact;
           },

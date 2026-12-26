@@ -20,7 +20,6 @@ for (const dockerfile of [
       "fonts-wqy-microhei",
       "fonts-tlwg-loma-otf",
       "fonts-lohit-deva",
-      "librsvg2-bin",
     ]) {
       assert.ok(
         installCommands?.some((command) => command.split(/\s+/).includes(pkg)),
