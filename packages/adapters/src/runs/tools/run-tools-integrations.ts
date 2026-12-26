@@ -17,6 +17,7 @@ import { webFetchFromTool, webSearchFromTool } from "../../web/web-tools.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { conversationGroupId } from "../assembly/run-context.js";
 import { publishMessage } from "../assembly/run-messages.js";
+import { approvedFileReader, expireCard } from "../files/approved-files.js";
 import { runScopedToolExecutionId } from "../lifecycle/run-effects.js";
 import {
   flushProgress,
@@ -24,7 +25,6 @@ import {
   showNarrationStatus,
 } from "../lifecycle/run-progress.js";
 import { modelCreditBillingEnabled } from "../turn/run-model.js";
-import { approvedFileReader } from "./run-tool-drafts.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { toolAskFor } from "./run-tool-questions.js";
 import { connectorExecutionName } from "./run-tool-selection.js";
@@ -51,6 +51,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
     // Background work posts no cards, so it does not fetch the app either.
     const withApp = Boolean(deps.artifacts) && !isBackgroundRunTrigger(run.trigger);
     // An app the Space's owner stopped allowing since the run started is gone for this call.
+    const files = approvedFileReader(ctx, call);
     const allowedContext = await withAllowedConnections(deps.prisma, context);
     for await (const event of deps.connector.execute(
       {
@@ -63,7 +64,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
       {
         ...allowedContext,
         askPerson: toolAskFor(ctx),
-        readComputerFile: approvedFileReader(ctx, call),
+        readComputerFile: files.read,
       },
     )) {
       if (event.type === "app") {
@@ -106,6 +107,7 @@ export async function connectorTool(ctx: RunContext, call: ToolCall) {
         }
       }
     }
+    if (files.refused() && call.applied) await expireCard(ctx, call.applied.effect.id);
     return call.finish(result);
   }
   return call.finish({ error: `unknown tool ${name}` });

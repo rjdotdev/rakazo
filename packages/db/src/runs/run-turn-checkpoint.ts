@@ -38,7 +38,7 @@ const checkpointRequest = z.object({
   introEffects: z
     .array(z.object({ id: z.string(), kind: z.string(), idempotencyKey: z.string() }))
     .optional(),
-  /** By effect and path, the hash of each file an email's card was made for; "" when unreadable. */
+  /** By effect and path, the SHA-256 of each file its approval card showed. */
   shownFiles: z.record(z.string(), z.record(z.string(), z.string())).optional(),
 });
 
@@ -58,11 +58,11 @@ async function loadCheckpointRequest(db: Pick<PrismaClient, "externalEffect">, r
 }
 
 export async function loadShownFiles(
-  prisma: Pick<PrismaClient, "externalEffect">,
+  db: Pick<PrismaClient, "externalEffect">,
   run: CheckpointRun,
   effectId: string,
 ): Promise<Record<string, string> | undefined> {
-  return (await loadCheckpointRequest(prisma, run)).shownFiles?.[effectId];
+  return (await loadCheckpointRequest(db, run)).shownFiles?.[effectId];
 }
 
 /** Call in the transaction that posts the card, which locks the run. */

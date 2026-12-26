@@ -1,4 +1,4 @@
-import type { ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
+import type { ConnectorCall, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
@@ -11,6 +11,7 @@ import {
   batchActions,
   CARD_TITLE_ESCAPED_CHARACTERS,
   connectionToolActionLabel,
+  formatFileSize,
   instructionUpdateDiff,
   isRecord,
   markHiddenCharacters,
@@ -22,10 +23,15 @@ import {
   toolAllowsStandingApproval,
 } from "@rakazo/core";
 import { urlSite } from "@rakazo/core/egress";
+import type { CallFile } from "../computers/read-computer-files.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
+/** The part of the detail that the lines of a call's files share. */
+const MAX_FILE_LINES_LENGTH = 3_200;
+/** Room in a file's line for its type, its size and the "changed" mark. */
+const FILE_FACTS_LENGTH = 40;
 /** Longer fetch URLs are refused, so an approval card always shows the whole URL it sends. */
 export const MAX_FETCH_URL_LENGTH = 2_048;
 
@@ -75,8 +81,9 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
   /** What a draft card shows that its arguments alone do not say. */
   draftFacts?: Pick<OutgoingDraft, "files" | "signature">;
-  /** By path, the hash of each file an email attaches, to check again before sending. */
-  fileHashes?: Record<string, string>;
+  connectorCall?: ConnectorCall;
+  /** The files from the bot's computer the call sends. */
+  files?: CallFile[];
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -241,6 +248,9 @@ function approvalAskBlock(
       ],
     };
   }
+  const sent = options?.files?.length
+    ? sentFiles(options.files, options.connectorCall, secrets)
+    : undefined;
   const fetchSite = webFetchSite(toolName, args);
   const batch = options?.batch;
   const scope = batch?.approvalScope;
@@ -249,11 +259,13 @@ function approvalAskBlock(
   const summary = describeApprovalAction(toolName, args, batch, secrets);
   const detail = formatApprovalDetail(
     toolName,
-    withoutConversationId(args, options?.outgoingDraft),
+    // The file's own line stands for the path in these.
+    withoutConversationId(withoutSentPaths(args, options), options?.outgoingDraft),
     options?.reviewReason,
     batch,
     secrets,
     scopePreview,
+    sent?.lines,
   );
   const safeDetail = detail
     ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
@@ -264,14 +276,16 @@ function approvalAskBlock(
     approvalEffectId: effectId,
     text: truncate(
       redactSecrets(
-        toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
-          ? `${summary}?`
-          : `Allow ${summary}?`,
+        sent?.title ??
+          (toolName === "create_space" || (SITE_SENDING_TOOLS.has(toolName) && fetchSite)
+            ? `${summary}?`
+            : `Allow ${summary}?`),
         secrets,
       ),
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
+    ...(sent ? { detailFormat: "text" as const } : {}),
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
     // flag rather than an action, so apps that predate it keep showing the usual card.
@@ -303,6 +317,82 @@ function approvalAskBlock(
               { id: "deny", label: "Deny" },
             ],
   };
+}
+
+/**
+ * What a card says of the files a call sends: where they go, then each with its place, type and
+ * size. Several files each carry the field they are for.
+ */
+function sentFiles(files: CallFile[], call: ConnectorCall | undefined, secrets: string[]) {
+  const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+  const inTitle = (text: string) =>
+    oneLine(text).replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&");
+  const { fileArguments } = call ?? {};
+  const [first] = files;
+  const what = files.length === 1 ? inTitle(first!.name) : `${files.length} files`;
+  const tool = readableToolName(call?.route?.toolName ?? call?.tool ?? "");
+  const app = call?.route?.catalogGroup;
+  const fileLines = (labelRoom: number, pathRoom: number) =>
+    files.map(({ field, place, name, size, changed, error }) => {
+      if (error) return truncate(oneLine(redactSecrets(error, secrets)), labelRoom + pathRoom);
+      const extension = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1];
+      const type = extension ? extension.toUpperCase() : "unknown type";
+      const label = files.length > 1 ? readableArgumentName(redactSecrets(field, secrets)) : "File";
+      // A secret cut in half would no longer be found, so it is hidden first.
+      const shown = shortenPath(oneLine(redactSecrets(place, secrets)), pathRoom);
+      return `${truncate(oneLine(label), labelRoom)}: ${shown} (${type}, ${formatFileSize(size)}${changed ? ", changed" : ""})`;
+    });
+  const whole = fileLines(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY);
+  // Never no room, or a call with very many files would show its paths whole.
+  const room =
+    Math.max(2 * FILE_FACTS_LENGTH, Math.floor(MAX_FILE_LINES_LENGTH / files.length)) -
+    FILE_FACTS_LENGTH;
+  const labelRoom = Math.floor(room / 4);
+  return {
+    // An action that takes more than files, such as an email, keeps its own title.
+    title: fileArguments ? `Send ${what} to ${inTitle(app ?? tool)}?` : undefined,
+    lines: [
+      ...(whole.join("\n").length > MAX_FILE_LINES_LENGTH
+        ? fileLines(labelRoom, room - labelRoom)
+        : whole),
+      ...(fileArguments && app ? [`Tool: ${tool}`] : []),
+    ],
+  };
+}
+
+/** The arguments without those that only hold the paths of files the card already names. */
+function withoutSentPaths(
+  args: Record<string, unknown>,
+  { batch, files = [] }: ApprovalCardOptions = {},
+): Record<string, unknown> {
+  const sent = files.filter(({ error }) => !error);
+  if (!sent.length) return args;
+  const without = (values: Record<string, unknown>) =>
+    Object.fromEntries(
+      Object.entries(values).filter(
+        ([key, value]) =>
+          ![value]
+            .flat()
+            .every((path) => sent.some((file) => file.field === key && file.path === path)),
+      ),
+    );
+  const items = batch && args[batch.items];
+  if (!batch || !Array.isArray(items)) return without(args);
+  // Several actions each keep their paths, which tell whose file is whose.
+  const [item] = items;
+  const values = items.length === 1 && isRecord(item) ? item[batch.arguments] : undefined;
+  return isRecord(values)
+    ? { ...args, [batch.items]: [{ ...item, [batch.arguments]: without(values) }] }
+    : args;
+}
+
+/** Cuts a long path in its middle, keeping its start and its file name, or the end of a long name. */
+function shortenPath(path: string, maxLength: number): string {
+  if (path.length <= maxLength) return path;
+  const name = path.length - path.lastIndexOf("/");
+  const end = Math.min(name, Math.floor((maxLength * 2) / 3));
+  const tail = path.slice(-end).replace(/^[\uDC00-\uDFFF]/, "");
+  return `${sliceWellFormed(path, maxLength - end)}…${tail}`;
 }
 
 function webFetchSite(toolName: string, args: Record<string, unknown>): string | undefined {
@@ -379,11 +469,13 @@ function formatApprovalDetail(
   batch: ToolBatch | undefined,
   secrets: string[],
   scopePreview?: string,
+  fileLines: string[] = [],
 ): string | undefined {
   const lines: string[] = scopePreview ? [scopePreview] : [];
   if (reviewReason?.trim()) {
     lines.push(reviewReason.trim().replace(/\u2014|\u2013/g, "-"));
   }
+  lines.push(...fileLines);
   if (toolName === "create_space") {
     lines.push(
       "Bots, groups, chats, files, memory, and integrations in this space stay separate from other spaces.",
@@ -633,6 +725,8 @@ function outgoingDraftForApproval(
   args: Record<string, unknown>,
   secrets: string[],
 ) {
+  // A file the draft card would not list keeps the full card, which names every one.
+  if (options.files?.length && !options.draftFacts?.files) return undefined;
   const target = outgoingDraftTarget(options, args);
   if (!target) return undefined;
   const draft = previewOutgoingDraft(target.descriptor, target.args, secrets, options.draftFacts);
@@ -653,18 +747,14 @@ export function outgoingDraftTarget(options: ApprovalCardOptions, args: Record<s
   return undefined;
 }
 
-/** Every action a call makes that has a descriptor, each with its own arguments. */
+/** The descriptor of every action a call makes that has one. */
 export function describedActions(
   { outgoingDraft, batch }: ApprovalCardOptions,
   args: Record<string, unknown>,
 ) {
-  if (outgoingDraft) return [{ descriptor: outgoingDraft, args }];
-  const items = batch && args[batch.items];
-  if (!Array.isArray(items)) return [];
-  return items.filter(isRecord).flatMap((item) => {
-    const descriptor = batch?.outgoingDrafts?.[String(item[batch.action])];
-    return descriptor ? [{ descriptor, args: objectArguments(item[batch.arguments]) }] : [];
-  });
+  if (outgoingDraft) return [outgoingDraft];
+  const names = batch ? batchActions(batch, args).actions : [];
+  return names.flatMap((name) => batch?.outgoingDrafts?.[name] ?? []);
 }
 
 function draftKeys(

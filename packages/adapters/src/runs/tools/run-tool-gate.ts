@@ -8,6 +8,7 @@ import {
   connectorToolApprovalIdentity,
   decisiveActionApprovalRules,
   displayName,
+  lastingWriteKind,
   planActionGate,
   repeatsDeniedAction,
   resolveActionApprovalForTools,
@@ -44,6 +45,7 @@ import {
 import { pagePaymentPrecheck, paysWithWallet } from "../../billing/spending-gate.js";
 import { resumeDeviceInvocation } from "../../devices/execution/device-invocations.js";
 import { PHONE_APP_USAGE_TOOL } from "../../devices/tools/phone-app-usage.tool-definition.js";
+import { requestArguments } from "../../integrations/file-arguments.js";
 import { reportBotMessageWait } from "../../messaging/bot-messages.js";
 import { findConnectedModelCredential } from "../../models/model-selection.js";
 import { paidRequestEffect } from "../../payments/paid-request.js";
@@ -61,6 +63,13 @@ import {
   persistTurnCheckpoint,
 } from "../assembly/run-context.js";
 import {
+  checkApprovedFiles,
+  closeUnsent,
+  readCallFiles,
+  recordShownFiles,
+} from "../files/approved-files.js";
+import { FILE_CHANGED_RESULT } from "../files/approved-files.prompt.js";
+import {
   CATALOG_APPROVAL_TOOL,
   claimEffect,
   completeEffect,
@@ -73,7 +82,7 @@ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
-import { readDraftFacts, recordShownFiles } from "./run-tool-drafts.js";
+import { fillCard, restoreOccurrence } from "./run-tool-drafts.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
 import { reviewToolCall } from "./run-tool-review.js";
@@ -97,6 +106,8 @@ export interface ToolCall {
   readonly executionId: string;
   readonly observer: AgentToolExecutionObserver | undefined;
   readonly connectorCall: ConnectorCall;
+  /** By path, the hash of each file the approved card showed and the connector may send. */
+  approvedFiles?: Record<string, string>;
   /** Idempotency key of this call's effect; also the delivery key of what it sends. */
   readonly effectKey: string;
   /** The effect recorded for this call. Read-only tools that need no approval have none. */
@@ -190,7 +201,7 @@ export async function gateToolCall(
   // paid_request with only a purchase id sends the request its approval already named.
   const paidRequestToSite = name === "paid_request" && args.url !== undefined;
   const sendsToSite =
-    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name === "web_fetch" || paidRequestToSite));
+    urlWatch || (SITE_SENDING_TOOLS.has(name) && (name !== "paid_request" || paidRequestToSite));
   const fetchUrl = sendsToSite
     ? normalizedHttpUrl(String(urlWatch ? watch.url : (args.url ?? "")))
     : undefined;
@@ -209,8 +220,7 @@ export async function gateToolCall(
     args = urlWatch ? { ...args, watch: { ...watch, url: fetchUrl } } : { ...args, url: fetchUrl };
     effectRequest = name === "paid_request" ? paidRequestEffect(args) : args;
   }
-  // Unattended shell execution or repeated HTTP requests go through the space's approval mode.
-  const unattendedWatch = watch?.kind === "command" || urlWatch;
+
   const mode = approvalModeFromPreference(await ctx.trust.loadAutoReviewPreference());
   const { purchase, cardUse, loginUse } = request;
   // Saved logins that ask first require the owner on every use, like saved cards.
@@ -219,7 +229,9 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     paidRequestToSite ||
-    unattendedWatch ||
+    lastingWriteKind({ toolName: name, args }) === "routine" ||
+    // Even a read can send arbitrary data in a query, an ID or a batch payload.
+    (viaConnector && !toolDiscoveryRead && Object.keys(connectorCall.args).length > 0) ||
     explicitApproval ||
     unidentifiedAction ||
     (!toolDiscoveryRead &&
@@ -372,13 +384,14 @@ export async function gateToolCall(
   // request_secret stays single-use: retries must reuse the same card. A code is the exception:
   // a wrong or expired one needs a new card, so each request counts, and a retry still finds its
   // own through the saved turn.
+  const requested = requestArguments(args, connectorCall.fileArguments);
   const occurrence =
     (name === "request_secret" && args.oneTimeCode === undefined) || name === "connect_app"
       ? 0
       : nextMutatingEffectOccurrence(
           ctx,
           replayEffectToolName,
-          args,
+          requested,
           executionId,
           approvedEffectKey,
         );
@@ -387,8 +400,8 @@ export async function gateToolCall(
   const effectKey =
     approvedEffectKey ??
     (usesApprovalKey && occurrence === 0
-      ? approvalEffectKey(runId, replayEffectToolName, args)
-      : toolEffectIdempotencyKey(runId, replayEffectToolName, args, occurrence));
+      ? approvalEffectKey(runId, replayEffectToolName, requested)
+      : toolEffectIdempotencyKey(runId, replayEffectToolName, requested, occurrence));
   // Connector read-only hints must not bypass approval, review, or replay decisions.
   const transient =
     (READ_ONLY_AGENT_TOOLS.has(name) || toolDiscoveryRead) &&
@@ -497,7 +510,7 @@ export async function gateToolCall(
   const runAutoReview = async () => {
     const judged = await reviewToolCall(ctx, {
       name,
-      args,
+      args: requested,
       routinePrompt: routineBaseline?.prompt,
       connectorKind,
       // Owner-computer tools run on the user's machine, not the bot's disposable sandbox,
@@ -567,15 +580,18 @@ export async function gateToolCall(
     // A standing rule from this card would allow attachments without changing screen permissions.
     onceOnly: explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
+    connectorCall,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&
       ctx.source.ownerStartedRun &&
       !ctx.source.messagingChannelRun &&
       !ctx.thread.groupId,
   };
-  const draft = await readDraftFacts(ctx, call, card, connectorTool, needsApproval);
-  if (draft === "changed") return { result: await requestApproval(ctx, call, card) };
-  if (draft) return { result: await call.finish(draft) };
+
+  const ask = async () => {
+    const filled = await fillCard(ctx, call, card, await readCallFiles(ctx, call));
+    return "error" in filled ? call.finish(filled) : requestApproval(ctx, call, filled);
+  };
 
   if (applied?.duplicate) {
     const gate = resolveDuplicateEffectGate(applied.effect, name);
@@ -631,7 +647,7 @@ export async function gateToolCall(
         if (current?.status === "waiting_input") {
           return { result: pauseForApproval(ctx) };
         }
-        return { result: await requestApproval(ctx, call, card) };
+        return { result: await ask() };
       }
     } else if (gate.action === "uncertain") {
       return {
@@ -639,11 +655,25 @@ export async function gateToolCall(
         replayed: true,
       };
     } else if (gate.action === "execute") {
+      const check = await checkApprovedFiles(ctx, call);
+      if (check && "error" in check) return { result: await closeUnsent(ctx, call, check.error) };
+      if (check && "approved" in check) call.approvedFiles = check.approved;
+      else if (check) {
+        const { askAgain: reviewReason, files } = check;
+        try {
+          const filled = await fillCard(ctx, call, { ...card, reviewReason }, { files });
+          if ("error" in filled) return { result: await closeUnsent(ctx, call, filled.error) };
+          restoreOccurrence(ctx, call);
+          return { result: await requestApproval(ctx, call, filled) };
+        } catch (error) {
+          return { result: await closeUnsent(ctx, call, FILE_CHANGED_RESULT, error) };
+        }
+      }
       const early = await call.claimOrReturn("approved");
       if (early !== undefined) return { result: early, replayed: true };
     }
   } else if (needsApproval && applied) {
-    return { result: await requestApproval(ctx, call, card) };
+    return { result: await ask() };
   } else if ((call.bypassApproval || attachesScreenshot) && applied) {
     const early = await call.claimOrReturn("intended");
     if (early !== undefined) return { result: early, replayed: true };
@@ -750,7 +780,11 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   // its card; the others wait for that pause. Otherwise a later call's save could make
   // the turn resume a call other than the one the user approved.
   if (approval.request) return approval.request.then(() => pauseForApproval(ctx));
-  approval.request = showApprovalCard(ctx, call, card);
+  approval.request = showApprovalCard(ctx, call, card).catch((error: unknown) => {
+    // A card that was never posted must not stand in for a later call's card.
+    approval.request = undefined;
+    throw error;
+  });
   return approval.request;
 }
 
@@ -777,7 +811,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseOwner: ctx.workerId,
     leaseFence: ctx.fence,
     onPaused: async (tx) => {
-      await recordShownFiles(tx, ctx, applied!.effect, card);
+      await recordShownFiles(tx, ctx, applied!.effect, card.files);
       await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
       await scheduleApprovalExpiry(deps.jobs, tx, {
         trigger: run.trigger,
