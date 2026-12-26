@@ -6,6 +6,7 @@ import {
   formatSkillsCatalogInstruction,
   HELPER_RESULT_TRIGGER,
   isLiveCallClientNonce,
+  MEETING_RECAP_TRIGGER,
   promptInvokesSkill,
   redactSecrets,
   renderBotDirectory,
@@ -513,17 +514,20 @@ export async function buildTurnPrompt(
           run.sourceMessageId,
           run.trigger === "user" ? parts.thread.messages : undefined,
         ),
-        parts.records.bot.userId === run.userId
-          ? parts.records.ownerTimeZone
-          : deps.prisma.user
-              .findUnique({
-                where: { id: run.userId },
-                select: { timezone: true },
-              })
-              .then(
-                (row) => row?.timezone,
-                () => undefined,
-              ),
+        // A person's time zone is theirs alone, and the whole Space can read a recap.
+        run.trigger === MEETING_RECAP_TRIGGER
+          ? undefined
+          : parts.records.bot.userId === run.userId
+            ? parts.records.ownerTimeZone
+            : deps.prisma.user
+                .findUnique({
+                  where: { id: run.userId },
+                  select: { timezone: true },
+                })
+                .then(
+                  (row) => row?.timezone,
+                  () => undefined,
+                ),
         // Daily check-ins share the routine trigger but belong to no routine.
         run.trigger === "routine" && run.routineId
           ? bestEffort(

@@ -505,8 +505,9 @@ export async function preloadRunMetadata(
   const meetingRecap = run.trigger === MEETING_RECAP_TRIGGER;
   const [hasMessagingIdentity, emailName, teammates, otherGroups, runningSubagents] =
     await Promise.all([
-      deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false,
-      deps.inboundEmailDomain
+      // Only its owner may see a bot's address or their linked chat app, and a Space reads a recap.
+      meetingRecap ? false : (deps.messaging?.hasIdentity(bot, privateMemberUserId) ?? false),
+      deps.inboundEmailDomain && !meetingRecap
         ? deps.prisma.botEmailAddress.findUnique({
             where: { botId: bot.id },
             select: { name: true },

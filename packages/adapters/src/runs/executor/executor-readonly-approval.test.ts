@@ -159,6 +159,7 @@ function fixture({
   memoryProvider,
   deploymentLabs,
   inbox = false,
+  chatAppLinked = false,
   textBeforeCalls,
   replyMode = "chat",
   reportCompletions = false,
@@ -174,6 +175,8 @@ function fixture({
   reportCompletions?: boolean | "after_all";
   /** The bot has an email address on this server. */
   inbox?: boolean | "claimable";
+  /** The bot's owner linked a chat app to it. */
+  chatAppLinked?: boolean;
   /** Text the model writes before its tool calls. */
   textBeforeCalls?: string;
   replyMode?: ReplyMode;
@@ -883,6 +886,7 @@ function fixture({
       userDevices,
       deploymentLabs,
       email: inbox ? { send: vi.fn() } : undefined,
+      messaging: chatAppLinked ? { hasIdentity: async () => true } : undefined,
       inboundEmailDomain: inbox ? "mail.example.test" : undefined,
     }),
   );
@@ -4062,6 +4066,8 @@ describe("outbound destinations", () => {
       const recalled = { memory: "The cat is named Dot.", score: 0.9 };
       const f = fixture({
         trigger,
+        inbox: true,
+        chatAppLinked: true,
         existingSharedMemory: "The dog is named Pixel.",
         memoryProvider: {
           describe: () => ({ capabilities: { recall: true, save: true, recallEachRun: true } }),
@@ -4084,14 +4090,23 @@ describe("outbound destinations", () => {
       f.prisma.bot.findMany.mockResolvedValue([
         { id: "bot-2", name: "Ledger", description: "Closes the books" },
       ] as never);
+      f.prisma.user.findUnique.mockResolvedValue({ timezone: "Pacific/Auckland" } as never);
       f.setCalls([]);
       await f.run();
       const { prompt, history } = f.runtimeRun.mock.calls[0]![0];
       expect(prompt.includes("The dog is named Pixel.")).toBe(given);
+      expect(prompt.includes("Pacific/Auckland")).toBe(given);
       expect(JSON.stringify(history).includes(recalled.memory)).toBe(given);
       expect(JSON.stringify(history).includes("An earlier reply")).toBe(given);
       expect(f.instructions()).toContain("Test assistant");
-      for (const text of ["payroll", "Draft only", "Closes the books", "computer workspace"])
+      for (const text of [
+        "payroll",
+        "Draft only",
+        "Closes the books",
+        "computer workspace",
+        "assistant@mail.example.test",
+        "over a messaging app",
+      ])
         expect(f.instructions().includes(text), text).toBe(given);
     },
   );
