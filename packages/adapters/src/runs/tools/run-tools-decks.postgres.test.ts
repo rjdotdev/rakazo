@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { ATTACHMENT_MAX_BYTES } from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import sharp from "sharp";
@@ -172,9 +172,38 @@ postgres("make_deck (PostgreSQL)", () => {
     });
     expect((await state()).messages).toEqual([
       ["Clean", "Bold", "Warm"].map((style) =>
-        expect.objectContaining({ kind: "image", name: `Slide sample ${style}.png` }),
+        expect.objectContaining({
+          kind: "image",
+          name: `Slide sample ${style}.png`,
+          mimeType: SLIDE_SAMPLE_MIME_TYPE,
+        }),
       ),
     ]);
+  });
+
+  it("never versions a file with a sample, even one with its name", async () => {
+    await fixture(() =>
+      prisma.artifact.create({
+        data: {
+          spaceId,
+          userId,
+          botId: run.botId,
+          name: "Slide sample Warm.png",
+          mimeType: "image/png",
+          size: 1,
+          hash: "h",
+          storageKey: "saved",
+        },
+      }),
+    );
+    await makeDeck({ title: "Garden", slides });
+    expect((await state()).files.slice(-3)).toMatchObject(
+      ["Clean", "Bold", "Warm"].map((style) => ({
+        name: `Slide sample ${style}.png`,
+        version: 1,
+        rootArtifactId: null,
+      })),
+    );
   });
 
   it("sends a change as the next version, keeping its style, its picture and the first file", async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { act, StrictMode } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -394,4 +395,19 @@ it("waits for the row to come near the viewport before downloading its pictures"
     observers[0]?.([{ isIntersecting: true }] as IntersectionObserverEntry[], {} as never);
   });
   expect(vi.mocked(fetchArtifactBlob)).toHaveBeenCalledTimes(2);
+});
+
+it("gives slide samples a row to swipe on a narrow screen, and photos their usual one", async () => {
+  const render = async (mimeType: string) => {
+    await act(async () => {
+      root.render(<MessageImageRow images={images.map((image) => ({ ...image, mimeType }))} />);
+    });
+    return container.querySelector("button")!;
+  };
+  const sample = await render(SLIDE_SAMPLE_MIME_TYPE);
+  expect(sample.className).toContain("max-md:basis-[86%]");
+  expect(sample.parentElement?.className).toContain("max-md:overflow-x-auto");
+  const photo = await render("image/png");
+  expect(photo.className).not.toContain("max-md:");
+  expect(photo.parentElement?.className).not.toContain("max-md:");
 });

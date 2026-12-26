@@ -9,9 +9,9 @@ import {
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   ATTACHMENT_MAX_BYTES,
-  isAttachmentImageMimeType,
   ProductItemSchema,
   ProductsInputSchema,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import {
   attachmentComputerPath,
@@ -236,13 +236,14 @@ export async function attachedSourceImages(
           : null;
       // The first picture is the one to change, so a missing one must not leave a later one in its place.
       if (!row) throw new UnreadablePictureError({});
-      if (!isAttachmentImageMimeType(row.mimeType)) return undefined;
+      const mimeType = storedImageMimeType(row.mimeType);
+      if (!mimeType) return undefined;
       if (typeof row.size === "number" && held + row.size > SOURCE_IMAGES_MAX_BYTES)
         throw new UnreadablePictureError({}, PICTURES_TOO_LARGE);
       const bytes = await artifacts.get(row.storageKey, context).catch((cause: unknown) => {
         throw new UnreadablePictureError({ cause });
       });
-      return { bytes, mimeType: row.mimeType };
+      return { bytes, mimeType };
     }),
   );
 }
@@ -258,9 +259,9 @@ function namedSourceImages(
       const file = await chatOrComputerFile(ctx, call, source);
       if (typeof file === "string")
         throw new UnreadablePictureError({}, `Picture ${index + 1}: ${file}.`);
-      if (!file.mimeType || !isAttachmentImageMimeType(file.mimeType))
-        throw new UnreadablePictureError({}, `Picture ${index + 1} is not a picture.`);
-      return { bytes: file.bytes, mimeType: file.mimeType };
+      const mimeType = file.mimeType && storedImageMimeType(file.mimeType);
+      if (!mimeType) throw new UnreadablePictureError({}, `Picture ${index + 1} is not a picture.`);
+      return { bytes: file.bytes, mimeType };
     }),
   );
 }
@@ -663,10 +664,10 @@ export async function postFile(
   call: ToolCall,
   file: { path: string; bytes: Uint8Array } & Pick<
     AttachInput,
-    "name" | "description" | "versionOf"
+    "name" | "mimeType" | "description" | "versionOf"
   >,
   result: (saved: { id: string; name: string }, earlier: { id: string; name: string }[]) => object,
-  earlier: { filePath: string; bytes: Uint8Array }[] = [],
+  earlier: AttachInput["earlier"] = [],
 ): Promise<unknown> {
   const { deps, run, bot } = ctx;
   const { path: filePath, bytes, ...meta } = file;
@@ -816,7 +817,7 @@ export async function saveWorkspaceFile(
   filePath: string,
   bytes: Uint8Array,
   owner: { botId: string; groupId?: string },
-  meta: Pick<AttachInput, "name" | "description" | "versionOf" | "earlier"> = {},
+  meta: Pick<AttachInput, "name" | "mimeType" | "description" | "versionOf" | "earlier"> = {},
   onAttached?: AttachInput["onAttached"],
 ): Promise<{ artifactId: string; block: AttachmentBlock }> {
   const { deps, run } = ctx;

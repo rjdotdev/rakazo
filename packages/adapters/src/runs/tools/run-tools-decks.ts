@@ -1,5 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import { ATTACHMENT_MAX_BYTES, attachmentSizeLabel } from "@rakazo/contracts";
+import {
+  ATTACHMENT_MAX_BYTES,
+  attachmentSizeLabel,
+  SLIDE_SAMPLE_MIME_TYPE,
+} from "@rakazo/contracts";
 import type { Deck, DeckColors } from "@rakazo/contracts/deck";
 import { DECK_STYLES } from "@rakazo/contracts/deck";
 import { containsSecret, isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
@@ -171,20 +175,24 @@ async function postSamples(
       .resize(SAMPLE_PICTURE_EDGE, SAMPLE_PICTURE_EDGE, { fit: "inside", withoutEnlargement: true })
       .toBuffer();
   const hasGlyph = await installedGlyphs();
-  const samples: { filePath: string; bytes: Uint8Array }[] = [];
+  const samples: { filePath: string; bytes: Uint8Array; mimeType: string }[] = [];
   for (const { style, slides } of looks) {
     const svg = deckSampleSvg(slides, style, hasGlyph, pictures.ready);
     const bytes = await plotSvgToPng(svg);
-    samples.push({ filePath: `Slide sample ${style}.png`, bytes });
+    samples.push({
+      filePath: `Slide sample ${style}.png`,
+      bytes,
+      mimeType: SLIDE_SAMPLE_MIME_TYPE,
+    });
   }
-  const { filePath: path, bytes } = samples.pop()!;
+  const { filePath: path, ...last } = samples.pop()!;
   return postFile(
     ctx,
     call,
-    { path, bytes },
-    (last, earlier) => ({
+    { path, ...last },
+    (saved, earlier) => ({
       ok: true,
-      samples: [...earlier, last].map(({ id }, index) => ({
+      samples: [...earlier, saved].map(({ id }, index) => ({
         style: DECK_STYLES[index],
         artifactId: id,
       })),

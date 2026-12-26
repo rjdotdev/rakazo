@@ -104,14 +104,16 @@ export function ImageAttachmentDeck({
   );
 }
 
-function DeckCard({
+export function DeckCard({
   target,
   image,
   labelColor,
+  resizeMode = "cover",
 }: {
   target: MobileArtifactTarget;
   image: ImageArtifactPreviewTarget;
   labelColor: string;
+  resizeMode?: "cover" | "contain";
 }) {
   const { t } = useLingui();
   const { preview } = useImagePreview(target, image.artifactId, image.mimeType);
@@ -130,7 +132,7 @@ function DeckCard({
   return (
     <Image
       source={{ uri: preview.uri }}
-      resizeMode="cover"
+      resizeMode={resizeMode}
       style={styles.filling}
       accessibilityIgnoresInvertColors
     />

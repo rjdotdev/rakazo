@@ -1,5 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
-import { consecutiveImageRun } from "@rakazo/contracts";
+import { consecutiveImageRun, isSlideSampleMimeType } from "@rakazo/contracts";
 import { isInlineImageBlock } from "./inline-image";
 
 type InlineImageBlock = Extract<MessageBlock, { kind: "image" }>;
@@ -9,11 +9,12 @@ type AttachmentBlock = InlineImageBlock | Extract<MessageBlock, { kind: "file" }
 
 type AttachmentGroup =
   | { kind: "single"; attachment: AttachmentBlock; index: number }
-  | { kind: "pictures"; pictures: InlineImageBlock[]; index: number };
+  | { kind: "pictures" | "samples"; pictures: InlineImageBlock[]; index: number };
 
 /**
  * The message's attachments in order, with each run of consecutive inline pictures gathered into
- * one group so the bubble draws them as one stack. A lone picture stays single.
+ * one group so the bubble draws them as one stack, or as a row to swipe for slide samples. A lone
+ * picture stays single.
  */
 export function attachmentGroups(blocks: readonly MessageBlock[]): AttachmentGroup[] {
   const groups: AttachmentGroup[] = [];
@@ -28,7 +29,13 @@ export function attachmentGroups(blocks: readonly MessageBlock[]): AttachmentGro
     if (!run) return;
     groups.push(
       run.length > 1
-        ? { kind: "pictures", pictures: run, index }
+        ? {
+            kind: run.every((image) => isSlideSampleMimeType(image.mimeType))
+              ? "samples"
+              : "pictures",
+            pictures: run,
+            index,
+          }
         : { kind: "single", attachment: block, index },
     );
   });

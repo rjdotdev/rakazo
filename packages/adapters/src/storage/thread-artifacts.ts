@@ -16,6 +16,7 @@ import {
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   MCP_APP_MIME_TYPE,
   stepScreenshotMimeType,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import {
   attachmentComputerPath,
@@ -61,6 +62,8 @@ export async function attachWorkspaceFileToThread(
     bytes: Uint8Array;
     operationId: string;
     name?: string;
+    /** Set for a type of our own; otherwise the file's name tells its type. */
+    mimeType?: string;
     description?: string;
     /**
      * The first version's id when this changes a file of this chat: it is saved as "Plan v2.pptx",
@@ -70,7 +73,7 @@ export async function attachWorkspaceFileToThread(
      */
     versionOf?: string | null;
     /** Files always saved with this one: in its transaction, before it, under its name's lock. */
-    earlier?: { filePath: string; bytes: Uint8Array }[];
+    earlier?: { filePath: string; bytes: Uint8Array; mimeType?: string }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
     onAttached?: (
       tx: Prisma.TransactionClient,
@@ -123,13 +126,17 @@ export async function attachWorkspaceFileToThread(
       withTransactionRetry(() =>
         withResolvedArtifactVersion(
           deps.prisma,
-          { ...owner, name: `${name}${ext}`, versionOf },
+          { ...owner, name: `${name}${ext}`, mimeType: last.mimeType, versionOf },
           async (tx, version) => {
             const change = version.version > 1;
             if (change && versionOf === null) return undefined;
             const earlier: Artifact[] = [];
             for (const row of rows.slice(0, -1)) {
-              const next = await resolveNextArtifactVersion(tx, { ...owner, name: row.name });
+              const next = await resolveNextArtifactVersion(tx, {
+                ...owner,
+                name: row.name,
+                mimeType: row.mimeType,
+              });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
             const [ending = "", first = 1] = / v(\d+)$/.exec(name) ?? [];
@@ -171,10 +178,10 @@ export async function attachWorkspaceFileToThread(
 /** The name, type and bytes a file is stored with, once it is known to be allowed. */
 function attachmentFile(
   deps: { maxUploadSizeBytes?: number },
-  input: { filePath: string; bytes: Uint8Array; name?: string },
+  input: { filePath: string; bytes: Uint8Array; name?: string; mimeType?: string },
 ): { name: string; mimeType: string; bytes: Uint8Array } {
   const fileName = path.posix.basename(input.filePath.replace(/\\/g, "/")) || input.filePath;
-  const mimeType = inferAttachmentMimeType(fileName);
+  const mimeType = input.mimeType ?? inferAttachmentMimeType(fileName);
   if (!mimeType) {
     throw new Error(`Unsupported attachment type for ${fileName}`);
   }
@@ -183,7 +190,7 @@ function attachmentFile(
     (input.name?.trim() || fileName).slice(0, ARTIFACT_NAME_MAX_LENGTH),
     mimeType,
   );
-  validateAttachmentMimeType(mimeType);
+  validateAttachmentMimeType(storedImageMimeType(mimeType) ?? mimeType);
   if (input.bytes.byteLength > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
     throw new Error(
       `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,

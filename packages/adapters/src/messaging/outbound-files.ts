@@ -1,4 +1,5 @@
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
+import { storedImageMimeType } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 
 export function attachmentLoader(
@@ -23,7 +24,9 @@ export function attachmentLoader(
       spaceId,
       userId: artifact.userId,
     });
-    return { name: artifact.name, mimeType: artifact.mimeType, data };
+    // Chat apps know a slide sample only as the picture it is.
+    const mimeType = storedImageMimeType(artifact.mimeType) ?? artifact.mimeType;
+    return { name: artifact.name, mimeType, data };
   };
 }
 

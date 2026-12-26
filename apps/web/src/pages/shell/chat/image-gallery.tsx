@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { isMarkableImageMimeType } from "@rakazo/contracts";
+import { isMarkableImageMimeType, isSlideSampleMimeType } from "@rakazo/contracts";
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "@rakazo/ui-web";
 import { ChevronLeft, ChevronRight, Download, Pencil, X } from "lucide-react";
 import type { ReactNode } from "react";
@@ -51,7 +51,8 @@ export function galleryImageKey(image: GalleryImage) {
 
 /**
  * The pictures one message carries, as one row. The first two stay whole and the third carries a
- * count of the rest; every tile opens the chat's lightbox at its own picture.
+ * count of the rest; every tile opens the chat's lightbox at its own picture. Slide samples are
+ * read before a pick, so on a narrow screen they are large and swiped through.
  */
 export function MessageImageRow({ images }: { images: GalleryImage[] }) {
   const { t } = useLingui();
@@ -60,10 +61,15 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
   const visible = useNearViewport(row);
   const shown = images.slice(0, 3);
   const rest = images.length - 2;
+  const samples = images.every((image) => isSlideSampleMimeType(image.mimeType));
   return (
     <div
       ref={row}
-      className={cn("flex max-w-full gap-2", shown.length > 2 ? "w-[32.5rem]" : "w-[21.5rem]")}
+      className={cn(
+        "flex max-w-full gap-2",
+        shown.length > 2 ? "w-[32.5rem]" : "w-[21.5rem]",
+        samples && "max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto",
+      )}
     >
       {shown.map((image, position) => {
         const counts = images.length > 3 && position === shown.length - 1;
@@ -78,7 +84,10 @@ export function MessageImageRow({ images }: { images: GalleryImage[] }) {
                 : t`Show ${image.name}`
             }
             onClick={() => openImage?.(image)}
-            className="relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted"
+            className={cn(
+              "relative aspect-[2/3] min-w-0 shrink basis-[10.5rem] overflow-hidden rounded-xl bg-muted",
+              samples && "max-md:shrink-0 max-md:basis-[86%] max-md:snap-start",
+            )}
           >
             <TileImage image={image} name={counts ? "" : image.name} visible={visible} />
             {counts ? (

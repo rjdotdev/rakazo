@@ -1,10 +1,11 @@
 import type { ArtifactStore } from "@rakazo/adapter-kit";
 import type { Actor } from "@rakazo/contracts";
-import { MCP_APP_MIME_TYPE } from "@rakazo/contracts";
+import { MCP_APP_MIME_TYPE, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
-import { asSystem, createDb, IsolationError, runAsTenant } from "@rakazo/db";
+import { asSystem, clearThread, createDb, IsolationError, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createOwnedArtifact, listSpaceArtifacts } from "./artifacts.js";
+import { createOwnedArtifact, findClientArtifact, listSpaceArtifacts } from "./artifacts.js";
+import { querySpaceSearch } from "./search.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 const describePostgres = process.env.VERIFY_DATABASE && databaseUrl ? describe : describe.skip;
@@ -136,6 +137,38 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       }),
     );
     expect(sameName.version).toBe(1);
+  });
+
+  it("opens a slide sample from its chat only, and removes it with the chat", async () => {
+    const owner = { spaceId, userId, botId };
+    const { id: threadId } = await system.thread.create({ data: owner });
+    const task = await system.task.create({
+      data: { ...owner, threadId, prompt: "Deck", status: "completed" },
+    });
+    const { id: runId } = await system.run.create({
+      data: { ...owner, threadId, taskId: task.id, status: "completed", trigger: "user_message" },
+    });
+    await system.message.create({ data: { threadId, runId, seq: 0, role: "bot", blocks: [] } });
+    const save = (name: string, mimeType: string) =>
+      system.artifact.create({
+        data: { ...owner, runId, name, mimeType, size: 1, hash: name, storageKey: name },
+      });
+    const sample = await save("Slide sample Clean.png", SLIDE_SAMPLE_MIME_TYPE);
+    await save("Slide sample notes.txt", "text/plain");
+
+    const names = await runAsTenant(actor, async () => {
+      const opened = await findClientArtifact(prisma, actor, { artifactId: sample.id, botId });
+      expect(opened.name).toBe("Slide sample Clean.png");
+      const listed = await listSpaceArtifacts({ prisma }, actor, { botId });
+      const found = await querySpaceSearch(prisma, actor, "Slide sample");
+      return JSON.stringify([listed.items, found]);
+    });
+    expect(names).toContain("Slide sample notes.txt");
+    expect(names).not.toContain("Slide sample Clean.png");
+
+    const { removedStorageKeys } = await clearThread(system, { spaceId, threadId, botId });
+    expect(removedStorageKeys).toEqual(["Slide sample Clean.png"]);
+    expect(await system.artifact.count({ where: { id: sample.id } })).toBe(0);
   });
 
   it("refuses a nonce reused for another chat", async () => {

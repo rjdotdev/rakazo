@@ -1,4 +1,5 @@
 import type { ThreadMessage } from "@rakazo/contracts";
+import { isSlideSampleMimeType } from "@rakazo/contracts";
 import { canMarkMessageUnread, isDeliveryMessage, isPeerReceiptBlocks } from "@rakazo/core";
 
 type Point = { pageX: number; pageY: number };
@@ -19,7 +20,12 @@ export function canSwipeToReply(message: Pick<ThreadMessage, "id" | "role" | "bl
         block.kind === "image" ||
         block.kind === "file",
     ) &&
-    !message.blocks.some((block) => block.kind === "products" || block.kind === "app")
+    !message.blocks.some(
+      (block) =>
+        block.kind === "products" ||
+        block.kind === "app" ||
+        (block.kind === "image" && isSlideSampleMimeType(block.mimeType)),
+    )
   );
 }
 

@@ -5,7 +5,7 @@ import type { Actor, ImageMark } from "@rakazo/contracts";
 import {
   ARTIFACT_NAME_MAX_LENGTH,
   attachmentMaxCount,
-  isAttachmentImageMimeType,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import { attachmentExtensionForMimeType, ClientError } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
@@ -93,7 +93,7 @@ export async function markUpArtifact(
   // A private-chat original must never be copied into a shared chat after a mode switch.
   if (original.memberUserId && original.memberUserId !== expectedMemberUserId)
     throw new ChatMovedError();
-  if (!isAttachmentImageMimeType(original.mimeType))
+  if (!storedImageMimeType(original.mimeType))
     throw new ClientError("BAD_REQUEST", "Only a picture can be marked up.");
   // The picture is read once a slot is held, so the calls waiting for one hold no picture.
   const marked = await withMarkupRenderSlot(

@@ -1,11 +1,6 @@
 import type { AgentRunRequest, AgentSteeringMessage } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
-import {
-  ATTACHMENT_MAX_BYTES,
-  isAttachmentImageMimeType,
-  isModelImageBlock,
-  storedImageMimeType,
-} from "@rakazo/contracts";
+import { ATTACHMENT_MAX_BYTES, isModelImageBlock, storedImageMimeType } from "@rakazo/contracts";
 import { blocksToAgentHistoryText, textWithoutQuoteComments } from "@rakazo/core";
 import { MODEL_IMAGE_MAX_RAW_BYTES, prepareImageForModel } from "../../media/tool-result-image.js";
 import { listCurrentTurnFiles } from "../../storage/thread-artifacts.js";
@@ -75,10 +70,11 @@ export async function loadCurrentTurnImages(
 
   for (const block of imageBlocks) {
     const row = byId.get(block.artifactId);
-    if (!row || !isAttachmentImageMimeType(block.mimeType)) continue;
+    const mimeType = storedImageMimeType(block.mimeType);
+    if (!row || !mimeType) continue;
     try {
       const bytes = await deps.artifacts.get(row.storageKey, context);
-      const prepared = await prepareImageForModel(bytes, block.mimeType);
+      const prepared = await prepareImageForModel(bytes, mimeType);
       if (!prepared) continue;
       images.push({
         name: block.name,
@@ -156,7 +152,8 @@ async function loadTurnImagesWithinBudget(
 
   for (let index = imageBlocks.length - 1; index >= 0; index -= 1) {
     const block = imageBlocks[index];
-    if (!block || !isAttachmentImageMimeType(block.mimeType)) continue;
+    const mimeType = block && storedImageMimeType(block.mimeType);
+    if (!block || !mimeType) continue;
     const row = byId.get(block.artifactId);
     if (!row) {
       unavailable.add(index);
@@ -184,7 +181,7 @@ async function loadTurnImagesWithinBudget(
       unavailable.add(index);
       continue;
     }
-    const prepared = await prepareImageForModel(bytes, block.mimeType);
+    const prepared = await prepareImageForModel(bytes, mimeType);
     if (!prepared) {
       unavailable.add(index);
       continue;

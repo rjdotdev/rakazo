@@ -1,14 +1,22 @@
-import { MCP_APP_MIME_TYPE, STEP_SCREENSHOT_MIME_TYPES } from "@rakazo/contracts";
+import {
+  MCP_APP_MIME_TYPE,
+  SLIDE_SAMPLE_MIME_TYPE,
+  STEP_SCREENSHOT_MIME_TYPES,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
 import { storedText } from "../database/text-sanitization.js";
 
 /**
- * Files people and bots see. An MCP app's HTML is kept as an artifact only for its chat card, and
- * a reply's kept screenshot only for the bot's later turns.
+ * Files people and bots see. An MCP app's HTML is kept as an artifact only for its chat card, a
+ * reply's kept screenshot only for the bot's later turns, and a slide sample only for its message.
  */
-export const HIDDEN_ARTIFACT_MIME_TYPES = [MCP_APP_MIME_TYPE, ...STEP_SCREENSHOT_MIME_TYPES];
+export const HIDDEN_ARTIFACT_MIME_TYPES = [
+  MCP_APP_MIME_TYPE,
+  ...STEP_SCREENSHOT_MIME_TYPES,
+  SLIDE_SAMPLE_MIME_TYPE,
+];
 export const LISTED_ARTIFACT = {
   mimeType: { notIn: HIDDEN_ARTIFACT_MIME_TYPES },
 } satisfies Prisma.ArtifactWhereInput;
@@ -34,10 +42,14 @@ export async function resolveNextArtifactVersion(
     groupId?: string | null;
     memberUserId?: string | null;
     name: string;
+    mimeType?: string;
     /** The first version's id: the next version of that file, whatever its name and bot. */
     versionOf?: string | null;
   },
 ): Promise<{ rootArtifactId: string | null; version: number }> {
+  // A hidden file never versions a file people see, even one with its name.
+  if (params.mimeType && HIDDEN_ARTIFACT_MIME_TYPES.includes(params.mimeType))
+    return { rootArtifactId: null, version: 1 };
   const name = storedArtifactName(params.name);
   const groupId = params.groupId ?? null;
   const groupFilter =
@@ -95,6 +107,7 @@ export async function withResolvedArtifactVersion<T>(
     groupId?: string | null;
     memberUserId?: string | null;
     name: string;
+    mimeType?: string;
     versionOf?: string | null;
   },
   attempt: (db: Prisma.TransactionClient, version: ArtifactVersionWrite) => Promise<T>,

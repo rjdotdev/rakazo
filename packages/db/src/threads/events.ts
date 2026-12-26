@@ -2,6 +2,7 @@ import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
 import {
   hasThinkingActivityMarker,
+  SLIDE_SAMPLE_MIME_TYPE,
   STEP_SCREENSHOT_MIME_TYPES,
   ThreadActivityPayloadSchema,
 } from "@rakazo/contracts";
@@ -375,22 +376,22 @@ export async function clearThread(
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
     const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
-    // A reply's kept screenshots belong to its messages, so they go with them.
+    // A reply's kept screenshots and slide samples belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
       select: { runId: true },
       distinct: ["runId"],
     });
-    const screenshots = await tx.artifact.findMany({
+    const pictures = await tx.artifact.findMany({
       where: {
         spaceId: input.spaceId,
-        mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
+        mimeType: { in: [...STEP_SCREENSHOT_MIME_TYPES, SLIDE_SAMPLE_MIME_TYPE] },
         runId: { in: clearedRuns.flatMap((message) => (message.runId ? [message.runId] : [])) },
       },
       select: { id: true, storageKey: true },
     });
-    if (screenshots.length > 0)
-      await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
+    if (pictures.length > 0)
+      await tx.artifact.deleteMany({ where: { id: { in: pictures.map((row) => row.id) } } });
     // The anchor cascade deletes side threads and runs before their source messages.
     await tx.message.deleteMany({
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
@@ -439,7 +440,7 @@ export async function clearThread(
       userId: thread.userId,
       cancelledRunIds: runIds,
       historyCompactionGeneration: thread.historyCompactionGeneration,
-      removedStorageKeys: screenshots.map((row) => row.storageKey),
+      removedStorageKeys: pictures.map((row) => row.storageKey),
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);

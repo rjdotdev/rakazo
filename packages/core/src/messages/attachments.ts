@@ -13,6 +13,7 @@ import {
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
   isModelImageBlock,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
@@ -115,7 +116,7 @@ export function skippableMessageImages(
 }
 
 export function attachmentKindForMimeType(mimeType: string): "image" | "file" {
-  return isAttachmentImageMimeType(mimeType) ? "image" : "file";
+  return storedImageMimeType(mimeType) ? "image" : "file";
 }
 
 export function messageBlockForArtifact(artifact: {
@@ -544,7 +545,8 @@ export function inferAttachmentMimeType(
 }
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
-  return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+  const type = storedImageMimeType(mimeType) ?? mimeType;
+  return isAllowedAttachmentMimeType(type) ? MIME_TYPE_EXTENSIONS[type] : "";
 }
 
 const OFFICE_MIME_TYPES: ReadonlySet<string> = new Set([
