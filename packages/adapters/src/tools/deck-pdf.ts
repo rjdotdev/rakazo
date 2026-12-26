@@ -7,7 +7,7 @@ import type { PlacedSlide } from "@rakazo/core/deck/deck";
 import type { DeckPicture } from "@rakazo/core/deck/deck-file";
 import { deckPageSvg } from "@rakazo/core/deck/deck-sample";
 import { getLogger } from "@rakazo/logging";
-import { installedGlyphs } from "../../tools/plot-tool.js";
+import { installedGlyphs } from "./plot-tool.js";
 
 const TIMEOUT_MS = 30_000;
 /** The program stores photos unpacked, so together they get this many pixels. */

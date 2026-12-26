@@ -16,9 +16,9 @@ import { conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
 import { VERSION_ENDING } from "../../storage/thread-artifacts.js";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
+import { deckPdf } from "../../tools/deck-pdf.js";
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
-import { deckPdf } from "./deck-pdf.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { artifactGroupId, postFile, settledByOtherAttempt } from "./run-tools-files.js";
 import {
