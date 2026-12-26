@@ -766,9 +766,6 @@ export async function listArtifactVersions(
 
 type ArtifactMember = { id: string; storageKey: string; botId: string | null };
 
-// The store may take this long to remove the bytes; the default 5s would then keep the row.
-const DELETE_TRANSACTION_OPTIONS = { timeout: 60_000 };
-
 // Delete each blob before its row, and the root only while it has no versions.
 export async function deleteArtifactFamily(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
@@ -787,30 +784,62 @@ export async function deleteArtifactFamily(
     OR: [{ id: rootId }, { rootArtifactId: rootId }],
   } satisfies Prisma.ArtifactWhereInput;
   for (;;) {
-    const done = await deps.prisma.$transaction(async (tx) => {
-      // A new version points to the first one, so it waits for this lock and is checked next round.
-      const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
-        SELECT id FROM "artifacts" WHERE id = ${rootId} FOR UPDATE
-      `);
-      if (locked.length === 0) return true;
-      await assertCanDeleteFile(tx, actor, family);
-      const members = await tx.artifact.findMany({
-        take: 2, // One child even if the root comes first. Recheck visibility after each removal.
-        where: { ...family, AND: visibility },
-        select: { id: true, storageKey: true, botId: true },
-      });
-      const member = members.find((row) => row.id !== rootId) ?? members[0];
-      if (!member) return true;
-      const isRoot = member.id === rootId;
-      if (isRoot && (await tx.artifact.findFirst({ where: { rootArtifactId: rootId } })))
-        return false;
-      // If this fails after the blob is gone, the row stays, and deleting it again finishes.
-      await removeArtifactBlob(deps.artifacts, actor, member);
-      await deleteArtifactRowIfPresent(tx, member.id);
-      return isRoot;
-    }, DELETE_TRANSACTION_OPTIONS);
-    if (done) return { ok: true as const };
+    const members = await deps.prisma.artifact.findMany({
+      take: 2, // One child even if the root comes first. Recheck visibility after each removal.
+      where: { ...family, AND: visibility },
+      select: { id: true, storageKey: true, botId: true },
+    });
+    // After the lookup, so a version added in between is checked before it can be deleted.
+    await assertCanDeleteFile(deps.prisma, actor, family);
+    const child = members.find((row) => row.id !== rootId);
+    if (child) {
+      await removeArtifactBlob(deps.artifacts, actor, child);
+      await deleteArtifactRowIfPresent(deps.prisma, child.id);
+      continue;
+    }
+    const [root] = members;
+    if (!root) return { ok: true as const };
+    const outcome = await deleteArtifactRootIfChildless(deps, actor, root);
+    if (outcome === "has-child") continue;
+    return { ok: true as const };
   }
+}
+
+async function deleteArtifactRootIfChildless(
+  deps: { prisma: PrismaClient; artifacts: ArtifactStore },
+  actor: Actor,
+  root: ArtifactMember,
+): Promise<"deleted" | "gone" | "has-child"> {
+  let outcome: "deleted" | "gone" | "has-child" = "gone";
+  await deps.prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT id FROM "artifacts" WHERE id = ${root.id} FOR UPDATE
+    `);
+    if (locked.length === 0) {
+      outcome = "gone";
+      return;
+    }
+    const child = await tx.artifact.findFirst({
+      where: { rootArtifactId: root.id },
+      select: { id: true },
+    });
+    if (child) {
+      outcome = "has-child";
+      return;
+    }
+    await removeArtifactBlob(deps.artifacts, actor, root);
+    try {
+      await tx.artifact.delete({ where: { id: root.id } });
+    } catch (error) {
+      if (isRecordNotFound(error)) {
+        outcome = "gone";
+        return;
+      }
+      throw error;
+    }
+    outcome = "deleted";
+  });
+  return outcome;
 }
 
 async function removeArtifactBlob(

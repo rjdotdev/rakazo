@@ -298,12 +298,10 @@ describe("deleteArtifactFamily", () => {
           calls.push(`delete:${where.id}`);
         }),
       },
-      $transaction: vi.fn(async (run: (tx: unknown) => Promise<unknown>) =>
-        run({
-          bot: prisma.bot,
+      $transaction: vi.fn(async (run: (tx: unknown) => Promise<void>) => {
+        await run({
           $queryRaw: vi.fn(async () => [{ id: "root" }]),
           artifact: {
-            findMany: prisma.artifact.findMany,
             findFirst: vi.fn(async () => {
               rootChecks += 1;
               return rootChecks <= deferRootDeletes.count ? { id: "v2" } : null;
@@ -312,8 +310,8 @@ describe("deleteArtifactFamily", () => {
               calls.push(`delete:${where.id}`);
             }),
           },
-        }),
-      ),
+        });
+      }),
     };
     return { calls, deferRootDeletes, prisma: prisma as unknown as PrismaClient };
   }

@@ -53,14 +53,11 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   let settledOrWaiting: (work: Promise<unknown>) => Promise<void>;
   let botId: string;
   let otherBotId: string;
-  const upload = (
-    clientNonce: string | undefined,
-    target: { botId: string; groupId?: string; name?: string },
-  ) =>
+  const upload = (clientNonce: string | undefined, target: { botId: string; groupId?: string }) =>
     runAsTenant(actor, () =>
       createOwnedArtifact({ prisma, artifacts }, actor, {
-        name: "notes.txt",
         ...target,
+        name: "notes.txt",
         mimeType: "text/plain",
         contentBase64: Buffer.from("hello").toString("base64"),
         clientNonce,
@@ -310,13 +307,15 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
   });
 
   it.each([
-    { versions: 1, during: 1, outcome: "deleted", left: [1] },
-    { versions: 2, during: 2, outcome: "deleted", left: [1] },
-    { versions: 2, during: 1, outcome: "FORBIDDEN", left: [1, 3] },
+    { versions: 1, during: "check 1", outcome: "FORBIDDEN", left: [1, 2] },
+    { versions: 2, during: "check 1", outcome: "FORBIDDEN", left: [1, 3] },
+    { versions: 2, during: "check 2", outcome: "FORBIDDEN", left: [1, 2] },
+    { versions: 2, during: "removal 1", outcome: "FORBIDDEN", left: [1, 3] },
+    { versions: 1, during: "removal 1", outcome: "deleted", left: [1] },
   ])(
-    "keeps a version another bot adds while round $during of deleting $versions checks the rights",
+    "keeps a version another bot adds during $during of deleting $versions",
     async ({ versions, during, outcome, left }) => {
-      const as = { ...actor, userId: `${userId}-racer-${versions}-${during}` };
+      const as = { ...actor, userId: `${userId}-racer-${versions}-${during.replace(" ", "-")}` };
       await system.user.create({
         data: { id: as.userId, name: "Racer", email: `${as.userId}@rakazo.test` },
       });
@@ -342,25 +341,29 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       const { id } = await save(botId);
       for (let version = 2; version <= versions; version += 1) await save(botId);
 
-      let round = 0;
       let added: ReturnType<typeof save> | undefined;
+      const steps = { check: 0, removal: 0 };
+      const step = async (kind: keyof typeof steps) => {
+        steps[kind] += 1;
+        if (`${kind} ${steps[kind]}` !== during) return;
+        added = save(readOnly, id);
+        // Only the removal of the last version may hold others back: a store can take long.
+        await (kind === "removal" && versions === 1 ? settledOrWaiting(added) : added);
+      };
       const racing = prisma.$extends({
         query: {
           bot: {
             async findMany({ args, query }) {
               const bots = await query(args);
-              round += 1;
-              if (round === during) {
-                added = save(readOnly, id);
-                await settledOrWaiting(added);
-              }
+              await step("check");
               return bots;
             },
           },
         },
       }) as unknown as PrismaClient;
+      const store = { remove: () => step("removal") } as unknown as ArtifactStore;
       const result = await runAsTenant(as, () =>
-        deleteArtifactFamily({ prisma: racing, artifacts }, as, { familyId: id }),
+        deleteArtifactFamily({ prisma: racing, artifacts: store }, as, { familyId: id }),
       ).then(
         () => "deleted",
         (error: { kind?: string }) => error.kind,
@@ -371,17 +374,6 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
       expect(rows.at(-1)!.botId).toBe(readOnly);
     },
   );
-
-  it("deletes a file whose bytes the store takes long to remove", async () => {
-    const { id } = await upload("send-slow:0", { botId, name: "slow.txt" });
-    const slow = {
-      remove: () => new Promise<void>((done) => setTimeout(done, 5_500)),
-    } as unknown as ArtifactStore;
-    await runAsTenant(actor, () =>
-      deleteArtifactFamily({ prisma, artifacts: slow }, actor, { familyId: id }),
-    );
-    expect(await system.artifact.count({ where: { id } })).toBe(0);
-  }, 20_000);
 
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {
     const owner = { spaceId, userId, botId };
