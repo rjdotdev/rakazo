@@ -185,6 +185,19 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     expect(await sentMessages()).toHaveLength(1);
   });
 
+  it("asks to pick again on a page whose places take too long to find", async () => {
+    const pageEdit = await commentOn("First");
+    const links = Array.from(
+      { length: 800 },
+      (_, i) =>
+        `const C${i} = () => <Section><Text>Hi ${i}</Text>${i ? `<C${i - 1} />` : ""}</Section>;`,
+    );
+    await saveVersion(
+      `${links.join("\n")}\n${page("First").replace("<Text>First", "<C799 /><Text>First")}`,
+    );
+    await expect(send({ pageEdit })).rejects.toBeInstanceOf(PageSpotsChangedError);
+  });
+
   it("makes one message of a repeated send, also once the page has changed", async () => {
     const pageEdit = await commentOn("First");
     await send({ pageEdit, clientNonce: "comments-1" });

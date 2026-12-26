@@ -221,6 +221,59 @@ it("says how to do a change in place without reaching other parts", async () => 
   expect(await save(copied)).toMatchObject({ version: 2 });
 });
 
+it("says how to remove a part without what holds it, and takes that", async () => {
+  const block = "<Section>Rent</Section>";
+  const held = SOURCE.replace("const App", `const costs = ${block};\nconst App`).replace(
+    "<Text>Ship on Friday.</Text>",
+    "{costs}",
+  );
+  const framed = SOURCE.replace("<Text>Ship on Friday.</Text>", `<>${block}</>`);
+  const tries: [string, { find: string; replace: string }[]][] = [
+    [
+      held,
+      [
+        { find: `const costs = ${block};\n`, replace: "" },
+        { find: "    {costs}\n", replace: "" },
+      ],
+    ],
+    [framed, [{ find: `    <>${block}</>\n`, replace: "" }]],
+  ];
+  for (const [source, edits] of tries) {
+    const spots = [await spotOf("<Section>", source)];
+    const { save } = await commentTurn([], { versions: [source], spots });
+    expect(await save({ edits })).toMatchObject(refusal("put null in place of a block to remove"));
+    const instead = source === held ? "null" : "{null}";
+    expect(await save(change(block, instead))).toMatchObject({ version: 2 });
+  }
+});
+
+it("asks, and says only that it cannot tell, when the check fails or takes too long", async () => {
+  const links = Array.from(
+    { length: 800 },
+    (_, i) =>
+      `const C${i} = () => <Section><Text>Hi ${i}</Text>${i ? `<C${i - 1} />` : ""}</Section>;`,
+  );
+  const long = SOURCE.replace("const App", `${links.join("\n")}\nconst App`).replace(
+    "<Text>Ship",
+    "<C799 /><Text>Ship",
+  );
+  const broken = SOURCE.replace(
+    "const App",
+    "const sorted = () => { const team = team.sort(); return team; };\nconst App",
+  ).replace("Ship on Friday.", "{sorted().length}");
+  for (const source of [long, broken]) {
+    const start = source.lastIndexOf("<Text>", source.indexOf("<Text>Review") - 1);
+    const end = source.indexOf("</Text>", start) + "</Text>".length;
+    const spot = { start, end, hash: "deadbeef", text: "Ship" };
+    const later = source.replace("Monday", "Tuesday");
+    const versions = source === long ? [source, later] : [source];
+    const { save } = await commentTurn([], { versions, spots: [spot] });
+    const result = await save(change("Quay", "Pier"));
+    expect(result).toMatchObject(refusal("It cannot be told that this changes nothing outside"));
+    expect(await save({})).toMatchObject({ commentedSpots: [{ comment: 1 }] });
+  }
+});
+
 const CARDS = `const team = [
   { name: "Ana", role: "Lead" },
   { name: "Ben", role: "Engineer" },
@@ -328,7 +381,8 @@ const RECORDS = [
 describe("lists in a turn that answers comments", () => {
   const turn = async (code: string, source = LISTS, versions = [source]) =>
     (await commentTurn([], { versions, lists: RECORDS, spots: [await spotOf(code, source)] })).ctx;
-  const closed = (name: string) => expect.stringContaining(`also shows ${name} outside`);
+  const closed = (name: string) =>
+    expect.stringContaining(`only the commented parts use ${name}, so`);
 
   it("closes a list that another part of the page shows, and those it links to", async () => {
     const text = await turn("<Text>Mine");

@@ -257,7 +257,7 @@ describe("a change in place reaches everyone who has the value", () => {
     expect(await check(alias, await at(alias, "<Table"), own)).toMatchObject(asks);
   });
 
-  it("asks although the same code stands elsewhere, and leaves alone what the part did before", async () => {
+  it("asks although the same code stands elsewhere, or stood in the part before", async () => {
     const again = page(
       `${TABLE}${NAMES}<Other />`,
       `${TEAM}function Other() { const team = [3, 1]; return <Text>{team.sort().length}</Text>; }`,
@@ -265,7 +265,7 @@ describe("a change in place reaches everyone who has the value", () => {
     expect(await check(again, await at(again, "<Table"), row("team.sort()"))).toMatchObject(asks);
     const before = page(`<Table rows={team.sort()} />${NAMES}`, TEAM);
     const wide: Change = ["rows={team.sort()}", 'rows={team.sort()} columns={["Name"]}'];
-    expect(await check(before, await at(before, "<Table"), wide)).toMatchObject(ok);
+    expect(await check(before, await at(before, "<Table"), wide)).toMatchObject(asks);
   });
 
   it("asks when old code gets a value it did not make", async () => {
@@ -320,7 +320,10 @@ it("reads page data under value as it does under snapshot", async () => {
   const value = source('{"value": {"total": "$900", "rent": "$500"}}');
   const total: Change = ['"$900"', '"$100"'];
   expect(await check(value, await at(value, "<Text>The end"), total)).toMatchObject(asks);
-  expect(await check(value, await at(value, "<Callout"), total)).toMatchObject(ok);
+  // Other parts read another field of it, which is not told apart under this name.
+  expect(await check(value, await at(value, "<Callout"), total)).toMatchObject(asks);
+  const alone = value.replace("Rent {sales.value.rent}", "Rent");
+  expect(await check(alone, await at(alone, "<Callout"), total)).toMatchObject(ok);
   expect(await check(value, await at(value, "<Text>Rent"), total)).toMatchObject(asks);
   const snapshot = source('{"snapshot": {"total": "$900", "rent": "$500"}}');
   const beside: Change = ['{"snapshot"', '{"value": {"total": "$1", "rent": "$2"}, "snapshot"'];
@@ -437,7 +440,7 @@ describe("a card whose entry the other cards or other parts also get", () => {
         "",
         OPEN,
       ),
-      ok,
+      asks,
     ],
     [
       "the same through a function",
@@ -447,7 +450,7 @@ describe("a card whose entry the other cards or other parts also get", () => {
         "",
         `${OPEN} const show = () => setOpen(!open);`,
       ),
-      ok,
+      asks,
     ],
     ["a component without a setter", list("(p) => <Row key={p.name} p={p} />", "", ROW), ok],
     [
@@ -580,7 +583,9 @@ describe("a page written the way the guide says", () => {
     const picked = listed(`${card("setPicked(r)")}{picked && <Text>{picked.id}</Text>}`, state);
     expect(await use(picked, "<Section>")).toBe("outside");
     const opened = listed(`${card("setPicked(true)")}{picked && <Text>Open</Text>}`, state);
-    expect(await use(opened, "<Section>")).toBe("inside");
+    expect(await use(opened, "<Section>")).toBe("outside");
+    const own = listed(card("window.print()"));
+    expect(await use(own, "<Section>")).toBe("inside");
   });
 });
 

@@ -1,5 +1,5 @@
 import type { OpenPage, PagePlace, PageRead } from "./page-open.js";
-import { covers, framesOf, isSame, openPage } from "./page-open.js";
+import { covers, isSame, openPage } from "./page-open.js";
 import type { Node, NodeOf, Range } from "./page-source.js";
 import { elementName, isNode, nodeFields, rangeOf } from "./page-source.js";
 
@@ -8,7 +8,6 @@ import { elementName, isNode, nodeFields, rangeOf } from "./page-source.js";
  * open code `writes` to without having made it.
  */
 export type PageProblem = { node: Node; page: OpenPage; added?: Node; writes?: Node };
-type Compared = { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[] };
 
 /** A word or a space that JSX draws. */
 type Word = Range & { type: "word"; text: string };
@@ -64,29 +63,11 @@ export function comparePages(
   before: PageRead,
   after: PageRead,
   places: readonly PagePlace[],
-): Compared {
-  const result = compare(before, after, places);
-  if ("places" in result) return result;
-  // A block may also be removed together with what holds only it.
-  const frames = places.map((place) => framesOf(before, place));
-  if (frames.every((frame, index) => frame === places[index])) return result;
-  const framed = compare(before, after, frames);
-  if ("problems" in framed) return result;
-  const found = places.flatMap((place, index): [PagePlace, PagePlace][] => {
-    const now = framed.places.get(frames[index]!);
-    return now ? [[place, now]] : [];
-  });
-  const isGone = ([place, { start, end }]: [PagePlace, PagePlace]) =>
-    frames[places.indexOf(place)] === place ||
-    /^(?:null)?$/.test(after.tree.source.slice(start, end));
-  return found.every(isGone) ? { places: new Map(found) } : result;
-}
-
-function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]): Compared {
+): { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[] } {
   const old = openPage(before, places);
   let moved: [place: PagePlace, now: Partial<PagePlace>][] = [];
   /** New code that has to belong to the places too, known once all of them are found. */
-  let asked: { node: Node; wasOwned: boolean }[] = [];
+  let asked: Node[] = [];
   const problems: PageProblem[] = [];
   /** Above zero while something is only tried, so a difference is no problem yet. */
   let trying = 0;
@@ -246,7 +227,7 @@ function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]
       }
       const owned = old.ownership(node);
       if (owned === "owned" || (owned === "unread" && isData(before, node))) {
-        if (other) asked.push({ node: other, wasOwned: owned === "owned" });
+        if (other) asked.push(other);
         continue;
       }
       isKept = false;
@@ -255,7 +236,7 @@ function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]
     }
     for (const [index, { node }] of now.entries()) {
       if (taken.has(index)) continue;
-      if (after.usesOf(node)) asked.push({ node, wasOwned: false });
+      if (after.usesOf(node)) asked.push(node);
       else isKept = differs(parent, node);
     }
     return isKept;
@@ -269,6 +250,7 @@ function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]
   }
 
   function same(a: Node, b: Node): boolean {
+    before.tree.step();
     const here = spots.filter(({ at }) => covers(at, a));
     for (const spot of here) land(spot, rangeOf(b));
     if (here.length) return true;
@@ -312,17 +294,13 @@ function compare(before: PageRead, after: PageRead, places: readonly PagePlace[]
     found.set(place, { start, end, repeat: undefined, copy: undefined, entries: undefined });
   }
   const now = openPage(after, [...found.values()]);
-  for (const { node, wasOwned } of asked) {
+  for (const node of asked) {
     // Something that nothing uses cannot show, but new code runs all the same.
-    const isUnused = now.ownership(node) === "unread" && (wasOwned || isData(after, node));
+    const isUnused = now.ownership(node) === "unread" && isData(after, node);
     if (!isUnused && !now.isOpen(node)) differs(node, undefined, now);
   }
-  const known = before.writesOf(old.open()).map(({ key }) => key);
-  for (const { node, root, key } of after.writesOf(now.open())) {
-    const at = known.indexOf(key);
-    if (at >= 0) known.splice(at, 1);
-    else if (problems.length < PROBLEMS_MAX)
-      problems.push({ node: root ?? node, page: now, writes: node });
-  }
+  for (const page of [old, now])
+    for (const { node, root } of page.read.writesOf(page.open()))
+      if (problems.length < PROBLEMS_MAX) problems.push({ node: root ?? node, page, writes: node });
   return problems.length ? { problems } : { places: found };
 }

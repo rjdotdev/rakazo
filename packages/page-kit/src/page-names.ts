@@ -1,6 +1,7 @@
 import type { Binding, NodePath, Scope } from "@babel/traverse";
 import { PAGE_KIT_MODULE } from "./components.js";
 import type { Node, NodeOf, PageTree } from "./page-source.js";
+import { isIn, textOf } from "./page-source.js";
 
 /** Loads with the first page read. */
 async function loadTraverse() {
@@ -14,13 +15,20 @@ async function loadTraverse() {
 
 /** Something with a name: a declaration or the page's data, or a property written in one. */
 type Named = { root: Binding | "data"; path: string[] };
-type Read = { path: string[]; node: Node };
+type Read = { path: Key[]; node: Node };
+type Key = string | typeof ANY | typeof EXISTS;
 
 /** Kit names that read an entry of the page's data by the id they are given. */
 const READERS = new Set(["useSource", "useCollection", "WidgetPreview"]);
+/** Hooks whose second argument lists what makes them run again. */
+const WATCHES = /^use(?:Memo|Callback|(?:Layout|Insertion)?Effect)$/;
 const STAMPS = new Set(["SourceStamp"]);
 /** Constants that only give another value a name; code that goes in circles ends there. */
 const MAX_HOPS = 20;
+/** A key worked out as the page runs, which may be any. */
+const ANY = Symbol("any");
+/** Whether something is there at all, which says nothing about its parts. */
+const EXISTS = Symbol("exists");
 
 /** Every name of a page and what reads it. */
 export type PageNames = {
@@ -49,6 +57,12 @@ export const isMember = (node: Node | null | undefined): node is Member =>
 export const isCall = (node: Node | null | undefined): node is Call =>
   node?.type === "CallExpression" || node?.type === "OptionalCallExpression";
 
+/** What a call calls: a function's name, or a method's. */
+export function calleeName(tree: PageTree, call: Node | null | undefined): string {
+  if (!isCall(call)) return "";
+  return (isMember(call.callee) ? memberKey(call.callee) : textOf(tree, call.callee)) ?? "";
+}
+
 /** The name a member or property is read by, when the source says it. */
 export function keyOf(key: Node, computed: boolean): string | undefined {
   if (key.type === "StringLiteral" || key.type === "NumericLiteral") return String(key.value);
@@ -69,9 +83,13 @@ export function propertyValue(object: Node | undefined, key: string): Node | und
   return found?.type === "ObjectProperty" ? found.value : undefined;
 }
 
-/** Where an entry of the page's data keeps what `useSource` gives as `value`. */
-export const valueKeys = (entry: Node | undefined) =>
-  ["value", "snapshot"].filter((key) => propertyValue(entry, key));
+/** The empty list or object that stands in for a value that is not there. */
+export const orNothing = (node: Node, value: Node) =>
+  node.type === "LogicalExpression" &&
+  node.operator !== "&&" &&
+  node.left === value &&
+  ((node.right.type === "ArrayExpression" && !node.right.elements.length) ||
+    (node.right.type === "ObjectExpression" && !node.right.properties.length));
 
 /** The names a pattern gives values to. */
 export function boundNames(pattern: Node | null): string[] {
@@ -145,24 +163,33 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     ...(missed.get(binding) ?? []),
   ];
 
+  /** Whether a hook only watches a value here; what it does with it is read where it does. */
+  const isWatched = ({ parent, parentPath }: NodePath) => {
+    const call = parentPath?.parent;
+    const isList =
+      isCall(call) && call.arguments[1] === parent && parent.type === "ArrayExpression";
+    return isList && WATCHES.test(calleeName(tree, call));
+  };
+
   /** Where a value is read, by property, also under the names constants give to parts of it. */
-  function follow(from: NodePath, given: readonly string[], hops = 0): Read[] {
+  function follow(from: NodePath, given: readonly Key[], hops = 0): Read[] {
     const path = [...given];
     let at = from;
     for (let outer = at.parentPath; outer; outer = at.parentPath) {
-      if (!isMember(outer.node) || outer.node.object !== at.node) break;
-      const key = memberKey(outer.node);
-      if (key === undefined) break;
-      path.push(key);
+      if (isMember(outer.node) && outer.node.object === at.node)
+        path.push(memberKey(outer.node) ?? ANY);
+      else if (!orNothing(outer.node, at.node)) break;
       at = outer;
     }
+    if (isWatched(at)) return [];
+    if (at.parent.type === "UnaryExpression" && at.parent.operator === "!") path.push(EXISTS);
     const end = [{ path, node: at.node }];
     const holder = at.parent;
     if (hops > MAX_HOPS || holder?.type !== "VariableDeclarator" || holder.init !== at.node)
       return end;
     if (at.parentPath?.parent.type !== "VariableDeclaration") return end;
     if (at.parentPath.parent.kind !== "const") return end;
-    const named = (name: string, more: readonly string[]) => {
+    const named = (name: string, more: readonly Key[]) => {
       const binding = at.scope.getBinding(name);
       return binding ? readPaths(binding).flatMap((read) => follow(read, more, hops + 1)) : end;
     };
@@ -199,14 +226,12 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     const id = sourceId(outer.node, path.node);
     if (id === undefined) return [{ path: [], node: path.node }];
     if (!isCall(outer.node)) return [{ path: [id], node: outer.node }];
-    const keys = valueKeys(data ? propertyValue(data, id) : undefined);
+    const holdsValue = propertyValue(data ? propertyValue(data, id) : undefined, "value");
     return follow(outer, [id]).flatMap((read) => {
       if (isStamped(read.node)) return [{ ...read, path: [id, "asOf"] }];
       if (read.path[1] !== "value") return [read];
-      return (keys.length ? keys : ["snapshot"]).map((key) => ({
-        ...read,
-        path: [id, key, ...read.path.slice(2)],
-      }));
+      // `value` wins over `snapshot` when an entry has both, so then all of it counts.
+      return [{ ...read, path: holdsValue ? [id] : [id, "snapshot", ...read.path.slice(2)] }];
     });
   });
   for (const entry of data?.properties ?? [])
@@ -271,10 +296,6 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     }
   }
 
-  const isWithin = (node: Node, outer: Node) => {
-    for (let at: Node | undefined = node; at; at = parents.get(at)) if (at === outer) return true;
-    return false;
-  };
   function usesOf(node: Node, except?: string): Node[] | undefined {
     const things = named(node);
     if (!things.length) return undefined;
@@ -285,13 +306,15 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
           const own = root === "data" && path[1] === "live" ? path.slice(0, 1) : path;
           return readsAt(root).filter(
             (read) =>
-              read.path.every((key, index) => index >= own.length || own[index] === key) &&
+              read.path.every(
+                (key, index) => index >= own.length || key === ANY || own[index] === key,
+              ) &&
               (except === undefined || read.path[own.length] !== except),
           );
         })
         .map((read) => read.node)
         // A function that calls itself is not used by that.
-        .filter((use) => !isWithin(use, node))
+        .filter((use) => !isIn(tree, use, new Set([node])))
     );
   }
 
@@ -308,9 +331,7 @@ export async function readPageNames(tree: PageTree): Promise<PageNames | null> {
     const [thing] = named(node);
     if (!thing) return "";
     const { root, path } = thing;
-    const keys = path.filter(
-      (key, index) => root !== "data" || index !== 1 || !/^(?:snapshot|value)$/.test(key),
-    );
+    const keys = path.filter((key, index) => root !== "data" || index !== 1 || key !== "snapshot");
     return [...(root === "data" ? [] : [root.identifier.name]), ...keys].join(".");
   }
   const readsOf = (node: Node) =>

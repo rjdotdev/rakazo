@@ -3,7 +3,7 @@ import { readPageCards } from "./page-cards.js";
 import type { PageNames } from "./page-names.js";
 import { propertyValue, readPageNames } from "./page-names.js";
 import type { Node, Range } from "./page-source.js";
-import { childNodes, elementName, rangeOf, readPageTree } from "./page-source.js";
+import { childNodes, rangeOf, readPageTree } from "./page-source.js";
 import type { PageWrites } from "./page-writes.js";
 import { readPageWrites } from "./page-writes.js";
 
@@ -44,37 +44,6 @@ export const covers = (range: Range, { start, end }: Pick<Node, "start" | "end">
   range.start < range.end && range.start <= start! && range.end >= end!;
 export const isSame = (a: Range, b: Pick<Node, "start" | "end">) =>
   a.start === b.start && a.end === b.end;
-
-/** Whether something draws nothing: a line break or a comment between blocks. */
-const isBlank = (node: Node) =>
-  node.type === "JSXText"
-    ? !node.value.trim() && node.value.includes("\n")
-    : node.type === "JSXExpressionContainer" && node.expression.type === "JSXEmptyExpression";
-
-/** The outermost thing that holds only this block: a fragment, or the one use of its constant. */
-export function framesOf({ tree, usesOf, isDrawnOnce }: PageRead, place: PagePlace): PagePlace {
-  const { parents, elements } = tree;
-  let frame: Node | undefined = elements.find((node) => isSame(place, node));
-  if (!frame || place.repeat !== undefined || !isDrawnOnce(frame)) return place;
-  for (let outer = parents.get(frame); outer; outer = parents.get(frame)) {
-    if (
-      (outer.type === "JSXFragment" ||
-        (outer.type === "JSXElement" && !elementName(tree, outer))) &&
-      outer.children.every((item) => item === frame || isBlank(item))
-    )
-      frame = outer;
-    else if (outer.type === "VariableDeclarator" && outer.id.type === "Identifier") {
-      const [use, second] = usesOf(outer) ?? [];
-      if (!use || second) break;
-      const holder = parents.get(use)!;
-      const isChild =
-        holder.type === "JSXExpressionContainer" &&
-        /^JSX(?:Element|Fragment)$/.test(parents.get(holder)!.type);
-      frame = isChild ? holder : use;
-    } else break;
-  }
-  return isSame(place, frame) ? place : rangeOf(frame);
-}
 
 export function openPage(read: PageRead, places: readonly PagePlace[]): OpenPage {
   const { parents, data, elements } = read.tree;

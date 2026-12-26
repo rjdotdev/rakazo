@@ -13,8 +13,13 @@ export type PageTree = {
   /** The entries of the page-sources comment, read as an object of the same tree. */
   data: NodeOf<"ObjectExpression"> | null;
   parents: Map<Node, Node>;
+  /** Counts one step of a walk, and throws once all walks of this page took too many. */
+  step: () => void;
   elements: NodeOf<"JSXElement">[];
 };
+
+/** Some 40 times what a page of ordinary parts takes at the largest size: about two seconds. */
+const STEPS_MAX = 10_000_000;
 
 const SKIPPED = new Set(["loc", "range", "extra", "errors", "comments", "tokens"]);
 export const isNode = (value: unknown): value is Node =>
@@ -34,6 +39,14 @@ export function childNodes(node: Node): Node[] {
 }
 
 export const rangeOf = (node: Node): Range => ({ start: node.start!, end: node.end! });
+
+export const textOf = ({ source }: PageTree, { start, end }: Node) => source.slice(start!, end!);
+
+/** Whether a node is one of these or stands in one. */
+export function isIn({ parents }: PageTree, node: Node, outer: ReadonlySet<Node>): boolean {
+  for (let at: Node | undefined = node; at; at = parents.get(at)) if (outer.has(at)) return true;
+  return false;
+}
 
 /** A page's tree, or null when it does not parse. The parser loads with the first page read. */
 export async function readPageTree(source: string): Promise<PageTree | null> {
@@ -59,6 +72,10 @@ export async function readPageTree(source: string): Promise<PageTree | null> {
   } catch {
     return null;
   }
+  let steps = 0;
+  const step = () => {
+    if (++steps > STEPS_MAX) throw new Error("This page takes too long to read.");
+  };
   const parents = new Map<Node, Node>();
   const elements: PageTree["elements"] = [];
   const pending: Node[] = data ? [data, file.program] : [file.program];
@@ -70,14 +87,18 @@ export async function readPageTree(source: string): Promise<PageTree | null> {
     }
   }
   elements.sort((a, b) => a.start! - b.start! || b.end! - a.end!);
-  return { source, file, data, parents, elements };
+  // Every walk climbs, so they are counted there.
+  parents.get = (node) => {
+    step();
+    return Map.prototype.get.call(parents, node);
+  };
+  return { source, file, data, parents, step, elements };
 }
 
 const FRAGMENTS = new Set(["Fragment", "React.Fragment"]);
 
 /** An element's tag; empty for a fragment and for a name no mark can carry. */
-export function elementName({ source }: PageTree, { openingElement }: NodeOf<"JSXElement">) {
-  const { start, end } = openingElement.name;
-  const name = source.slice(start!, end!).replace(/\s/g, "");
+export function elementName(tree: PageTree, { openingElement }: NodeOf<"JSXElement">) {
+  const name = textOf(tree, openingElement.name).replace(/\s/g, "");
   return FRAGMENTS.has(name) || !/^[\w.$]+$/.test(name) ? "" : name;
 }

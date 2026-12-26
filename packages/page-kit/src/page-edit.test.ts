@@ -209,8 +209,10 @@ describe("where the spots stand after a save", () => {
   it("works with a comment on a block and one on something inside it", async () => {
     const section = await spot("<Section");
     const after = SPENDING_PAGE.replace("Up from last month.", "Up a lot.");
-    const check = await checkPageEdit(SPENDING_PAGE, after, [await spot("<Text>Up"), section]);
-    expect(check).toMatchObject({ ok: true, spots: [{ start: section.start }] });
+    const places = [await spot("<Text>Up"), section];
+    expect(await checkPageEdit(SPENDING_PAGE, after, places)).toMatchObject({ ok: true });
+    const now = await followPageSpots([SPENDING_PAGE, after], places);
+    expect(now.map(({ start }) => start)).toEqual([section.start, section.start]);
   });
 });
 
@@ -677,15 +679,15 @@ describe("a block that a component or a condition draws", () => {
     const block = /<Section.*<\/Section>/.exec(source)![0];
     const instead = source.includes(`return ${block}`) || source.includes(`costs = ${block}`);
     const gone = source.replace(block, instead || use !== block ? "null" : "");
+    // The refusal of the next one tells the bot to write this instead.
     if (!use.startsWith("<>")) expect(await checked(source, gone)).toMatchObject({ ok: true });
+    else expect(await checked(source, source.replace(block, "{null}"))).toMatchObject({ ok: true });
     expect(await checked(source, source.replace(block, "<Callout>Paid</Callout>"))).toMatchObject({
       ok: true,
     });
     const removed = source.replace(use, "");
-    // Only what holds nothing but the block goes with it.
-    const ok = use.startsWith("<>") || use === "{costs}";
-    expect(await checked(source, removed)).toMatchObject({ ok });
-    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok });
+    expect(await checked(source, removed)).toMatchObject({ ok: false });
+    if (made) expect(await checked(source, removed.replace(made, ""))).toMatchObject({ ok: false });
     expect(await checked(source, source.replace(use, "<Callout>Paid</Callout>"))).toMatchObject({
       ok: false,
     });

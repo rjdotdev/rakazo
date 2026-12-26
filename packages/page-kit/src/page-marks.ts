@@ -2,7 +2,7 @@ import type { PageMark } from "@rakazo/contracts";
 import { fingerprint } from "./fingerprint.js";
 import { readPageNames } from "./page-names.js";
 import type { PageRead } from "./page-open.js";
-import { readPage, withCards } from "./page-open.js";
+import { withCards } from "./page-open.js";
 import { elementName, rangeOf, readPageTree } from "./page-source.js";
 
 const FIELDS = new Set(["title", "summary"]);
@@ -46,27 +46,30 @@ const flat = (elements: readonly ElementMark[]) =>
 
 export const pageMarks = (read: PageRead) => flat(elementMarks(read));
 
-/** Every place of a page a comment can point at; none when the source does not parse. */
-export async function pageSourceMarks(source: string): Promise<PageMark[]> {
-  const read = await readPage(source);
-  return read ? pageMarks(read) : [];
-}
+/** Every place of a page a comment can point at; none when the page cannot be marked. */
+export const pageSourceMarks = async (source: string): Promise<PageMark[]> =>
+  (await markPageSource(source))?.marks ?? [];
 
 /**
  * The page's marks, and its source with each element carrying its own as an attribute, which the
  * viewer reads back; one drawn from a list also carries what its entry says. Null when the page
- * has nothing to mark. `rest` is waited for between the steps, each of which takes a while on a
- * large page.
+ * has nothing to mark or cannot be read; it then opens without comments. `rest` is waited for
+ * between the steps, each of which takes a while on a large page.
  */
 export async function markPageSource(
   source: string,
   rest: () => Promise<void> = async () => {},
 ): Promise<{ source: string; marks: PageMark[] } | null> {
-  const tree = await readPageTree(source);
-  await rest();
-  const names = tree && (await readPageNames(tree));
-  await rest();
-  const elements = names ? elementMarks(withCards(names)) : [];
+  let elements: ElementMark[];
+  try {
+    const tree = await readPageTree(source);
+    await rest();
+    const names = tree && (await readPageNames(tree));
+    await rest();
+    elements = names ? elementMarks(withCards(names)) : [];
+  } catch {
+    return null;
+  }
   if (!elements.length) return null;
   const text = (attribute: string, mark: PageMark) =>
     ` ${attribute}="${mark.start}:${mark.end}:${mark.hash}:${mark.name}"`;

@@ -13,6 +13,16 @@ it("makes a version once, also when it is opened twice at the same time", async 
   expect(await markedPageCode({ id: "other", source: page("Sail") })).not.toBe(one);
 });
 
+it("gives nothing for a page whose places take too long to find, which then opens without", async () => {
+  const links = Array.from(
+    { length: 800 },
+    (_, i) =>
+      `const C${i} = () => <Section><Text>Hi ${i}</Text>${i ? `<C${i - 1} />` : ""}</Section>;`,
+  );
+  const source = `${links.join("\n")}\n${page("Ship").replace("<Text>", "<C799 /><Text>")}`;
+  expect(await markedPageCode({ id: "long", source })).toBeUndefined();
+});
+
 it("lets other work in between the steps of a large page", async () => {
   await markedPageCode({ id: "warm", source: page("Warm") });
   let turns = 0;

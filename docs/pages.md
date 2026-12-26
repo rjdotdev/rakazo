@@ -36,19 +36,21 @@ the top right, or press Cmd/Ctrl+Shift+C on a computer.
 
 On a phone, tap **Comment**, tap a block, save your comment and send them all from the page.
 
-The bot changes only the parts you picked. When your request needs more than that, the bot says what
-else would change and asks. Answer yes and it goes ahead. It asks before it changes:
+The bot changes only the parts you picked. When it needs more than that, or cannot tell whether other
+parts would change too, it says so and asks. Answer yes and it goes ahead. It asks before it changes:
 
 - numbers, text or data that another part of the page uses too
 - how one card of a list looks, when the same code draws the others. Its own text and numbers
   change without asking when the page shows the whole list once
-- a card of a list that the page filters, sorts, numbers or uses in several places, or a card that
-  hands its entry on, such as to a panel that shows the one you clicked
-- a value in place that the part did not make itself, such as sorting a list without copying it
-- the tool of a live source whose date the page also shows
+- a card of a list that the page filters, sorts, numbers or uses in several places, or a card with
+  a button that does something on the page
+- a part that changes a list, a total or another value in place, instead of making a new one
+- a part inside a component that the page itself defines, such as a frame of its own around a text.
+  Pick the component instead
 - a component's code, or what it is given, when you picked something inside it
-- the frame or condition around a part, or a component around it. The part itself can go without
-  asking
+- the frame, condition or component around a part. The part itself can go without asking
+- the tool of a live source whose date the page also shows
+- the records of a list, when a form, table or button in the part passes them on to the page
 
 A component that the page shows in several places is commented on where it is used, so the others
 stay as they are.

@@ -10,7 +10,7 @@ export const PAGE_EDIT_METADATA = `The user commented on parts of the page, so i
 
 export const PAGE_EDIT_GONE = `The parts the user commented on are no longer on the page, so nothing in it can change in this turn. ${NOT_SAVED} Tell the user the page changed meanwhile.`;
 
-const OR_ASK = "If that cannot do it, tell the user what else would change and ask for a yes.";
+const OR_ASK = "If that cannot do it, tell the user what else may change and ask for a yes.";
 
 /** Why a block that one piece of code draws several times has limits of its own. */
 const COPIES = {
@@ -28,19 +28,12 @@ export function pageEditOutside(problem: {
   inPlace?: readonly string[];
 }): string {
   if (problem.inPlace?.length)
-    return `This code changes a value it did not make, which other parts of the page may show too: ${problem.inPlace.join("; ")}. ${NOT_SAVED} Make a new value in the commented code instead: [...list].sort(...), new Date(day), or in reduce ({ ...all, [key]: value }). ${OR_ASK}`;
-  const shared = problem.shared.length
-    ? [
-        `This changes ${problem.shared.join(", ")}, which other parts of the page use too.`,
-        "Write the new values into the commented code itself.",
-      ]
-    : null;
+    return `This code changes a value in place, and it cannot be told that no other part has it: ${problem.inPlace.join("; ")}. ${NOT_SAVED} Make a new value in the commented code instead: [...list].sort(...), new Date(day), or in reduce ({ ...all, [key]: value }). ${OR_ASK}`;
+  if (problem.copies) return `${NOT_SAVED} ${COPIES[problem.copies]}`;
+  if (problem.shared.length)
+    return `It cannot be told that only the commented parts use ${problem.shared.join(", ")}. ${NOT_SAVED} Write the new values into the commented code itself. ${OR_ASK}`;
   const what = problem.outside.length ? `: ${problem.outside.join("; ")}` : "";
-  const [reason, advice] = shared ?? [
-    `This changes the page outside the parts the user commented on${what}.`,
-    "Change only commentedSpots and commentedValues: write new values there instead of changing what is handed in, and put null in place of a block to remove.",
-  ];
-  return `${reason} ${NOT_SAVED} ${problem.copies ? COPIES[problem.copies] : `${advice} ${OR_ASK}`}`;
+  return `It cannot be told that this changes nothing outside the parts the user commented on${what}. ${NOT_SAVED} Change only commentedSpots and commentedValues: write new values there instead of changing what is handed in, and put null in place of a block to remove, leaving what holds it. ${OR_ASK}`;
 }
 
 export function pageEditSharedImage(name: string): string {
@@ -48,5 +41,5 @@ export function pageEditSharedImage(name: string): string {
 }
 
 export function pageEditSharedLists(names: readonly string[]): string {
-  return `The page also shows ${names.join(", ")} outside the parts the user commented on, so its records stay as they are in this turn. ${NOT_SAVED} Change the commented part itself. ${OR_ASK}`;
+  return `It cannot be told that only the commented parts use ${names.join(", ")}, so its records stay as they are in this turn. ${NOT_SAVED} Change the commented part itself. ${OR_ASK}`;
 }
