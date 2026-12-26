@@ -39,6 +39,10 @@ jobs:
     # EAS builds with Xcode 27 (eas.json), and the app needs the iOS 27 SDK. GitHub's macos-26 image
     # tops out at Xcode 26; the xcode-27 image is GitHub's hosted macOS image with Xcode 27.
     runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [resign, build]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -54,13 +58,43 @@ jobs:
           major="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]; exit}')"
           test "${major:-0}" -ge 27 || { echo "::error::Xcode $major is too old: the app needs the iOS 27 SDK"; exit 1; }
       - name: Fetch the app built by the earlier run
+        if: matrix.mode == 'resign'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 51951489291 -n ios-UNSIGNED-simulator-093a5f80c6d285f30399b877a3d6c4a52dfb2522 -D "$RUNNER_TEMP/app"
           mkdir -p "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
           ditto -x -k "$RUNNER_TEMP/app/ios-simulator-unsigned.zip" "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
-          pnpm --filter @rakazo/db generate
+          app="$(ls -d "$RUNNER_TEMP"/ios-derived-data/Build/Products/Release-iphonesimulator/*.app)"
+          cat > "$RUNNER_TEMP/ent.plist" <<'P'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+          <key>application-identifier</key><string>FAKETEAMID.com.rakazo.app</string>
+          <key>keychain-access-groups</key><array><string>FAKETEAMID.com.rakazo.app</string></array>
+          </dict></plist>
+          P
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/ent.plist" "$app"
+          codesign -d --entitlements - "$app"
+      - name: Generate the iOS project
+        if: matrix.mode == 'build'
+        run: pnpm --filter @rakazo/mobile exec expo prebuild --platform ios --clean
+        env:
+          CI: "1"
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
+      - name: Build for the Simulator, signed to run locally
+        if: matrix.mode == 'build'
+        env:
+          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          workspace="$(ls -d ./*.xcworkspace | head -1)"
+          scheme="$(basename "$workspace" .xcworkspace)"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/ios-derived-data" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
+      - name: Generate the database client
+        run: pnpm --filter @rakazo/db generate
       - name: Capture the menus on an iPhone simulator
         env:
           TAP_IOS: "1"
@@ -86,13 +120,14 @@ jobs:
           app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
           xcrun simctl install "$udid" "$app"
           sleep 60
+          xcrun simctl spawn "$udid" log stream --style compact --predicate 'process == "Rakazo"' > "$RUNNER_TEMP/app.log" 2>&1 &
           ./node_modules/.bin/tsx packages/testkit/src/screenshots/mobile-screenshots.ts
       - name: Keep simulator logs
         if: always()
-        run: cp "$RUNNER_TEMP/capture.log" "$RUNNER_TEMP/pg.log" test-report/mobile-screenshots/ || true
+        run: cp "$RUNNER_TEMP/capture.log" "$RUNNER_TEMP/pg.log" "$RUNNER_TEMP/app.log" test-report/mobile-screenshots/ || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ios-tap-menu-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ios-tap-menu-${{ matrix.mode }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: test-report/mobile-screenshots
           retention-days: 7
