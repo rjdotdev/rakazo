@@ -166,21 +166,24 @@ const TITLE_BOX: Box = { x: 60, y: 36, w: 840, h: 84 };
 const BODY_BOX: Box = { x: 60, y: 144, w: 840, h: 348 };
 const LEFT_BOX: Box = { ...BODY_BOX, w: 405 };
 const RIGHT_BOX: Box = { ...BODY_BOX, x: 495, w: 405 };
-/** For little, normal and much text. */
-const BODY_SIZES = [
+/** For little, normal and much text: slides of one group share a size. */
+const LIST_SIZES = [
   [28, 26, 24],
   [22, 20],
   [18, 16],
 ];
 const TABLE_SIZES = [
-  [24, 22, 20, 18, 16],
+  [24, 22, 20],
+  [18, 16],
   [14, 12],
 ];
 /** The most a row grows when its table leaves space. */
 const ROW_SPARE = 24;
 /** Little text fills the slide as panels, each with a bar at its starting edge. */
-const PANEL = { rows: 4, gap: 16, bar: 6, margin: { x: 28, y: 10 }, sizes: [36, 32, 28, 24] };
+const PANEL = { rows: 4, gap: 16, bar: 6, margin: { x: 28, y: 10 }, sizes: [[36, 32, 28, 24]] };
 export const CELL_MARGIN = { x: 8, y: 5 };
+const TOO_WIDE =
+  "one word is wider than its box, so shorten it; for a web address, name the site here and put the address in the notes";
 const rowHeight = (lines: number, size: number) => lines * lineHeight(size) + 2 * CELL_MARGIN.y;
 
 /**
@@ -198,9 +201,15 @@ export function placeDeck({ style, colors: chosen, slides }: Deck): {
     Math.min(contrast(colors.ink, colors.background), contrast(colors.ink, colors.panel)) < READABLE
   )
     problems.push("The text color is too close to the background: choose a darker or lighter one.");
-  const panels: TextShape[] = [];
-  const placed = slides.map((slide, index) => {
+  const bodies = placeBodies(slides, colors);
+  let rtl = false;
+  const placed = slides.map((slide, index): PlacedSlide => {
     const shapes: DeckShape[] = [];
+    const finish = (background: string) => {
+      // A slide without letters runs like the one before it.
+      rtl = readsFromRight(shapes) ?? rtl;
+      return { background, rtl, shapes: rtl ? shapes.map(mirror) : shapes };
+    };
     const problem = (part: string, advice: string) =>
       problems.push(`Slide ${index + 1}: the ${part} does not fit; ${advice}.`);
     const text = (
@@ -223,7 +232,7 @@ export function placeDeck({ style, colors: chosen, slides }: Deck): {
         problem(
           part,
           fit.whole === texts.length
-            ? "one word is wider than its box, so shorten that word"
+            ? TOO_WIDE
             : `${
                 fit.whole
                   ? `only the first ${fit.whole} of its ${texts.length} bullets fit`
@@ -256,7 +265,7 @@ export function placeDeck({ style, colors: chosen, slides }: Deck): {
         const box = { x: 80, y: plain ? 360 : 332, w: 660, h: 92 };
         text("text", box, [slide.text], [32, 28, 24, 20, 18], { color: colors[inks.muted] });
       }
-      return { background: plain ? colors.panel : colors[cover.background], shapes };
+      return finish(plain ? colors.panel : colors[cover.background]);
     }
 
     shapes.push({ kind: "rect", ...mark, color: colors.accent });
@@ -265,48 +274,69 @@ export function placeDeck({ style, colors: chosen, slides }: Deck): {
       color: colors.ink,
       align: "middle",
     });
-    if (slide.layout === "table") {
-      const table = placeTable(slide.rows, colors, TABLE_SIZES.flat());
-      if (table) shapes.push(table);
-      else
-        problem(
-          "table",
-          `${DECK_MAX_ROWS} rows fit, header included, if every cell takes one line, so shorten its cells, use fewer columns or continue on another slide`,
-        );
-      return { background: colors.background, shapes };
-    }
-
-    const lists = columnsOf(slide);
-    const filled = placePanels(lists, colors);
-    if (filled) {
-      panels.push(...filled.texts);
-      shapes.push(...filled.boxes, ...filled.texts);
-    } else
-      for (const { part, box, bullets, advice } of lists)
-        text(part, box, bullets, BODY_SIZES.flat(), { color: colors.ink, bulleted: true, advice });
+    const body = bodies[index];
+    if (body) shapes.push(...body);
+    else if (slide.layout === "table")
+      problem(
+        "table",
+        hasWideWord(slide.rows)
+          ? TOO_WIDE
+          : `${DECK_MAX_ROWS} rows fit, header included, if every cell takes one line, so shorten its cells, use fewer columns or continue on another slide`,
+      );
+    else
+      for (const { part, box, bullets, advice } of columnsOf(slide))
+        text(part, box, bullets, LIST_SIZES.at(-1)!.slice(-1), {
+          color: colors.ink,
+          bulleted: true,
+          advice,
+        });
     if (slide.layout === "picture") {
       const box = slide.bullets ? RIGHT_BOX : BODY_BOX;
       shapes.push({ kind: "picture", ...box, name: slide.picture });
     }
-    return { background: colors.background, shapes };
+    return finish(colors.background);
   });
-  const size = Math.min(...panels.map((panel) => panel.size));
-  for (const panel of panels)
-    Object.assign(panel, fitText(wholeTexts(panel), panel, [size], panel));
-  evenOutBullets(placed.map(({ shapes }) => shapes));
-  evenOutTables(
-    placed.flatMap(({ shapes }) => shapes),
-    colors,
-  );
-  let rtl = false;
-  return {
-    slides: placed.map(({ background, shapes }) => {
-      // A slide without letters runs like the one before it.
-      rtl = readsFromRight(shapes) ?? rtl;
-      return { background, rtl, shapes: rtl ? shapes.map(mirror) : shapes };
+  return { slides: placed, problems };
+}
+
+/** What is below the title at every size it fits in, largest first, and the sizes to choose from. */
+type Body = { sizes: number[][]; fits: Map<number, DeckShape[]> };
+
+function fitting<T>(sizes: number[][], place: (size: number) => T | undefined): Map<number, T> {
+  return new Map(
+    sizes.flat().flatMap((size) => {
+      const placed = place(size);
+      return placed ? [[size, placed] as const] : [];
     }),
-    problems,
-  };
+  );
+}
+
+/**
+ * The shapes below each slide's title; undefined where they do not fit. Panels, lists and tables
+ * with about as much text each share one size, so it does not change from slide to slide.
+ */
+function placeBodies(slides: Deck["slides"], colors: Palette): (DeckShape[] | undefined)[] {
+  const tables = tableBodies(slides, colors);
+  const bodies = slides.map((slide): Body | undefined => {
+    if (slide.layout === "title" || slide.layout === "section") return undefined;
+    if (slide.layout === "table") return tables.get(slide);
+    const lists = columnsOf(slide);
+    const panels = fitting(PANEL.sizes, (size) => placePanels(lists, colors, size));
+    if (panels.size) return { sizes: PANEL.sizes, fits: panels };
+    return {
+      sizes: LIST_SIZES,
+      fits: fitting(LIST_SIZES, (size) => placeLists(lists, colors, size)),
+    };
+  });
+  const largest = (body: Body | undefined) => body?.fits.keys().next().value ?? 0;
+  return bodies.map((body) => {
+    const group = body?.sizes.find((sizes) => sizes.includes(largest(body))) ?? [];
+    const alike = bodies.filter(
+      (other) => other?.sizes === body?.sizes && group.includes(largest(other)),
+    );
+    const shared = group.find((size) => alike.every((other) => other!.fits.has(size)));
+    return body?.fits.get(shared ?? largest(body));
+  });
 }
 
 type List = { part: string; box: Box; bullets: string[]; advice?: string };
@@ -326,95 +356,71 @@ function columnsOf(
   return [{ part: "bullet list", box: BODY_BOX, bullets: slide.bullets, advice }];
 }
 
-/** A few short bullets as panels that fill their columns; undefined when they do not fit so. */
-function placePanels(
-  lists: List[],
-  colors: Palette,
-): { boxes: DeckShape[]; texts: TextShape[] } | undefined {
+/** A few short bullets as panels that fill their columns. */
+function placePanels(lists: List[], colors: Palette, size: number): DeckShape[] | undefined {
   const rows = Math.max(1, ...lists.map(({ bullets }) => bullets.length));
   if (rows > PANEL.rows) return undefined;
   const h = Math.floor((BODY_BOX.h - PANEL.gap * (rows - 1)) / rows);
-  const cells = lists.flatMap(({ box, bullets }) =>
-    bullets.map((text, row) => ({ text, box: { ...box, y: box.y + row * (h + PANEL.gap), h } })),
-  );
   const { x, y } = PANEL.margin;
-  for (const size of PANEL.sizes) {
-    const texts = cells.flatMap(({ text, box }): TextShape[] => {
+  const boxes: DeckShape[] = [];
+  const texts: DeckShape[] = [];
+  for (const { box: column, bullets } of lists)
+    for (const [row, text] of bullets.entries()) {
+      const box = { ...column, y: column.y + row * (h + PANEL.gap), h };
       const inside = { x: box.x + x, y: box.y + y, w: box.w - 2 * x, h: box.h - 2 * y };
       const fit = fitText([text], inside, [size], {});
-      if ("most" in fit) return [];
+      if ("most" in fit) return undefined;
+      boxes.push(
+        { kind: "rect", ...box, color: colors.panel },
+        { kind: "rect", ...box, w: PANEL.bar, color: colors.accent },
+      );
       const look = { bold: false, bulleted: false, align: "middle" as const, color: colors.ink };
-      return [{ kind: "text", ...inside, ...fit, ...look }];
-    });
-    if (texts.length < cells.length) continue;
-    const boxes = cells.flatMap(({ box }): DeckShape[] => [
-      { kind: "rect", ...box, color: colors.panel },
-      { kind: "rect", ...box, w: PANEL.bar, color: colors.accent },
-    ]);
-    return { boxes, texts };
-  }
-  return undefined;
-}
-
-const wholeTexts = (shape: TextShape) => shape.paragraphs.map(({ text }) => text);
-
-/**
- * Slides with about as much text share one size, so it does not change from slide to slide.
- * Columns side by side keep their bullets level.
- */
-function evenOutBullets(slides: DeckShape[][]) {
-  const lists = slides
-    .map((shapes) =>
-      shapes.flatMap((shape) => (shape.kind === "text" && shape.bulleted ? [shape] : [])),
-    )
-    .filter((columns) => columns.length);
-  const smallest = (columns: { size: number }[]) => Math.min(...columns.map(({ size }) => size));
-  for (const sizes of BODY_SIZES) {
-    const alike = lists.filter((columns) => sizes.includes(smallest(columns)));
-    const size = Math.min(...alike.map(smallest));
-    for (const columns of alike) {
-      for (const column of columns)
-        Object.assign(column, fitText(wholeTexts(column), column, [size], column));
-      const gap = Math.min(...columns.map((column) => column.gap));
-      for (const column of columns) column.gap = gap;
+      texts.push({ kind: "text", ...inside, ...fit, ...look });
     }
-  }
+  return [...boxes, ...texts];
 }
 
-/**
- * Tables with the same header are one table over several slides, so they share their column widths
- * and size. Others with about as much text share a size too. Rows grow into space left over.
- */
-function evenOutTables(shapes: DeckShape[], colors: Palette) {
-  const tables = shapes.flatMap((shape) =>
-    shape.kind === "table"
-      ? [{ shape, rows: shape.rows.map(({ cells }) => cells.map(({ text }) => text)) }]
-      : [],
+/** The bullet lists of a slide, side by side with their bullets level. */
+function placeLists(lists: List[], colors: Palette, size: number): DeckShape[] | undefined {
+  const look = { bold: false, bulleted: true, align: "top" as const, color: colors.ink };
+  const shapes: TextShape[] = [];
+  for (const { box, bullets } of lists) {
+    const fit = fitText(bullets, box, [size], look);
+    if ("most" in fit) return undefined;
+    shapes.push({ kind: "text", ...box, ...fit, ...look });
+  }
+  const gap = Math.min(...shapes.map((shape) => shape.gap));
+  return shapes.map((shape) => ({ ...shape, gap }));
+}
+
+type TableSlide = Extract<Deck["slides"][number], { layout: "table" }>;
+
+/** Tables with the same header are one over several slides: they share column widths and size. */
+function tableBodies(slides: Deck["slides"], colors: Palette): Map<TableSlide, Body> {
+  const tables = slides.filter((slide) => slide.layout === "table");
+  const headerOf = ({ rows }: TableSlide) => JSON.stringify(rows[0]);
+  return new Map(
+    [...new Set(tables.map(headerOf))].flatMap((header) => {
+      const parts = tables.filter((table) => headerOf(table) === header);
+      const widths = columnWidths(parts.flatMap(({ rows }) => rows));
+      const together = fitting(TABLE_SIZES, (size) => {
+        const placed = parts.flatMap(({ rows }) => placeTable(rows, colors, size, widths) ?? []);
+        return placed.length === parts.length ? placed : undefined;
+      });
+      return parts.map((part, index): [TableSlide, Body] => [
+        part,
+        {
+          sizes: TABLE_SIZES,
+          fits: together.size
+            ? new Map([...together].map(([size, placed]) => [size, [placed[index]!]]))
+            : fitting(TABLE_SIZES, (size) => {
+                const alone = placeTable(part.rows, colors, size, columnWidths(part.rows));
+                return alone && [alone];
+              }),
+        },
+      ]);
+    }),
   );
-  const share = (alike: typeof tables, sizes: number[], widths?: number[]) => {
-    const placed = sizes
-      .map((size) =>
-        alike.map(({ shape, rows }) => placeTable(rows, colors, [size], widths ?? shape.colW)),
-      )
-      .find((all) => all.every(Boolean));
-    if (placed)
-      for (const [index, { shape }] of alike.entries()) Object.assign(shape, placed[index]);
-  };
-  const headerOf = ({ rows }: (typeof tables)[number]) => JSON.stringify(rows[0]);
-  for (const header of new Set(tables.map(headerOf))) {
-    const parts = tables.filter((table) => headerOf(table) === header);
-    share(parts, TABLE_SIZES.flat(), columnWidths(parts.flatMap(({ rows }) => rows)));
-  }
-  for (const sizes of TABLE_SIZES)
-    share(
-      tables.filter(({ shape }) => sizes.includes(shape.size)),
-      sizes,
-    );
-  for (const { shape } of tables) {
-    const spare = Math.min(ROW_SPARE, Math.floor((BODY_BOX.h - shape.h) / shape.rows.length));
-    for (const row of shape.rows) row.h += spare;
-    shape.h += spare * shape.rows.length;
-  }
 }
 
 /** Where a picture sits in its box: whole and centered. */
@@ -436,39 +442,56 @@ function columnWidths(rows: string[][]): number[] {
   );
 }
 
+/** The width of a cell's text. */
+const cellWidth = (column: number) => column - 2 * CELL_MARGIN.x;
+
+function hasWideWord(rows: string[][]): boolean {
+  const widths = columnWidths(rows).map((width) => cellWidth(width) * CHECKED_WIDTH);
+  const smallest = TABLE_SIZES.at(-1)!.at(-1)!;
+  return rows.some((row, index) =>
+    row.some((text, column) => wrapText(text, widths[column]!, smallest, index === 0).tooWide),
+  );
+}
+
+/** Its rows grow into space left over. */
 function placeTable(
   rows: string[][],
   colors: Palette,
-  sizes: number[],
-  colW = columnWidths(rows),
+  size: number,
+  colW: number[],
 ): TableShape | undefined {
-  for (const size of sizes) {
-    let tooWide = false;
-    let spareLines = false;
-    const placed = rows.map((row, index) => {
-      const bold = index === 0;
-      let most = 1;
-      const cells = row.map((text, column) => {
-        const width = colW[column]! - 2 * CELL_MARGIN.x;
-        const checked = wrapText(text, width * CHECKED_WIDTH, size, bold);
-        tooWide ||= checked.tooWide;
-        most = Math.max(most, checked.lines.length);
-        const { lines } = wrapText(text, width, size, bold);
-        spareLines ||= lines.length < checked.lines.length;
-        return {
-          text,
-          lines,
-          bold,
-          color: bold ? colors.onAccent : colors.ink,
-          fill: bold ? colors.accent : index % 2 ? colors.panel : colors.background,
-        };
-      });
-      return { h: rowHeight(most, size), cells };
+  let tooWide = false;
+  let spareLines = false;
+  const placed = rows.map((row, index) => {
+    const bold = index === 0;
+    let most = 1;
+    const cells = row.map((text, column) => {
+      const width = cellWidth(colW[column]!);
+      const checked = wrapText(text, width * CHECKED_WIDTH, size, bold);
+      tooWide ||= checked.tooWide;
+      most = Math.max(most, checked.lines.length);
+      const { lines } = wrapText(text, width, size, bold);
+      spareLines ||= lines.length < checked.lines.length;
+      return {
+        text,
+        lines,
+        bold,
+        color: bold ? colors.onAccent : colors.ink,
+        fill: bold ? colors.accent : index % 2 ? colors.panel : colors.background,
+      };
     });
-    const h = placed.reduce((sum, row) => sum + row.h, 0);
-    // Large text is not worth a row with an empty line kept for a wider font.
-    if (!tooWide && h <= BODY_BOX.h && !(spareLines && size > 16))
-      return { kind: "table", ...BODY_BOX, h, size, colW, rows: placed };
-  }
-  return undefined;
+    return { h: rowHeight(most, size), cells };
+  });
+  const height = placed.reduce((sum, row) => sum + row.h, 0);
+  // Large text is not worth a row with an empty line kept for a wider font.
+  if (tooWide || height > BODY_BOX.h || (spareLines && size > 16)) return undefined;
+  const spare = Math.min(ROW_SPARE, Math.floor((BODY_BOX.h - height) / rows.length));
+  return {
+    kind: "table",
+    ...BODY_BOX,
+    h: height + spare * rows.length,
+    size,
+    colW,
+    rows: placed.map((row) => ({ ...row, h: row.h + spare })),
+  };
 }

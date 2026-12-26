@@ -102,7 +102,9 @@ describe("placeDeck", () => {
     const [small, more] = [table("Item", "Soil", 3), table("Part", "Soil", 11)];
     const full = table("Task", "Open and close on time. ".repeat(4), 9);
     expect([sizes(small), sizes(more), sizes(full)]).toEqual([[24], [16], [12]]);
-    expect(sizes(small, more, full)).toEqual([16, 16, 12]);
+    expect(sizes(small, more, full)).toEqual([24, 16, 12]);
+    const wider = table("Size", "Soil", 9);
+    expect([sizes(wider), sizes(small, wider)]).toEqual([[22], [22, 22]]);
   });
 
   it("shows a table split over two slides in one size and with the same columns", () => {
@@ -164,6 +166,14 @@ describe("placeDeck", () => {
   });
 
   it("refuses a single word wider than its box", () => {
+  it("says where a web address too long for its box can go", () => {
+    const address = `https://example.test/${"garden".repeat(20)}`;
+    expect(place(bullets(address), table("Item", address, 3)).problems).toEqual([
+      expect.stringMatching(/the bullet list .* put the address in the notes/),
+      expect.stringMatching(/the table .* put the address in the notes/),
+    ]);
+  });
+
     expect(place(bullets("x".repeat(200), 1)).problems).toEqual([
       expect.stringContaining("one word is wider than its box"),
     ]);

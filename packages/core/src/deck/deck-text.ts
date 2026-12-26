@@ -86,12 +86,18 @@ const PUNCTUATION: Record<string, number> = {
   ß: 611,
 };
 
+/** Vowel signs that stand beside their letter in scripts with wide letters, and a keycap emoji. */
+const WIDE_MARK =
+  /\u20e3|(?=\p{Mc})[\p{Script=Tamil}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Myanmar}]/u;
+
 /** About the width of the drawn text; fitText keeps spare width for the difference. */
 export function textWidth(text: string, size: number, bold: boolean): number {
   // NFD splits accents off their letter, and a Korean syllable into letters whose first counts for
   // the whole.
   const chars = Array.from(text.normalize("NFD")).filter(
-    (char) => !/[\p{Mark}\p{Default_Ignorable_Code_Point}\u1160-\u11ff]/u.test(char),
+    (char) =>
+      WIDE_MARK.test(char) ||
+      !/[\p{Mark}\p{Default_Ignorable_Code_Point}\u1160-\u11ff]/u.test(char),
   );
   const width = chars.reduce(
     (sum, char, index) => sum + charWidth(char, chars[index + 1], bold),
@@ -110,6 +116,7 @@ function charWidth(char: string, next: string | undefined, bold: boolean): numbe
   const table = WIDTHS.findLast(({ first }) => first <= code);
   const known = table?.[bold ? "bold" : "regular"][code - table.first] ?? PUNCTUATION[char];
   if (known) return known;
+  if (WIDE_MARK.test(char)) return 700;
   if (/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hebrew}\p{Script=Arabic}]/u.test(char))
     return 700;
   return /\p{Extended_Pictographic}/u.test(char) ? 1400 : 1000;
