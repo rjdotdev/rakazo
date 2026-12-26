@@ -109,19 +109,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           : [];
         if (origin && !options.progress && steering.every(steeringAllowsExternalDelivery)) {
           if (origin.thread.externalConversationId) {
-            if (terminal) {
-              const external = await this.deps.prisma.externalMessage.findUnique({
-                where: { runId: origin.id },
-                select: {
-                  id: true,
-                  replyThreadId: true,
-                  externalConversation: { select: { provider: true, conversationId: true } },
-                },
-              });
-              if (external) {
-                const lane = await this.recordDelegatedReply(run, external);
-                if (lane) lanes.push(lane);
-              }
+            const external = await this.deps.prisma.externalMessage.findUnique({
+              where: { runId: origin.id },
+              include: { externalConversation: true },
+            });
+            if (external) {
+              const lane = terminal
+                ? await this.recordDelegatedReply(run, external)
+                : await this.recordTeamChatAsks({ ...run, externalMessage: external });
+              if (lane) lanes.push(lane);
             }
           } else if (origin.trigger === "messaging") {
             const source = origin.sourceMessage
@@ -727,7 +723,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const lane = { identityId: null, threadId };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       // The run the message started holds it while it records, so a final reply that claims it
-      // comes after; once answered there is nothing left to ask. A helper outlives that reply.
+      // comes after; once answered there is nothing left to ask. A helper and the turn that brings
+      // its result outlive that reply.
       if (message.runId === run.id) {
         const open = await tx.externalMessage.updateMany({
           where: { id: message.id, status: "running" },

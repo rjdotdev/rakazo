@@ -1669,6 +1669,109 @@ describe("independent subagent delivery", () => {
     expect(sent()).toEqual(all);
   });
 
+  describe("the turn that brings a helper's result, in a team chat", () => {
+    const image = (id: string, artifactId: string) => ({
+      id,
+      blocks: [{ kind: "image", artifactId, name: `${artifactId}.png` }],
+    });
+    const ask = (id: string, more: object = {}) => ({
+      id,
+      blocks: [{ kind: "ask", text: "Which look?", status: "pending", ...more }],
+    });
+    function resultRun(...replies: Reply[]) {
+      const t = delegated();
+      Object.assign(t.prisma.run, {
+        findFirst: vi.fn(async () => ({
+          id: "parent",
+          status: "completed",
+          trigger: "messaging",
+          sourceMessage: { blocks: [] },
+          thread: { externalConversationId: "conv-1" },
+        })),
+      });
+      t.world.externalMessages.push({
+        id: "em-1",
+        runId: "parent",
+        kind: "direct",
+        // The first turn has answered already.
+        status: "delivered",
+        replyThreadId: "1700.1",
+        externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+      });
+      for (const id of ["found", "sample", "deck"])
+        t.world.artifacts.push({
+          ...{ id, spaceId: "ws-1", userId: "user-1", name: `${id}.png` },
+          ...{ mimeType: "image/png", storageKey: id },
+        });
+      t.world.messages = t.world.messages.filter(({ id }) => id !== "result-message");
+      const say = (...more: Reply[]) => {
+        for (const reply of more) addReply(t.world, "run-1", reply);
+      };
+      const deliver = async (status: string) => {
+        t.world.runs[0]!.status = status;
+        if (status === "completed")
+          t.world.events.push({
+            ...{ id: "completion", type: "run.completed", runId: "run-1" },
+            payload: { explicitSilence: false },
+          });
+        await t.delivery.deliverRun("run-1");
+        await t.delivery.deliverRun("run-1");
+        return t.world.outbound.map((row) =>
+          row.idempotencyKey
+            .replace("external-message:em-1:", "")
+            .replace("team-chat-run:run-1", "result"),
+        );
+      };
+      const answer = (id: string) => {
+        const block = t.world.messages.find((message) => message.id === id)!.blocks[0];
+        Object.assign(block as object, { status: "answered", answer: "Clean" });
+      };
+      say(...replies);
+      return { t, say, deliver, answer };
+    }
+
+    it("sends its files and each question once, then only what is new", async () => {
+      const { t, say, deliver, answer } = resultRun(
+        image("m-1", "found"),
+        image("m-2", "sample"),
+        ask("m-3"),
+      );
+      const asked = ["file:found", "file:sample", "ask:m-3"];
+      expect(await deliver("waiting_input")).toEqual(asked);
+      answer("m-3");
+      say(ask("m-4"));
+      expect(await deliver("waiting_input")).toEqual([...asked, "ask:m-4"]);
+      answer("m-4");
+      say(image("m-5", "deck"), text("m-6", "Here it is."));
+      expect(await deliver("completed")).toEqual([...asked, "ask:m-4", "result", "file:deck"]);
+      expect(t.world.outbound.find((row) => row.idempotencyKey.endsWith("run:run-1"))?.body).toBe(
+        "Here it is.",
+      );
+    });
+
+    it("sends no file with an approval, only with the reply", async () => {
+      const { say, deliver, answer } = resultRun(
+        image("m-1", "found"),
+        ask("m-2", { approvalEffectId: "e-1" }),
+      );
+      expect(await deliver("waiting_input")).toEqual(["ask:m-2"]);
+      answer("m-2");
+      say(text("m-3", "Done."));
+      expect(await deliver("completed")).toEqual(["ask:m-2", "result", "file:found"]);
+    });
+
+    it.each([
+      ["failed", ["result"]],
+      ["cancelled", []],
+    ])("adds only the usual notice once it has %s after a question", async (status, notice) => {
+      const { say, deliver } = resultRun(image("m-1", "sample"), ask("m-2"));
+      const asked = await deliver("waiting_input");
+      say(image("m-3", "deck"));
+      expect(await deliver(status)).toEqual([...asked, ...notice]);
+      expect(asked).toEqual(["file:sample", "ask:m-2"]);
+    });
+  });
+
   it("returns a helper result to the originating direct chat", async () => {
     const t = delegated();
     await t.delivery.deliverRun("run-1");
