@@ -29,6 +29,7 @@ describe("createExternalConversationRepos", () => {
         teamChatAmbientEnabled: true,
         teamChatRules: "Ping on dates",
         automatedSenderPolicies: {},
+        externalKey: "inst-1:C1",
         updatedAt: new Date("2026-09-01T00:00:00.000Z"),
         thread: {
           id: "thread-1",

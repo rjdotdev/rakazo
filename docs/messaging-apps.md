@@ -61,6 +61,14 @@ every space you belong to are listed with their space), then
 another bot. To have one channel answered by a different bot, open that channel's **Settings** and
 pick its **Bot**. **Change bot** moves only the channels answering as the workspace's current bot.
 
+To let everyone in a channel reach their own bot, open that channel's **Settings** and set **Bot** to
+**Each person's own bot**. Whoever used **Link DMs** in the same workspace and mentions the bot there
+then gets their own bot, with its memory and tools, and everyone in the channel can read its answer.
+Their later replies in that thread go to it without a mention, also in a channel set to **Mentions
+only**, and it decides whether to answer. People who have not linked a bot get the channel's bot as
+before. Each person finds their own conversation in **Settings → Messaging** under **Conversations**,
+named after the channel and their bot.
+
 The bot uses its memory and notes only for your own messages: the Slack account that connected the
 workspace or linked its DMs. It answers anyone else in the workspace, including guests and other
 apps, the way it answers a group chat. When a bot answering in a Slack channel needs approval, it

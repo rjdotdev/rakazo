@@ -13,6 +13,7 @@ import {
   MessagingDelivery,
   TeamChat,
   teamChatMirrorLeaseKey,
+  toTeamChatInbound,
 } from "@rakazo/adapters";
 import { deferred as held } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
@@ -20,15 +21,19 @@ import {
   asSystem,
   contentEncryptionOf,
   createDb,
+  createExternalConversationRepos,
   createPool,
   heldLeases,
   OUTBOUND_KEY_SCOPE,
   provisionMessagingIdentity,
   runAsSystem,
   sendUserMessage as sendUserMessageTo,
+  teamChatRunClientNonce,
+  teamChatRunFromOwner,
 } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { wakeMessageRoutines } from "./messaging-routine-wakes.js";
+import { workspaceChannelBot } from "./messaging-runtime.js";
 import { TeamChatBridge } from "./team-chat-bridge.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -588,5 +593,404 @@ describePostgres("team chat engagement through Graphile jobs (PostgreSQL)", () =
       question: question.status,
       run: continued.includes(question.runId!),
     }).toEqual({ judged: 1, morning: "ignored", question: "running", run: true });
+  });
+
+  describe("in a channel that gives each person their own bot", () => {
+    const workspaceId = `T-${randomUUID()}`;
+    const installationId = randomUUID();
+    const channelKey = `${installationId}:C1`;
+    const people: Array<Awaited<ReturnType<typeof provisionMessagingIdentity>>> = [];
+    let channelId: string;
+
+    /** Someone with their own account and bot, who linked this workspace unless told otherwise. */
+    async function person(link: { installationId?: string | null; botId?: string } = {}) {
+      const from = `${workspaceId}:U${people.length}`;
+      const linked = await runAsSystem("personal bot fixture", () =>
+        provisionMessagingIdentity(system, { provider: "slack", address: from }),
+      );
+      people.push(linked);
+      await system.messagingIdentity.update({
+        where: { provider_address: { provider: "slack", address: from } },
+        data: { installationId, ...link },
+      });
+      return { ...linked, from };
+    }
+
+    let sent = 1_000;
+    const handle = () => {
+      sent += 1;
+      return `${workspaceId}:1700.${sent}`;
+    };
+
+    /** One Slack delivery, routed and received as the runtime does. */
+    async function deliver(
+      from: string,
+      message: Partial<MessagingInboundMessage> & { handle: string },
+      history: TeamChatInboundMessage[] = [],
+    ) {
+      const event: MessagingInboundMessage = {
+        type: "message",
+        provider: "slack",
+        workspaceId,
+        installationId,
+        installationBotId: identity.botId,
+        conversationKey: channelKey,
+        threadId: `slack~${installationId}:C1`,
+        isDirect: false,
+        from,
+        fromLabel: "Lee",
+        channelName: "launch",
+        participants: [],
+        content: "Does that work for me?",
+        mediaUrl: null,
+        kind: "mention",
+        replyThreadId: "1700.1",
+        ...message,
+      };
+      return runAsSystem("personal bot delivery", async () => {
+        const channel = await workspaceChannelBot(system, {
+          ...event,
+          workspaceId,
+          installationBotId: identity.botId,
+        });
+        const receiving = new TeamChatBridge({
+          prisma: system,
+          teamChat: teamChat(),
+          jobs,
+          fetchThreadHistory: async (asked) =>
+            history.map((earlier) => ({
+              ...earlier,
+              conversationKey: asked.conversationKey,
+              conversationId: asked.conversationId,
+              rereadThread: asked.rereadThread,
+            })),
+          providerId: "slack",
+          botId: channel.botId,
+          workspaceId,
+        });
+        const received = await receiving.receive(toTeamChatInbound({ ...event, ...channel })!);
+        return { botId: channel.botId, ...(await row(received.externalMessageId)) };
+      });
+    }
+
+    const runsFor = (eventId: string) =>
+      system.externalMessage.count({ where: { providerEventId: eventId, runId: { not: null } } });
+
+    beforeAll(async () => {
+      await system.messagingInstallation.create({
+        data: {
+          id: installationId,
+          provider: "slack",
+          workspaceId,
+          workspaceName: "Example",
+          spaceId: identity.spaceId,
+          userId: identity.userId,
+          botId: identity.botId,
+          ciphertext: "test",
+        },
+      });
+      const channel = await system.externalConversation.create({
+        data: {
+          provider: "slack",
+          workspaceId,
+          externalKey: channelKey,
+          conversationId: `slack~${installationId}:C1`,
+          personalBots: true,
+          spaceId: identity.spaceId,
+          botId: identity.botId,
+          userId: identity.userId,
+          thread: { create: { spaceId: identity.spaceId, userId: identity.userId } },
+        },
+      });
+      channelId = channel.id;
+    });
+
+    afterAll(async () => {
+      await system.organization.deleteMany({
+        where: { id: { in: people.map(({ spaceId }) => spaceId) } },
+      });
+      await system.user.deleteMany({ where: { id: { in: people.map(({ userId }) => userId) } } });
+    });
+
+    it("answers two people in one thread as their own bots, also without a mention", async () => {
+      const lee = await person();
+      const ada = await person();
+      const byLee = await deliver(lee.from, { handle: handle() });
+      const byAda = await deliver(ada.from, { handle: handle() });
+      const later = { kind: "ambient" as const, content: "Thursday then" };
+      const followUp = await deliver(lee.from, { handle: handle(), ...later });
+      const elsewhere = await deliver(lee.from, {
+        handle: handle(),
+        ...later,
+        replyThreadId: "1800.1",
+      });
+      expect([byLee.botId, byAda.botId, followUp.botId, elsewhere.botId]).toEqual([
+        lee.botId,
+        ada.botId,
+        lee.botId,
+        identity.botId,
+      ]);
+      expect(followUp.externalConversationId).toBe(byLee.externalConversationId);
+      expect(byAda.externalConversationId).not.toBe(byLee.externalConversationId);
+      const conversation = await system.externalConversation.findUniqueOrThrow({
+        where: { id: byLee.externalConversationId },
+      });
+      expect(conversation).toMatchObject({ userId: lee.userId, teamChatAmbientEnabled: true });
+      expect(followUp.status).toBe("observed");
+      const fromOwner = await runAsSystem("personal bot sender", () =>
+        teamChatRunFromOwner(system, {
+          externalConversationId: byLee.externalConversationId,
+          sourceClientNonce: teamChatRunClientNonce("slack", byLee.providerEventId),
+        }),
+      );
+      expect(fromOwner).toBe(true);
+    });
+
+    it("keeps everyone else with the channel's bot", async () => {
+      const lee = await person();
+      const teammate = await person();
+      await system.bot.update({
+        where: { id: teammate.botId },
+        data: { conversationMode: "private" },
+      });
+      await system.messagingIdentity.delete({
+        where: { provider_address: { provider: "slack", address: teammate.from } },
+      });
+      // Linked to a teammate's private bot, as members of its Space may.
+      const borrowing = await person({ botId: teammate.botId });
+      const elsewhere = await person({ installationId: null });
+      const deactivated = await person();
+      await system.user.update({
+        where: { id: deactivated.userId },
+        data: { deactivatedAt: new Date() },
+      });
+      const unlinked = `${workspaceId}:U-unlinked`;
+      for (const from of [borrowing.from, elsewhere.from, deactivated.from, unlinked]) {
+        const answered = await deliver(from, { handle: handle() });
+        expect(answered).toMatchObject({
+          botId: identity.botId,
+          externalConversationId: channelId,
+        });
+      }
+      await system.externalConversation.update({
+        where: { id: channelId },
+        data: { personalBots: false },
+      });
+      expect((await deliver(lee.from, { handle: handle() })).botId).toBe(identity.botId);
+      await system.externalConversation.update({
+        where: { id: channelId },
+        data: { personalBots: true },
+      });
+    });
+
+    it("answers a repeated delivery and an edit that adds the mention once", async () => {
+      const lee = await person();
+      const repeated = { handle: handle() };
+      const first = await deliver(lee.from, repeated);
+      expect((await deliver(lee.from, repeated)).id).toBe(first.id);
+      expect(await runsFor(repeated.handle)).toBe(1);
+      // The channel's bot has since read it as thread history, which a redelivery must not wake.
+      await system.externalMessage.create({
+        data: {
+          externalConversationId: channelId,
+          providerEventId: repeated.handle,
+          kind: "ambient",
+          senderId: lee.from,
+          senderName: "Lee",
+          content: "Does that work for me?",
+          status: "ignored",
+          engagementReason: "thread_history",
+          judgedAt: new Date(),
+        },
+      });
+      expect((await deliver(lee.from, repeated)).id).toBe(first.id);
+      expect(await runsFor(repeated.handle)).toBe(1);
+
+      // Read by the channel's bot before the mention was added, and not answered.
+      const edited = { handle: handle() };
+      const before = await deliver(lee.from, { ...edited, kind: "ambient", replyThreadId: "9.1" });
+      expect(before.externalConversationId).toBe(channelId);
+      const edit = { ...edited, editId: "1700.9", replyThreadId: "9.1" };
+      expect((await deliver(lee.from, edit)).botId).toBe(lee.botId);
+      expect((await deliver(lee.from, edit)).botId).toBe(lee.botId);
+      expect((await row(before.id)).status).toBe("ignored");
+      expect(await runsFor(edited.handle)).toBe(1);
+
+      // Already answered by the channel's bot or one of its routines: it stays there.
+      for (const data of [
+        { status: "delivered" },
+        { status: "ignored", engagementReason: "message_routine_wake" },
+      ]) {
+        const answered = { handle: handle(), replyThreadId: "9.2" };
+        const copy = await deliver(lee.from, { ...answered, kind: "ambient" });
+        await system.externalMessage.update({ where: { id: copy.id }, data });
+        const late = await deliver(lee.from, { ...answered, editId: "1700.9" });
+        expect(late.id).toBe(copy.id);
+        expect(await runsFor(answered.handle)).toBe(0);
+      }
+    });
+
+    it("reads what others wrote in the thread, by name, but not its own answers", async () => {
+      const lee = await person();
+      const replyThreadId = "1700.2";
+      const unlinked = `${workspaceId}:U-unlinked`;
+      await deliver(unlinked, { handle: handle(), replyThreadId });
+      const first = await deliver(lee.from, { handle: handle(), replyThreadId });
+      const [answer, since] = [
+        { senderId: "app", senderName: "Scout", senderIsBot: true, content: "Shall I book it?" },
+        { senderId: "app", senderName: "Iris", senderIsBot: true, content: "Thursday is free." },
+      ].map((post) =>
+        message({ ...post, eventId: handle(), workspaceId, kind: "ambient", replyThreadId }),
+      ) as [TeamChatInboundMessage, TeamChatInboundMessage];
+      const { thread } = await system.externalConversation.findUniqueOrThrow({
+        where: { id: first.externalConversationId },
+        include: { thread: true },
+      });
+      const { id: sourceMessageId } = await system.message.create({
+        data: {
+          threadId: thread!.id,
+          seq: 1_000,
+          role: "bot",
+          botId: lee.botId,
+          runId: first.runId,
+          blocks: [{ kind: "text", text: answer.content }],
+        },
+      });
+      await system.messagingOutbound.create({
+        data: {
+          idempotencyKey: `external-message:${first.id}`,
+          kind: "team",
+          threadId: `slack~${installationId}:C1:${replyThreadId}`,
+          body: answer.content,
+          status: "sent",
+          providerHandle: answer.eventId.split(":")[1],
+          sourceMessageId,
+        },
+      });
+      const read = async (threadId: string) =>
+        (await system.message.findMany({ where: { threadId } })).map(({ blocks }) =>
+          JSON.stringify(blocks),
+        );
+      const times = (lines: string[], text: string) =>
+        lines.filter((line) => line.includes(text)).length;
+
+      const yes = { handle: handle(), replyThreadId, content: "yes, book it" };
+      await deliver(lee.from, { ...yes, kind: "ambient" }, [answer, since]);
+      const lees = await read(thread!.id);
+      expect(times(lees, answer.content)).toBe(1);
+      expect(times(lees, "Slack message from Iris:")).toBe(1);
+
+      // The channel's bot already knew this thread, but heard none of it. It reads it for a mention.
+      const channel = await system.thread.findFirstOrThrow({
+        where: { externalConversationId: channelId },
+      });
+      const untagged = { handle: handle(), replyThreadId, kind: "ambient" as const };
+      await deliver(unlinked, untagged, [answer, since]);
+      expect(times(await read(channel.id), since.content)).toBe(0);
+      await deliver(unlinked, { handle: handle(), replyThreadId }, [answer, since]);
+      const channels = await read(channel.id);
+      expect(times(channels, "Slack message from Scout:")).toBe(1);
+      expect(times(channels, "Slack message from Iris:")).toBe(1);
+    });
+
+    it("shows the judge a bot's question only when nobody wrote after it", async () => {
+      const lee = await person();
+      const decide = vi.fn(async (_input: { messages: Array<{ content: string }> }) => ({
+        act: false,
+      }));
+      const chat = new TeamChat({
+        prisma: system,
+        events,
+        jobs,
+        judge: { decide },
+        isInstallationActive: async () => true,
+        ambientDebounceMs: 0,
+      });
+      const judgedAfter = async (replyThreadId: string, between?: "untagged" | "tagged") => {
+        await deliver(lee.from, { handle: handle(), replyThreadId });
+        const line = { workspaceId, kind: "ambient" as const, replyThreadId };
+        const history = [
+          message({ ...line, eventId: handle(), senderIsBot: true, content: "Shall I book it?" }),
+        ];
+        if (between === "untagged")
+          history.push(message({ ...line, eventId: handle(), content: "Lunch at noon?" }));
+        if (between === "tagged") await deliver(lee.from, { handle: handle(), replyThreadId });
+        const yes = { handle: handle(), replyThreadId, content: "yes, works for me" };
+        const { externalConversationId } = await deliver(
+          lee.from,
+          { ...yes, kind: "ambient" },
+          history,
+        );
+        await chat.ambientJob(externalConversationId);
+        return decide.mock.lastCall?.[0].messages.map(({ content }) => content);
+      };
+      expect(await judgedAfter("1700.4")).toEqual(["Shall I book it?", "yes, works for me"]);
+      expect(await judgedAfter("1700.5", "untagged")).toEqual(["yes, works for me"]);
+      expect(await judgedAfter("1700.6", "tagged")).toEqual(["yes, works for me"]);
+      expect(decide).toHaveBeenCalledTimes(3);
+    });
+
+    it("answers a tag that a later message's thread history recorded first", async () => {
+      const lee = await person();
+      const tag = { handle: handle(), replyThreadId: "1700.3" };
+      const earlier = message({
+        eventId: tag.handle,
+        workspaceId,
+        kind: "ambient",
+        replyThreadId: tag.replyThreadId,
+        senderId: lee.from,
+      });
+      await deliver(lee.from, { handle: handle(), replyThreadId: tag.replyThreadId }, [earlier]);
+      await deliver(lee.from, tag);
+      await deliver(lee.from, tag);
+      expect(await runsFor(tag.handle)).toBe(1);
+    });
+
+    it("lists a personal conversation only for its person", async () => {
+      const lee = await person();
+      const { externalConversationId } = await deliver(lee.from, { handle: handle() });
+      const listed = (userId: string) =>
+        runAsSystem("list conversations", async () =>
+          (await createExternalConversationRepos(system).listForSpaces([lee.spaceId], userId)).map(
+            ({ id }) => id,
+          ),
+        );
+      expect(await listed(lee.userId)).toEqual([externalConversationId]);
+      // An owner of the Space sees every bot's channels, but not this.
+      await system.member.create({
+        data: {
+          id: randomUUID(),
+          organizationId: lee.spaceId,
+          userId: identity.userId,
+          role: "owner",
+          createdAt: new Date(),
+        },
+      });
+      const membership = { spaceId: lee.spaceId, userId: identity.userId };
+      await system.spaceMember.updateMany({ where: membership, data: { role: "owner" } });
+      expect(await system.spaceMember.count({ where: { ...membership, role: "owner" } })).toBe(1);
+      expect(await listed(identity.userId)).toEqual([]);
+    });
+
+    it("keeps the choice when an older app saves something else", async () => {
+      const policy = {
+        teamChatAmbientEnabled: false,
+        teamChatRules: "Be brief.",
+        automatedSenderPolicies: {},
+      };
+      const actor = { ...identity, email: "owner@example.test", isDeploymentOwner: false };
+      const repos = createExternalConversationRepos(system);
+      await runAsSystem("save", () => repos.updatePolicy(actor, channelId, policy));
+      expect(
+        await system.externalConversation.findUniqueOrThrow({ where: { id: channelId } }),
+      ).toMatchObject({ personalBots: true, teamChatRules: "Be brief." });
+      await runAsSystem("save", () =>
+        repos.updatePolicy(actor, channelId, { ...policy, personalBots: false }),
+      );
+      expect(
+        (await system.externalConversation.findUniqueOrThrow({ where: { id: channelId } }))
+          .personalBots,
+      ).toBe(false);
+    });
   });
 });

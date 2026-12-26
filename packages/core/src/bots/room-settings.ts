@@ -16,6 +16,9 @@ export function ambientValue(mode: ListenMode): boolean | null {
   return mode === "inherit" ? null : mode === "listen";
 }
 
+/** A room's Bot choice that gives each linked person their own bot; no bot has this id. */
+export const PERSONAL_BOTS_CHOICE = "personal";
+
 export const AUTOMATED_SENDER_MODES = [
   "ignore",
   "rollup",

@@ -10,6 +10,7 @@ import {
   AUTOMATED_SENDER_MODES,
   ambientValue,
   listenMode,
+  PERSONAL_BOTS_CHOICE,
   roomAutomatedSenders,
   senderPolicy,
   withRollupHours,
@@ -103,7 +104,12 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       </View>
     ) : null;
   }
-  const { conversation, roomBot: currentBot, botChoices } = loaded;
+  const { conversation, roomBot: currentBot } = loaded;
+  const botChoices = loaded.botChoices.length
+    ? [...loaded.botChoices, { id: PERSONAL_BOTS_CHOICE, name: t`Each person's own bot` }]
+    : [];
+  // People who have not linked a bot still get the channel's, so its defaults stay shown.
+  const pickedBot = botEdit ?? (conversation.personalBots ? PERSONAL_BOTS_CHOICE : currentBot.id);
   const bot = botsQuery.data?.find((candidate) => candidate.id === botEdit) ?? currentBot;
   const mode = modeEdit ?? listenMode(conversation.teamChatAmbientEnabled);
   const rules = rulesEdit === undefined ? conversation.teamChatRules || null : rulesEdit;
@@ -127,6 +133,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
       ...(bot.id !== conversation.botId && { botId: bot.id }),
       teamChatAmbientEnabled: ambientValue(mode),
       teamChatRules: rules,
+      ...(botEdit && { personalBots: botEdit === PERSONAL_BOTS_CHOICE }),
       automatedSenderPolicies: senders.reduce(
         (current, sender) =>
           hoursDrafts[sender.id] !== undefined && current[sender.id]?.mode === "rollup"
@@ -150,7 +157,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
           <MenuPickerMenu
             label={t`Bot`}
             choices={botChoices.map((choice) => ({ key: choice.id, label: choice.name }))}
-            value={bot.id}
+            value={pickedBot}
             onChange={setBot}
           >
             <View>
@@ -159,7 +166,7 @@ function RoomSettings({ conversationId }: { conversationId: string }) {
                 accessibilityRole="button"
                 accessible
                 title={t`Bot`}
-                value={bot.name}
+                value={botChoices.find((choice) => choice.id === pickedBot)?.name ?? bot.name}
                 trailing={
                   <NativeSymbol
                     android="chevron-expand"

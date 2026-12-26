@@ -1142,13 +1142,19 @@ describe("ChatSdkMessagingSurface thread history", () => {
   it.each(["mock", "mock-work"])(
     "returns history with provider %s, oldest first, without the bot's own",
     async (provider) => {
-      const message = (id: string, isMe = false) =>
-        createTestMessage(id, `text ${id}`, {
+      const message = (id: string, isMe = false, text = `text ${id}`) =>
+        createTestMessage(id, text, {
           threadId: "mock:C1:100",
           author: { userId: "U1", userName: "ada", fullName: "Ada", isBot: false, isMe },
         });
       const fetchMessages = vi.fn(async () => ({
-        messages: [message("100"), message("101", true), message("102"), message("103")],
+        messages: [
+          message("100"),
+          message("101", true),
+          message("101.5", true, ""),
+          message("102"),
+          message("103"),
+        ],
       }));
       const { surface } = createSurface({ provider, adapterName: "mock" }, { fetchMessages });
 
@@ -1170,6 +1176,15 @@ describe("ChatSdkMessagingSurface thread history", () => {
         ["100", "text 100", false],
         ["102", "text 102", false],
       ]);
+
+      // Several bots post through one app, so a reader may ask for those too. A post that is only
+      // a file cannot be matched to the bot that sent it, so it stays out.
+      const all = await surface.fetchThreadHistory(
+        `${provider}:C1:100`,
+        { before: "103", limit: 50, includeOwn: true },
+        context,
+      );
+      expect(all.map((event) => event.handle)).toEqual(["100", "101", "102"]);
     },
   );
 

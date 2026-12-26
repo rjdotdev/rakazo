@@ -216,7 +216,7 @@ export class DeploymentMessagingSurface implements MessagingSurface {
 
   async fetchThreadHistory(
     threadId: string,
-    options: { before: string; limit: number },
+    options: { before: string; limit: number; includeOwn?: boolean },
     context: AdapterContext,
   ) {
     const provider = providerOfThreadId(threadId);
