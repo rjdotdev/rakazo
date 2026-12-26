@@ -17,7 +17,13 @@ import {
 } from "@rakazo/contracts";
 import { ClientError, deadlineSignal, MEETING_RECAP_TRIGGER } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { LeaseHeldError, runAsSystem, runAsSystemInTransaction, withLease } from "@rakazo/db";
+import {
+  LeaseHeldError,
+  runAsSystem,
+  runAsSystemInTransaction,
+  THREAD_LOCK_TRANSACTION_OPTIONS,
+  withLease,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
 import { meetingRecapPrompt } from "../runs/wakeups/wakes.prompt.js";
@@ -689,7 +695,7 @@ export class MeetingService {
         await jobs.enqueueIn(tx, cleanup);
       }
       return { artifactAdded: Boolean(saved?.shareTranscript), recapRunId };
-    });
+    }, THREAD_LOCK_TRANSACTION_OPTIONS);
     if (recapRunId) await wakeRun(jobs, recapRunId);
     await this.notify(row.spaceId, artifactAdded);
     await this.cleanupRecording({ ...row, recordingId: row.recordingId }, signal);
