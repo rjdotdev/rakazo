@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ATTACHMENT_MAX_BYTES, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
@@ -31,6 +31,8 @@ postgres("make_deck (PostgreSQL)", () => {
   beforeAll(async () => {
     root = await mkdtemp(path.join(tmpdir(), "rakazo-make-deck-"));
     store = new LocalArtifactStore(root);
+    // A server without the PDF program, whatever the machine running this has.
+    vi.stubEnv("PATH", path.join(root, "none"));
     run = await fixture(async () => {
       await prisma.user.create({
         data: { id: userId, name: "Deck tester", email: `${id}@rakazo.test` },
@@ -71,6 +73,7 @@ postgres("make_deck (PostgreSQL)", () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     try {
       await fixture(async () => {
         await prisma.organization.deleteMany({ where: { id: organizationId } });
@@ -141,6 +144,7 @@ postgres("make_deck (PostgreSQL)", () => {
       name: string;
       error?: string;
       problems?: string[];
+      pdf?: string;
     };
   };
   const state = () =>
@@ -417,6 +421,61 @@ postgres("make_deck (PostgreSQL)", () => {
       { name: "Q1.5 plan 2 v4.pptx", version: 4, rootArtifactId: root },
       { id: taken.artifactId, name: "Q1.5 plan 2 v2 2.pptx", version: 1, rootArtifactId: null },
     ]);
+  });
+
+  it("sends a PDF with a new deck, and with a change or alone when asked", async () => {
+    const make = (args: object) => makeDeck({ slides, ...args });
+    const lastMessage = async () => {
+      const blocks = (await state()).messages.at(-1) as { name: string }[];
+      return blocks.map((block) => block.name);
+    };
+    const without = await make({ title: "Plain", style: "Clean" });
+    expect(without).toMatchObject({ ok: true, pdf: expect.stringContaining("No PDF") });
+    expect(await lastMessage()).toEqual(["Plain.pptx"]);
+    expect(await makeDeck({ artifactId: without.artifactId, pdf: true })).toMatchObject({
+      error: expect.stringContaining("No PDF"),
+    });
+
+    const bin = path.join(root, "bin");
+    await mkdir(bin);
+    await writeFile(path.join(bin, "rsvg-convert"), "#!/bin/sh\necho %PDF-1.7\n");
+    await chmod(path.join(bin, "rsvg-convert"), 0o755);
+    const none = process.env.PATH;
+    vi.stubEnv("PATH", bin);
+    try {
+      const first = await make({ title: "Paper", style: "Clean" });
+      expect(first).toMatchObject({ name: "Paper.pptx", pdf: "Paper.pdf" });
+      expect(await lastMessage()).toEqual(["Paper.pptx", "Paper.pdf"]);
+      const { artifactId } = await make({ artifactId: first.artifactId });
+      expect(await lastMessage()).toEqual(["Paper v2.pptx"]);
+      await make({ artifactId, pdf: true });
+      expect(await lastMessage()).toEqual(["Paper v3.pptx", "Paper v3.pdf"]);
+      const before = (await state()).files.length;
+      expect(await makeDeck({ artifactId, pdf: true })).toEqual({ ok: true, pdf: "Paper v2.pdf" });
+      expect(await lastMessage()).toEqual(["Paper v2.pdf"]);
+      expect((await state()).files).toHaveLength(before + 1);
+      await make({ title: "Paper", style: "Clean" });
+      expect(await lastMessage()).toEqual(["Paper 2.pptx", "Paper 2.pdf"]);
+      // A PDF someone else saved keeps its own history: the deck takes the next free name.
+      await fixture(() =>
+        prisma.artifact.create({
+          data: {
+            spaceId,
+            userId,
+            botId: run.botId,
+            name: "Notes.pdf",
+            mimeType: "application/pdf",
+            size: 1,
+            hash: "h",
+            storageKey: "notes",
+          },
+        }),
+      );
+      await make({ title: "Notes", style: "Clean" });
+      expect(await lastMessage()).toEqual(["Notes 2.pptx", "Notes 2.pdf"]);
+    } finally {
+      vi.stubEnv("PATH", none);
+    }
   });
 
   it("changes a deck whose name a version of another deck also has", async () => {

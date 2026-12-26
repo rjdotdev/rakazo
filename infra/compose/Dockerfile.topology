@@ -4,6 +4,7 @@ RUN /tmp/apt-security.sh \
   && apt-get update \
   && apt-get install -y --no-install-recommends fontconfig fonts-dejavu-core \
     fonts-liberation2 fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
+    librsvg2-bin \
   && rm -rf /var/lib/apt/lists/*
 
 RUN corepack enable
