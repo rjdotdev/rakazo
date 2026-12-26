@@ -1,7 +1,7 @@
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { activeRunSelection } from "../threads/thread-listing.js";
-import { businessThreadsSql, businessVisibleWhere } from "./business-chats.js";
+import { businessVisibleWhere, businessWorkVisibleSql } from "./business-chats.js";
 import { ensureMemberThreads, isPrivateBot, memberVisibleWhere } from "./member-threads.js";
 
 /** A bot's active runs as a viewer may know of them: another member's private or Business chat stays idle. */
@@ -26,9 +26,7 @@ export function botEventsVisibleSql(
   return isPrivateBot(bot)
     ? Prisma.sql`EXISTS (
         SELECT 1 FROM threads t WHERE t.id = e."threadId" AND t."memberUserId" = ${userId})`
-    : Prisma.sql`NOT EXISTS (
-        SELECT 1 FROM ${businessThreadsSql} business
-        WHERE business.id = e."threadId" AND business."memberUserId" <> ${userId})`;
+    : businessWorkVisibleSql(Prisma.sql`e."threadId"`, userId);
 }
 
 /**

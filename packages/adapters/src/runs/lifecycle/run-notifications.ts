@@ -13,7 +13,7 @@ import {
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   botChatThreadId,
-  businessChatMember,
+  businessChatOfThread,
   chatHoldsFor,
   chatMutedByDefault,
   countUnreadInboxChats,
@@ -120,19 +120,21 @@ async function runNotice(
       },
       thread: {
         select: {
+          id: true,
           groupId: true,
           externalConversationId: true,
-          externalConversation: { select: { workspaceId: true, userId: true } },
+          helperBotId: true,
           memberUserId: true,
         },
       },
     },
   });
   if (!source) return null;
+  const businessChat = await businessChatOfThread(prisma, source.thread);
   return {
     routineNotify: routine?.notify ?? null,
     mutedByDefault: chatMutedByDefault(source.bot, source.thread.groupId),
-    privateTo: source.thread.memberUserId ?? businessChatMember(source.thread.externalConversation),
+    privateTo: source.thread.memberUserId ?? businessChat?.memberUserId,
     groupId: source.thread.groupId,
     externalConversationId: source.thread.externalConversationId,
     bot: source.bot,

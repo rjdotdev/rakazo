@@ -1,3 +1,4 @@
+import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
 import { isOwnerRole } from "../billing/billing.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { Prisma as PrismaNamespace } from "../database/client.js";
@@ -38,25 +39,42 @@ export function businessVisibleSql(userId: string): Prisma.Sql {
 }
 
 /**
- * Raw SQL listing every thread of a Business chat by `id`, itself or a background helper's started
- * there, with the chat's own thread and the person it is private to. The run that started a helper
- * leads to its chat, because history retention deletes the message that did. A helper without
- * that run stays private to the person it works for.
+ * Raw SQL for the Business chat the thread `threadId` works for: its own, or the one a background
+ * helper's thread was started from, through any helpers in between. Follows the runs that started
+ * them, because history retention deletes the messages that did.
  */
-export const businessThreadsSql = PrismaNamespace.sql`(
-  SELECT t.id, COALESCE(chat.id, t.id) AS "threadId",
-    COALESCE(ec."userId", t."userId") AS "memberUserId"
-  FROM threads t
-  LEFT JOIN LATERAL (
-    SELECT r."delegatedFromRunId" FROM runs r
-    WHERE r."threadId" = t.id AND t."helperBotId" IS NOT NULL
-      AND r."delegatedFromRunId" IS NOT NULL LIMIT 1) helper ON true
-  LEFT JOIN runs origin ON origin.id = helper."delegatedFromRunId"
-  LEFT JOIN threads chat
-    ON chat.id = CASE WHEN t."helperBotId" IS NULL THEN t.id ELSE origin."threadId" END
-  LEFT JOIN external_conversations ec ON ec.id = chat."externalConversationId"
-  WHERE starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX})
-    OR (chat.id IS NULL AND t."memberUserId" IS NULL))`;
+function businessChatSql(threadId: Prisma.Sql): Prisma.Sql {
+  return PrismaNamespace.sql`(
+    WITH RECURSIVE started(id) AS (
+      SELECT ${threadId}
+      UNION
+      SELECT origin."threadId" FROM started
+      JOIN threads t ON t.id = started.id AND t."helperBotId" IS NOT NULL
+      JOIN runs helper ON helper."threadId" = t.id AND helper.trigger = ${BACKGROUND_HELPER_TRIGGER}
+      JOIN runs origin ON origin.id = helper."delegatedFromRunId")
+    SELECT chat.id AS "threadId", ec."userId" AS "memberUserId"
+    FROM started
+    JOIN threads chat ON chat.id = started.id
+    JOIN external_conversations ec ON ec.id = chat."externalConversationId"
+    WHERE starts_with(ec."workspaceId", ${BUSINESS_WORKSPACE_PREFIX}))`;
+}
+
+/** Raw SQL that keeps out work for other members' Business chats, helpers' included. */
+export function businessWorkVisibleSql(threadId: Prisma.Sql, userId: string): Prisma.Sql {
+  return PrismaNamespace.sql`NOT EXISTS (
+    SELECT 1 FROM ${businessChatSql(threadId)} business WHERE business."memberUserId" <> ${userId})`;
+}
+
+/** Reads rows through `businessWorkVisibleSql`, which Postgres takes far longer to compile than run. */
+export function readBusinessWork<Row>(
+  prisma: Pick<PrismaClient, "$transaction">,
+  query: Prisma.Sql,
+): Promise<Row[]> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SET LOCAL jit = off`;
+    return tx.$queryRaw<Row[]>(query);
+  });
+}
 
 /**
  * The Business chat of the thread a run works in. Kept apart from `privateMemberOfRun`, which would
@@ -67,8 +85,8 @@ export async function businessChatOfThreadId(
   threadId: string,
 ): Promise<{ threadId: string; memberUserId: string } | null> {
   const [chat] = await prisma.$queryRaw<Array<{ threadId: string; memberUserId: string }>>`
-    SELECT business."threadId", business."memberUserId" FROM ${businessThreadsSql} business
-    WHERE business.id = ${threadId}`;
+    SELECT business."threadId", business."memberUserId"
+    FROM ${businessChatSql(PrismaNamespace.sql`${threadId}::text`)} business`;
   return chat ?? null;
 }
 

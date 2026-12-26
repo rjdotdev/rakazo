@@ -19,11 +19,14 @@ import {
 } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  businessChatOfThreadId,
   businessVisibleSql,
   businessVisibleWhere,
+  businessWorkVisibleSql,
   chatMutedByDefault,
   memberVisibleWhere,
   Prisma,
+  readBusinessWork,
   runAttentionHears,
   safeIsSpaceOwner,
   visibleBotSql,
@@ -146,7 +149,7 @@ export async function listSpaceRuns(
   if (status && !sectionStatuses.includes(status)) return [];
   const statuses = status ? [status] : [...sectionStatuses];
   const spaceOwner = await safeIsSpaceOwner(prisma, actor);
-  const rows = await prisma.run.findMany({
+  const listed = await prisma.run.findMany({
     where: {
       spaceId: actor.spaceId,
       bot: { archivedAt: null, AND: [visibleBotWhere(actor.userId, spaceOwner)] },
@@ -200,6 +203,8 @@ export async function listSpaceRuns(
       sourceMessage: { select: { blocks: true } },
       thread: {
         select: {
+          id: true,
+          helperBotId: true,
           externalConversationId: true,
           reads: {
             where: { userId: actor.userId },
@@ -216,6 +221,12 @@ export async function listSpaceRuns(
         : [{ completedAt: "desc" }, { updatedAt: "desc" }, { id: "desc" }],
   });
 
+  const others = await othersHelperThreads(
+    prisma,
+    actor,
+    listed.map((row) => row.thread),
+  );
+  const rows = listed.filter((row) => !others.has(row.threadId));
   const cards = await waitingCardMessages(
     prisma,
     rows.filter((row) => !row.thread.externalConversationId && row.thread.reads[0]?.unread),
@@ -255,6 +266,22 @@ export async function listSpaceRuns(
   }));
 }
 
+/** Those of these threads that are background helpers' working for another member's Business chat. */
+async function othersHelperThreads(
+  prisma: PrismaClient,
+  actor: Actor,
+  threads: Array<{ id: string; helperBotId: string | null }>,
+): Promise<Set<string>> {
+  const ids = new Set(threads.flatMap(({ id, helperBotId }) => (helperBotId ? [id] : [])));
+  await Promise.all(
+    [...ids].map(async (id) => {
+      const chat = await businessChatOfThreadId(prisma, id);
+      if (!chat || chat.memberUserId === actor.userId) ids.delete(id);
+    }),
+  );
+  return ids;
+}
+
 /** Recent lists chats keyed like `activitySections`, so one busy chat must not push the others out of the limit. */
 async function latestFinishedRunPerChat(
   prisma: PrismaClient,
@@ -263,16 +290,17 @@ async function latestFinishedRunPerChat(
   spaceOwner: boolean,
   chats?: RunActivityChatFilter,
 ): Promise<string[]> {
-  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
-    SELECT id FROM (
-      SELECT DISTINCT ON (COALESCE('group:' || t."groupId", 'bot:' || r."botId")) r.id, r."completedAt", r."updatedAt"
+  type Row = { id: string; threadId: string; helperBotId: string | null };
+  const query = (visible: Prisma.Sql) => Prisma.sql`
+    SELECT id, "threadId", "helperBotId" FROM (
+      SELECT DISTINCT ON (COALESCE('group:' || t."groupId", 'bot:' || r."botId")) r.id, r."threadId", t."helperBotId", r."completedAt", r."updatedAt"
       FROM runs r
       JOIN threads t ON t.id = r."threadId"
       JOIN bots b ON b.id = r."botId"
       WHERE r."spaceId" = ${actor.spaceId}
         AND b."archivedAt" IS NULL
         AND ${visibleBotSql(actor.userId, spaceOwner, "b")}
-        AND ${businessVisibleSql(actor.userId)}
+        AND ${visible}
         AND (
           t."groupId" IS NOT NULL
           OR (t."memberUserId" IS NULL AND b."conversationMode" <> 'private')
@@ -285,5 +313,14 @@ async function latestFinishedRunPerChat(
     ) latest
     ORDER BY "completedAt" DESC, "updatedAt" DESC, id DESC
     LIMIT ${RECENT_LIMIT}`;
-  return rows.map((row) => row.id);
+  const rows = await prisma.$queryRaw<Row[]>(query(businessVisibleSql(actor.userId)));
+  const threads = rows.map((row) => ({ id: row.threadId, helperBotId: row.helperBotId }));
+  // Checking every run would slow the list for everyone, so it is read again only when needed.
+  const visible = (await othersHelperThreads(prisma, actor, threads)).size
+    ? await readBusinessWork<Row>(
+        prisma,
+        query(businessWorkVisibleSql(Prisma.sql`t.id`, actor.userId)),
+      )
+    : rows;
+  return visible.map((row) => row.id);
 }
