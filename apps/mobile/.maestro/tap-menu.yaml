@@ -4,7 +4,7 @@ name: Link menus for numbers, addresses and dates
 - launchApp:
     clearState: true
     permissions:
-      notifications: deny
+      notifications: allow
 - runFlow: helpers/sign-in.yaml
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
 - extendedWaitUntil:
