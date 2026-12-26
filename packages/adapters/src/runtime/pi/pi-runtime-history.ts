@@ -364,20 +364,13 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       }
       return true;
     });
-  // In front of the bot's own reply, a card's text is something it copies into later replies. It
-  // is left out only when a call in this same turn holds the identical card.
-  const cards = calledMoneyCards(messages);
   const notes = interim
     .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
-    .filter((m) => !cards.includes(m.content.trim()))
-    .map((m) => m.content);
+    .map((m) => ({ type: "text" as const, text: `${m.content}\n\n` }));
   if (!notes.length) return messages;
   const content = [...reply.content];
   const text = content.findIndex((part) => part.type === "text");
-  content.splice(text < 0 ? content.length : text, 0, {
-    type: "text",
-    text: `${notes.join("\n\n")}\n\n`,
-  });
+  content.splice(text < 0 ? content.length : text, 0, ...notes);
   return [...messages.slice(0, -1), { ...reply, content }];
 }
 
@@ -598,7 +591,7 @@ export function toHistory(
   if (visiblePrefix && !stored.prefixes.has(visiblePrefix.promptId)) {
     stored.prefixes.set(visiblePrefix.promptId, visiblePrefix.cache);
   }
-  return stored.prior.flatMap((m, index): HistoryMessage[] => {
+  const replayed = stored.prior.map((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
     const common = {
@@ -674,6 +667,27 @@ export function toHistory(
       },
     ];
   });
+  // In front of the bot's own reply, a card's text is something it copies into later replies. It
+  // is left out only where a call in the same turn holds the identical card.
+  let turn = 0;
+  const turns = stored.prior.map((m, index) =>
+    m.role === "user" && !stored.covered.has(index) ? ++turn : turn,
+  );
+  const called = new Set(
+    replayed.flatMap((messages, index) =>
+      calledMoneyCards(messages).map((card) => `${turns[index]} ${card}`),
+    ),
+  );
+  if (!called.size) return replayed.flat();
+  return replayed.flatMap((messages, index) =>
+    messages.flatMap((message): HistoryMessage[] => {
+      if (message.role !== "assistant") return [message];
+      const content = message.content.filter(
+        (part) => part.type !== "text" || !called.has(`${turns[index]} ${part.text.trim()}`),
+      );
+      return content.length ? [{ ...message, content }] : [];
+    }),
+  );
 }
 
 /** Part of this bot's own replayed reply: its text, its tool calls or their results. */

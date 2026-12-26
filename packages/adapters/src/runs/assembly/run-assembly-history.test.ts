@@ -301,13 +301,17 @@ describe("a money card in later turns", () => {
 
   async function later(
     toolHistory: unknown,
-    { cardRunId = "run-1", replaysToolHistory = true } = {},
+    {
+      cardRunId = "run-1",
+      replaysToolHistory = true,
+      blocks = undefined as MessageBlock[] | undefined,
+    } = {},
   ) {
     const { history } = await conversationHistory(
       [
         chatMessage(1, "user"),
         chatMessage(2, "bot", cardRunId, [{ kind: "money", ...input(5) }]),
-        { ...chatMessage(3, "bot", "run-1"), toolHistory: JSON.stringify(toolHistory) },
+        { ...chatMessage(3, "bot", "run-1", blocks), toolHistory: JSON.stringify(toolHistory) },
       ],
       { externalConversationId: null, replaysToolHistory },
     );
@@ -354,6 +358,21 @@ describe("a money card in later turns", () => {
     ["the run failed before its reply was stored", {}],
   ])("keeps its figures when %s", async (_, toolHistory) => {
     expect(JSON.stringify(await later(toolHistory))).toContain(figures);
+  });
+
+  it.each([
+    ["is left out when the kept steps hold it", 5, false],
+    ["keeps its figures when the kept steps hold others", 4, true],
+  ])("%s, for a turn that was not stored", async (_, amount, kept) => {
+    const [step] = steps;
+    const calls = [{ ...step!.calls[0]!, arguments: JSON.stringify(input(amount)) }];
+    const blocks: MessageBlock[] = [
+      { kind: "steps", steps: [{ label: "Showing your finances", count: 1 }] },
+      { kind: "text", text: "You have $5." },
+    ];
+    const replay = JSON.stringify(await later({ steps: [{ ...step, calls }] }, { blocks }));
+    expect(replay).toContain(`"amount":${amount}`);
+    expect(replay.includes(figures)).toBe(kept);
   });
 
   it("keeps its figures when a helper showed it or tool calls are not replayed", async () => {
