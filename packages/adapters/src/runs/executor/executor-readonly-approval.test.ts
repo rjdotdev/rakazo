@@ -6035,6 +6035,12 @@ describe("one bot's own rules", () => {
     ["paid_request", { purchase: "purchase-1" }, [], 0],
     [
       "paid_request",
+      { purchase: "purchase-1" },
+      [{ effect: "require_approval", matchKind: "tool", matchValue: "paid_request" }],
+      0,
+    ],
+    [
+      "paid_request",
       { url: "https://example.com/page" },
       [],
       1,
@@ -6065,6 +6071,18 @@ describe("one bot's own rules", () => {
     )[0]![0].blocks[0]!;
   const fetchCall = [{ args: { url: "https://example.com/page" }, executionId: "call-1" }];
   const everySite = { matchKind: "site", matchValue: "*" } as const;
+
+  it.each(["web_fetch", "browser_navigate"])("lets the bot open pages with %s", async (name) => {
+    const url = "https://example.com/page";
+    const browser = new FakeBrowserProvider({ pages: { [url]: { html: "Page" } } });
+    const navigate = vi.spyOn(browser, "navigate");
+    const f = fixture({ builtin: true, browser, botRules: [site("*", "always_allow")] });
+    f.setCalls([{ name, args: { url }, executionId: "call-1" }]);
+    await f.run();
+    expect(f.pauseRunForInput).not.toHaveBeenCalled();
+    if (name === "web_fetch") expect(f.fetchedUrls).toEqual([url]);
+    else expect(navigate).toHaveBeenCalledOnce();
+  });
 
   it.each([
     ["the site", { matchKind: "site", matchValue: "example.com" }, false],
@@ -6280,9 +6298,12 @@ describe("suggest_approval_rule", () => {
   });
 
   it.each([
-    [{ change: "block" }, "new routines that watch this site. Browser pages are not affected"],
-    [{ change: "allow" }, "the review of browser pages on it. Routines that watch it still ask"],
-    [{ change: "ask" }, "Browser pages are not affected"],
+    [{ change: "block" }, "Also covers new routines that watch it."],
+    [
+      { change: "allow" },
+      "browser visits and paid requests to this site. New routines that watch it still ask",
+    ],
+    [{ change: "ask" }, "browser visits and paid requests to this site. Also covers new routines"],
   ])("says what a %j site rule does at the gate", async (args, tail) => {
     const f = fixture({ name: "suggest_approval_rule", builtin: true });
     f.setCalls([{ args: { ...args, site: "example.com" }, executionId: "call-1" }]);
@@ -6300,7 +6321,7 @@ describe("suggest_approval_rule", () => {
     f.setCalls([{ args: { change: "remove", site: "example.com" }, executionId: "call-1" }]);
     await f.run();
     expect(String(pausedCard(f)?.detail)).toContain(
-      "Covers: fetching, paid requests, routines that watch this site and browser page review.",
+      "Covers: fetching, browser visits and paid requests to this site. Also covers new routines that watch it.",
     );
   });
 

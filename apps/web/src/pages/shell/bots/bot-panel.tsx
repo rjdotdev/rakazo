@@ -926,49 +926,47 @@ export function BotSettings({
               }}
               disabled={saving || !canEdit}
             />
-            {settingsOpen ? (
-              <div ref={rulesRef}>
-                <ApprovalRulesSettings scope={{ botId: bot.id }} />
-              </div>
-            ) : null}
-            {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
-            {canManageAccess && settingsOpen ? (
-              <BotAccessSection
-                botId={bot.id}
-                refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
-                privateChats={bot.conversationMode === "private"}
-              />
-            ) : null}
-            <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
-            <ErrorBoundary fallback={<SectionLoadFailed />}>
-              <Suspense fallback={null}>
-                <KnowledgeSection
+            <div ref={rulesRef} className={focusRules ? "min-h-dvh space-y-6" : "space-y-6"}>
+              {settingsOpen ? <ApprovalRulesSettings scope={{ botId: bot.id }} /> : null}
+              {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
+              {canManageAccess && settingsOpen ? (
+                <BotAccessSection
                   botId={bot.id}
+                  refreshKey={`${bot.computerMode ?? ""}:${bot.updatedAt}`}
                   privateChats={bot.conversationMode === "private"}
-                  canEditBotMemory={canEdit}
                 />
-              </Suspense>
-            </ErrorBoundary>
-            <DescriptionGroup
-              ids={ids}
-              description={description}
-              onDescriptionChange={setDescription}
-              onCommit={() => void enqueueSave()}
-              disabled={!canEdit}
-            />
-            {changed.tools ? (
-              <ToolsGroup
+              ) : null}
+              <InstructionSettings key={bot.id} bot={bot} canEdit={canEdit} />
+              <ErrorBoundary fallback={<SectionLoadFailed />}>
+                <Suspense fallback={null}>
+                  <KnowledgeSection
+                    botId={bot.id}
+                    privateChats={bot.conversationMode === "private"}
+                    canEditBotMemory={canEdit}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+              <DescriptionGroup
                 ids={ids}
-                disabledBuiltinTools={otherDisabledTools}
+                description={description}
+                onDescriptionChange={setDescription}
+                onCommit={() => void enqueueSave()}
                 disabled={!canEdit}
-                onDisable={disableBuiltinTool}
-                onEnable={(toolName) => {
-                  const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
-                  setDisabledBuiltinTools(next);
-                  void enqueueSave({ disabledBuiltinTools: next });
-                }}
               />
-            ) : null}
+              {changed.tools ? (
+                <ToolsGroup
+                  ids={ids}
+                  disabledBuiltinTools={otherDisabledTools}
+                  disabled={!canEdit}
+                  onDisable={disableBuiltinTool}
+                  onEnable={(toolName) => {
+                    const next = disabledBuiltinTools.filter((entry) => entry !== toolName);
+                    setDisabledBuiltinTools(next);
+                    void enqueueSave({ disabledBuiltinTools: next });
+                  }}
+                />
+              ) : null}
+            </div>
           </div>
         </div>
         {error ? <p className="mt-2 text-body-sm text-destructive">{error}</p> : null}

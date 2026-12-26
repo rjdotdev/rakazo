@@ -24,20 +24,29 @@ import {
 export function botRulesDecide(
   botRules: readonly ActionApprovalRule[],
   rules: readonly ActionApprovalRule[],
-  target: { matchKind: "tool" | "site"; matchValue: string; names?: readonly string[] },
+  target: {
+    matchKind: "tool" | "site";
+    matchValue: string;
+    names?: readonly string[];
+    siteTool?: string;
+  },
 ): boolean {
   const { matchKind, matchValue, names = [matchValue] } = target;
-  const [toolName = matchValue, ...toolAliases] = matchKind === "tool" ? names : ["web_fetch"];
+  const [name = matchValue, ...toolAliases] = names;
+  const tools =
+    matchKind === "tool" ? [name] : target.siteTool ? [target.siteTool] : [...SITE_SENDING_TOOLS];
   const site =
     matchKind === "site"
       ? matchValue
-      : SITE_SENDING_TOOLS.has(toolName)
+      : SITE_SENDING_TOOLS.has(name)
         ? ANY_SITE_RULE_VALUE
         : undefined;
-  const source = (candidates: ActionApprovalRule[]) =>
-    resolveActionApprovalDetail({ toolName, toolAliases, site, rules: candidates }).source;
   const own = botRules.map((rule) => ({ ...rule, forBot: true }));
-  return source([...rules, ...own]) !== source([...rules]);
+  return tools.some((toolName) => {
+    const source = (candidates: ActionApprovalRule[]) =>
+      resolveActionApprovalDetail({ toolName, toolAliases, site, rules: candidates }).source;
+    return source([...rules, ...own]) !== source([...rules]);
+  });
 }
 
 /** The order rule lists group by: what goes through, what asks, what is refused. */
@@ -231,6 +240,10 @@ export function withSavedApprovalRule(
 
 /** A built-in tool, or every site for one bot, that a person can add a rule for. */
 export type ApprovalRuleChoice = { matchKind: "tool" | "site"; matchValue: string; label: string };
+
+export function initialRuleEffect({ matchKind }: ApprovalRuleChoice) {
+  return matchKind === "site" ? "always_allow" : "require_approval";
+}
 
 /**
  * What the rule picker lists: every built-in tool that has no rule yet, by name. Apps are left out:

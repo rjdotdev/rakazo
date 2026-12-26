@@ -970,6 +970,41 @@ describe("one bot's rules", () => {
   const decide = (...rules: ActionApprovalRule[]) =>
     resolveActionApprovalDetail({ toolName: "web_fetch", site: "example.com", rules }).decision;
 
+  it("keeps every account or Space Ask on a paid URL without asking again for the purchase id", () => {
+    const tool = { matchKind: "tool", matchValue: "paid_request" } as const;
+    const combinations = [everySite, oneSite, tool].reduce<ActionApprovalRule[][]>(
+      (sets, target) =>
+        sets.flatMap((set) => [
+          set,
+          ...(["always_allow", "require_approval", "deny"] as const).map((effect) => [
+            ...set,
+            { ...target, effect },
+          ]),
+        ]),
+      [[]],
+    );
+    const gate = (rules: ActionApprovalRule[], site?: string) =>
+      planActionGate({
+        resolved: resolveActionApprovalDetail({ toolName: tool.matchValue, site, rules }),
+        mode: "ask",
+        consequential: Boolean(site),
+        checkerConfigured: false,
+      });
+    for (const account of combinations) {
+      const asks =
+        resolveActionApprovalDetail({
+          toolName: tool.matchValue,
+          site: oneSite.matchValue,
+          rules: account,
+        }).source === "require_approval";
+      for (const own of combinations) {
+        const rules = [...account, ...own.map((rule) => ({ ...rule, forBot: true }))];
+        if (asks) expect(gate(rules, oneSite.matchValue)).not.toBe("allow");
+        expect(gate(rules)).not.toBe("ask");
+      }
+    }
+  });
+
   it("win over an equally specific account rule, whichever is stricter or listed first", () => {
     for (const target of [everySite, oneSite, fetching]) {
       const allow = { ...target, effect: "always_allow" } as const;

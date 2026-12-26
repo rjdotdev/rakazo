@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ApprovalRuleChoice } from "@rakazo/core";
-import { listSearch } from "@rakazo/core";
+import { initialRuleEffect, listSearch } from "@rakazo/core";
 import { approvalRulePickerChoices } from "@rakazo/i18n/approval-action";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { useLayoutEffect, useMemo, useState } from "react";
@@ -18,7 +18,7 @@ import { settingsTarget } from "../../lib/query/settings-target";
 
 /**
  * Picks the built-in tool a new rule names, searchable from the header, so nobody types a tool's
- * name, or every site for one bot. The rule starts as Always ask; the rules screen moves it.
+ * name, or every site for one bot.
  */
 export default function AddApprovalRule() {
   const { spaceId, botId } = useLocalSearchParams<{ spaceId?: string; botId?: string }>();
@@ -41,7 +41,7 @@ export default function AddApprovalRule() {
     save: (choice: ApprovalRuleChoice, send) =>
       send("approvalRules/set", {
         scope,
-        effect: "require_approval",
+        effect: initialRuleEffect(choice),
         matchKind: choice.matchKind,
         matchValue: choice.matchValue,
       }),

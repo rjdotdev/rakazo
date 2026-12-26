@@ -301,8 +301,8 @@ export function standingApprovalSite(
 }
 
 /**
- * An every-site allow covers only fetches: other tools send the run's data to the site, which an
- * approval for reading pages does not cover. Blocking or asking about every site covers them all.
+ * Existing account grants cover fetches only. A bot's Every site also allows browser visits,
+ * but neither grants paid requests or watches.
  */
 function siteRuleCovers(
   rule: ActionApprovalRule,
@@ -311,7 +311,11 @@ function siteRuleCovers(
 ): boolean {
   const value = rule.matchValue.toLowerCase();
   if (value !== ANY_SITE_RULE_VALUE) return value === site;
-  return rule.effect !== "always_allow" || toolName === "web_fetch";
+  return (
+    rule.effect !== "always_allow" ||
+    toolName === "web_fetch" ||
+    (rule.forBot === true && toolName === "browser_navigate")
+  );
 }
 
 function categoryMatches(
@@ -487,6 +491,8 @@ export function resolveActionApprovalDetail(input: {
       decisiveRules: staleAllows,
     };
   }
+  if (input.toolName === "paid_request" && !input.site)
+    return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   const asking = (rules: ActionApprovalRule[]) =>
     decidingRules(rules).filter((rule) => rule.effect === "require_approval");
   let askingRules = asking(matchingRules);

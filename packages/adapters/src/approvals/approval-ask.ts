@@ -374,6 +374,7 @@ function describeApprovalAction(
   }
   const fetchSite = webFetchSite(toolName, args);
   if (fetchSite) {
+    if (toolName === "browser_navigate") return `Open ${fetchSite}`;
     return toolName === "web_fetch" ? `Fetch ${fetchSite}` : `Request ${fetchSite}`;
   }
   const target = pickScopeLabel(args);

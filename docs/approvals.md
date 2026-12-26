@@ -59,8 +59,9 @@ removing your rule for one tool or one site. In **Never ask** only a block takes
 it only suggests adding or removing a block.
 
 To trust one bot more or less than the others, open its settings and add **Approval rules** there, for
-a tool or for **Every site**. On **Every site**, **Ask** or **Block** covers any site the bot fetches,
-pays or starts to watch, and **Allow** lets it fetch pages even when your own rules ask about every
+a tool or for **Every site**. A new tool rule starts as **Ask**. **Every site** starts as **Allow**.
+**Ask** or **Block** covers sites the bot fetches, visits, pays or starts to watch. **Allow** lets it
+fetch and visit pages even when your own rules ask about every
 site. These rules are yours alone, even on a bot you share, and add to the ones in **Settings →
 Approvals**. A block in either place wins, then the rule for the more specific target, then the bot's
 own rule. So a site you chose to be asked about still asks, and a paid request to a site still asks

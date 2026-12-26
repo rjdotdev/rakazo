@@ -13,6 +13,7 @@ import {
   approvalRuleApplies,
   approvalRuleEffectChoices,
   approvalRulePath,
+  initialRuleEffect,
   withSavedApprovalRule,
 } from "@rakazo/core";
 import { writeSaved } from "@rakazo/core/query";
@@ -140,8 +141,8 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
       disabled={!rulesQuery.isSuccess || saving}
       small={forBot}
       // An app or tool that already has a rule is not offered, so a pick always adds one.
-      onPick={({ matchKind, matchValue }) =>
-        change.run({ kind: "rule", rule: { effect: "require_approval", matchKind, matchValue } })
+      onPick={(choice) =>
+        change.run({ kind: "rule", rule: { ...choice, effect: initialRuleEffect(choice) } })
       }
     />
   );

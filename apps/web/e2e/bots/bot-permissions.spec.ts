@@ -52,6 +52,12 @@ test("a bot's own approval rules allow it every site and stay out of the account
   await page.getByRole("option", { name: "Every site" }).click();
   const everySite = rules.getByRole("group", { name: "Every site" });
   const allow = everySite.getByRole("button", { name: "Allow" });
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
+  await allow.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  const ask = everySite.getByRole("button", { name: "Ask" });
+  await expect(ask).toHaveAttribute("aria-pressed", "true");
+  await expect(ask).toBeFocused();
   await allow.click();
   await expect(allow).toHaveAttribute("aria-pressed", "true");
   await expect(allow).toBeFocused();

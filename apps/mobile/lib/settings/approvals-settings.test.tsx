@@ -361,10 +361,11 @@ it("edits only one bot's rules when opened with one, and can add every site", as
     params: { spaceId: "space-1", botId: "bot-1" },
   });
   await renderPicker();
+  expect(tool("User computer shell")).toBeDefined();
   await press(tool("Every site"));
   expect(state.rpc).toHaveBeenCalledWith(
     "approvalRules/set",
-    { scope, effect: "require_approval", matchKind: "site", matchValue: "*" },
+    { scope, effect: "always_allow", matchKind: "site", matchValue: "*" },
     pinnedTo("space-1"),
   );
 });

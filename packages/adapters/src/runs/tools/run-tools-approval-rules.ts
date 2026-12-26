@@ -93,15 +93,7 @@ const NOW: Record<Effect | "default", string> = {
   default: "no rule; the approval mode decides",
 };
 
-/** What a saved site rule does at the gate: fetches and paid requests, routines, browser review. */
-const SITE_COVERS: Record<Change, string> = {
-  block:
-    "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
-  allow:
-    "Covers: fetching and paid requests to this site, and the review of browser pages on it. Routines that watch it still ask.",
-  ask: "Covers: fetching, paid requests and new routines that watch this site. Browser pages are not affected.",
-  remove: "Covers: fetching, paid requests, routines that watch this site and browser page review.",
-};
+const SITE_COVERS = "Covers: fetching, browser visits and paid requests to this site.";
 
 function cardTitle(change: Change, label: string): string {
   const name = `“${label.replace(new RegExp(CARD_TITLE_ESCAPED_CHARACTERS, "g"), "\\$&")}”`;
@@ -288,7 +280,11 @@ export async function prepareApprovalRuleSuggestion(
         target.scope === "account"
           ? "Applies to: your bots in every Space that follows your account approvals"
           : "Applies to: your bots in this Space",
-        ...(matchKind === "site" ? [SITE_COVERS[change]] : []),
+        ...(matchKind === "site"
+          ? [
+              `${SITE_COVERS} ${change === "allow" ? "New routines that watch it still ask." : "Also covers new routines that watch it."}`,
+            ]
+          : []),
         ...(why ? [`Why: ${why}`] : []),
         "You can change it later in Settings → Approvals.",
       ],

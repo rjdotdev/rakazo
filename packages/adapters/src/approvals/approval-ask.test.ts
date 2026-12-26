@@ -806,6 +806,25 @@ describe("approval card arguments", () => {
     ]);
   });
 
+  it("offers a single site, not all sites, when the bot asks before a browser visit", () => {
+    const card = buildApprovalAskBlock(
+      "effect-1",
+      "browser_navigate",
+      { url: "https://example.test/path" },
+      [],
+      {
+        botAsks: [{ effect: "require_approval", matchKind: "site", matchValue: "*" }],
+      },
+    );
+    expect(card).toMatchObject({ text: "Open example.test?", site: "example.test", botRule: true });
+    expect(card).not.toHaveProperty("anySite");
+    expect(card.kind === "ask" && card.actions?.map(({ id }) => id)).toEqual([
+      "allow",
+      "always",
+      "deny",
+    ]);
+  });
+
   it("formats web_fetch with a plain site title and bare URL detail", () => {
     const block = buildApprovalAskBlock(
       "effect-1",

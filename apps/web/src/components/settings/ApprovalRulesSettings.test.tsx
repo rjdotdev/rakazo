@@ -202,7 +202,7 @@ it("says why one bot's Ask rule waits in Never ask", async () => {
 it("adds every site to one bot's own rules, without a mode", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const scope = { botId: "bot-1" };
-  const everySite = { effect: "require_approval", matchKind: "site", matchValue: "*" };
+  const everySite = { effect: "always_allow", matchKind: "site", matchValue: "*" };
   rpcMock.approvalRules.list.mockResolvedValue([]);
   rpcMock.approvalRules.set.mockResolvedValue({ id: "rule-1", createdAt: "", ...everySite });
   rpcMock.autoReview.get.mockResolvedValue(settings);
@@ -210,12 +210,11 @@ it("adds every site to one bot's own rules, without a mode", async () => {
   try {
     await vi.waitFor(() => expect(button(container, "Add rule")?.disabled).toBe(false));
     expect(container.querySelector('[data-testid="approval-mode"]')).toBeNull();
-    // Rules do not decide when the person's own computer asks.
-    expect(pickerItems(container)).not.toContain("User computer shell");
+    expect(pickerItems(container)).toContain("User computer shell");
     await act(async () => button(container, "Every site")?.click());
     expect(rpcMock.approvalRules.set).toHaveBeenCalledExactlyOnceWith({ scope, ...everySite });
     await vi.waitFor(() =>
-      expect(button(container, "Ask", row("Every site"))?.getAttribute("aria-pressed")).toBe(
+      expect(button(container, "Allow", row("Every site"))?.getAttribute("aria-pressed")).toBe(
         "true",
       ),
     );

@@ -3107,6 +3107,7 @@ describe("answerRunInput approvals", () => {
   it.each([
     ["destination.write", {}, "tool", "destination.write", false],
     ["web_fetch", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", true],
+    ["browser_navigate", { url: "https://docs.example.com/a?b=c" }, "site", "example.com", false],
     [
       "paid_request",
       { url: "https://api.example.com/quote", method: "GET" },
@@ -3189,7 +3190,12 @@ describe("answerRunInput approvals", () => {
           deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
           upsert: vi.fn().mockResolvedValue({ id: "rule-1" }),
         },
-        botActionApprovalRule: { findMany: async () => [] },
+        botActionApprovalRule: {
+          findMany: async () =>
+            kind === "browser_navigate"
+              ? [{ effect: "deny", matchKind: "tool", matchValue: "web_fetch" }]
+              : [],
+        },
         userActionApprovalRule: {
           findMany: vi
             .fn()

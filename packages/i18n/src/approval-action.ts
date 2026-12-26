@@ -1,10 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { ActionApprovalRule, ToolApprovalValue } from "@rakazo/contracts";
-import {
-  ALWAYS_ALLOW_BATCH_LABEL,
-  ANY_SITE_RULE_VALUE,
-  isUserComputerToolName,
-} from "@rakazo/contracts";
+import { ALWAYS_ALLOW_BATCH_LABEL, ANY_SITE_RULE_VALUE } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   approvalRuleChoices,
@@ -28,18 +24,13 @@ export function allowEverySiteLabel(): string {
   return t`Allow every site`;
 }
 
-/**
- * What the rule picker lists; a bot's own rules can also cover every site it reads. The person's own
- * computer is left out there: its use is a switch in the bot's settings, and it asks by itself.
- */
+/** A bot's own rules can also cover every site it opens. */
 export function approvalRulePickerChoices(rules: readonly ActionApprovalRule[], forBot: boolean) {
   const everySite = { matchKind: "site", matchValue: ANY_SITE_RULE_VALUE } as const;
   const offered = forBot && !rules.some((rule) => rule.matchValue === ANY_SITE_RULE_VALUE);
   return [
     ...(offered ? [{ ...everySite, label: t`Every site` }] : []),
-    ...approvalRuleChoices(rules).filter(
-      (choice) => !forBot || !isUserComputerToolName(choice.matchValue),
-    ),
+    ...approvalRuleChoices(rules),
   ];
 }
 

@@ -374,7 +374,10 @@ async function commitAnswerRunInput(
       const scope = { userId: run.userId, spaceId: input.spaceId, botId: run.botId };
       // A legacy card, or one the bot's own rules changed under, can still acknowledge one call.
       // Show what was actually approved.
-      if ((!site && tools.length === 0) || (await botRulesOutrank(tx, scope, { site, tools })))
+      if (
+        (!site && tools.length === 0) ||
+        (await botRulesOutrank(tx, scope, { site, tools, siteTool: approvalEffect.kind }))
+      )
         approvalAnswer = "allow";
       else standingApproval = { site, tools };
     }

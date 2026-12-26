@@ -421,7 +421,7 @@ type StandingApproval = {
 export async function botRulesOutrank(
   tx: ConfirmationsTx,
   { botId, ...scope }: Scope & { botId: string },
-  { site, tools }: StandingApproval,
+  { site, tools, siteTool }: StandingApproval & { siteTool: string },
 ) {
   // Held until the answer commits, so a bot rule cannot be saved between this read and the write.
   await lockSpaceSettings(tx, scope);
@@ -433,6 +433,7 @@ export async function botRulesOutrank(
       botRulesDecide(rules, [{ effect: "always_allow", matchKind, matchValue }], {
         matchKind,
         matchValue,
+        siteTool,
       }),
   );
 }
