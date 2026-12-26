@@ -173,8 +173,11 @@ export async function gateToolCall(
   const approvalToolNames = batch?.actions.length
     ? batch.actions
     : [approvalName, ...(attachesScreenshot ? ["computer_observe"] : [])];
+  const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const explicitApproval =
-    toolRequiresExplicitApproval(name) || connectorTool?.explicitApproval === true;
+    toolRequiresExplicitApproval(name) ||
+    connectorTool?.explicitApproval === true ||
+    watch?.kind === "webpage";
   const { toolDiscoveryRead, declaredReadOnlyFor, vettedReadFor } = await connectorReads(
     ctx,
     connectorCall,
@@ -185,7 +188,6 @@ export async function gateToolCall(
   );
   const connectorProviders = ctx.tools.connectedPlugins.map((plugin) => plugin.provider);
   const connectorKind = connectorKindFromToolName(approvalName, connectorProviders);
-  const watch = name === "schedule_create" ? watchFromTool(args.watch) : undefined;
   const urlWatch = watch?.kind === "http" || watch?.kind === "restock" || watch?.kind === "webpage";
   // paid_request with only a purchase id sends the request its approval already named.
   const paidRequestToSite = name === "paid_request" && args.url !== undefined;
@@ -235,9 +237,7 @@ export async function gateToolCall(
   // A reviewed call still fails closed when its review errors, and keeps its approval key.
   const gated = requiresApprovalByDefault;
   // In Ask and Auto these ask a person every time, whatever started the run.
-  // A web page watch keeps reading an address, and what it reads starts runs, so a person agrees.
-  const pageWatch = watch?.kind === "webpage";
-  const mandatoryInAnyRun = paying || explicitApproval || pageWatch;
+  const mandatoryInAnyRun = paying || explicitApproval;
   const resolvedRules = resolveActionApprovalForTools({
     tools: approvalToolNames.map((toolName) => ({
       name: toolName,
@@ -567,9 +567,8 @@ export async function gateToolCall(
     reviewReason,
     summary: request.fleetSummary,
     batch: connectorTool?.batch,
-    // A standing rule from this card would allow attachments without changing screen permissions,
-    // and would never skip the card of a web page watch.
-    onceOnly: pageWatch || explicitApproval || attachesScreenshot,
+    // A standing rule from this card would allow attachments without changing screen permissions.
+    onceOnly: explicitApproval || attachesScreenshot,
     outgoingDraft: connectorTool?.outgoingDraft,
     allowOutgoingDraft:
       Boolean(connectorTool?.outgoingDraft || connectorTool?.batch?.outgoingDrafts) &&

@@ -103,6 +103,16 @@ describe("pageTextLines", () => {
       ["C"],
     ],
     ["a hidden element its own display shows", '<p hidden style="display:block">A</p>', ["A"]],
+    [
+      "findable collapsed text unless separately hidden",
+      '<section hidden="UnTiL-FoUnD">Road closed<p hidden>A</p></section><p hidden="until-found" style="display:none">B</p>',
+      ["Road closed"],
+    ],
+    [
+      "declarative shadow content but not inert templates",
+      '<show-card><template shadowrootmode="OPEN">Sold out<template>Draft</template></template></show-card><div><template shadowrootmode="closed">Open</template></div><div><template shadowrootmode="invalid">Hidden</template></div>',
+      ["Sold out", "Open"],
+    ],
     ["no markup a frame holds for old browsers", "<iframe><p>A</p></iframe><p>B</p>", ["B"]],
   ])("keeps %s", async (_name, html, expected) => {
     expect(await pageTextLines(html)).toEqual(expected);

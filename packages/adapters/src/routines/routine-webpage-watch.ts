@@ -9,9 +9,7 @@ import { RoutineWatchError } from "./routine-watch-errors.js";
 import { compareReading, sha256 } from "./routine-watch-reading.js";
 
 /** Elements a reader never sees on the page, or sees only when a browser cannot show the page. */
-const UNSEEN_TAGS = new Set(
-  "iframe noembed noframes noscript script style svg template title".split(" "),
-);
+const UNSEEN_TAGS = new Set("iframe noembed noframes noscript script style svg title".split(" "));
 /** Elements that continue the line they are in; any other starts a new one. */
 const INLINE_TAGS = new Set(
   "a abbr b bdi bdo cite code data del dfn em font i img ins kbd label mark q s samp small span strong sub sup time tt u var wbr".split(
@@ -54,13 +52,19 @@ export async function pageTextLines(html: string): Promise<string[]> {
     } else if ("value" in node) {
       if (parent.seen) text += parent.preformatted ? node.value : node.value.replace(/\s+/g, " ");
     } else if ("tagName" in node && !UNSEEN_TAGS.has(node.tagName)) {
-      const { tagName, attrs, childNodes } = node;
+      const { tagName, attrs } = node;
+      let nodes = node.childNodes;
+      if ("content" in node) {
+        const mode = attrs.find((attr) => attr.name === "shadowrootmode")?.value.toLowerCase();
+        if (mode !== "open" && mode !== "closed") continue;
+        nodes = node.content.childNodes;
+      }
       const gap = CELL_TAGS.has(tagName) ? " " : INLINE_TAGS.has(tagName) ? "" : "\n";
       text += gap;
       const { displayed, visibility } = ownVisibility(attrs);
       if (displayed)
         open.push({
-          nodes: childNodes,
+          nodes,
           next: 0,
           seen: visibility ? visibility === "visible" : parent.seen,
           preformatted: parent.preformatted || tagName === "pre",
@@ -83,10 +87,13 @@ function ownVisibility(attributes: { name: string; value: string }[]) {
       values.set(property, value);
   }
   const display = values.get("display");
+  const hidden = attribute("hidden")?.toLowerCase();
   const visibility = values.get("visibility")?.replace("!important", "");
   return {
     // A display value of its own also overrides the hidden attribute.
-    displayed: display ? !display.startsWith("none") : attribute("hidden") === undefined,
+    displayed: display
+      ? !display.startsWith("none")
+      : hidden === undefined || hidden === "until-found",
     // Any other value leaves the element as visible as the one around it.
     visibility: visibility === "visible" || visibility === "hidden" ? visibility : undefined,
   };
