@@ -157,12 +157,6 @@ function SpendingDetails({
   const shown = moneySpending(card, currency, locale, back);
   const drawn = useDrawn(back, useReducedMotion());
   const last = card.periods.length - 1;
-  const dates = [
-    shown.range !== shown.label && shown.range,
-    last > 0 && back === last && t`Earliest shown`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const muted = [styles.detail, { color: tokens.mutedForeground }];
   const arrow = (label: string, enabled: boolean, by: number) =>
     last > 0 && (
@@ -182,7 +176,8 @@ function SpendingDetails({
         {arrow(t`Earlier spending`, back < last, 1)}
         <View style={[styles.grow, styles.centered]}>
           <Text style={[styles.heading, { color: tokens.foreground }]}>{shown.label}</Text>
-          {dates !== "" && <Text style={muted}>{dates}</Text>}
+          {shown.range !== shown.label && <Text style={muted}>{shown.range}</Text>}
+          {last > 0 && back === last && <Text style={muted}>{t`Earliest shown`}</Text>}
         </View>
         {arrow(t`Later spending`, back > 0, -1)}
       </View>

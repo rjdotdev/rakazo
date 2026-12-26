@@ -137,12 +137,6 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
   const shown = moneySpending(card, currency, i18n.locale, back);
   const drawn = useDrawn(back, standsStill());
   const last = card.periods.length - 1;
-  const dates = [
-    shown.range !== shown.label && shown.range,
-    last > 0 && back === last && t`Earliest shown`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
   const arrow = (label: string, Icon: LucideIcon, enabled: boolean, by: number) =>
     last > 0 && (
       <Button
@@ -167,7 +161,14 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
           {arrow(t`Earlier spending`, ChevronLeftIcon, back < last, 1)}
           <div className="flex-1 text-center" aria-live="polite">
             <div className="text-body-lg font-medium">{shown.label}</div>
-            {dates && <div className="text-label text-muted-foreground">{dates}</div>}
+            {shown.range !== shown.label && (
+              <div className="text-label text-muted-foreground">{shown.range}</div>
+            )}
+            {last > 0 && back === last && (
+              <div className="text-label text-muted-foreground">
+                <Trans>Earliest shown</Trans>
+              </div>
+            )}
           </div>
           {arrow(t`Later spending`, ChevronRightIcon, back > 0, -1)}
         </div>
