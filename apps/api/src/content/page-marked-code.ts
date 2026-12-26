@@ -1,13 +1,13 @@
-import { pageMarks } from "@rakazo/core";
+import type { PageMark } from "@rakazo/contracts";
 import { pageViewerCode } from "@rakazo/page-kit/compile";
-import { markPageSource } from "@rakazo/page-kit/page-source";
+import { markPageSource } from "@rakazo/page-kit/page-marks";
 
 /**
- * The stored code with every element's place in the source on it, so its owner can comment on any
- * block. Undefined when it cannot be made; the page then opens without comments.
+ * The page's code with every element's place in the source on it, so its owner can comment on any
+ * block, and those places. Undefined when it cannot be made; the page then opens without comments.
  */
-export function markedPageCode(source: string): string | undefined {
+export function markedPageCode(source: string): { code: string; marks: PageMark[] } | undefined {
   const marked = markPageSource(source);
-  const code = marked === null ? undefined : pageViewerCode(marked);
-  return code && pageMarks(code).length ? code : undefined;
+  const code = marked === null ? undefined : pageViewerCode(marked.source);
+  return marked && code ? { code, marks: marked.marks } : undefined;
 }

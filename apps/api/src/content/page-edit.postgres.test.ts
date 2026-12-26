@@ -8,12 +8,15 @@ import {
   createThreadEvents,
   finalizeRun,
   IsolationError,
+  pageEditLink,
+  pauseRunForInput,
   provisionMessagingIdentity,
   runAsSystem,
   runAsTenant,
   storedMessageBlocks,
+  turnPageEdit,
 } from "@rakazo/db";
-import { pageSourceMarks } from "@rakazo/page-kit/page-edit";
+import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { sendAsUser } from "../threads/thread-send.js";
@@ -198,51 +201,113 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     expect(await sentMessages()).toHaveLength(0);
   });
 
-  it("gives comments sent to a busy bot a turn of their own, before later messages", async () => {
+  const texts = (claimed: Awaited<ReturnType<typeof claim>>) => claimed.map((item) => item.text);
+  async function finish(runId: string) {
+    const { taskId } = await system.run.findUniqueOrThrow({ where: { id: runId } });
+    const attempt = await system.attempt.create({ data: { runId, fence: 1, status: "running" } });
+    const done = await runAsTenant(owner, () =>
+      finalizeRun(prisma, {
+        spaceId: owner.spaceId,
+        threadId,
+        botId,
+        runId,
+        taskId,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        outcome: "completed",
+        blocks: [{ kind: "text", text: "Done." }],
+      }),
+    );
+    const next = (done as { continuationRunId: string | null }).continuationRunId;
+    if (next) await start(next);
+    return next;
+  }
+  const start = (id: string) =>
+    system.run.update({
+      where: { id },
+      data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
+    });
+  const limitOf = async (runId: string) => {
+    const edit = await runAsTenant(owner, () => turnPageEdit(prisma, runId));
+    return edit && edit !== "unreadable" ? edit.spots.map((spot) => spot.text) : edit;
+  };
+
+  it("gives comments sent to a busy bot turns of their own, and it every other message", async () => {
     const working = await busyRun();
     await send({ text: "Before" });
     await send({ text: "Comment", pageEdit: commentOn("First") });
     await send({ text: "Comment two", pageEdit: commentOn("Second") });
     await send({ text: "After" });
+    expect(texts(await claim(working.id))).toEqual(["Before", "After"]);
+    expect(await limitOf(working.id)).toBeNull();
 
-    const texts = (claimed: Awaited<ReturnType<typeof claim>>) => claimed.map((item) => item.text);
-    expect(texts(await claim(working.id))).toEqual([expect.stringContaining("Before")]);
+    const first = (await finish(working.id))!;
+    expect(texts(await claim(first))).toEqual([expect.stringContaining("Comment")]);
+    expect(await limitOf(first)).toEqual(["First"]);
+    const second = (await finish(first))!;
+    expect(texts(await claim(second))).toEqual([expect.stringContaining("Comment two")]);
+    expect(await limitOf(second)).toEqual(["Second"]);
+    expect(await finish(second)).toBeNull();
+  });
 
-    const answered: string[][] = [];
-    let runId = working.id;
-    for (let turn = 0; turn < 3; turn += 1) {
-      const { taskId } = await system.run.findUniqueOrThrow({ where: { id: runId } });
-      const attempt = await system.attempt.create({
-        data: { runId, fence: 1, status: "running" },
-      });
-      const done = await runAsTenant(owner, () =>
-        finalizeRun(prisma, {
-          spaceId: owner.spaceId,
-          threadId,
-          botId,
-          runId,
-          taskId,
-          attemptId: attempt.id,
-          leaseOwner: "worker-1",
-          leaseFence: 1,
-          outcome: "completed",
-          blocks: [{ kind: "text", text: "Done." }],
-        }),
-      );
-      runId = (done as { continuationRunId: string }).continuationRunId;
-      await system.run.update({
-        where: { id: runId },
-        data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
-      });
-      answered.push(texts(await claim(runId)));
-    }
-    expect(answered).toEqual([
-      [expect.stringContaining("Comment")],
-      [expect.stringContaining("Comment two")],
-      [expect.stringContaining("After")],
-    ]);
-    const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
-    expect(run.sourceMessageId).toBe((await sentMessages()).at(-1)!.id);
+  it("lets a message sent after comments join their turn, which stays limited", async () => {
+    await send({ pageEdit: commentOn("First") });
+    const runId = (await sentMessages())[0]!.runId!;
+    await start(runId);
+    await send({ text: "In blue" });
+    await send({ text: "More", pageEdit: commentOn("Second") });
+    expect(texts(await claim(runId))).toEqual(["In blue"]);
+    expect(await limitOf(runId)).toEqual(["First"]);
+  });
+
+  it("keeps the limit when a picture answers the question of a comment turn", async () => {
+    await send({ pageEdit: commentOn("First") });
+    const runId = (await sentMessages())[0]!.runId!;
+    await start(runId);
+    const attempt = await system.attempt.create({ data: { runId, fence: 1, status: "running" } });
+    await runAsTenant(owner, () =>
+      pauseRunForInput(prisma, {
+        spaceId: owner.spaceId,
+        threadId,
+        botId,
+        runId,
+        attemptId: attempt.id,
+        leaseOwner: "worker-1",
+        leaseFence: 1,
+        blocks: [{ kind: "ask", text: "Which picture?", status: "pending" }],
+      }),
+    );
+    const picture = await system.artifact.create({
+      data: {
+        ...owner,
+        botId,
+        name: "photo.png",
+        mimeType: "image/png",
+        size: 10,
+        storageKey: `test/${randomUUID()}`,
+        hash: "0",
+      },
+    });
+    await send({ text: "", artifactIds: [picture.id] });
+    const answer = (await sentMessages()).at(-1)!;
+    expect(answer.runId).not.toBe(runId);
+    expect(await limitOf(answer.runId!)).toEqual(["First"]);
+  });
+
+  it("limits the turn a helper's result wakes", async () => {
+    await send({ pageEdit: commentOn("First") });
+    const { runId } = (await sentMessages())[0]!;
+    const helper = await busyRun();
+    const link = (id: string, delegatedFromRunId: string) =>
+      system.run.update({ where: { id }, data: { delegatedFromRunId } });
+    await link(helper.id, runId!);
+    const result = await busyRun();
+    await link(result.id, helper.id);
+    expect(await limitOf(result.id)).toEqual(["First"]);
+    expect(await runAsTenant(owner, () => pageEditLink(prisma, result.id))).toEqual({
+      delegatedFromRunId: result.id,
+    });
   });
 
   it("asks the bot that made the page, alone, when the chat is a group", async () => {
@@ -265,7 +330,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     const runs = await system.run.findMany({ where: { threadId: group.thread!.id } });
     expect(runs.map((run) => run.botId)).toEqual([botId]);
 
-    // While it works on them, it takes neither more comments nor what comes after.
+    // While it works on them it takes what comes after, but no more comments.
     await system.run.update({
       where: { id: runs[0]!.id },
       data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
@@ -273,8 +338,8 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     const toGroup = { botId: undefined, groupId: group.id };
     await send({ ...toGroup, pageEdit: commentOn("Second") });
     await send({ ...toGroup, text: "After", mentions: [{ kind: "bot", id: botId }] });
-    expect(await claim(runs[0]!.id, group.thread!.id)).toEqual([]);
-    expect(await system.steeringMessage.count({ where: { botId, claimedAt: null } })).toBe(2);
+    expect(texts(await claim(runs[0]!.id, group.thread!.id))).toEqual(["After"]);
+    expect(await system.steeringMessage.count({ where: { botId, claimedAt: null } })).toBe(1);
   });
 
   it("sends nothing until AI data sharing is allowed", async () => {

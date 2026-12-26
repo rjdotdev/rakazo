@@ -61,13 +61,12 @@ const SOURCES_PRAGMA =
 
 const encoder = new TextEncoder();
 
-/** The entries of the page-sources comment and where the code after it begins. */
-export function pageData(source: string): { entries: Record<string, unknown>; end: number } {
-  const end = SOURCES_PRAGMA.exec(source)?.[0].length ?? 0;
-  return {
-    entries: declaredObject(source) ?? {},
-    end: source.length - source.slice(end).trimStart().length,
-  };
+/** Where the page-sources comment's entries stand in the source; null when it declares none. */
+export function pageDataRange(source: string): { start: number; end: number } | null {
+  const match = SOURCES_PRAGMA.exec(source);
+  if (!match || !declaredObject(source)) return null;
+  const end = match[0].length - "*/".length;
+  return { start: end - match[1]!.length, end };
 }
 
 function declaredObject(source: string): Record<string, unknown> | null {

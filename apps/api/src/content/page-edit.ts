@@ -1,9 +1,9 @@
 import type { Actor, PageEditBlock, PageEditInput } from "@rakazo/contracts";
 import { AI_CONSENT_REQUIRED } from "@rakazo/contracts";
-import { ClientError, findPageSpot } from "@rakazo/core";
+import { ClientError, followPageSpot } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
-import { ChatMovedError, IsolationError } from "@rakazo/db";
-import { pageSourceMarks } from "@rakazo/page-kit/page-edit";
+import { ChatMovedError, IsolationError, turnPageEdit } from "@rakazo/db";
+import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
 import { aiConsentStatus } from "../account/ai-consent.js";
 import type { RouterDeps } from "../router.js";
 import type { UserSendInput } from "../threads/thread-send.js";
@@ -61,10 +61,30 @@ async function ownedPage(
 }
 
 /**
+ * The comments that limit the turn a message starts: its own, or those of the turn whose question
+ * it answers, which it may do with a picture that starts a turn instead of resuming that one.
+ */
+export async function messagePageEdit(
+  tx: Prisma.TransactionClient,
+  actor: Actor,
+  target: { threadId: string; botId?: string; groupId?: string },
+  edit: PageEditInput | undefined,
+  asking: readonly { id: string }[],
+): Promise<PageEditBlock[]> {
+  if (edit) return [await resolvePageEdit(tx, actor, target, edit)];
+  for (const { id } of asking) {
+    const answered = await turnPageEdit(tx, id);
+    if (answered === "unreadable") throw new PageSpotsChangedError();
+    if (answered) return [answered];
+  }
+  return [];
+}
+
+/**
  * The commented places as they are in the page now. When one of them is gone or has changed,
  * nothing is sent.
  */
-export async function resolvePageEdit(
+async function resolvePageEdit(
   tx: Prisma.TransactionClient,
   actor: Actor,
   target: { threadId: string; botId?: string; groupId?: string },
@@ -85,9 +105,9 @@ export async function resolvePageEdit(
   });
   const marks = pageSourceMarks(version?.source ?? "");
   const spots = edit.spots.map((spot) => {
-    const found = findPageSpot(marks, spot);
+    const found = followPageSpot(marks, spot);
     if (!found) throw new PageSpotsChangedError();
-    return { ...spot, start: found.start, end: found.end };
+    return found;
   });
   return { kind: "page_edit", pageId: page.id, version: page.currentVersion, spots };
 }

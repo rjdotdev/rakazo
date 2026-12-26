@@ -15,6 +15,7 @@ import {
   createCollection,
   createWorkspaceCalendarEntry,
   deleteWorkspaceCalendarEntry,
+  findWorkspaceCalendar,
   getCollection,
   listCollectionRecords,
   listCollections,
@@ -27,6 +28,7 @@ import {
 import * as z from "zod";
 import { emitCollectionRecordChanges } from "../../events/space-events.js";
 import type { RunContext } from "../assembly/run-context.js";
+import { pageEditListProblem } from "./page-edit/run-tools-page-edit-lists.js";
 import type { ToolHandlers } from "./run-tool-gate.js";
 
 export function collectionActorOf(ctx: RunContext) {
@@ -131,6 +133,9 @@ export const collectionTools: ToolHandlers = {
     const { collection_id, name, icon, fields, views, records } = parsed.data;
     const hasSchemaUpdate =
       name !== undefined || icon !== undefined || fields !== undefined || views !== undefined;
+
+    const problem = collection_id && (await pageEditListProblem(ctx, collection_id));
+    if (problem) return call.finish({ error: problem, unchanged: true });
 
     let collection: Awaited<ReturnType<typeof createCollection>> | undefined;
     let targetCollectionId = collection_id;
@@ -264,6 +269,12 @@ export const collectionTools: ToolHandlers = {
       });
       return call.finish({ entries });
     }
+    const calendar = await findWorkspaceCalendar(ctx.deps.prisma, actor, {
+      recordId: data.action === "create" ? undefined : data.record_id,
+      memberUserId: ctx.privateMemberUserId ?? null,
+    });
+    const problem = calendar && (await pageEditListProblem(ctx, calendar));
+    if (problem) return call.finish({ error: problem, unchanged: true });
     if (data.action === "create") {
       if (!data.title || !data.starts_at) {
         return call.finish({ error: "Creating a calendar entry requires title and starts_at." });

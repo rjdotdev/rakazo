@@ -23,6 +23,7 @@ export async function loadActiveRunsForDispatch(
       modelPinned: true,
       thinkingLevel: true,
       routineId: true,
+      updatedAt: true,
     },
   });
   const routineIds = [

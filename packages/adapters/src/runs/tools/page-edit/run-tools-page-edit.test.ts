@@ -1,8 +1,10 @@
 import type { PageEditBlock, PageVisibility } from "@rakazo/contracts";
-import { pageSourceMarks } from "@rakazo/page-kit/page-edit";
-import { expect, it, vi } from "vitest";
+import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
+import { describe, expect, it, vi } from "vitest";
 import type { RunContext } from "../../assembly/run-context.js";
+import { collectionTools } from "../run-tools-collections.js";
 import { holdSharedPageSave, pageTools } from "../run-tools-pages.js";
+import { pageEditListProblem } from "./run-tools-page-edit-lists.js";
 
 const SOURCE = `const App = () => (
   <Page title="Plan">
@@ -15,9 +17,9 @@ const SOURCE = `const App = () => (
 export default App;
 `;
 
-const spotOf = (code: string) => {
-  const { start, end, hash } = pageSourceMarks(SOURCE).find((mark) =>
-    SOURCE.startsWith(code, mark.start),
+const spotOf = (code: string, source = SOURCE) => {
+  const { start, end, hash } = pageSourceMarks(source).find((mark) =>
+    source.startsWith(code, mark.start),
   )!;
   return { start, end, hash, text: code };
 };
@@ -30,6 +32,8 @@ function commentTurn(
     run?: Record<string, unknown>;
     visibility?: PageVisibility;
     versions?: string[];
+    lists?: { id: string; fields: unknown }[];
+    spots?: ReturnType<typeof spotOf>[];
   } = {},
 ) {
   const versions = [...(options.versions ?? [SOURCE])];
@@ -37,7 +41,7 @@ function commentTurn(
     kind: "page_edit",
     pageId: "page-1",
     version: 1,
-    spots: codes.map(spotOf),
+    spots: options.spots ?? codes.map((code) => spotOf(code)),
   };
   const blocks = options.blocks ?? [block, { kind: "text", text: "Make it Thursday" }];
   const rows = () => versions.map((source, index) => ({ version: index + 1, source }));
@@ -53,22 +57,12 @@ function commentTurn(
     pageImage: { findMany: vi.fn(async () => []) },
   };
   const prisma = {
-    message: {
-      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
-        where.id === "message-1" ? { id: where.id, blocks } : null,
-      ),
-      findMany: vi.fn(async () => []),
-      create: vi.fn(),
-    },
     run: {
-      findFirst: vi.fn(async () => ({
-        id: "run-1",
-        trigger: "user",
-        status: "completed",
-        sourceMessageId: "message-1",
-        sourceMessage: { id: "message-1", blocks },
-        thread: null,
-      })),
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) =>
+        where.id === "run-1"
+          ? { delegatedFromRunId: null, sourceMessage: { id: "message-1", blocks } }
+          : { delegatedFromRunId: "run-1", sourceMessage: { id: "card-1", blocks: [] } },
+      ),
     },
     page: {
       findFirst: vi.fn(async ({ where }: { where: { id: string } }) => ({
@@ -84,6 +78,11 @@ function commentTurn(
         rows().filter((row) => row.version >= where.version.gte),
       ),
     },
+    collection: {
+      findMany: vi.fn(async () => options.lists ?? []),
+      findFirst: vi.fn(async () => options.lists?.[0] ?? null),
+    },
+    collectionRecord: { findFirst: vi.fn(async () => ({ collectionId: "c-tasks" })) },
     pageReaderState: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(async (work: (client: unknown) => unknown) => work(tx)),
   };
@@ -175,7 +174,7 @@ it("replaces a picture only when the commented parts alone show it", async () =>
 
 it("limits a helper the comment turn started in the same way", async () => {
   const { save } = commentTurn(["<Text>Ship"], {
-    run: { trigger: "helper", sourceMessageId: "card-1", delegatedFromRunId: "run-1", id: "run-2" },
+    run: { trigger: "helper", id: "run-2" },
   });
   expect(await save(change("Monday", "Tuesday"))).toMatchObject(refusal("outside the parts"));
 });
@@ -200,16 +199,128 @@ it("follows a part that moved before the save, and closes one that changed meanw
   );
 });
 
+it("names what a save would change outside the commented parts", async () => {
+  const { save } = commentTurn(["<Text>Ship"]);
+  expect(await save(change("Monday", "Tuesday"))).toMatchObject(
+    refusal("<Text>Review on Monday.</Text>"),
+  );
+});
+
 it("shows the code of each commented part when the page is read, as outside content", async () => {
   const { ctx, save } = commentTurn(["<Text>Review", "<Text>Ship"]);
+  const review = { comment: 1, text: "<Text>Review", code: "<Text>Review on Monday.</Text>" };
   expect(await save({})).toMatchObject({
     source: SOURCE,
     commentedSpots: [
-      { comment: 1, text: "<Text>Review", code: "<Text>Review on Monday.</Text>" },
+      review,
       { comment: 2, text: "<Text>Ship", code: "<Text>Ship on Friday.</Text>" },
     ],
   });
   expect(ctx.state.outsideText.toLowerCase()).toContain("ship on friday");
+
+  // Once the page changed, each comment keeps its number, and one without its part says so.
+  const changed = SOURCE.replace("Ship on Friday.", "Shipped.").replace("Plan", "New plan");
+  const later = commentTurn(["<Text>Review", "<Text>Ship"], { versions: [SOURCE, changed] });
+  expect(await later.save({})).toMatchObject({
+    commentedSpots: [review, { comment: 2, text: "<Text>Ship", gone: true }],
+  });
+
+  // After a save of its own that changed two parts in a row, each still has its own code.
+  const own = SOURCE.replace("Friday", "Thursday").replace("Monday", "Tuesday");
+  const saved = commentTurn(["<Text>Ship", "<Text>Review"], { versions: [SOURCE, own] });
+  expect(await saved.save({})).toMatchObject({
+    commentedSpots: [
+      { comment: 1, code: "<Text>Ship on Thursday.</Text>" },
+      { comment: 2, code: "<Text>Review on Tuesday.</Text>" },
+    ],
+  });
+});
+
+const LISTS = `/* page-sources
+{"tasks": {"collection": "c-tasks"}, "people": {"collection": "c-people"}, "notes": {"collection": "c-notes"}}
+*/
+const App = () => {
+  const tasks = useCollection("tasks");
+  return (
+    <Page title="Plan">
+      <RecordTable items={tasks} />
+      <Text>Mine</Text>
+    </Page>
+  );
+};
+export default App;
+`;
+const field = (id: string, targetCollectionId?: string) => ({
+  id,
+  name: id,
+  type: targetCollectionId ? "relation" : "text",
+  ...(targetCollectionId ? { targetCollectionId } : {}),
+});
+const RECORDS = [
+  { id: "c-tasks", fields: [field("title"), field("owner", "c-people")] },
+  { id: "c-people", fields: [field("name")] },
+  { id: "c-notes", fields: [field("name")] },
+];
+
+describe("lists in a turn that answers comments", () => {
+  const turn = (code: string, source = LISTS, versions = [source]) =>
+    commentTurn([], { versions, lists: RECORDS, spots: [spotOf(code, source)] }).ctx;
+  const closed = (name: string) => expect.stringContaining(`also shows ${name} outside`);
+
+  it("closes a list that another part of the page shows, and those it links to", async () => {
+    const text = turn("<Text>Mine");
+    expect(await pageEditListProblem(text, "c-tasks")).toEqual(closed("tasks"));
+    expect(await pageEditListProblem(text, "c-people")).toEqual(closed("people"));
+    const table = turn("<RecordTable");
+    expect(await pageEditListProblem(table, "c-tasks")).toBeUndefined();
+    expect(await pageEditListProblem(table, "c-people")).toBeUndefined();
+  });
+
+  it("follows only the links the page shows", async () => {
+    const hidden = LISTS.replace('"c-tasks"}', '"c-tasks", "fields": ["title"]}');
+    // Nothing shows it now, which cannot be told from a use that was missed.
+    expect(await pageEditListProblem(turn("<RecordTable", hidden), "c-people")).toEqual(
+      closed("people"),
+    );
+  });
+
+  it("leaves lists the page does not declare alone, and closes one that nothing reads", async () => {
+    const table = turn("<RecordTable");
+    expect(await pageEditListProblem(table, "c-other")).toBeUndefined();
+    expect(await pageEditListProblem(table, "c-notes")).toEqual(closed("notes"));
+  });
+
+  it("closes every list when an id is worked out, or the commented part is gone", async () => {
+    const dynamic = LISTS.replace('useCollection("tasks")', 'useCollection(["tasks"][0])');
+    const text = turn("<Text>Mine", dynamic);
+    expect(await pageEditListProblem(text, "c-tasks")).toEqual(closed("tasks"));
+    expect(await pageEditListProblem(text, "c-notes")).toEqual(closed("notes"));
+    const without = LISTS.replace("      <RecordTable items={tasks} />\n", "").replace("Plan", "P");
+    const gone = turn("<RecordTable", LISTS, [LISTS, without]);
+    expect(await pageEditListProblem(gone, "c-tasks")).toEqual(closed("tasks"));
+  });
+
+  it("changes no list when the comments cannot be read", async () => {
+    const { ctx } = commentTurn([], { blocks: ["?"], lists: RECORDS });
+    expect(await pageEditListProblem(ctx, "c-other")).toContain("could not be read");
+  });
+
+  it("is asked by every tool that writes records", async () => {
+    const run = (name: string, args: Record<string, unknown>, ctx = turn("<Text>Mine")) =>
+      collectionTools[name]!(ctx, { args, finish: (result: unknown) => result } as never);
+    const refused = { error: closed("tasks"), unchanged: true };
+    const records = [{ values: { title: "New" } }];
+    expect(await run("save_collection", { collection_id: "c-tasks", records })).toEqual(refused);
+    expect(await run("save_collection", { collection_id: "c-tasks", name: "T" })).toEqual(refused);
+    const create = { action: "create", title: "Call", starts_at: "2027-01-05T10:00:00Z" };
+    expect(await run("workspace_calendar", create)).toEqual(refused);
+    expect(await run("workspace_calendar", { action: "delete", record_id: "r-1" })).toEqual(
+      refused,
+    );
+    expect(await run("workspace_calendar", { action: "update", record_id: "r-1" })).toEqual(
+      refused,
+    );
+  });
 });
 
 it("asks for approval of a shared page's save only when the comments allow it", async () => {

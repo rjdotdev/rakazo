@@ -1,272 +1,175 @@
-import type { PageMark } from "@rakazo/core/page-spots";
-import { findPageSpot } from "@rakazo/core/page-spots";
-import { TokenType } from "sucrase/dist/parser/tokenizer/types.js";
-import { pageData } from "./compile.js";
-import type { PageSyntax, Range } from "./page-source.js";
-import { closeOf, readPageSyntax, sourceMarks } from "./page-source.js";
-import type { PageValue } from "./page-values.js";
-import { expressionEnd, pageValues, within } from "./page-values.js";
-
-/** A part of the source that may change; `spot` when it holds a commented place. */
-type OpenRange = Range & { spot: boolean };
+import type { PageSpotPlace } from "@rakazo/core/page-spots";
+import { followPageSpot } from "@rakazo/core/page-spots";
+import { pageCollectionBindings } from "./compile.js";
+import type { PageProblem } from "./page-compare.js";
+import { comparePages } from "./page-compare.js";
+import { pageMarks } from "./page-marks.js";
+import type { OpenPage, PagePlace } from "./page-open.js";
+import { covers, openPage } from "./page-open.js";
+import type { Node, Range } from "./page-source.js";
+import { childNodes, rangeOf, readPageTree } from "./page-source.js";
+import type { PageValues } from "./page-values.js";
+import { propertyKey, readPageValues } from "./page-values.js";
 
 type PageEditCheck =
   | { ok: true; spots: Range[] }
-  /** `shared` names the values that commented and other parts of the page both use. */
-  | { ok: false; shared: string[] };
+  | {
+      ok: false;
+      /** Values that commented and other parts of the page both use. */
+      shared: string[];
+      /** What else would change: a value by its name, a block by the start of its code. */
+      outside: string[];
+      /** The code that would change draws every copy of a commented block. */
+      copies?: true;
+    };
 
-/** Tries at lining up the unchanged text of two versions before a change counts as outside. */
-const MAX_TRIES = 10_000;
+const PROBLEMS_MAX = 3;
+const EXCERPT_MAX_LENGTH = 80;
+const OWN_VALUES_MAX = 20;
 
-const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+function readValues(source: string): PageValues | null {
+  const tree = readPageTree(source);
+  return tree && readPageValues(tree);
+}
 
-/** The index of the first token at or after `offset`. */
-function tokenAt({ tokens }: PageSyntax, offset: number): number {
-  let low = 0;
-  let high = tokens.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (tokens[middle]!.start < offset) low = middle + 1;
-    else high = middle;
+function excerpt(source: string, { start, end }: Range): string {
+  const code = source.slice(start, end).replace(/\s+/g, " ").trim();
+  return code.length > EXCERPT_MAX_LENGTH ? `${code.slice(0, EXCERPT_MAX_LENGTH)}…` : code;
+}
+
+function refusal(problems: readonly PageProblem[], places: readonly PagePlace[]): PageEditCheck {
+  const shared = new Set<string>();
+  const outside = new Set<string>();
+  let isCopies = false;
+  const isShared = (page: OpenPage, node: Node) => page.values.usesOf(node)?.some(page.isOpen);
+  for (const { node, page, added } of problems) {
+    const { tree, usesOf, nameOf } = page.values;
+    isCopies ||= places.some((place) => place.repeat !== undefined && covers(place, node));
+    let block: Node | undefined;
+    let value: Node | undefined = node;
+    for (; value && !usesOf(value); value = tree.parents.get(value))
+      if (value.type === "JSXElement") block ??= value;
+    if (value && isShared(page, value)) shared.add(nameOf(value));
+    else if (added) outside.add(excerpt(added.source, added));
+    else if (value && !block) outside.add(nameOf(value));
+    else outside.add(excerpt(tree.source, rangeOf(block ?? node)));
   }
-  return low;
-}
-
-/** Whether what stands between two offsets is one whole thing of the kind its place takes. */
-function fits(syntax: PageSyntax, start: number, end: number): boolean {
-  const { tokens, after, low, children } = syntax;
-  const first = tokenAt(syntax, start);
-  const last = tokenAt(syntax, end);
-  const depth = first ? after[first - 1]! : 0;
-  for (let at = first; at < last; at++) if (low[at]! < depth) return false;
-  if (last > first && after[last - 1] !== depth) return false;
-  if (first && children[first - 1]) return true;
-  if (first === last || tokens[last - 1]!.end > end) return false;
-  const before = tokens[first - 1]?.type;
-  const beforeThat = tokens[first - 2]?.type;
-  // An attribute's value: a string, or one pair of braces.
-  if (before === TokenType.eq && beforeThat === TokenType.jsxName)
-    return (
-      closeOf(tokens, first) === tokens[last - 1]!.end ||
-      (last === first + 1 && tokens[first]!.type === TokenType.string)
-    );
-  // A function's parameters and body.
-  if (
-    before === TokenType.name &&
-    (beforeThat === TokenType._function || beforeThat === TokenType.star)
-  ) {
-    const body = tokenAt(syntax, closeOf(tokens, first));
-    return (
-      tokens[first]!.type === TokenType.parenL &&
-      tokens[body]?.type === TokenType.braceL &&
-      closeOf(tokens, body) === tokens[last - 1]!.end
-    );
-  }
-  return expressionEnd(syntax, first) >= last;
-}
-
-const TEXT = new Set<TokenType>([TokenType.jsxText, TokenType.jsxEmptyText]);
-
-/** The code tokens of a stretch, placed from its start, so commenting it out shows. */
-function codeTokens(syntax: PageSyntax, start: number, end: number): string {
-  const { tokens } = syntax;
-  const last = tokenAt(syntax, end);
-  let found = "";
-  for (let at = tokenAt(syntax, start); at < last; at++)
-    if (!TEXT.has(tokens[at]!.type)) found += `${tokens[at]!.type}:${tokens[at]!.start - start},`;
-  return found;
-}
-
-function merged(syntax: PageSyntax, ranges: readonly OpenRange[]): OpenRange[] {
-  const sorted = [...ranges].sort((a, b) => a.start - b.start || b.end - a.end);
-  const out: OpenRange[] = [];
-  for (const range of sorted) {
-    const last = out.at(-1);
-    const joins =
-      last &&
-      (range.start < last.end ||
-        // Neighbours with only space between them are one place, so a change may move the space.
-        (!syntax.source.slice(last.end, range.start).trim() &&
-          syntax.children[tokenAt(syntax, range.start) - 1] === 1));
-    if (joins) {
-      last.end = Math.max(last.end, range.end);
-      last.spot ||= range.spot;
-    } else out.push({ ...range });
-  }
-  return out;
-}
-
-/** The spots and every value that nothing else on the page uses, which belong to them. */
-function openRanges(spots: readonly Range[], values: readonly PageValue[]) {
-  const open: OpenRange[] = spots.map(({ start, end }) => ({ start, end, spot: true }));
-  const owned = new Set<PageValue>();
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const value of values) {
-      if (owned.has(value) || !value.uses.length) continue;
-      if (!value.uses.every((at) => within(open, at))) continue;
-      owned.add(value);
-      if (value.range) open.push({ ...value.range, spot: false });
-      grew = true;
-    }
-  }
-  return { open, owned };
-}
-
-/** Lines up the text outside `open` with the new source; where each open range is there, or null. */
-function lineUp(
-  before: PageSyntax,
-  after: PageSyntax,
-  open: readonly OpenRange[],
-  from: { before: number; after: number },
-): OpenRange[] | null {
-  const kept = [from.before, ...open.map((range) => range.end)].map((start, index) => ({
-    start,
-    end: open[index]?.start ?? before.source.length,
-  }));
-  const texts = kept.map(({ start, end }) => before.source.slice(start, end));
-  const code = kept.map(({ start, end }) => codeTokens(before, start, end));
-  const same = (index: number, at: number) =>
-    after.source.startsWith(texts[index]!, at) &&
-    codeTokens(after, at, at + texts[index]!.length) === code[index];
-  if (!same(0, from.after)) return null;
-  const failed = new Set<string>();
-  let tries = 0;
-  /** Places range `index` at `start` and the rest after it. */
-  const place = (index: number, start: number): OpenRange[] | null => {
-    if (index === open.length) return start === after.source.length ? [] : null;
-    const key = `${index}:${start}`;
-    if (failed.has(key)) return null;
-    const text = texts[index + 1]!;
-    const isLast = index === open.length - 1;
-    let at = isLast ? after.source.length - text.length : after.source.indexOf(text, start);
-    while (at >= start && tries++ < MAX_TRIES) {
-      if (same(index + 1, at) && fits(after, start, at)) {
-        const rest = place(index + 1, at + text.length);
-        if (rest) return [{ start, end: at, spot: open[index]!.spot }, ...rest];
-      }
-      if (isLast) break;
-      at = after.source.indexOf(text, at + 1);
-    }
-    failed.add(key);
-    return null;
+  return {
+    ok: false,
+    shared: [...shared].slice(0, PROBLEMS_MAX),
+    outside: [...outside].slice(0, PROBLEMS_MAX),
+    ...(isCopies ? { copies: true } : {}),
   };
-  return place(0, from.after + texts[0]!.length);
 }
 
-/**
- * Whether `after` changes only the commented spots of `before`, and where they stand then. A
- * constant, a function or an entry of the page's data that only the spots use is part of them; one
- * that another part of the page uses too is not.
- */
+/** Whether `after` changes only the commented places of `before`, and where they stand then. */
 export function checkPageEdit(
   before: string,
   after: string,
-  spots: readonly Range[],
+  places: readonly PagePlace[],
 ): PageEditCheck {
-  const old = readPageSyntax(before);
-  const next = readPageSyntax(after);
-  if (!old || !next) return { ok: false, shared: [] };
-  const oldData = pageData(before);
-  const newData = pageData(after);
-  const ids = [...new Set([...Object.keys(oldData.entries), ...Object.keys(newData.entries)])];
-  const values = pageValues(old, ids);
-  for (const value of values) {
-    const entry = value.range ? undefined : oldData.entries[value.names[0]!];
-    // The Home Screen widget shows its entry too, outside the page.
-    if (entry && typeof entry === "object" && "widget" in entry) value.uses.push(-1);
-  }
-  const { open, owned } = openRanges(spots, values);
-  const shared: PageValue[] = [];
-  const read: Range[] = [...open];
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const value of values) {
-      if (owned.has(value) || shared.includes(value)) continue;
-      if (!value.uses.some((at) => within(read, at))) continue;
-      shared.push(value);
-      if (value.range) read.push(value.range);
-      grew = true;
-    }
-  }
-  const changedIds = new Set(
-    ids.filter((id) => !sameJson(oldData.entries[id], newData.entries[id])),
-  );
-  const changedEntries = values.filter((value) => !value.range && changedIds.has(value.names[0]!));
-  const start = { before: oldData.end, after: newData.end };
-  const placed = lineUp(old, next, merged(old, open), start);
-  if (placed && changedEntries.every((value) => owned.has(value)))
-    return {
-      ok: true,
-      spots: placed.filter((range) => range.spot).map(({ start, end }) => ({ start, end })),
-    };
-  // Say which shared values changed, when they are all that is wrong.
-  if (!changedEntries.every((value) => owned.has(value) || shared.includes(value)))
-    return { ok: false, shared: [] };
-  const names = changedEntries.filter((value) => !owned.has(value)).map((value) => value.names[0]!);
-  if (!placed) {
-    const ranged = shared.filter((value) => value.range);
-    const opened = merged(old, [
-      ...open,
-      ...ranged.map((value) => ({ ...value.range!, spot: false })),
-    ]);
-    const wider = ranged.length ? lineUp(old, next, opened, start) : null;
-    if (!wider) return { ok: false, shared: [] };
-    for (const [index, range] of opened.entries()) {
-      const now = wider[index]!;
-      if (before.slice(range.start, range.end) === after.slice(now.start, now.end)) continue;
-      names.push(
-        ...ranged
-          .filter((value) => value.range!.start === range.start && value.range!.end === range.end)
-          .flatMap((value) => value.names),
-      );
-    }
-  }
-  return { ok: false, shared: names };
+  const old = readValues(before);
+  const now = readValues(after);
+  if (!old || !now) return { ok: false, shared: [], outside: [] };
+  const result = comparePages(old, now, places);
+  if ("problems" in result) return refusal(result.problems, places);
+  const spots = new Map<string, Range>();
+  for (const { start, end } of result.places.values()) spots.set(`${start}:${end}`, { start, end });
+  return { ok: true, spots: [...spots.values()] };
 }
 
-/** The page's text outside the spots and what belongs to them. */
-export function outsidePageSpots(source: string, spots: readonly Range[]): string {
-  const syntax = readPageSyntax(source);
-  if (!syntax) return source;
-  const { entries, end } = pageData(source);
-  const { open, owned } = openRanges(spots, pageValues(syntax, Object.keys(entries)));
-  const kept = new Set([...owned].flatMap((value) => (value.range ? [] : value.names)));
-  let out = JSON.stringify(Object.entries(entries).filter(([id]) => !kept.has(id)));
-  let from = end;
-  for (const range of merged(syntax, open)) {
-    out += source.slice(from, range.start);
-    from = range.end;
+/** The code and data that only the commented places use, outermost first. */
+function ownValues({ values, ranges, ownership }: OpenPage): Node[] {
+  const { data, file } = values.tree;
+  const found: Node[] = [];
+  const pending: Node[] = data ? [file.program, data] : [file.program];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    const here = node;
+    if (ranges.some((range) => covers(range, here))) continue;
+    if (ownership(here) === "owned") found.push(here);
+    else pending.push(...childNodes(here).reverse());
+  }
+  return found;
+}
+
+/** The page's text outside the commented places and what belongs to them. */
+export function outsidePageSpots(source: string, places: readonly PagePlace[]): string {
+  const values = readValues(source);
+  if (!values) return source;
+  const page = openPage(values, places);
+  const cut = [...page.ranges, ...ownValues(page).map(rangeOf)].sort((a, b) => a.start - b.start);
+  let out = "";
+  let from = 0;
+  for (const { start, end } of cut) {
+    if (start > from) out += source.slice(from, start);
+    from = Math.max(from, end);
   }
   return out + source.slice(from);
 }
 
-/**
- * Where the commented spots stand after the saves since: a save that changed only them moves them
- * along; after any other, each is looked up again by its text, and one that is not found is closed.
- */
-export function followPageSpots(versions: readonly string[], spots: readonly Range[]): Range[] {
-  let ranges = [...spots];
-  for (let index = 1; index < versions.length && ranges.length; index++) {
-    const [before, after] = [versions[index - 1]!, versions[index]!];
-    const edit = checkPageEdit(before, after, ranges);
-    if (edit.ok) {
-      ranges = edit.spots;
-      continue;
-    }
-    const old = pageSourceMarks(before);
-    const now = pageSourceMarks(after);
-    ranges = ranges.flatMap(({ start, end }) => {
-      const mark = old.find((known) => known.start === start && known.end === end);
-      const found = mark && findPageSpot(now, mark);
-      return found ? [{ start: found.start, end: found.end }] : [];
-    });
-  }
-  return ranges;
+/** What belongs to the commented places apart from their own code, for the bot to know. */
+export function pageSpotValues(source: string, places: readonly PagePlace[]) {
+  const values = readValues(source);
+  if (!values) return { own: [], entries: new Map<PagePlace, string>() };
+  const page = openPage(values, places);
+  const entries = new Map(
+    [...page.entries].map(([place, { copies, from, to }]) => [
+      place,
+      from < to ? source.slice(copies.entries[from]!.start!, copies.entries[to - 1]!.end!) : "",
+    ]),
+  );
+  const own = [...new Set(ownValues(page).map(values.nameOf))].filter(Boolean);
+  return { own: own.slice(0, OWN_VALUES_MAX), entries };
 }
 
-/** Every place of a page a comment can point at; none when the source does not parse. */
-export function pageSourceMarks(source: string): PageMark[] {
-  const syntax = readPageSyntax(source);
-  return syntax ? sourceMarks(syntax) : [];
+/**
+ * Where the page shows each list it declares, by its id there: only in the commented places, also
+ * outside them, or nowhere by name, though a list that links to it may still show it.
+ */
+export function pageListUses(source: string, places: readonly PagePlace[]) {
+  const uses = new Map<string, "inside" | "outside" | "unread">();
+  const values = readValues(source);
+  const page = values && openPage(values, places);
+  for (const id of Object.keys(pageCollectionBindings(source))) {
+    const entry = values?.tree.data?.properties.findLast((item) => propertyKey(item) === id);
+    const reads = entry && values?.usesOf(entry);
+    if (!page || !reads) uses.set(id, "outside");
+    else if (!reads.length) uses.set(id, "unread");
+    else uses.set(id, reads.every(page.isOpen) ? "inside" : "outside");
+  }
+  return uses;
+}
+
+/**
+ * Where the commented places stand after the saves since. A save that changed only them moves them
+ * along; after any other, each is looked up again by its text, and one that is not found is gone.
+ * What is left keeps whatever else it carries.
+ */
+export function followPageSpots<T extends PagePlace & { copy?: string }>(
+  versions: readonly string[],
+  places: readonly T[],
+): T[] {
+  let current = [...places];
+  for (let index = 1; index < versions.length && current.length; index++) {
+    const old = readValues(versions[index - 1]!);
+    const now = readValues(versions[index]!);
+    if (!old || !now) return [];
+    const result = comparePages(old, now, current);
+    const marks = "problems" in result ? pageMarks(now) : [];
+    const before = "problems" in result ? pageMarks(old) : [];
+    current = current.flatMap((place) => {
+      if ("places" in result) {
+        const moved = result.places.get(place);
+        return moved ? [{ ...place, repeat: undefined, entries: undefined, ...moved }] : [];
+      }
+      const mark = before.find(({ start, end }) => start === place.start && end === place.end);
+      // One that an earlier save split or emptied has no text of its own to look for.
+      if (!mark || (place.entries ?? 1) !== 1) return [];
+      const copy = mark.copies?.[place.repeat ?? 0];
+      const spot: PageSpotPlace = { ...place, hash: mark.hash, ...(copy ? { copy } : {}) };
+      const found = followPageSpot(marks, spot);
+      return found ? [{ ...place, start: found.start, end: found.end, repeat: found.repeat }] : [];
+    });
+  }
+  return current;
 }

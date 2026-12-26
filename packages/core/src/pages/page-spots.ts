@@ -1,23 +1,9 @@
-import type { PageSpot } from "@rakazo/contracts";
+import type { PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_CHANGED_MAX } from "@rakazo/contracts";
 import type { PagePick } from "./page-comments.js";
 
-/** An element of a page's source: where it is, a fingerprint of its text, and its tag. */
-export type PageMark = Pick<PageSpot, "start" | "end" | "hash"> & { name: string };
-
-const MARK = /["']?data-rk(?:-title|-summary)?["']?: "(\d+):(\d+):([0-9a-f]{8}):([\w.$]+)"/g;
-
-/** The marks in a page's viewer code, in source order; none in code compiled without them. */
-export function pageMarks(code: string): PageMark[] {
-  return [...code.matchAll(MARK)]
-    .map(([, start, end, hash, name]) => ({
-      start: Number(start),
-      end: Number(end),
-      hash: hash!,
-      name: name!,
-    }))
-    .sort((a, b) => a.start - b.start || b.end - a.end);
-}
+/** Where a comment is, without the words that were there. */
+export type PageSpotPlace = Omit<PageSpot, "text">;
 
 /**
  * The place a comment means in the page as it is now: the same range with the same text, else the
@@ -33,6 +19,27 @@ export function findPageSpot<T extends Pick<PageMark, "start" | "end" | "hash">>
     same.find((mark) => mark.start === spot.start && mark.end === spot.end) ??
     (same.length === 1 ? same[0] : undefined)
   );
+}
+
+/**
+ * A commented place as it stands in the page now. One copy of a block drawn from a list follows its
+ * own entry there, wherever that has moved to, and is lost when the entry changed.
+ */
+export function followPageSpot<T extends PageSpotPlace>(
+  marks: readonly PageMark[],
+  spot: T,
+): T | undefined {
+  const found = findPageSpot(marks, spot);
+  if (!found) return undefined;
+  const { start, end, copies = [] } = found;
+  if (!spot.copy) return { ...spot, start, end };
+  let repeat: number | undefined = spot.repeat ?? 0;
+  if (copies[repeat] !== spot.copy) {
+    repeat = copies.indexOf(spot.copy);
+    if (repeat < 0 || copies.lastIndexOf(spot.copy) !== repeat) return undefined;
+  }
+  // Drawn once, a block is told from its copies by nothing.
+  return { ...spot, start, end, repeat: copies.length > 1 ? repeat : undefined };
 }
 
 /** Two picks of the same place are one comment. */

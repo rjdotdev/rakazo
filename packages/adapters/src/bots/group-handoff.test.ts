@@ -39,7 +39,11 @@ function harness(
         thread: { groupId: "group-1" as string | null },
         sourceMessage: { blocks: sourceBlocks, role: "user" },
       })),
-      findUnique: vi.fn(async () => ({ status: "running" })),
+      findUnique: vi.fn(async () => ({
+        status: "running",
+        delegatedFromRunId: null,
+        sourceMessage: { id: "source", blocks: sourceBlocks },
+      })),
       create: runCreate,
     },
     message: {

@@ -95,9 +95,19 @@ describe("pollPurchase", () => {
     expect(env.enqueued).toEqual([
       expect.objectContaining({ name: "run.continue", payload: { runId: "run-1" } }),
     ]);
+    expect(env.runs[0]).not.toHaveProperty("delegatedFromRunId");
     // Settled: a later poll does nothing.
     await env.poll();
     expect(env.runs).toHaveLength(1);
+  });
+
+  it("ties the turn it wakes to the comments on a page that led to the purchase", async () => {
+    const env = await setup();
+    const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "First" }];
+    env.live.askedBlocks = [{ kind: "page_edit", pageId: "page-1", version: 1, spots }];
+    env.approve();
+    await env.poll();
+    expect(env.runs).toEqual([expect.objectContaining({ delegatedFromRunId: "asking-run" })]);
   });
 
   it("does not wake a bot that is gone, and stops polling once the purchase settles", async () => {

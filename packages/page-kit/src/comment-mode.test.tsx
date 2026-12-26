@@ -3,8 +3,7 @@ import { flush } from "@rakazo/core/test-async";
 import { act } from "react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { pageViewerCode } from "./compile.js";
-import { pageSourceMarks } from "./page-edit.js";
-import { markPageSource } from "./page-source.js";
+import { markPageSource, pageSourceMarks } from "./page-marks.js";
 
 const SOURCE = `const Stat = ({ label }) => <Callout>{label}</Callout>;
 export default function App() {
@@ -66,7 +65,7 @@ beforeAll(async () => {
   await import("./runtime.js");
   await act(async () => {
     window.RakazoPage!.mount({
-      code: pageViewerCode(markPageSource(SOURCE)!),
+      code: pageViewerCode(markPageSource(SOURCE)!.source),
       theme: "light",
       errorTitle: "Broken",
       review: true,

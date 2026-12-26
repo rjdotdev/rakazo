@@ -1,6 +1,5 @@
-import type { MessageBlock, PageEditInput, PageSpot } from "@rakazo/contracts";
+import type { MessageBlock, PageEditInput, PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
-import type { PageMark } from "./page-spots.js";
 import { changedPageMarks, findPageSpot, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
 import { citationKey } from "./review.js";

@@ -1,17 +1,19 @@
-import type { PageEditBlock, PageSpot } from "@rakazo/contracts";
-import { PageEditBlock as PageEditBlockSchema } from "@rakazo/contracts";
-import { pageImageNames, readMessageBlocks } from "@rakazo/db";
-import { checkPageEdit, followPageSpots, outsidePageSpots } from "@rakazo/page-kit/page-edit";
+import type { PageEditBlock } from "@rakazo/contracts";
+import { pageImageNames, turnPageEdit } from "@rakazo/db";
+import {
+  checkPageEdit,
+  followPageSpots,
+  outsidePageSpots,
+  pageSpotValues,
+} from "@rakazo/page-kit/page-edit";
 import { argumentGiven } from "../../../bots/update-bot-patch.js";
 import type { RunContext } from "../../assembly/run-context.js";
-import { isDelegatedRun, loadRunOrigin } from "../../lifecycle/run-origin.js";
 import {
   PAGE_EDIT_GONE,
   PAGE_EDIT_METADATA,
-  PAGE_EDIT_OUTSIDE,
   PAGE_EDIT_UNREADABLE,
   pageEditOtherPage,
-  pageEditShared,
+  pageEditOutside,
   pageEditSharedImage,
 } from "./run-tools-page-edit.prompt.js";
 
@@ -22,23 +24,10 @@ const FOLLOWED_VERSIONS_MAX = 20;
 
 type PageNow = { id: string; title: string; currentVersion: number };
 
-/**
- * The comments this turn answers, which limit what it may save: they are on the message that
- * started it, also for a helper it started. "unreadable" when that message lost entries.
- */
-export async function loadPageEdit(ctx: RunContext): Promise<PageEditBlock | "unreadable" | null> {
-  const { deps, run } = ctx;
-  const origin = isDelegatedRun(run.trigger) ? await loadRunOrigin(deps.prisma, run) : run;
-  if (!origin?.sourceMessageId) return null;
-  const message = await deps.prisma.message.findUnique({
-    where: { id: origin.sourceMessageId },
-    select: { id: true, blocks: true },
-  });
-  if (!message) return null;
-  const { blocks, intact } = readMessageBlocks(message);
-  const block = blocks.find((item) => item.kind === "page_edit");
-  if (!block) return intact ? null : "unreadable";
-  return PageEditBlockSchema.safeParse(block).data ?? "unreadable";
+/** The comments this turn answers, which limit what it may change. */
+export async function loadPageEdit({ deps, run }: RunContext) {
+  if (!run.sourceMessageId && !run.delegatedFromRunId) return null;
+  return turnPageEdit(deps.prisma, run.id);
 }
 
 /** Why a turn that answers comments may not make this save, whatever it does to the source. */
@@ -59,7 +48,11 @@ export function pageEditRefusal(
 }
 
 /** The versions from the commented one to the current one, oldest first; none when it is gone. */
-async function versionsSince(ctx: RunContext, edit: PageEditBlock, page: PageNow) {
+export async function versionsSince(
+  ctx: RunContext,
+  edit: PageEditBlock,
+  page: Omit<PageNow, "title">,
+) {
   const { version } = edit;
   const many = page.currentVersion - version > FOLLOWED_VERSIONS_MAX;
   const rows = await ctx.deps.prisma.pageVersion.findMany({
@@ -87,31 +80,40 @@ export async function pageEditProblem(
   const spots = current === undefined ? [] : followPageSpots(versions, edit.spots);
   if (current === undefined || !spots.length) return PAGE_EDIT_GONE;
   const check = checkPageEdit(current, save.source, spots);
-  if (!check.ok) return check.shared.length ? pageEditShared(check.shared) : PAGE_EDIT_OUTSIDE;
+  if (!check.ok) return pageEditOutside(check);
   if (!save.images.length) return undefined;
   const shown = pageImageNames(outsidePageSpots(current, spots));
   const shared = save.images.find((name) => shown.has(name));
   return shared && pageEditSharedImage(shared);
 }
 
-function spotCode(source: string, { start, end }: Pick<PageSpot, "start" | "end">): string {
-  const code = source.slice(start, end);
-  return code.length > SPOT_CODE_MAX_LENGTH ? `${code.slice(0, SPOT_CODE_MAX_LENGTH)}…` : code;
-}
+const shortened = (code: string) =>
+  code.length > SPOT_CODE_MAX_LENGTH ? `${code.slice(0, SPOT_CODE_MAX_LENGTH)}…` : code;
 
-/** The commented parts as a page read shows them, in the order of the comments. */
+/**
+ * The commented parts as a page read shows them, by the number of their comment, with what else
+ * belongs to them. A part that is gone keeps its number, so no other is taken for it.
+ */
 export async function commentedSpots(ctx: RunContext, edit: PageEditBlock, page: PageNow) {
   const versions = await versionsSince(ctx, edit, page);
-  const current = versions.at(-1);
-  if (current === undefined) return [];
-  // Once the page changed, comments whose parts lie together may share one.
-  if (versions.length > 1)
-    return followPageSpots(versions, edit.spots).map((spot) => ({ code: spotCode(current, spot) }));
-  return edit.spots.map((spot, index) => ({
-    comment: index + 1,
-    text: spot.text,
-    // Drawn several times from this code: only the copy that was picked is meant.
-    ...(spot.repeat === undefined ? {} : { copy: spot.repeat + 1 }),
-    code: spotCode(current, spot),
-  }));
+  const current = versions.at(-1) ?? "";
+  const numbered = edit.spots.map((spot, index) => ({ ...spot, comment: index + 1 }));
+  const now = versions.length ? followPageSpots(versions, numbered) : [];
+  const { own, entries } = pageSpotValues(current, now);
+  return {
+    commentedSpots: numbered.map(({ comment, text }) => {
+      const spot = now.find((item) => item.comment === comment);
+      if (!spot) return { comment, text, gone: true };
+      const entry = entries.get(spot);
+      return {
+        comment,
+        text,
+        // Drawn several times from this code: only the copy that was picked is meant.
+        ...(spot.repeat === undefined ? {} : { copy: spot.repeat + 1 }),
+        ...(entry === undefined ? {} : { listEntry: shortened(entry) }),
+        code: shortened(current.slice(spot.start, spot.end)),
+      };
+    }),
+    ...(own.length ? { commentedValues: own } : {}),
+  };
 }

@@ -359,6 +359,28 @@ export async function listWorkspaceCalendarRange(
   });
 }
 
+/** The list a calendar change would be made in: that of the entry, or the one a new one goes to. */
+export async function findWorkspaceCalendar(
+  prisma: PrismaClient,
+  actor: CollectionActor,
+  { recordId, memberUserId }: { recordId?: string; memberUserId: string | null },
+): Promise<string | undefined> {
+  const { spaceId } = actor;
+  if (recordId) {
+    const where = { id: recordId, spaceId };
+    const record = await prisma.collectionRecord.findFirst({
+      where,
+      select: { collectionId: true },
+    });
+    return record?.collectionId;
+  }
+  const calendar = await prisma.collection.findFirst({
+    where: { spaceId, kind: CALENDAR_COLLECTION_KIND, memberUserId },
+    select: { id: true },
+  });
+  return calendar?.id;
+}
+
 export async function createWorkspaceCalendarEntry(
   prisma: PrismaClient,
   actor: CollectionActor,

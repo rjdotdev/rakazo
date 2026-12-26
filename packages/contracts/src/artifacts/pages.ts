@@ -2,6 +2,7 @@ import * as z from "zod";
 import { Id, IsoDate } from "../ids.js";
 import { PageAbilitiesSchema } from "./page-abilities.js";
 import { PageStateSchema } from "./page-reader-state.js";
+import { PageMarkSchema } from "./page-spots.js";
 
 export const PAGE_TITLE_MAX_LENGTH = 200;
 
@@ -128,6 +129,8 @@ export const PageDetailSchema = z.strictObject({
   version: z.number().int().positive(),
   /** The version's source compiled for the viewer, which carries no compiler. */
   code: z.string(),
+  /** The places its owner can comment on, for the newest version. */
+  marks: z.array(PageMarkSchema).optional(),
   images: PageImagesSchema,
   /** What the version shown may ask its host for. */
   abilities: PageAbilitiesSchema,

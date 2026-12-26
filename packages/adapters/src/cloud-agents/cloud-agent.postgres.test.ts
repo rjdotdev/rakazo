@@ -321,6 +321,26 @@ describePostgres("cloud agent lifecycle and recovery (PostgreSQL + Cursor emulat
     expect(await h.wakes()).toHaveLength(1);
   });
 
+  it("ties the turn it wakes to the comments on a page that led to the launch", async () => {
+    const h = await setup();
+    await runAsSystem("test fixture", async () => {
+      const spots = [{ start: 0, end: 9, hash: "aaaaaaaa", text: "First" }];
+      const message = await prisma.message.create({
+        data: {
+          threadId: h.thread.id,
+          seq: 1_000,
+          role: "user",
+          blocks: [{ kind: "page_edit", pageId: "page-1", version: 1, spots }],
+        },
+      });
+      await prisma.run.update({ where: { id: h.run.id }, data: { sourceMessageId: message.id } });
+    });
+    const id = await h.launch();
+    await h.poll(id);
+    await h.finish(id);
+    expect(await h.wakes()).toMatchObject([{ delegatedFromRunId: h.run.id }]);
+  });
+
   it("recovers an accepted launch whose response was lost without creating a second remote agent", async () => {
     const h = await setup();
     const id = await h.launch();

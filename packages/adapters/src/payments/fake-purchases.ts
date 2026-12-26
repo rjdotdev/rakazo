@@ -119,7 +119,13 @@ export function fakePurchasePrisma(fixture: {
   const purchases: Purchase[] = [];
   const runs: Row[] = [];
   const tasks: Row[] = [];
-  const live = { thread: true, member: true, bot: true, threadGeneration: 0 };
+  const live = {
+    thread: true,
+    member: true,
+    bot: true,
+    threadGeneration: 0,
+    askedBlocks: [] as Row[],
+  };
   let clock = 0;
   const stamp = () => new Date(Date.UTC(2026, 0, 1) + ++clock);
   const purchase = {
@@ -204,7 +210,12 @@ export function fakePurchasePrisma(fixture: {
         return row;
       },
     },
+    externalEffect: { findUnique: async () => ({ runId: "asking-run" }) },
     run: {
+      findUnique: async () => ({
+        delegatedFromRunId: null,
+        sourceMessage: { id: "asking-message", blocks: live.askedBlocks },
+      }),
       findFirst: async ({ where }: { where: Row }) =>
         runs.find((row) => matches(row, where)) ?? null,
       create: async ({ data }: { data: Row }) => {

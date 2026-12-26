@@ -464,7 +464,7 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       title: page.title,
       ...pageSharingHint(page.visibility),
       source: current,
-      ...(spots ? { commentedSpots: spots } : {}),
+      ...spots,
       ...(Object.keys(readerState).length ? { readerState } : {}),
       ...(Object.keys(previousImages).length ? { images: Object.keys(previousImages) } : {}),
     };
@@ -504,7 +504,11 @@ async function savePage(ctx: RunContext, call: ToolCall) {
       source,
       images: Object.keys(sources),
     });
-    if (problem) return { error: problem, unchanged: true };
+    if (problem) {
+      // It quotes the page's own code.
+      recordOutsideText(ctx, problem);
+      return { error: problem, unchanged: true };
+    }
   }
 
   const writeTool = await liveWriteTool(ctx, source);

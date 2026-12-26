@@ -143,8 +143,6 @@ async function claimSteeringOnce(
       : channelId
         ? { runId: null, originTrigger: "messaging" }
         : { runId: null, originTrigger: null };
-    // A turn that answers comments on a page is limited to them, so it takes no other message.
-    const comments = answersPageComments(conversation.sourceMessage);
     const waiting = await tx.steeringMessage.findMany({
       where: {
         botId: input.botId,
@@ -159,7 +157,6 @@ async function claimSteeringOnce(
             ? [pendingWhere, { runId: input.runId }]
             : [{ runId: input.runId }],
         message: {
-          ...(comments ? { id: conversation.sourceMessage!.id } : {}),
           // A direct reply lives in the chat with the helper's card. Never read
           // other messages from that chat or another helper's replies.
           ...(run.trigger === BACKGROUND_HELPER_TRIGGER && run.sourceMessage
@@ -176,7 +173,10 @@ async function claimSteeringOnce(
       include: { message: { select: { id: true, blocks: true, seq: true } } },
       orderBy: [{ message: { seq: "asc" } }, { id: "asc" }],
     });
-    const steering = comments ? waiting : beforePageComments(waiting);
+    // Comments on a page limit the turn they start, so they wait for one of their own.
+    const steering = waiting.filter(
+      (item) => item.runId !== null || !carriesPageComments(item.message),
+    );
     if (steering.length === 0) return [];
     await tx.steeringMessage.updateMany({
       where: { id: { in: steering.map((item) => item.id) }, claimedAt: null },
@@ -259,18 +259,8 @@ async function claimSteeringOnce(
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 }
 
-function answersPageComments(message: { id: string; blocks: unknown } | null): boolean {
-  return (
-    message !== null && storedMessageBlocks(message).some((block) => block.kind === "page_edit")
-  );
-}
-
-/** The messages a turn may take: those sent before comments on a page, which get their own turn. */
-function beforePageComments<T extends { message: { id: string; blocks: unknown } }>(
-  waiting: T[],
-): T[] {
-  const at = waiting.findIndex((item) => answersPageComments(item.message));
-  return at < 0 ? waiting : waiting.slice(0, at);
+function carriesPageComments(message: { id: string; blocks: unknown }): boolean {
+  return storedMessageBlocks(message).some((block) => block.kind === "page_edit");
 }
 
 export async function discardAnsweredSteering(
@@ -441,7 +431,9 @@ export async function createPendingSteeringRun(
   }
   const userId = pending.find((item) => steeringOrigin(item) === origin)!.userId;
   const own = pending.filter((item) => steeringOrigin(item) === origin && item.userId === userId);
-  const batch = answersPageComments(own[0]!.message) ? own.slice(0, 1) : beforePageComments(own);
+  const batch = carriesPageComments(own[0]!.message)
+    ? own.slice(0, 1)
+    : own.filter((item) => !carriesPageComments(item.message));
   const source = batch.at(-1)!;
   const modelPin = continuationModelPin(batch);
   const task = await tx.task.create({
@@ -592,7 +584,10 @@ export async function handQueuedRunToWorkingRun(
         if (!isConversationalRun(trigger) || NO_HANDOVER_TRIGGERS.has(trigger)) return false;
         if (!sourceMessage) return true;
         const source = readMessageBlocks(sourceMessage);
-        return source.intact && !hasChannelMessage(source.blocks);
+        // Nor does a turn that comments on a page limit, which could not do the task's work.
+        return (
+          source.intact && !hasChannelMessage(source.blocks) && !carriesPageComments(sourceMessage)
+        );
       });
       if (!working) return null;
       const now = new Date();

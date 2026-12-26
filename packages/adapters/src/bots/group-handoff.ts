@@ -21,6 +21,7 @@ import {
   lockSpaceGroup,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   touchGroupUpdatedAt,
+  turnPageEdit,
 } from "@rakazo/db";
 import { runLeaseFor } from "../runs/assembly/run-messages.js";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -167,6 +168,10 @@ export async function handoffToGroupBot(
       }
       sourceBlocks = parsedSource.data;
     }
+    const pageEdit = await turnPageEdit(tx, run.id);
+    if (pageEdit === "unreadable") {
+      return { error: "cannot verify what this turn may change" } as const;
+    }
     const sourceHandoff = sourceBlocks.find(
       (block): block is Extract<MessageBlock, { kind: "handoff" }> => block.kind === "handoff",
     );
@@ -214,7 +219,7 @@ export async function handoffToGroupBot(
       role: "bot",
       blocks: [
         // Whoever takes over comments on a page may change only what they are about.
-        ...sourceBlocks.filter((block) => block.kind === "page_edit"),
+        ...(pageEdit ? [pageEdit] : []),
         handoffBlock,
         ...(input.files ?? []),
       ],

@@ -1,5 +1,5 @@
+import type { PageMark } from "@rakazo/contracts";
 import type { PageCommentItem, PagePick, PageRect } from "@rakazo/core/page-comments";
-import type { PageMark } from "@rakazo/core/page-spots";
 import { sliceWellFormed } from "@rakazo/core/slice-well-formed";
 import { hostMessage } from "./kit/host-messages.js";
 

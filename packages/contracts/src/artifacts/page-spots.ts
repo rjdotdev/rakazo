@@ -9,6 +9,18 @@ const PAGE_SPOT_TEXT_MAX_LENGTH = 200;
 export const PAGE_CHANGED_MAX = 40;
 
 const Offset = z.number().int().min(0);
+const Fingerprint = z.string().regex(/^[0-9a-f]{8}$/);
+
+/** An element of a page's source: where it is, a fingerprint of its text, and its tag. */
+export const PageMarkSchema = z.object({
+  start: Offset,
+  end: Offset,
+  hash: Fingerprint,
+  name: z.string(),
+  /** Fingerprints of the list entries that draw its copies, when the source lists them. */
+  copies: z.array(Fingerprint).optional(),
+});
+export type PageMark = z.infer<typeof PageMarkSchema>;
 
 /**
  * A commented place in a page's source: where it is, a fingerprint of its text that finds it again
@@ -17,9 +29,11 @@ const Offset = z.number().int().min(0);
 export const PageSpotSchema = z.strictObject({
   start: Offset,
   end: Offset,
-  hash: z.string().regex(/^[0-9a-f]{8}$/),
+  hash: Fingerprint,
   /** Which copy was picked, from 0, when the source draws this block several times. */
   repeat: Offset.max(9_999).optional(),
+  /** A fingerprint of the list entry that draws the picked copy. */
+  copy: Fingerprint.optional(),
   text: z.string().max(PAGE_SPOT_TEXT_MAX_LENGTH),
 });
 export type PageSpot = z.infer<typeof PageSpotSchema>;

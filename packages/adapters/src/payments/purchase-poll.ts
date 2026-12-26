@@ -1,6 +1,7 @@
 import type { AdapterContext, PurchaseSnapshot, PurchaseStatus } from "@rakazo/adapter-kit";
 import { PaymentWalletDisconnected, PaymentWalletRequestRejected } from "@rakazo/adapter-kit";
 import type { Purchase } from "@rakazo/db";
+import { pageEditLink } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import { releaseUnpaidPurchase } from "../billing/spending-gate.js";
 import { wakeRun } from "../runs/wakeups/wake-run.js";
@@ -148,6 +149,10 @@ async function settle(
         status: "queued",
       },
     });
+    const asked = await tx.externalEffect.findUnique({
+      where: { idempotencyKey: purchase.operationKey },
+      select: { runId: true },
+    });
     const run = await tx.run.create({
       data: {
         spaceId: purchase.spaceId,
@@ -158,6 +163,7 @@ async function settle(
         status: "queued",
         trigger: "purchase",
         clientNonce,
+        ...(asked ? await pageEditLink(tx, asked.runId) : {}),
       },
     });
     return { nextPollAt, wakeRunId: run.id };

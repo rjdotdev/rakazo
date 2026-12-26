@@ -1628,6 +1628,12 @@ importers:
 
   packages/page-kit:
     dependencies:
+      '@babel/parser':
+        specifier: 7.29.13
+        version: 7.29.13
+      '@babel/traverse':
+        specifier: 7.29.13
+        version: 7.29.13(supports-color@8.1.1)
       '@observablehq/plot':
         specifier: 0.6.19
         version: 0.6.19
@@ -1656,6 +1662,9 @@ importers:
         specifier: 3.35.1
         version: 3.35.1
     devDependencies:
+      '@types/babel__traverse':
+        specifier: 7.28.0
+        version: 7.28.0
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4

@@ -30,6 +30,7 @@ import {
   spaceTakesWork,
   storedMessageBlocks,
   THREAD_LOCK_TRANSACTION_OPTIONS,
+  turnPageEdit,
   withTransactionRetry,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -379,6 +380,10 @@ export async function messageBot(
             error: `${target.name} changed how it keeps chats; try again`,
           };
 
+        const pageEdit = await turnPageEdit(tx, run.id);
+        if (pageEdit === "unreadable")
+          return { ok: false as const, error: "cannot verify what this turn may change" };
+
         // Echo into the sender's chat in the same transaction so a failed notify
         // cannot leave one side delivered and the other blank.
         const outbound = await createThreadMessageInTransaction(tx, {
@@ -486,10 +491,12 @@ export async function messageBot(
           ...(markUnread ? { markUnread: true } : {}),
           ...(senderMessagedUser ? { senderMessagedUser: true } : {}),
         };
+        // Whoever takes over comments on a page may change only what they are about.
+        const inboundBlocks = [inboundBlock, ...files, ...(pageEdit ? [pageEdit] : [])];
         const inbound = await createThreadMessageInTransaction(tx, {
           threadId: targetThreadId,
           role: "user",
-          blocks: [inboundBlock, ...files],
+          blocks: inboundBlocks,
           replyToMessageId,
           clientNonce: deliveryKey,
           markUnread,
@@ -534,7 +541,7 @@ export async function messageBot(
             messageId: inbound.id,
             seq: inbound.seq,
             role: "user",
-            blocks: [inboundBlock, ...files],
+            blocks: inboundBlocks,
             replyToMessageId,
           },
         });

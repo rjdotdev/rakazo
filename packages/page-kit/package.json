@@ -9,7 +9,7 @@
     "./icon": "./src/kit/icon.tsx",
     "./icon-names": "./src/icon-names.ts",
     "./page-edit": "./src/page-edit.ts",
-    "./page-source": "./src/page-source.ts",
+    "./page-marks": "./src/page-marks.ts",
     "./runtime": "./src/runtime.tsx",
     "./runtime-build": "./src/runtime-build.ts",
     "./validate": "./src/validate.ts"
@@ -19,6 +19,8 @@
     "test": "vitest run --root ../.. packages/page-kit/src"
   },
   "dependencies": {
+    "@babel/parser": "7.29.13",
+    "@babel/traverse": "7.29.13",
     "@observablehq/plot": "0.6.19",
     "@rakazo/contracts": "workspace:*",
     "@rakazo/core": "workspace:*",
@@ -30,6 +32,7 @@
     "sucrase": "3.35.1"
   },
   "devDependencies": {
+    "@types/babel__traverse": "7.28.0",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "typescript": "7.0.2",

@@ -68,7 +68,7 @@ import {
   resolveGroupSendAttachments,
   resolveSendAttachments,
 } from "../content/artifacts.js";
-import { resolvePageEdit } from "../content/page-edit.js";
+import { messagePageEdit } from "../content/page-edit.js";
 import { sendHelperReply } from "./helper-reply.js";
 import { assertPointChat, PointSourcesNeedPrivateChatError } from "./point-chat.js";
 import { pickReplyQuotes, verifiedQuote } from "./reply-quotes.js";
@@ -384,6 +384,14 @@ export async function sendThreadMessage(
             run.status === "waiting_input" &&
             run.userId === actor.userId,
         )?.id;
+      /** The turns this answers without words, which start a turn instead of resuming one. */
+      const askingRuns = (runs: Awaited<ReturnType<typeof loadActiveRunsForDispatch>>) => {
+        if (text || input.pageEdit) return [];
+        const targeted = targetedQuestionRun(runs);
+        const own = runs.filter((run) => run.userId === actor.userId);
+        const asked = targeted ? own.filter((run) => run.id === targeted) : own;
+        return runsWaitingOnText(tx, target.threadId, asked);
+      };
 
       if (target.kind === "bot") {
         const mentionTargets = splitMentionTargets(input.mentions);
@@ -425,9 +433,13 @@ export async function sendThreadMessage(
             replyToMessageId,
           });
         }
-        const pageEdit = input.pageEdit
-          ? [await resolvePageEdit(tx, actor, target, input.pageEdit)]
-          : [];
+        const pageEdit = await messagePageEdit(
+          tx,
+          actor,
+          target,
+          input.pageEdit,
+          await askingRuns(activeRuns),
+        );
         const blocks = [
           ...pageEdit,
           ...sourceBlocks,
@@ -692,9 +704,13 @@ export async function sendThreadMessage(
           });
         }
       }
-      const pageEdit = input.pageEdit
-        ? [await resolvePageEdit(tx, actor, target, input.pageEdit)]
-        : [];
+      const pageEdit = await messagePageEdit(
+        tx,
+        actor,
+        target,
+        input.pageEdit,
+        await askingRuns(activeRuns),
+      );
       const blocks = [
         ...pageEdit,
         ...buildUserMessageBlocks(
