@@ -19,9 +19,6 @@ const isFunction = (node: Node | undefined): node is FunctionNode =>
   node?.type === "FunctionExpression" ||
   node?.type === "FunctionDeclaration";
 
-/** What gives a list of the same entries, perhaps fewer and in another order. */
-const SAME_ENTRIES = new Set(["filter", "slice", "sort", "toSorted", "reverse", "toReversed"]);
-
 /** The cards a block draws from a list that is written out and used nowhere else. */
 export type Cards = {
   entries: Node[];
@@ -123,7 +120,7 @@ export function readPageCards({
     return site.each ? isShared(site.at) : !isDrawnOnce(site.at);
   }
 
-  /** Whether a function given to a list method sees an entry and its number, not the list. */
+  /** Whether the function that draws the cards sees an entry and its number, not the list. */
   const seesEntryOnly = (fn: Node) =>
     isFunction(fn) &&
     fn.params.length < 3 &&
@@ -131,40 +128,23 @@ export function readPageCards({
     (fn.type === "ArrowFunctionExpression" ||
       !tree.source.slice(fn.start!, fn.end!).includes("arguments"));
 
-  /** The literal an expression stands for, when every list on the way is used only there. */
+  /** The literal that a name or property stands for, when a list it gives is used only there. */
   function literalOf(node: Node | null | undefined, seen: readonly Node[] = []): Node | undefined {
     if (!node || seen.includes(node)) return undefined;
     const inner = (next: Node | null | undefined) => literalOf(next, [...seen, node]);
     switch (node.type) {
       case "ObjectExpression":
         return node;
-      case "ArrayExpression": {
-        const [first] = node.elements;
-        if (first?.type === "SpreadElement" && node.elements.length === 1)
-          return inner(first.argument);
+      case "ArrayExpression":
         return node.elements.every((item) => item && item.type !== "SpreadElement")
           ? node
-          : undefined;
-      }
-      case "LogicalExpression":
-        return node.right.type === "ArrayExpression" && !node.right.elements.length
-          ? inner(node.left)
           : undefined;
       case "MemberExpression":
       case "OptionalMemberExpression":
         return part(inner(node.object), memberKey(node));
       case "CallExpression":
-      case "OptionalCallExpression": {
-        const { callee } = node;
-        if (isMemo(node)) {
-          const fn = node.arguments[0];
-          return fn?.type === "ArrowFunctionExpression" ? inner(fn.body) : undefined;
-        }
-        if (!isMember(callee)) return sourceOf(node);
-        const method = memberKey(callee) ?? "";
-        const isPick = method === "slice" || node.arguments.every(seesEntryOnly);
-        return SAME_ENTRIES.has(method) && isPick ? inner(callee.object) : undefined;
-      }
+      case "OptionalCallExpression":
+        return sourceOf(node);
       case "Identifier": {
         const binding = bindingOf(node);
         const from = binding?.path.node;

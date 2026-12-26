@@ -228,7 +228,7 @@ it("names the entry of a commented card only when a page read gives it", async (
     return commentTurn([], { versions: [source], spots: [spot] });
   };
   const recolour = change("<Callout key", '<Callout tone="info" key');
-  const known = await turnOn(CARDS.replace("team.map", "team.filter((p) => p.role).map"));
+  const known = await turnOn(CARDS);
   expect(await known.save({})).toMatchObject({
     commentedSpots: [{ comment: 1, copy: 2, listEntry: '{ name: "Ben", role: "Engineer" }' }],
   });

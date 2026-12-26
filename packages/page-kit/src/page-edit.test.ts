@@ -474,19 +474,6 @@ const cards = (list: string) => `<Grid>{${list}.map((person) => ${CARD})}</Grid>
 describe("one card of a list, however the page draws it", () => {
   const SHAPES: Record<string, string> = {
     "as it is": listPage(cards("team")),
-    filtered: listPage(cards("team.filter((person) => person.active)")),
-    sorted: listPage(cards("[...team].sort((a, b) => b.years - a.years)")),
-    "sorted into a copy": listPage(cards("team.toSorted((a, b) => b.years - a.years)")),
-    "its first few": listPage(cards("team.slice(0, 2)")),
-    "filtered, sorted and cut": listPage(
-      cards("shown"),
-      "const shown = team.filter((p) => p.active).toSorted((a, b) => a.years - b.years).slice(0, 5);",
-    ),
-    remembered: listPage(cards("shown"), "").replace(
-      "  return (",
-      "  const shown = useMemo(() => team.filter((p) => open || p.active), [open]);\n  return (",
-    ),
-    "or nothing": listPage(cards("(team ?? [])")),
     "a condition around the card": listPage(
       `<Grid>{team.map((person) => person.active && ${CARD})}</Grid>`,
     ),
@@ -504,9 +491,23 @@ describe("one card of a list, however the page draws it", () => {
       "<Grid>{team.map((person) => <Callout key={person.name} person={person} />)}</Grid>",
       "const Callout = ({ person }) => <Section heading={person.name}><Text>{person.role}</Text></Section>;",
     ),
-    "a condition around the list": listPage(`{open && ${cards("team.filter((p) => p.active)")}}`),
+    "a condition around the list": listPage(`{open && ${cards("team")}}`),
   };
   const NOT_FOLLOWED: Record<string, string> = {
+    filtered: listPage(cards("team.filter((person) => person.active)")),
+    sorted: listPage(cards("[...team].sort((a, b) => b.years - a.years)")),
+    "sorted into a copy": listPage(cards("team.toSorted((a, b) => b.years - a.years)")),
+    "its first few": listPage(cards("team.slice(0, 2)")),
+    "filtered, sorted and cut": listPage(
+      cards("shown"),
+      "const shown = team.filter((p) => p.active).toSorted((a, b) => a.years - b.years).slice(0, 5);",
+    ),
+    remembered: listPage(cards("shown"), "").replace(
+      "  return (",
+      "  const shown = useMemo(() => team.filter((p) => open || p.active), [open]);\n  return (",
+    ),
+    "or nothing": listPage(cards("(team ?? [])")),
+    "filtered, in a condition": listPage(`{open && ${cards("team.filter((p) => p.active)")}}`),
     "one of two orders": listPage(cards("(open ? team : team.toReversed())")),
     "handed to a component": listPage(
       "<People people={team} />",

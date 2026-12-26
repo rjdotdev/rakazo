@@ -41,8 +41,8 @@ else would change and asks. Answer yes and it goes ahead. It asks before it chan
 
 - numbers, text or data that another part of the page uses too
 - how one card of a list looks, when the same code draws the others. Its own text and numbers
-  change without asking, also in a sorted or filtered list that the page uses once
-- a card of a list that the page uses in several places or hands to a component
+  change without asking when the page shows the whole list once
+- a card of a list that the page filters, sorts, uses in several places or hands to a component
 - a component's code, or what it is given, when you picked something inside it
 - the frame or condition around a part. The part itself can go without asking
 
