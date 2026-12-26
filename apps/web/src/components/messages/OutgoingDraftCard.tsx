@@ -119,7 +119,7 @@ export function OutgoingDraftCard({
           ) : null
         ) : null}
         {emailContext?.from ? (
-          <AddressRow label={t`From`} isEmail value={emailContext.from} />
+          <AddressRow label={t`From`} open={open} isEmail value={emailContext.from} />
         ) : null}
         {shown.kind === "post" || values.kind === "post" ? null : (
           <AddressRow
@@ -217,31 +217,33 @@ export function OutgoingDraftCard({
               <Trans>Copy</Trans>
             </Button>
           ) : null}
-          <Button
-            type="button"
-            variant="ghost"
-            className="text-muted-foreground"
-            disabled={answer.pending}
-            onClick={() => answer.run("deny")}
-          >
-            <Trans>Discard</Trans>
-          </Button>
-          <Button
-            type="button"
-            disabled={answer.pending || !submission}
-            onClick={() => submission && answer.run(submission)}
-          >
-            {sending ? (
-              <>
-                <Spinner data-icon="inline-start" />
-                <Trans>Sending…</Trans>
-              </>
-            ) : isPost ? (
-              <Trans>Post</Trans>
-            ) : (
-              <Trans>Send</Trans>
-            )}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="text-muted-foreground"
+              disabled={answer.pending}
+              onClick={() => answer.run("deny")}
+            >
+              <Trans>Discard</Trans>
+            </Button>
+            <Button
+              type="button"
+              disabled={answer.pending || !submission}
+              onClick={() => submission && answer.run(submission)}
+            >
+              {sending ? (
+                <>
+                  <Spinner data-icon="inline-start" />
+                  <Trans>Sending…</Trans>
+                </>
+              ) : isPost ? (
+                <Trans>Post</Trans>
+              ) : (
+                <Trans>Send</Trans>
+              )}
+            </Button>
+          </div>
         </ChatCardActions>
       ) : (
         <ChatCardStatus checked={status === "approved"}>
@@ -273,16 +275,17 @@ function AddressRow({
   onChange?: (value: string) => void;
 }) {
   const id = useId();
+  const editable = open && onChange;
   return (
     <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2 not-first:pt-2">
-      {open ? (
+      {editable ? (
         <Label htmlFor={id} className="shrink-0 text-body-sm font-normal text-muted-foreground">
           {label}
         </Label>
       ) : (
         <span className="shrink-0 text-body-sm text-muted-foreground">{label}</span>
       )}
-      {open ? (
+      {editable ? (
         <Textarea
           id={id}
           rows={1}
@@ -292,10 +295,12 @@ function AddressRow({
           aria-invalid={invalid || undefined}
           className={`${inlineField} min-h-0 resize-none break-words`}
           value={value}
-          onChange={(event) => onChange?.(event.target.value)}
+          onChange={(event) => onChange(event.target.value)}
         />
       ) : (
-        <p className="min-w-0 break-words text-body">{value}</p>
+        <p className={`min-w-0 break-words ${open ? "text-[16px]/6 md:text-body" : "text-body"}`}>
+          {value}
+        </p>
       )}
     </div>
   );
