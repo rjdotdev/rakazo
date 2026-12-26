@@ -305,7 +305,7 @@ async function pageSharing(
 export async function getPage(
   deps: PageDeps,
   actor: Actor,
-  input: { pageId: string; version?: number; link?: boolean },
+  input: { pageId: string; version?: number; link?: boolean; marks?: boolean },
 ): Promise<PageDetail> {
   const row = await requirePage(deps.prisma, actor, input.pageId);
   const version = input.version ?? row.currentVersion;
@@ -339,7 +339,7 @@ export async function getPage(
     viewerSpaceId: actor.spaceId,
     version,
     code: stored.code,
-    ...(latest ? markedPageCode(stored.source) : undefined),
+    ...(latest && input.marks ? await markedPageCode(stored) : undefined),
     images: pageVersionImages(stored),
     abilities: knownPageAbilities(stored.abilities),
     owner: { name: owner?.name ?? "", image: owner?.image ?? null },

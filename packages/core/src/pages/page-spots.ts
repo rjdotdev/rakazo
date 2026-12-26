@@ -32,14 +32,14 @@ export function followPageSpot<T extends PageSpotPlace>(
   const found = findPageSpot(marks, spot);
   if (!found) return undefined;
   const { start, end, copies = [] } = found;
-  if (!spot.copy) return { ...spot, start, end };
-  let repeat: number | undefined = spot.repeat ?? 0;
-  if (copies[repeat] !== spot.copy) {
+  let { repeat } = spot;
+  if (spot.copy) {
     repeat = copies.indexOf(spot.copy);
     if (repeat < 0 || copies.lastIndexOf(spot.copy) !== repeat) return undefined;
   }
-  // Drawn once, a block is told from its copies by nothing.
-  return { ...spot, start, end, repeat: copies.length > 1 ? repeat : undefined };
+  // The page may show one of several copies, and a list of one entry draws no copies.
+  if (copies.length) repeat = copies.length > 1 ? (repeat ?? 0) : undefined;
+  return { ...spot, start, end, repeat };
 }
 
 /** Two picks of the same place are one comment. */
@@ -48,7 +48,7 @@ export function pagePickKey({ spot, path, words }: PagePick): string {
     spot.start,
     spot.end,
     spot.hash,
-    spot.repeat ?? 0,
+    spot.copy ?? spot.repeat ?? 0,
     path ?? [],
     words ? spot.text : "",
   ]);
@@ -56,7 +56,7 @@ export function pagePickKey({ spot, path, words }: PagePick): string {
 
 type Range = Pick<PageMark, "start" | "end">;
 /** A block to outline; `repeat` names the copy when only one of several was asked for. */
-type ChangedPageMark = PageMark & Pick<PageSpot, "repeat">;
+type ChangedPageMark = PageMark & Pick<PageSpot, "repeat" | "copy">;
 type Node = { mark: PageMark; children: Node[] };
 
 function markTree(marks: readonly PageMark[]): Node[] {
@@ -79,7 +79,7 @@ function markTree(marks: readonly PageMark[]): Node[] {
 export function changedPageMarks(
   before: readonly PageMark[],
   after: readonly PageMark[],
-  commented: readonly (Range & Pick<PageSpot, "repeat">)[] = [],
+  commented: readonly (Range & Pick<PageSpot, "repeat" | "copy">)[] = [],
 ): ChangedPageMark[] {
   const known = new Set(before.map((mark) => mark.hash));
   const commentsOn = ({ mark }: Node) =>
@@ -89,8 +89,13 @@ export function changedPageMarks(
   const answer = (old: Node, { mark }: Node) => {
     // In a list that grew or shrank, the number no longer says which copy it was.
     const same = old.mark.copies?.length === mark.copies?.length;
-    for (const { repeat } of commentsOn(old))
-      asked.push({ ...mark, ...(same && repeat !== undefined ? { repeat } : {}) });
+    for (const { repeat, copy: known } of commentsOn(old)) {
+      const copy = known && mark.copies?.[repeat ?? 0];
+      asked.push({
+        ...mark,
+        ...(same && repeat !== undefined ? { repeat, ...(copy ? { copy } : {}) } : {}),
+      });
+    }
   };
   /** A block that did not change is still where the comments on it are answered. */
   function same(old: Node, now: Node): void {

@@ -60,7 +60,14 @@ function fakeDeps(hooks: { onUpdate?: (attempt: number) => void } = {}) {
   };
   const prisma = {
     page: { findFirst: async () => (page ? summary(page) : null) },
-    pageVersion: { findUnique: async () => ({ source: "", code: "compiled", abilities: [] }) },
+    pageVersion: {
+      findUnique: async () => ({
+        id: "version-1",
+        source: 'export default () => <Page title="Plan" />;',
+        code: "compiled",
+        abilities: [],
+      }),
+    },
     spaceMember: { count: async () => 0 },
     user: { findUnique: async () => ({ name: "Owner", image: null }) },
     pageReaderState: { findUnique: async () => null },
@@ -195,6 +202,16 @@ describe("page links", () => {
     const opened = await getPage(fake.deps, actor, { pageId: "page-1", link: true });
     expect(opened.shareUrl).toBe(shareUrl);
     expect(fake.store.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the places to comment on only to the page that asks, never to a card", async () => {
+    const fake = fakeDeps();
+    const card = await getPage(fake.deps, actor, { pageId: "page-1" });
+    expect(card.code).toBe("compiled");
+    expect(card).not.toHaveProperty("marks");
+    const opened = await getPage(fake.deps, actor, { pageId: "page-1", marks: true });
+    expect(opened.marks?.length).toBeGreaterThan(0);
+    expect(opened.code).toContain("data-rk");
   });
 
   it("gives a private page an authenticated print URL on the web origin", async () => {

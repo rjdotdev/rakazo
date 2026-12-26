@@ -17,7 +17,7 @@ export const PageMarkSchema = z.object({
   end: Offset,
   hash: Fingerprint,
   name: z.string(),
-  /** Fingerprints of the list entries that draw its copies, when the source lists them. */
+  /** Fingerprints of what the list entries that draw its copies say, when the source lists them. */
   copies: z.array(Fingerprint).optional(),
 });
 export type PageMark = z.infer<typeof PageMarkSchema>;
@@ -32,7 +32,7 @@ export const PageSpotSchema = z.strictObject({
   hash: Fingerprint,
   /** Which copy was picked, from 0, when the source draws this block several times. */
   repeat: Offset.max(9_999).optional(),
-  /** A fingerprint of the list entry that draws the picked copy. */
+  /** A fingerprint of what the list entry that draws the picked copy says. */
   copy: Fingerprint.optional(),
   text: z.string().max(PAGE_SPOT_TEXT_MAX_LENGTH),
 });

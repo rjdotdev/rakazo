@@ -13,7 +13,7 @@ export function usePageStateSaver(pageId: string, read: QueryKey) {
   const saver = useSave({
     save: (input: PageStateSave, rpc) => rpc.pageReviews.saveState(input),
     onSaved: (_, input) => {
-      queryClient.setQueryData<{ readerState?: PageState }>(read, (cached) =>
+      queryClient.setQueriesData<{ readerState?: PageState }>({ queryKey: read }, (cached) =>
         withSavedValues(cached, input.values),
       );
       queue.saved();

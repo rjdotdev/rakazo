@@ -100,9 +100,9 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     await close?.();
   });
 
-  function commentOn(text: string, source = page("First")): PageEditInput {
+  async function commentOn(text: string, source = page("First")): Promise<PageEditInput> {
     const start = source.indexOf(`<Text>${text}`);
-    const mark = pageSourceMarks(source).find((item) => item.start === start)!;
+    const mark = (await pageSourceMarks(source)).find((item) => item.start === start)!;
     return {
       pageId,
       spots: [{ start: mark.start, end: mark.end, hash: mark.hash, text }],
@@ -155,7 +155,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     );
 
   it("carries the commented places in the message that starts the turn", async () => {
-    const pageEdit = commentOn("First");
+    const pageEdit = await commentOn("First");
     await send({ pageEdit });
     const [message] = await sentMessages();
     expect(message!.blocks).toContainEqual({ kind: "page_edit", version: 1, ...pageEdit });
@@ -164,8 +164,8 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
   });
 
   it("follows a part that moved, and sends nothing when one is gone or changed", async () => {
-    const pageEdit = commentOn("First");
-    const both = { pageId, spots: [...pageEdit.spots, ...commentOn("Second").spots] };
+    const pageEdit = await commentOn("First");
+    const both = { pageId, spots: [...pageEdit.spots, ...(await commentOn("Second")).spots] };
     const moved = page("First", "\n      <Text>New on top</Text>");
     await saveVersion(moved);
     await send({ pageEdit });
@@ -183,7 +183,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
   });
 
   it("makes one message of a repeated send, also once the page has changed", async () => {
-    const pageEdit = commentOn("First");
+    const pageEdit = await commentOn("First");
     await send({ pageEdit, clientNonce: "comments-1" });
     await saveVersion(page("Changed"));
     await send({ pageEdit, clientNonce: "comments-1" });
@@ -192,7 +192,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
 
   it("refuses anyone but the page's owner, who comments only from the page's chat", async () => {
     const other = await person();
-    const pageEdit = commentOn("First");
+    const pageEdit = await commentOn("First");
     await system.page.update({ where: { id: pageId }, data: { visibility: "link" } });
     await expect(send({ pageEdit, botId: other.botId }, other.actor)).rejects.toBeInstanceOf(
       IsolationError,
@@ -237,8 +237,8 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
   it("gives comments sent to a busy bot turns of their own, and it every other message", async () => {
     const working = await busyRun();
     await send({ text: "Before" });
-    await send({ text: "Comment", pageEdit: commentOn("First") });
-    await send({ text: "Comment two", pageEdit: commentOn("Second") });
+    await send({ text: "Comment", pageEdit: await commentOn("First") });
+    await send({ text: "Comment two", pageEdit: await commentOn("Second") });
     await send({ text: "After" });
     expect(texts(await claim(working.id))).toEqual(["Before", "After"]);
     expect(await limitOf(working.id)).toBeNull();
@@ -253,17 +253,17 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
   });
 
   it("lets a message sent after comments join their turn, which stays limited", async () => {
-    await send({ pageEdit: commentOn("First") });
+    await send({ pageEdit: await commentOn("First") });
     const runId = (await sentMessages())[0]!.runId!;
     await start(runId);
     await send({ text: "In blue" });
-    await send({ text: "More", pageEdit: commentOn("Second") });
+    await send({ text: "More", pageEdit: await commentOn("Second") });
     expect(texts(await claim(runId))).toEqual(["In blue"]);
     expect(await limitOf(runId)).toEqual(["First"]);
   });
 
   it("keeps the limit when a picture answers the question of a comment turn", async () => {
-    await send({ pageEdit: commentOn("First") });
+    await send({ pageEdit: await commentOn("First") });
     const runId = (await sentMessages())[0]!.runId!;
     await start(runId);
     const attempt = await system.attempt.create({ data: { runId, fence: 1, status: "running" } });
@@ -308,7 +308,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
   });
 
   it("limits the turn a helper's result wakes", async () => {
-    await send({ pageEdit: commentOn("First") });
+    await send({ pageEdit: await commentOn("First") });
     const { runId } = (await sentMessages())[0]!;
     const helper = await busyRun();
     const link = (id: string, delegatedFromRunId: string) =>
@@ -439,7 +439,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
     async function asked(comments: boolean): Promise<Asked> {
       // An earlier turn still at work would take the message instead of a new one.
       await system.run.updateMany({ where: { threadId }, data: { status: "completed" } });
-      await send(comments ? { pageEdit: commentOn("First") } : { text: "Hello" });
+      await send(comments ? { pageEdit: await commentOn("First") } : { text: "Hello" });
       const id = (await sentMessages()).findLast((message) => message.runId)!.runId!;
       const card = await say({ role: "bot", botId, runId: id });
       return { id, cardId: card.id };
@@ -493,7 +493,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       include: { thread: true },
     });
     await system.page.update({ where: { id: pageId }, data: { groupId: group.id } });
-    await send({ botId: undefined, groupId: group.id, pageEdit: commentOn("First") });
+    await send({ botId: undefined, groupId: group.id, pageEdit: await commentOn("First") });
     const runs = await system.run.findMany({ where: { threadId: group.thread!.id } });
     expect(runs.map((run) => run.botId)).toEqual([botId]);
 
@@ -503,7 +503,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
     });
     const toGroup = { botId: undefined, groupId: group.id };
-    await send({ ...toGroup, pageEdit: commentOn("Second") });
+    await send({ ...toGroup, pageEdit: await commentOn("Second") });
     await send({ ...toGroup, text: "After", mentions: [{ kind: "bot", id: botId }] });
     expect(texts(await claim(runs[0]!.id, group.thread!.id))).toEqual(["After"]);
     expect(await system.steeringMessage.count({ where: { botId, claimedAt: null } })).toBe(1);
@@ -517,7 +517,7 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       defaultModel: "example-model",
       openaiApiKey: "placeholder",
     });
-    await expect(send({ pageEdit: commentOn("First") })).rejects.toMatchObject({
+    await expect(send({ pageEdit: await commentOn("First") })).rejects.toMatchObject({
       code: "AI_CONSENT_REQUIRED",
     });
     expect(await sentMessages()).toHaveLength(0);
@@ -533,11 +533,11 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
         recipients: [{ ...recipient, allowed: false, ...item }],
       });
     settled({ optional: true, declined: false });
-    await expect(send({ pageEdit: commentOn("First") })).rejects.toMatchObject({
+    await expect(send({ pageEdit: await commentOn("First") })).rejects.toMatchObject({
       code: "AI_CONSENT_REQUIRED",
     });
     settled({ optional: true, declined: true });
-    await send({ pageEdit: commentOn("First") });
+    await send({ pageEdit: await commentOn("First") });
     expect(await sentMessages()).toHaveLength(1);
     vi.restoreAllMocks();
   });

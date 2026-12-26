@@ -69,7 +69,7 @@ export function usePageCommentSend({
     },
     /** After a send that failed: shows which comments lost their part, also with the page closed. */
     async refollow({ pageId }: PageEditInput) {
-      const page = await bestEffort("follow page comments", rpc.pages.get({ pageId }));
+      const page = await bestEffort("follow page comments", rpc.pages.get({ pageId, marks: true }));
       if (page?.marks) draftPageComments(draftKey).follow({ id: pageId, marks: page.marks });
     },
   };

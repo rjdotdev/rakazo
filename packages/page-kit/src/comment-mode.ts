@@ -1,6 +1,7 @@
 import type { PageMark } from "@rakazo/contracts";
 import type { PageCommentItem, PagePick, PageRect } from "@rakazo/core/page-comments";
 import { sliceWellFormed } from "@rakazo/core/slice-well-formed";
+import { fingerprint } from "./fingerprint.js";
 import { hostMessage } from "./kit/host-messages.js";
 
 type Fiber = {
@@ -12,7 +13,8 @@ type Fiber = {
   stateNode: unknown;
 };
 
-type Marked = PageMark & { host: Element };
+/** `copy` is a fingerprint of what the list entry says that it is drawn from. */
+type Marked = Omit<PageMark, "copies"> & { host: Element; copy?: string };
 
 const HOST_COMPONENT = 5;
 const MARK = /^(\d+):(\d+):([0-9a-f]{8}):([\w.$]+)$/;
@@ -69,8 +71,10 @@ function marksOf(fiber: Fiber): Marked[] {
   let node: Fiber | null = fiber;
   while (node && node.tag !== HOST_COMPONENT) node = node.child;
   const host = node?.stateNode as Element | undefined;
+  const says = props["data-rk-entry"];
+  const copy = Array.isArray(says) ? { copy: fingerprint(JSON.stringify(says)) } : {};
   return [
-    ...readMark(props["data-rk"], host),
+    ...readMark(props["data-rk"], host).map((mark) => ({ ...mark, ...copy })),
     ...readMark(props["data-rk-title"], host?.querySelector(".rk-title")),
     ...readMark(props["data-rk-summary"], host?.querySelector(".rk-summary")),
   ];
@@ -172,16 +176,22 @@ function commentItems(value: unknown): PageCommentItem[] {
         isIndex(item.start) &&
         isIndex(item.end) &&
         (item.repeat === undefined || isIndex(item.repeat)) &&
+        (item.copy === undefined || typeof item.copy === "string") &&
         (item.path === undefined || (Array.isArray(item.path) && item.path.every(isIndex))) &&
         (item.words === undefined || typeof item.words === "string"),
     );
 }
 
+/** The copy a comment is on: by its entry, else by its number on the page. */
+const copyOf = (same: readonly Marked[], { copy, repeat }: { copy?: unknown; repeat?: unknown }) =>
+  typeof copy === "string" ? same.find((mark) => mark.copy === copy) : same[Number(repeat ?? 0)];
+
 type Placed = { element: Element; rect: PageRect };
 
 function place(all: readonly Marked[], item: PageCommentItem): Placed | null {
-  let element: Element | undefined = copies(all, item).find(
-    (mark, index) => mark.hash === item.hash && index === (item.repeat ?? 0),
+  let element: Element | undefined = copyOf(
+    copies(all, item).filter((mark) => mark.hash === item.hash),
+    item,
   )?.host;
   for (const index of item.path ?? []) element = element?.children[index];
   // Inside a closed fold or another tab there is nothing to outline until it opens.
@@ -291,6 +301,7 @@ export function startCommentMode(root: Element, words: WordPicker) {
         end: mark.end,
         hash: mark.hash,
         ...(same.length > 1 ? { repeat: same.indexOf(mark) } : {}),
+        ...(mark.copy ? { copy: mark.copy } : {}),
         text: quote === undefined ? textOf(element) : sliceWellFormed(quote, MAX_TEXT),
       },
       ...(path ? { path } : {}),
@@ -391,14 +402,14 @@ export function startCommentMode(root: Element, words: WordPicker) {
   });
 
   const outlineChanged = (
-    marks: readonly (Pick<PageMark, "start" | "end"> & { repeat?: unknown })[],
+    marks: readonly (Pick<PageMark, "start" | "end"> & { repeat?: unknown; copy?: unknown })[],
   ) => {
     known = undefined;
     const all = elements();
     const blocks = new Set<Element>();
     for (const mark of marks) {
       const same = copies(all, mark);
-      const one = isIndex(mark.repeat) ? same[mark.repeat as number] : undefined;
+      const one = isIndex(mark.repeat) ? copyOf(same, mark) : undefined;
       for (const { host } of one ? [one] : same) {
         const block = blockAt(host, all);
         if (block) blocks.add(block.mark.host);

@@ -27,10 +27,9 @@ const posted: Message[] = [];
 const picks = () => posted.filter((message) => message.type === "rakazo-page:comment-pick");
 const places = () =>
   posted.filter((message) => message.type === "rakazo-page:comment-places").at(-1)?.places;
+const marks = await pageSourceMarks(SOURCE);
 const markOf = (code: string) => {
-  const { start, end, hash } = pageSourceMarks(SOURCE).find((mark) =>
-    SOURCE.startsWith(code, mark.start),
-  )!;
+  const { start, end, hash } = marks.find((mark) => SOURCE.startsWith(code, mark.start))!;
   return { start, end, hash };
 };
 const send = (data: object) =>
@@ -65,7 +64,7 @@ beforeAll(async () => {
   await import("./runtime.js");
   await act(async () => {
     window.RakazoPage!.mount({
-      code: pageViewerCode(markPageSource(SOURCE)!.source),
+      code: pageViewerCode((await markPageSource(SOURCE))!.source),
       theme: "light",
       errorTitle: "Broken",
       review: true,

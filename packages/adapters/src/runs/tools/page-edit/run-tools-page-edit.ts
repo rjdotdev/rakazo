@@ -74,12 +74,12 @@ export async function pageEditProblem(
 ): Promise<string | undefined> {
   const versions = await versionsSince(ctx, edit, page);
   const current = versions.at(-1);
-  const spots = current === undefined ? [] : followPageSpots(versions, edit.spots);
+  const spots = current === undefined ? [] : await followPageSpots(versions, edit.spots);
   if (current === undefined || !spots.length) return PAGE_EDIT_GONE;
-  const check = checkPageEdit(current, save.source, spots);
+  const check = await checkPageEdit(current, save.source, spots);
   if (!check.ok) return pageEditOutside(check);
   if (!save.images.length) return undefined;
-  const shown = pageImageNames(outsidePageSpots(current, spots));
+  const shown = pageImageNames(await outsidePageSpots(current, spots));
   const shared = save.images.find((name) => shown.has(name));
   return shared && pageEditSharedImage(shared);
 }
@@ -95,8 +95,8 @@ export async function commentedSpots(ctx: RunContext, edit: PageEditBlock, page:
   const versions = await versionsSince(ctx, edit, page);
   const current = versions.at(-1) ?? "";
   const numbered = edit.spots.map((spot, index) => ({ ...spot, comment: index + 1 }));
-  const now = versions.length ? followPageSpots(versions, numbered) : [];
-  const { own, entries } = pageSpotValues(current, now);
+  const now = versions.length ? await followPageSpots(versions, numbered) : [];
+  const { own, entries } = await pageSpotValues(current, now);
   return {
     commentedSpots: numbered.map(({ comment, text }) => {
       const spot = now.find((item) => item.comment === comment);

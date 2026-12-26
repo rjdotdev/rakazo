@@ -1,12 +1,18 @@
 import type { Binding, NodePath, Scope } from "@babel/traverse";
-import traverseModule from "@babel/traverse";
 import { PAGE_KIT_MODULE } from "./components.js";
+import { fingerprint } from "./fingerprint.js";
 import type { Node, NodeOf, PageTree } from "./page-source.js";
+import { childNodes } from "./page-source.js";
 
-// The package is CommonJS, and what its default import holds depends on who loads it.
-type Traverse = typeof traverseModule.default;
-const loaded: { default: Traverse } | Traverse = traverseModule;
-const traverse: Traverse = typeof loaded === "function" ? loaded : loaded.default;
+/** Loads with the first page read. */
+async function loadTraverse() {
+  // The package is CommonJS, and what its default import holds depends on who loads it.
+  type Traverse = typeof import("@babel/traverse")["default"];
+  const { default: loaded }: { default: { default: Traverse } | Traverse } = await import(
+    "@babel/traverse"
+  );
+  return typeof loaded === "function" ? loaded : loaded.default;
+}
 
 /** Where a value stands: under a name of the code, or in the page's data, by property. */
 type Place = { root: Binding | "data"; path: string[] };
@@ -15,25 +21,40 @@ type Use = { path: string[]; node: Node; length?: true };
 
 /** Kit names that read an entry of the page's data by the id they are given. */
 const READERS = new Set(["useSource", "useCollection", "WidgetPreview"]);
+/** What gives a list of the same entries, perhaps fewer and in another order. */
+const SAME_ENTRIES = new Set(["filter", "slice", "sort", "toSorted", "reverse", "toReversed"]);
+/** Constants, props and lists a value may pass through; code that goes in circles ends there. */
+const MAX_HOPS = 40;
 
 /** Every value of a page and what reads it, found by scope and property. */
 export type PageValues = {
   tree: PageTree;
   /** What reads a value, apart from the value itself; undefined for a node that is not one. */
   usesOf: (node: Node) => Node[] | undefined;
-  /** The literal list whose entries draw the copies of an element, and what else reads it. */
+  /** The entries that draw the copies of an element, and what else reads their lists. */
   copiesOf: (element: Node) => Copies | undefined;
-  /** The function or file a name belongs to. */
-  declaredIn: (name: NodeOf<"Identifier">) => Node | undefined;
+  /** The field of a list entry that code inside its copy reads, and all entries it may be of. */
+  entryField: (node: Node) => { entries: Node[]; key: string } | undefined;
+  /** The one place that draws what a function returns, or a constant that holds a block. */
+  drawnAt: (node: Node) => Node | undefined;
   /** What a value is called when the page is explained. */
   nameOf: (node: Node) => string;
 };
 export type Copies = {
-  list: NodeOf<"ArrayExpression">;
+  lists: NodeOf<"ArrayExpression">[];
   entries: Node[];
-  /** The function that draws one entry. */
-  draw: Node;
+  /** Code that gives what an entry says while the page runs, and the fingerprints of all that. */
+  says: string;
+  fingerprints: string[];
   others: Use[];
+};
+/** The literals an expression may stand for. */
+type Origin = {
+  literals: Node[];
+  /** A list of the same entries, perhaps fewer and in another order. */
+  picked?: true;
+  /** The entry a copy is drawn from. */
+  entry?: true;
 };
 
 const isMember = (
@@ -44,7 +65,7 @@ const isCall = (
   node: Node | null | undefined,
 ): node is NodeOf<"CallExpression"> | NodeOf<"OptionalCallExpression"> =>
   node?.type === "CallExpression" || node?.type === "OptionalCallExpression";
-const isFunction = (node: Node) =>
+export const isFunction = (node: Node): node is FunctionNode =>
   node.type === "ArrowFunctionExpression" ||
   node.type === "FunctionExpression" ||
   node.type === "FunctionDeclaration";
@@ -73,7 +94,8 @@ const startsWith = (path: readonly string[], start: readonly string[]) =>
   start.every((key, index) => path[index] === key);
 
 /** Null when the names of the page do not add up, which would stop it from loading too. */
-export function readPageValues(tree: PageTree): PageValues | null {
+export async function readPageValues(tree: PageTree): Promise<PageValues | null> {
+  const traverse = await loadTraverse();
   const { data, parents } = tree;
   /** Objects that read themselves through `this`, so no property of theirs stands alone. */
   const whole = new Set<Node>();
@@ -155,38 +177,176 @@ export function readPageValues(tree: PageTree): PageValues | null {
     return { path: out, node, length: false };
   }
 
-  /** What in the end reads the value an expression gives, through constants that only name it. */
-  function follow(from: NodePath, given: readonly string[]): { path: string[]; node: Node }[] {
+  type Reading = { path: string[]; node: Node };
+  /** What in the end reads the value an expression gives, wherever it is passed on unchanged. */
+  function follow(from: NodePath, given: readonly string[], hops = 0): Reading[] {
     const path = [...given];
+    const end = [{ path, node: from.node }];
+    if (hops > MAX_HOPS) return end;
     let at = from;
+    /** Which entry a place in a picked list holds cannot be told, so it reads them all. */
+    let picked = false;
     for (;;) {
       const outer = at.parentPath;
-      if (!outer || !isMember(outer.node) || outer.node.object !== at.node) break;
-      const key = keyOf(outer.node.property, outer.node.computed);
-      if (key === undefined) break;
-      path.push(key);
-      at = outer;
+      if (!outer) break;
+      if (isMember(outer.node) && outer.node.object === at.node) {
+        const key = keyOf(outer.node.property, outer.node.computed);
+        if (key === undefined) break;
+        const call = outer.parentPath;
+        if (SAME_ENTRIES.has(key) && isCall(call?.node) && call.node.callee === outer.node) {
+          picked = true;
+          at = call;
+          continue;
+        }
+        if (!picked) path.push(key);
+        at = outer;
+        if (picked) break;
+        continue;
+      }
+      const passed = passedOn(outer.node, at.node);
+      if (!passed) break;
+      picked ||= passed.picked;
+      while (at.node !== passed.to) at = at.parentPath!;
     }
+    const through = (scope: Scope, name: string, more: readonly string[]) => {
+      const binding = scope.getBinding(name);
+      return binding ? readsOf(binding).flatMap((read) => follow(read, more, hops + 1)) : [];
+    };
+    /** Reads by the names a pattern gives the value; a rest or worked out name reads all of it. */
+    const byPattern = (scope: Scope, pattern: NodeOf<"ObjectPattern">) =>
+      pattern.properties.flatMap((item) => {
+        const key = item.type === "ObjectProperty" ? propertyKey(item) : undefined;
+        if (item.type !== "ObjectProperty" || key === undefined) return [{ path, node: item }];
+        const more = picked ? path : [...path, key];
+        return item.value.type === "Identifier"
+          ? through(scope, item.value.name, more)
+          : [{ path: more, node: item }];
+      });
     const declarator = at.parent;
-    const named =
+    if (
       declarator?.type === "VariableDeclarator" &&
       declarator.init === at.node &&
       at.parentPath?.parent.type === "VariableDeclaration" &&
-      at.parentPath.parent.kind === "const";
-    const throughName = (name: string, more: readonly string[]) => {
-      const binding = at.scope.getBinding(name);
-      return binding ? readsOf(binding).flatMap((read) => follow(read, more)) : [];
-    };
-    if (named && declarator.id.type === "Identifier") return throughName(declarator.id.name, path);
-    if (named && declarator.id.type === "ObjectPattern")
-      return declarator.id.properties.flatMap((item) => {
-        const key = item.type === "ObjectProperty" ? propertyKey(item) : undefined;
-        if (item.type !== "ObjectProperty" || key === undefined) return [{ path, node: item }];
-        return item.value.type === "Identifier"
-          ? throughName(item.value.name, [...path, key])
-          : [{ path: [...path, key], node: item }];
-      });
+      at.parentPath.parent.kind === "const"
+    ) {
+      // A picked list keeps its name, so what reads it is still known to read all entries.
+      const { id } = declarator;
+      if (id.type === "Identifier")
+        return through(at.scope, id.name, path).map((read) =>
+          picked ? { path, node: read.node } : read,
+        );
+      if (id.type === "ObjectPattern") return byPattern(at.scope, id);
+    }
+    const reads = propReads(at.node)?.flatMap((read) => follow(read, path, hops + 1));
+    if (reads) return reads.map((read) => (picked ? { path, node: read.node } : read));
     return [{ path, node: at.node }];
+  }
+
+  /** The expression that gives the same value as one inside it. */
+  function passedOn(outer: Node, inner: Node): { to: Node; picked: boolean } | undefined {
+    if (outer.type === "ConditionalExpression" && outer.test !== inner)
+      return { to: outer, picked: false };
+    if (outer.type === "LogicalExpression" && outer.left === inner && isEmptyList(outer.right))
+      return { to: outer, picked: false };
+    if (outer.type === "SpreadElement") {
+      const list = parents.get(outer);
+      if (list?.type === "ArrayExpression" && list.elements.length === 1)
+        return { to: list, picked: true };
+    }
+    const call = memoCall(outer.type === "ReturnStatement" ? functionOf(outer) : outer);
+    return call && memoized(call) === inner ? { to: call, picked: false } : undefined;
+  }
+  const isEmptyList = (node: Node) => node.type === "ArrayExpression" && !node.elements.length;
+  const memoCall = (fn: Node | undefined) => {
+    const call = fn && parents.get(fn);
+    return isCall(call) && call.arguments[0] === fn && memoized(call) ? call : undefined;
+  };
+  /** What a `useMemo` call gives, when it has one answer. */
+  function memoized(call: Node): Node | undefined {
+    if (!isCall(call)) return undefined;
+    const { callee } = call;
+    const name = isMember(callee) ? keyOf(callee.property, callee.computed) : nameIn(callee);
+    const fn = call.arguments[0];
+    if (name !== "useMemo" || !fn || !isInlineFunction(fn)) return undefined;
+    const given = returned(fn);
+    return given.length === 1 ? given[0] : undefined;
+  }
+  const nameIn = (node: Node) => (node.type === "Identifier" ? node.name : undefined);
+
+  function functionOf(node: Node): FunctionNode | undefined {
+    let at = parents.get(node);
+    while (at && !isFunction(at)) at = parents.get(at);
+    return at as FunctionNode | undefined;
+  }
+  const bindingAt = (node: Node, name: string) => scopes.get(node)?.getBinding(name);
+
+  /** The names a function, or a constant that holds one, goes by. */
+  function nameOfHeld(node: Node): Binding | undefined {
+    const holder = parents.get(node);
+    if (node.type === "FunctionDeclaration")
+      return node.id ? bindingAt(holder!, node.id.name) : undefined;
+    return holder?.type === "VariableDeclarator" && holder.id.type === "Identifier"
+      ? bindingAt(holder, holder.id.name)
+      : undefined;
+  }
+  /** The one place a named function or constant is used; undefined for none and for several. */
+  function soleUse(node: Node): Node | undefined {
+    const binding = nameOfHeld(node);
+    const reads = binding?.constant ? readsOf(binding).map((read) => read.node) : [];
+    const [only] = reads;
+    return reads.length === 1 && parents.get(only!)?.type !== "ExportDefaultDeclaration"
+      ? only
+      : undefined;
+  }
+  /** The element of a component used once, or the call of a function called once. */
+  function drawnAt(node: Node): Node | undefined {
+    const inline = parents.get(node);
+    const use = isMapCall(inline) && inline.arguments[0] === node ? node : soleUse(node);
+    const holder = use && parents.get(use);
+    if (!isFunction(node)) return use;
+    if (isMapCall(holder) && holder.arguments[0] === use) return holder;
+    if (isCall(holder) && holder.callee === use) return holder;
+    return holder?.type === "JSXOpeningElement" ? parents.get(holder) : undefined;
+  }
+  const isMapCall = (node: Node | undefined): node is NodeOf<"CallExpression"> =>
+    isCall(node) &&
+    isMember(node.callee) &&
+    keyOf(node.callee.property, node.callee.computed) === "map";
+
+  /** What reads a prop handed to a component used once, when all of it can be told. */
+  function propReads(value: Node): NodePath[] | undefined {
+    const box = parents.get(value);
+    const attribute = box?.type === "JSXExpressionContainer" ? parents.get(box) : undefined;
+    const opening = attribute && parents.get(attribute);
+    if (attribute?.type !== "JSXAttribute" || opening?.type !== "JSXOpeningElement")
+      return undefined;
+    const fn = componentOf(opening);
+    const param = fn?.params[0];
+    const readsAt = (name: string) => {
+      const binding = fn && bindingAt(fn.body, name);
+      return binding && readsOf(binding);
+    };
+    if (param?.type === "Identifier") {
+      const members = readsAt(param.name)?.map((read) => read.parentPath);
+      const keys = members?.map((path) =>
+        isMember(path?.node) ? keyOf(path.node.property, path.node.computed) : undefined,
+      );
+      if (!keys || keys.includes(undefined)) return undefined;
+      return members!.flatMap((path, index) =>
+        path && keys[index] === attribute.name.name ? [path] : [],
+      );
+    }
+    if (param?.type !== "ObjectPattern") return undefined;
+    const given = param.properties.filter((item) => propertyKey(item) === attribute.name.name);
+    const [only] = given;
+    return given.length === 1 && only?.type === "ObjectProperty" && only.value.type === "Identifier"
+      ? readsAt(only.value.name)
+      : undefined;
+  }
+  function componentOf({ name }: NodeOf<"JSXOpeningElement">): FunctionNode | undefined {
+    const from = name.type === "JSXIdentifier" ? bindingAt(name, name.name)?.path.node : undefined;
+    const fn = from?.type === "VariableDeclarator" ? from.init : from;
+    return fn && isFunction(fn) && soleUse(fn) === name ? fn : undefined;
   }
 
   for (const path of readers) {
@@ -220,8 +380,8 @@ export function readPageValues(tree: PageTree): PageValues | null {
     for (const { path: keys, node } of isCall(outer.node)
       ? follow(outer, [])
       : [{ path: [], node: outer.node }]) {
-      const { path: known_, length } = known(data, [entry, ...keys]);
-      if (known_.length) dataUses.push({ path: known_, node, ...(length ? { length } : {}) });
+      const { path: knownPath, length } = known(data, [entry, ...keys]);
+      if (knownPath.length) dataUses.push({ path: knownPath, node, ...(length ? { length } : {}) });
     }
   }
   for (const entry of data?.properties ?? [])
@@ -318,92 +478,238 @@ export function readPageValues(tree: PageTree): PageValues | null {
       // A function that calls itself is not used by that.
       .filter((use) => !inside(use, node));
 
-  /** The literal an expression stands for, when the source alone says it. */
-  function literal(node: Node, scope: Scope): Node | undefined {
+  const dataReads = new Set(readers.map((path) => path.node));
+  const origins = new Map<Node, Origin | undefined>();
+  /** The literals an expression may stand for, when the source alone says it. */
+  function originOf(node: Node): Origin | undefined {
+    if (origins.has(node)) return origins.get(node);
+    // Asked again while it is worked out: code that goes in circles stands for nothing.
+    origins.set(node, undefined);
+    const origin = findOrigin(node);
+    origins.set(node, origin);
+    return origin;
+  }
+  function stepInto(origin: Origin | undefined, key: string): Origin | undefined {
+    if (!origin || origin.picked) return undefined;
+    const literals = origin.literals.map((item) => step(item, key)?.[1]);
+    return literals.includes(undefined) ? undefined : { literals: literals as Node[] };
+  }
+  const either = (one: Origin | undefined, other: Origin | undefined): Origin | undefined =>
+    one && other && !one.entry && !other.entry
+      ? {
+          literals: [...new Set([...one.literals, ...other.literals])],
+          ...(one.picked || other.picked ? { picked: true } : {}),
+        }
+      : undefined;
+  function findOrigin(node: Node): Origin | undefined {
     if (isMember(node)) {
       const key = keyOf(node.property, node.computed);
-      const object = key === undefined ? undefined : literal(node.object, scope);
-      return object && step(object, key!)?.[1];
+      return key === undefined ? undefined : (propOf(node) ?? stepInto(originOf(node.object), key));
+    }
+    if (node.type === "ConditionalExpression")
+      return either(originOf(node.consequent), originOf(node.alternate));
+    if (node.type === "LogicalExpression")
+      return isEmptyList(node.right) ? originOf(node.left) : undefined;
+    if (node.type === "ArrayExpression" && node.elements[0]?.type === "SpreadElement") {
+      const all = node.elements.length === 1 ? originOf(node.elements[0].argument) : undefined;
+      return all && { ...all, picked: true };
     }
     if (isCall(node)) {
+      const { callee } = node;
       const [id] = node.arguments;
-      const reads = dataReads.has(node.callee) && id?.type === "StringLiteral";
-      return reads && data ? step(data, id.value)?.[1] : undefined;
+      if (dataReads.has(callee)) {
+        const entry = id?.type === "StringLiteral" && data ? step(data, id.value)?.[1] : undefined;
+        return entry && { literals: [entry] };
+      }
+      const given = memoized(node);
+      if (given) return originOf(given);
+      if (!isMember(callee) || !SAME_ENTRIES.has(keyOf(callee.property, callee.computed) ?? ""))
+        return undefined;
+      const all = originOf(callee.object);
+      return all && { ...all, picked: true };
     }
-    if (node.type !== "Identifier") return node;
-    const binding = scope.getBinding(node.name);
-    const from = binding?.constant ? binding.path : undefined;
-    if (from?.node.type !== "VariableDeclarator" || !from.node.init) return undefined;
-    const value = literal(from.node.init, from.scope);
-    if (from.node.id.type === "Identifier" || !value) return value;
-    if (from.node.id.type !== "ObjectPattern") return undefined;
-    const item = from.node.id.properties.find(
-      (candidate) =>
-        candidate.type === "ObjectProperty" &&
-        candidate.value.type === "Identifier" &&
-        candidate.value.name === node.name,
-    );
-    const key = item && propertyKey(item);
-    return key === undefined ? undefined : step(value, key)?.[1];
+    if (node.type !== "Identifier") return { literals: [node] };
+    const from = nameStandsFor(node);
+    if (!from) return undefined;
+    const standsFor = "entriesOf" in from ? entriesOf(from.entriesOf) : originOf(from.value);
+    return from.key === undefined ? standsFor : stepInto(standsFor, from.key);
   }
-  const dataReads = new Set(readers.map((path) => path.node));
+  /** What a name stands for: a value, or the entry a function draws, or a property of either. */
+  function nameStandsFor(
+    node: NodeOf<"Identifier">,
+  ): (({ value: Node } | { entriesOf: NodeOf<"CallExpression"> }) & { key?: string }) | undefined {
+    const binding = bindingAt(node, node.name);
+    if (!binding?.constant) return undefined;
+    const from = binding.path.node;
+    if (from.type === "VariableDeclarator" && from.init) {
+      if (from.id.type === "Identifier") return { value: from.init };
+      const key = keyIn(from.id, node.name);
+      return key === undefined ? undefined : { value: from.init, key };
+    }
+    const fn = binding.scope.block;
+    if (binding.kind !== "param" || !isFunction(fn)) return undefined;
+    const param = fn.params[0];
+    if (!param || !bindingNames(param).includes(node.name)) return undefined;
+    const key = param.type === "Identifier" ? undefined : keyIn(param, node.name);
+    if (param.type !== "Identifier" && key === undefined) return undefined;
+    const drawn = drawnAt(fn);
+    if (isMapCall(drawn)) return { entriesOf: drawn, ...(key === undefined ? {} : { key }) };
+    const value = drawn?.type === "JSXElement" && key !== undefined ? propValue(drawn, key) : null;
+    return value ? { value } : undefined;
+  }
+  function keyIn(pattern: Node, name: string): string | undefined {
+    if (pattern.type === "ArrayPattern") {
+      const at = pattern.elements.findIndex((item) => item && nameIn(item) === name);
+      return at < 0 ? undefined : String(at);
+    }
+    if (pattern.type !== "ObjectPattern") return undefined;
+    const item = pattern.properties.find(
+      (each) => each.type === "ObjectProperty" && nameIn(each.value) === name,
+    );
+    return item && propertyKey(item);
+  }
+  /** `props.people` in a component used once. */
+  function propOf(node: Node): Origin | undefined {
+    const value = propRead(node);
+    return value && originOf(value);
+  }
+  function propRead(node: Node): Node | undefined {
+    if (!isMember(node) || node.object.type !== "Identifier") return undefined;
+    const binding = bindingAt(node.object, node.object.name);
+    const fn = binding?.scope.block;
+    if (!fn || !isFunction(fn) || nameIn(fn.params[0] ?? fn) !== node.object.name) return undefined;
+    const drawn = binding.constant ? drawnAt(fn) : undefined;
+    const key = keyOf(node.property, node.computed);
+    return drawn?.type === "JSXElement" && key !== undefined ? propValue(drawn, key) : undefined;
+  }
+  function propValue({ openingElement }: NodeOf<"JSXElement">, key: string): Node | undefined {
+    const { attributes } = openingElement;
+    if (attributes.some((item) => item.type !== "JSXAttribute")) return undefined;
+    const given = attributes.filter(
+      (item) => item.type === "JSXAttribute" && item.name.name === key,
+    );
+    const [only] = given;
+    if (given.length !== 1 || only?.type !== "JSXAttribute") return undefined;
+    return only.value?.type === "JSXExpressionContainer" ? only.value.expression : undefined;
+  }
+  function entriesOf(call: NodeOf<"CallExpression">): Origin | undefined {
+    const lists = listsOf(call);
+    return lists && { literals: lists.flatMap((list) => list.elements as Node[]), entry: true };
+  }
+  /** The literal lists a `map` goes through, when their entries are all written out. */
+  function listsOf(call: NodeOf<"CallExpression">): NodeOf<"ArrayExpression">[] | undefined {
+    const origin = isMember(call.callee) ? originOf(call.callee.object) : undefined;
+    return origin?.literals.every(
+      (list): list is NodeOf<"ArrayExpression"> =>
+        list.type === "ArrayExpression" &&
+        list.elements.every((item) => item && item.type !== "SpreadElement"),
+    )
+      ? (origin.literals as NodeOf<"ArrayExpression">[])
+      : undefined;
+  }
+
+  function entryField(node: Node): { entries: Node[]; key: string } | undefined {
+    const field = (value: Node, key: string) => {
+      const origin = originOf(value);
+      return origin?.entry ? { entries: origin.literals, key } : undefined;
+    };
+    const prop = propRead(node);
+    if (prop) return entryField(prop);
+    if (isMember(node)) {
+      const key = keyOf(node.property, node.computed);
+      return key === undefined ? undefined : field(node.object, key);
+    }
+    const from = node.type === "Identifier" ? nameStandsFor(node) : undefined;
+    if (!from) return undefined;
+    if ("entriesOf" in from) {
+      const entries = entriesOf(from.entriesOf)?.literals;
+      return entries && from.key !== undefined ? { entries, key: from.key } : undefined;
+    }
+    return from.key === undefined ? entryField(from.value) : field(from.value, from.key);
+  }
 
   /** Whether what a function returns is on the page exactly once. */
-  function drawnOnce(node: Node): boolean {
+  function drawnOnce(node: Node, hops = 0): boolean {
     let at = parents.get(node);
     while (at && !isFunction(at)) {
-      if (at.type.startsWith("For") || at.type.endsWith("WhileStatement")) return false;
+      if (isLoop(at)) return false;
       at = parents.get(at);
     }
     if (!at) return true;
+    if (hops > MAX_HOPS) return false;
+    const call = memoCall(at);
+    if (call) return drawnOnce(call, hops + 1);
     const holder = parents.get(at);
-    const exported = holder?.type === "ExportDefaultDeclaration";
-    const id =
-      at.type === "FunctionDeclaration"
-        ? at.id
-        : holder?.type === "VariableDeclarator" && holder.id.type === "Identifier"
-          ? holder.id
-          : null;
-    if (!id) return exported;
-    const binding = scopes.get(holder ?? at)?.getBinding(id.name);
+    if (holder?.type === "ExportDefaultDeclaration") return true;
+    const binding = nameOfHeld(at);
     const reads = binding ? readsOf(binding).map((read) => read.node) : [];
-    const drawn = reads.filter(
-      (read) =>
-        read.type !== "ExportDefaultDeclaration" &&
-        parents.get(read)?.type !== "ExportDefaultDeclaration",
-    );
-    if (drawn.length < reads.length) return drawn.length === 0;
-    const [only] = drawn;
-    return (
-      drawn.length === 1 && parents.get(only!)?.type === "JSXOpeningElement" && drawnOnce(only!)
-    );
+    if (
+      reads.length === 1 &&
+      (reads[0]!.type === "ExportDefaultDeclaration" ||
+        parents.get(reads[0]!)?.type === "ExportDefaultDeclaration")
+    )
+      return true;
+    const drawn = drawnAt(at);
+    return drawn?.type === "JSXElement" && drawnOnce(drawn, hops + 1);
   }
 
   function copiesOf(element: Node): Copies | undefined {
-    let at = parents.get(element);
-    // Inside a condition or another function an entry may draw none or several.
-    while (
-      at &&
-      ["JSXElement", "JSXFragment", "ReturnStatement", "BlockStatement"].includes(at.type)
-    )
-      at = parents.get(at);
-    if (at?.type !== "ArrowFunctionExpression" && at?.type !== "FunctionExpression")
-      return undefined;
-    if (at.body.type === "BlockStatement") {
-      const returns = at.body.body.filter(({ type }) => type !== "VariableDeclaration");
-      if (returns.length !== 1 || returns[0]!.type !== "ReturnStatement") return undefined;
+    let fn = parents.get(element);
+    while (fn && !isFunction(fn)) {
+      if (isLoop(fn)) return undefined;
+      fn = parents.get(fn);
     }
-    const call = parents.get(at);
-    if (!isCall(call) || call.arguments[0] !== at || !isMember(call.callee)) return undefined;
-    if (keyOf(call.callee.property, call.callee.computed) !== "map" || !drawnOnce(call))
-      return undefined;
-    const list = literal(call.callee.object, scopes.get(call)!);
-    if (list?.type !== "ArrayExpression") return undefined;
-    const entries = list.elements.filter((entry) => entry !== null);
-    if (entries.length !== list.elements.length) return undefined;
-    if (entries.some((entry) => entry.type === "SpreadElement")) return undefined;
-    const others = (usesAt(list) ?? []).filter((use) => use.node !== call.callee);
-    return { list, entries, draw: at, others };
+    const call = fn && drawnAt(fn);
+    if (!isMapCall(call) || !drawnOnce(call)) return undefined;
+    const lists = listsOf(call);
+    if (!lists) return undefined;
+    const entries = lists.flatMap((list) => list.elements as Node[]);
+    const others = lists
+      .flatMap((list) => usesAt(list) ?? [])
+      .filter((use) => use.node !== call.callee);
+    return { lists, entries, ...entrySays(element, fn as FunctionNode, entries), others };
+  }
+
+  /**
+   * What every entry says in plain values under the names its copy can read, as code for the page
+   * and as a fingerprint of each entry.
+   */
+  function entrySays(element: Node, fn: FunctionNode, entries: readonly Node[]) {
+    const [param] = fn.params;
+    const isParam = (name: string) => {
+      const binding = bindingAt(element, name);
+      return binding?.constant === true && binding.scope.block === fn;
+    };
+    let reads: [code: string, key: string | undefined][] = [];
+    if (param?.type === "Identifier") {
+      const keys = new Set(
+        entries.flatMap((entry) =>
+          entry.type === "ObjectExpression"
+            ? entry.properties.flatMap((item) => propertyKey(item) ?? [])
+            : entry.type === "ArrayExpression"
+              ? entry.elements.map((_, index) => String(index))
+              : [],
+        ),
+      );
+      reads = keys.size
+        ? [...keys].map((key) => [`${param.name}[${JSON.stringify(key)}]`, key])
+        : [[param.name, undefined]];
+      if (!isParam(param.name)) reads = [];
+    } else if (param)
+      reads = bindingNames(param).flatMap((name): typeof reads => {
+        const key = isParam(name) ? keyIn(param, name) : undefined;
+        return key === undefined ? [] : [[name, key]];
+      });
+    const says = reads.flatMap(([code, key]) => {
+      const values = entries.map((entry) => plainAt(entry, key));
+      return values.includes(undefined) ? [] : [{ code, values: values as { value: unknown }[] }];
+    });
+    return {
+      says: `[${says.map(({ code }) => code).join(",")}]`,
+      fingerprints: entries.map((_, index) =>
+        fingerprint(JSON.stringify(says.map(({ values }) => values[index]!.value))),
+      ),
+    };
   }
 
   function nameOf(node: Node): string {
@@ -419,10 +725,78 @@ export function readPageValues(tree: PageTree): PageValues | null {
     return [...(root === "data" ? [] : [root.identifier.name]), ...keys].slice(0, 3).join(".");
   }
 
-  const declaredIn = (name: NodeOf<"Identifier">) =>
-    scopes.get(name)?.getBinding(name.name)?.scope.block;
+  return { tree, usesOf, copiesOf, entryField, drawnAt, nameOf };
+}
 
-  return { tree, usesOf, copiesOf, declaredIn, nameOf };
+type FunctionNode = NodeOf<
+  "ArrowFunctionExpression" | "FunctionExpression" | "FunctionDeclaration"
+>;
+const isInlineFunction = (node: Node) =>
+  node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+const isLoop = ({ type }: Node) => type.startsWith("For") || type.endsWith("WhileStatement");
+
+/** Everything a function may return. */
+export function returned(fn: Node): Node[] {
+  if (!isFunction(fn)) return [];
+  if (fn.body.type !== "BlockStatement") return [fn.body];
+  const found: Node[] = [];
+  const pending: Node[] = [fn.body];
+  for (let node = pending.pop(); node; node = pending.pop()) {
+    if (node.type === "ReturnStatement" && node.argument) found.push(node.argument);
+    else if (!isFunction(node)) pending.push(...childNodes(node));
+  }
+  return found;
+}
+
+/** Whether an object may have a property that its source does not name. */
+export const hidesProperties = (object: NodeOf<"ObjectExpression">) =>
+  object.properties.some((item) => propertyKey(item) === undefined);
+
+/** A value the source writes out in full; undefined when it is worked out as the page runs. */
+function plain(node: Node): { value: unknown } | undefined {
+  switch (node.type) {
+    case "StringLiteral":
+    case "NumericLiteral":
+    case "BooleanLiteral":
+      return { value: node.value };
+    case "NullLiteral":
+      return { value: null };
+    case "TemplateLiteral":
+      return node.expressions.length ? undefined : { value: node.quasis[0]!.value.cooked };
+    case "UnaryExpression":
+      return node.operator === "-" && node.argument.type === "NumericLiteral"
+        ? { value: -node.argument.value }
+        : undefined;
+    case "ArrayExpression": {
+      const items = node.elements.map((item) => item && plain(item));
+      return items.every(Boolean) ? { value: items.map((item) => item!.value) } : undefined;
+    }
+    case "ObjectExpression": {
+      const items = node.properties.map((item) => {
+        const key = item.type === "ObjectProperty" ? propertyKey(item) : undefined;
+        const value = item.type === "ObjectProperty" && key !== undefined && plain(item.value);
+        return value ? ([key!, value.value] as const) : undefined;
+      });
+      return items.every(Boolean)
+        ? { value: Object.fromEntries(items as (readonly [string, unknown])[]) }
+        : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** What an entry says under a key, or itself without one. */
+function plainAt(entry: Node, key: string | undefined): { value: unknown } | undefined {
+  if (key === undefined) return plain(entry);
+  if (entry.type === "ArrayExpression") {
+    const item = entry.elements[Number(key)];
+    return item ? plain(item) : { value: undefined };
+  }
+  if (entry.type !== "ObjectExpression" || hidesProperties(entry)) return undefined;
+  const own = entry.properties.findLast((item) => propertyKey(item) === key);
+  if (!own) return { value: undefined };
+  return own.type === "ObjectProperty" ? plain(own.value) : undefined;
 }
 
 /** The names a pattern gives values to. */

@@ -220,13 +220,17 @@ export const artifactsRpc = {
       .output(
         z.strictObject({ items: z.array(PageSummarySchema), nextCursor: z.string().nullable() }),
       ),
-    /** `link` also reads the page's share link, which only the share controls need. */
+    /**
+     * `link` also reads the page's share link, which only the share controls need; `marks` also
+     * the places its owner can comment on, which only the opened page needs.
+     */
     get: oc
       .input(
         z.strictObject({
           pageId: Id,
           version: z.number().int().positive().optional(),
           link: z.boolean().optional(),
+          marks: z.boolean().optional(),
         }),
       )
       .output(PageDetailSchema),

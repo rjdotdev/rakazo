@@ -1,5 +1,4 @@
 import type { ParseResult } from "@babel/parser";
-import { parse } from "@babel/parser";
 import type { Node as BabelNode } from "@babel/traverse";
 import { pageDataRange } from "./compile.js";
 
@@ -36,8 +35,9 @@ export function childNodes(node: Node): Node[] {
 
 export const rangeOf = (node: Node): Range => ({ start: node.start!, end: node.end! });
 
-/** A page's tree, or null when it does not parse. */
-export function readPageTree(source: string): PageTree | null {
+/** A page's tree, or null when it does not parse. The parser loads with the first page read. */
+export async function readPageTree(source: string): Promise<PageTree | null> {
+  const { parse } = await import("@babel/parser");
   let file: ParseResult;
   let data: PageTree["data"] = null;
   try {

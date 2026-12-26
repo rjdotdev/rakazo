@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { PageAccessLevel, PageSectionAnchor, PageVisibility } from "@rakazo/contracts";
+import type {
+  PageAccessLevel,
+  PageDetail,
+  PageSectionAnchor,
+  PageVisibility,
+} from "@rakazo/contracts";
 import { pageOffersRoutine, pageReviewPath } from "@rakazo/contracts";
 import type { PageSelection } from "@rakazo/core";
 import { pageReviewContent } from "@rakazo/core";
@@ -63,8 +68,13 @@ export default function OpenPage({
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
   const page = useQuery({
-    ...queries.pages.get.queryOptions({ input: { pageId: shownId } }),
+    ...queries.pages.get.queryOptions({ input: { pageId: shownId, marks: true } }),
     enabled: pageId !== null,
+    // What the page's card already read shows until the places to comment on are here too.
+    placeholderData: () =>
+      queryClient.getQueryData<PageDetail>(
+        queries.pages.get.queryKey({ input: { pageId: shownId } }),
+      ),
   });
   const savedState = pageId === null ? undefined : page.data?.readerState;
   const content = useReviewedPageContent(shownId, page.data);
@@ -102,7 +112,7 @@ export default function OpenPage({
     canRunRoutine,
     routineVersion,
     true,
-    partComments.marked,
+    partComments.marked || page.isPlaceholderData,
   );
   const [shareOpen, setShareOpen] = useState(false);
   const [comments, setCommentsOpen] = useState<boolean | (PageSelection & { version: number })>(

@@ -31,8 +31,8 @@ export async function pageEditListProblem(
   const named = bindings.filter(([, binding]) => binding.collection === collectionId);
   if (!named.length) return undefined;
 
-  const spots = followPageSpots(await versionsSince(ctx, edit, page), edit.spots);
-  const uses = pageListUses(source, spots);
+  const spots = await followPageSpots(await versionsSince(ctx, edit, page), edit.spots);
+  const uses = await pageListUses(source, spots);
   const rows = await prisma.collection.findMany({
     where: { spaceId: ctx.run.spaceId, id: { in: bindings.map(([, item]) => item.collection) } },
     select: { id: true, fields: true },

@@ -12,11 +12,19 @@ export const PAGE_EDIT_GONE = `The parts the user commented on are no longer on 
 
 const OR_TELL = "or tell the user what else would have to change.";
 
+/** Why a block that one piece of code draws several times has limits of its own. */
+const COPIES = {
+  entry:
+    "The commented block is one of several drawn by the same code: change its listEntry; the shared code may only start to read a field that no other entry has.",
+  unknown:
+    "The commented block is one of several drawn by the same code, and it cannot be told which data only it uses, so that code stays as it is.",
+};
+
 /** What a save would change apart from the commented parts, for the bot to leave alone. */
 export function pageEditOutside(problem: {
   shared: readonly string[];
   outside: readonly string[];
-  copies?: true;
+  copies?: "entry" | "unknown";
 }): string {
   const shared = problem.shared.length
     ? [
@@ -29,9 +37,7 @@ export function pageEditOutside(problem: {
     `This changes the page outside the parts the user commented on${what}.`,
     "Keep everything apart from commentedSpots and commentedValues exactly as it is,",
   ];
-  const copies = problem.copies
-    ? " The commented block is one of several drawn by the same code: change its listEntry; the shared code may only start to read a field that no other entry has."
-    : "";
+  const copies = problem.copies ? ` ${COPIES[problem.copies]}` : "";
   return `${reason} ${NOT_SAVED} ${advice} ${OR_TELL}${copies}`;
 }
 

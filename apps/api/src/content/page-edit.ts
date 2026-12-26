@@ -103,7 +103,7 @@ async function resolvePageEdit(
     where: { pageId_version: { pageId: page.id, version: page.currentVersion } },
     select: { source: true },
   });
-  const marks = pageSourceMarks(version?.source ?? "");
+  const marks = await pageSourceMarks(version?.source ?? "");
   const spots = edit.spots.map((spot) => {
     const found = followPageSpot(marks, spot);
     if (!found) throw new PageSpotsChangedError();

@@ -10,7 +10,7 @@ export type PageRect = { x: number; y: number; width: number; height: number };
 export type PagePick = { spot: PageSpot; path?: number[]; words?: true };
 
 /** A place the page outlines and reports, without what was written there. */
-export type PageCommentItem = Pick<PageSpot, "start" | "end" | "hash" | "repeat"> & {
+export type PageCommentItem = Pick<PageSpot, "start" | "end" | "hash" | "repeat" | "copy"> & {
   id: string;
   path?: number[];
   words?: string;
@@ -59,9 +59,9 @@ export function pageCommentPick(
     (mark) => mark.start === picked.start && mark.end === picked.end && mark.hash === picked.hash,
   );
   if (!known) return null;
-  // Which list entry draws the copy is read from the source, never taken from the page.
-  const { copy: _, ...spotted } = picked;
-  const copy = known.copies?.[picked.repeat ?? 0];
+  // The page says which entry it drew; it counts when the source has that one entry.
+  const { copy: said, ...spotted } = picked;
+  const copy = known.copies?.filter((each) => each === said).length === 1 ? said : undefined;
   return {
     pick: {
       spot: { ...spotted, ...(copy ? { copy } : {}) },
@@ -98,13 +98,14 @@ export function pageCommentsMessage(on: boolean, picks: readonly PagePick[]) {
     type: "rakazo-page:comments" as const,
     on,
     items: picks.map((pick): PageCommentItem => {
-      const { start, end, hash, repeat, text } = pick.spot;
+      const { start, end, hash, repeat, copy, text } = pick.spot;
       return {
         id: pagePickKey(pick),
         start,
         end,
         hash,
         ...(repeat === undefined ? {} : { repeat }),
+        ...(copy ? { copy } : {}),
         ...(pick.path ? { path: pick.path } : {}),
         ...(pick.words ? { words: text } : {}),
       };
@@ -127,11 +128,12 @@ export function pageResumeMessage(
   return {
     type: "rakazo-page:resume" as const,
     ...(top === null ? {} : { top }),
-    changed: changed.map(({ start, end, hash, repeat }) => ({
+    changed: changed.map(({ start, end, hash, repeat, copy }) => ({
       start,
       end,
       hash,
       ...(repeat === undefined ? {} : { repeat }),
+      ...(copy ? { copy } : {}),
     })),
   };
 }
@@ -151,7 +153,10 @@ export function followPageComments(
     const found = followPageSpot(page.marks, citation.pick.spot);
     const lost: true | undefined = found ? undefined : true;
     const pick = found ? { ...citation.pick, spot: found } : citation.pick;
-    if (citation.lost === lost && pagePickKey(pick) === pagePickKey(citation.pick)) return citation;
+    const isSame =
+      pagePickKey(pick) === pagePickKey(citation.pick) &&
+      pick.spot.repeat === citation.pick.spot.repeat;
+    if (citation.lost === lost && isSame) return citation;
     changed = true;
     return { ...citation, lost, pick };
   });

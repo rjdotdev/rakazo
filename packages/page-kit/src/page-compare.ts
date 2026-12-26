@@ -2,8 +2,8 @@ import type { OpenPage, PagePlace } from "./page-open.js";
 import { covers, openPage } from "./page-open.js";
 import type { Node, NodeOf, Range } from "./page-source.js";
 import { elementName, nodeFields, rangeOf } from "./page-source.js";
-import type { Copies, PageValues } from "./page-values.js";
-import { bindingNames, propertyKey } from "./page-values.js";
+import type { PageValues } from "./page-values.js";
+import { bindingNames, hidesProperties, propertyKey } from "./page-values.js";
 
 /** Something outside the commented places that would change, or that new code was `added` to. */
 export type PageProblem = { node: Node; page: OpenPage; added?: Range & { source: string } };
@@ -13,9 +13,14 @@ type Item =
   | (Range & { kind: "word"; text: string })
   | (Range & { kind: "space" });
 /** A place in a list that may hold anything now; `one` when it has to stay one entry. */
-type Slot = { kind: "slot"; places: PagePlace[]; one?: boolean };
+type Slot<T = unknown> = { kind: "slot"; at: Commented[]; was: T[]; one?: boolean };
+type Commented = OpenPage["code"][number];
+type Moved = [place: PagePlace, now: Partial<PagePlace>];
 
-const isSlot = (item: unknown): item is Slot => (item as Slot | null)?.kind === "slot";
+/** How many problems are explained; past that a comparison stops looking for more. */
+export const PROBLEMS_MAX = 3;
+
+const isSlot = <T>(item: T | Slot<T>): item is Slot<T> => (item as Slot | null)?.kind === "slot";
 
 /** What JSX children draw: words and blocks, without the space React drops between lines. */
 function drawnItems(source: string, children: readonly Node[]): Item[] {
@@ -87,11 +92,12 @@ export function comparePages(
   before: PageValues,
   after: PageValues,
   places: readonly PagePlace[],
-): { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[] } {
+): { places: Map<PagePlace, PagePlace> } | { problems: PageProblem[]; page: OpenPage } {
   const old = openPage(before, places);
-  const whole = places.filter((place) => old.ranges.some((range) => covers(range, place)));
   const bare = places.filter((place) => place.start === place.end);
-  let moved: [PagePlace, Partial<PagePlace>][] = [];
+  let moved: Moved[] = [];
+  /** Where the code around a place went; counts when the place itself was not found again. */
+  let movedAround: Moved[] = [];
   /** New code that has to belong to the places too, known once all of them are found. */
   let asked: { node: Node; wasOwned: boolean }[] = [];
   const problems: PageProblem[] = [];
@@ -108,47 +114,42 @@ export function comparePages(
 
   /** Forgets what a comparison noted when it fails. */
   function attempt(compare: () => boolean): boolean {
-    const [movedBefore, askedBefore] = [moved.length, asked.length];
+    const [movedBefore, aroundBefore, askedBefore] = [moved, movedAround, asked].map(
+      (noted) => noted.length,
+    );
     if (compare()) return true;
     moved = moved.slice(0, movedBefore);
+    movedAround = movedAround.slice(0, aroundBefore);
     asked = asked.slice(0, askedBefore);
     return false;
   }
 
-  /** The function being compared that draws the copies of a commented block, as it is now. */
-  let drawing: { now: NodeOf<"ArrowFunctionExpression">; copies: Copies } | undefined;
+  /** What the entries of the old lists that nobody commented on say. */
+  let closed: Set<string> | undefined;
+  function closedEntries() {
+    if (closed) return closed;
+    closed = new Set();
+    for (const [node, parent] of before.tree.parents)
+      if (parent.type === "ArrayExpression" && !old.ranges.some((range) => covers(range, node)))
+        closed.add(before.tree.source.slice(node.start!, node.end!));
+    return closed;
+  }
   /** Whether code reads a field that no entry apart from the commented ones has. */
   function readsMissingField(node: Node): boolean {
-    if (!drawing) return false;
-    const [entry] = drawing.now.params;
-    let key: string | undefined;
-    if (node.type === "MemberExpression" || node.type === "OptionalMemberExpression") {
-      const { object, property } = node;
-      if (object.type !== "Identifier" || entry?.type !== "Identifier") return false;
-      if (object.name !== entry.name || after.declaredIn(object) !== drawing.now) return false;
-      key = !node.computed && property.type === "Identifier" ? property.name : undefined;
-    } else if (node.type === "Identifier" && entry?.type === "ObjectPattern") {
-      const named = entry.properties.find(
+    const field = after.entryField(node);
+    return Boolean(
+      field?.entries.every(
         (item) =>
-          item.type === "ObjectProperty" &&
-          item.value.type === "Identifier" &&
-          item.value.name === node.name,
-      );
-      if (after.declaredIn(node) === drawing.now) key = named && propertyKey(named);
-    }
-    return (
-      key !== undefined &&
-      drawing.copies.entries.every(
-        (item) =>
-          old.ranges.some((range) => covers(range, item)) ||
-          (item.type === "ObjectExpression" &&
-            item.properties.every((own) => ![key, undefined].includes(propertyKey(own)))),
-      )
+          item.type === "ObjectExpression" &&
+          !hidesProperties(item) &&
+          (item.properties.every((own) => propertyKey(own) !== field.key) ||
+            !closedEntries().has(after.tree.source.slice(item.start!, item.end!))),
+      ),
     );
   }
   /** What code comes to in the copies nobody commented on; undefined for nothing at all. */
   function settled(node: Node): Node | undefined {
-    if (!drawing) return node;
+    if (!old.entries.size) return node;
     if (readsMissingField(node)) return undefined;
     if (node.type === "LogicalExpression" && !settled(node.left))
       return node.operator === "&&" ? undefined : settled(node.right);
@@ -168,12 +169,12 @@ export function comparePages(
    * now. The first place an item fits is always right: a slot takes everything up to it.
    */
   function lineUp<T>(
-    items: readonly (T | Slot)[],
+    items: readonly (T | Slot<T>)[],
     now: readonly T[],
     equal: (item: T, other: T) => boolean,
-  ): Map<Slot, [number, number]> | undefined {
-    const found = new Map<Slot, [number, number]>();
-    const fits = (part: readonly (T | Slot)[], at: number) =>
+  ): Map<Slot<T>, [number, number]> | undefined {
+    const found = new Map<Slot<T>, [number, number]>();
+    const fits = (part: readonly (T | Slot<T>)[], at: number) =>
       at >= 0 &&
       at + part.length <= now.length &&
       part.every((item, index) => isSlot(item) || equal(item, now[at + index]!));
@@ -187,7 +188,7 @@ export function comparePages(
       if (index === 0 && next !== 0) return undefined;
       while (!attempt(() => next >= at && fits(part, next)))
         if (index === 0 || isLast || ++next > end) return undefined;
-      if (start >= 0) found.set(items[start] as Slot, [at, next]);
+      if (start >= 0) found.set(items[start] as Slot<T>, [at, next]);
       for (const [offset, item] of part.entries())
         if (isSlot(item)) found.set(item, [next + offset, next + offset + 1]);
       at = next + part.length;
@@ -202,7 +203,7 @@ export function comparePages(
         (item.kind === "space" || item.text === (other as typeof item).text);
 
   /** Notes the first change in each stretch between blocks that are still the same. */
-  function tellChildren(parent: Node, items: readonly (Item | Slot)[], now: readonly Item[]) {
+  function tellChildren(parent: Node, items: readonly (Item | Slot<Item>)[], now: readonly Item[]) {
     let from = 0;
     let open = false;
     let gone: Item | undefined;
@@ -221,6 +222,7 @@ export function comparePages(
       else if (added[0] && !open) extra(added[0], parent);
     };
     for (const item of items) {
+      if (problems.length >= PROBLEMS_MAX) return;
       if (item.kind === "space") continue;
       if (item.kind === "slot") {
         open = true;
@@ -246,12 +248,14 @@ export function comparePages(
     nowStart: number,
     tell: boolean,
   ) {
-    const items: (Item | Slot)[] = [];
-    const open = (at: PagePlace[]) => {
+    const items: (Item | Slot<Item>)[] = [];
+    const open = (at: Commented[], was: Item[] = []) => {
       if ((items.at(-1) as Item | undefined)?.kind === "space") items.pop();
       const last = items.at(-1);
-      if (isSlot(last)) last.places.push(...at);
-      else items.push({ kind: "slot", places: at });
+      if (last?.kind === "slot") {
+        last.at.push(...at);
+        last.was.push(...was);
+      } else items.push({ kind: "slot", at, was });
     };
     // A place that an earlier save left empty stands between two blocks.
     const empty = bare.filter(
@@ -262,12 +266,12 @@ export function comparePages(
     );
     for (const item of drawnItems(before.tree.source, from)) {
       const here = empty.filter((place) => place.start <= item.start);
-      if (here.length) open(empty.splice(0, here.length));
-      const inside = whole.filter((place) => covers(place, item));
-      if (inside.length) open(inside);
-      else if (item.kind !== "space" || !isSlot(items.at(-1))) items.push(item);
+      if (here.length) open(empty.splice(0, here.length).map(alone));
+      const inside = commentsAt((range) => covers(range, item));
+      if (inside.length) open(inside, [item]);
+      else if (item.kind !== "space" || items.at(-1)?.kind !== "slot") items.push(item);
     }
-    if (empty.length) open(empty);
+    if (empty.length) open(empty.map(alone));
     const now = drawnItems(after.tree.source, to).flatMap((item): Item[] => {
       if (item.kind !== "node") return [item];
       const node = settled(item.node);
@@ -283,36 +287,49 @@ export function comparePages(
       const edge = now[first - 1]?.end ?? nowStart;
       const range = { start: drawn[0]?.start ?? edge, end: drawn.at(-1)?.end ?? edge };
       // Several commented blocks in a row keep one each while there are as many of them.
-      const blocks = [...new Set(slot.places.map(({ start }) => start))].sort((x, y) => x - y);
-      const nodes = drawn.flatMap((item) => (item.kind === "node" ? [item] : []));
+      const blocks = slot.was.flatMap((item) => (item.kind === "node" ? [item.node] : []));
+      const nodes = drawn.flatMap((item) => (item.kind === "node" ? [item.node] : []));
       const own = nodes.length === drawn.length && nodes.length === blocks.length;
-      for (const place of slot.places)
-        moved.push([place, own ? rangeOf(nodes[blocks.indexOf(place.start)]!.node) : range]);
+      for (const at of slot.at) {
+        const index = blocks.findIndex((node) => covers(at.range, node));
+        if (own && index >= 0) land(at, blocks[index]!, nodes[index]!);
+        else (at.around ? movedAround : moved).push([at.place, range]);
+      }
     }
     return true;
   }
 
   function sameList(a: NodeOf<"ArrayExpression">, b: NodeOf<"ArrayExpression">, tell: boolean) {
-    const drawn = [...old.entries].filter(([, { copies }]) => copies.list === a);
+    const inList = ({ start, end }: Range) => a.start! < start && end < a.end!;
+    const drawn = [...old.entries].filter(
+      ([, { copies, at }]) => copies.lists.includes(a) && inList(at),
+    );
     const one = drawn.some(([, { copies }]) =>
       copies.others.some((use) => use.length && !old.isOpen(use.node)),
     );
-    const items = a.elements.flatMap((item, index): (Node | null | Slot)[] => {
-      const slot = (keep: (from: number, to: number) => boolean): Slot[] => {
-        const places = drawn.filter(([, { from, to }]) => keep(from, to)).map(([place]) => place);
-        return places.length ? [{ kind: "slot", places, one }] : [];
+    const items = a.elements.flatMap((item, index): (Node | null | Slot<Node | null>)[] => {
+      const slot = (keep: (at: Range) => boolean, was: Node[]): Slot<Node | null>[] => {
+        const places = drawn.filter(([, { at }]) => keep(at)).map(([place]) => alone(place));
+        return places.length ? [{ kind: "slot", at: places, was, one }] : [];
       };
-      const code = whole.filter((place) => item && covers(place, item));
+      // An entry that an earlier save removed left its place between two others.
+      const gone = slot(
+        ({ start, end }) =>
+          start === end &&
+          start <= (item?.start ?? 0) &&
+          start > (a.elements[index - 1]?.end ?? a.start!),
+        [],
+      );
+      if (!item) return [...gone, item];
+      const code = commentsAt((range) => covers(range, item));
       const here = code.length
-        ? [{ kind: "slot" as const, places: code }]
-        : slot((from, to) => from <= index && index < to);
-      return [
-        ...slot((from, to) => from === to && from === index),
-        ...(here.length ? here : [item]),
-      ];
+        ? [{ kind: "slot" as const, at: code, was: [item] }]
+        : slot((at) => covers(at, item), [item]);
+      return [...gone, ...(here.length ? here : [item])];
     });
-    const last = drawn.filter(([, { from, to }]) => from === to && from === a.elements.length);
-    if (last.length) items.push({ kind: "slot", places: last.map(([place]) => place) });
+    const end = a.elements.at(-1)?.end ?? a.start!;
+    const last = drawn.filter(([, { at }]) => at.start === at.end && at.start >= end);
+    if (last.length) items.push({ kind: "slot", at: last.map(([place]) => alone(place)), was: [] });
     const equal = (item: Node | null, other: Node | null) =>
       item === other || Boolean(item && other && attempt(() => same(item, other)));
     const found = lineUp<Node | null>(items, b.elements, equal);
@@ -327,22 +344,21 @@ export function comparePages(
         ? same(item, other, true)
         : outside(a);
     }
-    const spans = new Map<PagePlace, [number, number]>();
-    for (const [slot, [from, to]] of found)
-      for (const place of slot.places) {
-        const span = spans.get(place);
-        spans.set(place, span ? [Math.min(span[0], from), Math.max(span[1], to)] : [from, to]);
-      }
-    for (const [place, [from, to]] of spans) {
+    const spans = new Map<Commented, Range>();
+    for (const [slot, [from, to]] of found) {
       const nodes = b.elements.slice(from, to);
       const edge = b.elements[from - 1]?.end ?? b.start! + 1;
-      moved.push([
-        place,
-        old.entries.has(place)
-          ? { repeat: from, entries: to - from }
-          : { start: nodes[0]?.start ?? edge, end: nodes.at(-1)?.end ?? edge },
-      ]);
+      const [start, stop] = [nodes[0]?.start ?? edge, nodes.at(-1)?.end ?? edge];
+      for (const at of slot.at) {
+        const span = spans.get(at) ?? { start, end: stop };
+        spans.set(at, { start: Math.min(span.start, start), end: Math.max(span.end, stop) });
+      }
     }
+    for (const [{ place, around }, range] of spans)
+      (around ? movedAround : moved).push([
+        place,
+        old.entries.has(place) && inList(old.entries.get(place)!.at) ? { entries: range } : range,
+      ]);
     return true;
   }
 
@@ -375,8 +391,7 @@ export function comparePages(
       if (taken.has(index)) continue;
       // A field taken out of the entry that a block is drawn from, which only the commented has.
       const value = node.type === "ObjectProperty" ? node.value : node;
-      if (drawing && after.tree.parents.get(node) === drawing.now.params[0] && !settled(value))
-        continue;
+      if (parent.type === "ObjectPattern" && !settled(value)) continue;
       if (after.usesOf(node)) asked.push({ node, wasOwned: false });
       else if (tell) isSame = extra(node, parent);
       else return false;
@@ -399,6 +414,15 @@ export function comparePages(
     let isSame = true;
     for (const { node, names } of named) {
       const at = now.findIndex((item) => item.names[0] === names[0]);
+      const code = commentsAt((range) => covers(range, node));
+      if (code.length) {
+        const held = at < 0 ? undefined : now.splice(at, 1)[0]!.node;
+        const edge = given.at(-1)?.end ?? after.tree.source.length;
+        for (const own of code)
+          if (held) land(own, node, held);
+          else (own.around ? movedAround : moved).push([own.place, { start: edge, end: edge }]);
+        continue;
+      }
       const other = at < 0 ? undefined : now.splice(at, 1)[0]!.node;
       if (other ? same(node, other, tell) : tell && outside(node)) continue;
       isSame = false;
@@ -435,13 +459,37 @@ export function comparePages(
     return isSame;
   }
 
+  /** The comments that stand somewhere; one on the block itself is not also one around it. */
+  function commentsAt(is: (range: Range) => boolean): Commented[] {
+    const here = old.code.filter(({ range }) => is(range));
+    return here.filter(
+      ({ place, around }) => !around || !here.some((at) => at.place === place && !at.around),
+    );
+  }
+  const alone = (place: PagePlace): Commented => ({ place, range: place });
+  /** The block inside the condition or fragment around it, when it is the only one there. */
+  function innermost(node: Node): Node {
+    if (node.type === "JSXExpressionContainer") return innermost(node.expression);
+    if (node.type === "LogicalExpression" && node.operator === "&&") return innermost(node.right);
+    if (node.type === "ConditionalExpression" && node.alternate.type === "NullLiteral")
+      return innermost(node.consequent);
+    return node;
+  }
+  /** Notes where a commented place stands now that `node` took the place of `was`. */
+  function land({ place, around }: Commented, was: Node, node: Node) {
+    if (!around) moved.push([place, rangeOf(node)]);
+    // With the code around it unchanged, the place itself is found inside.
+    else if (!attempt(() => sameNode(was, node, false)))
+      movedAround.push([place, rangeOf(innermost(node))]);
+  }
+
   /** With `tell`, everything that differs is noted instead of stopping at the first. */
   function same(a: Node, given: Node, tell = false): boolean {
-    const here = whole.filter((place) => place.start === a.start && place.end === a.end);
-    if (here.length) {
-      for (const place of here) moved.push([place, rangeOf(given)]);
-      return true;
-    }
+    const here = commentsAt(({ start, end }) => start === a.start && end === a.end);
+    for (const at of here) land(at, a, given);
+    return here.length > 0 || sameNode(a, given, tell);
+  }
+  function sameNode(a: Node, given: Node, tell: boolean): boolean {
     const b = settled(given);
     if (!b || a.type !== b.type) return tell && outside(a);
     switch (a.type) {
@@ -477,14 +525,8 @@ export function comparePages(
         return sameNamed(a, properties(a.properties), properties((b as typeof a).properties), tell);
       case "ArrayExpression":
         return sameList(a, b as typeof a, tell);
-      default: {
-        const drawn = [...old.entries.values()].find(({ copies }) => copies.draw === a);
-        const outer = drawing;
-        if (drawn) drawing = { now: b as NodeOf<"ArrowFunctionExpression">, copies: drawn.copies };
-        const isSame = sameFields(a, b, tell);
-        drawing = outer;
-        return isSame;
-      }
+      default:
+        return sameFields(a, b, tell);
     }
   }
 
@@ -497,11 +539,13 @@ export function comparePages(
   if (!attempt(() => compare(false))) {
     compare(true);
     if (!problems.length) outside(before.tree.file.program);
-    return { problems };
+    return { problems, page: old };
   }
 
   const found = new Map<PagePlace, PagePlace>();
   for (const [place, now] of moved) found.set(place, { ...place, ...found.get(place), ...now });
+  for (const [place, now] of movedAround)
+    if (!moved.some(([other]) => other === place)) found.set(place, { ...place, ...now });
   for (const place of places) {
     if (found.has(place)) continue;
     // Its block was inside another commented one, or in something only the comments used.
@@ -519,5 +563,5 @@ export function comparePages(
     const isUnread = now.ownership(node) === "unread" && (wasOwned || isData(node));
     if (!isUnread && !now.isOpen(node)) outside(node, now);
   }
-  return problems.length ? { problems } : { places: found };
+  return problems.length ? { problems, page: old } : { places: found };
 }

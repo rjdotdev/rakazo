@@ -106,6 +106,18 @@ describe("getLatestPage", () => {
     await getLatestPage("p1");
     expect(read).toHaveBeenCalledTimes(3);
   });
+
+  it("opens a page of a server that does not know its marks", async () => {
+    const { rpc } = await import("../api/api");
+    const { getLatestPage } = await import("./pages");
+    const page = { id: "p2", currentVersion: 1 };
+    vi.mocked(rpc).mockRejectedValueOnce({ code: "BAD_REQUEST" } as never);
+    vi.mocked(rpc).mockResolvedValueOnce(page as never);
+    await expect(getLatestPage("p2", { refresh: true, marks: true })).resolves.toEqual(page);
+    expect(vi.mocked(rpc).mock.lastCall).toEqual(["pages/get", { pageId: "p2" }]);
+    vi.mocked(rpc).mockRejectedValueOnce(new Error("offline") as never);
+    await expect(getLatestPage("p2", { refresh: true, marks: true })).rejects.toThrow("offline");
+  });
 });
 
 describe("removePage", () => {

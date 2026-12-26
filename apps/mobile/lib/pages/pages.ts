@@ -143,7 +143,14 @@ export const chatOnScreen = {
 /** The latest version: one read per page until a newer version is known or the chat refocuses. */
 export function getLatestPage(
   pageId: string,
-  options: { refresh?: boolean; atLeastVersion?: number; since?: number; link?: boolean } = {},
+  options: {
+    refresh?: boolean;
+    atLeastVersion?: number;
+    since?: number;
+    link?: boolean;
+    /** Also the places its owner can comment on. */
+    marks?: boolean;
+  } = {},
 ): Promise<PageDetail> {
   const cached = options.refresh ? undefined : pageReads.get(pageId);
   if (cached && cached.at >= (options.since ?? lastOnScreen)) {
@@ -154,7 +161,15 @@ export function getLatestPage(
       return getLatestPage(pageId, { ...options, refresh: pageReads.get(pageId) === cached });
     });
   }
-  const read = rpc("pages/get", options.link ? { pageId, link: true } : { pageId });
+  const input = options.link ? { pageId, link: true } : { pageId };
+  const read = options.marks
+    ? rpc("pages/get", { ...input, marks: true }).catch((error: unknown) => {
+        // A server from before comments refuses the question; its pages open without them.
+        if ((error as { code?: unknown } | null)?.code === "BAD_REQUEST")
+          return rpc("pages/get", input);
+        throw error;
+      })
+    : rpc("pages/get", input);
   const entry = { read, at: Date.now() };
   pageReads.set(pageId, entry);
   read.catch(() => {

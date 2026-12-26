@@ -129,7 +129,7 @@ export const PageDetailSchema = z.strictObject({
   version: z.number().int().positive(),
   /** The version's source compiled for the viewer, which carries no compiler. */
   code: z.string(),
-  /** The places its owner can comment on, for the newest version. */
+  /** The places its owner can comment on, for the newest version when they were asked for. */
   marks: z.array(PageMarkSchema).optional(),
   images: PageImagesSchema,
   /** What the version shown may ask its host for. */

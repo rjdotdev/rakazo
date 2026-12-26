@@ -23,7 +23,7 @@ const OPTIONAL_VENDORS =
 // Packages the bundles load through import() that are not vendor SDKs: an image library, the
 // HTML parser, the auth library's own SCIM plugin, the email parser and DKIM check for inbound
 // mail, the WebRTC and Opus libraries for live calls, and the database client, which is also
-// imported statically.
+// imported statically, and the parser that reads a page its owner commented on.
 const LAZY_NON_VENDORS = [
   "sharp",
   "jsdom",
@@ -34,6 +34,8 @@ const LAZY_NON_VENDORS = [
   "libopus-wasm",
   "@prisma/client",
   "smol-toml",
+  "@babel/parser",
+  "@babel/traverse",
 ];
 // Known static imports still to make lazy. Remove an entry once its SDK loads on demand.
 const PENDING = [
@@ -45,7 +47,7 @@ const PENDING = [
 ];
 
 // Large packages a server uses rarely, held to the same rule so every process does not load them.
-const ON_DEMAND = ["jsdom", "esbuild"];
+const ON_DEMAND = ["jsdom", "esbuild", "@babel/parser", "@babel/traverse"];
 
 // Vendor SDKs statically imported by each emitted bundle: Map<entry, Set<vendor>>.
 const staticVendors = new Map();

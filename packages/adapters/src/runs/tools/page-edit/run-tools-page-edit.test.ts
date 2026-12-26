@@ -17,15 +17,15 @@ const SOURCE = `const App = () => (
 export default App;
 `;
 
-const spotOf = (code: string, source = SOURCE) => {
-  const { start, end, hash } = pageSourceMarks(source).find((mark) =>
+const spotOf = async (code: string, source = SOURCE) => {
+  const { start, end, hash } = (await pageSourceMarks(source)).find((mark) =>
     source.startsWith(code, mark.start),
   )!;
   return { start, end, hash, text: code };
 };
 
 /** A turn started by comments on the page's version 1, whose saves are kept as new versions. */
-function commentTurn(
+async function commentTurn(
   codes: string[],
   options: {
     blocks?: unknown[];
@@ -33,7 +33,7 @@ function commentTurn(
     visibility?: PageVisibility;
     versions?: string[];
     lists?: { id: string; fields: unknown }[];
-    spots?: ReturnType<typeof spotOf>[];
+    spots?: PageEditBlock["spots"];
   } = {},
 ) {
   const versions = [...(options.versions ?? [SOURCE])];
@@ -41,7 +41,7 @@ function commentTurn(
     kind: "page_edit",
     pageId: "page-1",
     version: 1,
-    spots: options.spots ?? codes.map((code) => spotOf(code)),
+    spots: options.spots ?? (await Promise.all(codes.map((code) => spotOf(code)))),
   };
   const blocks = options.blocks ?? [block, { kind: "text", text: "Make it Thursday" }];
   const rows = () => versions.map((source, index) => ({ version: index + 1, source }));
@@ -119,7 +119,7 @@ const change = (find: string, replace: string) => ({ edits: [{ find, replace }] 
 const refusal = (text: string) => ({ error: expect.stringContaining(text) });
 
 it("saves a change inside the commented part, and a second one after it grew", async () => {
-  const { save, versions } = commentTurn(["<Text>Ship"]);
+  const { save, versions } = await commentTurn(["<Text>Ship"]);
   expect(
     await save(change("Ship on Friday.", "Ship on Thursday, right after lunch.")),
   ).toMatchObject({ version: 2 });
@@ -132,7 +132,7 @@ it("saves a change inside the commented part, and a second one after it grew", a
 });
 
 it("refuses a change outside it, whether by edits or by the whole source", async () => {
-  const { save, versions } = commentTurn(["<Text>Ship"]);
+  const { save, versions } = await commentTurn(["<Text>Ship"]);
   const outside = refusal("outside the parts");
   expect(await save(change("Monday", "Tuesday"))).toMatchObject(outside);
   expect(await save({ source: SOURCE.replace("Monday", "Tuesday") })).toMatchObject(outside);
@@ -143,7 +143,7 @@ it("refuses a change outside it, whether by edits or by the whole source", async
 });
 
 it("keeps the page's title, icon and pin, and every other page, out of reach", async () => {
-  const { save, versions } = commentTurn(["<Text>Ship"]);
+  const { save, versions } = await commentTurn(["<Text>Ship"]);
   const metadata = refusal("title, icon and pin");
   expect(await save({ ...change("Friday", "Thursday"), title: "New plan" })).toMatchObject(
     metadata,
@@ -164,7 +164,7 @@ it("keeps the page's title, icon and pin, and every other page, out of reach", a
 });
 
 it("replaces a picture only when the commented parts alone show it", async () => {
-  const { save } = commentTurn(["<ProductCard"]);
+  const { save } = await commentTurn(["<ProductCard"]);
   expect(await save({ images: { harbour: "file-1" } })).toMatchObject(
     refusal("Image harbour is also shown outside"),
   );
@@ -173,7 +173,7 @@ it("replaces a picture only when the commented parts alone show it", async () =>
 });
 
 it("limits a helper the comment turn started in the same way", async () => {
-  const { save } = commentTurn(["<Text>Ship"], {
+  const { save } = await commentTurn(["<Text>Ship"], {
     run: { trigger: "helper", id: "run-2" },
   });
   expect(await save(change("Monday", "Tuesday"))).toMatchObject(refusal("outside the parts"));
@@ -181,17 +181,17 @@ it("limits a helper the comment turn started in the same way", async () => {
 
 it("saves nothing when what was commented on cannot be read", async () => {
   const unreadable = refusal("could not be read");
-  const broken = commentTurn([], { blocks: [{ kind: "page_edit", spots: "?" }] });
+  const broken = await commentTurn([], { blocks: [{ kind: "page_edit", spots: "?" }] });
   expect(await broken.save(change("Friday", "Thursday"))).toMatchObject(unreadable);
-  const lost = commentTurn([], { blocks: ["?", { kind: "text", text: "Hi" }] });
+  const lost = await commentTurn([], { blocks: ["?", { kind: "text", text: "Hi" }] });
   expect(await lost.save(change("Friday", "Thursday"))).toMatchObject(unreadable);
 });
 
 it("follows a part that moved before the save, and closes one that changed meanwhile", async () => {
   const moved = SOURCE.replace('title="Plan"', 'title="The plan for spring"');
-  const { save } = commentTurn(["<Text>Ship"], { versions: [SOURCE, moved] });
+  const { save } = await commentTurn(["<Text>Ship"], { versions: [SOURCE, moved] });
   expect(await save(change("Friday", "Thursday"))).toMatchObject({ version: 3 });
-  const gone = commentTurn(["<Text>Ship"], {
+  const gone = await commentTurn(["<Text>Ship"], {
     versions: [SOURCE, moved.replace("Ship on Friday.", "Shipped.")],
   });
   expect(await gone.save(change("Shipped.", "Done."))).toMatchObject(
@@ -200,14 +200,51 @@ it("follows a part that moved before the save, and closes one that changed meanw
 });
 
 it("names what a save would change outside the commented parts", async () => {
-  const { save } = commentTurn(["<Text>Ship"]);
+  const { save } = await commentTurn(["<Text>Ship"]);
   expect(await save(change("Monday", "Tuesday"))).toMatchObject(
     refusal("<Text>Review on Monday.</Text>"),
   );
 });
 
+const CARDS = `const team = [
+  { name: "Ana", role: "Lead" },
+  { name: "Ben", role: "Engineer" },
+];
+export default function App() {
+  return (
+    <Page title="Team">
+      <Grid>{team.map((person) => <Callout key={person.name}>{person.role}</Callout>)}</Grid>
+    </Page>
+  );
+}
+`;
+
+it("names the entry of a commented card only when a page read gives it", async () => {
+  const turnOn = async (source: string) => {
+    const mark = (await pageSourceMarks(source)).find((item) => item.name === "Callout")!;
+    const { start, end, hash, copies } = mark;
+    const copy = copies?.[1];
+    const spot = { start, end, hash, repeat: 1, ...(copy ? { copy } : {}), text: "Engineer" };
+    return commentTurn([], { versions: [source], spots: [spot] });
+  };
+  const recolour = change("<Callout key", '<Callout tone="info" key');
+  const known = await turnOn(CARDS.replace("team.map", "team.filter((p) => p.role).map"));
+  expect(await known.save({})).toMatchObject({
+    commentedSpots: [{ comment: 1, copy: 2, listEntry: '{ name: "Ben", role: "Engineer" }' }],
+  });
+  expect(await known.save(recolour)).toMatchObject(refusal("change its listEntry"));
+  expect(await known.save(change('"Engineer"', '"Lead"'))).toMatchObject({ version: 2 });
+
+  const unknown = await turnOn(CARDS.replace("team.map", "[...team, ...team].map"));
+  const { commentedSpots } = await unknown.save({});
+  expect(commentedSpots).toEqual([expect.not.objectContaining({ listEntry: expect.anything() })]);
+  expect(await unknown.save(recolour)).toMatchObject({
+    error: expect.not.stringContaining("listEntry"),
+  });
+});
+
 it("shows the code of each commented part when the page is read, as outside content", async () => {
-  const { ctx, save } = commentTurn(["<Text>Review", "<Text>Ship"]);
+  const { ctx, save } = await commentTurn(["<Text>Review", "<Text>Ship"]);
   const review = { comment: 1, text: "<Text>Review", code: "<Text>Review on Monday.</Text>" };
   expect(await save({})).toMatchObject({
     source: SOURCE,
@@ -220,14 +257,14 @@ it("shows the code of each commented part when the page is read, as outside cont
 
   // Once the page changed, each comment keeps its number, and one without its part says so.
   const changed = SOURCE.replace("Ship on Friday.", "Shipped.").replace("Plan", "New plan");
-  const later = commentTurn(["<Text>Review", "<Text>Ship"], { versions: [SOURCE, changed] });
+  const later = await commentTurn(["<Text>Review", "<Text>Ship"], { versions: [SOURCE, changed] });
   expect(await later.save({})).toMatchObject({
     commentedSpots: [review, { comment: 2, text: "<Text>Ship", gone: true }],
   });
 
   // After a save of its own that changed two parts in a row, each still has its own code.
   const own = SOURCE.replace("Friday", "Thursday").replace("Monday", "Tuesday");
-  const saved = commentTurn(["<Text>Ship", "<Text>Review"], { versions: [SOURCE, own] });
+  const saved = await commentTurn(["<Text>Ship", "<Text>Review"], { versions: [SOURCE, own] });
   expect(await saved.save({})).toMatchObject({
     commentedSpots: [
       { comment: 1, code: "<Text>Ship on Thursday.</Text>" },
@@ -263,15 +300,15 @@ const RECORDS = [
 ];
 
 describe("lists in a turn that answers comments", () => {
-  const turn = (code: string, source = LISTS, versions = [source]) =>
-    commentTurn([], { versions, lists: RECORDS, spots: [spotOf(code, source)] }).ctx;
+  const turn = async (code: string, source = LISTS, versions = [source]) =>
+    (await commentTurn([], { versions, lists: RECORDS, spots: [await spotOf(code, source)] })).ctx;
   const closed = (name: string) => expect.stringContaining(`also shows ${name} outside`);
 
   it("closes a list that another part of the page shows, and those it links to", async () => {
-    const text = turn("<Text>Mine");
+    const text = await turn("<Text>Mine");
     expect(await pageEditListProblem(text, "c-tasks")).toEqual(closed("tasks"));
     expect(await pageEditListProblem(text, "c-people")).toEqual(closed("people"));
-    const table = turn("<RecordTable");
+    const table = await turn("<RecordTable");
     expect(await pageEditListProblem(table, "c-tasks")).toBeUndefined();
     expect(await pageEditListProblem(table, "c-people")).toBeUndefined();
   });
@@ -281,7 +318,7 @@ describe("lists in a turn that answers comments", () => {
       "<Text>Mine</Text>",
       '<Text>{useCollection("people").length}</Text>',
     );
-    const table = turn("<RecordTable", both);
+    const table = await turn("<RecordTable", both);
     expect(await pageEditListProblem(table, "c-tasks")).toBeUndefined();
     expect(await pageEditListProblem(table, "c-people")).toEqual(closed("people"));
   });
@@ -289,34 +326,35 @@ describe("lists in a turn that answers comments", () => {
   it("follows only the links the page shows", async () => {
     const hidden = LISTS.replace('"c-tasks"}', '"c-tasks", "fields": ["title"]}');
     // Nothing shows it now, which cannot be told from a use that was missed.
-    expect(await pageEditListProblem(turn("<RecordTable", hidden), "c-people")).toEqual(
+    expect(await pageEditListProblem(await turn("<RecordTable", hidden), "c-people")).toEqual(
       closed("people"),
     );
   });
 
   it("leaves lists the page does not declare alone, and closes one that nothing reads", async () => {
-    const table = turn("<RecordTable");
+    const table = await turn("<RecordTable");
     expect(await pageEditListProblem(table, "c-other")).toBeUndefined();
     expect(await pageEditListProblem(table, "c-notes")).toEqual(closed("notes"));
   });
 
   it("closes every list when an id is worked out, or the commented part is gone", async () => {
     const dynamic = LISTS.replace('useCollection("tasks")', 'useCollection(["tasks"][0])');
-    const text = turn("<Text>Mine", dynamic);
+    const text = await turn("<Text>Mine", dynamic);
     expect(await pageEditListProblem(text, "c-tasks")).toEqual(closed("tasks"));
     expect(await pageEditListProblem(text, "c-notes")).toEqual(closed("notes"));
     const without = LISTS.replace("      <RecordTable items={tasks} />\n", "").replace("Plan", "P");
-    const gone = turn("<RecordTable", LISTS, [LISTS, without]);
+    const gone = await turn("<RecordTable", LISTS, [LISTS, without]);
     expect(await pageEditListProblem(gone, "c-tasks")).toEqual(closed("tasks"));
   });
 
   it("changes no list when the comments cannot be read", async () => {
-    const { ctx } = commentTurn([], { blocks: ["?"], lists: RECORDS });
+    const { ctx } = await commentTurn([], { blocks: ["?"], lists: RECORDS });
     expect(await pageEditListProblem(ctx, "c-other")).toContain("could not be read");
   });
 
   it("is asked by every tool that writes records", async () => {
-    const run = (name: string, args: Record<string, unknown>, ctx = turn("<Text>Mine")) =>
+    const ctx = await turn("<Text>Mine");
+    const run = (name: string, args: Record<string, unknown>) =>
       collectionTools[name]!(ctx, { args, finish: (result: unknown) => result } as never);
     const refused = { error: closed("tasks"), unchanged: true };
     const records = [{ values: { title: "New" } }];
@@ -334,7 +372,7 @@ describe("lists in a turn that answers comments", () => {
 });
 
 it("asks for approval of a shared page's save only when the comments allow it", async () => {
-  const { ctx } = commentTurn(["<Text>Ship"], { visibility: "link" });
+  const { ctx } = await commentTurn(["<Text>Ship"], { visibility: "link" });
   const request = (args: Record<string, unknown>) =>
     ({ args: { pageId: "page-1", ...args }, heldForApproval: false }) as unknown as Parameters<
       typeof holdSharedPageSave

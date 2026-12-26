@@ -182,7 +182,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     const load = async () => {
       if (widgetOpen) await openWidgetSpace(pageId, controller.signal);
       controller.signal.throwIfAborted();
-      return getLatestPage(pageId, { refresh: true });
+      return getLatestPage(pageId, { refresh: true, marks: true });
     };
     void load()
       .then(async (page) => {
@@ -212,7 +212,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
     await bestEffort(
       "read the changed page",
       (async () => {
-        const page = await getLatestPage(pageId, { refresh: true });
+        const page = await getLatestPage(pageId, { refresh: true, marks: true });
         if (!isNewer(page)) return;
         const document = await drawPage(page);
         if (!isNewer(page)) return;
