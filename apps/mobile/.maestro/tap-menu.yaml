@@ -89,11 +89,27 @@ name: Link menus for numbers, addresses and dates
     optional: true
 - waitForAnimationToEnd:
     timeout: 8000
+- runFlow:
+    when:
+      visible: "Make the most of every day."
+    commands:
+      - swipe:
+          direction: LEFT
+      - tapOn:
+          text: "Got it"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - tapOn:
+          text: "Allow|While using the app"
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
 - takeScreenshot: "05-calendar-editor-timed"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Researcher"
+    visible: "Researcher|Message Writer"
     timeout: 30000
 - runFlow:
     file: helpers/tap-menu.yaml
@@ -112,7 +128,7 @@ name: Link menus for numbers, addresses and dates
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Researcher"
+    visible: "Researcher|Message Writer"
     timeout: 30000
 - runFlow:
     file: helpers/tap-menu.yaml
@@ -131,7 +147,7 @@ name: Link menus for numbers, addresses and dates
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
-    visible: "Researcher"
+    visible: "Researcher|Message Writer"
     timeout: 30000
 - runFlow:
     file: helpers/tap-menu.yaml
