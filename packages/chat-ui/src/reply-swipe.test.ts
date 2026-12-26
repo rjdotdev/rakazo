@@ -1,3 +1,4 @@
+import { SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { canSwipeToReply, createReplySwipe } from "./reply-swipe";
 
@@ -65,4 +66,15 @@ it("accepts a stored channel message as a reply target", () => {
       ],
     }),
   ).toBe(true);
+});
+
+it("leaves a sideways drag to a row of slide samples", () => {
+  const withImage = (mimeType: string) =>
+    canSwipeToReply({
+      id: "message-1",
+      role: "bot",
+      blocks: [{ kind: "image", artifactId: "a", name: "a.png", mimeType }],
+    });
+  expect(withImage("image/png")).toBe(true);
+  expect(withImage(SLIDE_SAMPLE_MIME_TYPE)).toBe(false);
 });

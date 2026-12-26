@@ -8,6 +8,7 @@ import {
   chatAppAskText,
   chatAppCardText,
   chatAppTakeoverText,
+  isQuestionAskBlock,
   nextBotMessageHop,
   pageLink,
   pageLinksAsTitles,
@@ -45,8 +46,9 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
+import { teamChatFileRows } from "./outbound-files.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
-import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
+import { loadTeamChatReply, sentFiles } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
 import { teamChatBroadcastKeyPrefix } from "./team-chat/team-chat-tools.js";
 
@@ -107,18 +109,15 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           : [];
         if (origin && !options.progress && steering.every(steeringAllowsExternalDelivery)) {
           if (origin.thread.externalConversationId) {
-            if (terminal) {
-              const external = await this.deps.prisma.externalMessage.findUnique({
-                where: { runId: origin.id },
-                select: {
-                  replyThreadId: true,
-                  externalConversation: { select: { provider: true, conversationId: true } },
-                },
-              });
-              if (external) {
-                const lane = await this.recordDelegatedReply(run, external);
-                if (lane) lanes.push(lane);
-              }
+            const external = await this.deps.prisma.externalMessage.findUnique({
+              where: { runId: origin.id },
+              include: { externalConversation: true },
+            });
+            if (external) {
+              const lane = terminal
+                ? await this.recordDelegatedReply(run, external)
+                : await this.recordTeamChatAsks({ ...run, externalMessage: external });
+              if (lane) lanes.push(lane);
             }
           } else if (origin.trigger === "messaging") {
             const source = origin.sourceMessage
@@ -669,7 +668,9 @@ export class MessagingDelivery extends MessagingOutboundQueue {
 
   /**
    * The requests a waiting team-chat run needs its owner to answer, each posted once in the thread
-   * its message came from with where the owner answers it in the app.
+   * its message came from with where the owner answers it in the app. The files posted before a
+   * question go first, under the keys the final reply uses, as it can be about them. An approval
+   * takes none along: a refused action's files stay in the app.
    */
   private async recordTeamChatAsks(run: {
     id: string;
@@ -696,7 +697,16 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       orderBy: { seq: "asc" },
       select: { id: true, blocks: true },
     });
-    const rows = waiting.flatMap((reply) => {
+    const question = waiting.some((reply) =>
+      storedMessageBlocks(reply).some(
+        (block) => block.kind === "ask" && block.status !== "answered" && isQuestionAskBlock(block),
+      ),
+    );
+    const files = await this.teamChatFiles(
+      { silent: false, files: question ? sentFiles(waiting) : [] },
+      conversation.provider,
+    );
+    const asked = waiting.flatMap((reply) => {
       const asks = storedMessageBlocks(reply).filter((block) => block.kind === "ask");
       const body = extractText(asks, new Set(), { asks: true, appUrl });
       const key = `external-message:${message.id}:ask:${reply.id}`;
@@ -708,11 +718,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
         sourceMessageId: reply.id,
       }));
     });
-    if (rows.length === 0) return undefined;
+    if (asked.length === 0) return undefined;
+    const rows = [...teamChatFileRows(files, `external-message:${message.id}`, threadId), ...asked];
     const lane = { identityId: null, threadId };
     const recorded = await this.deps.prisma.$transaction(async (tx) => {
       // The run the message started holds it while it records, so a final reply that claims it
-      // comes after; once answered there is nothing left to ask. A helper outlives that reply.
+      // comes after; once answered there is nothing left to ask. A helper and the turn that brings
+      // its result outlive that reply.
       if (message.runId === run.id) {
         const open = await tx.externalMessage.updateMany({
           where: { id: message.id, status: "running" },
@@ -739,6 +751,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       bot: { name: string };
     },
     externalOrigin?: {
+      id: string;
       replyThreadId: string | null;
       externalConversation: { provider: string; conversationId: string };
     },
@@ -780,7 +793,8 @@ export class MessagingDelivery extends MessagingOutboundQueue {
           body: part,
           sourceMessageId: reply?.id ?? run.sourceMessageId,
         })),
-        ...teamChatFileRows(files, baseKey, lane.threadId),
+        // A question of this chain may have sent them already, under the same keys.
+        ...teamChatFileRows(files, `external-message:${origin.id}`, lane.threadId),
       ]);
       return true;
     });
@@ -792,7 +806,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * 1:1 path, so a provider this process has not loaded yet still gets its files.
    */
   private async teamChatFiles(
-    reply: TeamChatReply | undefined,
+    reply: Pick<TeamChatReply, "silent" | "files"> | undefined,
     provider: string,
   ): Promise<TeamChatReply["files"]> {
     if (reply?.silent || !reply?.files.length) return [];
@@ -845,6 +859,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       const external = await prisma.externalMessage.findUnique({
         where: { runId: parentRunId },
         select: {
+          id: true,
           replyThreadId: true,
           externalConversation: { select: { provider: true, conversationId: true } },
         },
@@ -967,21 +982,6 @@ function extractText(
     )
     .join("\n")
     .trim();
-}
-
-/** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
-function teamChatFileRows(
-  files: TeamChatReply["files"],
-  baseKey: string,
-  threadId: string,
-): OutboundRow[] {
-  return files.map(({ messageId, artifactId }) => ({
-    idempotencyKey: `${baseKey}:file:${artifactId}`,
-    kind: "team",
-    threadId,
-    body: "",
-    sourceMessageId: messageId,
-  }));
 }
 
 /** Telegram Business thread ids take the form `<provider>:biz:<connectionId>:<chatId>`. */

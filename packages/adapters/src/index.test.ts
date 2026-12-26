@@ -16,6 +16,7 @@ import {
   builtinAgentTools,
   DELEGATION_TOOL_NAMES,
 } from "./tools/builtin.tool-definition.js";
+import { findTools, partitionTools } from "./tools/builtin-tool-bridge.js";
 
 describe("secret store", () => {
   it("keeps legacy ciphertext readable without rewriting it at startup", async () => {
@@ -212,6 +213,23 @@ describe("builtin tools", () => {
       "request_takeover",
     ]) {
       expect(helper, name).not.toContain(name);
+    }
+  });
+
+  it("leaves slides to the bot itself, also when a subagent looks for the tool", async () => {
+    const find = async (trigger: string, args: Record<string, unknown>) => {
+      const { deferred } = partitionTools(
+        selectBuiltinToolsForRun({
+          ...{ trigger, graphicalToolsAllowed: true, groupId: null },
+          ...{ semanticMemoryEnabled: false, messagingChannelRun: false },
+        }),
+      );
+      return (await findTools({ deferred }, args)).hits.map(({ name }) => name);
+    };
+    for (const args of [{ names: ["make_deck"] }, { query: "make a presentation with slides" }]) {
+      expect(await find("user", args)).toContain("make_deck");
+      expect(await find("helper_result", args)).toContain("make_deck");
+      expect(await find("helper", args)).not.toContain("make_deck");
     }
   });
 

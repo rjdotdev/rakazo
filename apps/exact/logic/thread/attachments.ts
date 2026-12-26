@@ -99,7 +99,7 @@ async function keepPicture(
       { ...threadTarget(kind, id), artifactId },
       { timeout: TRANSFER_TIMEOUT_MS },
     );
-    const path = `${PICTURES}/${artifactId}.${EXTENSION[artifact.mimeType] ?? "img"}`;
+    const path = `${PICTURES}/${artifactId}.${EXTENSION[artifact.mimeType.split(";")[0]!] ?? "img"}`;
     if (await writeToCache(storage, PICTURES, path, toBytes(artifact.contentBase64), generation))
       kept.set(artifactId, path);
   } catch (error) {

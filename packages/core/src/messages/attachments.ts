@@ -13,6 +13,7 @@ import {
   isAllowedAttachmentMimeType,
   isAttachmentImageMimeType,
   isModelImageBlock,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import { askOptionLetter, isQuestionAskBlock } from "../asks/ask-kind.js";
 import { positiveIntFromEnv } from "../deployment/env-flag.js";
@@ -115,7 +116,7 @@ export function skippableMessageImages(
 }
 
 export function attachmentKindForMimeType(mimeType: string): "image" | "file" {
-  return isAttachmentImageMimeType(mimeType) ? "image" : "file";
+  return storedImageMimeType(mimeType) ? "image" : "file";
 }
 
 export function messageBlockForArtifact(artifact: {
@@ -377,6 +378,7 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".md": "text/markdown",
   ".markdown": "text/markdown",
   ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -408,6 +410,7 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "text/plain": ".txt",
   "text/markdown": ".md",
   "text/csv": ".csv",
+  "text/tab-separated-values": ".tsv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
@@ -530,6 +533,9 @@ export function inferAttachmentMimeType(
   if (extensionType === "text/markdown" && (!reportedType || reportedType === "text/plain")) {
     return extensionType;
   }
+  if (extensionType && reportedType === "text/plain" && /\.[ct]sv$/i.test(name)) {
+    return extensionType;
+  }
   // Windows reports .csv as an Excel file when Excel is installed.
   if (extensionType === "text/csv" && reportedType === "application/vnd.ms-excel") {
     return extensionType;
@@ -540,6 +546,11 @@ export function inferAttachmentMimeType(
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
   return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+}
+
+/** The extension a stored file is copied under. A kept screenshot or slide sample ends as its image type does. */
+export function storedFileExtension(mimeType: string): string {
+  return attachmentExtensionForMimeType(storedImageMimeType(mimeType) ?? mimeType);
 }
 
 const OFFICE_MIME_TYPES: ReadonlySet<string> = new Set([
@@ -565,7 +576,7 @@ export function attachmentStoredName(name: string, mimeType: string): string {
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */
 export function attachmentComputerPath(artifactId: string, mimeType: string): string {
-  return `attachments/${artifactId}${attachmentExtensionForMimeType(mimeType)}`;
+  return `attachments/${artifactId}${storedFileExtension(mimeType)}`;
 }
 
 export function attachmentsForThread<T extends { threadKey: string }>(

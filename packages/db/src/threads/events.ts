@@ -1,10 +1,6 @@
 import type { ProductAnalytics, RealtimeFanout } from "@rakazo/adapter-kit";
 import type { ChatAlert, MessageBlock, ProductEvent, SpaceChangeKind } from "@rakazo/contracts";
-import {
-  hasThinkingActivityMarker,
-  STEP_SCREENSHOT_MIME_TYPES,
-  ThreadActivityPayloadSchema,
-} from "@rakazo/contracts";
+import { hasThinkingActivityMarker, ThreadActivityPayloadSchema } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   callIdFromClientNonce,
@@ -18,6 +14,7 @@ import {
   splitToolHistory,
 } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
+import { MESSAGE_PICTURE_MIME_TYPES } from "../artifacts/artifact-versions.js";
 import { assertBotChatOpen } from "../bots/member-threads.js";
 import type { RosterChange, RosterSignal } from "../bots/roster-changes.js";
 import {
@@ -172,7 +169,7 @@ export interface ClearThreadInput {
 export interface ClearThreadResult {
   event: ProductEvent;
   cancelledRunIds: string[];
-  /** Stored files of the cleared replies' kept screenshots, for the caller to remove. */
+  /** Stored files of the cleared replies' kept screenshots and slide samples, for the caller to remove. */
   removedStorageKeys: string[];
   historyCompactionGeneration: number;
 }
@@ -375,22 +372,22 @@ export async function clearThread(
     });
     const helperThreadIds = helperThreads.map((thread) => thread.id);
     const cleared = { threadId: { in: [...threadIds, ...helperThreadIds] } };
-    // A reply's kept screenshots belong to its messages, so they go with them.
+    // A reply's kept screenshots and slide samples belong to its messages, so they go with them.
     const clearedRuns = await tx.message.findMany({
       where: { ...cleared, runId: { not: null } },
       select: { runId: true },
       distinct: ["runId"],
     });
-    const screenshots = await tx.artifact.findMany({
+    const pictures = await tx.artifact.findMany({
       where: {
         spaceId: input.spaceId,
-        mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
+        mimeType: { in: MESSAGE_PICTURE_MIME_TYPES },
         runId: { in: clearedRuns.flatMap((message) => (message.runId ? [message.runId] : [])) },
       },
       select: { id: true, storageKey: true },
     });
-    if (screenshots.length > 0)
-      await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
+    if (pictures.length > 0)
+      await tx.artifact.deleteMany({ where: { id: { in: pictures.map((row) => row.id) } } });
     // The anchor cascade deletes side threads and runs before their source messages.
     await tx.message.deleteMany({
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },
@@ -439,7 +436,7 @@ export async function clearThread(
       userId: thread.userId,
       cancelledRunIds: runIds,
       historyCompactionGeneration: thread.historyCompactionGeneration,
-      removedStorageKeys: screenshots.map((row) => row.storageKey),
+      removedStorageKeys: pictures.map((row) => row.storageKey),
     };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
   await notifyRealtime(realtime, committed.event.threadId, committed.event.seq);

@@ -3,6 +3,7 @@ import {
   BOT_SECRET_VALUE_MAX_LENGTH,
   connectionToolRuleValue,
   encodeLoginSecret,
+  SLIDE_SAMPLE_MIME_TYPE,
   STEP_SCREENSHOT_MIME_TYPES,
 } from "@rakazo/contracts";
 import {
@@ -664,7 +665,7 @@ describe("thread lock transaction budget", () => {
       expect.objectContaining({
         where: expect.objectContaining({
           spaceId: "workspace-1",
-          mimeType: { in: STEP_SCREENSHOT_MIME_TYPES },
+          mimeType: { in: [...STEP_SCREENSHOT_MIME_TYPES, SLIDE_SAMPLE_MIME_TYPE] },
           runId: { in: ["run-1"] },
         }),
       }),

@@ -16,6 +16,7 @@ import {
   HISTORY_ATTACHMENTS_PER_RESPONSE,
   MCP_APP_MIME_TYPE,
   stepScreenshotMimeType,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import {
   attachmentComputerPath,
@@ -26,7 +27,10 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactHistory,
+  businessChatOfRun,
   privateMemberOfRun,
+  resolveNextArtifactVersion,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   withResolvedArtifactVersion,
   withTransactionRetry,
@@ -40,6 +44,22 @@ export type MaterializedThreadFile = {
   size: number;
   path: string;
 };
+
+/** What a change of a file adds to its name: "Plan v2". */
+const VERSION_ENDING = / v(\d+)$/;
+
+/** A version's name without its extension, counting on from an ending the first file had. */
+function versionName(name: string, first: string, version: number): string {
+  const [, start = 1] = VERSION_ENDING.exec(path.posix.parse(first).name) ?? [];
+  return `${name.replace(VERSION_ENDING, "")} v${Number(start) + version - 1}`;
+}
+
+/** A change was made from a version that is not the file's newest, and would drop what came since. */
+export class NewerVersionError extends Error {
+  constructor(readonly newest: { id: string; name: string }) {
+    super(`${newest.name} is newer than the version this change was made from.`);
+  }
+}
 
 export async function attachWorkspaceFileToThread(
   deps: {
@@ -59,27 +79,36 @@ export async function attachWorkspaceFileToThread(
     bytes: Uint8Array;
     operationId: string;
     name?: string;
+    /** Set for a type of our own; otherwise the file's name tells its type. */
+    mimeType?: string;
     description?: string;
+    /**
+     * The newest version's id when this changes a file of this chat: it is saved as "Plan v2.pptx",
+     * or counting on from the first file's own ending, "Plan v2.pptx" as "Plan v3.pptx". Once
+     * another version is newer, saving throws NewerVersionError.
+     * Null for a new file: a name another file has becomes the next free one, "Plan 2.pptx".
+     * Unset, a file joins the versions of any file with its name.
+     */
+    versionOf?: string | null;
+    /** Files always saved with this one: in its transaction, before it, under its name's lock. */
+    earlier?: { filePath: string; bytes: Uint8Array; mimeType?: string }[];
+    /** The same file in other formats, saved with it under its name: "Plan.pdf". */
+    companions?: { extension: string; bytes: Uint8Array }[];
     /** Checkpoint a caller's durable state atomically with attachment creation. */
-    onAttached?: (tx: Prisma.TransactionClient, artifact: Artifact) => Promise<void>;
+    onAttached?: (
+      tx: Prisma.TransactionClient,
+      artifact: Artifact,
+      earlier: Artifact[],
+      companions: Artifact[],
+    ) => Promise<void>;
   },
 ): Promise<{ artifactId: string; block: Extract<MessageBlock, { kind: "image" | "file" }> }> {
-  const fileName = path.posix.basename(input.filePath.replace(/\\/g, "/")) || input.filePath;
-  const mimeType = inferAttachmentMimeType(fileName);
-  if (!mimeType) {
-    throw new Error(`Unsupported attachment type for ${fileName}`);
-  }
-  // An Office file keeps its type's own extension (attachmentStoredName).
-  const name = attachmentStoredName(
-    (input.name?.trim() || fileName).slice(0, ARTIFACT_NAME_MAX_LENGTH),
-    mimeType,
-  );
-  validateAttachmentMimeType(mimeType);
-  if (input.bytes.byteLength > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
-    throw new Error(
-      `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,
-    );
-  }
+  const { earlier: before = [], companions: after = [] } = input;
+  const files = [
+    ...before,
+    input,
+    ...after.map(({ extension, bytes }) => ({ filePath: extension, bytes })),
+  ].map((file) => attachmentFile(deps, file));
 
   const context = {
     operationId: input.operationId,
@@ -90,53 +119,87 @@ export async function attachWorkspaceFileToThread(
     signal: new AbortController().signal,
   };
   const memberUserId = await runPrivateMember(deps.prisma, input.runId);
-  const stored = await deps.artifacts.put({ name, mimeType, bytes: input.bytes }, context);
-  const hash = createHash("sha256").update(input.bytes).digest("hex");
+  const owner = {
+    spaceId: input.spaceId,
+    botId: input.botId,
+    groupId: input.groupId,
+    memberUserId,
+  };
   // Once the callback returns, a lost commit response can hide a committed row.
   let mayHaveCommitted = false;
-  // Concurrent runs in one thread contend for its sequence counters when onAttached posts
-  // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
-  const row = await withTransactionRetry(() =>
-    withResolvedArtifactVersion(
-      deps.prisma,
-      {
-        spaceId: input.spaceId,
-        botId: input.botId,
-        groupId: input.groupId,
-        memberUserId,
-        name,
-      },
-      async (tx, { rootArtifactId, version }) => {
-        const artifact = await tx.artifact.create({
-          data: {
-            spaceId: input.spaceId,
-            userId: input.userId,
-            botId: input.botId,
-            groupId: input.groupId,
-            runId: input.runId,
-            memberUserId,
-            name,
-            description:
-              input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null,
-            mimeType,
-            size: input.bytes.byteLength,
-            hash,
-            storageKey: stored.id,
-            rootArtifactId,
-            version,
+  const rows: Prisma.ArtifactUncheckedCreateInput[] = [];
+  const save = async () => {
+    for (const { bytes, ...file } of files) {
+      const stored = await deps.artifacts.put({ ...file, bytes }, context);
+      rows.push({
+        ...owner,
+        ...file,
+        userId: input.userId,
+        runId: input.runId,
+        size: bytes.byteLength,
+        hash: createHash("sha256").update(bytes).digest("hex"),
+        storageKey: stored.id,
+      });
+    }
+    const main = rows[before.length]!;
+    main.description = input.description?.trim().slice(0, ARTIFACT_DESCRIPTION_MAX_LENGTH) || null;
+    const ext = path.posix.extname(main.name);
+    const stem = main.name.slice(0, main.name.length - ext.length);
+    // Concurrent runs in one thread contend for its sequence counters when onAttached posts
+    // a message; Postgres aborts a deadlock victim, which commits nothing, so retry it.
+    const { versionOf } = input;
+    const saveAs = (name: string) =>
+      withTransactionRetry(() =>
+        withResolvedArtifactVersion(
+          deps.prisma,
+          { ...owner, name: `${name}${ext}`, mimeType: main.mimeType, versionOf },
+          async (tx, version) => {
+            if (version.version > 1 && versionOf === null) return undefined;
+            const history = versionOf ? await artifactHistory(tx, versionOf) : undefined;
+            if (history && history.newest.id !== versionOf)
+              throw new NewerVersionError(history.newest);
+            const saved = history ? versionName(name, history.first.name, version.version) : name;
+            const others: Prisma.ArtifactUncheckedCreateInput[] = [];
+            for (const row of rows.slice(before.length + 1)) {
+              const named = { ...row, name: `${saved}${row.name}` };
+              const next = await resolveNextArtifactVersion(tx, { ...owner, name: named.name });
+              if (next.version > 1 && versionOf === null) return undefined;
+              others.push({ ...named, ...next });
+            }
+            const earlier: Artifact[] = [];
+            for (const row of rows.slice(0, before.length)) {
+              const next = await resolveNextArtifactVersion(tx, {
+                ...owner,
+                name: row.name,
+                mimeType: row.mimeType,
+              });
+              earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
+            }
+            const artifact = await tx.artifact.create({
+              data: { ...main, name: `${saved}${ext}`, ...version },
+            });
+            const companions: Artifact[] = [];
+            for (const data of others) companions.push(await tx.artifact.create({ data }));
+            await input.onAttached?.(tx, artifact, earlier, companions);
+            mayHaveCommitted = true;
+            return artifact;
           },
-        });
-        await input.onAttached?.(tx, artifact);
-        mayHaveCommitted = true;
-        return artifact;
-      },
-      // onAttached may post a message, which waits for the thread row; a snapshot read can
-      // hold it longer than Prisma's default budget, and an expired transaction is not retried.
-      THREAD_LOCK_TRANSACTION_OPTIONS,
-    ),
-  ).catch(async (error) => {
+          // onAttached may post a message, which waits for the thread row; a snapshot read can
+          // hold it longer than Prisma's default budget, and an expired transaction is not retried.
+          THREAD_LOCK_TRANSACTION_OPTIONS,
+        ),
+      );
+    let saved = await saveAs(stem);
+    for (let n = 2; !saved; n += 1) saved = await saveAs(`${stem} ${n}`);
+    return saved;
+  };
+  const row = await save().catch(async (error) => {
     if (mayHaveCommitted) throw error;
-    await deps.artifacts.remove(stored.id, context).catch(() => undefined);
+    await Promise.all(
+      rows.map(({ storageKey }) =>
+        deps.artifacts.remove(storageKey, context).catch(() => undefined),
+      ),
+    );
     throw error;
   });
   await bestEffort(
@@ -146,7 +209,31 @@ export async function attachWorkspaceFileToThread(
   return { artifactId: row.id, block: messageBlockForArtifact(row) };
 }
 
-/** A file a private chat's run makes is that member's alone. */
+/** The name, type and bytes a file is stored with, once it is known to be allowed. */
+function attachmentFile(
+  deps: { maxUploadSizeBytes?: number },
+  input: { filePath: string; bytes: Uint8Array; name?: string; mimeType?: string },
+): { name: string; mimeType: string; bytes: Uint8Array } {
+  const fileName = path.posix.basename(input.filePath.replace(/\\/g, "/")) || input.filePath;
+  const mimeType = input.mimeType ?? inferAttachmentMimeType(fileName);
+  if (!mimeType) {
+    throw new Error(`Unsupported attachment type for ${fileName}`);
+  }
+  // An Office file keeps its type's own extension (attachmentStoredName).
+  const name = attachmentStoredName(
+    (input.name?.trim() || fileName).slice(0, ARTIFACT_NAME_MAX_LENGTH),
+    mimeType,
+  );
+  validateAttachmentMimeType(storedImageMimeType(mimeType) ?? mimeType);
+  if (input.bytes.byteLength > (deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)) {
+    throw new Error(
+      `file exceeds the ${attachmentSizeLabel(deps.maxUploadSizeBytes ?? ATTACHMENT_MAX_BYTES)} attachment limit`,
+    );
+  }
+  return { name, mimeType, bytes: input.bytes };
+}
+
+/** A file a private or Business chat's run makes is that member's alone. */
 async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<string | null> {
   const run = await prisma.run.findUnique({
     where: { id: runId },
@@ -155,7 +242,11 @@ async function runPrivateMember(prisma: PrismaClient, runId: string): Promise<st
       thread: { select: { memberUserId: true, helperBotId: true } },
     },
   });
-  return run ? privateMemberOfRun(prisma, run, run.thread) : null;
+  return (
+    (run ? await privateMemberOfRun(prisma, run, run.thread) : null) ??
+    (await businessChatOfRun(prisma, runId))?.memberUserId ??
+    null
+  );
 }
 
 function attachmentBlocks(blocks: MessageBlock[] | undefined) {

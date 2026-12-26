@@ -1,4 +1,5 @@
 import type { MessageBlock } from "@rakazo/contracts";
+import { SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { attachmentGroups } from "./attachment-groups";
 
@@ -18,9 +19,7 @@ const file: MessageBlock = {
 
 const shape = (blocks: MessageBlock[]) =>
   attachmentGroups(blocks).map((group) =>
-    group.kind === "pictures"
-      ? group.pictures.map((picture) => picture.name)
-      : group.attachment.name,
+    group.kind === "single" ? group.attachment.name : group.pictures.map((picture) => picture.name),
   );
 
 it("stacks every run of inline pictures and keeps a lone picture single", () => {
@@ -46,4 +45,10 @@ it("stacks every run of inline pictures and keeps a lone picture single", () => 
     "e.svg",
     ["f.png", "g.png"],
   ]);
+});
+
+it("sets slide samples apart from other pictures", () => {
+  const samples = ["Clean.png", "Bold.png"].map((name) => image(name, SLIDE_SAMPLE_MIME_TYPE));
+  expect(attachmentGroups(samples).map((group) => group.kind)).toEqual(["samples"]);
+  expect(attachmentGroups([...samples, image("a.png")])[0]?.kind).toBe("pictures");
 });

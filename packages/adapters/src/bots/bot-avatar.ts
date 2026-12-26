@@ -2,8 +2,9 @@ import type { AdapterContext } from "@rakazo/adapter-kit";
 import type { MessageBlock } from "@rakazo/contracts";
 import {
   BOT_AVATAR_VALUE_MAX_LENGTH,
-  isAttachmentImageMimeType,
   isBotAvatarValue,
+  isStepScreenshotMimeType,
+  storedImageMimeType,
 } from "@rakazo/contracts";
 import { artifactVisibilityFilters } from "@rakazo/db";
 import type { ExecutorDeps } from "../runs/executor/executor-deps.js";
@@ -98,7 +99,8 @@ export function spaceImageLoader(
       where: { id, spaceId, ...(visibility.length ? { AND: visibility } : {}) },
       select: { mimeType: true, storageKey: true },
     });
-    if (!row || !isAttachmentImageMimeType(row.mimeType)) return null;
+    if (!row || isStepScreenshotMimeType(row.mimeType) || !storedImageMimeType(row.mimeType))
+      return null;
     try {
       return await deps.artifacts.get(row.storageKey, context);
     } catch {

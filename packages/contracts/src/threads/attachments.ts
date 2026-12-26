@@ -35,8 +35,14 @@ export function stepScreenshotMimeType(imageType: AttachmentImageMimeType): stri
 export function isStepScreenshotMimeType(mimeType: string): boolean {
   return mimeType.endsWith(STEP_SCREENSHOT_PROFILE);
 }
-/** The image type a kept screenshot, or an image attachment, shows as; else undefined. */
+/**
+ * A picture of one style of a deck, posted so a person can pick. A message shows it like any
+ * image, but this type keeps it out of file lists and lets the apps draw the styles large.
+ */
+export const SLIDE_SAMPLE_MIME_TYPE = "image/png;profile=slide-sample";
+/** The image type a kept screenshot, a slide sample or an image attachment shows as; else undefined. */
 export function storedImageMimeType(mimeType: string): AttachmentImageMimeType | undefined {
+  if (mimeType === SLIDE_SAMPLE_MIME_TYPE) return "image/png";
   const type = mimeType.endsWith(STEP_SCREENSHOT_PROFILE)
     ? mimeType.slice(0, -STEP_SCREENSHOT_PROFILE.length)
     : mimeType;
@@ -71,6 +77,7 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "text/plain",
   "text/markdown",
   "text/csv",
+  "text/tab-separated-values",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   // Word and PowerPoint files. Macro-free formats only: .docm, .pptm, .doc and .ppt are not added.

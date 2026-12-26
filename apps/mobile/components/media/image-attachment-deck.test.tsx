@@ -7,6 +7,7 @@ import type { PressableProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { imageArtifactPreview } from "../../lib/artifacts/artifact-open";
 import { ImageAttachmentDeck } from "./image-attachment-deck";
+import { SampleRow } from "./sample-row";
 
 const recordPressable = vi.hoisted(() => vi.fn<(props: PressableProps) => void>());
 
@@ -16,6 +17,7 @@ vi.mock("react-native", () => ({
     recordPressable(props as PressableProps);
     return createElement("div", null, props.children);
   },
+  ScrollView: ({ children }: { children?: ReactNode }) => createElement("section", null, children),
   View: ({ children }: { children?: ReactNode }) => createElement("div", null, children),
   Text: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
   Image: () => createElement("span", { "data-picture": "" }),
@@ -59,14 +61,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(images = pictures) {
+async function render(images = pictures, Pictures = ImageAttachmentDeck) {
   const onOpen = vi.fn();
   const container = document.createElement("div");
   const root = createRoot(container);
   await act(async () =>
-    root.render(
-      <ImageAttachmentDeck threadTarget={{ botId: "bot-1" }} images={images} onOpen={onOpen} />,
-    ),
+    root.render(<Pictures threadTarget={{ botId: "bot-1" }} images={images} onOpen={onOpen} />),
   );
   return { container, onOpen, root };
 }
@@ -90,4 +90,14 @@ it("shows a placeholder icon without the raw file name when a picture could not 
   expect(container.textContent).not.toContain("two.png");
   // Two card error icons plus the stack caption icon.
   expect(container.querySelectorAll("[data-icon]")).toHaveLength(3);
+});
+
+it("shows slide samples beside one another, each nearly as wide as the chat", async () => {
+  const { container, onOpen } = await render(pictures, SampleRow);
+  expect(container.querySelectorAll("section [data-picture]")).toHaveLength(3);
+  const second = recordPressable.mock.calls.at(1)?.[0];
+  expect(second?.accessibilityLabel).toBe("Open photo 2 of 3");
+  expect(second?.style).toContainEqual(expect.objectContaining({ width: 320, height: 480 }));
+  act(() => second?.onPress?.({} as never));
+  expect(onOpen).toHaveBeenCalledWith(pictures[1], pictures);
 });

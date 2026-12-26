@@ -1,5 +1,8 @@
 import type { AdapterContext, ArtifactStore } from "@rakazo/adapter-kit";
+import { storedImageMimeType } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import type { OutboundRow } from "./messaging-outbound-queue.js";
+import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 
 export function attachmentLoader(
   deps: { prisma: PrismaClient; artifacts: Pick<ArtifactStore, "get"> },
@@ -23,7 +26,9 @@ export function attachmentLoader(
       spaceId,
       userId: artifact.userId,
     });
-    return { name: artifact.name, mimeType: artifact.mimeType, data };
+    // Chat apps know a slide sample only as the picture it is.
+    const mimeType = storedImageMimeType(artifact.mimeType) ?? artifact.mimeType;
+    return { name: artifact.name, mimeType, data };
   };
 }
 
@@ -33,6 +38,21 @@ function escapeAttachmentName(name: string): string {
     .replace(/[\r\n]+/g, " ")
     .replace(/[\\`*_~[\]()|:!<>&]/g, "\\$&")
     .replace(/@/g, "&#64;");
+}
+
+/** A team-chat reply's files, each its own row after its text, keyed by the artifact it sends. */
+export function teamChatFileRows(
+  files: TeamChatReply["files"],
+  baseKey: string,
+  threadId: string,
+): OutboundRow[] {
+  return files.map(({ messageId, artifactId }) => ({
+    idempotencyKey: `${baseKey}:file:${artifactId}`,
+    kind: "team",
+    threadId,
+    body: "",
+    sourceMessageId: messageId,
+  }));
 }
 
 /**

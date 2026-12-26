@@ -246,6 +246,18 @@ describe("dispatchTool audit outcomes", () => {
     },
   );
 
+  it("refuses make_deck to a subagent, whatever the runtime emits", async () => {
+    const ctx = {
+      ...dispatchContext(false),
+      run: { userId: "user-1", trigger: BACKGROUND_HELPER_TRIGGER },
+    };
+    vi.mocked(gateToolCall).mockClear();
+    expect(await applyTool(ctx as never, "make_deck", { style: "Warm" }, "call-1")).toEqual({
+      error: expect.stringContaining("make_deck is not available to a subagent"),
+    });
+    expect(gateToolCall).not.toHaveBeenCalled();
+  });
+
   it("runs an installed tool named like a built-in on its connector", async () => {
     const execute = vi.fn(async function* () {
       yield { type: "result", data: { body: "connector mail" } };

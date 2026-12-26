@@ -1,4 +1,4 @@
-import { attachmentExtensionForMimeType } from "@rakazo/core";
+import { storedFileExtension } from "@rakazo/core";
 
 // Constructors, not literals: an unknown property escape must fail here, not while parsing.
 const emojiSequences = (() => {
@@ -32,12 +32,12 @@ function isEmojiSequence(segment: string): boolean {
 
 export function artifactCacheFileName(artifactId: string, mimeType: string): string {
   const safeId = artifactId.replace(/[^A-Za-z0-9_-]/g, "_") || "attachment";
-  return `${safeId}${attachmentExtensionForMimeType(mimeType)}`;
+  return `${safeId}${storedFileExtension(mimeType)}`;
 }
 
 /** Filename for the share sheet. Uses the display name, never the storage id. */
 export function artifactShareFileName(name: string, mimeType: string): string {
-  const ext = attachmentExtensionForMimeType(mimeType);
+  const ext = storedFileExtension(mimeType);
   const trimmed = name.trim();
   const stemSource =
     ext && trimmed.toLowerCase().endsWith(ext.toLowerCase())

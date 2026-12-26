@@ -22,8 +22,8 @@ const OPTIONAL_VENDORS =
   /^(@aws-sdk\/.+|@azure\/.+|@daytona\/sdk|@e2b\/desktop|@exedev\/sdk|novita-sandbox|@composio\/core|@stripe\/link-sdk|@chat-adapter\/(slack|teams|telegram|whatsapp)|@boatdev\/sdk|@boxd-sh\/sdk|@insforge\/instabox-sdk|@onecli-sh\/sdk|@1password\/sdk|chat-adapter-sendblue|@linqapp\/chat-sdk-adapter|@axiomhq\/js|@sentry\/node|@alicloud\/.+|@darabonba\/typescript|@kubernetes\/client-node|@larksuiteoapi\/node-sdk|@photon-ai\/chat-adapter-imessage|disk|mppx|railway|@opentelemetry\/(api|sdk-trace|resources|exporter-.+))$/;
 // Packages the bundles load through import() that are not vendor SDKs: an image library, the
 // HTML parser, the auth library's own SCIM plugin, the email parser and DKIM check for inbound
-// mail, the WebRTC and Opus libraries for live calls, and the database client, which is also
-// imported statically.
+// mail, the WebRTC and Opus libraries for live calls, the PowerPoint writer, and the database
+// client, which is also imported statically.
 const LAZY_NON_VENDORS = [
   "sharp",
   "jsdom",
@@ -34,6 +34,7 @@ const LAZY_NON_VENDORS = [
   "libopus-wasm",
   "@prisma/client",
   "smol-toml",
+  "pptxgenjs",
 ];
 // Known static imports still to make lazy. Remove an entry once its SDK loads on demand.
 const PENDING = [
@@ -45,7 +46,7 @@ const PENDING = [
 ];
 
 // Large packages a server uses rarely, held to the same rule so every process does not load them.
-const ON_DEMAND = ["jsdom", "esbuild"];
+const ON_DEMAND = ["jsdom", "esbuild", "pptxgenjs"];
 
 // Vendor SDKs statically imported by each emitted bundle: Map<entry, Set<vendor>>.
 const staticVendors = new Map();

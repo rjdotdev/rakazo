@@ -38,7 +38,7 @@ export function toPiImages(images: AgentRunRequest["currentTurnImages"]) {
  * Bump when the shape of replayed history changes (roles, labels, tool steps, images), so runs
  * record which replay format they used. Part of the prompt version.
  */
-export const HISTORY_FORMAT_VERSION = 11;
+export const HISTORY_FORMAT_VERSION = 12;
 
 /**
  * Provider, api and model stamped on replayed own replies. None matches a real model, so Pi
@@ -325,6 +325,16 @@ function matchTurn(
   return { first, interim: interim.reverse() };
 }
 
+/**
+ * Whether the results the model is shown name every file of a message that holds nothing else. Its
+ * marker would then only teach the bot to write one, as it sits in the bot's own past reply.
+ */
+function showsFiles(messages: Message[], { turn }: HistoryEntry): boolean {
+  if (!turn?.files) return false;
+  const results = JSON.stringify(messages.filter(({ role }) => role === "toolResult"));
+  return turn.files.every((artifactId) => results.includes(artifactId));
+}
+
 /** Keep published updates after the cached input. Only progress can repeat narration. */
 function withUpdates(messages: Message[], interim: HistoryEntry[]) {
   if (!interim.length) return messages;
@@ -348,7 +358,10 @@ function withUpdates(messages: Message[], interim: HistoryEntry[]) {
       return true;
     });
   const notes = interim
-    .filter((m) => m.turn?.kind !== "progress" || !narrated(m.content.trim()))
+    .filter(
+      (m) =>
+        !showsFiles(messages, m) && (m.turn?.kind !== "progress" || !narrated(m.content.trim())),
+    )
     .map((m) => m.content);
   if (!notes.length) return messages;
   const content = [...reply.content];
@@ -539,6 +552,12 @@ export function toHistory(
   deferred: ReadonlySet<string> = new Set(),
   /** Optional visible-history prefix hint (version 2) carried on the thread for non-tool-replaying runs. */
   visibleTurnCache?: string,
+  /**
+   * When true (non-tool-replaying runs), keep a queued prompt in its original chronological
+   * position if later messages already follow it in history, so draining a queued burst stays
+   * append-only for prompt caching instead of mutating the middle of the prefix on every turn.
+   */
+  keepNonTrailingPrompt = false,
 ): HistoryMessage[] {
   let duplicatePromptIndex = -1;
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -551,22 +570,27 @@ export function toHistory(
       break;
     }
   }
+  const parsedVisibleHint = visibleTurnCache ? readTurnTranscript(visibleTurnCache) : undefined;
+  const visiblePrefix =
+    parsedVisibleHint && "version" in parsedVisibleHint && parsedVisibleHint.version === 2
+      ? parsedVisibleHint
+      : undefined;
+  const hasLaterHistory =
+    duplicatePromptIndex >= 0 &&
+    history.slice(duplicatePromptIndex + 1).some((message) => !isEmptySystemNotice(message));
+  const carriesVisibleHint =
+    duplicatePromptIndex >= 0 &&
+    Boolean(visiblePrefix && history[duplicatePromptIndex]?.id === visiblePrefix.promptId);
+  const skipDuplicateIndex =
+    keepNonTrailingPrompt && (hasLaterHistory || carriesVisibleHint) ? -1 : duplicatePromptIndex;
   const prior = history.filter(
-    (message, index) => index !== duplicatePromptIndex && !isEmptySystemNotice(message),
+    (message, index) => index !== skipDuplicateIndex && !isEmptySystemNotice(message),
   );
   const stored = storedTurns(prior, offered, deferred);
-  if (visibleTurnCache) {
-    const parsed = readTurnTranscript(visibleTurnCache);
-    if (
-      parsed &&
-      "version" in parsed &&
-      parsed.version === 2 &&
-      !stored.prefixes.has(parsed.promptId)
-    ) {
-      stored.prefixes.set(parsed.promptId, parsed.cache);
-    }
+  if (visiblePrefix && !stored.prefixes.has(visiblePrefix.promptId)) {
+    stored.prefixes.set(visiblePrefix.promptId, visiblePrefix.cache);
   }
-  return stored.prior.flatMap((m, index): HistoryMessage[] => {
+  const replayed = stored.prior.map((m, index): HistoryMessage[] => {
     const created = m.createdAt ? Date.parse(m.createdAt) : Number.NaN;
     const miss = stored.misses.get(index);
     const common = {
@@ -641,6 +665,13 @@ export function toHistory(
         ...common,
       },
     ];
+  });
+  return replayed.flatMap((messages, index) => {
+    const { turn } = stored.prior[index]!;
+    const reply = turn?.files
+      ? stored.prior.findIndex((m) => m.turn?.kind === "reply" && m.turn.runId === turn.runId)
+      : -1;
+    return showsFiles(replayed[reply] ?? [], stored.prior[index]!) ? [] : messages;
   });
 }
 

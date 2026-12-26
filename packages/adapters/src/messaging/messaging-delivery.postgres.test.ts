@@ -6,6 +6,7 @@ import { messagingReplyJobKey, messagingSendJobKey, RetryJobLaterError } from "@
 import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
 import {
+  answerRunInput,
   asSystem,
   createDb,
   createPool,
@@ -598,6 +599,90 @@ describePostgres("chat delivery with Graphile backup jobs (PostgreSQL)", () => {
       ).filter((row) => row.body === "only once"),
     ).toHaveLength(1);
   });
+  it("asks a question after a subagent's result once, in the team chat that started the work only", async () => {
+    const { userId, spaceId, botId } = identity;
+    const chat = async () => {
+      const channel = `slack:${randomUUID()}`;
+      const conversation = await system.externalConversation.create({
+        data: {
+          ...{ provider: "slack", workspaceId: "T1", externalKey: channel },
+          ...{ conversationId: channel, spaceId, botId, userId },
+        },
+      });
+      const thread = await system.thread.create({
+        data: { spaceId, userId, externalConversationId: conversation.id },
+      });
+      return { conversationId: conversation.id, threadId: thread.id, channel };
+    };
+    /** Work a message started in this thread, up to the question after its subagent's result. */
+    const question = async (threadId: string, conversationId?: string) => {
+      const say = async (role: "user" | "bot", kind: object, runId?: string) => {
+        seq += 1;
+        return system.message.create({
+          data: { threadId, seq, role, ...(runId ? { botId, runId } : {}), blocks: [kind] },
+        });
+      };
+      const source = await say("user", { kind: "text", text: "Make slides" });
+      const task = await system.task.create({
+        data: { spaceId, userId, botId, threadId, prompt: "slides", status: "running" },
+      });
+      const run = (trigger: string, status: string, from: object) =>
+        system.run.create({
+          data: { spaceId, userId, botId, threadId, taskId: task.id, trigger, status, ...from },
+        });
+      const first = await run(conversationId ? "messaging" : "user", "completed", {
+        sourceMessageId: source.id,
+      });
+      if (conversationId)
+        await system.externalMessage.create({
+          data: {
+            ...{ externalConversationId: conversationId, providerEventId: randomUUID() },
+            ...{ senderId: "U1", senderName: "Ann", content: "Make slides" },
+            ...{ status: "delivered", replyThreadId: "1700.1", runId: first.id },
+          },
+        });
+      const helper = await run("helper", "completed", { delegatedFromRunId: first.id });
+      const result = await run("helper_result", "waiting_input", { delegatedFromRunId: helper.id });
+      const ask = await say(
+        "bot",
+        { kind: "ask", text: "Which look?", status: "pending" },
+        result.id,
+      );
+      return { runId: result.id, messageId: ask.id, threadId };
+    };
+    const [here, other] = [await chat(), await chat()];
+    const { messaging, sendToThread } = surface();
+    const deliver = async ({ runId }: { runId: string }) => {
+      await Promise.all([1, 2].map(() => delivery(messaging).deliverRun(runId)));
+      await delivery(messaging).deliverRun(runId);
+      const threads = sendToThread.mock.calls.map(
+        ([sent]) => sent as unknown as { threadId: string },
+      );
+      sendToThread.mockClear();
+      return threads.map(({ threadId }) => threadId);
+    };
+
+    const asked = await question(here.threadId, here.conversationId);
+    const [sentTo, ...more] = await deliver(asked);
+    expect(sentTo).toContain(here.channel);
+    expect(more).toEqual([]);
+    // Started in the app, also in the thread of a team chat, it stays in the app.
+    expect(await deliver(await question(other.threadId))).toEqual([]);
+    expect(await deliver(await question(identity.threadId))).toEqual([]);
+
+    // Only the person whose run asks answers it, and only in its own thread.
+    const answer = (as: string, threadId = asked.threadId) =>
+      runAsSystem("answer fixture", () =>
+        answerRunInput(db.prisma, {
+          ...{ ...asked, threadId, spaceId, answer: "Clean", answeredByUserId: as },
+        }),
+      );
+    expect(await answer(randomUUID())).toBe(false);
+    expect(await answer(userId, other.threadId)).toBe(false);
+    expect(await answer(userId)).toBe(true);
+    expect(await deliver(asked)).toEqual([]);
+  });
+
   it("waits behind a message the previous release claimed under the same lock, never beside it", async () => {
     const target = lane();
     await system.messagingChannel.create({

@@ -60,6 +60,7 @@ import { AttachmentFile } from "../media/attachment-file";
 import { AudioAttachment } from "../media/audio-attachment";
 import { ImageAttachmentDeck } from "../media/image-attachment-deck";
 import { InlineImageAttachment } from "../media/inline-image-attachment";
+import { SampleRow } from "../media/sample-row";
 import { MessageMentions } from "../messages/bot-mention";
 import { MessageCaption } from "../messages/message-caption";
 import { MessageTextCard } from "../messages/message-text-card";
@@ -666,7 +667,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     });
     const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
-      (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
+      (group) => group.kind !== "single" || isInlineImageBlock(group.attachment),
     );
     const bubbleStyle = {
       maxWidth: "100%",
@@ -697,17 +698,21 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
             ) : null}
           </View>
         ) : null}
-        {attachments.map((group) =>
-          group.kind === "pictures" ? (
-            <ImageAttachmentDeck
-              key={`stack-${group.index}`}
-              threadTarget={artifactTarget}
-              images={group.pictures}
-              onOpen={onPreviewImage}
-              actionProps={attachmentActions}
-              maxWidth={imageStackMaxWidth}
-            />
-          ) : (
+        {attachments.map((group) => {
+          if (group.kind !== "single") {
+            const Pictures = group.kind === "samples" ? SampleRow : ImageAttachmentDeck;
+            return (
+              <Pictures
+                key={`stack-${group.index}`}
+                threadTarget={artifactTarget}
+                images={group.pictures}
+                onOpen={onPreviewImage}
+                actionProps={attachmentActions}
+                maxWidth={imageStackMaxWidth}
+              />
+            );
+          }
+          return (
             <View
               key={`${group.attachment.artifactId ?? group.attachment.name ?? group.attachment.kind}-${group.index}`}
               style={
@@ -723,6 +728,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     mimeType={group.attachment.mimeType ?? "image/png"}
                     labelColor={outgoing ? tokens.chatUserForeground : tokens.foreground}
                     pressableProps={attachmentActions}
+                    maxWidth={imageStackMaxWidth}
                     onOpen={() =>
                       onPreviewImage({
                         artifactId: group.attachment.artifactId!,
@@ -786,8 +792,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                 />
               )}
             </View>
-          ),
-        )}
+          );
+        })}
         {appConnectBlocks.map((block, index) => (
           <AppConnectCard
             key={`${block.provider}-${index}`}

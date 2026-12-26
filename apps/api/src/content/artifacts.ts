@@ -30,7 +30,6 @@ import type { PrismaClient } from "@rakazo/db";
 import {
   artifactVisibilityFilters,
   artifactVisibilitySql,
-  assertEditableBotInSpace,
   ChatMovedError,
   HIDDEN_ARTIFACT_MIME_TYPES,
   IsolationError,
@@ -44,6 +43,7 @@ import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachme
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
 import {
+  assertCanDeleteFile,
   lockedPrivateMember,
   privateMemberFor,
   sideUpload,
@@ -171,10 +171,15 @@ export async function storeInboundAttachment(
     attempts?: number;
     /** Stored as a file of its own, never as the next version of one with the same name. */
     standalone?: boolean;
+    /** The member a file from their Business chat is private to, whatever the bot's mode. */
+    memberUserId?: string;
   },
 ): Promise<StoredInboundAttachment> {
-  const replayed = await findReplayedArtifact(deps.prisma, owner, input, () =>
-    privateMemberFor(deps.prisma, owner, input.botId),
+  const replayed = await findReplayedArtifact(
+    deps.prisma,
+    owner,
+    input,
+    input.memberUserId ?? (() => privateMemberFor(deps.prisma, owner, input.botId)),
   );
   if (replayed) return createdArtifact(replayed);
   const { attachment } = input;
@@ -258,6 +263,7 @@ export async function storeInboundAttachment(
     bytes,
     clientNonce: input.clientNonce,
     standalone: input.standalone,
+    memberUserId: input.memberUserId,
   });
   // The replay return above carries no bytes; callers treat them as optional.
   return { ...stored, bytes };
@@ -279,6 +285,7 @@ export async function storeOwnedArtifact(
     expectedThreadId?: string;
     expectedMemberUserId?: string | null;
     standalone?: boolean;
+    memberUserId?: string;
   },
 ) {
   const { mimeType, bytes } = input;
@@ -287,11 +294,12 @@ export async function storeOwnedArtifact(
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   // A file sent to a private bot belongs to the sender's own chat with it.
   const memberUserId =
-    input.expectedMemberUserId !== undefined
+    input.memberUserId ??
+    (input.expectedMemberUserId !== undefined
       ? input.expectedMemberUserId
       : input.groupId
         ? null
-        : await uploadMember(deps.prisma, actor, input);
+        : await uploadMember(deps.prisma, actor, input));
   const stored = await deps.artifacts.put({ name: storedName, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");
   return persistOwnedArtifactRow(
@@ -317,6 +325,7 @@ async function persistOwnedArtifactRow(
     expectedThreadId?: string;
     pointSource?: boolean;
     standalone?: boolean;
+    memberUserId?: string;
   },
   stored: { storageKey: string; size: number; hash: string },
   context: ReturnType<typeof createAdapterContext>,
@@ -338,6 +347,7 @@ async function persistOwnedArtifactRow(
       const side = await sideUpload(tx, actor, input);
       if (
         !input.groupId &&
+        !input.memberUserId &&
         !side &&
         (await lockedPrivateMember(tx, actor, input.botId)) !== memberUserId
       )
@@ -642,7 +652,6 @@ export async function listSpaceArtifacts(
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
-  const botFilter = scopeBotId ? Prisma.sql`AND "botId" = ${scopeBotId}` : Prisma.empty;
   const madeByBots = input.madeByBots ?? false;
   const madeByBotsFilter = madeByBots
     ? Prisma.sql`AND (latest."runId" IS NOT NULL OR latest."meetingSessionId" IS NOT NULL)`
@@ -659,6 +668,12 @@ export async function listSpaceArtifacts(
     cursorFilter = Prisma.sql`AND (latest."createdAt", latest.id) < (${new Date(cursor.createdAt)}, ${cursor.id})`;
   }
 
+  // Another bot of a group can add a version, so a bot's files come with every version they have.
+  const botFilter = scopeBotId
+    ? Prisma.sql`AND COALESCE("rootArtifactId", id) IN (
+        SELECT COALESCE("rootArtifactId", id) FROM "artifacts"
+        WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${scopeBotId} AND "createdAt" <= ${asOf})`
+    : Prisma.empty;
   const botVisibilityFilter = await artifactVisibilitySql(deps.prisma, actor, scopeBotId);
 
   const rows = await deps.prisma.$queryRaw<ListSpaceRow[]>(Prisma.sql`
@@ -760,22 +775,22 @@ export async function deleteArtifactFamily(
   const visibility = await artifactVisibilityFilters(deps.prisma, actor);
   const anchor = await deps.prisma.artifact.findFirst({
     where: { id: input.familyId, spaceId: actor.spaceId, AND: visibility, ...NOT_STEP_SCREENSHOT },
-    select: { id: true, rootArtifactId: true, botId: true, memberUserId: true },
+    select: { id: true, rootArtifactId: true },
   });
   if (!anchor) throw new IsolationError();
-  if (anchor.botId && anchor.memberUserId === null)
-    await assertEditableBotInSpace(deps.prisma, actor, anchor.botId);
   const rootId = anchor.rootArtifactId ?? anchor.id;
+  const family = {
+    spaceId: actor.spaceId,
+    OR: [{ id: rootId }, { rootArtifactId: rootId }],
+  } satisfies Prisma.ArtifactWhereInput;
   for (;;) {
     const members = await deps.prisma.artifact.findMany({
       take: 2, // One child even if the root comes first. Recheck visibility after each removal.
-      where: {
-        spaceId: actor.spaceId,
-        AND: visibility,
-        OR: [{ id: rootId }, { rootArtifactId: rootId }],
-      },
+      where: { ...family, AND: visibility },
       select: { id: true, storageKey: true, botId: true },
     });
+    // After the lookup, so a version added in between is checked before it can be deleted.
+    await assertCanDeleteFile(deps.prisma, actor, family);
     const child = members.find((row) => row.id !== rootId);
     if (child) {
       await removeArtifactBlob(deps.artifacts, actor, child);

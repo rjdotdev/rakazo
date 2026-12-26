@@ -1,6 +1,7 @@
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
-import { isPrivateBot } from "@rakazo/db";
+import { canEditBotRecord, isPrivateBot, safeIsSpaceOwner } from "@rakazo/db";
 
 type ArtifactOwner = Pick<Actor, "spaceId" | "userId">;
 
@@ -59,4 +60,38 @@ export async function lockedPrivateMember(
     SELECT "conversationMode" FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
     FOR SHARE`;
   return bot && isPrivateBot(bot) ? actor.userId : null;
+}
+
+class FileFromOtherBotError extends ClientError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "You cannot delete this file: a bot you cannot change made it or one of its versions.",
+    );
+    this.name = "FileFromOtherBotError";
+  }
+}
+
+/**
+ * A file goes with all its versions, so only who may change the bot of each deletes it. Another bot
+ * of a group can add one, also while someone deletes the others. A member's private files are theirs.
+ */
+export async function assertCanDeleteFile(
+  prisma: PrismaClient,
+  actor: ArtifactOwner,
+  versions: Prisma.ArtifactWhereInput,
+) {
+  const bots = await prisma.bot.findMany({
+    where: { artifacts: { some: { ...versions, memberUserId: null } } },
+    select: {
+      userId: true,
+      conversationMode: true,
+      access: true,
+      spaceRole: true,
+      members: { where: { userId: actor.userId }, select: { role: true } },
+    },
+  });
+  const spaceOwner = await safeIsSpaceOwner(prisma, actor);
+  if (bots.some((bot) => !canEditBotRecord(bot, actor.userId, spaceOwner, bot.members[0]?.role)))
+    throw new FileFromOtherBotError();
 }

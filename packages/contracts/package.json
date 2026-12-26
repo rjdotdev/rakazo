@@ -12,6 +12,7 @@
     },
     "./chart-limits": "./src/threads/chart-limits.ts",
     "./local-settings": "./src/clients/local-settings.js",
+    "./deck": "./src/artifacts/deck.ts",
     "./agent-import": {
       "types": "./src/integrations/agent-import.ts",
       "development": "./src/integrations/agent-import.ts",

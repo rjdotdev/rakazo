@@ -52,6 +52,10 @@ The installer downloads the Compose files from the release the images run: the p
 when `RAKAZO_IMAGE_TAG` is one such as `v0.8.0`, the same commit for a `sha-<full-commit>` tag, or
 the newest stable release for `latest`. Other tags, such as `edge`, use `main`.
 
+**Use local Docker computers only for personal, single-user installs.** For shared or production
+instances, [choose a remote computer provider](./self-host-sandbox-providers.md#quick-pick) before
+inviting users. You can still run Rakazo itself with Docker Compose.
+
 `SANDBOX_PROVIDER` defaults to `docker`. The images Compose file runs a sandbox supervisor
 (from the app image, on the internal network only) and pulls `ghcr.io/elie222/rakazo/computer`.
 Signup and local Docker computers work without an E2B account. Optional remote providers: set
@@ -193,7 +197,7 @@ On Apple silicon Macs with macOS 26 or later, builds that include a server bundl
 
 Other builds and platforms use Docker Compose and the published images (see [Published images](#published-images-no-checkout)); their managed API gets a Docker-assigned loopback port. These Docker containers keep running after the app quits. **Quit and Stop Bots** in the application menu stops the managed stack and quits, for either runtime; switching to another server also stops it. Unpackaged development builds normally have no server bundle; use **Existing instance** for the source development stack.
 
-On headless Linux hosts running the API and worker directly, install Fontconfig and a Latin font for PNG chart labels. On Debian and Ubuntu, install `fontconfig` and `fonts-dejavu-core`.
+On headless Linux hosts running the API and worker directly, install Fontconfig and a Latin font for PNG chart labels. On Debian and Ubuntu, install `fontconfig` and `fonts-dejavu-core`. Add `fonts-liberation2`, which has Arial's letter widths, for slide samples, and `fonts-wqy-microhei`, `fonts-tlwg-loma-otf` and `fonts-lohit-deva` for Chinese, Japanese, Korean, Thai and Hindi text in charts and slide samples. More fonts cover Bengali, Gujarati, Punjabi, Kannada, Malayalam, Odia, Tamil, Telugu, Khmer, Sinhala, Amharic and Burmese, in this order: `fonts-lohit-beng-bengali`, `fonts-lohit-gujr`, `fonts-lohit-guru`, `fonts-lohit-knda`, `fonts-lohit-mlym`, `fonts-lohit-orya`, `fonts-lohit-taml`, `fonts-lohit-telu`, `fonts-khmeros`, `fonts-lklug-sinhala`, `fonts-sil-abyssinica`, `fonts-sil-padauk`. Add `fonts-noto-color-emoji` for emoji. Add `librsvg2-bin` to send a PDF beside each new slide deck; without it, or without a font for some of its text, only the PowerPoint file is sent.
 
 For source development in WSL, keep the checkout and `data` directory in the Linux filesystem (for example, `~/rakazo`), and run `pnpm dev` as your normal user. The host-run supervisor matches bot container UID/GID to that user. If Docker Desktop container IPs are unreachable, set `SANDBOX_CONTROL_VIA_LOOPBACK=true` in `.env`; this publishes the token-protected control service on a random loopback port. Leave this unset for the Compose-hosted supervisor.
 
