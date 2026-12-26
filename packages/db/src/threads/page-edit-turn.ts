@@ -55,10 +55,7 @@ const ownRequest = () => null;
 const delegated = (_client: Client, run: Run) => run.delegatedFromRunId ?? undefined;
 
 /** How each kind of turn leads back to the one that asked for it. */
-export const TURN_ORIGINS: Record<
-  RunTrigger,
-  (client: Client, run: Run) => Origin | Promise<Origin>
-> = {
+const TURN_ORIGINS: Record<RunTrigger, (client: Client, run: Run) => Origin | Promise<Origin>> = {
   user: cardRun,
   follow_up: cardRun,
   helper: delegated,

@@ -1,5 +1,5 @@
 import { turnPageEdit } from "@rakazo/db";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import {
   FakePaymentWallet,
   fakeJobs,
@@ -8,20 +8,22 @@ import {
 import { pollPurchase } from "../../../payments/purchase-poll.js";
 import { executePurchaseTool } from "../../../payments/purchase-service.js";
 
-vi.mock("../../../payments/payment-wallets.js", () => ({
-  withPaymentWalletCredential: async (
-    _deps: unknown,
-    _actor: unknown,
-    fn: (credential: { secret: string; refreshAt: null }) => Promise<unknown>,
-  ) => fn({ secret: "credential", refreshAt: null }),
-}));
-
 it("limits the turn a decided purchase wakes to the comments that led to it", async () => {
   const where = { spaceId: "space-1", userId: "user-1" };
   const db = fakePurchasePrisma({ ...where, botId: "bot-1", threadId: "thread-1" });
   const wallet = new FakePaymentWallet();
   const { jobs } = fakeJobs();
-  const deps = { prisma: db.prisma, secretStore: {} as never, jobs, paymentWallet: wallet };
+  const connected = { ...where, provider: wallet.describe().id, status: "connected" };
+  const deps = {
+    prisma: Object.assign(db.prisma, {
+      paymentWallet: {
+        findUnique: async () => ({ ...connected, ciphertext: "ref", refreshAt: null }),
+      },
+    }),
+    secretStore: { load: async () => JSON.stringify({ secret: "credential" }) } as never,
+    jobs,
+    paymentWallet: wallet,
+  };
   const operationId = "asking-run:request_purchase:0";
   await executePurchaseTool(
     deps,

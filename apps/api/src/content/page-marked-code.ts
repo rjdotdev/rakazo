@@ -31,7 +31,7 @@ export function markedPageCode(version: { id: string; source: string }) {
   // Large pages take a while and share one thread with every request, so versions are made one
   // after the other, with room for other requests between the steps.
   const made = last.then(() => make(version.source));
-  last = made.catch(() => {});
+  last = Promise.allSettled([made]);
   const entry: Kept = { made, size: 0 };
   kept.set(version.id, entry);
   made.then(
