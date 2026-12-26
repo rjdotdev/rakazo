@@ -131,6 +131,16 @@ export class ConnectorRegistry implements ConnectorProvider {
     return scoped.provider.computerFiles?.(scoped.call, scoped.context);
   }
 
+  async emailContext(
+    call: ConnectorCall,
+    context: AdapterContext,
+    allows: (tool: string) => boolean,
+  ) {
+    const scoped = this.scoped(call, context);
+    if (scoped.error !== undefined) throw new Error(scoped.error);
+    return scoped.provider.emailContext?.(scoped.call, scoped.context, allows);
+  }
+
   async resolveCall(
     call: ConnectorCall,
     context: AdapterContext,

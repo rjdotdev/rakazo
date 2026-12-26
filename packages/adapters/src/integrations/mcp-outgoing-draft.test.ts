@@ -40,11 +40,22 @@ describe("mcpOutgoingDraft via mcpToolFields", () => {
       defaults: { cc: [], bcc: [], attachments: [] },
       preservedKeys: ["replyThreadId", "replyToMessageId", "includeSignature"],
       extras: {
+        cc: "cc",
         bcc: "bcc",
         files: { key: "attachments", from: "arguments" },
         signature: "includeSignature",
       },
     });
+  });
+
+  it("recognizes the reply tool of Google's own server only", () => {
+    const reply = tool("reply", { messageId: { type: "string" }, body: { type: "string" } });
+    expect(mcpToolFields(reply, "https://gmailmcp.googleapis.com/mcp/v1").outgoingDraft).toEqual({
+      kind: "reply",
+      source: "Gmail",
+      conversation: "messageId",
+    });
+    expect(mcpToolFields(reply, "https://mcp.example.test/mcp").outgoingDraft).toBeUndefined();
   });
 
   it("recognizes self-hosted / stdio email MCP tools and Resend MCP", () => {

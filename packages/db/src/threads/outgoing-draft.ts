@@ -34,6 +34,7 @@ const sameList = (left: unknown, right: unknown) => JSON.stringify(left) === JSO
 /** Whether the answer names all the card showed, which an app that hid some of it cannot do. */
 function repeatsCard(draft: OutgoingDraft, answer: z.infer<typeof OutgoingDraftAnswer>) {
   return (
+    Boolean(draft.cc) === Boolean(answer.cc) &&
     Boolean(draft.bcc) === Boolean(answer.bcc) &&
     sameList(
       draft.files?.map(({ hash }) => hash),
@@ -58,7 +59,10 @@ export function editOutgoingDraft(
   const answered = submitted?.outgoingDraft;
   if (!answered || answered.kind !== draft.values.kind) return undefined;
   if (!repeatsCard(draft, submitted)) return undefined;
-  const { bcc, signature } = submitted;
+  // Without a key for it, a subject the person typed would be lost.
+  if (answered.kind === "email" && !draft.keys.subject && answered.subject) return undefined;
+  const { cc, bcc } = submitted;
+  const signature = submitted.signature === false ? undefined : draft.signature;
   // The card edits a post's words, never which post it answers.
   const values = answered.kind === "post" ? { ...draft.values, body: answered.body } : answered;
   const fields = fieldValues(draft, draft.values);
@@ -84,13 +88,15 @@ export function editOutgoingDraft(
       })
     )
       return undefined;
-    const { bcc: bccKey, signature: signatureKey } = draft.keys;
+    const { cc: ccKey, bcc: bccKey, signature: signatureKey } = draft.keys;
+    if (ccKey && !sameList(original[ccKey], draft.cc)) return undefined;
     if (bccKey && !sameList(original[bccKey], draft.bcc)) return undefined;
     const updated: Record<string, unknown> = {
       ...original,
       ...edited,
+      ...(ccKey ? { [ccKey]: cc } : {}),
       ...(bccKey ? { [bccKey]: bcc } : {}),
-      ...(signatureKey ? { [signatureKey]: signature !== false } : {}),
+      ...(signatureKey ? { [signatureKey]: signature === true } : {}),
     };
     if (toKey && toWasArray) updated[toKey] = [edited[toKey]];
     if (bodyWasOmitted && values.body === "") delete updated[draft.keys.body];
@@ -102,13 +108,15 @@ export function editOutgoingDraft(
   if (!Array.isArray(effect.request)) {
     const args = readJsonColumn(JsonObject, effect.request, column, "reject");
     const request = edit(args);
-    return request ? { values, bcc, request } : undefined;
+    return request ? { values, cc, bcc, signature, request } : undefined;
   }
   const bound = BoundRequest.safeParse(effect.request);
   if (bound.success) {
     const [marker, tag, payload] = bound.data;
     const args = edit(payload.args);
-    return args ? { values, bcc, request: [marker, tag, { ...payload, args }] } : undefined;
+    return args
+      ? { values, cc, bcc, signature, request: [marker, tag, { ...payload, args }] }
+      : undefined;
   }
   const [marker, tool, wrapper, ...route] = readJsonColumn(
     CatalogRequest,
@@ -118,6 +126,12 @@ export function editOutgoingDraft(
   );
   const args = edit(wrapper.arguments);
   return args
-    ? { values, bcc, request: [marker, tool, { ...wrapper, arguments: args }, ...route] }
+    ? {
+        values,
+        cc,
+        bcc,
+        signature,
+        request: [marker, tool, { ...wrapper, arguments: args }, ...route],
+      }
     : undefined;
 }

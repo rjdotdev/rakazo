@@ -26,7 +26,11 @@ import {
   settledApprovalTitle,
   toggleAskChoice,
 } from "@rakazo/core";
-import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
+import {
+  allowEverySiteLabel,
+  alwaysAllowActionLabel,
+  expiredApprovalLabel,
+} from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
@@ -54,6 +58,7 @@ import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
+import { AnsweredEmail, EmailSignature } from "./EmailContextView";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -357,7 +362,7 @@ function PromptAskCard({
   if (isSettledApprovalBlock(block, answered)) {
     const accepted = isApprovalAccepted(block, displayedAnswer);
     const statusLabel = block.expired
-      ? t`Expired`
+      ? expiredApprovalLabel(displayedAnswer)
       : formatAnsweredState(
           displayedAnswer,
           true,
@@ -595,6 +600,12 @@ function PromptAskCard({
             {block.detail}
           </pre>
         )
+      ) : null}
+      {block.emailContext?.signature ? (
+        <EmailSignature signature={block.emailContext.signature} />
+      ) : null}
+      {block.emailContext?.answered ? (
+        <AnsweredEmail answered={block.emailContext.answered} />
       ) : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form

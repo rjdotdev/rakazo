@@ -215,13 +215,8 @@ describe("buildApprovalAskBlock", () => {
           subject: "Re: Intro",
           body: "Book here",
         },
-        replySubject: "Re: Intro",
       },
     });
-    const email = { to: "sam@example.test", subject: "Intro", body: "Hi" };
-    expect(
-      buildApprovalAskBlock("effect", "mcp__gmail__send_message", email, [], options),
-    ).not.toHaveProperty("outgoingDraft.replySubject");
     const withFiles = (files: string[]) =>
       buildApprovalAskBlock(
         "effect",
@@ -253,12 +248,30 @@ describe("buildApprovalAskBlock", () => {
   });
 
   it("shows an email reply without its conversation's id", () => {
-    const args = { thread_id: "19bf77729bcb3a44", message_body: "Tuesday works." };
+    const args = { message_id: "19bf77729bcb3a44", comment: "Tuesday works." };
+    const emailContext = { answered: { subject: "Lunch" } };
+    const block = buildApprovalAskBlock("effect", "OUTLOOK_REPLY_EMAIL", args, [], {
+      outgoingDraft: composioOutgoingDraft("OUTLOOK_REPLY_EMAIL"),
+      allowOutgoingDraft: true,
+      emailContext,
+    });
+    expect(block).toMatchObject({ detail: "Comment: Tuesday works.", emailContext });
+  });
+
+  it("drafts a Gmail thread reply without a subject field", () => {
+    const args = {
+      ...{ thread_id: "19bf77729bcb3a44", recipient_email: "sam@example.test" },
+      message_body: "Tuesday works.",
+    };
     const block = buildApprovalAskBlock("effect", "GMAIL_REPLY_TO_THREAD", args, [], {
       outgoingDraft: composioOutgoingDraft("GMAIL_REPLY_TO_THREAD"),
       allowOutgoingDraft: true,
     });
-    expect(block).toMatchObject({ detail: "Message body: Tuesday works." });
+    expect(block).toMatchObject({
+      outgoingDraft: { values: { to: "sam@example.test", subject: "", body: "Tuesday works." } },
+    });
+    expect(block).not.toHaveProperty("outgoingDraft.keys.subject");
+    expect(JSON.stringify(block)).not.toContain("19bf77729bcb3a44");
   });
 
   it("drafts a public post or reply with no recipient and keeps other post options on the full card", () => {

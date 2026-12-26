@@ -45,7 +45,7 @@ function client() {
 describe("composio file inputs", () => {
   it("uploads a file from the bot's computer in a batched call and passes its key", async () => {
     const sdk = client();
-    const prepare = composioFileInputs(async () => sdk);
+    const { prepare } = composioFileInputs(async () => sdk);
     const read = vi.fn(async (path: string) => ({
       name: path.split("/").pop() ?? path,
       mimeType: "application/pdf",
@@ -81,7 +81,7 @@ describe("composio file inputs", () => {
 
   it("passes a file the provider already holds through unchanged", async () => {
     const sdk = client();
-    const prepare = composioFileInputs(async () => sdk);
+    const { prepare } = composioFileInputs(async () => sdk);
     const held = { name: "a.pdf", mimetype: "application/pdf", s3key: "uploads/a.pdf" };
 
     const prepared = await prepare("DRIVE_UPLOAD", { file: held }, context(vi.fn()));
@@ -99,12 +99,57 @@ describe("composio file inputs", () => {
         properties: { content: { anyOf: [{ type: "string" }, fileInput] } },
       },
     });
-    const prepare = composioFileInputs(async () => sdk);
+    const { prepare } = composioFileInputs(async () => sdk);
 
     const prepared = await prepare("DRIVE_WRITE", { content: "notes.txt" }, context(vi.fn()));
 
     expect(prepared).toEqual({ content: "notes.txt" });
     expect(sdk.files.upload).not.toHaveBeenCalled();
+  });
+
+  it("lists exactly the files it would upload, each with its field", async () => {
+    const sdk = client();
+    sdk.tools.getRawComposioToolBySlug.mockResolvedValue({
+      toolkit: { slug: "drive" },
+      inputParameters: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          cover: { anyOf: [fileInput, { type: "null" }] },
+          note: { anyOf: [{ type: "string" }, fileInput] },
+          parts: {
+            type: "array",
+            items: { type: "object", properties: { file: fileInput, name: { type: "string" } } },
+          },
+          files: { oneOf: [fileInput, { type: "array", items: fileInput }] },
+        },
+      },
+    });
+    const { list, prepare } = composioFileInputs(async () => sdk);
+    const args = {
+      title: "title.txt",
+      cover: "cover.png",
+      note: "note.txt",
+      parts: [{ file: "a.pdf", name: "a" }, { file: "b.pdf" }],
+      files: ["c.pdf", "d.pdf"],
+    };
+    const read = vi.fn(async (path: string) => ({
+      name: path,
+      mimeType: "application/pdf",
+      content: new Uint8Array([1]),
+    }));
+    const call = { tools: [{ tool_slug: "DRIVE_UPLOAD", arguments: args }] };
+    const listed = await list(COMPOSIO_MULTI_EXECUTE_TOOL, call, context().signal);
+    expect(sdk.files.upload).not.toHaveBeenCalled();
+    await prepare(COMPOSIO_MULTI_EXECUTE_TOOL, call, context(read));
+    expect(listed).toEqual([
+      { path: "cover.png", field: "cover" },
+      { path: "a.pdf", field: "parts.file" },
+      { path: "b.pdf", field: "parts.file" },
+      { path: "c.pdf", field: "files" },
+      { path: "d.pdf", field: "files" },
+    ]);
+    expect(read.mock.calls.map(([path]) => path)).toEqual(listed.map(({ path }) => path));
   });
 
   it("shows a file input to the model as a path on its computer", () => {

@@ -1,44 +1,66 @@
 import { createHash } from "node:crypto";
-import type { ComputerFile, OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
+import type { ComputerFile, ConnectorTool, MailboxFacts } from "@rakazo/adapter-kit";
 import type { OutgoingDraftFile } from "@rakazo/contracts";
-import { isRecord, markHiddenCharacters } from "@rakazo/core";
+import {
+  connectorKindFromToolName,
+  connectorToolApprovalIdentity,
+  isRecord,
+  markHiddenCharacters,
+  resolveActionApprovalForTools,
+} from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
   describedActions,
   outgoingDraftTarget,
   previewOutgoingDraft,
 } from "../../approvals/approval-ask.js";
+import { withAllowedConnections } from "../../integrations/connection-context.js";
+import { shownEmailContext, statedMailboxFacts } from "../../integrations/email-context.js";
 import type { RunContext } from "../assembly/run-context.js";
 import type { readCallFiles } from "../files/approved-files.js";
 import type { ToolCall } from "./run-tool-gate.js";
 
 const DRAFT_FILES_MAX_BYTES = 50 * 1024 * 1024;
 
+/** For all reads of one card together, so a slow mailbox never holds it back. */
+const MAILBOX_READ_MS = 4_000;
+
 /**
- * Completes the card of a call that is about to ask with the files it sends. Returns an error in
- * place of a card when one of them cannot be sent. Only an email that needs the full card still
- * gets it then, and the card says which file is missing.
+ * Completes the card of a call that is about to ask: the files it sends and, for an email, what
+ * its mailbox adds. Returns an error in place of a card when a file cannot be sent. Only an email
+ * that needs the full card still gets it then, and the card says which file is missing.
  */
 export async function fillCard(
   ctx: RunContext,
   call: ToolCall,
   card: ApprovalCardOptions,
   { files, error }: Awaited<ReturnType<typeof readCallFiles>>,
+  tool: ConnectorTool | undefined,
 ): Promise<ApprovalCardOptions | { error: string }> {
-  const filled: ApprovalCardOptions = { ...card, files };
   const draft = call.connectorCall.fileArguments?.length
     ? undefined
     : draftAttachments(card, call.args, ctx.secrets);
   if (error && (draft ? draft.attached.length : !isEmail(card, call))) return { error };
+  const facts = await mailboxFacts(ctx, call, card, tool);
+  const filled: ApprovalCardOptions = {
+    ...card,
+    files,
+    ...(facts?.signature === undefined
+      ? {}
+      : { draftFacts: { signature: facts.signature !== null } }),
+    ...(facts ? { emailContext: shownEmailContext(facts, ctx.secrets) } : {}),
+  };
   if (!draft?.attached.length) return filled;
   if (draft.from === "arguments") {
     const contents = draft.attached.map(inlineFile);
     if (contents.every((file) => file !== undefined))
-      filled.draftFacts = { files: contents.map(draftFile) };
+      filled.draftFacts = { ...filled.draftFacts, files: contents.map(draftFile) };
   } else if (files.length === draft.attached.length) {
     if (files.reduce((total, { size }) => total + size, 0) > DRAFT_FILES_MAX_BYTES)
       return { error: "The attached files are too large to send together." };
     filled.draftFacts = {
+      ...filled.draftFacts,
       files: files.map(({ name, size, hash }) => ({
         name: markHiddenCharacters(name),
         size,
@@ -49,6 +71,65 @@ export async function fillCard(
   return filled;
 }
 
+/** Undefined unless the call sends one email in the owner's own chat, where only they see it. */
+async function mailboxFacts(
+  ctx: RunContext,
+  call: ToolCall,
+  card: ApprovalCardOptions,
+  tool: ConnectorTool | undefined,
+): Promise<MailboxFacts | undefined> {
+  const target = card.allowOutgoingDraft ? outgoingDraftTarget(card, call.args) : undefined;
+  if (!target || (target.descriptor.kind !== "email" && target.descriptor.kind !== "reply"))
+    return undefined;
+  const stated = statedMailboxFacts(
+    target.descriptor,
+    target.args,
+    target.batch ? undefined : tool?.inputSchema,
+  );
+  const { connector, prisma } = ctx.deps;
+  if (!connector?.emailContext) return stated;
+  const { signal } = ctx.context;
+  const read = await bestEffort(
+    "read what a mailbox adds to an email",
+    (async () => {
+      const allows = await readsAllowed(ctx, call, card);
+      const context = await withAllowedConnections(prisma, ctx.context);
+      return connector.emailContext!(
+        { ...call.connectorCall, args: call.args },
+        { ...context, signal: AbortSignal.any([signal, AbortSignal.timeout(MAILBOX_READ_MS)]) },
+        allows,
+      );
+    })(),
+    signal,
+  );
+  signal.throwIfAborted();
+  return { ...stated, ...read };
+}
+
+/** A read the person set to ask or block is not made for a card. */
+async function readsAllowed(ctx: RunContext, call: ToolCall, { batch }: ApprovalCardOptions) {
+  const rules = await ctx.trust.loadApprovalRules();
+  const providers = ctx.tools.connectedPlugins.map(({ provider }) => provider);
+  const { tool, route } = call.connectorCall;
+  return (read: string) => {
+    if (!route || !tool.includes(route.toolName)) return false;
+    const { name, aliases } = connectorToolApprovalIdentity(tool.replace(route.toolName, read), {
+      ...route,
+      toolName: read,
+    });
+    const connectorKind = connectorKindFromToolName(name, providers);
+    return (
+      resolveActionApprovalForTools({
+        tools: [{ name, aliases, connectorKind, readOnly: true, vettedRead: true }],
+        wrapper: batch
+          ? { name: tool, connectorKind: connectorKindFromToolName(tool, providers) }
+          : undefined,
+        rules,
+      }).decision === "allow"
+    );
+  };
+}
+
 /** What an email attaches when all else it says fits the draft card. */
 function draftAttachments(
   card: ApprovalCardOptions,
@@ -56,17 +137,15 @@ function draftAttachments(
   secrets: string[],
 ) {
   const target = card.allowOutgoingDraft ? outgoingDraftTarget(card, callArgs) : undefined;
-  if (!target || target.descriptor.kind === "reply") return undefined;
+  if (!target || target.descriptor.kind === "post" || target.descriptor.kind === "reply")
+    return undefined;
   const { descriptor, args } = target;
-  const from = extrasOf(descriptor)?.files;
+  const from = target.descriptor.extras?.files;
   const { [from?.key ?? ""]: value, ...others } = args;
   if (!previewOutgoingDraft(descriptor, others, secrets, { signature: true })) return undefined;
   const attached: unknown[] = Array.isArray(value) ? value : value == null ? [] : [value];
   return { attached, from: from?.from };
 }
-
-const extrasOf = (descriptor: OutgoingDraftDescriptor) =>
-  descriptor.kind === "post" ? undefined : descriptor.extras;
 
 const isEmail = (card: ApprovalCardOptions, { args, connectorCall }: ToolCall) =>
   !connectorCall.fileArguments?.length &&

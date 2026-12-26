@@ -1,4 +1,4 @@
-import type { ConnectionCatalogItem } from "@rakazo/contracts";
+import type { ConnectionCatalogItem, EmailContext } from "@rakazo/contracts";
 import type { AdapterContext, AdapterDescriptor } from "./types.js";
 
 export interface ConnectorTool {
@@ -43,7 +43,8 @@ export type OutgoingDraftDescriptor = {
       recipientAlias?: string;
       /** Email arguments the card shows beside the text; an email using others keeps the full card. */
       extras?: {
-        /** A plain list of addresses. */
+        /** Plain lists of addresses. */
+        cc?: string;
         bcc?: string;
         /** One file or a list: paths on the bot's computer, or contents inside the arguments. */
         files?: { key: string; from: "computer" | "arguments" };
@@ -52,11 +53,10 @@ export type OutgoingDraftDescriptor = {
       };
     }
   | {
-      /** An email reply that names no subject. It keeps the full approval card. */
+      /** An email reply whose recipient only the mailbox knows. It keeps the full approval card. */
       kind: "reply";
       /** The argument with the conversation's id, which means nothing to the person. */
       conversation: string;
-      extras: { files: { key: string; from: "computer" } };
     }
   | {
       kind: "post";
@@ -85,8 +85,6 @@ export interface ToolBatch {
     resolve: (paths: readonly string[], signal: AbortSignal) => Promise<object | undefined>;
   };
   outgoingDrafts?: Readonly<Record<string, OutgoingDraftDescriptor>>;
-  /** Looks up an action's own input schema, for the defaults its arguments leave out. */
-  inputSchema?: (action: string, signal: AbortSignal) => Promise<unknown>;
 }
 
 export interface ConnectorRoute {
@@ -148,6 +146,11 @@ export interface ComputerFiles {
   maxTotalBytes?: number;
 }
 
+/** What a mailbox says about an email. `signature` is null when it will add none. */
+export type MailboxFacts = Omit<EmailContext, "signature"> & {
+  signature?: EmailContext["signature"] | null;
+};
+
 export interface ConnectorCapabilities {
   discover: boolean;
   oauth: boolean;
@@ -177,6 +180,16 @@ export interface ConnectorProvider {
   ): Promise<ReadonlySet<string>>;
   /** The files this call would send, once access to its connection is confirmed. */
   computerFiles?(call: ConnectorCall, context: AdapterContext): Promise<ComputerFiles | undefined>;
+  /**
+   * Reads what the person's own mailbox adds to the one email a call sends. `allows` says whether
+   * their rules let a read run. A read that fails, or is still going when the signal fires, is
+   * left out.
+   */
+  emailContext?(
+    call: ConnectorCall,
+    context: AdapterContext,
+    allows: (tool: string) => boolean,
+  ): Promise<MailboxFacts | undefined>;
   /** Release run-scoped state (open sessions) of a run that ended for good on
    * this worker. A run that ended elsewhere is bounded by the provider itself. */
   endRun?(runId: string): void;

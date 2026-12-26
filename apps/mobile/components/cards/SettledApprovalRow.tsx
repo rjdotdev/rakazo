@@ -6,6 +6,7 @@ import {
   selectedAskActionLabel,
   settledApprovalTitle,
 } from "@rakazo/core";
+import { expiredApprovalLabel } from "@rakazo/i18n/approval-action";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -52,7 +53,7 @@ export function SettledApprovalRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const title = settledApprovalTitle(askBlock.text);
-  const label = askBlock.expired ? t`Expired` : statusLabel;
+  const label = askBlock.expired ? expiredApprovalLabel(askBlock.answer) : statusLabel;
   const accepted = isApprovalAccepted(askBlock, askBlock.answer);
   const row = (
     <View

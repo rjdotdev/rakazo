@@ -57,12 +57,25 @@ export function emailApprovalContent(detail: string, expanded: boolean) {
   const separator = detail.indexOf("\n\n");
   const subject = separator < 0 ? "" : detail.slice(0, separator);
   const body = separator < 0 ? detail : detail.slice(separator + 2);
-  const preview = body
-    .split("\n", 9)
-    .slice(0, 8)
+  const { text, long } = textPreview(body, expanded, { lines: 8, length: 600 });
+  return { subject, body: text, long };
+}
+
+/** The email a reply answers: its first lines, or all of it. */
+export function answeredEmailText(text: string, expanded: boolean) {
+  return textPreview(text, expanded, { lines: 3, length: 240 });
+}
+
+function textPreview(
+  text: string,
+  expanded: boolean,
+  { lines, length }: { lines: number; length: number },
+) {
+  const preview = text
+    .split("\n", lines)
     .join("\n")
-    .slice(0, 600)
+    .slice(0, length)
     .replace(/[\uD800-\uDBFF]$/, "");
-  const long = preview.length < body.length;
-  return { subject, body: long && !expanded ? preview.trimEnd() + "…" : body, long };
+  const long = preview.length < text.length;
+  return { text: long && !expanded ? preview.trimEnd() + "…" : text, long };
 }

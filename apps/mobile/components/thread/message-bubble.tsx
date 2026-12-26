@@ -45,6 +45,7 @@ import { AskReceiptView } from "../cards/ask-receipt";
 import { ChoiceCard } from "../cards/ChoiceCard";
 import { ComputerCard } from "../cards/ComputerCard";
 import { ChangeUndo, isUndoableChange } from "../cards/change-undo";
+import { AnsweredEmail, EmailSignature } from "../cards/email-context-view";
 import { FeedbackReceiptCard } from "../cards/feedback-receipt-card";
 import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
@@ -566,6 +567,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   >
                     {askBlock.detail}
                   </Text>
+                ) : null}
+                {askBlock.emailContext?.signature ? (
+                  <EmailSignature signature={askBlock.emailContext.signature} />
+                ) : null}
+                {askBlock.emailContext?.answered ? (
+                  <AnsweredEmail answered={askBlock.emailContext.answered} />
                 ) : null}
                 {question && (answered || canAnswer) ? (
                   <AskActions

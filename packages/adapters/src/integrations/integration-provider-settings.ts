@@ -408,6 +408,16 @@ class ConfiguredIntegrationProvider implements ManagedConnectorProvider {
   async *execute(call: ConnectorCall, context: AdapterContext) {
     yield* (await this.required()).execute(call, context);
   }
+  async computerFiles(call: ConnectorCall, context: AdapterContext) {
+    return (await this.required()).computerFiles?.(call, context);
+  }
+  async emailContext(
+    call: ConnectorCall,
+    context: AdapterContext,
+    allows: (tool: string) => boolean,
+  ) {
+    return (await this.required()).emailContext?.(call, context, allows);
+  }
   async declaredReads(call: ConnectorCall, actions: readonly string[], context: AdapterContext) {
     return (await (await this.resolve())?.declaredReads?.(call, actions, context)) ?? new Set();
   }

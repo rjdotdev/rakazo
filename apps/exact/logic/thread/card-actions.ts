@@ -1,4 +1,4 @@
-import type { MessageBlock } from "@rakazo/contracts";
+import type { MessageBlock, OutgoingDraft } from "@rakazo/contracts";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
   appConnectedInput,
@@ -7,7 +7,8 @@ import {
   isPendingTakeoverComputer,
   MCP_PRESET_CONNECTOR_ID,
   OutgoingDraftValues,
-  outgoingDraftAnswer,
+  outgoingDraftExtras,
+  outgoingDraftSubmission,
   takeoverComputerSettledState,
 } from "@rakazo/core/thread-cards";
 import type { Store } from "../../app.contract.d.ts";
@@ -38,13 +39,19 @@ type Card = {
   threadId: string;
 };
 
-/** The draft as the card's fields hold it: to (not a post's), then subject (an email's), then the message. */
-function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: readonly string[]) {
-  const kind = block.outgoingDraft?.values.kind;
+/** The draft as the card's fields hold it: to (not a post's), then subject (an email's that has one), then the message. */
+function editedDraft(draft: OutgoingDraft, values: readonly string[]) {
+  const { kind } = draft.values;
+  const hasSubject = Boolean(draft.keys.subject);
   const [to = "", ...rest] = values.map((value) => value.trim());
   const parsed = OutgoingDraftValues.safeParse(
     kind === "email"
-      ? { kind, to, subject: rest[0] ?? "", body: values[2] ?? "" }
+      ? {
+          kind,
+          to,
+          subject: hasSubject ? (rest[0] ?? "") : "",
+          body: values[hasSubject ? 2 : 1] ?? "",
+        }
       : kind === "post"
         ? { kind, body: values[0] ?? "" }
         : { kind: "message", to, body: values[1] ?? "" },
@@ -60,13 +67,21 @@ function editedDraft(block: Extract<MessageBlock, { kind: "ask" }>, values: read
   return parsed.data;
 }
 
-/** Both conversation types submit the same edited draft to the server. */
+/** Both conversation types submit the same edited draft, repeating what else the card showed. */
 export function draftAnswer(
   block: Extract<MessageBlock, { kind: "ask" }>,
   optionId: string,
   values: readonly string[],
 ): string {
-  return optionId === DISCARD ? DISCARD : outgoingDraftAnswer(editedDraft(block, values));
+  const { outgoingDraft: draft } = block;
+  if (optionId === DISCARD || !draft) return DISCARD;
+  const answer = outgoingDraftSubmission(
+    draft,
+    editedDraft(draft, values),
+    outgoingDraftExtras(draft),
+  );
+  if (!answer) throw new Refusal("This draft can’t be sent from here.");
+  return answer;
 }
 
 /**

@@ -1,40 +1,44 @@
 import type { ConnectorTool, OutgoingDraftDescriptor, ToolBatch } from "@rakazo/adapter-kit";
 
 export const COMPOSIO_MULTI_EXECUTE_TOOL = "COMPOSIO_MULTI_EXECUTE_TOOL";
+const gmailExtras = {
+  cc: "cc",
+  bcc: "bcc",
+  files: { key: "attachment", from: "computer" },
+  signature: "include_signature",
+} as const;
 const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
   GMAIL_SEND_EMAIL: {
     kind: "email",
     source: "Gmail",
     keys: { to: "recipient_email", subject: "subject", body: "body" },
-    defaults: { user_id: "me", is_html: false, cc: [] },
+    defaults: { user_id: "me", is_html: false },
     preservedKeys: ["thread_id"],
     recipientAlias: "to",
-    extras: {
-      bcc: "bcc",
-      files: { key: "attachment", from: "computer" },
-      signature: "include_signature",
-    },
+    extras: gmailExtras,
+  },
+  GMAIL_REPLY_TO_THREAD: {
+    kind: "email",
+    source: "Gmail",
+    keys: { to: "recipient_email", body: "message_body" },
+    defaults: { user_id: "me", is_html: false, extra_recipients: [] },
+    preservedKeys: ["thread_id", "timezone"],
+    extras: gmailExtras,
   },
   OUTLOOK_SEND_EMAIL: {
     kind: "email",
     source: "Outlook",
     keys: { to: "to_email", subject: "subject", body: "body" },
-    defaults: { user_id: "me", is_html: false, cc_emails: [], attachment: [] },
+    defaults: { user_id: "me", is_html: false, attachment: [] },
     recipientAlias: "to",
-    extras: { bcc: "bcc_emails", files: { key: "attachment", from: "computer" } },
+    extras: {
+      cc: "cc_emails",
+      bcc: "bcc_emails",
+      files: { key: "attachment", from: "computer" },
+    },
   },
-  GMAIL_REPLY_TO_THREAD: {
-    kind: "reply",
-    source: "Gmail",
-    conversation: "thread_id",
-    extras: { files: { key: "attachment", from: "computer" } },
-  },
-  OUTLOOK_REPLY_EMAIL: {
-    kind: "reply",
-    source: "Outlook",
-    conversation: "message_id",
-    extras: { files: { key: "attachment", from: "computer" } },
-  },
+  OUTLOOK_REPLY_EMAIL: { kind: "reply", source: "Outlook", conversation: "message_id" },
+  OUTLOOK_REPLY_ALL: { kind: "reply", source: "Outlook", conversation: "message_id" },
   SLACK_SEND_MESSAGE: {
     kind: "message",
     source: "Slack",

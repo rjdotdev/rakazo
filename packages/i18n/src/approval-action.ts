@@ -18,6 +18,11 @@ export function alwaysAllowActionLabel(label: string, site?: string): string {
   return t`Always allow this tool`;
 }
 
+/** A closed card. One the person approved is closed only when what it approved was not sent. */
+export function expiredApprovalLabel(answer: string | undefined): string {
+  return answer && answer !== "deny" ? t`Expired, not sent` : t`Expired`;
+}
+
 /** The approval answer that saves an Always allow for every site. */
 export function allowEverySiteLabel(): string {
   return t`Allow every site`;

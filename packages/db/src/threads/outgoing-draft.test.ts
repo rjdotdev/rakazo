@@ -184,30 +184,39 @@ describe("editOutgoingDraft", () => {
     ).toBeUndefined();
   });
 
-  describe("with a Bcc, files and a signature", () => {
+  describe("with a Cc, Bcc, files and a signature", () => {
     const hash = "a".repeat(64);
     const full = {
       ...draft,
-      keys: { ...draft.keys, bcc: "bcc", signature: "include_signature" },
+      keys: { ...draft.keys, cc: "cc", bcc: "bcc", signature: "include_signature" },
+      cc: ["boss@example.test"],
       bcc: ["books@example.test"],
       files: [{ name: "q4.pdf", size: 3, hash }],
       signature: true,
     } satisfies OutgoingDraft;
     const effect = {
       id: "effect",
-      request: { ...args, bcc: ["books@example.test"], attachment: "q4.pdf" },
+      request: {
+        ...args,
+        cc: ["boss@example.test"],
+        bcc: ["books@example.test"],
+        attachment: "q4.pdf",
+      },
     };
-    const send = (extras: { bcc: string; signature: boolean }) =>
-      outgoingDraftSubmission(full, values, extras);
+    const send = (extras: { cc?: string; bcc: string; signature: boolean }) =>
+      outgoingDraftSubmission(full, values, { cc: "boss@example.test", ...extras });
     const edit = (answer: string, card: OutgoingDraft = full) =>
       editOutgoingDraft(effect, card, answer);
 
     it("stores the edited or emptied Bcc and a kept signature", () => {
       expect(edit(send({ bcc: "a@example.test; b@example.test", signature: true })!)).toEqual({
         values,
+        cc: ["boss@example.test"],
         bcc: ["a@example.test", "b@example.test"],
+        signature: true,
         request: {
           ...edited,
+          cc: ["boss@example.test"],
           bcc: ["a@example.test", "b@example.test"],
           attachment: "q4.pdf",
           include_signature: true,
@@ -215,19 +224,27 @@ describe("editOutgoingDraft", () => {
       });
       expect(edit(send({ bcc: " ", signature: true })!)?.request).toMatchObject({ bcc: [] });
       expect(send({ bcc: "not-an-address", signature: true })).toBeUndefined();
+      const cc = edit(send({ cc: "kim@example.test", bcc: "", signature: true })!);
+      expect(cc).toMatchObject({ cc: ["kim@example.test"], request: { cc: ["kim@example.test"] } });
+      expect(send({ cc: "nobody", bcc: "", signature: true })).toBeUndefined();
     });
 
     it("stores false only when the signature was shown and removed", () => {
       const answer = send({ bcc: "books@example.test", signature: false })!;
-      expect(edit(answer)?.request).toMatchObject({ include_signature: false });
+      expect(edit(answer)).toMatchObject({
+        signature: undefined,
+        request: { include_signature: false },
+      });
       expect(edit(answer, { ...full, signature: undefined })).toBeUndefined();
     });
 
     it("refuses an answer that leaves out or changes what the card showed", () => {
       const answer = JSON.parse(send({ bcc: "books@example.test", signature: true })!);
+      const { cc: _cc, ...noCc } = answer;
       const { bcc: _bcc, ...noBcc } = answer;
       const { files: _files, ...noFiles } = answer;
       for (const hidden of [
+        noCc,
         noBcc,
         noFiles,
         { ...answer, files: ["b".repeat(64)] },
@@ -245,7 +262,30 @@ describe("editOutgoingDraft", () => {
       const signed = { ...draft, keys: full.keys, signature: true } satisfies OutgoingDraft;
       expect(
         editOutgoingDraft({ id: "effect", request: args }, signed, outgoingDraftAnswer(values)),
-      ).toEqual({ values, request: { ...edited, include_signature: true } });
+      ).toEqual({ values, signature: true, request: { ...edited, include_signature: true } });
+    });
+
+    it("adds no signature when the card said the mailbox has none", () => {
+      const keys = { ...draft.keys, signature: "include_signature" };
+      const unsigned = { ...draft, keys } satisfies OutgoingDraft;
+      const request = { ...args, include_signature: true };
+      expect(
+        editOutgoingDraft({ id: "effect", request }, unsigned, outgoingDraftAnswer(values)),
+      ).toEqual({ values, request: { ...edited, include_signature: false } });
+    });
+
+    it("refuses a subject the email has no field for", () => {
+      const { subject: _subject, ...reply } = args;
+      const { subject: _key, ...keys } = draft.keys;
+      const card = { ...draft, keys, values: { ...draft.values, subject: "" } } as OutgoingDraft;
+      const answered = (subject: string) =>
+        editOutgoingDraft(
+          { id: "effect", request: reply },
+          card,
+          outgoingDraftAnswer({ ...values, subject }),
+        );
+      expect(answered("Typed in an older app")).toBeUndefined();
+      expect(answered("")?.request).not.toHaveProperty("subject");
     });
   });
 });

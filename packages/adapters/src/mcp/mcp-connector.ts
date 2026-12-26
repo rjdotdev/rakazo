@@ -23,11 +23,13 @@ import {
   redactConnectorPayload,
   sanitizeConnectorError,
 } from "../integrations/connector-safety.js";
+import { readInTime } from "../integrations/email-context.js";
 import { FileArgumentError, takeFileArguments } from "../integrations/file-arguments.js";
 import {
   fileArgumentNames,
   withFileArguments,
 } from "../integrations/file-arguments.tool-definition.js";
+import { isGmailServer } from "../integrations/mcp-outgoing-draft.js";
 import { mcpToolFields } from "../integrations/mcp-tool-metadata.js";
 import { appendToolCompletionAudit } from "../runs/turn/tool-completion-audit.js";
 import type { CatalogEntry } from "../tools/lazy-tool-catalog.js";
@@ -53,6 +55,7 @@ import {
   unavailableTool,
 } from "./mcp-connector.tool-definition.js";
 import { discoveryTiming } from "./mcp-discovery-timing.js";
+import { answeredGmail, answeredGmailRead } from "./mcp-email-context.js";
 import { mcpComputerFiles, resolveFileArguments } from "./mcp-file-arguments.js";
 import { DEFAULT_MCP_INSTALL_TIMEOUT_MS, defaultMcpPackagesRoot } from "./mcp-package-installer.js";
 import { needsMcpReauthorization, reportExpiredMcpSignIn } from "./mcp-reconnect-card.js";
@@ -590,6 +593,27 @@ export class McpConnector implements ConnectorProvider {
     )
       throw new McpApprovalConnectionChanged();
     return files;
+  }
+
+  async emailContext(
+    call: ConnectorCall,
+    context: AdapterContext,
+    allows: (tool: string) => boolean,
+  ) {
+    const { route, args } = call;
+    const read = route && answeredGmailRead(route.toolName, args);
+    if (!read || !allows(read.tool)) return undefined;
+    const answered = async () => {
+      const assignment = await currentMcpAssignment(this.prisma, route.resourceId ?? "", context);
+      if (!isGmailServer(assignment?.server.endpoint)) return undefined;
+      const { tool, args } = read;
+      const request = { ...call, tool, args, route: { ...route, toolName: tool } };
+      for await (const event of this.execute(request, context))
+        if (event.type === "result") return answeredGmail(event.data);
+      return undefined;
+    };
+    const found = await readInTime(context.signal, answered());
+    return found && { answered: found };
   }
 
   async *execute(request: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {

@@ -1626,27 +1626,68 @@ it("mentions a signature to a viewer who cannot answer, until the draft is settl
   expect(container.textContent).not.toContain("signature");
 });
 
-it.each([
-  { replySubject: "Re: Intro", says: "In the conversation “Re: Intro”" },
-  { replySubject: "", says: "In an existing conversation" },
-])("says which conversation a reply joins: $says", async ({ replySubject, says }) => {
-  const outgoingDraft = {
-    source: "Gmail",
-    keys: { to: "to", subject: "subject", body: "body" },
-    values: { kind: "email" as const, to: "sam@example.test", subject: "New", body: "Hi" },
-    replySubject,
-  };
-  await act(async () =>
+const showDraft = (card: AskBlock, onAnswer: (answer: string) => Promise<unknown>) =>
+  act(async () =>
     root.render(
       <QueryClientProvider client={new QueryClient()}>
-        <OutgoingDraftCard
-          block={{ kind: "ask", text: "Gmail", status: "pending", outgoingDraft }}
-          canAnswer
-          onAnswer={async () => undefined}
-        />
+        <OutgoingDraftCard block={card} canAnswer onAnswer={onAnswer} />
       </QueryClientProvider>,
     ),
   );
+const replyAsk: AskBlock = {
+  kind: "ask",
+  text: "Gmail",
+  status: "pending",
+  outgoingDraft: {
+    source: "Gmail",
+    keys: { to: "to", body: "body", cc: "cc", signature: "include_signature" },
+    values: { kind: "email", to: "sam@example.test", subject: "", body: "Hi" },
+    cc: ["boss@example.test"],
+    signature: true,
+  },
+};
+
+it.each([
+  { subject: "Intro", says: "In reply to Intro" },
+  { subject: undefined, says: "In an existing conversation" },
+])("says which conversation a reply joins: $says", async ({ subject, says }) => {
+  await showDraft({ ...replyAsk, emailContext: { answered: { subject } } }, async () => undefined);
   expect(container.textContent).toContain("Gmail reply");
   expect(container.textContent).toContain(says);
+  expect(container.querySelector("[aria-label=Subject]")).toBeNull();
+});
+
+it("sends without the signature once it is removed, and says why a send failed", async () => {
+  const sent = deferred<void>();
+  const onAnswer = vi.fn(async (_answer: string) => sent.promise);
+  const signature = { text: "Kim\nExample Ltd" };
+  await showDraft({ ...replyAsk, emailContext: { from: "me@example.test", signature } }, onAnswer);
+  expect(container.textContent).toContain("me@example.test");
+  expect(container.textContent).toContain("Example Ltd");
+  await act(async () => button("Remove signature")!.click());
+  expect(container.textContent).not.toContain("Example Ltd");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Message");
+  await act(async () => button("Send")!.click());
+  expect(JSON.parse(onAnswer.mock.calls[0]![0])).toEqual({
+    outgoingDraft: replyAsk.outgoingDraft!.values,
+    cc: ["boss@example.test"],
+    signature: false,
+  });
+  expect(button("Sending…")!.disabled).toBe(true);
+  await act(async () => {
+    sent.reject(new Error("This run is no longer waiting."));
+    await flush();
+  });
+  expect(container.querySelector("[role=alert]")?.textContent).toContain(
+    "The email could not be sent. This run is no longer waiting.",
+  );
+  expect(button("Send")!.disabled).toBe(false);
+});
+
+it("tells an approved email that was not sent from a card nobody answered", async () => {
+  const closed = { ...replyAsk, status: "answered", expired: true } as const;
+  await showDraft({ ...closed, answer: "allow" }, async () => undefined);
+  expect(container.textContent).toContain("Expired, not sent");
+  await showDraft({ ...closed, answer: "deny" }, async () => undefined);
+  expect(container.textContent).not.toContain("not sent");
 });

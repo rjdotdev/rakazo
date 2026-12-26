@@ -6,10 +6,10 @@ import {
   outgoingDraftSubmission,
 } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
+import { outgoingDraftFailure, outgoingDraftStatus } from "@rakazo/i18n/outgoing-draft";
 import { typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { errorText } from "../../lib/api/user-error";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
@@ -17,6 +17,7 @@ import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { AnsweredEmail, EmailSignature } from "./email-context-view";
 import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 export function OutgoingDraftCard({
@@ -50,9 +51,14 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input?.answer : undefined,
   );
   const open = status === "pending";
-  const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
+  const { cc, bcc, signature } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
-  const bccInvalid = !outgoingDraftSubmission(draft, draft.values, extras);
+  const invalid = (key: "cc" | "bcc") =>
+    !outgoingDraftSubmission(draft, draft.values, {
+      ...outgoingDraftExtras(draft),
+      [key]: extras[key],
+    });
+  const { emailContext } = block;
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -70,9 +76,7 @@ export function OutgoingDraftCard({
           color={tokens.mutedForeground}
         />
         <Text style={[caption, styles.headerLabel]}>
-          {isReply || draft.replySubject !== undefined
-            ? t`${draft.source} reply`
-            : t`${draft.source} draft`}
+          {isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
         </Text>
         {replyLink ? (
           <Pressable
@@ -98,14 +102,8 @@ export function OutgoingDraftCard({
           {block.detail}
         </Text>
       ) : null}
-      {draft.replySubject === undefined ? null : (
-        <Text style={caption}>
-          {draft.replySubject
-            ? t`In the conversation “${draft.replySubject}”`
-            : t`In an existing conversation`}
-        </Text>
-      )}
-      {shown.kind === "email" ? (
+      {emailContext?.answered ? <AnsweredEmail answered={emailContext.answered} /> : null}
+      {shown.kind === "email" && draft.keys.subject ? (
         open && values.kind === "email" ? (
           <TextInput
             accessibilityLabel={t`Subject`}
@@ -120,6 +118,7 @@ export function OutgoingDraftCard({
           <Text style={subjectStyle}>{shown.subject}</Text>
         ) : null
       ) : null}
+      {emailContext?.from ? <AddressRow label={t`From`} isEmail value={emailContext.from} /> : null}
       {shown.kind === "post" || values.kind === "post" ? null : (
         <AddressRow
           label={toLabel}
@@ -130,6 +129,17 @@ export function OutgoingDraftCard({
           onChange={(to) => setValues({ ...values, to })}
         />
       )}
+      {cc || (open && draft.cc) ? (
+        <AddressRow
+          label={t`Cc`}
+          open={open}
+          editable={editable}
+          isEmail
+          value={cc}
+          invalid={invalid("cc")}
+          onChange={(cc) => setExtras({ ...extras, cc })}
+        />
+      ) : null}
       {bcc || (open && draft.bcc) ? (
         <AddressRow
           label={t`Bcc`}
@@ -137,7 +147,7 @@ export function OutgoingDraftCard({
           editable={editable}
           isEmail
           value={bcc}
-          invalid={bccInvalid}
+          invalid={invalid("bcc")}
           onChange={(bcc) => setExtras({ ...extras, bcc })}
         />
       ) : null}
@@ -155,11 +165,8 @@ export function OutgoingDraftCard({
       ) : (
         <Text style={body}>{shown.body}</Text>
       )}
-      {extras.signature && (open || status === "inactive") ? (
-        <View style={styles.signature}>
-          <Text style={[caption, styles.signatureLabel]}>
-            {t`Your Gmail signature will be added`}
-          </Text>
+      {signature && (open || status === "inactive" || emailContext?.signature?.text) ? (
+        <EmailSignature signature={emailContext?.signature}>
           {open ? (
             <NativeActionButton
               label={t`Remove signature`}
@@ -170,7 +177,7 @@ export function OutgoingDraftCard({
               onPress={() => setExtras({ ...extras, signature: false })}
             />
           ) : null}
-        </View>
+        </EmailSignature>
       ) : null}
       {draft.files?.map((file, index) => (
         <View key={`${index}:${file.hash}`} style={styles.file}>
@@ -202,18 +209,12 @@ export function OutgoingDraftCard({
         </ThreadCardActions>
       ) : (
         <Text style={caption}>
-          {status === "expired"
-            ? t`Expired`
-            : status === "discarded"
-              ? t`Discarded`
-              : status === "approved"
-                ? t`Approved`
-                : t`No longer active`}
+          {outgoingDraftStatus(status === "pending" ? "inactive" : status, block.answer)}
         </Text>
       )}
       {answer.error ? (
         <Text accessibilityRole="alert" style={{ color: tokens.destructive }}>
-          {errorText(answer.error, t`Couldn’t submit the draft`)}
+          {outgoingDraftFailure(answer.error, isEmail, answer.input?.answer)}
         </Text>
       ) : null}
     </ThreadCard>
@@ -230,12 +231,12 @@ function AddressRow({
   onChange,
 }: {
   label: string;
-  open: boolean;
-  editable: boolean;
+  open?: boolean;
+  editable?: boolean;
   isEmail: boolean;
   value: string;
   invalid?: boolean;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
 }) {
   const tokens = useMobileTokens();
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -281,8 +282,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   recipientValue: { flex: 1 },
-  signature: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
-  signatureLabel: { flexGrow: 1, flexShrink: 1 },
   file: { flexDirection: "row", alignItems: "center", gap: 8 },
   fileName: { flex: 1 },
   emailMessage: { minHeight: 72, textAlignVertical: "top" },

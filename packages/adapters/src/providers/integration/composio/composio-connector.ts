@@ -14,6 +14,7 @@ import type {
   ManagedConnectorProvider,
 } from "@rakazo/adapter-kit";
 import { ConnectorAuthUnavailableError } from "@rakazo/adapter-kit";
+import { isRecord } from "@rakazo/core";
 import { isVitestRuntime } from "@rakazo/core/node/test-runtime";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { collectPages, filterCatalog } from "../../../integrations/connector-catalog.js";
@@ -25,6 +26,7 @@ import {
   composioAccountTools,
   composioOwner,
   personalSessionConnections,
+  readAction,
   scopedAccountCallError,
 } from "./composio-account-tools.js";
 import { resolveComposioAppAction } from "./composio-app-action.js";
@@ -37,6 +39,7 @@ import {
 } from "./composio-catalog-cache.js";
 import { composioSlugKey } from "./composio-connection-state.js";
 import { personalDiscovery } from "./composio-discovery.js";
+import { composioEmailContext } from "./composio-email-context.js";
 import {
   collectLogIds,
   composioResultError,
@@ -610,12 +613,7 @@ export class ComposioConnector implements ComposioProvider {
     return asConnectorTools(tools);
   }
 
-  private readonly actionInputSchema = async (action: string, signal: AbortSignal) => {
-    const { tools } = await this.sdk();
-    return (await tools?.getRawComposioToolBySlug(action, undefined, { signal }))?.inputParameters;
-  };
-
-  private readonly prepareFileInputs = composioFileInputs(() => this.sdk());
+  private readonly fileInputs = composioFileInputs(() => this.sdk());
 
   private readonly accountTools = composioAccountTools(
     (context, app) => this.listAppTools(context, app),
@@ -633,7 +631,7 @@ export class ComposioConnector implements ComposioProvider {
         return undefined;
       }
     },
-    (tool, args, context) => this.prepareFileInputs(tool, args, context),
+    this.fileInputs,
   );
 
   async resolveCall(call: ConnectorCall, context: AdapterContext) {
@@ -650,14 +648,88 @@ export class ComposioConnector implements ComposioProvider {
       this.discovery.discover(context),
       this.accountTools.discoverTools(context),
     ]);
-    return [
-      ...personal.map((tool) =>
-        tool.batch
-          ? { ...tool, batch: { ...tool.batch, inputSchema: this.actionInputSchema } }
-          : tool,
-      ),
-      ...shared,
-    ];
+    return [...personal, ...shared];
+  }
+
+  /** The session a call runs in and the actions it runs, once every account it uses is confirmed. */
+  private async openSession(call: ConnectorCall, context: AdapterContext) {
+    const scopedError = scopedAccountCallError(call, context);
+    if (scopedError) return { error: scopedError };
+    const connections = personalSessionConnections(context);
+    const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
+      context.userId,
+      connections,
+    );
+    const toolkits = connections.map((connection) => connection.externalId);
+    const stale = reconnect.find((toolkit) => callUsesToolkit(call, toolkit, toolkits));
+    if (stale) {
+      getLogger().warn("composio connected accounts need reconnect", {
+        "composio.toolkits": stale,
+      });
+      return {
+        error: `The ${stale} connection is no longer active. Ask the user to reconnect ${stale}.`,
+      };
+    }
+    if (!session) return { error: "No active Composio connection for this tool." };
+    const planned = expandComposioMultiExecute(call.tool, call.args ?? {}).map((item) => ({
+      ...item,
+      pinCount: item.account ? accountPinCount(connectedAccounts, item.tool, item.account) : 0,
+    }));
+    const unpinned = planned.find((item) => item.account && item.pinCount === 0);
+    if (unpinned)
+      return {
+        error: `The account requested for ${unpinned.tool} is not connected to this workspace.`,
+      };
+    return { session, planned, connectedAccounts };
+  }
+
+  async emailContext(
+    call: ConnectorCall,
+    context: AdapterContext,
+    allows: (tool: string) => boolean,
+  ) {
+    const { signal } = context;
+    const shared = Boolean(call.route?.connectionId);
+    const items = call.tool === COMPOSIO_MULTI_EXECUTE_TOOL ? call.args.tools : undefined;
+    const [item] = Array.isArray(items) ? items : [];
+    if (items && (!isRecord(item) || (items as unknown[]).length !== 1)) return undefined;
+    const tool = items ? item.tool_slug : (call.route?.toolName ?? call.tool);
+    const args = items ? item.arguments : call.args;
+    if (typeof tool !== "string" || !isRecord(args)) return undefined;
+    // The reads share the session of the call's own account.
+    let opening: Promise<(tool: string, args: Record<string, unknown>) => Promise<unknown>>;
+    const open = async () => {
+      if (shared) return this.accountTools.reader(call, context);
+      const opened = await this.openSession(call, context);
+      if (opened.error !== undefined) throw new Error(opened.error);
+      const { session, connectedAccounts } = opened;
+      const account = typeof item?.account === "string" ? item.account.trim() : "";
+      const pins = account ? accountPinCount(connectedAccounts, tool, account) : 0;
+      if (account && !pins) throw new Error("The requested account is not connected.");
+      return (read: string, input: Record<string, unknown>) =>
+        readAction(session, read, input, signal, pins > 1 ? { account } : undefined);
+    };
+    return composioEmailContext(tool, args, {
+      signal,
+      inputSchema: (slug) => this.fileInputs.inputSchema(slug, signal),
+      read: async (read, input) => {
+        if (!allows(read)) return undefined;
+        opening ??= open();
+        return (await opening)(read, input);
+      },
+    });
+  }
+
+  async computerFiles(call: ConnectorCall, context: AdapterContext) {
+    if (isLazyCatalogControlRoute(call.route)) return undefined;
+    if (call.route?.connectionId) return this.accountTools.computerFiles(call, context);
+    const files = [];
+    for (const { tool, args } of expandComposioMultiExecute(call.tool, call.args ?? {}))
+      files.push(...(await this.fileInputs.list(tool, args, context.signal)));
+    if (!files.length) return undefined;
+    const { error } = await this.openSession(call, context);
+    if (error !== undefined) throw new Error(error);
+    return { files };
   }
 
   async *execute(call: ConnectorCall, context: AdapterContext): AsyncIterable<ConnectorEvent> {
@@ -667,47 +739,15 @@ export class ComposioConnector implements ComposioProvider {
     }
     const executed = [];
     try {
-      const scopedError = scopedAccountCallError(call, context);
-      if (scopedError) {
-        yield { type: "error", message: scopedError };
+      const opened = await this.openSession(call, context);
+      if (opened.error !== undefined) {
+        yield { type: "error", message: opened.error };
         return;
       }
-      const connections = personalSessionConnections(context);
-      const { session, reconnect, connectedAccounts } = await this.sessionForExecute(
-        context.userId,
-        connections,
-      );
-      const toolkits = connections.map((connection) => connection.externalId);
-      const stale = reconnect.find((toolkit) => callUsesToolkit(call, toolkit, toolkits));
-      if (stale) {
-        getLogger().warn("composio connected accounts need reconnect", {
-          "composio.toolkits": stale,
-        });
-        yield {
-          type: "error",
-          message: `The ${stale} connection is no longer active. Ask the user to reconnect ${stale}.`,
-        };
-        return;
-      }
-      if (!session) {
-        yield { type: "error", message: "No active Composio connection for this tool." };
-        return;
-      }
-      const planned = expandComposioMultiExecute(call.tool, call.args ?? {}).map((item) => ({
-        ...item,
-        pinCount: item.account ? accountPinCount(connectedAccounts, item.tool, item.account) : 0,
-      }));
-      const unpinned = planned.find((item) => item.account && item.pinCount === 0);
-      if (unpinned) {
-        yield {
-          type: "error",
-          message: `The account requested for ${unpinned.tool} is not connected to this workspace.`,
-        };
-        return;
-      }
+      const { session, planned } = opened;
       // Every file uploads before any call runs, so a bad path fails the batch without side effects.
       for (const item of planned) {
-        item.args = await this.prepareFileInputs(item.tool, item.args, context);
+        item.args = await this.fileInputs.prepare(item.tool, item.args, context);
       }
       for (const item of planned) {
         context.signal.throwIfAborted();

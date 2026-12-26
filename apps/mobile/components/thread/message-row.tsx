@@ -25,6 +25,7 @@ import {
   speechFromBlocks,
 } from "@rakazo/core";
 import { imageSkipActionLabel, skippedImageLabel } from "@rakazo/i18n/image-skip";
+import { settledDraftText } from "@rakazo/i18n/outgoing-draft";
 import { bestEffort } from "@rakazo/logging/best-effort";
 import { typeScale } from "@rakazo/ui-tokens";
 import * as Clipboard from "expo-clipboard";
@@ -271,7 +272,7 @@ export const MessageRow = memo(function MessageRow({
       );
     const selectMessages = () => actions.startSelection(message);
     const copy = () => {
-      const text = copyableMessageText(message);
+      const text = settledDraftText(message.blocks) ?? copyableMessageText(message);
       if (text) void Clipboard.setStringAsync(text).catch(() => undefined);
     };
     const copyId = () => void bestEffort("copy message id", Clipboard.setStringAsync(message.id));

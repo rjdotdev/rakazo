@@ -33,7 +33,7 @@ export const OutgoingDraftValues = z.discriminatedUnion("kind", [
 ]);
 export type OutgoingDraftValues = z.infer<typeof OutgoingDraftValues>;
 
-const DraftBcc = z.array(z.email().max(254)).max(100);
+const DraftAddresses = z.array(z.email().max(254)).max(100);
 const DRAFT_FILE_LIMIT = 20;
 const DraftFileHash = z.string().regex(/^[a-f0-9]{64}$/);
 
@@ -58,16 +58,17 @@ export const OutgoingDraft = z.object({
     body: argumentKey,
     subject: argumentKey.optional(),
     replyTo: argumentKey.optional(),
+    cc: argumentKey.optional(),
     bcc: argumentKey.optional(),
+    /** Set without `signature` below when the mailbox adds none, so the answer says so too. */
     signature: argumentKey.optional(),
   }),
   // These stay beside `values`, a strict object that older apps would reject with a new key.
-  bcc: DraftBcc.optional(),
+  cc: DraftAddresses.optional(),
+  bcc: DraftAddresses.optional(),
   files: z.array(OutgoingDraftFile).min(1).max(DRAFT_FILE_LIMIT).optional(),
   /** The mailbox's signature will be added. */
   signature: z.literal(true).optional(),
-  /** On an email reply, its subject as drafted, which names the conversation it joins. */
-  replySubject: z.string().optional(),
   // The post a reply answers, so the person can read it before approving a public reply.
   replyLink: z
     .url({ protocol: /^https$/ })
@@ -84,9 +85,38 @@ export const OutgoingDraft = z.object({
 });
 export type OutgoingDraft = z.infer<typeof OutgoingDraft>;
 
+/** What the person's mailbox says about an email a card sends. Shown only; never sent or answered. */
+export const EmailContext = z.object({
+  /** The address it goes out from. */
+  from: z.string().max(320).optional(),
+  /** Present when the mailbox adds its signature; without `text` when that could not be read. */
+  signature: z.object({ text: z.string().min(1).max(2_000).optional() }).optional(),
+  /** Present on a reply; empty when the email it answers could not be read. */
+  answered: z
+    .object({
+      subject: z.string().max(998).optional(),
+      from: z.string().max(320).optional(),
+      /** Where the mail service sends the reply, when that is not `from`. */
+      replyTo: z.string().max(320).optional(),
+      date: z.iso.datetime().optional(),
+      text: z.string().max(4_000).optional(),
+      link: z
+        .url({ protocol: /^https$/ })
+        .max(2_048)
+        .optional(),
+    })
+    .optional(),
+});
+export type EmailContext = z.infer<typeof EmailContext>;
+
 /** Only a committed card replaces local edits with the server's reviewed values. */
 export function outgoingDraftPresentation(
-  card: { status?: "pending" | "answered"; answer?: string; expired?: true },
+  card: {
+    status?: "pending" | "answered";
+    answer?: string;
+    expired?: true;
+    emailContext?: EmailContext;
+  },
   stored: OutgoingDraftValues,
   edited: OutgoingDraftValues,
   canAnswer: boolean,
@@ -110,7 +140,7 @@ export function outgoingDraftPresentation(
     shown,
     isEmail: shown.kind === "email",
     isPost,
-    isReply: isPost && Boolean(shown.replyTo),
+    isReply: Boolean(isPost ? shown.replyTo : card.emailContext?.answered),
   };
 }
 
@@ -118,17 +148,22 @@ export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
   return JSON.stringify({ outgoingDraft: values });
 }
 
-/** Repeats the Bcc and file hashes the card showed, which an app that hid them cannot do. */
+/** Repeats the Cc, Bcc and file hashes the card showed, which an app that hid them cannot do. */
 export const OutgoingDraftAnswer = z.strictObject({
   outgoingDraft: OutgoingDraftValues,
-  bcc: DraftBcc.optional(),
+  cc: DraftAddresses.optional(),
+  bcc: DraftAddresses.optional(),
   files: z.array(DraftFileHash).max(DRAFT_FILE_LIMIT).optional(),
   signature: z.literal(false).optional(),
 });
 
 /** What a person can change on an email besides its text. */
 export function outgoingDraftExtras(draft: OutgoingDraft) {
-  return { bcc: draft.bcc?.join(", ") ?? "", signature: draft.signature === true };
+  return {
+    cc: draft.cc?.join(", ") ?? "",
+    bcc: draft.bcc?.join(", ") ?? "",
+    signature: draft.signature === true,
+  };
 }
 
 /** The answer Send submits, or undefined while a field is not valid. */
@@ -137,9 +172,11 @@ export function outgoingDraftSubmission(
   values: OutgoingDraftValues,
   extras: ReturnType<typeof outgoingDraftExtras>,
 ): string | undefined {
+  const addresses = (text: string) => text.split(/[\s,;]+/).filter(Boolean);
   const { success, data } = OutgoingDraftAnswer.safeParse({
     outgoingDraft: values,
-    ...(draft.bcc ? { bcc: extras.bcc.split(/[\s,;]+/).filter(Boolean) } : {}),
+    ...(draft.cc ? { cc: addresses(extras.cc) } : {}),
+    ...(draft.bcc ? { bcc: addresses(extras.bcc) } : {}),
     ...(draft.files ? { files: draft.files.map(({ hash }) => hash) } : {}),
     ...(draft.signature && !extras.signature ? { signature: false } : {}),
   });

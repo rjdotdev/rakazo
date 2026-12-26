@@ -1,6 +1,9 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { OutgoingDraftDescriptor } from "@rakazo/adapter-kit";
 
+/** Google's own Gmail server. */
+const GMAIL_MCP_HOST = "gmailmcp.googleapis.com";
+
 const EMAIL_TOOL_PATTERN = /(?:^|_)(?:send|reply(?:_to)?)_(?:e?mail|gmail_message)$/;
 const CHAT_TOOL_PATTERN = /(?:^|_)(?:slack|discord|teams)_(?:send|post)_message$/;
 const MAIL_SERVER_PATTERN = /\b(gmail|outlook|mail|email|resend|fastmail|postmark)\b/;
@@ -88,13 +91,17 @@ function parsedHost(endpoint?: string | null): string | undefined {
   return new URL(endpoint).hostname.toLowerCase();
 }
 
+export function isGmailServer(endpoint?: string | null): boolean {
+  return parsedHost(endpoint) === GMAIL_MCP_HOST;
+}
+
 function sourceLabel(
   kind: "email" | "message",
   host: string | undefined,
   normalizedName: string,
   options?: { peer?: string; serverName?: string },
 ): string {
-  if (host === "gmailmcp.googleapis.com") return "Gmail";
+  if (host === GMAIL_MCP_HOST) return "Gmail";
   if (host === "mcp.slack.com") return "Slack";
   const serverName = options?.serverName?.trim();
   if (serverName) return serverName.slice(0, 80);
@@ -126,7 +133,9 @@ export function mcpOutgoingDraft(
   const contextHints =
     `${options?.serverName ?? ""} ${options?.peer ?? ""} ${host ?? ""}`.toLowerCase();
 
-  const isGmailHost = host === "gmailmcp.googleapis.com";
+  const isGmailHost = isGmailServer(endpoint);
+  if (isGmailHost && normalized === "reply" && Object.hasOwn(props, "messageId"))
+    return { kind: "reply", source: "Gmail", conversation: "messageId" };
   const isMailServer = isGmailHost || MAIL_SERVER_PATTERN.test(contextHints);
   if (
     EMAIL_TOOL_PATTERN.test(normalized) ||
@@ -148,6 +157,7 @@ export function mcpOutgoingDraft(
 
     const preservedKeys = EMAIL_PRESERVED_KEYS.filter((key) => Object.hasOwn(props, key));
     const extras = {
+      ...(isStringListSchema(props.cc) ? { cc: "cc" } : {}),
       ...(isStringListSchema(props.bcc) ? { bcc: "bcc" } : {}),
       ...(isGmailHost && Object.hasOwn(props, "attachments")
         ? { files: { key: "attachments", from: "arguments" as const } }

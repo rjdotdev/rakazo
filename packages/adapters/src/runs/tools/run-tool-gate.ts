@@ -589,7 +589,8 @@ export async function gateToolCall(
   };
 
   const ask = async () => {
-    const filled = await fillCard(ctx, call, card, await readCallFiles(ctx, call));
+    const files = await readCallFiles(ctx, call);
+    const filled = await fillCard(ctx, call, card, files, connectorTool);
     return "error" in filled ? call.finish(filled) : requestApproval(ctx, call, filled);
   };
 
@@ -661,7 +662,13 @@ export async function gateToolCall(
       else if (check) {
         const { askAgain: reviewReason, files } = check;
         try {
-          const filled = await fillCard(ctx, call, { ...card, reviewReason }, { files });
+          const filled = await fillCard(
+            ctx,
+            call,
+            { ...card, reviewReason },
+            { files },
+            connectorTool,
+          );
           if ("error" in filled) return { result: await closeUnsent(ctx, call, filled.error) };
           restoreOccurrence(ctx, call);
           return { result: await requestApproval(ctx, call, filled) };

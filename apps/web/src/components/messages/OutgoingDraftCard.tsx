@@ -7,22 +7,28 @@ import {
 } from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import {
+  outgoingDraftFailure,
+  outgoingDraftStatus,
+  outgoingDraftText,
+} from "@rakazo/i18n/outgoing-draft";
+import {
   Button,
   buttonVariants,
   Input,
   Label,
+  Spinner,
   Textarea,
   toast,
   writeClipboard,
 } from "@rakazo/ui-web";
 import { ArrowUpRight, Copy, Globe, Mail, MessageSquare, Paperclip } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useSave } from "../../lib/query/query";
 import type { RpcClient } from "../../lib/query/rpc";
-import { errorText } from "../../lib/query/user-error";
 import { Notice } from "../Notice";
 import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
+import { AnsweredEmail, EmailSignature } from "./EmailContextView";
 
 const inlineField =
   "rounded-sm border-transparent px-0 py-0 shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
@@ -49,9 +55,16 @@ export function OutgoingDraftCard({
     !answer.pending && !answer.error ? answer.input : undefined,
   );
   const open = status === "pending";
-  const { bcc } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
+  const { cc, bcc, signature } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
   const submission = outgoingDraftSubmission(draft, values, extras);
-  const bccInvalid = !outgoingDraftSubmission(draft, draft.values, extras);
+  const invalid = (key: "cc" | "bcc") =>
+    !outgoingDraftSubmission(draft, draft.values, {
+      ...outgoingDraftExtras(draft),
+      [key]: extras[key],
+    });
+  const sending = answer.pending && answer.input !== "deny";
+  const { emailContext } = block;
+  const message = useRef<HTMLTextAreaElement>(null);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
   const [copying, setCopying] = useState(false);
@@ -59,14 +72,7 @@ export function OutgoingDraftCard({
     if (values.kind !== "email" || copying) return;
     setCopying(true);
     try {
-      const text = [
-        `${t`To`}: ${values.to}`,
-        ...(extras.bcc ? [`${t`Bcc`}: ${extras.bcc}`] : []),
-        `${t`Subject`}: ${values.subject}`,
-        "",
-        values.body,
-      ].join("\n");
-      if (await writeClipboard(text)) toast.success(t`Draft copied`);
+      if (await writeClipboard(outgoingDraftText(values, extras))) toast.success(t`Draft copied`);
       else toast.error(t`Couldn’t copy the draft`);
     } finally {
       setCopying(false);
@@ -77,11 +83,7 @@ export function OutgoingDraftCard({
     <ChatCard data-testid="outgoing-draft-card" size={isEmail ? "lg" : "xl"}>
       <ChatCardHeader
         icon={<Icon aria-hidden="true" className="size-4 shrink-0" />}
-        label={
-          isReply || draft.replySubject !== undefined
-            ? t`${draft.source} reply`
-            : t`${draft.source} draft`
-        }
+        label={isReply ? t`${draft.source} reply` : t`${draft.source} draft`}
         action={
           isPost && draft.replyLink ? (
             <a
@@ -101,15 +103,9 @@ export function OutgoingDraftCard({
           {block.detail}
         </p>
       ) : null}
-      {draft.replySubject === undefined ? null : (
-        <p className="mt-2 break-words text-body-sm text-muted-foreground">
-          {draft.replySubject
-            ? t`In the conversation “${draft.replySubject}”`
-            : t`In an existing conversation`}
-        </p>
-      )}
+      {emailContext?.answered ? <AnsweredEmail answered={emailContext.answered} /> : null}
       <fieldset disabled={answer.pending} className="mt-3 min-w-0">
-        {shown.kind === "email" ? (
+        {shown.kind === "email" && draft.keys.subject ? (
           open && values.kind === "email" ? (
             <Input
               aria-label={t`Subject`}
@@ -122,6 +118,9 @@ export function OutgoingDraftCard({
             <p className="mb-1 break-words py-1 text-body-lg font-semibold">{shown.subject}</p>
           ) : null
         ) : null}
+        {emailContext?.from ? (
+          <AddressRow label={t`From`} isEmail value={emailContext.from} />
+        ) : null}
         {shown.kind === "post" || values.kind === "post" ? null : (
           <AddressRow
             label={toLabel}
@@ -131,19 +130,30 @@ export function OutgoingDraftCard({
             onChange={(to) => setValues({ ...values, to })}
           />
         )}
+        {cc || (open && draft.cc) ? (
+          <AddressRow
+            label={t`Cc`}
+            open={open}
+            isEmail
+            value={cc}
+            invalid={invalid("cc")}
+            onChange={(cc) => setExtras({ ...extras, cc })}
+          />
+        ) : null}
         {bcc || (open && draft.bcc) ? (
           <AddressRow
             label={t`Bcc`}
             open={open}
             isEmail
             value={bcc}
-            invalid={bccInvalid}
+            invalid={invalid("bcc")}
             onChange={(bcc) => setExtras({ ...extras, bcc })}
           />
         ) : null}
         <div className={isEmail ? "mt-3" : "mt-1"}>
           {open ? (
             <Textarea
+              ref={message}
               aria-label={t`Message`}
               placeholder={t`Message`}
               rows={isPost ? 1 : 3}
@@ -157,21 +167,23 @@ export function OutgoingDraftCard({
             </p>
           )}
         </div>
-        {extras.signature && (open || status === "inactive") ? (
-          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-3 text-body-sm text-muted-foreground">
-            <Trans>Your Gmail signature will be added</Trans>
+        {signature && (open || status === "inactive" || emailContext?.signature?.text) ? (
+          <EmailSignature signature={emailContext?.signature}>
             {open ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="text"
                 size="sm"
-                className="-me-2 ms-auto text-muted-foreground"
-                onClick={() => setExtras({ ...extras, signature: false })}
+                className="underline underline-offset-4"
+                onClick={() => {
+                  setExtras({ ...extras, signature: false });
+                  message.current?.focus();
+                }}
               >
                 <Trans>Remove signature</Trans>
               </Button>
             ) : null}
-          </div>
+          </EmailSignature>
         ) : null}
         {draft.files ? (
           <ul aria-label={t`Attachments`} className="mt-3 space-y-1.5 border-t border-border pt-3">
@@ -191,28 +203,13 @@ export function OutgoingDraftCard({
         ) : null}
       </fieldset>
       {open ? (
-        <ChatCardActions>
-          <Button
-            type="button"
-            disabled={answer.pending || !submission}
-            onClick={() => submission && answer.run(submission)}
-          >
-            {isPost ? <Trans>Post</Trans> : <Trans>Send</Trans>}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={answer.pending}
-            onClick={() => answer.run("deny")}
-          >
-            <Trans>Discard</Trans>
-          </Button>
+        <ChatCardActions className="justify-end">
           {isEmail ? (
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="ms-auto text-muted-foreground"
+              className="-ms-2.5 me-auto text-muted-foreground"
               disabled={answer.pending || copying}
               onClick={() => void copyDraft()}
             >
@@ -220,21 +217,40 @@ export function OutgoingDraftCard({
               <Trans>Copy</Trans>
             </Button>
           ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            className="text-muted-foreground"
+            disabled={answer.pending}
+            onClick={() => answer.run("deny")}
+          >
+            <Trans>Discard</Trans>
+          </Button>
+          <Button
+            type="button"
+            disabled={answer.pending || !submission}
+            onClick={() => submission && answer.run(submission)}
+          >
+            {sending ? (
+              <>
+                <Spinner data-icon="inline-start" />
+                <Trans>Sending…</Trans>
+              </>
+            ) : isPost ? (
+              <Trans>Post</Trans>
+            ) : (
+              <Trans>Send</Trans>
+            )}
+          </Button>
         </ChatCardActions>
       ) : (
         <ChatCardStatus checked={status === "approved"}>
-          {status === "expired"
-            ? t`Expired`
-            : status === "discarded"
-              ? t`Discarded`
-              : status === "approved"
-                ? t`Approved`
-                : t`No longer active`}
+          {outgoingDraftStatus(status, block.answer)}
         </ChatCardStatus>
       )}
       {answer.error ? (
         <Notice tone="error" className="mt-3">
-          {errorText(answer.error, t`Couldn’t submit the draft`)}
+          {outgoingDraftFailure(answer.error, isEmail, answer.input)}
         </Notice>
       ) : null}
     </ChatCard>
@@ -250,11 +266,11 @@ function AddressRow({
   onChange,
 }: {
   label: string;
-  open: boolean;
+  open?: boolean;
   isEmail: boolean;
   value: string;
   invalid?: boolean;
-  onChange: (value: string) => void;
+  onChange?: (value: string) => void;
 }) {
   const id = useId();
   return (
@@ -276,7 +292,7 @@ function AddressRow({
           aria-invalid={invalid || undefined}
           className={`${inlineField} min-h-0 resize-none break-words`}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) => onChange?.(event.target.value)}
         />
       ) : (
         <p className="min-w-0 break-words text-body">{value}</p>

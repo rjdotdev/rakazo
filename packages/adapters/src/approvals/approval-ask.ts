@@ -1,5 +1,10 @@
 import type { ConnectorCall, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
-import type { AskReceipt, MessageBlock, RoutineUpdateApproval } from "@rakazo/contracts";
+import type {
+  AskReceipt,
+  EmailContext,
+  MessageBlock,
+  RoutineUpdateApproval,
+} from "@rakazo/contracts";
 import {
   ALWAYS_ALLOW_BATCH_LABEL,
   BOT_INSTRUCTIONS_MAX_LENGTH,
@@ -79,8 +84,10 @@ export type ApprovalCardOptions = {
   onceOnly?: boolean;
   outgoingDraft?: ConnectorTool["outgoingDraft"];
   allowOutgoingDraft?: boolean;
-  /** What a draft card shows that its arguments alone do not say. */
-  draftFacts?: Pick<OutgoingDraft, "files" | "signature">;
+  /** What a draft card shows that its arguments alone do not say; `signature`: whether one is added. */
+  draftFacts?: { files?: OutgoingDraft["files"]; signature?: boolean };
+  /** What the mailbox adds to the email. */
+  emailContext?: EmailContext;
   connectorCall?: ConnectorCall;
   /** The files from the bot's computer the call sends. */
   files?: CallFile[];
@@ -138,6 +145,7 @@ function approvalAskBlock(
       approvalEffectId: effectId,
       text: draft.source,
       outgoingDraft: draft,
+      emailContext: options?.emailContext,
       detail: reviewReason
         ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
         : undefined,
@@ -285,6 +293,7 @@ function approvalAskBlock(
       MAX_APPROVAL_SUMMARY_LENGTH,
     ),
     detail: safeDetail,
+    ...(options?.emailContext ? { emailContext: options.emailContext } : {}),
     ...(sent ? { detailFormat: "text" as const } : {}),
     ...(fetchSite ? { site: fetchSite } : {}),
     // Fetches can ask about many sites, so the owner can stop being asked about any of them. A
@@ -794,10 +803,10 @@ export function previewOutgoingDraft(
   if (
     Object.entries(args).some(([key, value]) => {
       if (editable.has(key)) return false;
-      if (key === extras?.bcc && Array.isArray(value)) return false;
+      if ((key === extras?.cc || key === extras?.bcc) && Array.isArray(value)) return false;
       if (key === extras?.files?.key && facts.files) return false;
       if (key === extras?.signature)
-        return typeof value !== "boolean" || (value && !facts.signature);
+        return typeof value !== "boolean" || (value && facts.signature === undefined);
       if (Object.hasOwn(defaults, key) && matchesDefault(defaults[key]!, value)) return false;
       if (preserved.has(key)) {
         if (typeof value === "boolean") return false;
@@ -821,31 +830,42 @@ export function previewOutgoingDraft(
     kind,
     ...(keys.to ? { to } : {}),
     body: kind === "email" && !Object.hasOwn(args, keys.body) ? "" : args[keys.body],
-    ...(keys.subject ? { subject: args[keys.subject] } : {}),
+    ...(kind === "email" ? { subject: keys.subject ? args[keys.subject] : "" } : {}),
     ...(keys.replyTo ? { replyTo: args[keys.replyTo] } : {}),
   };
-  const listed = extras?.bcc ? args[extras.bcc] : undefined;
-  const bcc = Array.isArray(listed) && listed.length ? listed : undefined;
+  const listed = (key: string | undefined) => {
+    const value = key ? args[key] : undefined;
+    return Array.isArray(value) && value.length ? value : undefined;
+  };
+  const cc = listed(extras?.cc);
+  const bcc = listed(extras?.bcc);
   // A redacted preview must never stand in for the exact message the person reviews.
   if (
-    [...Object.values(values), ...(bcc ?? []), ...(facts.files ?? []).map(({ name }) => name)].some(
-      (value) => typeof value === "string" && value !== redactSecrets(value, secrets),
-    )
+    [
+      ...Object.values(values),
+      ...(cc ?? []),
+      ...(bcc ?? []),
+      ...(facts.files ?? []).map(({ name }) => name),
+    ].some((value) => typeof value === "string" && value !== redactSecrets(value, secrets))
   )
     return undefined;
   const replyLink =
     descriptor.kind === "post" && descriptor.postLink && typeof values.replyTo === "string"
       ? `${descriptor.postLink}${encodeURIComponent(values.replyTo)}`
       : undefined;
-  const isReply =
-    kind === "email" && descriptor.preservedKeys?.some((key) => typeof args[key] === "string");
   return OutgoingDraft.safeParse({
     source,
-    keys: { ...keys, bcc: bcc && extras?.bcc, signature: facts.signature && extras?.signature },
+    keys: {
+      ...keys,
+      cc: cc && extras?.cc,
+      bcc: bcc && extras?.bcc,
+      signature: facts.signature === undefined ? undefined : extras?.signature,
+    },
     values,
+    cc,
     bcc,
-    ...facts,
+    files: facts.files,
+    signature: facts.signature || undefined,
     ...(replyLink ? { replyLink } : {}),
-    ...(isReply ? { replySubject: args[descriptor.keys.subject ?? ""] } : {}),
   }).data;
 }

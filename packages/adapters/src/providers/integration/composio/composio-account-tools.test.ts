@@ -30,7 +30,11 @@ describe("shared account tools", () => {
       ],
       sessionFor,
       async () => undefined,
-      async (_tool, args) => args,
+      {
+        inputSchema: async () => undefined,
+        prepare: async (_tool, args) => args,
+        list: async () => [],
+      },
     );
     const [tool] = await accountTools.discoverTools(context);
     expect(tool?.route?.connectionId).toBe("connection");

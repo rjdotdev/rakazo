@@ -36,6 +36,7 @@ import {
   sanitizePayload,
   withRecoveryHint,
 } from "./composio-errors.js";
+import type { composioFileInputs } from "./composio-file-inputs.js";
 
 export function composioOwner(context: Pick<AdapterContext, "userId" | "organizationId">) {
   return context.organizationId ? `organization:${context.organizationId}` : context.userId;
@@ -123,6 +124,22 @@ export function scopedAccountCallError(
   return `${reason} Use the account-specific tool for the account you want, or if ${COMPOSIO_ACCOUNT_SEARCH} is available, call it with one of these group labels: ${groups.join(", ")}.`;
 }
 
+/** Runs one read in a session. A read never carries a file. */
+export async function readAction(
+  session: ComposioSession,
+  tool: string,
+  args: Record<string, unknown>,
+  signal: AbortSignal,
+  options?: { account: string },
+): Promise<unknown> {
+  const result = await session.execute(tool, args, options, { signal });
+  if (result.error || result.resultType !== "completed")
+    throw new Error(
+      sanitizeIntegrationError(composioResultError(result.error || `${tool} failed`, result.data)),
+    );
+  return result.data;
+}
+
 function accountRef(account: ConnectedConnector) {
   const ref = account.providerRef?.trim();
   return ref && ref.toLowerCase() !== account.externalId.toLowerCase() ? ref : undefined;
@@ -136,11 +153,7 @@ export function composioAccountTools(
     connection: ConnectedConnector,
   ) => Promise<{ session?: ComposioSession; connectedAccounts: Record<string, string[]> }>,
   isNoAuth: (app: string) => Promise<boolean | undefined>,
-  prepareArgs: (
-    tool: string,
-    args: Record<string, unknown>,
-    context: AdapterContext,
-  ) => Promise<Record<string, unknown>>,
+  fileInputs: ReturnType<typeof composioFileInputs>,
 ) {
   // Keep app definitions stable from discovery through execution. Account routes
   // and permissions still come from the current call, never from the snapshot.
@@ -179,6 +192,28 @@ export function composioAccountTools(
     return groups.flat();
   }
 
+  /** The session of the exact account a call names, once that account is confirmed. */
+  async function open({ route }: ConnectorCall, context: AdapterContext) {
+    const account = context.connectedConnections?.find(
+      ({ id, connectorId, externalId, providerRef }) =>
+        connectorId === "composio" &&
+        route?.connectionId === id &&
+        route.resourceId === externalId &&
+        route.resourceRevision === providerRef,
+    );
+    if (!account || !route) return { error: "The selected connected account is unavailable." };
+    const ref = accountRef(account);
+    if (!ref && !(await isNoAuth(account.externalId)))
+      return { error: "The selected account needs to be reconnected." };
+    const { session, connectedAccounts } = await sessionFor(
+      { ...context, organizationId: account.organizationId },
+      account,
+    );
+    if (!session || (ref && !Object.values(connectedAccounts).some((ids) => ids.includes(ref))))
+      return { error: "The selected account needs to be reconnected." };
+    return { session, toolName: route.toolName };
+  }
+
   async function* execute(
     call: ConnectorCall,
     context: AdapterContext,
@@ -190,34 +225,15 @@ export function composioAccountTools(
         );
         return;
       }
-      const route = call.route;
-      const account = context.connectedConnections?.find(
-        ({ id, connectorId, externalId, providerRef }) =>
-          connectorId === "composio" &&
-          route?.connectionId === id &&
-          route.resourceId === externalId &&
-          route.resourceRevision === providerRef,
-      );
-      if (!account || !route) {
-        yield { type: "error", message: "The selected connected account is unavailable." };
+      const opened = await open(call, context);
+      if (opened.error !== undefined) {
+        yield { type: "error", message: opened.error };
         return;
       }
-      const ref = accountRef(account);
-      if (!ref && !(await isNoAuth(account.externalId))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
-        return;
-      }
-      const { session, connectedAccounts } = await sessionFor(
-        { ...context, organizationId: account.organizationId },
-        account,
-      );
-      if (!session || (ref && !Object.values(connectedAccounts).some((ids) => ids.includes(ref)))) {
-        yield { type: "error", message: "The selected account needs to be reconnected." };
-        return;
-      }
+      const { session, toolName } = opened;
       const result = await session.execute(
-        route.toolName,
-        await prepareArgs(route.toolName, call.args, context),
+        toolName,
+        await fileInputs.prepare(toolName, call.args, context),
         undefined,
         { signal: context.signal },
       );
@@ -226,7 +242,7 @@ export function composioAccountTools(
           type: "error",
           message: withRecoveryHint(
             sanitizeIntegrationError(
-              composioResultError(result.error || `${route.toolName} failed`, result.data),
+              composioResultError(result.error || `${toolName} failed`, result.data),
             ),
           ),
         };
@@ -284,6 +300,20 @@ export function composioAccountTools(
       if (!isLazyCatalogControlRoute(call.route) || call.route?.toolName !== CATALOG_EXECUTE)
         return undefined;
       return resolveCatalogCall(call, catalogEntries(await tools(context)));
+    },
+    async reader(call: ConnectorCall, context: AdapterContext) {
+      const opened = await open(call, context);
+      if (opened.error !== undefined) throw new Error(opened.error);
+      return (tool: string, args: Record<string, unknown>) =>
+        readAction(opened.session, tool, args, context.signal);
+    },
+    async computerFiles(call: ConnectorCall, context: AdapterContext) {
+      const { toolName = call.tool } = call.route ?? {};
+      const files = await fileInputs.list(toolName, call.args, context.signal);
+      if (!files.length) return undefined;
+      const { error } = await open(call, context);
+      if (error !== undefined) throw new Error(error);
+      return { files };
     },
     execute,
   };
