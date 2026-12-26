@@ -491,12 +491,10 @@ export function resolveActionApprovalDetail(input: {
       decisiveRules: staleAllows,
     };
   }
-  if (input.toolName === "paid_request" && !input.site)
-    return { decision: "allow", source: "default", matchingRules, decisiveRules: [] };
   const asking = (rules: ActionApprovalRule[]) =>
     decidingRules(rules).filter((rule) => rule.effect === "require_approval");
   let askingRules = asking(matchingRules);
-  if (askingRules.length === 0 && input.toolName === "paid_request" && input.site)
+  if (askingRules.length === 0 && input.toolName === "paid_request")
     askingRules = asking(matchingRules.filter((rule) => !rule.forBot));
   if (askingRules.length > 0) {
     return {

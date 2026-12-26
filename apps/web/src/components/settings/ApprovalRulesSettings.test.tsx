@@ -615,6 +615,44 @@ it("saves a change once for two clicks in one tick, in the Space the page is bou
   }
 });
 
+it("moves focus to a neighbour after removal unless the person has moved on", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  rpcMock.approvalRules.list.mockResolvedValue(
+    ["create_bot", "shell", "write_file", "send_email"].map((id) => ({
+      id,
+      effect: "deny",
+      matchKind: "tool",
+      matchValue: id,
+    })),
+  );
+  rpcMock.autoReview.get.mockResolvedValue(settings);
+  const { container, root } = await render({ botId: "bot-1" });
+  try {
+    await vi.waitFor(() => expect(button(container, "Remove Shell")).toBeDefined());
+    for (const [name, next] of [
+      ["Shell", "Remove Write file"],
+      ["Write file", "Remove Send email"],
+      ["Send email", null],
+    ] as const) {
+      const removal = deferred();
+      rpcMock.approvalRules.remove.mockReturnValueOnce(removal.promise);
+      const remove = button(container, `Remove ${name}`)!;
+      remove.focus();
+      await act(async () => remove.click());
+      expect(document.activeElement).toBe(remove);
+      const target = next ? button(container, next)! : button(container, "Ask", row("Create bot"))!;
+      if (!next) target.focus();
+      await act(async () => removal.resolve());
+      await vi.waitFor(() => expect(container.contains(remove)).toBe(false));
+      expect(document.activeElement).toBe(target);
+    }
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("names the change that failed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([

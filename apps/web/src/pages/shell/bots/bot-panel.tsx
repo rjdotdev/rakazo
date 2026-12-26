@@ -927,7 +927,7 @@ export function BotSettings({
               disabled={saving || !canEdit}
             />
             <div ref={rulesRef} className={focusRules ? "min-h-dvh space-y-6" : "space-y-6"}>
-              {settingsOpen ? <ApprovalRulesSettings scope={{ botId: bot.id }} /> : null}
+              <ApprovalRulesSettings scope={{ botId: bot.id }} open={settingsOpen} />
               {settingsOpen ? <MeetingSpeechSettings botId={bot.id} canEdit={canEdit} /> : null}
               {canManageAccess && settingsOpen ? (
                 <BotAccessSection

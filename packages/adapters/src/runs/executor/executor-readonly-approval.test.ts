@@ -6037,7 +6037,7 @@ describe("one bot's own rules", () => {
       "paid_request",
       { purchase: "purchase-1" },
       [{ effect: "require_approval", matchKind: "tool", matchValue: "paid_request" }],
-      0,
+      1,
     ],
     [
       "paid_request",
@@ -6060,6 +6060,22 @@ describe("one bot's own rules", () => {
       f.setCalls([{ args, executionId: "call-1" }]);
       await f.run();
       expect(f.pauseRunForInput).toHaveBeenCalledTimes(cards);
+    },
+  );
+
+  it.each([{ url: "https://example.com/page" }, { purchase: "purchase-1" }])(
+    "shows one card for an account Paid request Ask despite the bot's tool Allow: %j",
+    async (args) => {
+      const tool = { matchKind: "tool", matchValue: "paid_request" } as const;
+      const f = fixture({
+        name: tool.matchValue,
+        builtin: true,
+        rules: [{ ...tool, effect: "require_approval" }],
+        botRules: [{ ...tool, effect: "always_allow" }],
+      });
+      f.setCalls([{ args, executionId: "call-1" }]);
+      await f.run();
+      expect(f.pauseRunForInput).toHaveBeenCalledOnce();
     },
   );
 

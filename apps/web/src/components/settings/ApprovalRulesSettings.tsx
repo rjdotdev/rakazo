@@ -52,7 +52,13 @@ type Change =
   | { kind: "remove"; rule: ActionApprovalRule };
 
 /** Approvals for the account, for the bound Space when it customizes them, or rules for one bot. */
-export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
+export function ApprovalRulesSettings({
+  scope,
+  open = true,
+}: {
+  scope: ApprovalRuleScope;
+  open?: boolean;
+}) {
   const { t } = useLingui();
   const queries = useSpaceQueries();
   const queryClient = useQueryClient();
@@ -60,8 +66,11 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
   const input = { scope };
   // A bot has no mode of its own; the one that applies in the Space decides which rules count.
   const modeInput = forBot ? {} : { scope };
-  const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input }));
-  const autoReviewQuery = useQuery(queries.autoReview.get.queryOptions({ input: modeInput }));
+  const section = useRef<HTMLDivElement>(null);
+  const rulesQuery = useQuery(queries.approvalRules.list.queryOptions({ input, enabled: open }));
+  const autoReviewQuery = useQuery(
+    queries.autoReview.get.queryOptions({ input: modeInput, enabled: open }),
+  );
   const rules = rulesQuery.data ?? [];
   const autoReview = autoReviewQuery.data ?? null;
   const loading = rulesQuery.isPending || autoReviewQuery.isPending;
@@ -78,9 +87,18 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
       }
       if (next.kind === "rule") return putRule(next.rule, rpc);
       await rpc.approvalRules.remove({ scope, id: next.rule.id });
+      const buttons = section.current?.querySelectorAll<HTMLButtonElement>("[data-rule-action]");
+      if (buttons) {
+        const index = [...buttons].findIndex(
+          (button) =>
+            button === document.activeElement && button.dataset.ruleAction === next.rule.id,
+        );
+        if (index >= 0) (buttons[index + 1] ?? buttons[index - 1])?.focus();
+      }
       await setRules((current) => current.filter((other) => other.id !== next.rule.id));
     },
   });
+  if (!open) return null;
   const saving = change.pending;
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
     { mode: "never", label: t`Never ask` },
@@ -176,7 +194,7 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
 
   if (forBot) {
     return (
-      <div data-testid="approval-settings">
+      <div ref={section} data-testid="approval-settings">
         <PanelSection label={<Trans>Approval rules</Trans>} action={addRule}>
           <div className="space-y-2">
             {autoReview?.mode === "never" ? (
@@ -225,7 +243,7 @@ export function ApprovalRulesSettings({ scope }: { scope: ApprovalRuleScope }) {
   }
 
   return (
-    <div data-testid="approval-settings" className="space-y-8">
+    <div ref={section} data-testid="approval-settings" className="space-y-8">
       <SettingsGroup>
         <SettingsRow
           label={<Trans>Mode</Trans>}
@@ -367,6 +385,7 @@ function AddRulePicker({
           />
         }
         data-testid="approval-rule-add"
+        data-rule-action=""
       >
         <Plus aria-hidden data-icon="inline-start" />
         <Trans>Add rule</Trans>
@@ -438,6 +457,7 @@ function RuleControls({
         variant="destructive-ghost"
         size="icon"
         aria-label={t`Remove ${label}`}
+        data-rule-action={rule.id}
         onClick={onRemove}
       >
         <Trash2 />

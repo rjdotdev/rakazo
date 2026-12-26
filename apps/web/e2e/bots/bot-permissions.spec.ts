@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { deferred } from "@rakazo/core/test-async";
 import {
   captureScreenshot,
   completeOnboarding,
@@ -90,4 +91,23 @@ test("a bot's own approval rules allow it every site and stay out of the account
   await openBotSettings(page);
   await expect(allow).toHaveAttribute("aria-pressed", "true");
   expect(await rpc(page, "approvalRules/list", { scope: "account" })).toEqual([]);
+
+  const failed = deferred();
+  await page.route("**/rpc/approvalRules/set", async (route) => {
+    await failed.promise;
+    await route.fulfill({ status: 502 });
+  });
+  await ask.click();
+  await settings.click();
+  await expect(rules).toHaveCount(0);
+  failed.resolve();
+  await expect(page.getByText("Could not reach the server", { exact: true })).toBeVisible();
+  await settings.click();
+  await expect(allow).toHaveAttribute("aria-pressed", "true");
+
+  await rules.getByRole("button", { name: "Remove Create space" }).click();
+  await expect(createSpace).toHaveCount(0);
+  await rules.getByRole("button", { name: "Remove Every site" }).press("Enter");
+  await expect(everySite).toHaveCount(0);
+  await expect(rules.getByRole("button", { name: "Add rule" })).toBeFocused();
 });

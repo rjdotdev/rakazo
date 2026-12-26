@@ -970,9 +970,22 @@ describe("one bot's rules", () => {
   const decide = (...rules: ActionApprovalRule[]) =>
     resolveActionApprovalDetail({ toolName: "web_fetch", site: "example.com", rules }).decision;
 
-  it("keeps every account or Space Ask on a paid URL without asking again for the purchase id", () => {
-    const tool = { matchKind: "tool", matchValue: "paid_request" } as const;
-    const combinations = [everySite, oneSite, tool].reduce<ActionApprovalRule[][]>(
+  const paidTool = { matchKind: "tool", matchValue: "paid_request" } as const;
+  it.each([oneSite.matchValue, undefined])(
+    "keeps a Paid request tool Ask against the bot's tool Allow (site %s)",
+    (site) => {
+      const ask = { ...paidTool, effect: "require_approval" } as const;
+      const allow = { ...paidTool, effect: "always_allow", forBot: true } as const;
+      const resolve = (...rules: ActionApprovalRule[]) =>
+        resolveActionApprovalDetail({ toolName: paidTool.matchValue, site, rules }).decision;
+      expect(resolve(ask, allow)).toBe("ask");
+      expect(resolve({ ...ask, forBot: true })).toBe("ask");
+      expect(resolve({ ...everySite, effect: "require_approval" })).toBe(site ? "ask" : "allow");
+    },
+  );
+
+  it("keeps explicit paid request rules for both the URL and the purchase id in Ask and Auto", () => {
+    const combinations = [everySite, oneSite, paidTool].reduce<ActionApprovalRule[][]>(
       (sets, target) =>
         sets.flatMap((set) => [
           set,
@@ -983,24 +996,27 @@ describe("one bot's rules", () => {
         ]),
       [[]],
     );
-    const gate = (rules: ActionApprovalRule[], site?: string) =>
-      planActionGate({
-        resolved: resolveActionApprovalDetail({ toolName: tool.matchValue, site, rules }),
-        mode: "ask",
-        consequential: Boolean(site),
-        checkerConfigured: false,
-      });
-    for (const account of combinations) {
-      const asks =
-        resolveActionApprovalDetail({
-          toolName: tool.matchValue,
-          site: oneSite.matchValue,
-          rules: account,
-        }).source === "require_approval";
-      for (const own of combinations) {
-        const rules = [...account, ...own.map((rule) => ({ ...rule, forBot: true }))];
-        if (asks) expect(gate(rules, oneSite.matchValue)).not.toBe("allow");
-        expect(gate(rules)).not.toBe("ask");
+    for (const site of [oneSite.matchValue, undefined]) {
+      const resolve = (rules: ActionApprovalRule[]) =>
+        resolveActionApprovalDetail({ toolName: paidTool.matchValue, site, rules });
+      for (const mode of ["ask", "auto"] as const) {
+        const gate = (resolved: ReturnType<typeof resolve>) =>
+          planActionGate({ resolved, mode, consequential: Boolean(site), checkerConfigured: true });
+        for (const account of combinations) {
+          const base = resolve(account);
+          if (
+            !site &&
+            account.some((rule) => rule.matchKind === "tool" && rule.effect === "require_approval")
+          )
+            expect(gate(base)).toBe("ask");
+          for (const own of combinations) {
+            const rules = [...account, ...own.map((rule) => ({ ...rule, forBot: true }))];
+            const result = gate(resolve(rules));
+            if (!own.length) expect(result).toBe(gate(base));
+            if (base.source === "require_approval") expect(["ask", "deny"]).toContain(result);
+            if (base.source === "deny") expect(result).toBe("deny");
+          }
+        }
       }
     }
   });
