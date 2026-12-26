@@ -372,6 +372,35 @@ postgres("make_deck (PostgreSQL)", () => {
     expect((await makeDeck({ artifactId: changed.artifactId, slides })).name).toBe("Other v4.pptx");
   });
 
+  it("keeps a change to an older version from dropping a newer one, unless it goes back on purpose", async () => {
+    const colors = { background: "0B3D2E", text: "FFFFFF", accent: "F2C14E" };
+    const change = (args: object) => makeDeck({ slides: [title], ...args });
+    const first = await makeDeck({ title: "Terrace", style: "Bold", colors, slides });
+    // Both were made from the first file, and neither knew of the other.
+    const both = await Promise.all([
+      change({ artifactId: first.artifactId, title: "Terrace" }),
+      change({ artifactId: first.artifactId, title: "Balcony" }),
+    ]);
+    const second = both.find(({ error }) => !error)!;
+    const newest = { artifactId: second.artifactId, name: second.name };
+    const refused = { error: expect.stringContaining("newer version"), newest };
+    expect(both).toContainEqual(refused);
+    expect(await change({ artifactId: first.artifactId })).toEqual(refused);
+    expect(await makeDeck({ artifactId: first.artifactId })).toMatchObject({ newest, slides });
+    expect(await makeDeck({ artifactId: second.artifactId })).not.toHaveProperty("newest");
+
+    const back = await makeDeck({ artifactId: first.artifactId, newest: second.artifactId });
+    expect(back).toMatchObject({ ok: true, name: "Terrace v3.pptx" });
+    expect(await makeDeck({ artifactId: back.artifactId })).toMatchObject({ colors, slides });
+    const late = { artifactId: first.artifactId, newest: second.artifactId };
+    expect(await change(late)).toMatchObject({ newest: { artifactId: back.artifactId } });
+  });
+
+  it("says what a sample does not show", async () => {
+    const sent = await makeDeck({ title: "Done", slides: [{ ...title, text: "Soil ✅" }] });
+    expect(sent).toMatchObject({ ok: true, problems: [expect.stringContaining("not show ✅;")] });
+  });
+
   it("asks for a style where nobody can pick one", async () => {
     expect(await makeDeck({ title: "A", slides }, { trigger: "tickets" })).toMatchObject({
       error: expect.stringContaining("pass one"),
@@ -405,8 +434,9 @@ postgres("make_deck (PostgreSQL)", () => {
     const make = (name: string) => makeDeck({ title: name, style: "Clean", slides });
     const [first, second] = [await make("Q1.5: plan"), await make("Q1.5: plan..")];
     const change = ({ artifactId }: { artifactId: string }) => makeDeck({ artifactId, slides });
-    const changes = [await change(second), await change(second)];
+    const changes = [await change(second)];
     changes.push(await change(changes[0]!));
+    changes.push(await change(changes[1]!));
     const taken = await make("Q1.5 plan 2 v2");
     const root = second.artifactId;
     expect((await state()).files.slice(-6)).toMatchObject([

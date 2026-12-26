@@ -21,6 +21,12 @@ export const MakeDeckInput = z.object({
     .string()
     .optional()
     .describe("The deck file to read or change, from this tool's result or read_history."),
+  newest: z
+    .string()
+    .optional()
+    .describe(
+      "The newest version's artifactId, given only to go back to the older one in artifactId.",
+    ),
 });
 
 export const deckTool: ConnectorTool = {

@@ -27,6 +27,7 @@ import {
 } from "@rakazo/core";
 import type { Artifact, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
+  artifactHistory,
   businessChatOfRun,
   privateMemberOfRun,
   resolveNextArtifactVersion,
@@ -45,7 +46,20 @@ export type MaterializedThreadFile = {
 };
 
 /** What a change of a file adds to its name: "Plan v2". */
-export const VERSION_ENDING = / v(\d+)$/;
+const VERSION_ENDING = / v(\d+)$/;
+
+/** A version's name without its extension, counting on from an ending the first file had. */
+function versionName(name: string, first: string, version: number): string {
+  const [, start = 1] = VERSION_ENDING.exec(path.posix.parse(first).name) ?? [];
+  return `${name.replace(VERSION_ENDING, "")} v${Number(start) + version - 1}`;
+}
+
+/** A change was made from a version that is not the file's newest, and would drop what came since. */
+export class NewerVersionError extends Error {
+  constructor(readonly newest: { id: string; name: string }) {
+    super(`${newest.name} is newer than the version this change was made from.`);
+  }
+}
 
 export async function attachWorkspaceFileToThread(
   deps: {
@@ -69,8 +83,9 @@ export async function attachWorkspaceFileToThread(
     mimeType?: string;
     description?: string;
     /**
-     * The first version's id when this changes a file of this chat: it is saved as "Plan v2.pptx",
-     * or counting on from the name's own ending, "Plan v2.pptx" as "Plan v3.pptx".
+     * The newest version's id when this changes a file of this chat: it is saved as "Plan v2.pptx",
+     * or counting on from the first file's own ending, "Plan v2.pptx" as "Plan v3.pptx". Once
+     * another version is newer, saving throws NewerVersionError.
      * Null for a new file: a name another file has becomes the next free one, "Plan 2.pptx".
      * Unset, a file joins the versions of any file with its name.
      */
@@ -131,8 +146,11 @@ export async function attachWorkspaceFileToThread(
           deps.prisma,
           { ...owner, name: `${name}${ext}`, mimeType: last.mimeType, versionOf },
           async (tx, version) => {
-            const change = version.version > 1;
-            if (change && versionOf === null) return undefined;
+            if (version.version > 1 && versionOf === null) return undefined;
+            const history = versionOf ? await artifactHistory(tx, versionOf) : undefined;
+            if (history && history.newest.id !== versionOf)
+              throw new NewerVersionError(history.newest);
+            const saved = history ? versionName(name, history.first.name, version.version) : name;
             const earlier: Artifact[] = [];
             for (const row of rows.slice(0, -1)) {
               const next = await resolveNextArtifactVersion(tx, {
@@ -142,10 +160,6 @@ export async function attachWorkspaceFileToThread(
               });
               earlier.push(await tx.artifact.create({ data: { ...row, ...next } }));
             }
-            const [ending = "", first = 1] = VERSION_ENDING.exec(name) ?? [];
-            const base = name.slice(0, name.length - ending.length);
-            const saved =
-              change && versionOf ? `${base} v${Number(first) + version.version - 1}` : name;
             const artifact = await tx.artifact.create({
               data: { ...last, name: `${saved}${ext}`, ...version },
             });

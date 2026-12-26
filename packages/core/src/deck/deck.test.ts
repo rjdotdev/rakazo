@@ -8,6 +8,7 @@ import { readDeckFile, writeDeckFile } from "./deck-file.js";
 import { deckSampleSvg } from "./deck-sample.js";
 import { lineHeight, paragraphGap, wrapText } from "./deck-text.js";
 
+const sampleSvg = (...args: Parameters<typeof deckSampleSvg>) => deckSampleSvg(...args).svg;
 const place = (...slides: Deck["slides"]) => placeDeck({ style: "Clean", slides });
 const bullets = (text: string, count = 5): Deck["slides"][number] => ({
   layout: "bullets",
@@ -165,7 +166,6 @@ describe("placeDeck", () => {
     expect(place({ layout: "title", title }).problems).toEqual([]);
   });
 
-  it("refuses a single word wider than its box", () => {
   it("says where a web address too long for its box can go", () => {
     const address = `https://example.test/${"garden".repeat(20)}`;
     expect(place(bullets(address), table("Item", address, 3)).problems).toEqual([
@@ -174,6 +174,7 @@ describe("placeDeck", () => {
     ]);
   });
 
+  it("refuses a single word wider than its box", () => {
     expect(place(bullets("x".repeat(200), 1)).problems).toEqual([
       expect.stringContaining("one word is wider than its box"),
     ]);
@@ -237,7 +238,7 @@ describe("deck file", () => {
     expect(readDeckFile(bytes)?.deck).toEqual(noted);
     const page = strFromU8(unzipSync(bytes)["ppt/notesSlides/notesSlide1.xml"]!);
     expect(page).toContain("Say &lt;hello&gt; first");
-    expect(deckSampleSvg(placeDeck(noted).slides, "Bold")).not.toContain("first");
+    expect(sampleSvg(placeDeck(noted).slides, "Bold")).not.toContain("first");
   });
 
   it("names the product as its author", async () => {
@@ -271,13 +272,14 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
     { layout: "title", title: "Garden & план 👩🏽‍💻❤️", text: "屋上庭園" },
     { layout: "bullets", title: "Plan", bullets: ["ग्राहक", "🎈"] },
   );
-  const svg = deckSampleSvg(slides, "Clean");
+  const { svg, missing } = deckSampleSvg(slides, "Clean");
+  expect(missing).toEqual(["👩🏽‍💻", "❤️", ..."屋上庭園", ..."ग्राहक", "🎈"]);
   expect(svg).toContain(">Garden &amp; план<");
   expect(svg).not.toContain("屋");
   // Marks take no width: four letters at 36 points.
   expect(svg).toMatch(/width="144" [^>]*opacity="0.5"/);
   expect(svg.match(/opacity/g)).toHaveLength(3);
-  expect(deckSampleSvg(slides, "Clean", (char) => char !== "屋")).toContain(">ग्राहक<");
+  expect(sampleSvg(slides, "Clean", (char) => char !== "屋")).toContain(">ग्राहक<");
   // Mobile crops pictures of other proportions.
   expect(svg).toContain('width="960" height="1440"');
 });
@@ -285,9 +287,9 @@ it("draws a sample's text, or a bar where the server's font has no letters", () 
 it("draws a given picture in a sample, and a box for one not given yet", () => {
   const { slides } = place({ layout: "picture", title: "Site", picture: "map" });
   const picture = { mimeType: "image/png" as const, bytes: Uint8Array.of(1), width: 4, height: 3 };
-  const given = deckSampleSvg(slides, "Clean", undefined, { map: picture });
+  const given = sampleSvg(slides, "Clean", undefined, { map: picture });
   expect(given).toContain('width="464" height="348" href="data:image/png;base64,AQ=="');
-  expect(deckSampleSvg(slides, "Clean")).not.toContain("<image");
+  expect(sampleSvg(slides, "Clean")).not.toContain("<image");
 });
 
 it("writes and draws a slide mostly in Hebrew or Arabic from the right", async () => {
@@ -308,7 +310,7 @@ it("writes and draws a slide mostly in Hebrew or Arabic from the right", async (
   const { slides } = placeDeck(deck);
   const [first, second] = textShapes(slides[0]!.shapes).slice(1);
   expect(first!.x).toBeGreaterThan(second!.x);
-  const svg = deckSampleSvg(slides, "Clean");
+  const svg = sampleSvg(slides, "Clean");
   expect(svg.match(/direction="rtl"/g)).toHaveLength(8);
   expect(svg.indexOf("מחיר")).toBeLessThan(svg.indexOf("פריט"));
   const file = unzipSync(await writeDeckFile("Plan", deck, slides, {}));
@@ -343,8 +345,8 @@ describe("colors", () => {
       const deck: Deck = { style, colors, slides };
       const placed = placeDeck(deck);
       expect(placed.problems).toEqual([]);
-      const own = deckSampleSvg(placeDeck({ style, slides }).slides, style);
-      const svg = deckSampleSvg(placed.slides, style);
+      const own = sampleSvg(placeDeck({ style, slides }).slides, style);
+      const svg = sampleSvg(placed.slides, style);
       const bytes = await writeDeckFile("Garden", deck, placed.slides, {});
       const file = strFromU8(unzipSync(bytes)["ppt/slides/slide2.xml"]!);
       for (const color of Object.values(colors)) {

@@ -10,7 +10,7 @@ const GAP = 120;
 // from a wider font, drawn smaller to keep the file's lines.
 const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
 const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
-// Servers have no emoji font, so lines are drawn without them.
+// The library that makes the samples draws emoji as blots, so lines are drawn without them.
 const EMOJI =
   /(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\ufe0f)(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
 // What the server's Latin font can draw, for a server that cannot list its fonts.
@@ -21,25 +21,29 @@ type Pen = {
   rtl: boolean;
   hasGlyph: (char: string) => boolean;
   pictures: Record<string, DeckPicture>;
+  /** Collects what a line was to show and does not. */
+  missing: Set<string>;
 };
 
 /**
  * One style's sample as an SVG: the slides under each other, with the style's name below. A line
  * with a character no font has is drawn as a bar, not as broken squares, and a picture not given
- * yet as a plain box.
+ * yet as a plain box. `missing` names the emoji and characters it does not show.
  */
 export function deckSampleSvg(
   slides: PlacedSlide[],
   name: string,
   hasGlyph: Pen["hasGlyph"] = (char) => LATIN_FONT.test(char),
   pictures: Pen["pictures"] = {},
-): string {
+): { svg: string; missing: string[] } {
   const height = slides.length * (SLIDE.h + GAP) + GAP;
+  const missing = new Set<string>();
   const drawn = slides.map(
     ({ background, rtl, shapes }, index) =>
-      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures })).join("")}</g>`,
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})"><rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>${shapes.map((shape) => drawShape(shape, { rtl, hasGlyph, pictures, missing })).join("")}</g>`,
   );
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
+  return { svg, missing: [...missing] };
 }
 
 /** One line from its starting edge: the left one, or the right one for right-to-left slides. */
@@ -49,12 +53,18 @@ function drawLine(
   top: number,
   size: number,
   { bold, color }: { bold: boolean; color: string },
-  { rtl, hasGlyph }: Pen,
+  { rtl, hasGlyph, missing }: Pen,
 ): string {
+  for (const emoji of words.match(EMOJI) ?? []) missing.add(emoji);
   const line = words.replace(EMOJI, "").trim();
   const height = lineHeight(size);
   const width = textWidth(line || words, size, bold);
-  if (!line || ![...line].every(hasGlyph))
+  // Joiners and the like show nothing, so no font needs them.
+  const unknown = Array.from(line).filter(
+    (char) => !hasGlyph(char) && !/\p{Default_Ignorable_Code_Point}/u.test(char),
+  );
+  for (const char of unknown) missing.add(char);
+  if (!line || unknown.length)
     return `<rect x="${rtl ? x - width : x}" y="${top + height * 0.22}" width="${width}" height="${size * 0.65}" rx="${size * 0.15}" fill="#${color}" opacity="0.5"/>`;
   const arabic = /\p{Script=Arabic}/u.test(line);
   const drawn = arabic ? size * (bold ? ARABIC.bold : ARABIC.regular) : size;

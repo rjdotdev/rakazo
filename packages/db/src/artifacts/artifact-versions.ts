@@ -42,7 +42,7 @@ export async function resolveNextArtifactVersion(
     memberUserId?: string | null;
     name: string;
     mimeType?: string;
-    /** The first version's id: the next version of that file, whatever its name and bot. */
+    /** A version's id: the next version of that file, whatever its name and bot. */
     versionOf?: string | null;
   },
 ): Promise<{ rootArtifactId: string | null; version: number }> {
@@ -74,7 +74,9 @@ export async function resolveNextArtifactVersion(
       AND ${memberFilter}
       AND ${
         params.versionOf
-          ? Prisma.sql`${family} = ${params.versionOf}`
+          ? Prisma.sql`${family} = (
+              SELECT COALESCE("rootArtifactId", "id") FROM "artifacts" WHERE "id" = ${params.versionOf}
+            )`
           : Prisma.sql`"botId" = ${params.botId} AND lower("name") = lower(${name})`
       }
       AND "standalone" = false
@@ -87,6 +89,23 @@ export async function resolveNextArtifactVersion(
     rootArtifactId: previous.rootArtifactId ?? previous.id,
     version: previous.version + 1,
   };
+}
+
+/** The first and the newest version of the file one of whose versions this is. */
+export async function artifactHistory(prisma: Pick<PrismaClient, "artifact">, id: string) {
+  const select = { id: true, name: true } as const;
+  const version = await prisma.artifact.findUnique({
+    where: { id },
+    select: { ...select, rootArtifact: { select } },
+  });
+  if (!version) return undefined;
+  const first = version.rootArtifact ?? version;
+  const newest = await prisma.artifact.findFirst({
+    where: { OR: [{ id: first.id }, { rootArtifactId: first.id }] },
+    orderBy: { version: "desc" },
+    select,
+  });
+  return { first, newest: newest ?? version };
 }
 
 const MAX_VERSION_ALLOCATION_ATTEMPTS = 5;

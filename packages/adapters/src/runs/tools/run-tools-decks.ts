@@ -11,9 +11,9 @@ import { placeDeck } from "@rakazo/core/deck/deck";
 import type { DeckPicture } from "@rakazo/core/deck/deck-file";
 import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
 import { deckSampleSvg } from "@rakazo/core/deck/deck-sample";
-import { conversationRunsWhere } from "@rakazo/db";
+import { artifactHistory, conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
-import { VERSION_ENDING } from "../../storage/thread-artifacts.js";
+import { NewerVersionError } from "../../storage/thread-artifacts.js";
 import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
 import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
 import type { RunContext } from "../assembly/run-context.js";
@@ -30,6 +30,10 @@ const SAMPLE_SLIDES = 2;
 /** Pixels of a picture's longer side in a sample: enough to look sharp, small enough for an SVG. */
 const SAMPLE_PICTURE_EDGE = 1_000;
 const REFUSED = "Nothing was sent. Fix these and call make_deck again.";
+const NOT_NEWEST =
+  "Nothing was sent: this deck has a newer version. Change that one instead, or pass its artifactId as newest to go back to this one.";
+/** The most characters named that a server cannot draw. */
+const NAMED_CHARACTERS = 10;
 
 export const deckTools: ToolHandlers = {
   async [MAKE_DECK_TOOL](ctx, call) {
@@ -39,28 +43,37 @@ export const deckTools: ToolHandlers = {
       ctx.context.signal.throwIfAborted();
       const settled = await settledByOtherAttempt(ctx, call, error);
       if (settled !== undefined) return settled;
+      if (error instanceof NewerVersionError)
+        return call.finish({ error: NOT_NEWEST, newest: fileOf(error.newest) });
       const message = error instanceof Error ? error.message : "could not make the deck";
       return call.finish({ error: redactSecrets(message, ctx.secrets) });
     }
   },
 };
 
+const fileOf = ({ id, name }: { id: string; name: string }) => ({ artifactId: id, name });
+
 async function makeDeck(ctx: RunContext, call: ToolCall) {
   const input = MakeDeckInput.safeParse(call.args);
   if (!input.success)
     return call.finish({ error: REFUSED, problems: [z.prettifyError(input.error)] });
-  const { artifactId, images = {}, ...changes } = input.data;
+  const { artifactId, newest, images = {}, ...changes } = input.data;
   if (!ctx.deps.artifacts) return call.finish({ error: "File storage is unavailable." });
 
   const previous = artifactId ? await savedDeck(ctx, artifactId) : undefined;
   if (previous && "error" in previous) return call.finish(previous);
-  if (previous && !Object.keys({ ...changes, ...images }).length)
-    return call.finish({ artifactId, name: previous.name, ...previous.deck });
+  const newer = previous?.newer;
+  if (previous && !(newer && newest) && !Object.keys({ ...changes, ...images }).length)
+    return call.finish({
+      artifactId,
+      name: previous.name,
+      ...(newer && { newest: fileOf(newer) }),
+      ...previous.deck,
+    });
+  if (newer && newest !== newer.id) throw new NewerVersionError(newer);
   const slides = changes.slides ?? previous?.deck.slides;
   if (!slides) return call.finish({ error: "A new deck needs slides." });
-  const given = (changes.title ?? previous?.name)?.replace(/\.pptx$/i, "");
-  // The first file keeps its own ending, and each version counts on from it.
-  const name = previous ? given?.replace(VERSION_ENDING, "") : given;
+  const name = (changes.title ?? previous?.name)?.replace(/\.pptx$/i, "");
   if (!name) return call.finish({ error: "A new deck needs a title." });
   if (containsSecret([slides, name], ctx.secrets))
     return call.finish({ error: "The deck contains a secret value; remove it and try again." });
@@ -83,7 +96,7 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
   if (problems.length) return call.finish({ error: REFUSED, problems });
   const pictures = await deckPictures(ctx, call, slides, images, kept);
   if (pictures.problems.length) return call.finish({ error: REFUSED, problems: pictures.problems });
-  const bytes = await writeDeckFile(name, deck, placed.slides, pictures.ready);
+  const bytes = await writeDeckFile(slides[0]!.title, deck, placed.slides, pictures.ready);
   if (!isDeepStrictEqual(readDeckFile(bytes)?.deck, deck))
     return call.finish({ error: "The file did not come out right, so nothing was sent." });
   if (bytes.byteLength > maxBytes(ctx))
@@ -94,11 +107,7 @@ async function makeDeck(ctx: RunContext, call: ToolCall) {
       ],
     });
   const stem = name.replace(/[\\/:*?"<>|\s]+/g, " ").replace(/^ |[ .]+$/g, "") || "Slides";
-  const file = {
-    path: `${stem}${previous?.ending ?? ""}.pptx`,
-    bytes,
-    versionOf: previous?.versionOf ?? null,
-  };
+  const file = { path: `${stem}.pptx`, bytes, versionOf: previous?.versionOf ?? null };
   return postFile(ctx, call, file, (saved) => ({
     ok: true,
     artifactId: saved.id,
@@ -123,7 +132,6 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
       groupId: true,
       memberUserId: true,
       runId: true,
-      rootArtifact: { select: { id: true, name: true } },
     },
   });
   const chat = conversationRunsWhere(ctx.source.conversationThreadId ?? run.threadId);
@@ -143,12 +151,17 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
       error:
         "This file was not made with make_deck or was edited since; make a new deck from its current content.",
     };
-  const root = row.rootArtifact ?? row;
   const savedHere =
     row.groupId === ((await artifactGroupId(ctx)) ?? null) &&
     row.memberUserId === ctx.privateMemberUserId;
-  const [ending = ""] = VERSION_ENDING.exec(root.name.replace(/\.pptx$/i, "")) ?? [];
-  return { ...saved, name: row.name, ending, versionOf: savedHere ? root.id : null };
+  // A change here is the file's next version; one of a deck from another chat is a new file.
+  const newest = savedHere ? (await artifactHistory(prisma, artifactId))?.newest : undefined;
+  return {
+    ...saved,
+    name: row.name,
+    versionOf: newest?.id ?? null,
+    newer: newest && newest.id !== artifactId ? newest : undefined,
+  };
 }
 
 async function postSamples(
@@ -175,8 +188,13 @@ async function postSamples(
       .toBuffer();
   const hasGlyph = await installedGlyphs();
   const samples: { filePath: string; bytes: Uint8Array; mimeType: string }[] = [];
+  const notes = [...pictures.problems];
   for (const { style, slides } of looks) {
-    const svg = deckSampleSvg(slides, style, hasGlyph, pictures.ready);
+    const { svg, missing } = deckSampleSvg(slides, style, hasGlyph, pictures.ready);
+    if (missing.length && style === DECK_STYLES[0])
+      notes.push(
+        `The samples do not show ${named(missing)}; the PowerPoint file will have it. Tell the user.`,
+      );
     const bytes = await plotSvgToPng(svg);
     samples.push({
       filePath: `Slide sample ${style}.png`,
@@ -195,11 +213,13 @@ async function postSamples(
         style: DECK_STYLES[index],
         artifactId: id,
       })),
-      ...(pictures.problems.length ? { problems: pictures.problems } : {}),
+      ...(notes.length ? { problems: notes } : {}),
     }),
     samples,
   );
 }
+
+const named = (characters: string[]) => characters.slice(0, NAMED_CHARACTERS).join(" ");
 
 const pictureNames = (slides: Deck["slides"]) =>
   slides.flatMap((slide) => (slide.layout === "picture" ? [slide.picture] : []));
