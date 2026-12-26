@@ -369,6 +369,17 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     },
   );
 
+  it("deletes a file whose bytes the store takes long to remove", async () => {
+    const { id } = await upload("send-slow:0", { botId });
+    const slow = {
+      remove: () => new Promise<void>((done) => setTimeout(done, 5_500)),
+    } as unknown as ArtifactStore;
+    await runAsTenant(actor, () =>
+      deleteArtifactFamily({ prisma, artifacts: slow }, actor, { familyId: id }),
+    );
+    expect(await system.artifact.count({ where: { id } })).toBe(0);
+  }, 20_000);
+
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {
     const owner = { spaceId, userId, botId };
     const { id: threadId } = await system.thread.create({ data: owner });

@@ -766,6 +766,9 @@ export async function listArtifactVersions(
 
 type ArtifactMember = { id: string; storageKey: string; botId: string | null };
 
+// The store may take this long to remove the bytes; the default 5s would then keep the row.
+const DELETE_TRANSACTION_OPTIONS = { timeout: 60_000 };
+
 // Delete each blob before its row, and the root only while it has no versions.
 export async function deleteArtifactFamily(
   deps: { prisma: PrismaClient; artifacts: ArtifactStore },
@@ -805,7 +808,7 @@ export async function deleteArtifactFamily(
       await removeArtifactBlob(deps.artifacts, actor, member);
       await deleteArtifactRowIfPresent(tx, member.id);
       return isRoot;
-    });
+    }, DELETE_TRANSACTION_OPTIONS);
     if (done) return { ok: true as const };
   }
 }
