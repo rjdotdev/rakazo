@@ -67,222 +67,22 @@ name: Link menus on iPhone
     optional: true
 - waitForAnimationToEnd:
     timeout: 6000
-- takeScreenshot: "ios-01-chat"
-- tapOn:
-    point: "44%,86%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-02-address-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "44%,86%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-03-address-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
 - tapOn:
     point: "42%,74%"
 - waitForAnimationToEnd:
     timeout: 4000
-- takeScreenshot: "ios-04-date-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "42%,74%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-05-date-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "35%,35%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-06-phone-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "35%,35%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-07-phone-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "43%,41%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-08-email-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "43%,41%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-09-email-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "43%,80%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-10-allday-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "61%,24%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-11-mixphone-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "46%,66%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-12-two1-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "17%,68%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-13-two2-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "24%,55%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-14-taddr-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "60%,59%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-15-tphone-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "61%,24%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-16-mixphone-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "24%,55%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-17-taddr-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "27%,22%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-18-mixtext-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "35%,35%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-19-phone-tap"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- longPressOn:
-    point: "44%,86%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-20-address-long"
-- tapOn:
-    point: "97%,50%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/light')}
-- waitForAnimationToEnd:
-    timeout: 4000
-- tapOn:
-    point: "35%,35%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-21-phone-tap"
-- tapOn:
-    text: "Call with Bot"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "ios-22-call-draft"
-- launchApp:
-    stopApp: true
-- extendedWaitUntil:
-    visible: "Researcher.*|Message Writer"
-    timeout: 90000
-    optional: true
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-- tapOn:
-    text: "Open"
-    optional: true
-- extendedWaitUntil:
-    visible: "Message Writer"
-    timeout: 60000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 6000
-- tapOn:
-    point: "42%,74%"
-- waitForAnimationToEnd:
-    timeout: 4000
-- takeScreenshot: "ios-23-date-tap"
 - tapOn:
     text: "Add to calendar"
     optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "ios-24-event-editor"
+- extendedWaitUntil:
+    visible: "Title|New Event|New|Dentist visit"
+    timeout: 90000
+    optional: true
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 10000
+    optional: true
+- takeScreenshot: "ios-31-event-editor"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -303,13 +103,27 @@ name: Link menus on iPhone
     point: "44%,86%"
 - waitForAnimationToEnd:
     timeout: 4000
-- takeScreenshot: "ios-25-address-tap"
 - tapOn:
     text: "Open in Maps"
     optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "ios-26-maps"
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 40000
+    optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 20000
+    optional: true
+- takeScreenshot: "ios-32-maps"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -330,13 +144,21 @@ name: Link menus on iPhone
     point: "44%,86%"
 - waitForAnimationToEnd:
     timeout: 4000
-- takeScreenshot: "ios-27-address-tap"
 - tapOn:
     text: "Get directions"
     optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "ios-28-directions"
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 40000
+    optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 15000
+    optional: true
+- takeScreenshot: "ios-33-directions"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -357,10 +179,21 @@ name: Link menus on iPhone
     point: "42%,74%"
 - waitForAnimationToEnd:
     timeout: 4000
-- takeScreenshot: "ios-29-date-tap"
 - tapOn:
     text: "Show in calendar"
     optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "ios-30-calendar-day"
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 30000
+    optional: true
+- tapOn:
+    text: "Continue"
+    optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
+- extendedWaitUntil:
+    visible: "never shown"
+    timeout: 10000
+    optional: true
+- takeScreenshot: "ios-34-calendar-day"

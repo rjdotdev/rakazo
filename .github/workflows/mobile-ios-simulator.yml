@@ -109,6 +109,8 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
           xcrun simctl install "$udid" "$app"
+          xcrun simctl privacy "$udid" grant location com.apple.Maps || true
+          xcrun simctl location "$udid" set 51.4545,-2.5879 || true
           sleep 120
           xcrun simctl spawn "$udid" log stream --style compact --predicate 'process == "Rakazo"' > "$RUNNER_TEMP/app.log" 2>&1 &
           ./node_modules/.bin/tsx packages/testkit/src/screenshots/mobile-screenshots.ts
