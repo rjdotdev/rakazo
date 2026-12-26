@@ -74,7 +74,7 @@ export async function transitionPhoneCall(
       // Thread before call, as finishing a call takes them.
       await tx.$queryRaw`SELECT id FROM threads WHERE id = ${call.threadId} FOR UPDATE`;
       const moved = await tx.phoneCall.updateMany({
-        where: { id: call.id, ...from, ...NO_PENDING_HANGUP },
+        where: { ...from, id: call.id, threadId: call.threadId, ...NO_PENDING_HANGUP },
         data,
       });
       if (!moved.count) return false as const;
@@ -185,7 +185,8 @@ export async function appendPhoneCallLines(
   if (batchId && call.lastBatchId === batchId) return { length: current.length, added: 0 };
   const next = [...current];
   for (const line of lines) {
-    const room = PHONE_CALL_MAX_LINES - (source === "user" ? 0 : USER_RESERVED_LINES);
+    const reserved = line.speaker === "user" || (source === "user" && line.speaker === "note");
+    const room = PHONE_CALL_MAX_LINES - (reserved ? 0 : USER_RESERVED_LINES);
     if (next.length >= room) continue;
     // A user message can commit while the bridge buffers earlier speech. Preserve
     // user delivery order because the bridge consumes those messages by count.
