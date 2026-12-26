@@ -39,7 +39,11 @@ function executorFixture(
   };
   const prisma = {
     $queryRaw: vi.fn(async () => []),
-    space: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null) },
+    space: {
+      findUnique: vi.fn(async () => null),
+      findFirst: vi.fn(async () => null),
+      findUniqueOrThrow: async () => ({ organization: { allowPermanentApprovals: true } }),
+    },
     user: {
       findUnique: vi.fn<
         (args: { select?: Record<string, boolean> }) => Promise<{ timezone: string } | null>
@@ -97,7 +101,11 @@ function executorFixture(
     agentSkill: { findMany: async () => [] },
     scratchpadItem: { findMany: async () => [], count: async () => 0 },
     botActionApprovalRule: { findMany: async () => [] },
-    userActionApprovalRule: { findMany: async () => [] },
+    userActionApprovalRule: {
+      findMany: async () => [
+        { effect: "always_allow", matchKind: "site", matchValue: "example.test" },
+      ],
+    },
     userActionAutoReviewPreference: { findUnique: async () => ({ enabled: false }) },
     externalEffect: { findMany: async () => [] },
     usageRecord: { createMany: async () => ({ count: 1 }) },

@@ -156,7 +156,11 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
   const prisma = {
     space: {
       findUniqueOrThrow: async () => ({
-        organization: { allowPersonalMcp: true, allowCustomApis: true },
+        organization: {
+          allowPersonalMcp: true,
+          allowCustomApis: true,
+          allowPermanentApprovals: true,
+        },
       }),
       findUnique: vi.fn(async () => null),
       findFirst: vi.fn(async () => null),
@@ -264,7 +268,11 @@ async function executorHarness(server: ReturnType<typeof statefulMcpServer>) {
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
     botActionApprovalRule: { findMany: async () => [] },
-    userActionApprovalRule: { findMany: vi.fn(async () => []) },
+    userActionApprovalRule: {
+      findMany: vi.fn(async () => [
+        { effect: "always_allow", matchKind: "tool", matchValue: "get_resume" },
+      ]),
+    },
     userActionAutoReviewPreference: { findUnique: vi.fn(async () => null) },
     computerExecutionLease: {
       updateManyAndReturn: vi.fn(async () => [{ fence: 1 }]),

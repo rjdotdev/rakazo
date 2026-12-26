@@ -330,7 +330,9 @@ function fixture(
       discoverTools: async () => [
         {
           name: toolName,
-          description: "Write the fixture",
+          // Discovery can still run in parallel and pause on an explicit Ask rule.
+          toolDiscovery: toolName === "fixture_read",
+          description: toolName === "fixture_read" ? "Look up a tool" : "Write the fixture",
           inputSchema: {
             type: "object",
             properties: { content: { type: "string" } },
@@ -711,7 +713,6 @@ describe("executor paused transcript", () => {
       ],
     });
     try {
-      // A rule can make a read ask too; only reads still run together.
       const state = fixture(model.model, false, "fixture_read");
       state.reads.mockImplementation(async (_computer, path) => {
         if (path === "late.txt") await late.promise;
