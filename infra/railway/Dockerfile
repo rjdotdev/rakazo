@@ -4,6 +4,9 @@ RUN /tmp/apt-security.sh \
   && apt-get update && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends gosu tini fontconfig fonts-dejavu-core \
     fonts-liberation2 fonts-wqy-microhei fonts-tlwg-loma-otf fonts-lohit-deva \
+    fonts-lohit-beng-bengali fonts-lohit-gujr fonts-lohit-guru fonts-lohit-knda \
+    fonts-lohit-mlym fonts-lohit-orya fonts-lohit-taml fonts-lohit-telu \
+    fonts-khmeros fonts-lklug-sinhala fonts-sil-abyssinica fonts-sil-padauk fonts-noto-color-emoji \
   && rm -rf /var/lib/apt/lists/*
 RUN corepack enable
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
