@@ -25,6 +25,7 @@ const host = vi.hoisted(() => ({
   changed: {} as Record<string, (() => unknown) | undefined>,
   sent: [] as object[],
   sendFails: null as unknown,
+  sending: undefined as { promise: Promise<void>; resolve: () => void } | undefined,
   thread: { messages: [] as object[], activeRuns: [] as object[], run: null },
   runtimeFails: false,
   theme: "light",
@@ -38,6 +39,7 @@ const host = vi.hoisted(() => ({
     id: "page-1",
     title: "Plan",
     code: "",
+    marks: undefined as object[] | undefined,
     version: 1,
     botId: "bot-1" as string | null,
     groupId: null as string | null,
@@ -178,6 +180,7 @@ vi.mock("../api/api", () => ({
       if (proc === "pages/get") return { pinned: true, chatPinned: true };
       if (proc === "threads/send") {
         host.sent.push(input);
+        await host.sending?.promise;
         if (host.sendFails) throw host.sendFails;
         return { seq: 1 };
       }
@@ -856,8 +859,11 @@ it("sends comments on tapped parts from the page and shows the version they brin
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ now: 9_000_000 });
   const original = host.page;
-  const code = (hash: string) => `"data-rk": "0:10:${hash}:Text" "data-rk": "20:30:bbbbbbbb:Text"`;
-  host.page = { ...original, code: code("aaaaaaaa") };
+  const marks = (hash: string) => [
+    { start: 0, end: 10, hash, name: "Text" },
+    { start: 20, end: 30, hash: "bbbbbbbb", name: "Text" },
+  ];
+  host.page = { ...original, marks: marks("aaaaaaaa") };
   host.alerts.length = 0;
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -874,12 +880,13 @@ it("sends comments on tapped parts from the page and shows the version they brin
   const answers: object[] = [];
   const post = (data: object) =>
     act(async () => host.message?.(JSON.stringify(data), (answer) => answers.push(answer)));
-  const pick = async (start: number, hash: string, text: string) => {
+  const pick = async (start: number, hash: string, text: string, path?: number[]) => {
     host.touch.onTouchStart?.(at(10, 10));
     host.touch.onTouchEnd?.(at(10, 10));
     await post({
       type: "rakazo-page:comment-pick",
       spot: { start, end: start + 10, hash, text },
+      ...(path ? { path } : {}),
       rect: { x: 0, y: 0, width: 50, height: 20 },
     });
   };
@@ -923,7 +930,21 @@ it("sends comments on tapped parts from the page and shows the version they brin
       activeRuns: [{ id: "run", botId: "bot-1", status: "running" }],
       run: null,
     };
+    // What is written while the comments are on their way waits for the next message.
+    host.sending = deferred<void>();
     await send();
+    await pick(20, "bbbbbbbb", "Second", [0]);
+    await write("Bolder");
+    await act(async () => {
+      host.sending!.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    host.sending = undefined;
+    expect(container.textContent).not.toContain("Shorter");
+    expect(container.textContent).toContain("Bolder");
+    await act(async () => {
+      (button("Bolder")!.nextElementSibling as HTMLButtonElement).click();
+    });
     const [first, second] = host.sent as { clientNonce: string; pageEdit: object }[];
     expect(second!.clientNonce).toBe(first!.clientNonce);
     expect(second!.pageEdit).toMatchObject({
@@ -932,11 +953,17 @@ it("sends comments on tapped parts from the page and shows the version they brin
     });
     expect(container.textContent).toContain("Editing the page...");
 
-    host.page = { ...host.page, version: 2, code: code("cccccccc") };
+    host.page = { ...host.page, version: 2, marks: marks("cccccccc") };
     await act(async () => {
       await host.changed.pages?.();
     });
     expect(container.querySelector("[data-previous]")).not.toBeNull();
+    answers.length = 0;
+    // What the new version reads while it draws is answered; where it stands is not heard yet.
+    const read = host.sourced.length;
+    await post({ type: "rakazo-page:source-fetch", id: "spend" });
+    expect(host.sourced).toHaveLength(read + 1);
+    await post({ type: "rakazo-page:scroll", top: 0 });
     answers.length = 0;
     await post({ type: "rakazo-page:height", height: 500 });
     expect(answers[0]).toMatchObject({
@@ -958,6 +985,15 @@ it("sends comments on tapped parts from the page and shows the version they brin
       await host.changed.runs?.();
     });
     expect(container.textContent).toContain("Done. Both are changed.");
+
+    // A turn that ends without a word says so, with the way to the chat.
+    await press("Comment");
+    await pick(20, "bbbbbbbb", "Second");
+    await write("Warmer");
+    host.thread = { ...host.thread, messages: host.thread.messages.slice(0, 1) };
+    await send();
+    expect(container.textContent).toContain("The bot stopped without an answer.");
+    expect(button("Open conversation")).toBeDefined();
   } finally {
     await act(async () => root.unmount());
     host.page = original;

@@ -21,7 +21,7 @@ import {
   Spinner,
 } from "@rakazo/ui-web";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ArrowUp, Ellipsis, MessageSquare } from "lucide-react";
+import { ArrowUp, ClipboardCheck, Ellipsis } from "lucide-react";
 import { promptDataConsent } from "../../lib/calls/voice-consent";
 import { useSave, useSpaceQueries } from "../../lib/query/query";
 import { errorText } from "../../lib/query/user-error";
@@ -50,12 +50,12 @@ export function PageCommentsPopover({
   const { t } = useLingui();
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
-      <IconTooltip label={t`Comments`}>
+      <IconTooltip label={t`Review comments`}>
         <PopoverTrigger
           aria-label={t`Comments`}
           render={<Button variant="floating" size="icon-lg" />}
         >
-          <MessageSquare className="size-4" strokeWidth={1.75} />
+          <ClipboardCheck className="size-4" strokeWidth={1.75} />
         </PopoverTrigger>
       </IconTooltip>
       <PopoverContent

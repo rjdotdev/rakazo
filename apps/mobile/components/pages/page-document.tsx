@@ -1,5 +1,4 @@
 import { useTimeout } from "@rakazo/chat-ui/hooks";
-import { pageScrollTop } from "@rakazo/core";
 import { useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { pageMessage } from "../../lib/pages/pages";
@@ -16,19 +15,21 @@ export function PageDocument({
   background,
   message,
   onMessage,
+  onScroll,
   onTakeOver,
 }: {
   document: string;
   background: string;
   message?: object;
   onMessage: (data: string, answer: (message: object) => void) => void;
-  /** What a new version is told, given where the one before it was scrolled to. */
-  onTakeOver: (top: number) => object;
+  /** Takes where the version on screen is scrolled to; false for any other message. */
+  onScroll: (message: unknown) => boolean;
+  /** What a new version is told, to take over where the one before it was. */
+  onTakeOver: () => object;
 }) {
   const [shown, setShown] = useState({ document, key: 0 });
   const [previous, setPrevious] = useState<typeof shown | null>(null);
   const [arriving, setArriving] = useState(false);
-  const top = useRef(0);
   if (shown.document !== document) {
     setPrevious(previous ?? shown);
     setArriving(false);
@@ -56,16 +57,17 @@ export function PageDocument({
           background={background}
           message={message}
           onMessage={(data, answer) => {
-            const posted = pageMessage(data);
+            const posted = pageMessage(data) as { type?: unknown } | null;
             if (previous) {
-              const drawn = (posted as { type?: unknown } | null)?.type === "rakazo-page:height";
-              if (!drawn || told.current === shown.key) return;
-              told.current = shown.key;
-              answer(onTakeOver(top.current));
-              setArriving(true);
-              return;
-            }
-            top.current = pageScrollTop(posted) ?? top.current;
+              if (posted?.type === "rakazo-page:height" && told.current !== shown.key) {
+                told.current = shown.key;
+                answer(onTakeOver());
+                setArriving(true);
+              }
+              // It is not on screen yet, so where it is scrolled to says nothing.
+              if (posted?.type === "rakazo-page:scroll") return;
+            } else if (onScroll(posted)) return;
+            // What it reads while it draws is answered now: it does not ask again.
             onMessage(data, answer);
           }}
         />

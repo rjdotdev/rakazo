@@ -19,8 +19,7 @@ export class PageSpotsChangedError extends ClientError {
 }
 
 /**
- * A send with comments on a page, before it is saved: its AI data sharing is allowed, as for the
- * page's own questions, and in a group the bot that made the page answers.
+ * A send with comments on a page, before it is saved: its AI data sharing is settled, and in a group the bot that made the page answers.
  */
 export async function withPageEdit(
   deps: RouterDeps,
@@ -31,7 +30,8 @@ export async function withPageEdit(
   const chat = input.groupId ? { groupId: input.groupId } : { botId: input.botId };
   const page = await ownedPage(deps.prisma, actor, input.pageEdit.pageId, chat);
   const consent = await aiConsentStatus(deps, actor, { ...chat, uses: ["model", "memory"] });
-  if (consent.recipients.some((recipient) => !recipient.allowed))
+  // A service the bot runs without may stay declined, as for any other message.
+  if (consent.recipients.some((item) => !item.allowed && !(item.optional && item.declined)))
     throw new ClientError("FORBIDDEN", AI_CONSENT_REQUIRED, "AI_CONSENT_REQUIRED");
   return page.groupId && page.botId
     ? { ...input, mentions: [...(input.mentions ?? []), { kind: "bot", id: page.botId }] }

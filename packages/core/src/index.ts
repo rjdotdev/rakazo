@@ -163,6 +163,7 @@ export * from "./models/provider-settings-form.js";
 export * from "./pages/page-comments.js";
 export * from "./pages/page-spots.js";
 export * from "./pages/review.js";
+export * from "./pages/waiting-page-comments.js";
 export * from "./peers/peer-exchanges.js";
 export * from "./peers/peer-history.js";
 export * from "./peers/peer-messages.js";

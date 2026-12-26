@@ -153,6 +153,25 @@ it("picks selected words with the button, not with the click that ends the selec
   expect(posted.some((message) => message.type === "rakazo-page:comment")).toBe(false);
 });
 
+it("keeps words that run on into the next block to the block they start in", async () => {
+  await mode(true);
+  const text = find("the first");
+  const range = document.createRange();
+  range.setStart(text.firstChild!, 0);
+  range.setEnd(find("Closed"), 0);
+  getSelection()!.removeAllRanges();
+  getSelection()!.addRange(range);
+  await click(text);
+  const button = document.querySelector<HTMLButtonElement>(".rk-selection-comment")!;
+  await act(async () => button.click());
+  expect(picks()).toHaveLength(1);
+  expect(picks()[0]).toMatchObject({
+    words: true,
+    spot: { ...markOf("<Text>"), text: expect.stringMatching(/^the first/) },
+  });
+  expect((picks()[0]!.spot as { text: string }).text).not.toContain("Open");
+});
+
 it("shows the outline under the pointer only while it points at a block", async () => {
   await mode(true);
   const shown = () => document.querySelector(".rk-pick")!.hasAttribute("data-show");

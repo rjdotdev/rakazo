@@ -88,7 +88,7 @@ export default function OpenPage({
   const routineVersion = canRunRoutine ? page.data?.version : undefined;
   const routineAction = usePageRoutineAction(rpc, pageId, routineVersion);
   const [reviewAnchor, setReviewAnchor] = useState<PageSectionAnchor>();
-  const partComments = usePageCommenting(pageId === null ? undefined : page.data, session);
+  const partComments = usePageCommenting(page.data, session, pageId !== null);
   const viewer = usePageDocument(
     content,
     sheet ? "background" : "card",
@@ -362,6 +362,7 @@ export default function OpenPage({
               onRevision={(version, anchor) => {
                 setCommentsOpen(false);
                 if (version === data.version) {
+                  partComments.jump();
                   setReviewAnchor({ ...anchor });
                   return;
                 }

@@ -513,6 +513,7 @@ const ComposerBody = memo(function Composer({
       newClientId();
     retryNonce.current = null;
     const submitted = compositionRef.current;
+    citations.begin(clientNonce, payload);
     const text = citations.appendTo(
       serializeComposerPrompt(submitted.text, selectedSkills),
       replyTarget ? undefined : (openPageId ?? undefined),
@@ -533,9 +534,9 @@ const ComposerBody = memo(function Composer({
         recordMessageSent();
         return;
       }
-      citations.unanswered(clientNonce, payload);
+      citations.unanswered(clientNonce);
     } catch {
-      citations.unanswered(clientNonce, payload);
+      citations.unanswered(clientNonce);
       settleComposerDraftSubmission(draftKey, submission, false);
       // A rejected callback leaves acceptance unknown; do not restore a possible send. The saved
       // draft still holds the words; only a recoverable plain text send keeps its nonce with

@@ -24,9 +24,12 @@ export function PageEditRow({
   const progress = pageId === null ? null : pageEditProgress(messages, runs, pageId);
   // An older reply is not news to someone who opens the page later.
   const worked = useRef(false);
-  if (progress?.run) worked.current = true;
-  const shown = progress?.run || (progress?.reply && worked.current) ? progress : null;
-  const botId = shown?.run?.botId ?? shown?.reply?.botId;
+  const run = progress && "run" in progress ? progress.run : null;
+  if (run) worked.current = true;
+  // The message box itself shows why a turn ended without a reply.
+  const reply = progress?.state === "replied" && worked.current ? progress.reply : null;
+  const shown = run ?? reply;
+  const botId = shown?.botId;
   const face = queue?.chat.faces.find(({ id }) => id === botId) ?? queue?.chat.faces[0];
   return (
     <div className={shown ? "rounded-[30px] bg-muted p-1 ring-1 ring-foreground/5" : undefined}>
@@ -39,12 +42,14 @@ export function PageEditRow({
               identity={botId}
               size={20}
             />
-            {shown.reply ? (
+            {reply ? (
               <span className="line-clamp-2 min-w-0" dir="auto">
-                {previewMessageText(shown.reply)}
+                {previewMessageText(reply)}
               </span>
-            ) : shown.run?.status.startsWith("waiting") ? (
+            ) : run?.status.startsWith("waiting") ? (
               t`Waiting for your answer in the chat`
+            ) : progress?.state === "queued" ? (
+              t`Your comments are next, after what the bot is doing now`
             ) : (
               <Shimmer>{t`Editing the page...`}</Shimmer>
             )}

@@ -1,6 +1,6 @@
 import type { MessageBlock, PageEditInput, PageMark, PageSpot } from "@rakazo/contracts";
 import { PAGE_COMMENTS_MAX, PageSpotSchema } from "@rakazo/contracts";
-import { changedPageMarks, findPageSpot, pagePickKey } from "./page-spots.js";
+import { changedPageMarks, findPageSpot, followPageSpot, pagePickKey } from "./page-spots.js";
 import type { PageCitation } from "./review.js";
 import { citationKey } from "./review.js";
 
@@ -55,13 +55,16 @@ export function pageCommentPick(
       path.every((index) => Number.isInteger(index) && index >= 0));
   if (!picked || !box || !inner || (words !== undefined && words !== true)) return null;
   if (words && !picked.text.trim()) return null;
-  const known = marks.some(
+  const known = marks.find(
     (mark) => mark.start === picked.start && mark.end === picked.end && mark.hash === picked.hash,
   );
   if (!known) return null;
+  // Which list entry draws the copy is read from the source, never taken from the page.
+  const { copy: _, ...spotted } = picked;
+  const copy = known.copies?.[picked.repeat ?? 0];
   return {
     pick: {
-      spot: picked,
+      spot: { ...spotted, ...(copy ? { copy } : {}) },
       ...(path ? { path: path as number[] } : {}),
       ...(words ? { words } : {}),
     },
@@ -114,7 +117,7 @@ export function pageCommentsMessage(on: boolean, picks: readonly PagePick[]) {
  * an outline on the commented blocks and whatever else changed.
  */
 export function pageResumeMessage(
-  top: number,
+  top: number | null,
   before: readonly PageMark[],
   after: readonly PageMark[],
   commented: readonly PageSpot[],
@@ -123,7 +126,7 @@ export function pageResumeMessage(
   const changed = changedPageMarks(before, after, spots);
   return {
     type: "rakazo-page:resume" as const,
-    top,
+    ...(top === null ? {} : { top }),
     changed: changed.map(({ start, end, hash }) => ({ start, end, hash })),
   };
 }
@@ -134,23 +137,18 @@ export function pageResumeMessage(
  * nothing is different.
  */
 export function followPageComments(
-  citations: PageCitation[],
+  citations: readonly PageCitation[],
   page: { id: string; marks: readonly PageMark[] },
-): PageCitation[] {
+): readonly PageCitation[] {
   let changed = false;
   const next = citations.map((citation) => {
     if (!isPageComment(citation) || citation.page.id !== page.id) return citation;
-    const { spot } = citation.pick;
-    const found = findPageSpot(page.marks, spot);
+    const found = followPageSpot(page.marks, citation.pick.spot);
     const lost: true | undefined = found ? undefined : true;
-    if (
-      citation.lost === lost &&
-      (!found || (found.start === spot.start && found.end === spot.end))
-    )
-      return citation;
+    const pick = found ? { ...citation.pick, spot: found } : citation.pick;
+    if (citation.lost === lost && pagePickKey(pick) === pagePickKey(citation.pick)) return citation;
     changed = true;
-    const at = found ? { ...spot, start: found.start, end: found.end } : spot;
-    return { ...citation, lost, pick: { ...citation.pick, spot: at } };
+    return { ...citation, lost, pick };
   });
   return changed ? next : citations;
 }
@@ -195,52 +193,51 @@ export function withPageComment(
 type ProgressMessage = {
   role: string;
   runId?: string;
-  botId?: string;
+  createdAt?: string;
   blocks: readonly MessageBlock[];
 };
+type ProgressRun = { id: string; botId: string; createdAt?: string };
 
 /**
- * What became of the newest comments on this page: the bot is working on them, or its reply once
- * it is done. Null when there are none, when the turn ended without a reply, and once the
- * conversation moved on.
+ * What became of the newest comments on this page: they wait for the bot to finish something else,
+ * it is working on them, it replied, or it ended without a word. Null when there are none, and once
+ * the conversation moved on.
  */
-export function pageEditProgress<
-  T extends ProgressMessage,
-  R extends { id: string; botId: string },
->(
+export type PageEditProgress<T, R> =
+  | { state: "queued" | "working"; run: R }
+  | { state: "replied"; reply: T }
+  | { state: "silent" };
+
+export function pageEditProgress<T extends ProgressMessage, R extends ProgressRun>(
   messages: readonly T[],
   activeRuns: readonly R[],
   pageId: string,
-): { run: R; reply?: undefined } | { run?: undefined; reply: T } | null {
-  let at = messages.length - 1;
-  while (
-    at >= 0 &&
-    !(
-      messages[at]!.role === "user" &&
-      messages[at]!.blocks.some((block) => block.kind === "page_edit" && block.pageId === pageId)
-    )
-  )
-    at -= 1;
+): PageEditProgress<T, R> | null {
+  const asks = (message: T) =>
+    message.role === "user" &&
+    message.blocks.some((block) => block.kind === "page_edit" && block.pageId === pageId);
+  const at = messages.map(asks).lastIndexOf(true);
   const asked = messages[at];
   if (!asked) return null;
   const later = messages.slice(at + 1);
-  const movedOn = later.some((message) => message.role === "user");
-  // Comments that waited behind another turn do not name their own.
-  const run = asked.runId
-    ? activeRuns.find(({ id }) => id === asked.runId)
-    : movedOn
-      ? undefined
-      : activeRuns[0];
-  if (run) return { run };
-  if (movedOn) return null;
-  const replies = later.filter(
+  if (asked.runId) {
+    const run = activeRuns.find(({ id }) => id === asked.runId);
+    if (run) return { state: "working", run };
+  } else {
+    // Comments sent to a busy bot do not name the turn they get once it is free.
+    const others = new Set(later.map((message) => message.role === "user" && message.runId));
+    const run = activeRuns.find(({ id }) => !others.has(id));
+    const before = (a = "", b = "") => Date.parse(a) < Date.parse(b);
+    if (run) return { state: before(run.createdAt, asked.createdAt) ? "queued" : "working", run };
+  }
+  if (later.some((message) => message.role === "user")) return null;
+  const reply = later.findLast(
     (message) =>
       message.role === "bot" &&
       (!asked.runId || message.runId === asked.runId) &&
       message.blocks.some((block) => block.kind === "text" && block.text.trim()),
   );
-  const reply = replies[replies.length - 1];
-  return reply ? { reply } : null;
+  return reply ? { state: "replied", reply } : { state: "silent" };
 }
 
 /** The places a message's comments are about, for the server to limit its turn to. */

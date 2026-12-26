@@ -18,6 +18,7 @@ import {
 } from "@rakazo/db";
 import { pageSourceMarks } from "@rakazo/page-kit/page-marks";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as consent from "../account/ai-consent.js";
 import type { RouterDeps } from "../router.js";
 import { sendAsUser } from "../threads/thread-send.js";
 import { PageSpotsChangedError } from "./page-edit.js";
@@ -354,5 +355,24 @@ describe.skipIf(!enabled)("sending comments on a page (PostgreSQL)", () => {
       code: "AI_CONSENT_REQUIRED",
     });
     expect(await sentMessages()).toHaveLength(0);
+  });
+
+  it("sends while a service the bot runs without stays declined", async () => {
+    const recipient = { key: "backup", name: "Backup", use: "model", detail: "Messages" } as const;
+    const settled = (item: object) =>
+      vi.spyOn(consent, "aiConsentStatus").mockResolvedValue({
+        scope: "space",
+        version: "v1",
+        privacyUrl: "https://example.test",
+        recipients: [{ ...recipient, allowed: false, ...item }],
+      });
+    settled({ optional: true, declined: false });
+    await expect(send({ pageEdit: commentOn("First") })).rejects.toMatchObject({
+      code: "AI_CONSENT_REQUIRED",
+    });
+    settled({ optional: true, declined: true });
+    await send({ pageEdit: commentOn("First") });
+    expect(await sentMessages()).toHaveLength(1);
+    vi.restoreAllMocks();
   });
 });

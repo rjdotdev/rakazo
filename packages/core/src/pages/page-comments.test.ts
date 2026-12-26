@@ -123,6 +123,20 @@ it("outlines the commented block as a whole and other new blocks by their innerm
   expect(changedPageMarks(before, before)).toEqual([]);
 });
 
+it("outlines no untouched block when a commented one is removed, or one is added above it", () => {
+  const before = [mark(0, 90, "00000001", "Page"), ...["a", "b", "c"].map(card)];
+  function card(letter: string, index: number) {
+    return mark(10 + index * 20, 20 + index * 20, letter.repeat(8));
+  }
+  const page = (...letters: string[]) => [mark(0, 95, "10000001", "Page"), ...letters.map(card)];
+  const starts = (after: string[]) =>
+    changedPageMarks(before, page(...after), [before[2]!]).map(({ start }) => start);
+  expect(starts(["a", "c"])).toEqual([]);
+  expect(starts(["d", "a", "e", "c"])).toEqual([50, 10]);
+  // In two parts now, both of them are what the comment asked for.
+  expect(starts(["a", "d", "e", "c"])).toEqual([30, 50]);
+});
+
 it("keeps one message to one page and at most 64 comments, replacing the one it edits", () => {
   const at = (start: number, on = page) =>
     pageComment(on, { spot: { ...spot, start, end: start + 5 } }, ` note ${start} `);
@@ -155,14 +169,23 @@ it("follows the turn the newest comments started, to its reply", () => {
   });
   const later = { role: "user", runId: "run-2", blocks: [{ kind: "text" as const, text: "Hi" }] };
   const run = { id: "run-1", botId: "bot-1" };
-  expect(pageEditProgress([asked], [run], "p1")).toEqual({ run });
+  expect(pageEditProgress([asked], [run], "p1")).toEqual({ state: "working", run });
   expect(pageEditProgress([asked], [run], "p2")).toBeNull();
-  expect(pageEditProgress([asked, said("Done.")], [], "p1")).toEqual({ reply: said("Done.") });
+  expect(pageEditProgress([asked, said("Done.")], [], "p1")).toEqual({
+    state: "replied",
+    reply: said("Done."),
+  });
   // Stopped or failed: nothing was said, and the chat shows why.
-  expect(pageEditProgress([asked], [], "p1")).toBeNull();
+  expect(pageEditProgress([asked], [], "p1")).toEqual({ state: "silent" });
   expect(pageEditProgress([asked, said("Done."), later], [], "p1")).toBeNull();
   // Waiting behind another turn, the message does not name its own.
-  const waiting = { ...asked, runId: undefined };
+  const at = (minute: number) => ({ createdAt: new Date(minute * 60_000).toISOString() });
+  const waiting = { ...asked, runId: undefined, ...at(5) };
+  const busy = { ...run, id: "run-0", ...at(1) };
+  expect(pageEditProgress([waiting, later], [busy], "p1")).toEqual({ state: "queued", run: busy });
+  expect(pageEditProgress([waiting], [{ ...run, ...at(6) }], "p1")).toMatchObject({
+    state: "working",
+  });
   expect(pageEditProgress([waiting], [{ ...run, id: "run-0" }], "p1")).toMatchObject({
     run: { id: "run-0" },
   });

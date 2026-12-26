@@ -352,6 +352,8 @@ export function ensurePageChatConsent(
   rpc: RpcClient,
   chat: { botId: string } | { groupId: string },
   signal?: AbortSignal,
+  /** Records "Not now" for a service the bot runs without; a page's own question needs them all. */
+  decline?: Parameters<typeof ensureAiDataConsent>[0]["decline"],
 ) {
   return ensureAiDataConsent({
     uses: ASK_USES,
@@ -360,6 +362,7 @@ export function ensurePageChatConsent(
     prompt: (recipient, privacyUrl) => promptDataConsent(recipient, privacyUrl, signal),
     // An accepted grant can also be serving another open page.
     allow: (input) => rpc.aiConsent.allow(input),
+    decline,
   });
 }
 

@@ -11,7 +11,6 @@ import {
   pageCopyRequest,
   pageCopyResult,
   pageLinkRequest,
-  pageMarks,
   pageReplyText,
   pageRoutineActionRequest,
   pageSelectionRequest,
@@ -151,7 +150,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
         t`This page couldn't be shown.`,
         {
           commentLabel: pageChat(page) ? t`Cite` : t`Comment`,
-          partCommentLabel: pageChat(page) && pageMarks(page.code).length ? t`Comment` : undefined,
+          partCommentLabel: pageChat(page) && page.marks?.length ? t`Comment` : undefined,
           reply: pageChat(page) !== null,
           ask: pageAsks(page),
           runRoutine: pageOffersRoutine(page),
@@ -242,16 +241,13 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
   // A page still on screen while another loads saves nothing under the new page.
   const saving =
     loaded.status === "ready" && loaded.page.id === pageId && loaded.page.readerState !== undefined;
-  const [citations, setCitations] = useState<PageCitation[]>([]);
-  const [editing, setEditing] = useState<PageCitation>();
   const commenting = usePageCommenting({
     page: page?.id === pageId ? page : undefined,
-    citations,
-    setCitations,
-    editing,
-    setEditing,
     onStale: refresh,
   });
+  const { store: waiting, citations } = commenting;
+  /** A passage being quoted; comments on parts are written in the waiting comments' own note. */
+  const [passage, setPassage] = useState<PageCitation>();
   const openReply = useCallback(
     (page: PageDetail, reply: string) => {
       const chat = pageChat(page);
@@ -324,7 +320,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
             Alert.alert(t`A reply can quote up to ${MAX_REPLY_QUOTES} passages.`);
             return;
           }
-          setEditing(existing ?? citation);
+          setPassage(existing ?? citation);
           return;
         }
         offerPageComment(pageId, page.version, selection);
@@ -380,6 +376,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
             background={pageBackground}
             message={commenting.message}
             onMessage={receive}
+            onScroll={commenting.onScroll}
             onTakeOver={commenting.onTakeOver}
           />
         </View>
@@ -414,34 +411,37 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
       ) : null}
       {loaded.status === "ready" && loaded.page.id === pageId ? (
         <PageCommentBar
-          citations={citations}
           commenting={commenting}
           bottomInset={insets.bottom}
-          onEdit={setEditing}
-          onRemove={(q) => setCitations(citations.filter((item) => item !== q))}
+          onEditPassage={setPassage}
           onOpenConversation={() => {
             openReply(loaded.page, pageCitationText(citations, pageId));
-            setCitations([]);
+            waiting.setCitations([]);
           }}
         />
       ) : null}
-      {editing && editing.page.id === pageId ? (
+      {commenting.note ? (
         <QuoteSheet
-          editing={editing}
-          needsComment={editing.pick !== undefined}
-          onCancel={() => setEditing(undefined)}
+          editing={{
+            text: commenting.note.pick.spot.text || commenting.note.page.title,
+            comment: commenting.note.text,
+          }}
+          needsComment
+          onCancel={waiting.cancel}
+          onQuote={(_, comment) => commenting.saveNote(comment)}
+        />
+      ) : passage && passage.page.id === pageId ? (
+        <QuoteSheet
+          editing={passage}
+          onCancel={() => setPassage(undefined)}
           onQuote={(_, comment) => {
-            if (editing.pick) {
-              commenting.saveEditing(comment);
-              return;
-            }
-            const next = { ...editing, comment };
-            setCitations(
-              citations.includes(editing)
-                ? citations.map((q) => (q === editing ? next : q))
+            const next = { ...passage, comment };
+            waiting.setCitations(
+              citations.includes(passage)
+                ? citations.map((q) => (q === passage ? next : q))
                 : [...citations, next],
             );
-            setEditing(undefined);
+            setPassage(undefined);
           }}
         />
       ) : null}
@@ -479,7 +479,7 @@ function PageReader({ pageId, widgetOpen }: { pageId: string; widgetOpen?: strin
               {commenting.available ? (
                 <NativeActionButton
                   accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
-                  icon={{ ios: "text.bubble", android: "chatbubble-ellipses-outline", size: 20 }}
+                  icon={{ ios: "hand.tap", android: "hand-left-outline", size: 20 }}
                   prominence="secondary"
                   selected={commenting.on}
                   style={round}
@@ -533,7 +533,7 @@ function PageActions({
       </Stack.Toolbar.View>
       {commenting.available ? (
         <Stack.Toolbar.Button
-          icon={commenting.on ? "text.bubble.fill" : "text.bubble"}
+          icon={commenting.on ? "hand.tap.fill" : "hand.tap"}
           accessibilityLabel={commenting.on ? t`Done commenting` : t`Comment`}
           onPress={commenting.toggle}
         />

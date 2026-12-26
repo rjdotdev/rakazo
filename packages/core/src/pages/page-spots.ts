@@ -55,45 +55,81 @@ export function pagePickKey({ spot, path, words }: PagePick): string {
 }
 
 type Range = Pick<PageMark, "start" | "end">;
-const holds = (outer: Range, inner: Range) => outer.start <= inner.start && outer.end >= inner.end;
+type Node = { mark: PageMark; children: Node[] };
 
-/** Each mark's place in the tree of elements, as the child numbers leading to it. */
-function markPaths(marks: readonly PageMark[]): Map<string, PageMark> {
-  const paths = new Map<string, PageMark>();
-  const open: { mark: PageMark; path: string; children: number }[] = [];
-  let roots = 0;
+function markTree(marks: readonly PageMark[]): Node[] {
+  const roots: Node[] = [];
+  const open: Node[] = [];
   for (const mark of marks) {
-    while (open.length && !holds(open.at(-1)!.mark, mark)) open.pop();
-    const parent = open.at(-1);
-    const path = parent ? `${parent.path}.${parent.children++}` : String(roots++);
-    paths.set(path, mark);
-    open.push({ mark, path, children: 0 });
+    while (open.length && open.at(-1)!.mark.end < mark.end) open.pop();
+    const node = { mark, children: [] };
+    (open.at(-1)?.children ?? roots).push(node);
+    open.push(node);
   }
-  return paths;
+  return roots;
 }
 
 /**
- * What to outline in a new version: the commented blocks, wherever they stand now, and the
- * innermost blocks with new text that are neither inside nor around one of those.
+ * What to outline in a new version: the commented blocks as they stand now, changed or not, and the innermost
+ * blocks with new text elsewhere. Blocks that did not change are lined up first, so one that was
+ * removed or added never makes its neighbour look changed.
  */
 export function changedPageMarks(
   before: readonly PageMark[],
   after: readonly PageMark[],
   commented: readonly Range[] = [],
 ): PageMark[] {
-  const now = markPaths(after);
-  const spots: PageMark[] = [];
-  for (const [path, mark] of markPaths(before)) {
-    if (!commented.some((spot) => spot.start === mark.start && spot.end === mark.end)) continue;
-    const moved = now.get(path);
-    if (moved) spots.push(moved);
-  }
   const known = new Set(before.map((mark) => mark.hash));
-  const fresh = after.filter((mark) => !known.has(mark.hash));
-  const inner = fresh.filter(
-    (mark, index) =>
-      !(fresh[index + 1] && holds(mark, fresh[index + 1]!)) &&
-      !spots.some((spot) => holds(spot, mark) || holds(mark, spot)),
-  );
-  return [...spots, ...inner].slice(0, PAGE_CHANGED_MAX);
+  const isCommented = ({ mark }: Node) =>
+    commented.some((spot) => spot.start === mark.start && spot.end === mark.end);
+  const asked: PageMark[] = [];
+  const other: PageMark[] = [];
+  /** A block that did not change is still where the comments on it are answered. */
+  function same(old: Node, now: Node): void {
+    if (isCommented(old)) asked.push(now.mark);
+    else old.children.forEach((child, index) => same(child, now.children[index]!));
+  }
+  /** False when nothing in there is new. */
+  function fresh({ mark, children }: Node): boolean {
+    if (known.has(mark.hash)) return false;
+    if (!children.map(fresh).includes(true)) other.push(mark);
+    return true;
+  }
+  /** Whether the blocks inside account for the change of the one around them. */
+  function compare(old: readonly Node[], now: readonly Node[]): boolean {
+    let explained = false;
+    let from = 0;
+    let waiting: Node[] = [];
+    const gap = (until: number) => {
+      const gone = old.slice(from, until);
+      const came = waiting;
+      waiting = [];
+      if (gone.length === came.length) {
+        gone.forEach((node, index) => {
+          const next = came[index]!;
+          explained = true;
+          if (isCommented(node)) asked.push(next.mark);
+          else if (!compare(node.children, next.children) && !known.has(next.mark.hash))
+            other.push(next.mark);
+        });
+      } else if (gone.some(isCommented)) {
+        explained = true;
+        asked.push(...came.filter(({ mark }) => !known.has(mark.hash)).map(({ mark }) => mark));
+      } else explained = came.map(fresh).includes(true) || explained;
+    };
+    for (const node of now) {
+      const at = old.findIndex(({ mark }, index) => index >= from && mark.hash === node.mark.hash);
+      if (at < 0) {
+        waiting.push(node);
+        continue;
+      }
+      gap(at);
+      same(old[at]!, node);
+      from = at + 1;
+    }
+    gap(old.length);
+    return explained;
+  }
+  compare(markTree(before), markTree(after));
+  return [...asked, ...other].slice(0, PAGE_CHANGED_MAX);
 }

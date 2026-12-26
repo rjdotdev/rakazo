@@ -1,7 +1,8 @@
-import type { ComposerMentionBinding, PageCitation } from "@rakazo/core";
+import type { ComposerMentionBinding, PageCitation, WaitingPageCommentStore } from "@rakazo/core";
 import {
   composerDraftKey,
   createKeyedListeners,
+  createWaitingPageComments,
   legacyBotDraftKey,
   validateComposerMentionBindings,
 } from "@rakazo/core";
@@ -31,28 +32,25 @@ const unsavedDrafts = new Map<string, MemoryDraft>();
 const pendingSubmissions = new Map<string, ComposerDraftSubmission>();
 const acceptedListeners = new Map<string, Set<(text: string) => void>>();
 // Keep quoted page content in this tab only, including while another chat is open.
-const citationDrafts = new Map<string, PageCitation[]>();
-const citationChanges = createKeyedListeners<void>();
-export const subscribeDraftCitations = citationChanges.subscribe;
+const waitingComments = new Map<string, WaitingPageCommentStore>();
 
-export function readDraftCitations(key: string) {
-  return citationDrafts.get(key);
-}
-
-export function writeDraftCitations(key: string, quotes: PageCitation[]) {
-  if (quotes.length) {
-    if (!key || chatWasDeleted(key)) return;
-    citationDrafts.set(key, quotes);
-  } else {
-    citationDrafts.delete(key);
+/** What waits about pages in one chat's composer: comments on their parts, and quotes from them. */
+export function draftPageComments(key: string): WaitingPageCommentStore {
+  let store = waitingComments.get(key);
+  if (!store) {
+    store = createWaitingPageComments(() => key !== "" && !chatWasDeleted(key));
+    waitingComments.set(key, store);
   }
-  citationChanges.emit(key);
+  return store;
 }
 
-let openPageNote = false;
-/** A comment still being written on the open page, which a reload would lose. */
-export function setOpenPageNote(open: boolean): void {
-  openPageNote = open;
+export function readDraftCitations(key: string): readonly PageCitation[] | undefined {
+  const citations = waitingComments.get(key)?.get().citations;
+  return citations?.length ? citations : undefined;
+}
+
+export function writeDraftCitations(key: string, quotes: readonly PageCitation[]) {
+  draftPageComments(key).setCitations(quotes);
 }
 
 const replacedDrafts = createKeyedListeners<string>();
@@ -213,8 +211,7 @@ export function composerBlocksRequiredReload(): boolean {
     pendingSubmissions.size > 0 ||
     sendingWork ||
     unsavedDrafts.size > 0 ||
-    citationDrafts.size > 0 ||
-    openPageNote
+    [...waitingComments.values()].some((waiting) => waiting.holds())
   );
 }
 
@@ -291,8 +288,8 @@ function forgetChat(chat: string) {
   for (const key of pendingSubmissions.keys()) {
     if (belongs(key)) pendingSubmissions.delete(key);
   }
-  for (const key of citationDrafts.keys()) {
-    if (belongs(key)) writeDraftCitations(key, []);
+  for (const [key, waiting] of waitingComments) {
+    if (belongs(key)) waiting.clear();
   }
   for (const key of unsavedDrafts.keys()) {
     if (belongs(key)) unsavedDrafts.delete(key);
@@ -305,7 +302,7 @@ export function clearComposerDrafts(): void {
   deletedChats.clear();
   pendingSubmissions.clear();
   unsavedDrafts.clear();
-  for (const key of citationDrafts.keys()) writeDraftCitations(key, []);
+  for (const waiting of waitingComments.values()) waiting.clear();
   removeStoredDrafts(() => true);
 }
 

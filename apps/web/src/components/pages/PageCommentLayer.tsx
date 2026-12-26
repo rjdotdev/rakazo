@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
-import { REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
-import type { PageRect, WaitingPageComment } from "@rakazo/core";
-import { pagePickKey } from "@rakazo/core";
+import { PAGE_COMMENTS_MAX, REPLY_QUOTE_COMMENT_MAX_LENGTH } from "@rakazo/contracts";
+import type { PageNote, PageRect, WaitingPageComment, WaitingPageCommentStore } from "@rakazo/core";
+import { citationKey, pagePickKey } from "@rakazo/core";
 import { BotAvatar, Button } from "@rakazo/ui-web";
 import { ArrowUp, Trash2 } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { PageCommentFace } from "../../lib/pages/page-comments";
-import type { PageCommentBox } from "./use-page-commenting";
 
 /** Centred on the lower edge of its block, and always whole inside the page's view. */
 function atLowerEdge(rect: PageRect, width: string, height: number): CSSProperties {
@@ -24,34 +23,35 @@ const BUBBLE_WIDTH = "min(280px, 100cqw - 16px)";
 export function PageCommentLayer({
   comments,
   places,
-  box,
+  note,
+  pickedAt,
   face,
-  problem,
-  onEdit,
-  onNote,
-  onSave,
-  onRemove,
-  onCancel,
+  store,
 }: {
   comments: readonly WaitingPageComment[];
   places: ReadonlyMap<string, PageRect | null>;
-  box: PageCommentBox | null;
+  note: PageNote | null;
+  pickedAt: PageRect;
   face: PageCommentFace | undefined;
-  problem: string | null;
-  onEdit: (comment: WaitingPageComment) => void;
-  onNote: (note: string) => void;
-  onSave: () => void;
-  onRemove: () => void;
-  onCancel: () => void;
+  store: WaitingPageCommentStore;
 }) {
   const { t } = useLingui();
-  const ready = Boolean(box?.note.trim()) && !box?.lost;
+  const ready = Boolean(note?.text.trim()) && !note?.lost;
+  const edited = comments.find((comment) => citationKey(comment) === note?.edits);
+  const refused = note?.refused;
+  const problem = note?.lost
+    ? t`This part changed. Pick it again.`
+    : !refused
+      ? null
+      : "full" in refused
+        ? t`A message can carry up to ${PAGE_COMMENTS_MAX} comments.`
+        : t`Send or remove your comments on ${refused.otherPage} first.`;
   return (
     <div className="@container pointer-events-none absolute inset-0 overflow-hidden print:hidden">
       {comments.map((comment) => {
         const key = pagePickKey(comment.pick);
         const rect = places.get(key);
-        if (!rect || comment === box?.edited) return null;
+        if (!rect || comment.lost || citationKey(comment) === note?.edits) return null;
         return (
           <div
             key={key}
@@ -62,7 +62,7 @@ export function PageCommentLayer({
               type="button"
               dir="auto"
               aria-label={t`Edit comment: ${comment.comment ?? ""}`}
-              onClick={() => onEdit(comment)}
+              onClick={() => store.edit(comment)}
               className="pointer-events-auto h-8 max-w-full truncate rounded-full border-2 border-background bg-link px-3 text-body-sm text-background shadow-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               {comment.comment}
@@ -70,13 +70,13 @@ export function PageCommentLayer({
           </div>
         );
       })}
-      {box ? (
+      {note ? (
         <form
           className="absolute w-full motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150"
-          style={atLowerEdge(places.get(pagePickKey(box.pick)) ?? box.rect, BOX_WIDTH, 44)}
+          style={atLowerEdge(places.get(pagePickKey(note.pick)) ?? pickedAt, BOX_WIDTH, 44)}
           onSubmit={(event) => {
             event.preventDefault();
-            if (ready) onSave();
+            if (ready) store.save();
           }}
         >
           <div className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-popover pe-1.5 ps-2 text-popover-foreground shadow-lg ring-1 ring-foreground/10">
@@ -90,32 +90,32 @@ export function PageCommentLayer({
             ) : null}
             <input
               // Another block is another box, with the cursor in it.
-              key={pagePickKey(box.pick)}
+              key={pagePickKey(note.pick)}
               // biome-ignore lint/a11y/noAutofocus: the box appears because its block was clicked.
               autoFocus
               dir="auto"
-              aria-label={box.pick.spot.text ? t`Comment on: ${box.pick.spot.text}` : t`Comment`}
+              aria-label={note.pick.spot.text ? t`Comment on: ${note.pick.spot.text}` : t`Comment`}
               placeholder={t`Add a comment`}
-              value={box.note}
+              value={note.text}
               maxLength={REPLY_QUOTE_COMMENT_MAX_LENGTH}
               className="min-w-0 flex-1 bg-transparent text-body outline-none placeholder:text-muted-foreground"
-              onChange={(event) => onNote(event.target.value)}
+              onChange={(event) => store.write(event.target.value)}
               onKeyDown={(event) => {
                 const composing = event.nativeEvent.isComposing || event.keyCode === 229;
                 if (event.key === "Enter" && composing) event.preventDefault();
                 if (event.key !== "Escape") return;
                 event.stopPropagation();
-                if (!composing) onCancel();
+                if (!composing) store.cancel();
               }}
             />
-            {box.edited ? (
+            {edited ? (
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 aria-label={t`Remove comment`}
                 className="rounded-full text-muted-foreground"
-                onClick={onRemove}
+                onClick={() => store.remove(edited)}
               >
                 <Trash2 className="size-4" strokeWidth={1.75} />
               </Button>
@@ -124,7 +124,7 @@ export function PageCommentLayer({
               type="submit"
               size="icon"
               className="rounded-full"
-              aria-label={box.edited ? t`Save` : t`Add comment`}
+              aria-label={edited ? t`Save` : t`Add comment`}
               disabled={!ready}
             >
               <ArrowUp className="size-4" strokeWidth={2.2} />

@@ -3,11 +3,7 @@ import type { PageEditInput, ThreadSnapshot } from "@rakazo/contracts";
 import type { ComposerMention } from "@rakazo/core";
 import { ACTIVE_RUN_STATUSES } from "@rakazo/core";
 import { useEffect, useMemo, useState } from "react";
-import {
-  readDraftCitations,
-  subscribeDraftCitations,
-  writeDraftCitations,
-} from "../../../lib/composer/composer-draft";
+import { draftPageComments } from "../../../lib/composer/composer-draft";
 import type { PageCommentFace } from "../../../lib/pages/page-comments";
 import { ensurePageChatConsent, usePageSession } from "../../../lib/pages/pages";
 import type { RpcClient } from "../../../lib/query/rpc";
@@ -36,15 +32,7 @@ export function usePageCommentSend({
   const chatKey = JSON.stringify([chat, faces]);
   useEffect(() => {
     if (!shared || !chat) return;
-    return shared.attach({
-      chat: { ...chat, faces },
-      read: () => readDraftCitations(draftKey) ?? NO_CITATIONS,
-      subscribe: (listener) => subscribeDraftCitations(draftKey, listener),
-      write(next, edited) {
-        writeDraftCitations(draftKey, next);
-        if (edited) shared.edited(draftKey);
-      },
-    });
+    return shared.attach({ chat: { ...chat, faces }, waiting: draftPageComments(draftKey) });
   }, [shared, draftKey, chatKey]);
   const messages = snapshot?.messages;
   const runs = useMemo(
@@ -69,7 +57,7 @@ export function usePageCommentSend({
       }
       setAsking(true);
       try {
-        await ensurePageChatConsent(rpc, chat);
+        await ensurePageChatConsent(rpc, chat, undefined, (input) => rpc.aiConsent.decline(input));
         return true;
       } catch (error) {
         onError(errorText(error, t`Failed to send message`));
@@ -80,4 +68,3 @@ export function usePageCommentSend({
     },
   };
 }
-const NO_CITATIONS: never[] = [];

@@ -13,9 +13,8 @@ vi.mock("../billing/SubscriptionGate", () => ({
 
 import {
   composerBlocksRequiredReload,
+  draftPageComments,
   readDraftCitations,
-  subscribeDraftCitations,
-  writeDraftCitations,
 } from "../../lib/composer/composer-draft";
 import type { PageSession } from "../../lib/pages/pages";
 import { createPageSession, PagesProvider } from "../../lib/pages/pages";
@@ -24,12 +23,15 @@ import { PageEditRow } from "./PageEditRow";
 import { usePageCommenting } from "./use-page-commenting";
 
 const KEY = "bot:commenting";
-const code = (first: string) => `"data-rk": "0:10:${first}:Text", "data-rk": "20:30:bbbbbbbb:Text"`;
+const marks = (first: string) => [
+  { start: 0, end: 10, hash: first, name: "Text" },
+  { start: 20, end: 30, hash: "bbbbbbbb", name: "Text" },
+];
 type Page = NonNullable<Parameters<typeof usePageCommenting>[0]>;
 const plan: Page = {
   id: "p1",
   title: "Plan",
-  code: code("aaaaaaaa"),
+  marks: marks("aaaaaaaa"),
   version: 1,
   botId: "bot-1",
   groupId: null,
@@ -41,8 +43,8 @@ let session: PageSession;
 let view: ReturnType<typeof usePageCommenting>;
 let onSend: ReturnType<typeof vi.fn>;
 
-function Commenting({ page }: { page: Page }) {
-  view = usePageCommenting(page, session);
+function Commenting({ page, open }: { page: Page; open: boolean }) {
+  view = usePageCommenting(page, session, open);
   return (
     <>
       {view.toggle}
@@ -51,11 +53,11 @@ function Commenting({ page }: { page: Page }) {
   );
 }
 
-function render(page = plan, chat = "first", open = true) {
+function render(page = plan, chat = "first", open: boolean | "closing" = true) {
   return act(async () => {
     root.render(
       <PagesProvider value={{ open: () => {}, session }}>
-        {open ? <Commenting page={page} /> : null}
+        {open ? <Commenting page={page} open={open === true} /> : null}
         <PageEditRow pageId="p1" session={session}>
           <Composer
             key={chat}
@@ -108,22 +110,16 @@ beforeEach(async () => {
   session = createPageSession();
   session.comments.attach({
     chat: { botId: "bot-1", faces: [{ id: "bot-1", color: "#000000" }] },
-    read: () => readDraftCitations(KEY) ?? NONE,
-    subscribe: (listener) => subscribeDraftCitations(KEY, listener),
-    write(next, edited) {
-      writeDraftCitations(KEY, next);
-      if (edited) session.comments.edited(KEY);
-    },
+    waiting: draftPageComments(KEY),
   });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await render();
 });
-const NONE: never[] = [];
 
 afterEach(async () => {
   await act(async () => root.unmount());
-  writeDraftCitations(KEY, []);
+  draftPageComments(KEY).clear();
   container.remove();
   localStorage.clear();
   vi.unstubAllGlobals();
@@ -195,7 +191,7 @@ it("queues comments on parts of the page and sends them with the next message", 
 
   // The version it brings starts where the old one was, with both parts outlined.
   view.frame!.receive({ type: "rakazo-page:scroll", top: 90 });
-  await render({ ...plan, version: 2, code: code("cccccccc") });
+  await render({ ...plan, version: 2, marks: marks("cccccccc") });
   expect(view.onTakeOver!()).toMatchObject({
     type: "rakazo-page:resume",
     top: 90,
@@ -249,15 +245,48 @@ it("keeps a note still being typed when the others go out", async () => {
   expect(waiting()).toEqual(["Half a thou"]);
 });
 
+it("keeps a half-typed note when the page closes, and lets a required reload pass once it is sent", async () => {
+  await click("Comment");
+  await pick(0);
+  await type("Half a thou");
+  // The view stays mounted while the page leaves the screen.
+  await render(plan, "first", "closing");
+  expect(waiting()).toEqual(["Half a thou"]);
+  expect(view.marked).toBe(true);
+  await click("Send");
+  expect(composerBlocksRequiredReload()).toBe(false);
+});
+
+it("draws no comment where its part used to be", async () => {
+  await click("Comment");
+  await add(0, "Shorter");
+  const { items } = view.frame!.message as { items: { id: string }[] };
+  await act(async () => {
+    view.frame!.receive({
+      type: "rakazo-page:comment-places",
+      places: [{ id: items[0]!.id, rect: { x: 5, y: 5, width: 100, height: 40 } }],
+    });
+  });
+  expect(button("Edit comment: Shorter")).toBeDefined();
+  await render({ ...plan, version: 2, marks: marks("cccccccc") });
+  expect(button("Edit comment: Shorter")).toBeUndefined();
+});
+
+it("opens at the section asked for instead of where the page was", () => {
+  view.frame!.receive({ type: "rakazo-page:scroll", top: 90 });
+  view.jump();
+  expect(view.onTakeOver!()).not.toHaveProperty("top");
+});
+
 it("keeps the words of a comment whose part is gone, and moves it to the part picked next", async () => {
   await click("Comment");
   await add(0, "Shorter");
-  await render({ ...plan, version: 2, code: code("cccccccc") });
+  await render({ ...plan, version: 2, marks: marks("cccccccc") });
   expect(waiting()).toEqual(["Shorter"]);
   expect(container.textContent).toContain("A commented part changed.");
   expect(button("Send")!.disabled).toBe(true);
 
-  await act(async () => session.comments.pickAgain(readDraftCitations(KEY)![0]!));
+  await act(async () => draftPageComments(KEY).pickAgain(readDraftCitations(KEY)![0]!));
   await pick(20);
   expect(box()!.value).toBe("Shorter");
   await submit();
@@ -273,7 +302,7 @@ it("repeats a send whose answer was lost as the same message until the comments 
   expect(waiting()).toEqual(["Shorter"]);
   // Leaving the chat takes the composer with it, and the page may have changed by then.
   await render(plan, "again", false);
-  await render({ ...plan, version: 2, code: code("cccccccc") }, "again");
+  await render({ ...plan, version: 2, marks: marks("cccccccc") }, "again");
   await click("Send");
   const nonces = () => onSend.mock.calls.map((call) => call[2]);
   expect(nonces()[1]).toBe(nonces()[0]);
@@ -308,6 +337,6 @@ it("says the bot is editing the page, then what it did", async () => {
 it("offers comments only for a page of the chat whose composer is on screen", async () => {
   await render({ ...plan, botId: "bot-2" });
   expect(button("Comment")).toBeUndefined();
-  await render({ ...plan, code: "" });
+  await render({ ...plan, marks: [] });
   expect(button("Comment")).toBeUndefined();
 });

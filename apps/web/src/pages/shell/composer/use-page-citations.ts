@@ -3,24 +3,11 @@ import type { PageEditInput } from "@rakazo/contracts";
 import { MAX_REPLY_QUOTES } from "@rakazo/contracts";
 import type { PageCitation, WaitingPageComment } from "@rakazo/core";
 import { citationKey, isPageComment, pageCitationText, pageEditInput } from "@rakazo/core";
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
-import {
-  readDraftCitations,
-  subscribeDraftCitations,
-  writeDraftCitations,
-} from "../../../lib/composer/composer-draft";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
+import { draftPageComments } from "../../../lib/composer/composer-draft";
 import type { PageSession } from "../../../lib/pages/pages";
 
-/** Sends whose answer never came, so the same comments go out again as the same message. */
-const unansweredSends = new Map<string, { nonce: string; payload: string }>();
-
 const isPassage = (quote: PageCitation) => !isPageComment(quote);
-
-/** What was sent, wherever its block has moved to since. */
-const sentAs = (quote: PageCitation) =>
-  isPageComment(quote)
-    ? JSON.stringify([quote.page.id, quote.text, quote.comment, quote.pick.spot.hash])
-    : quote;
 
 export function usePageCitations(
   draftKey: string,
@@ -28,11 +15,8 @@ export function usePageCitations(
   markEdited: () => void,
 ) {
   const { t } = useLingui();
-  const all =
-    useSyncExternalStore(
-      (notify) => subscribeDraftCitations(draftKey, notify),
-      () => readDraftCitations(draftKey),
-    ) ?? [];
+  const waiting = draftPageComments(draftKey);
+  const { citations: all, send, edits } = useSyncExternalStore(waiting.subscribe, waiting.get);
   const quotes = all.filter(isPassage);
   const comments = all.filter(isPageComment);
   // The draft store can render a new chip before a separate state update reaches it.
@@ -41,12 +25,12 @@ export function usePageCitations(
   function change(next: PageCitation[]) {
     markEdited();
     setFull(false);
-    writeDraftCitations(draftKey, next);
+    waiting.setCitations(next);
   }
   const replace = (from: PageCitation, to?: PageCitation) =>
     change(all.flatMap((q) => (q === from ? (to ?? []) : q)));
   const add = useEffectEvent((citation: PageCitation) => {
-    const current = readDraftCitations(draftKey) ?? [];
+    const current = waiting.get().citations;
     if (current.some((q) => citationKey(q) === citationKey(citation))) return;
     if (current.filter(isPassage).length >= MAX_REPLY_QUOTES) {
       setFull(true);
@@ -55,11 +39,14 @@ export function usePageCitations(
     change([...current, citation]);
   });
   useEffect(() => session?.subscribeCitations((citation) => add(citation)), [session]);
-  const edited = useEffectEvent((key: string) => {
-    if (key === draftKey) markEdited();
+  // A comment written on the page changes the message as typing in the composer does.
+  const seen = useRef({ waiting, edits });
+  const edited = useEffectEvent(() => {
+    const before = seen.current;
+    seen.current = { waiting, edits };
+    if (before.waiting === waiting && before.edits !== edits) markEdited();
   });
-  useEffect(() => session?.comments.onEdited((key) => edited(key)), [session]);
-  const signature = (payload: string) => JSON.stringify([payload, comments.map(sentAs)]);
+  useEffect(() => edited(), [waiting, edits]);
   return {
     waiting: all.length > 0,
     items: quotes.map((q) => ({
@@ -87,35 +74,25 @@ export function usePageCitations(
     },
     /** Comments that cannot go out as they are; a repeat of a send that may have arrived can. */
     held: (payload: string) =>
+      Boolean(send && !send.unanswered) ||
       comments.some((q) => !q.comment?.trim()) ||
-      (comments.some((q) => q.lost) &&
-        unansweredSends.get(draftKey)?.payload !== signature(payload)),
+      (comments.some((q) => q.lost) && waiting.unansweredNonce(payload) === null),
     appendTo: (text: string, pageId?: string) =>
       all.length ? [text, pageCitationText(all, pageId)].filter(Boolean).join("\n\n") : text,
     sendArgs(imageHandling?: "file"): [imageHandling?: "file", pageEdit?: PageEditInput] {
       const pageEdit = pageEditInput(comments);
       return pageEdit ? [imageHandling, pageEdit] : imageHandling ? [imageHandling] : [];
     },
-    unansweredNonce(payload: string) {
-      const send = comments.length ? unansweredSends.get(draftKey) : undefined;
-      return send?.payload === signature(payload) ? send.nonce : null;
+    unansweredNonce: (payload: string) =>
+      comments.length ? waiting.unansweredNonce(payload) : null,
+    begin(nonce: string, payload: string) {
+      if (all.length) waiting.beginSend(nonce, payload);
     },
-    unanswered(nonce: string, payload: string) {
-      if (comments.length) unansweredSends.set(draftKey, { nonce, payload: signature(payload) });
-    },
+    unanswered: waiting.unanswered,
     accepted() {
       if (!all.length) return;
       setFull(false);
-      unansweredSends.delete(draftKey);
-      const sent = new Set(all.map(sentAs));
-      const current = readDraftCitations(draftKey);
-      if (current)
-        writeDraftCitations(
-          draftKey,
-          current.filter((q) => !sent.has(sentAs(q))),
-        );
-      const pageEdit = pageEditInput(comments);
-      if (pageEdit) session?.comments.sent(pageEdit);
+      waiting.accepted(all);
     },
   };
 }

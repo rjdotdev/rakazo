@@ -80,7 +80,7 @@ export function PageCommentPill({
                     className="self-start"
                     onClick={() => {
                       setOpen(false);
-                      session?.comments.pickAgain(comment);
+                      session?.comments.get()?.waiting.pickAgain(comment);
                       if (session?.dock.get().page?.id !== comment.page.id)
                         openPage(comment.page.id);
                     }}

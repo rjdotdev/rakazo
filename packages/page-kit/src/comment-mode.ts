@@ -303,7 +303,17 @@ export function startCommentMode(root: Element, words: WordPicker) {
       rect: rectOf(range?.getBoundingClientRect() ?? element),
     });
   };
-  words.pick = (text, range) => pick(range.commonAncestorContainer, clean(text), range);
+  // Words that run on into other blocks belong to the block they start in, up to its end.
+  words.pick = (text, range) => {
+    const host = blockAt(range.startContainer, elements())?.mark.host;
+    if (!host || host.contains(range.endContainer)) {
+      pick(range.commonAncestorContainer, clean(text), range);
+      return;
+    }
+    const inside = range.cloneRange();
+    inside.setEnd(host, host.childNodes.length);
+    pick(inside.commonAncestorContainer, clean(inside.toString()) || undefined, inside);
+  };
 
   const onWordButton = (event: Event) =>
     event.target instanceof Element && Boolean(event.target.closest(".rk-selection-comment"));
@@ -404,13 +414,13 @@ export function startCommentMode(root: Element, words: WordPicker) {
     }
   };
   /** Takes over from the version before it: the same place on the page, then what changed. */
-  const resume = (top: number, changed: unknown) => {
+  const resume = (top: number | undefined, changed: unknown) => {
     document.documentElement.setAttribute("data-rk-still", "");
     let tries = 30;
     const settle = () => {
-      scrollTo({ top, behavior: "instant" });
+      if (top !== undefined) scrollTo({ top, behavior: "instant" });
       // Charts and pictures may still be making the page as tall as it was.
-      if (Math.abs(scrollY - top) > 1 && --tries > 0) {
+      if (top !== undefined && Math.abs(scrollY - top) > 1 && --tries > 0) {
         requestAnimationFrame(settle);
         return;
       }
@@ -429,9 +439,11 @@ export function startCommentMode(root: Element, words: WordPicker) {
     if (data?.type === "rakazo-page:comments") {
       setMode(data.on === true);
       items = commentItems(data.items);
+      // A host that starts to listen now has not heard where the page is scrolled to.
+      scrolled = -1;
       report();
-    } else if (data?.type === "rakazo-page:resume" && isIndex(data.top)) {
-      resume(data.top as number, data.changed);
+    } else if (data?.type === "rakazo-page:resume") {
+      resume(isIndex(data.top) ? (data.top as number) : undefined, data.changed);
     }
   });
 }
