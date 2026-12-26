@@ -164,7 +164,10 @@ const BACKGROUND_DROPPED_TOOL_NAMES: ReadonlySet<string> = new Set([
 
 const PERSON_TRIGGERS: ReadonlySet<string> = new Set(PERSON_RUN_TRIGGERS);
 
-/** Delegation stays one level deep; account settings and direct replies remain the parent's. */
+/**
+ * Delegation stays one level deep; account settings, direct replies and slides, whose look the user
+ * chooses in the chat, remain the parent's.
+ */
 export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "run_subagent",
   "stop_subagent",
@@ -178,6 +181,7 @@ export const SUBAGENT_HIDDEN_TOOLS: ReadonlySet<string> = new Set([
   "suggest_approval_rule",
   "diagnose",
   "feedback",
+  "make_deck",
   BROADCAST_TEAM_CHAT_REPLY,
   DELETE_TEAM_CHAT_MESSAGE,
 ]);

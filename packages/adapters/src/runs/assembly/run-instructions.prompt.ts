@@ -604,7 +604,7 @@ export function splitUserTurnInstructions(parts: {
     offeredBuiltinClause(
       parts.disabledBuiltinTools,
       "make_deck",
-      "For a presentation or slides, use make_deck, not a file you write yourself. Load it with find_tool before asking about the look.",
+      "Make a presentation or slides yourself with make_deck, never as a file you or a subagent writes; a subagent may only gather content for it. Load make_deck with find_tool before asking about the look.",
     ),
     offeredBuiltinClause(
       parts.disabledBuiltinTools,

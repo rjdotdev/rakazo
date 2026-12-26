@@ -4,10 +4,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { ATTACHMENT_MAX_BYTES, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import { BACKGROUND_HELPER_TRIGGER } from "@rakazo/core";
-import { createDb, createThreadEvents, runAsSystem } from "@rakazo/db";
+import {
+  answerRunInput,
+  createDb,
+  createThreadEvents,
+  createThreadMessage,
+  runAsSystem,
+} from "@rakazo/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalArtifactStore } from "../../storage/artifacts.js";
+import { returnHelperOutcome } from "../../tasks/background-helpers.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { withRunLease } from "../assembly/run-messages.js";
 import type { ExecutorDeps } from "../executor/executor-deps.js";
@@ -106,7 +113,6 @@ postgres("make_deck (PostgreSQL)", () => {
       inRun = run,
       groupId = null as string | null,
       privateMemberUserId = null as string | null,
-      conversationThreadId = undefined as string | undefined,
       maxUploadSizeBytes = ATTACHMENT_MAX_BYTES,
     } = {},
   ) => {
@@ -128,7 +134,7 @@ postgres("make_deck (PostgreSQL)", () => {
       thread: { id: inRun.threadId, groupId },
       privateMemberUserId,
       context: context(),
-      source: { conversationThreadId },
+      source: {},
       secrets: ["hunter2-secret"],
       computer: { available: false },
       tools: { offered: [] },
@@ -554,6 +560,109 @@ postgres("make_deck (PostgreSQL)", () => {
     ]);
   });
 
+  /** A subagent at work for the chat of `run`, in a thread of its own. */
+  const startHelper = () =>
+    fixture(async () => {
+      const card = await createThreadMessage(prisma, {
+        threadId: run.threadId,
+        botId: run.botId,
+        role: "bot",
+        blocks: [
+          { kind: "subagent", agentId: randomUUID(), name: "scout", task: "t", status: "running" },
+        ],
+      });
+      const { id: threadId } = await prisma.thread.create({
+        data: { spaceId, userId, helperBotId: run.botId },
+      });
+      const task = await prisma.task.create({
+        data: { spaceId, userId, botId: run.botId, threadId, prompt: "t", status: "completed" },
+      });
+      return prisma.run.create({
+        data: {
+          ...{ spaceId, userId, botId: run.botId, threadId, taskId: task.id },
+          ...{ sourceMessageId: card.id, delegatedFromRunId: run.id },
+          ...{ status: "completed", trigger: BACKGROUND_HELPER_TRIGGER },
+        },
+      });
+    });
+
+  it("shows samples, asks and makes the deck once a subagent brought its content", async () => {
+    // Its result comes back only for a member of the Space.
+    await fixture(async () => {
+      const joined = { id, organizationId, userId, role: "member", createdAt: new Date() };
+      await prisma.member.create({ data: joined });
+      await prisma.spaceMember.create({ data: { ...joined, spaceId } });
+    });
+    const helper = await startHelper();
+    await runAsSystem("helper result", () =>
+      returnHelperOutcome({ prisma, events: createThreadEvents(prisma) }, helper, {
+        status: "completed",
+        text: JSON.stringify(slides),
+      }),
+    );
+    const wake = await fixture(async () => {
+      const { id: wakeId } = await prisma.run.findFirstOrThrow({
+        where: { delegatedFromRunId: helper.id },
+      });
+      return prisma.run.update({
+        where: { id: wakeId },
+        data: { status: "running", leaseOwner: "worker-1", leaseFence: 1 },
+        include: { task: true },
+      });
+    });
+    expect(wake).toMatchObject({ trigger: "helper_result", threadId: run.threadId });
+    expect(wake.task.prompt).toContain("The roof is empty");
+    const asBot = { inRun: wake, trigger: wake.trigger };
+    expect(await makeDeck({ title: "Brought", slides }, asBot)).toMatchObject({
+      samples: [{ style: "Clean" }, { style: "Bold" }, { style: "Warm" }],
+    });
+    const asked = await fixture(async () => {
+      const attempt = await prisma.attempt.create({
+        data: { runId: wake.id, status: "running", fence: 1 },
+      });
+      return createThreadEvents(prisma).pauseRunForInput({
+        ...{ spaceId, threadId: wake.threadId, botId: wake.botId, runId: wake.id },
+        ...{ attemptId: attempt.id, leaseOwner: "worker-1", leaseFence: 1 },
+        blocks: [{ kind: "ask", text: "Which look?", status: "pending" }],
+      });
+    });
+    expect(asked).toBeTruthy();
+    const posted = await fixture(() =>
+      prisma.message.findMany({ where: { runId: wake.id }, orderBy: { seq: "asc" } }),
+    );
+    expect(posted.map(({ blocks }) => (blocks as { kind: string }[]).map((b) => b.kind))).toEqual([
+      ["image", "image", "image"],
+      ["ask"],
+    ]);
+    await fixture(async () => {
+      const answered = await answerRunInput(prisma, {
+        ...{ spaceId, threadId: wake.threadId, runId: wake.id, messageId: posted[1]!.id },
+        ...{ answer: "Warm", answeredByUserId: userId },
+      });
+      expect(answered).toBe(true);
+      await prisma.run.update({
+        where: { id: wake.id },
+        data: { status: "running", leaseOwner: "worker-1", leaseFence: 2 },
+      });
+    });
+    const made = await makeDeck(
+      { title: "Brought", style: "Warm", slides },
+      { ...asBot, fence: 2 },
+    );
+    expect(made).toMatchObject({ name: "Brought.pptx", slides: slides.length });
+  });
+
+  it("saves a long deck whole and reads every slide and its notes back", async () => {
+    const long = Array.from({ length: 24 }, (_, index) => ({
+      layout: "bullets",
+      title: `Step ${index + 1}`,
+      bullets: Array.from({ length: 5 }, (_, at) => `Point ${index + 1}.${at + 1} of the plan`),
+      notes: `Note ${index + 1}: ${"say this slowly ".repeat(37)}end ${index + 1}.`,
+    }));
+    const { artifactId } = await makeDeck({ title: "Long", style: "Clean", slides: long });
+    expect(await makeDeck({ artifactId })).toMatchObject({ slides: long });
+  });
+
   describe("in a chat with others", () => {
     const other = `${id}-other`;
     const refused = { error: "No chat file with that artifactId." };
@@ -610,48 +719,20 @@ postgres("make_deck (PostgreSQL)", () => {
       });
     });
 
-    it("changes a deck a subagent made for this chat, and only from this chat", async () => {
-      const helper = await fixture(async () => {
-        const { id: sourceMessageId } = await prisma.message.create({
-          data: { threadId: run.threadId, seq: 1_000_000, role: "user", blocks: [] },
+    it("changes a deck a subagent attached to this chat, and only from this chat", async () => {
+      const { artifactId } = await makeDeck({ title: "Found", style: "Clean", slides });
+      const helper = await startHelper();
+      const attached = await fixture(async () => {
+        const { id: _, ...file } = await prisma.artifact.findUniqueOrThrow({
+          where: { id: artifactId },
         });
-        const { id: threadId } = await prisma.thread.create({
-          data: { spaceId, userId, helperBotId: run.botId },
-        });
-        const task = await prisma.task.create({
-          data: { spaceId, userId, botId: run.botId, threadId, prompt: "Deck", status: "running" },
-        });
-        return prisma.run.create({
-          data: {
-            spaceId,
-            userId,
-            botId: run.botId,
-            threadId,
-            taskId: task.id,
-            sourceMessageId,
-            status: "running",
-            trigger: BACKGROUND_HELPER_TRIGGER,
-            leaseOwner: "worker-1",
-            leaseFence: 1,
-          },
-          select: { id: true, spaceId: true, userId: true, threadId: true, botId: true },
+        return prisma.artifact.create({
+          data: { ...file, name: "Attached.pptx", runId: helper.id },
         });
       });
-      const asHelper = {
-        inRun: helper,
-        trigger: BACKGROUND_HELPER_TRIGGER,
-        conversationThreadId: run.threadId,
-      };
-      // The user sees no samples in a subagent's own chat, so the bot shows them.
-      expect(await makeDeck({ title: "Helped", slides }, asHelper)).toEqual({
-        error: expect.stringContaining("so the bot shows the samples"),
-      });
-      expect(await fixture(() => prisma.artifact.count({ where: { runId: helper.id } }))).toBe(0);
-      const deck = await makeDeck({ title: "Helped", style: "Clean", slides }, asHelper);
+      const deck = { artifactId: attached.id };
       expect(await change(deck, { ...(await startGroup("Away")), asUser: other })).toEqual(refused);
-      const second = await change(deck, { asUser: other });
-      expect(second.name).toBe("Helped v2.pptx");
-      expect((await change(second, { ...asHelper, asUser: other })).name).toBe("Helped v3.pptx");
+      expect((await change(deck, { asUser: other })).name).toBe("Attached v2.pptx");
     });
 
     it("joins the history of a deck another bot of the group made", async () => {
