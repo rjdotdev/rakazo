@@ -7,7 +7,7 @@ tags:
 - launchApp:
     clearState: true
     permissions:
-      notifications: deny
+      notifications: allow
 - runFlow: helpers/sign-in.yaml
 
 # 1 and 2: an alarm, approved, and the Clock app showing it.
