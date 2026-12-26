@@ -112,7 +112,7 @@ async function savedDeck(ctx: RunContext, artifactId: string) {
     (await prisma.run.count({ where: { id: row.runId, threadId: run.threadId } })) > 0;
   if (
     !row ||
-    !(madeHere || (await prisma.artifact.count({ where: reachableFiles(ctx, [artifactId]) })))
+    !(madeHere || (await prisma.artifact.count({ where: await reachableFiles(ctx, [artifactId]) })))
   )
     return { error: "No chat file with that artifactId." };
   const saved =
