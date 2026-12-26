@@ -45,6 +45,8 @@ import { loadBotMessageContext } from "./bot-messages.js";
 import type { OutboundLane, OutboundRow } from "./messaging-outbound-queue.js";
 import { lockLane, MessagingOutboundQueue } from "./messaging-outbound-queue.js";
 import { attributedReply, splitOutboundBody } from "./messaging-platforms.js";
+import type { RepliedRun } from "./run-replies.js";
+import { runReplies } from "./run-replies.js";
 import type { TeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { loadTeamChatReply } from "./team-chat/team-chat-delivery.js";
 import { resolveMessagingThreadId } from "./team-chat/team-chat-messaging.js";
@@ -253,15 +255,13 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * after it goes ahead of it.
    */
   private async recordDirectRun(
-    run: {
-      id: string;
+    run: RepliedRun & {
       spaceId: string;
       botId: string;
       userId: string;
       status: string;
       bot: { conversationMode: string };
       thread: { memberUserId: string | null };
-      threadId: string;
       routineReplyMessageId?: string | null;
       routineReplyIdentityId?: string | null;
     },
@@ -281,16 +281,11 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     if (run.routineReplyIdentityId && identity.id !== run.routineReplyIdentityId) return undefined;
     const platform = await this.resolvePlatform(identity.provider);
     if (unsolicited && platform?.capabilities.replyOnly) return undefined;
-    const messages = await this.deps.prisma.message.findMany({
-      where: {
-        runId: run.id,
-        role: "bot",
-        ...(run.routineReplyMessageId
-          ? { id: run.routineReplyMessageId, threadId: run.threadId }
-          : {}),
-      },
-      orderBy: { seq: "asc" },
-    });
+    const messages = await runReplies(
+      this.deps.prisma,
+      run,
+      run.routineReplyMessageId ? { id: run.routineReplyMessageId, threadId: run.threadId } : {},
+    );
     const linkedPages = linkedPageIds(messages);
     // A run that ended, such as one cancelled or expired while it waited, leaves its question
     // pending with nothing to resume, so the chat app is not asked it.
@@ -372,7 +367,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * shared bot-message hop budget.
    */
   private async recordChannelRun(
-    run: { id: string; spaceId: string; botId: string },
+    run: RepliedRun & { spaceId: string; botId: string },
     channelBlock: Extract<MessageBlock, { kind: "channel_message" }>,
   ): Promise<OutboundLane | undefined> {
     const { prisma } = this.deps;
@@ -389,11 +384,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     });
     const firstName = owner?.name.trim().split(/\s+/)[0] || "Owner";
     const fromLabel = `${firstName}'s agent`;
-    const replies = await prisma.message.findMany({
-      select: { id: true, blocks: true },
-      where: { runId: run.id, role: "bot" },
-      orderBy: { seq: "asc" },
-    });
+    const replies = await runReplies(prisma, run);
     // Ask answers are entered privately in the app. Check the same snapshot as the replies so a
     // resumed run cannot publish an answer-influenced response.
     // A reply that lost entries may have lost its answered ask, so it is not published either.
@@ -584,19 +575,20 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * ambient run chose none, or a short failure notice. Taking the message from running to
    * delivered and recording the reply commit together, so it is recorded once.
    */
-  private async recordTeamChatReply(run: {
-    id: string;
-    spaceId: string;
-    status: string;
-    sourceMessageId: string | null;
-    bot: { name: string };
-    externalMessage: {
-      id: string;
-      kind: string;
-      replyThreadId: string | null;
-      externalConversation: { id: string; provider: string; conversationId: string };
-    };
-  }): Promise<OutboundLane | undefined> {
+  private async recordTeamChatReply(
+    run: RepliedRun & {
+      spaceId: string;
+      status: string;
+      sourceMessageId: string | null;
+      bot: { name: string };
+      externalMessage: {
+        id: string;
+        kind: string;
+        replyThreadId: string | null;
+        externalConversation: { id: string; provider: string; conversationId: string };
+      };
+    },
+  ): Promise<OutboundLane | undefined> {
     const message = run.externalMessage;
     const lane = {
       identityId: null,
@@ -606,7 +598,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
       ),
     };
     const reply =
-      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run) : undefined;
     const ambient = message.kind === "ambient";
     const { provider } = message.externalConversation;
     const files = await this.teamChatFiles(reply, provider);
@@ -731,8 +723,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
    * walking the delegation back to a run a team-chat message started.
    */
   private async recordDelegatedReply(
-    run: {
-      id: string;
+    run: RepliedRun & {
       spaceId: string;
       status: string;
       sourceMessageId: string | null;
@@ -746,7 +737,7 @@ export class MessagingDelivery extends MessagingOutboundQueue {
     const origin = externalOrigin ?? (await this.findExternalOrigin(run.sourceMessageId));
     if (!origin) return undefined;
     const reply =
-      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run.id) : undefined;
+      run.status === "completed" ? await loadTeamChatReply(this.deps.prisma, run) : undefined;
     if (reply?.silent) return undefined;
     const isBusinessChat = isTelegramBusinessConversation(
       origin.externalConversation.conversationId,

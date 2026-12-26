@@ -1612,6 +1612,55 @@ describe("independent subagent delivery", () => {
     );
   });
 
+  it.each(["direct chat", "team chat"])(
+    "sends what a subagent showed before its question with its result, in a %s",
+    async (chat) => {
+      const t = delegated();
+      const team = chat === "team chat";
+      for (const id of ["draft", "report", "private"])
+        t.world.artifacts.push({
+          ...{ id, spaceId: "ws-1", userId: "user-1", name: `${id}.png` },
+          ...{ mimeType: "image/png", storageKey: id },
+        });
+      Object.assign(t.world.identities[0]!, TELEGRAM);
+      const origin = {
+        ...{ id: "origin", status: "completed", trigger: "messaging" },
+        ...{ sourceMessage: { blocks: [] } },
+        thread: team ? { externalConversationId: "conv-1" } : {},
+      };
+      Object.assign(t.prisma.run, { findFirst: vi.fn(async () => origin) });
+      if (team)
+        t.world.externalMessages.push({
+          ...{ id: "em-1", runId: "origin", kind: "direct", status: "delivered" },
+          replyThreadId: "1700.1",
+          externalConversation: { id: "conv-1", provider: "slack", conversationId: "slack:C1" },
+        });
+      const image = (id: string) => ({ kind: "image", artifactId: id, name: `${id}.png` });
+      const says = (id: string, seq: number, block: object, more: object = {}) =>
+        t.world.messages.push({
+          ...{ id, seq, runId: "parent", threadId: "thread-1", role: "bot" },
+          ...{ clientNonce: null, replyToMessageId: null, blocks: [block], ...more },
+        });
+      says("own", -3, image("private"), { threadId: "subagent-thread" });
+      says("shown", -2, image("draft"));
+      says("asked", -1, { kind: "ask", text: "Which draft?", status: "answered", answer: "First" });
+      says("rest", 0, image("report"), { runId: "run-1" });
+      t.world.events.push({
+        ...{ id: "completion", type: "run.completed", runId: "run-1" },
+        payload: { explicitSilence: false },
+      });
+
+      await t.delivery.deliverRun("run-1");
+      await t.delivery.deliverRun("run-1");
+      const files = t.world.outbound.flatMap(({ idempotencyKey }) =>
+        idempotencyKey.includes(":file:") ? [idempotencyKey.split(":").at(-1)] : [],
+      );
+      expect(files).toEqual(["draft", "report"]);
+      const texts = bodies(t).filter((body) => !body.startsWith("file:"));
+      expect(texts).toEqual(["The findings"]);
+    },
+  );
+
   it("keeps private answers in delegated work out of an external group", async () => {
     const t = delegated([
       {

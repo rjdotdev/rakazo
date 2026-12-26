@@ -3,6 +3,8 @@ import type { PrismaClient } from "@rakazo/db";
 import { readJsonColumn, storedMessageBlocks } from "@rakazo/db";
 import { z } from "zod";
 import { isNoResponseReply } from "../../runs/assembly/silent-reply.js";
+import type { RepliedRun } from "../run-replies.js";
+import { runReplies } from "../run-replies.js";
 
 const Completion = z.object({ explicitSilence: z.boolean().optional() });
 
@@ -15,14 +17,11 @@ export type TeamChatReply = NonNullable<Awaited<ReturnType<typeof loadTeamChatRe
  */
 export async function loadTeamChatReply(
   prisma: Pick<PrismaClient, "message" | "event">,
-  runId: string,
+  run: RepliedRun,
 ) {
-  const rows = await prisma.message.findMany({
-    where: { runId, role: "bot" },
-    orderBy: { seq: "asc" },
-    select: { id: true, blocks: true },
-  });
-  const reply = rows.at(-1);
+  const runId = run.id;
+  const rows = await runReplies(prisma, run);
+  const reply = rows.findLast((row) => row.runId === runId);
   if (!reply) return undefined;
   const products: MessageBlock[] = [];
   const pages = new Map<string, MessageBlock>();
