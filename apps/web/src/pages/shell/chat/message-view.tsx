@@ -11,7 +11,7 @@ import type {
   MessageReaction,
   ThreadMessage,
 } from "@rakazo/contracts";
-import { consecutiveImageRun } from "@rakazo/contracts";
+import { cardDraft, consecutiveImageRun } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange, UserMentionTarget } from "@rakazo/core";
 import {
   accountDisplay,
@@ -842,7 +842,7 @@ export const MessageView = memo(function MessageView({
                 key={i}
                 className="relative w-fit min-w-0 max-w-full [@media(hover:none)]:w-full"
               >
-                {block.outgoingDraft ? (
+                {cardDraft(block).draft ? (
                   <LazyOutgoingDraftCard
                     block={block}
                     canAnswer={canAnswer && Boolean(message.runId)}

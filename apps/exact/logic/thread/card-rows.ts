@@ -1,7 +1,8 @@
-import type { MessageBlock, OutgoingDraft } from "@rakazo/contracts";
+import type { EmailContext, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
 import { isImportSetupVerifiable } from "@rakazo/core/import-setup";
 import type { LiveThreadMessage } from "@rakazo/core/live-thread";
 import {
+  cardDraft,
   cloudAgentHttpsUrl,
   formatFileSize,
   helperCardState,
@@ -68,7 +69,7 @@ const valueField = (key: string, label: string, kind: string, value: string): Fi
 });
 
 /** What an email sends besides its fields, which this app shows but cannot change. */
-function draftDetails({ emailContext }: AskBlock, draft: OutgoingDraft): string[] {
+function draftDetails(emailContext: EmailContext | undefined, draft: OutgoingDraft): string[] {
   const { cc, bcc, signature } = outgoingDraftExtras(draft);
   const { answered } = emailContext ?? {};
   return [
@@ -78,13 +79,19 @@ function draftDetails({ emailContext }: AskBlock, draft: OutgoingDraft): string[
     ...(cc ? [`Cc: ${cc}`] : []),
     ...(bcc ? [`Bcc: ${bcc}`] : []),
     ...(draft.files ?? []).map(({ name, size }) => `${name} (${formatFileSize(size)})`),
-    ...(signature ? [emailContext?.signature?.text ?? "Your Gmail signature will be added"] : []),
+    ...(signature
+      ? [emailContext?.signature?.text ?? "If your Gmail has a signature, it will be added"]
+      : []),
   ];
 }
 
 /** An email, message or public post the bot drafted, which the person edits, sends or discards. */
-export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
-  const draft = block.outgoingDraft;
+export function draftRow(
+  block: AskBlock,
+  canAnswer: boolean,
+  email?: EmailContext | null,
+): CardRow | null {
+  const { draft, reason } = cardDraft(block);
   if (!draft) return null;
   const { status, shown, isPost, isReply } = outgoingDraftPresentation(
     block,
@@ -96,9 +103,10 @@ export function draftRow(block: AskBlock, canAnswer: boolean): CardRow | null {
   return {
     kind: "draft",
     text: isReply ? `${draft.source} reply` : `${draft.source} draft`,
-    detail: [...(open && block.detail ? [block.detail] : []), ...draftDetails(block, draft)].join(
-      "\n",
-    ),
+    detail: [
+      ...(open && reason ? [reason] : []),
+      ...draftDetails(email ?? block.emailContext, draft),
+    ].join("\n"),
     state: open ? "open" : status,
     link: isPost ? (draft.replyLink ?? "") : "",
     options: open

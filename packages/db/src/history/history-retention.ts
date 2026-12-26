@@ -8,6 +8,7 @@ import {
   withTransactionRetry,
 } from "../database/transaction-retry.js";
 import { conversationRunsWhere } from "../runs/cancel-runs.js";
+import { deleteEmailContexts } from "../runs/email-context.js";
 import { SCRIPT_RETENTION_MS } from "../threads/code-mode.js";
 import { parseRetentionDays } from "./retention-days.js";
 
@@ -74,7 +75,14 @@ async function pruneThreadChunk(
         where: { threadId, ...(Number.isFinite(stopAt) ? { seq: { lt: stopAt } } : {}) },
         orderBy: { seq: "asc" },
         take: CHUNK_SIZE,
-        select: { id: true, seq: true, clientNonce: true, pinnedAt: true, cartedAt: true },
+        select: {
+          id: true,
+          seq: true,
+          clientNonce: true,
+          pinnedAt: true,
+          cartedAt: true,
+          runId: true,
+        },
       });
       // Events repeat message content, so none that could belong to a message that stays goes:
       // only those older than the oldest message left after this chunk (and than the cutoff).
@@ -102,6 +110,7 @@ async function pruneThreadChunk(
           skipDuplicates: true,
         });
         await tx.message.deleteMany({ where: { threadId, seq: { lte: last.seq } } });
+        await deleteEmailContexts(tx, due);
         // As when a chat is cleared: the cursor sits on the last deleted message, so compaction
         // resumes at the first one left instead of stopping at a gap; the summary, which was
         // written from messages that are going, is dropped; and the generation moves, which

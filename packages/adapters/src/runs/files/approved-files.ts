@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ComputerFile, ComputerFiles } from "@rakazo/adapter-kit";
+import { deadlineSignal, withAbort } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   appendEventInTransaction,
@@ -22,28 +23,36 @@ import {
   FILE_CHANGED_ON_CARD,
   FILE_CHANGED_RESULT,
   FILE_NOT_COMPARED_ON_CARD,
+  FILES_NOT_CHECKED_RESULT,
 } from "./approved-files.prompt.js";
+
+/** For an app to say which files a call sends, its library's own retries included. */
+const FILE_LIST_MS = 5_000;
 
 const hashOf = ({ content }: ComputerFile) => createHash("sha256").update(content).digest("hex");
 
 /**
  * Reads every file a connector call would send. `error` is the first reason the call cannot send
- * them. A computer that fails to start throws, so the run retries with its approval intact.
+ * them, `unchecked` when that is only that the app did not say in time which they are. A computer
+ * that fails to start throws, so the run retries with its approval intact.
  */
 export async function readCallFiles(
   ctx: RunContext,
   call: ToolCall,
-): Promise<{ files: CallFile[]; error?: string }> {
+): Promise<{ files: CallFile[]; error?: string; unchecked?: true }> {
   const { connector, prisma } = ctx.deps;
   if (!call.connectorCall.route || !connector?.computerFiles) return { files: [] };
   let wanted: ComputerFiles | undefined;
+  const context = await withAllowedConnections(prisma, ctx.context);
+  const signal = deadlineSignal(FILE_LIST_MS, ctx.context.signal);
   try {
-    wanted = await connector.computerFiles(
-      { ...call.connectorCall, args: call.args },
-      await withAllowedConnections(prisma, ctx.context),
+    wanted = await withAbort(
+      connector.computerFiles({ ...call.connectorCall, args: call.args }, { ...context, signal }),
+      signal,
     );
   } catch (error) {
     ctx.context.signal.throwIfAborted();
+    if (signal.aborted) return { files: [], error: FILES_NOT_CHECKED_RESULT, unchecked: true };
     return { files: [], error: sanitizeConnectorError(error) };
   }
   if (!wanted?.files.length) return { files: [] };

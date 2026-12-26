@@ -1,5 +1,6 @@
 import type { EmailContext, MessageBlock } from "@rakazo/contracts";
 import {
+  cardDraft,
   outgoingDraftExtras,
   outgoingDraftPresentation,
   outgoingDraftSubmission,
@@ -12,8 +13,10 @@ export function useOutgoingDraft(
   block: Extract<MessageBlock, { kind: "ask" }>,
   canAnswer: boolean,
   answer: { input?: string; pending: boolean; error: Error | null },
+  context: EmailContext | undefined,
 ) {
-  const draft = block.outgoingDraft!;
+  const { reason, ...card } = cardDraft(block);
+  const draft = card.draft!;
   const [values, setValues] = useState(draft.values);
   const [edited, setExtras] = useState(() => outgoingDraftExtras(draft));
   const presentation = outgoingDraftPresentation(
@@ -33,6 +36,8 @@ export function useOutgoingDraft(
   return {
     ...presentation,
     draft,
+    /** Why the card asks. */
+    reason,
     values,
     setValues,
     extras,
@@ -48,7 +53,7 @@ export function useOutgoingDraft(
       })),
     showsSignature:
       extras.signature &&
-      (open || presentation.status === "inactive" || Boolean(block.emailContext?.signature?.text)),
+      (open || presentation.status === "inactive" || Boolean(context?.signature?.text)),
     removeSignature: () => setExtras((now) => ({ ...now, signature: false })),
     submission: outgoingDraftSubmission(draft, values, edited),
     sending: answer.pending && answer.input !== "deny",

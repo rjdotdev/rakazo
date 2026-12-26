@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { CardAnswer, LoginFieldInput, MessageBlock, ThreadMessage } from "@rakazo/contracts";
-import { PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
+import { cardDraft, PAGE_WEB_APP_SPACE_PARAM } from "@rakazo/contracts";
 import { followStream } from "@rakazo/core";
 import { buttonVariants } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
@@ -99,7 +99,7 @@ function ConversationAsks({ conversationId }: { conversationId: string }) {
             <p className="text-body text-muted-foreground">{t`Nothing is waiting on you here.`}</p>
           ) : (
             cards.map(({ message, block, key }) =>
-              block.outgoingDraft ? (
+              cardDraft(block).draft ? (
                 <LazyOutgoingDraftCard
                   key={key}
                   block={block}

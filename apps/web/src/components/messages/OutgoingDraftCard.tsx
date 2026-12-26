@@ -10,6 +10,7 @@ import {
 import {
   Button,
   buttonVariants,
+  cn,
   Input,
   Label,
   Spinner,
@@ -24,7 +25,7 @@ import type { RpcClient } from "../../lib/query/rpc";
 import { Notice } from "../Notice";
 import { ChatCard, ChatCardActions, ChatCardHeader } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
-import { AnsweredEmail, EmailSignature } from "./EmailContextView";
+import { AnsweredEmail, EmailSignature, useEmailContext } from "./EmailContextView";
 
 const inlineField =
   "rounded-sm border-transparent px-0 py-0 shadow-none disabled:bg-transparent dark:bg-transparent dark:disabled:bg-transparent";
@@ -40,10 +41,10 @@ export function OutgoingDraftCard({
 }) {
   const { i18n, t } = useLingui();
   const answer = useSave({ save: onAnswer });
+  const emailContext = useEmailContext(block);
   const { draft, values, extras, status, shown, isEmail, isPost, isReply, open, ...edit } =
-    useOutgoingDraft(block, canAnswer, answer);
+    useOutgoingDraft(block, canAnswer, answer, emailContext);
   const { setValues, submission } = edit;
-  const { emailContext } = block;
   const message = useRef<HTMLTextAreaElement>(null);
   const toLabel = t`To`;
   const Icon = isEmail ? Mail : isPost ? Globe : MessageSquare;
@@ -78,9 +79,9 @@ export function OutgoingDraftCard({
           ) : null
         }
       />
-      {open && block.detail ? (
+      {open && edit.reason ? (
         <p className="mt-3 whitespace-pre-wrap break-words border-s-2 border-warning ps-3 text-body-sm">
-          {block.detail}
+          {edit.reason}
         </p>
       ) : null}
       {emailContext?.answered ? <AnsweredEmail answered={emailContext.answered} /> : null}
@@ -246,7 +247,12 @@ function AddressRow({
   const id = useId();
   const editable = open && onChange;
   return (
-    <div className="flex min-w-0 items-baseline gap-3 border-b border-border pb-2 not-first:pt-2">
+    <div
+      className={cn(
+        "flex min-w-0 items-baseline gap-x-3 border-b border-border pb-2 not-first:pt-2",
+        !editable && "flex-wrap",
+      )}
+    >
       {editable ? (
         <Label htmlFor={id} className="shrink-0 text-body-sm font-normal text-muted-foreground">
           {label}

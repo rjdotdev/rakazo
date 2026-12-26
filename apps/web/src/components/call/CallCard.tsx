@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useNow } from "@rakazo/chat-ui/hooks";
+import { cardDraft } from "@rakazo/contracts";
 import { BotAvatar, Button, cn, defaultBotAvatarValue } from "@rakazo/ui-web";
 import { Captions, ChevronDown, Mic, MicOff, PhoneOff, Settings } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
@@ -172,7 +173,7 @@ export function CallCard({ onSettings }: { onSettings: () => void }) {
       >
         {approval ? (
           <div key={approval.block.approvalEffectId}>
-            {approval.block.outgoingDraft ? (
+            {cardDraft(approval.block).draft ? (
               <LazyOutgoingDraftCard
                 block={approval.block}
                 canAnswer

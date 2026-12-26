@@ -1,7 +1,7 @@
 import type { ConnectorCall, ConnectorTool, ToolBatch } from "@rakazo/adapter-kit";
 import type {
   AskReceipt,
-  EmailContext,
+  EmailContextOutline,
   MessageBlock,
   RoutineUpdateApproval,
 } from "@rakazo/contracts";
@@ -30,6 +30,7 @@ import {
 import { urlSite } from "@rakazo/core/egress";
 import type { CallFile } from "../computers/read-computer-files.js";
 import { unscopedConnectorToolName } from "../integrations/connector-tool-name.js";
+import { FILES_UNCHECKED_ON_CARD } from "../runs/files/approved-files.prompt.js";
 
 export const MAX_APPROVAL_SUMMARY_LENGTH = 500;
 export const MAX_APPROVAL_DETAIL_LENGTH = 4_000;
@@ -86,11 +87,13 @@ export type ApprovalCardOptions = {
   allowOutgoingDraft?: boolean;
   /** What a draft card shows that its arguments alone do not say; `signature`: whether one is added. */
   draftFacts?: { files?: OutgoingDraft["files"]; signature?: boolean };
-  /** What the mailbox adds to the email. */
-  emailContext?: EmailContext;
+  /** What the mailbox adds to the email; the card itself gets only its outline. */
+  emailContext?: EmailContextOutline;
   connectorCall?: ConnectorCall;
   /** The files from the bot's computer the call sends. */
   files?: CallFile[];
+  /** The app did not say in time which files the call sends. */
+  filesUnchecked?: boolean;
 };
 
 // A typed `\u{` shows its backslash as a marker too, so input cannot pass for a marked character.
@@ -140,21 +143,31 @@ function approvalAskBlock(
     : undefined;
   if (draft) {
     const reviewReason = options?.reviewReason?.trim();
+    const reason = reviewReason
+      ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
+      : undefined;
+    // The label is what a chat's history and export record as the answer.
+    const actions = [
+      { id: "allow", label: draft.draft.values.kind === "post" ? "Post" : "Send" },
+      { id: "deny", label: "Discard" },
+    ];
+    if (!draft.drawnByOlderApps) {
+      const full = { ...options, allowOutgoingDraft: false };
+      return {
+        ...approvalAskBlock(effectId, toolName, args, secrets, full),
+        emailDraft: { ...draft.draft, reason },
+        actions,
+      };
+    }
     return {
       kind: "ask",
       approvalEffectId: effectId,
-      text: draft.source,
-      outgoingDraft: draft,
+      text: draft.draft.source,
+      outgoingDraft: draft.draft,
       emailContext: options?.emailContext,
-      detail: reviewReason
-        ? truncate(redactSecrets(reviewReason, secrets), MAX_APPROVAL_DETAIL_LENGTH)
-        : undefined,
+      detail: reason,
       status: "pending",
-      actions: [
-        // The label is what a chat's history and export record as the answer.
-        { id: "allow", label: draft.values.kind === "post" ? "Post" : "Send" },
-        { id: "deny", label: "Discard" },
-      ],
+      actions,
     };
   }
   if (options?.summary) {
@@ -273,7 +286,7 @@ function approvalAskBlock(
     batch,
     secrets,
     scopePreview,
-    sent?.lines,
+    options?.filesUnchecked ? [FILES_UNCHECKED_ON_CARD] : sent?.lines,
   );
   const safeDetail = detail
     ? truncate(redactSecrets(detail, secrets), MAX_APPROVAL_DETAIL_LENGTH)
@@ -739,8 +752,21 @@ function outgoingDraftForApproval(
   if (options.files?.length && !options.draftFacts?.files) return undefined;
   const target = outgoingDraftTarget(options, args);
   if (!target) return undefined;
-  const draft = previewOutgoingDraft(target.descriptor, target.args, secrets, options.draftFacts);
-  return draft && { ...draft, batch: target.batch };
+  const { descriptor, args: sent, batch } = target;
+  const draft = previewOutgoingDraft(descriptor, sent, secrets, options.draftFacts);
+  if (!draft) return undefined;
+  // What the previous release drafted itself: an email with a subject and none of the extras.
+  const drawnByOlderApps =
+    draft.values.kind !== "email" ||
+    (Boolean(draft.keys.subject) &&
+      Boolean(
+        previewOutgoingDraft(
+          { ...descriptor, extras: undefined } as DraftDescriptor,
+          sent,
+          secrets,
+        ),
+      ));
+  return { draft: { ...draft, batch }, drawnByOlderApps };
 }
 
 /** The one outgoing action a call makes, and that action's own arguments. */

@@ -4,6 +4,7 @@ import {
   appConnectedInput,
   appConnectRequest,
   appOAuthRequest,
+  cardDraft,
   isPendingTakeoverComputer,
   MCP_PRESET_CONNECTOR_ID,
   OutgoingDraftValues,
@@ -73,7 +74,7 @@ export function draftAnswer(
   optionId: string,
   values: readonly string[],
 ): string {
-  const { outgoingDraft: draft } = block;
+  const { draft } = cardDraft(block);
   if (optionId === DISCARD || !draft) return DISCARD;
   const answer = outgoingDraftSubmission(
     draft,
@@ -104,7 +105,11 @@ export async function answerCard(card: Card, optionId: string, values: readonly 
     thread.settled.set(rowId, takeoverComputerSettledState(optionId));
     return true;
   }
-  if (block.kind === "ask" && block.outgoingDraft && (optionId === SEND || optionId === DISCARD)) {
+  if (
+    block.kind === "ask" &&
+    cardDraft(block).draft &&
+    (optionId === SEND || optionId === DISCARD)
+  ) {
     await rpc(store, "threads/answer", {
       ...target,
       runId: message.runId ?? "",

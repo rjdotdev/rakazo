@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Id } from "../ids.js";
 
 export const OutgoingDraftValues = z.discriminatedUnion("kind", [
   z
@@ -85,19 +86,33 @@ export const OutgoingDraft = z.object({
 });
 export type OutgoingDraft = z.infer<typeof OutgoingDraft>;
 
-/** What the person's mailbox says about an email a card sends. Shown only; never sent or answered. */
+/** What a card says to everyone in the chat about the mailbox its email uses, never what is in it. */
+export const EmailContextOutline = z.object({
+  /** Names what was read from the mailbox, which only the person it belongs to can load. */
+  id: Id.optional(),
+  /** The mailbox adds its signature, if it has one. */
+  signature: z.object({}).optional(),
+  /** On a reply; `toAll` when it goes to everyone on the email it answers. */
+  answered: z.object({ toAll: z.literal(true).optional() }).optional(),
+});
+export type EmailContextOutline = z.infer<typeof EmailContextOutline>;
+
+export const REPLY_RECIPIENT_LIMIT = 500;
+
+/** The same with what the mailbox holds. Shown only to its owner; never sent or answered. */
 export const EmailContext = z.object({
   /** The address it goes out from. */
   from: z.string().max(320).optional(),
-  /** Present when the mailbox adds its signature; without `text` when that could not be read. */
+  /** Without `text` when that could not be read. */
   signature: z.object({ text: z.string().min(1).max(2_000).optional() }).optional(),
-  /** Present on a reply; empty when the email it answers could not be read. */
+  /** Empty when the email it answers could not be read. */
   answered: z
     .object({
+      toAll: z.literal(true).optional(),
       subject: z.string().max(998).optional(),
       from: z.string().max(320).optional(),
-      /** Where the mail service sends the reply, when that is not `from`. */
-      replyTo: z.string().max(320).optional(),
+      /** Everyone the mail service sends the reply to, when that is not just `from`. */
+      replyTo: z.array(z.string().max(320)).min(1).max(REPLY_RECIPIENT_LIMIT).optional(),
       date: z.iso.datetime().optional(),
       text: z.string().max(4_000).optional(),
       link: z
@@ -109,13 +124,33 @@ export const EmailContext = z.object({
 });
 export type EmailContext = z.infer<typeof EmailContext>;
 
+/**
+ * An email with a Cc, a Bcc, files or anything else that apps of the previous release would leave off
+ * their draft card. Those apps show the block's own title and detail, which name every argument.
+ */
+export const EmailDraft = OutgoingDraft.extend({
+  /** Why the card asks; the block's `detail` holds the whole request. */
+  reason: z.string().optional(),
+});
+export type EmailDraft = z.infer<typeof EmailDraft>;
+
+type DraftBlock = { outgoingDraft?: OutgoingDraft; emailDraft?: EmailDraft; detail?: string };
+
+/** The draft a card shows, and why it asks. */
+export function cardDraft(block: DraftBlock): { draft?: OutgoingDraft; reason?: string } {
+  const { outgoingDraft, emailDraft } = block;
+  return emailDraft
+    ? { draft: emailDraft, reason: emailDraft.reason }
+    : { draft: outgoingDraft, reason: outgoingDraft && block.detail };
+}
+
 /** Only a committed card replaces local edits with the server's reviewed values. */
 export function outgoingDraftPresentation(
   card: {
     status?: "pending" | "answered";
     answer?: string;
     expired?: true;
-    emailContext?: EmailContext;
+    emailContext?: EmailContextOutline;
   },
   stored: OutgoingDraftValues,
   edited: OutgoingDraftValues,
@@ -142,10 +177,6 @@ export function outgoingDraftPresentation(
     isPost,
     isReply: Boolean(isPost ? shown.replyTo : card.emailContext?.answered),
   };
-}
-
-export function outgoingDraftAnswer(values: OutgoingDraftValues): string {
-  return JSON.stringify({ outgoingDraft: values });
 }
 
 /** Repeats the Cc, Bcc and file hashes the card showed, which an app that hid them cannot do. */

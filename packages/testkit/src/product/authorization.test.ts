@@ -635,6 +635,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["threads/codeModeActivity", { threadId: "missing-thread", messageId: "missing-message" }],
       ["threads/exportMarkdown", { botId: "missing-bot" }],
       ["threads/diagnose", { botId: "missing-bot" }],
+      ["threads/emailContext", { id: "missing-email" }],
       ["threads/pins", { botId: "missing-bot" }],
       ["threads/createReplyPage", { botId: "missing-bot", messageId: "missing-message" }],
       ["threads/setPin", { botId: "missing-bot", messageId: "missing-message", pinned: true }],

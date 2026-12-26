@@ -1,11 +1,10 @@
-import type { OutgoingDraft } from "@rakazo/contracts";
-import {
-  CATALOG_APPROVAL_TOOL,
-  outgoingDraftAnswer,
-  outgoingDraftSubmission,
-} from "@rakazo/contracts";
+import type { OutgoingDraft, OutgoingDraftValues } from "@rakazo/contracts";
+import { CATALOG_APPROVAL_TOOL, outgoingDraftSubmission } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { editOutgoingDraft } from "./outgoing-draft.js";
+
+const outgoingDraftAnswer = (values: OutgoingDraftValues) =>
+  JSON.stringify({ outgoingDraft: values });
 
 const draft = {
   source: "Mail",

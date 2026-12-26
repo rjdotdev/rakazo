@@ -1,4 +1,4 @@
-import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
+import type { EmailContext, MessageBlock, ThreadMessage } from "@rakazo/contracts";
 
 type DraftAsk = Extract<MessageBlock, { kind: "ask" }>;
 
@@ -25,10 +25,18 @@ export const emailDraftAsk: DraftAsk = {
 
 const emailDraft = emailDraftAsk.outgoingDraft!;
 
+const mailbox: EmailContext = {
+  from: "morgan@example.test",
+  signature: { text: "Morgan Reyes\nOperations · Example Ltd" },
+};
+
 const fullEmailDraftAsk: DraftAsk = {
   ...emailDraftAsk,
   approvalEffectId: "full-draft-effect",
-  outgoingDraft: {
+  outgoingDraft: undefined,
+  text: "Allow Gmail send email?",
+  detail: "Recipient email: sam@example.test",
+  emailDraft: {
     ...emailDraft,
     keys: { ...emailDraft.keys, cc: "cc", bcc: "bcc", signature: "include_signature" },
     cc: ["priya@example.test"],
@@ -39,20 +47,17 @@ const fullEmailDraftAsk: DraftAsk = {
     ],
     signature: true,
   },
-  emailContext: {
-    from: "morgan@example.test",
-    signature: { text: "Morgan Reyes\nOperations · Example Ltd" },
-  },
+  emailContext: { id: "email", signature: {} },
 };
 
 // What replaces it when a file changed after Send: the edits stay, the signature stays removed.
 const changedFileDraftAsk: DraftAsk = {
   ...fullEmailDraftAsk,
   approvalEffectId: "changed-draft-effect",
-  detail:
-    "The file changed after you approved this, so nothing was sent. Check it and approve again.",
-  outgoingDraft: {
-    ...fullEmailDraftAsk.outgoingDraft!,
+  emailDraft: {
+    ...fullEmailDraftAsk.emailDraft!,
+    reason:
+      "The file changed after you approved this, so nothing was sent. Check it and approve again.",
     files: [
       { name: "friday-report.pdf", size: 251_904, hash: "c".repeat(64) },
       { name: "open-questions.docx", size: 18_944, hash: "b".repeat(64) },
@@ -72,7 +77,8 @@ const answered = {
 const replyDraftAsk: DraftAsk = {
   ...emailDraftAsk,
   approvalEffectId: "reply-draft-effect",
-  outgoingDraft: {
+  outgoingDraft: undefined,
+  emailDraft: {
     source: "Gmail",
     keys: { to: "recipient_email", body: "message_body", signature: "include_signature" },
     values: {
@@ -83,7 +89,7 @@ const replyDraftAsk: DraftAsk = {
     },
     signature: true,
   },
-  emailContext: { ...fullEmailDraftAsk.emailContext, answered },
+  emailContext: { id: "reply", signature: {}, answered: {} },
 };
 
 // Its tool names no recipient, so it keeps the full approval card.
@@ -93,12 +99,29 @@ const outlookReplyAsk: DraftAsk = {
   approvalEffectId: "outlook-reply-effect",
   status: "pending",
   detail: "Comment: The numbers are ready. I will send them tomorrow morning.",
-  emailContext: { answered: { ...answered, replyTo: "review@example.test" } },
+  emailContext: { id: "outlook", answered: {} },
   actions: [
     { id: "allow", label: "Allow once" },
     { id: "always", label: "Always allow this tool" },
     { id: "deny", label: "Deny" },
   ],
+};
+
+const everyone = ["sam@example.test", "priya@example.test", "finance-review@example.test"];
+
+const outlookReplyAllAsk: DraftAsk = {
+  ...outlookReplyAsk,
+  text: "Allow Outlook reply all?",
+  approvalEffectId: "outlook-reply-all-effect",
+  emailContext: { id: "outlook-all", answered: { toAll: true } },
+};
+
+/** What each card's mailbox said, as its owner's app reads it. */
+export const EMAIL_CONTEXTS: Record<string, EmailContext> = {
+  email: mailbox,
+  reply: { ...mailbox, answered },
+  outlook: { answered: { ...answered, replyTo: ["review@example.test"] } },
+  "outlook-all": { answered: { ...answered, toAll: true, replyTo: everyone } },
 };
 
 // A public reply: the card edits its words, never which post it answers.
@@ -148,6 +171,7 @@ export const draftScenarios = (
     messages: [
       bot([replyDraftAsk], { runId: "reply-draft-run" }),
       bot([outlookReplyAsk], { runId: "outlook-reply-run" }),
+      bot([outlookReplyAllAsk], { runId: "outlook-reply-all-run" }),
     ],
   },
 ];

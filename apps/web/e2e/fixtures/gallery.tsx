@@ -13,7 +13,7 @@ import { applyResolvedAppearance } from "../../src/lib/preferences/ui-appearance
 import { queryClient } from "../../src/lib/query/query";
 import { toolApproval } from "./tool-approval";
 import "../../src/styles.css";
-import { draftScenarios, emailDraftAsk } from "./draft-fixtures";
+import { draftScenarios, EMAIL_CONTEXTS, emailDraftAsk } from "./draft-fixtures";
 import { hotelCards, productCards, restockChat } from "./product-fixtures";
 import { BOT, FixtureTranscript } from "./thread-fixture";
 
@@ -872,6 +872,10 @@ window.fetch = async (input, init) => {
     return new Response(IMAGE_SVG, { headers: { "content-type": "image/svg+xml" } });
   if (url.pathname === "/rpc/computer/preview")
     return Response.json({ json: { image: `data:image/svg+xml;base64,${btoa(SCREEN_SVG)}` } });
+  if (url.pathname === "/rpc/threads/emailContext") {
+    const { json } = (await new Request(input, init).json()) as { json: { id: string } };
+    return Response.json({ json: EMAIL_CONTEXTS[json.id] ?? null });
+  }
   if (url.pathname.startsWith("/rpc/"))
     return Response.json({ json: { message: "Not available in the gallery" } }, { status: 503 });
   return realFetch(input, init);

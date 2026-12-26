@@ -165,6 +165,24 @@ async function fresh(store: Store, kind: string, id: string, thread: OpenThread)
   await pending.read;
 }
 
+/** A card reads the same without it, so a failed read is left for the next look at the chat. */
+async function readEmails(store: Store, thread: OpenThread): Promise<void> {
+  const ids = (thread.snapshot?.messages ?? []).flatMap(({ blocks }) =>
+    blocks.flatMap((block) => (block.kind === "ask" && block.emailContext?.id) || []),
+  );
+  await Promise.all(
+    ids
+      .filter((id) => !thread.emails.has(id))
+      .map(async (id) => {
+        const email = await bestEffort(
+          "email card mailbox text",
+          rpc(store, "threads/emailContext", { id }, { space: thread.snapshot?.spaceId }),
+        );
+        if (email !== undefined) thread.emails.set(id, email);
+      }),
+  );
+}
+
 const live = (thread: OpenThread) => ({
   seq: thread.seq,
   connected: thread.connected,
@@ -256,6 +274,7 @@ export const threadSources: Pick<
   ) => {
     const thread = openThread(kind, id);
     await fresh(store, kind, id, thread);
+    await readEmails(store, thread);
     const memberLooks =
       rosterSpace === thread.snapshot?.spaceId
         ? new Map(roster.map((bot) => [bot.id, bot]))

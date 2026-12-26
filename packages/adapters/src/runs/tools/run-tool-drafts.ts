@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ComputerFile, ConnectorTool, MailboxFacts } from "@rakazo/adapter-kit";
-import type { OutgoingDraftFile } from "@rakazo/contracts";
+import type { EmailContext, OutgoingDraftFile } from "@rakazo/contracts";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
@@ -27,26 +27,34 @@ const DRAFT_FILES_MAX_BYTES = 50 * 1024 * 1024;
 /** For all reads of one card together, so a slow mailbox never holds it back. */
 const MAILBOX_READ_MS = 4_000;
 
+/** A card with what its mailbox said, before the part that only its owner reads is taken off. */
+export type FilledCard = Omit<ApprovalCardOptions, "emailContext"> & {
+  emailContext?: EmailContext;
+};
+
 /**
  * Completes the card of a call that is about to ask: the files it sends and, for an email, what
  * its mailbox adds. Returns an error in place of a card when a file cannot be sent. Only an email
- * that needs the full card still gets it then, and the card says which file is missing.
+ * that needs the full card still gets it then, and the card says which file is missing. A call
+ * whose files are not known yet asks too: the check after the approval asks again to show them.
  */
 export async function fillCard(
   ctx: RunContext,
   call: ToolCall,
   card: ApprovalCardOptions,
-  { files, error }: Awaited<ReturnType<typeof readCallFiles>>,
+  { files, error, unchecked }: Awaited<ReturnType<typeof readCallFiles>>,
   tool: ConnectorTool | undefined,
-): Promise<ApprovalCardOptions | { error: string }> {
+): Promise<FilledCard | { error: string }> {
   const draft = call.connectorCall.fileArguments?.length
     ? undefined
     : draftAttachments(card, call.args, ctx.secrets);
-  if (error && (draft ? draft.attached.length : !isEmail(card, call))) return { error };
+  if (error && !unchecked && (draft ? draft.attached.length : !isEmail(card, call)))
+    return { error };
   const facts = await mailboxFacts(ctx, call, card, tool);
-  const filled: ApprovalCardOptions = {
+  const filled: FilledCard = {
     ...card,
     files,
+    filesUnchecked: unchecked,
     ...(facts?.signature === undefined
       ? {}
       : { draftFacts: { signature: facts.signature !== null } }),
@@ -72,7 +80,7 @@ export async function fillCard(
   return filled;
 }
 
-/** Undefined unless the call sends one email in the owner's own chat, where only they see it. */
+/** Undefined unless the call sends one email that the owner themselves asked for in a bot's chat. */
 async function mailboxFacts(
   ctx: RunContext,
   call: ToolCall,
@@ -104,7 +112,11 @@ async function mailboxFacts(
     signal,
   );
   signal.throwIfAborted();
-  return { ...stated, ...read };
+  const answered = (stated.answered ?? read?.answered) && {
+    ...stated.answered,
+    ...read?.answered,
+  };
+  return { ...stated, ...read, answered };
 }
 
 /** A read the person set to ask or block is not made for a card. */

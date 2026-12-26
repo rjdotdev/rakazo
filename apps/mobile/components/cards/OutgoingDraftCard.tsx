@@ -12,7 +12,7 @@ import { useSave } from "../../lib/query/query";
 import { useThreadReadOnly } from "../../lib/thread/thread-read-only";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
-import { AnsweredEmail, EmailSignature } from "./email-context-view";
+import { AnsweredEmail, EmailSignature, useEmailContext } from "./email-context-view";
 import { ThreadCard, ThreadCardActions } from "./ThreadCard";
 
 export function OutgoingDraftCard({
@@ -35,13 +35,15 @@ export function OutgoingDraftCard({
     save: (input: { runId: string; answer: string }, send) =>
       send("threads/answer", { ...target, messageId, ...input }),
   });
+  const emailContext = useEmailContext(block);
   const { draft, values, status, shown, isEmail, isPost, isReply, open, ...edit } =
-    useOutgoingDraft(block, canAnswer && Boolean(runId) && !readOnly, {
-      ...answer,
-      input: answer.input?.answer,
-    });
+    useOutgoingDraft(
+      block,
+      canAnswer && Boolean(runId) && !readOnly,
+      { ...answer, input: answer.input?.answer },
+      emailContext,
+    );
   const { setValues, submission } = edit;
-  const { emailContext } = block;
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const body = [typeScale.body, { color: tokens.foreground }];
@@ -78,11 +80,11 @@ export function OutgoingDraftCard({
           </Pressable>
         ) : null}
       </View>
-      {open && block.detail ? (
+      {open && edit.reason ? (
         <Text
           style={[styles.warning, { borderStartColor: tokens.warning, color: tokens.foreground }]}
         >
-          {block.detail}
+          {edit.reason}
         </Text>
       ) : null}
       {emailContext?.answered ? <AnsweredEmail answered={emailContext.answered} /> : null}

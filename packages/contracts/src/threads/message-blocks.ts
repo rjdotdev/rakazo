@@ -11,7 +11,7 @@ import { Id, ThinkingLevelSchema } from "../ids.js";
 import { AgentImportSetupItemSchema } from "../integrations/agent-import-setup.js";
 import { McpTransportSchema } from "../integrations/mcp.js";
 import { McpAppCspSchema } from "../integrations/mcp-app.js";
-import { EmailContext, OutgoingDraft } from "../integrations/outgoing-draft.js";
+import { EmailContextOutline, EmailDraft, OutgoingDraft } from "../integrations/outgoing-draft.js";
 import { ToolQuestionSchema } from "../integrations/tool-question.js";
 import { PhoneCallEndReason, PhoneCallStatus } from "../phone-calls/phone-calls.js";
 import { MAX_CHART_DATA_ROWS } from "./chart-limits.js";
@@ -164,8 +164,10 @@ export const MessageBlock = z.discriminatedUnion("kind", [
     text: z.string(),
     approvalEffectId: Id.optional(),
     outgoingDraft: OutgoingDraft.optional(),
-    /** What the mailbox adds to the email this card sends. */
-    emailContext: EmailContext.optional(),
+    /** In place of `outgoingDraft` when older apps would hide part of what the email sends. */
+    emailDraft: EmailDraft.optional(),
+    /** What the mailbox adds to the email this card sends; see `threads.emailContext`. */
+    emailContext: EmailContextOutline.optional(),
     instructionUpdate: z
       .object({
         botId: Id,

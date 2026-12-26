@@ -15,6 +15,7 @@ import {
   canPinMessage,
   canReactToThreadMessage,
   canRetryRun,
+  cardDraft,
   copyableMessageText,
   dismissableAskMessageIds,
   foldPeerReplies,
@@ -129,6 +130,8 @@ type Reading = {
   answerShown: ReadonlyMap<string, ReadonlySet<MessageBlock>>;
   /** Each page's newest card in the chat, so an older one says it was updated below. */
   newestPages: ReadonlyMap<string, string>;
+  /** What the email cards read from this person's mailbox, by id. */
+  emails: OpenThread["emails"];
   /** What a card's own press settled, by row. */
   settled: ReadonlyMap<string, string>;
   showToolActivity: boolean;
@@ -215,10 +218,14 @@ function messageRows(message: LiveThreadMessage, at: number, reading: Reading): 
         if (block.text.trim()) say(index, "note", block.text.trim());
         break;
       case "ask":
-        if (block.outgoingDraft) {
+        if (cardDraft(block).draft) {
           card(
             index,
-            draftRow(block, reading.answerable.has(message.id) && Boolean(message.runId)),
+            draftRow(
+              block,
+              reading.answerable.has(message.id) && Boolean(message.runId),
+              reading.emails.get(block.emailContext?.id ?? ""),
+            ),
           );
           break;
         }
@@ -510,6 +517,7 @@ export function threadView(
     newestPages: newestPageCards(
       snapshot.messages.map(({ id, blocks }) => ({ id, blocks: blocks as MessageBlock[] })),
     ),
+    emails: thread.emails,
     settled: thread.settled,
     showToolActivity,
     revealedToolMessage,

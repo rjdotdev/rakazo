@@ -1,6 +1,6 @@
 import type { MessageBlock, ThreadMessage } from "@rakazo/contracts";
 import { AGENT_IMPORT_ASK_ACTION_ID, BOT_INSTRUCTIONS_MAX_LENGTH } from "@rakazo/contracts";
-import { isQuestionAskBlock, isSecretAskBlock } from "@rakazo/core/thread-cards";
+import { cardDraft, isQuestionAskBlock, isSecretAskBlock } from "@rakazo/core/thread-cards";
 import type { Result, Sources, Store } from "../../app.contract.d.ts";
 import { Refusal, reply, rethrowBake, rpc } from "../api/client.ts";
 import { SUBMIT, secretAnswer, secretRefusal } from "./ask-forms.ts";
@@ -118,7 +118,7 @@ export const conversationRequestSources: Pick<
         await send(JSON.stringify({ instructions }));
         return;
       }
-      if (block.outgoingDraft) {
+      if (cardDraft(block).draft) {
         if (view.card.state !== "open" || (optionId !== SEND && optionId !== DISCARD))
           throw new Refusal("This draft is no longer waiting for a decision.");
         await send(draftAnswer(block, optionId, values));

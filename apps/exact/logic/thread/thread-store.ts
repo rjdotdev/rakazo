@@ -1,4 +1,4 @@
-import type { Group, ThreadSnapshot } from "@rakazo/contracts";
+import type { EmailContext, Group, ThreadSnapshot } from "@rakazo/contracts";
 import type { LiveThreadSnapshot } from "@rakazo/core/live-thread";
 
 /** One open chat: its snapshot as live events have patched it, and the state of its stream. */
@@ -27,6 +27,8 @@ export type OpenThread = {
   terminalRuns: Set<string>;
   /** What a card's own press settled that its block does not record (an undo, a connection). */
   settled: Map<string, string>;
+  /** What each email card read from this person's mailbox, by its id; null when it is not theirs. */
+  emails: Map<string, EmailContext | null>;
 };
 
 const threads = new Map<string, OpenThread>();
@@ -55,6 +57,7 @@ export function openThread(kind: string, id: string): OpenThread {
       newerCursor: null,
       terminalRuns: new Set(),
       settled: new Map(),
+      emails: new Map(),
     };
     threads.set(key, thread);
   }

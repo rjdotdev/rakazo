@@ -135,7 +135,12 @@ export function mcpOutgoingDraft(
 
   const isGmailHost = isGmailServer(endpoint);
   if (isGmailHost && normalized === "reply" && Object.hasOwn(props, "messageId"))
-    return { kind: "reply", source: "Gmail", conversation: "messageId" };
+    return {
+      kind: "reply",
+      source: "Gmail",
+      conversation: "messageId",
+      ...(Object.hasOwn(props, "replyAll") ? { toAll: "replyAll" } : {}),
+    };
   const isMailServer = isGmailHost || MAIL_SERVER_PATTERN.test(contextHints);
   if (
     EMAIL_TOOL_PATTERN.test(normalized) ||

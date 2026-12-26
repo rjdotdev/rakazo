@@ -39,7 +39,12 @@ const outgoingDrafts: Readonly<Record<string, OutgoingDraftDescriptor>> = {
     },
   },
   OUTLOOK_REPLY_EMAIL: { kind: "reply", source: "Outlook", conversation: "message_id" },
-  OUTLOOK_REPLY_ALL: { kind: "reply", source: "Outlook", conversation: "message_id" },
+  OUTLOOK_REPLY_ALL: {
+    kind: "reply",
+    source: "Outlook",
+    conversation: "message_id",
+    toAll: true,
+  },
   SLACK_SEND_MESSAGE: {
     kind: "message",
     source: "Slack",

@@ -29,6 +29,7 @@ import {
   createThreadMessageInTransaction,
   IsolationError,
   isUniqueViolation,
+  loadEmailContext,
   loadMessageAuthor,
   lockSpaceGroup,
   readCodeModeActivity,
@@ -295,6 +296,9 @@ export function threadsRoutes(ctx: RouterContext) {
           ? `${report}\nRevision: ${revision.slice(0, 12)}`
           : report;
       }),
+      emailContext: authed.threads.emailContext.handler(({ context, input }) =>
+        loadEmailContext(deps.prisma, context.actor, input.id),
+      ),
       pins: authed.threads.pins.handler(async ({ context, input }) => {
         const { threadId } = await resolveThreadTarget(deps.prisma, context.actor, input, {
           includeArchived: true,

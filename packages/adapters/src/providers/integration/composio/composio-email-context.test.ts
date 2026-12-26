@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { shownEmailContext } from "../../../integrations/email-context.js";
+import { shownEmailContext, statedMailboxFacts } from "../../../integrations/email-context.js";
+import { composioOutgoingDraft } from "./composio-batch.js";
 import { composioEmailContext } from "./composio-email-context.js";
 
 const primary = (signature: string) => ({
@@ -125,12 +126,60 @@ describe("composioEmailContext", () => {
       answered: {
         subject: "Invoice",
         from: "Ana <ana@example.test>",
-        replyTo: "billing@example.test",
+        replyTo: ["billing@example.test"],
         date: "2026-12-24T10:00:00Z",
         text: "See attached",
         link: "https://outlook.example.test/m1",
       },
     });
+  });
+});
+
+describe("a reply to everyone", () => {
+  const at = (address: string) => ({ emailAddress: { address } });
+  const message = {
+    subject: "Invoice",
+    from: at("ana@example.test"),
+    replyTo: [],
+    toRecipients: [at("me@example.test"), at("Kim@example.test")],
+    ccRecipients: [at("review@example.test"), at("kim@example.test")],
+  };
+  const replyAll = async (extra: object, tool = "OUTLOOK_REPLY_ALL") => {
+    const { facts, read } = await context(
+      { OUTLOOK_GET_MESSAGE: { ...message, ...extra } },
+      { tool, args: { message_id: "m1", comment: "Thanks" } },
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    return facts!.answered!;
+  };
+
+  it("names everyone the answered email reached, each once", async () => {
+    const others = ["me@example.test", "kim@example.test", "review@example.test"];
+    expect((await replyAll({})).replyTo).toEqual(["ana@example.test", ...others]);
+    const answered = await replyAll({ replyTo: [at("billing@example.test")] });
+    expect(answered.replyTo).toEqual(["billing@example.test", ...others]);
+    expect((await replyAll({}, "OUTLOOK_REPLY_EMAIL")).replyTo).toBeUndefined();
+  });
+
+  it.each([
+    { missing: "an entry without an address", extra: { ccRecipients: [{}] } },
+    { missing: "no Cc list", extra: { ccRecipients: undefined } },
+    { missing: "no sender", extra: { from: undefined } },
+  ])("names nobody rather than leaving someone out: $missing", async ({ extra }) => {
+    const { replyTo, subject } = await replyAll(extra);
+    expect(replyTo).toBeUndefined();
+    expect(subject).toBe("Invoice");
+  });
+
+  it("still says that it goes to everyone when they are too many to list or unread", () => {
+    const stated = statedMailboxFacts(composioOutgoingDraft("OUTLOOK_REPLY_ALL")!, {}, undefined);
+    expect(stated).toEqual({ answered: { toAll: true } });
+    const list = (length: number) =>
+      Array.from({ length }, (_, index) => `person-${index}@example.test`);
+    const shown = (replyTo: string[]) =>
+      shownEmailContext({ answered: { ...stated.answered, replyTo } }, []).answered;
+    expect(shown(list(500))).toMatchObject({ toAll: true, replyTo: list(500) });
+    expect(shown(list(501))).toMatchObject({ toAll: true, replyTo: undefined });
   });
 });
 

@@ -1,4 +1,5 @@
 import type { ConnectorProvider, ConnectorTool } from "@rakazo/adapter-kit";
+import { cardDraft, EmailContextOutline } from "@rakazo/contracts";
 import { describe, expect, it, vi } from "vitest";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import { buildApprovalAskBlock } from "../../approvals/approval-ask.js";
@@ -134,9 +135,11 @@ async function card(
   const files = await readCallFiles(ctx, call);
   const filled = await fillCard(ctx, call, options, files, { inputSchema: schema } as never);
   if ("error" in filled) throw new Error(filled.error);
-  const block = buildApprovalAskBlock("effect", "send", args, [], filled);
+  const { emailContext: email } = filled;
+  const emailContext = email && EmailContextOutline.parse(email);
+  const block = buildApprovalAskBlock("effect", "send", args, [], { ...filled, emailContext });
   if (block.kind !== "ask") throw new Error("not a card");
-  return { block, draft: block.outgoingDraft, filled, readFile, mailbox };
+  return { block, email, draft: cardDraft(block).draft, filled, readFile, mailbox };
 }
 
 describe("draft card facts", () => {
@@ -224,19 +227,19 @@ describe("draft card facts", () => {
     const sender = { isPrimary: true, sendAsEmail: "me@example.test" };
     const show = async (signature: string) => {
       mailbox.read.mockResolvedValue({ sendAs: [{ ...sender, signature }] });
-      return (await card(email, { mailbox })).block;
+      return card(email, { mailbox });
     };
     const signed = await show("<div>Kim<br>Example Ltd</div>");
-    expect(signed.outgoingDraft).toMatchObject({ signature: true });
-    expect(signed.emailContext).toMatchObject({
+    expect(signed.draft).toMatchObject({ signature: true });
+    expect(signed.email).toMatchObject({
       from: "me@example.test",
       signature: { text: "Kim\nExample Ltd" },
     });
     const none = await show("");
-    expect(none.outgoingDraft?.signature).toBeUndefined();
+    expect(none.draft?.signature).toBeUndefined();
     // The answer then says so too, whatever the tool's default is.
-    expect(none.outgoingDraft?.keys.signature).toBe("include_signature");
-    expect(none.emailContext?.signature).toBeUndefined();
+    expect(none.draft?.keys.signature).toBe("include_signature");
+    expect(none.email?.signature).toBeUndefined();
   });
 
   it("reads no mailbox in a shared chat, or when the person's rules ask first", async () => {
@@ -254,10 +257,10 @@ describe("draft card facts", () => {
       { effect: "require_approval", matchKind: "tool", matchValue },
       { effect: "deny", matchKind: "tool", matchValue: "GMAIL_LIST_SEND_AS" },
     ];
-    const { block } = await card(reply, { draft, tool, mailbox, rules });
+    const shown = await card(reply, { draft, tool, mailbox, rules });
     expect(mailbox.read).not.toHaveBeenCalled();
-    expect(block.outgoingDraft?.values).toMatchObject({ subject: "", body: "Yes" });
-    expect(block.emailContext).toEqual({ signature: {}, answered: {} });
+    expect(shown.draft?.values).toMatchObject({ subject: "", body: "Yes" });
+    expect(shown.block.emailContext).toEqual({ signature: {}, answered: {} });
   });
 
   it.each(["body", "attachments"])(

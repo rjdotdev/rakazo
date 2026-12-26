@@ -648,6 +648,7 @@ describe("thread lock transaction budget", () => {
         deleteMany: vi.fn(),
       },
       event: { deleteMany: vi.fn(), create: vi.fn().mockResolvedValue(event(1)) },
+      externalEffect: { deleteMany: vi.fn() },
       bot: { update: vi.fn() },
     };
     const $transaction = vi.fn(async (work: (client: typeof tx) => unknown) => work(tx));

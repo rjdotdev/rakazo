@@ -249,13 +249,42 @@ describe("buildApprovalAskBlock", () => {
 
   it("shows an email reply without its conversation's id", () => {
     const args = { message_id: "19bf77729bcb3a44", comment: "Tuesday works." };
-    const emailContext = { answered: { subject: "Lunch" } };
+    const emailContext = { answered: {} };
     const block = buildApprovalAskBlock("effect", "OUTLOOK_REPLY_EMAIL", args, [], {
       outgoingDraft: composioOutgoingDraft("OUTLOOK_REPLY_EMAIL"),
       allowOutgoingDraft: true,
       emailContext,
     });
     expect(block).toMatchObject({ detail: "Comment: Tuesday works.", emailContext });
+  });
+
+  it("keeps the previous release's draft only where that release showed all of the email", () => {
+    const plain = { recipient_email: "sam@example.test", subject: "Report", body: "Hi" };
+    const files = [{ name: "a.pdf", size: 3, hash: "a".repeat(64) }];
+    const card = (args: Record<string, unknown>) => {
+      const block = buildApprovalAskBlock("effect", "GMAIL_SEND_EMAIL", args, [], {
+        outgoingDraft: composioOutgoingDraft("GMAIL_SEND_EMAIL"),
+        allowOutgoingDraft: true,
+        draftFacts: { files: args.attachment ? files : undefined, signature: true },
+      });
+      if (block.kind !== "ask") throw new Error("not a card");
+      return block;
+    };
+    expect(card(plain)).toMatchObject({ outgoingDraft: { signature: true } });
+    expect(card(plain).emailDraft).toBeUndefined();
+    for (const [extra, shown] of [
+      [{ cc: ["boss@example.test"] }, "boss@example.test"],
+      [{ bcc: ["archive@example.test"] }, "archive@example.test"],
+      [{ attachment: "reports/a.pdf" }, "reports/a.pdf"],
+    ] as const) {
+      const block = card({ ...plain, ...extra });
+      expect(block.outgoingDraft).toBeUndefined();
+      expect(block.emailDraft).toMatchObject({ values: { to: "sam@example.test" } });
+      // An older app shows these two, as it does for any other approval.
+      expect(block.text).toBe("Allow Gmail send email → Report?");
+      expect(block.detail).toContain(shown);
+      expect(block.actions?.map(({ id }) => id)).toEqual(["allow", "deny"]);
+    }
   });
 
   it("drafts a Gmail thread reply without a subject field", () => {
@@ -268,9 +297,9 @@ describe("buildApprovalAskBlock", () => {
       allowOutgoingDraft: true,
     });
     expect(block).toMatchObject({
-      outgoingDraft: { values: { to: "sam@example.test", subject: "", body: "Tuesday works." } },
+      emailDraft: { values: { to: "sam@example.test", subject: "", body: "Tuesday works." } },
     });
-    expect(block).not.toHaveProperty("outgoingDraft.keys.subject");
+    expect(block).not.toHaveProperty("emailDraft.keys.subject");
     expect(JSON.stringify(block)).not.toContain("19bf77729bcb3a44");
   });
 

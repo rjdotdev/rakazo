@@ -5,6 +5,8 @@ import { composioOutgoingDraft } from "./composio-batch.js";
 
 type Fields = Record<string, unknown>;
 
+const MAX_MAIL_PARTS = 1_000;
+
 /** How the connector reads the mailbox an email goes out from. */
 interface ComposioMailbox {
   signal: AbortSignal;
@@ -40,7 +42,11 @@ export async function composioEmailContext(
   }
   if (descriptor?.source === "Outlook" && descriptor.kind === "reply") {
     return {
-      answered: (await readInTime(mailbox.signal, outlookMessage(args, mailbox))) ?? {},
+      answered:
+        (await readInTime(
+          mailbox.signal,
+          outlookMessage(args, mailbox, descriptor.toAll === true),
+        )) ?? {},
     };
   }
   return undefined;
@@ -66,7 +72,7 @@ async function gmailSender(
   return {
     from,
     signature: sender.signature.trim()
-      ? { text: (await mailText(sender.signature, true)) || undefined }
+      ? { text: mailText(sender.signature, true) || undefined }
       : null,
   };
 }
@@ -92,38 +98,70 @@ async function newestInThread(
     subject: text(message.subject),
     from: text(message.sender),
     date: text(message.messageTimestamp),
-    text: body && (await mailText(body)),
+    text: body && mailText(body, gmailIsHtml(message.payload)),
   };
+}
+
+/** Whether Gmail says the email has only an HTML text; undefined when it has both or says nothing. */
+function gmailIsHtml(payload: unknown): boolean | undefined {
+  const types = new Set<unknown>();
+  const parts = [payload];
+  for (let index = 0; index < parts.length && index < MAX_MAIL_PARTS; index += 1) {
+    const part = parts[index];
+    if (!isRecord(part)) continue;
+    types.add(part.mimeType);
+    if (Array.isArray(part.parts)) for (const inner of part.parts.slice(0, 100)) parts.push(inner);
+  }
+  const [plain, html] = [types.has("text/plain"), types.has("text/html")];
+  return plain === html ? undefined : html;
 }
 
 async function outlookMessage(
   args: Fields,
   { read }: ComposioMailbox,
+  toAll: boolean,
 ): Promise<MailboxFacts["answered"]> {
   const data = await read("OUTLOOK_GET_MESSAGE", {
     ...(args.user_id === undefined ? {} : { user_id: args.user_id }),
     message_id: args.message_id,
-    select: ["subject", "from", "replyTo", "receivedDateTime", "body", "webLink"],
+    select: [
+      ...["subject", "from", "replyTo", "receivedDateTime", "body", "webLink"],
+      ...(toAll ? ["toRecipients", "ccRecipients"] : []),
+    ],
   });
   const message = withField(data, "subject");
   if (!message) return undefined;
   const from = outlookAddress(message.from);
-  const replyTo = records(message.replyTo)
-    .map((entry) => outlookAddress(entry)?.address)
-    .filter((address) => address !== undefined);
+  const replyTo = addresses(message.replyTo) ?? [];
+  const everyone = [message.toRecipients, message.ccRecipients].map(addresses);
   const body = isRecord(message.body) ? message.body : {};
   const content = text(body.content);
   return {
     subject: text(message.subject),
     from: from?.shown,
-    replyTo:
-      replyTo.length && replyTo.some((address) => address !== from?.address)
-        ? replyTo.join(", ")
+    replyTo: toAll
+      ? replyToAll(replyTo.length ? replyTo : from && [from.address], everyone)
+      : replyTo.some((address) => address !== from?.address)
+        ? replyTo
         : undefined,
     date: text(message.receivedDateTime),
-    text: content && (await mailText(content, body.contentType === "html")),
+    text: content && mailText(content, body.contentType === "html"),
     link: text(message.webLink),
   };
+}
+
+/** Everyone a reply to all reaches, or undefined when one of them could not be read. */
+function replyToAll(sender: string[] | undefined, others: Array<string[] | undefined>) {
+  if (!sender || others.some((list) => !list)) return undefined;
+  const all = [sender, ...others].flatMap((list) => list ?? []);
+  return [...new Map(all.map((address) => [address.toLowerCase(), address])).values()];
+}
+
+/** Undefined when the list is missing or holds an entry without an address. */
+function addresses(list: unknown): string[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const found = list.flatMap((entry) => outlookAddress(entry)?.address ?? []);
+  return found.length === list.length ? found : undefined;
 }
 
 function outlookAddress(value: unknown) {

@@ -20,7 +20,12 @@ import {
 import { normalizedHttpUrl, urlSite } from "@rakazo/core/egress";
 import { approvalEffectKey, toolEffectIdempotencyKey } from "@rakazo/core/node/approval-effect-key";
 import type { Prisma } from "@rakazo/db";
-import { organizationPolicyForSpace, readJsonColumn, runSecretKind } from "@rakazo/db";
+import {
+  organizationPolicyForSpace,
+  readJsonColumn,
+  runSecretKind,
+  splitEmailContext,
+} from "@rakazo/db";
 import { z } from "zod";
 import type { ApprovalCardOptions } from "../../approvals/approval-ask.js";
 import {
@@ -82,6 +87,7 @@ import { publishNarrationBeforeAsk } from "../lifecycle/run-progress.js";
 import { locationInputRefusal, refusal } from "../turn/tool-refusal.js";
 import { connectorReads } from "./connector-reads.js";
 import { auditToolCall } from "./run-tool-audit.js";
+import type { FilledCard } from "./run-tool-drafts.js";
 import { fillCard, restoreOccurrence } from "./run-tool-drafts.js";
 import type { ToolRequest } from "./run-tool-request.js";
 import { prepareScheduleUpdateApproval } from "./run-tool-request.js";
@@ -785,7 +791,7 @@ async function settleToolUncertainty(
 }
 
 /** Ask the owner through an approval card. Parallel calls share the first call's pause. */
-function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
+function requestApproval(ctx: RunContext, call: ToolCall, card: FilledCard) {
   const { approval } = ctx.state;
   // Parallel calls can need approval at once. Only the first saves the turn and shows
   // its card; the others wait for that pause. Otherwise a later call's save could make
@@ -799,7 +805,7 @@ function requestApproval(ctx: RunContext, call: ToolCall, card: ApprovalCardOpti
   return approval.request;
 }
 
-async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalCardOptions) {
+async function showApprovalCard(ctx: RunContext, call: ToolCall, card: FilledCard) {
   const { deps, run, runId, bot, thread } = ctx;
   const { name, args, executionId, applied } = call;
   if (!(await renewRunLease(deps, runId, ctx.workerId, ctx.fence))) {
@@ -813,6 +819,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
   await ctx.computer.checkpoint.flush();
   await persistTurnCheckpoint(ctx, executionId);
   await ctx.settleRunningHelpers();
+  const email = card.emailContext && (await splitEmailContext(deps.prisma, run, card.emailContext));
   const paused = await deps.events.pauseRunForInput({
     spaceId: run.spaceId,
     threadId: run.threadId,
@@ -823,6 +830,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
     leaseFence: ctx.fence,
     onPaused: async (tx) => {
       await recordShownFiles(tx, ctx, applied!.effect, card.files);
+      if (email?.row) await tx.externalEffect.create({ data: email.row });
       await scheduleRunSecretsExpiry(deps.jobs, runId)(tx);
       await scheduleApprovalExpiry(deps.jobs, tx, {
         trigger: run.trigger,
@@ -838,6 +846,7 @@ async function showApprovalCard(ctx: RunContext, call: ToolCall, card: ApprovalC
         ctx.secrets,
         {
           ...card,
+          emailContext: email?.outline,
           onceOnly:
             card.onceOnly ||
             !(await organizationPolicyForSpace(deps.prisma, run.spaceId)).allowPermanentApprovals,

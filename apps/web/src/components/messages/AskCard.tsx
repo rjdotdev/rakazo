@@ -58,7 +58,7 @@ import { BuiCard } from "../ai/primitives";
 import { ErrorBoundary, SectionLoadFailed } from "../ErrorBoundary";
 import { ChatCard } from "./ChatCard";
 import { ChatCardStatus } from "./ChatCardStatus";
-import { AnsweredEmail, EmailSignature } from "./EmailContextView";
+import { EmailContextDetails } from "./EmailContextView";
 import { OptionRow } from "./OptionRow";
 import { RoutineApprovalDetail } from "./RoutineApprovalDetail";
 
@@ -601,12 +601,7 @@ function PromptAskCard({
           </pre>
         )
       ) : null}
-      {block.emailContext?.signature ? (
-        <EmailSignature signature={block.emailContext.signature} />
-      ) : null}
-      {block.emailContext?.answered ? (
-        <AnsweredEmail answered={block.emailContext.answered} />
-      ) : null}
+      {block.emailContext ? <EmailContextDetails block={block} /> : null}
       {block.instructionUpdate && editing && canAnswer && !answered ? (
         <form
           className="mt-3 space-y-2"

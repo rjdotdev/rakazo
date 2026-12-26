@@ -7,6 +7,7 @@
 export {
   artifactPreviewKind,
   canReactToThreadMessage,
+  cardDraft,
   encodeCardSecret,
   encodeContactSecret,
   LoginSecretValue,

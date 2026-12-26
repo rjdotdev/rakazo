@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Actor, MessageBlock, OutgoingDraft } from "@rakazo/contracts";
-import { FIRST_BOT_SPAWN_KEY, outgoingDraftAnswer } from "@rakazo/contracts";
+import { FIRST_BOT_SPAWN_KEY } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   answerRunInput,
@@ -1178,7 +1178,7 @@ describe.skipIf(!enabled)("typed replies to waiting cards (PostgreSQL)", () => {
         to: "taylor@example.test",
         body: "After edits",
       } as const;
-      const submission = action === "send" ? outgoingDraftAnswer(edited) : "deny";
+      const submission = action === "send" ? JSON.stringify({ outgoingDraft: edited }) : "deny";
       await expect(answer(submission)).resolves.toBe(true);
       await expect(answer(submission)).resolves.toBe(false);
       await expect(

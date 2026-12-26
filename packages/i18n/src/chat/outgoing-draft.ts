@@ -1,10 +1,11 @@
 import { ph, t } from "@lingui/core/macro";
 import type {
+  EmailContext,
   MessageBlock,
   OutgoingDraftValues,
   outgoingDraftPresentation,
 } from "@rakazo/contracts";
-import { outgoingDraftExtras } from "@rakazo/contracts";
+import { cardDraft, outgoingDraftExtras } from "@rakazo/contracts";
 import { expiredApprovalLabel } from "../approval-action.js";
 import { errorText } from "../user-error.js";
 
@@ -45,9 +46,23 @@ export function outgoingDraftText(
 export function settledDraftText(blocks: readonly MessageBlock[]): string | undefined {
   for (const block of blocks) {
     if (block.kind !== "ask" || block.status !== "answered") continue;
-    const { outgoingDraft: draft } = block;
+    const { draft } = cardDraft(block);
     if (draft?.values.kind === "email")
       return outgoingDraftText(draft.values, outgoingDraftExtras(draft));
   }
   return undefined;
+}
+
+/** Who a reply goes to, when that is not just the sender of the email it answers. */
+export function replyRecipients({
+  replyTo,
+  toAll,
+}: NonNullable<EmailContext["answered"]>): string | undefined {
+  if (replyTo) return t`Replies go to ${ph({ replyTo: replyTo.join(", ") })}`;
+  return toAll ? t`Replies go to everyone in the conversation` : undefined;
+}
+
+/** The signature the mailbox adds; without its text, it may turn out to have none. */
+export function signatureText(signature: EmailContext["signature"]): string {
+  return signature?.text ?? t`If your Gmail has a signature, it will be added`;
 }

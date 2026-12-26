@@ -9,6 +9,7 @@ import {
   ALLOW_ANY_SITE_ANSWER,
   BOT_INSTRUCTIONS_MAX_LENGTH,
   BOT_SECRET_VALUE_MAX_LENGTH,
+  cardDraft,
   encodeLoginSecret,
   loginAnswerValue,
   normalizeOneTimeCode,
@@ -303,6 +304,7 @@ async function commitAnswerRunInput(
   let editedInstructions: string | undefined;
   let editedDraft: ReturnType<typeof editOutgoingDraft>;
   let approvalAnswer = input.answer;
+  const { draft } = cardDraft(pendingAsk);
   if (approvalAsk && pendingAsk.instructionUpdate && input.answer.startsWith("{")) {
     try {
       const edited = JSON.parse(input.answer);
@@ -323,7 +325,9 @@ async function commitAnswerRunInput(
     | undefined;
 
   if (approvalAsk) {
-    if (pendingAsk.outgoingDraft && input.answer !== "deny") approvalAnswer = "allow";
+    // An older app shows an email draft as the full card, whose plain "allow" approves it as it is.
+    const plain = input.answer === "deny" || (pendingAsk.emailDraft && input.answer === "allow");
+    if (draft && !plain) approvalAnswer = "allow";
     // Every site is an Always allow whose site rule covers them all.
     if (approvalAnswer === ALLOW_ANY_SITE_ANSWER && pendingAsk.anySite) approvalAnswer = "always";
     if (!pendingAsk.actions?.some((action) => action.id === approvalAnswer)) return null;
@@ -336,8 +340,8 @@ async function commitAnswerRunInput(
       },
     });
     if (!approvalEffect) return null;
-    if (pendingAsk.outgoingDraft && approvalAnswer === "allow") {
-      editedDraft = editOutgoingDraft(approvalEffect, pendingAsk.outgoingDraft, input.answer);
+    if (draft && !plain) {
+      editedDraft = editOutgoingDraft(approvalEffect, draft, input.answer);
       if (!editedDraft) return null;
     }
     if (pendingAsk.instructionUpdate) {
@@ -580,6 +584,13 @@ async function commitAnswerRunInput(
           ...(input.remember === false ? { remembered: false as const } : {}),
           ...(editedDraft && pendingAsk.outgoingDraft
             ? { outgoingDraft: { ...pendingAsk.outgoingDraft, ...editedDraft, request: undefined } }
+            : {}),
+          // The detail lists the request as it was before the person's edits.
+          ...(editedDraft && pendingAsk.emailDraft
+            ? {
+                emailDraft: { ...pendingAsk.emailDraft, ...editedDraft, request: undefined },
+                detail: undefined,
+              }
             : {}),
           ...(editedInstructions !== undefined && pendingAsk.instructionUpdate
             ? {

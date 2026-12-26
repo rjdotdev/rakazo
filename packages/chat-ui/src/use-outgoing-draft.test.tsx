@@ -18,7 +18,7 @@ const block: Ask = {
     bcc: ["books@example.test"],
     signature: true,
   },
-  emailContext: { signature: { text: "Kim" } },
+  emailContext: { signature: {} },
 };
 
 it("sends what the card shows after each edit, and stays with what went out", () => {
@@ -26,7 +26,12 @@ it("sends what the card shows after each edit, and stays with what went out", ()
   const root = createRoot(document.createElement("div"));
   let card!: ReturnType<typeof useOutgoingDraft>;
   function Card({ shown }: { shown: Ask }) {
-    card = useOutgoingDraft(shown, true, { pending: false, error: null });
+    card = useOutgoingDraft(
+      shown,
+      true,
+      { pending: false, error: null },
+      { signature: { text: "Kim" } },
+    );
     return null;
   }
   const show = (shown: Ask) => act(() => root.render(createElement(Card, { shown })));

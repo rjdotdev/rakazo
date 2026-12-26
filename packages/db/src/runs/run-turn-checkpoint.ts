@@ -3,8 +3,7 @@ import type { PrismaClient } from "../database/client.js";
 import type { JsonColumnRow } from "../database/json-column.js";
 import { readJsonColumn } from "../database/json-column.js";
 import { THREAD_LOCK_TRANSACTION_OPTIONS } from "../database/transaction-retry.js";
-import { ciphertextKeyId, decryptText, encryptText } from "../encryption/content-crypto.js";
-import { contentEncryptionOf } from "../encryption/content-encryption.js";
+import { openSpaceText, sealSpaceText } from "../encryption/space-text.js";
 import { Prisma } from "../generated/prisma/client.js";
 
 // A reserved effect kind/status keeps transcripts out of approval queues and
@@ -102,7 +101,10 @@ export async function loadRunTurnState(prisma: PrismaClient, run: { id: string; 
   );
   const blob = rows[0]?.result;
   return {
-    turnCheckpoint: typeof blob === "string" ? await openCheckpoint(prisma, run, blob) : undefined,
+    turnCheckpoint:
+      typeof blob === "string"
+        ? await openSpaceText(prisma, run.spaceId, locationOf(run.id), blob)
+        : undefined,
     pendingWorkspaceSave:
       blob && typeof blob === "object" && "pendingWorkspaceSave" in blob
         ? readJsonColumn(workspaceOnly, blob, runTurnCheckpointRow(run.id), "reject")
@@ -112,20 +114,6 @@ export async function loadRunTurnState(prisma: PrismaClient, run: { id: string; 
   };
 }
 
-async function openCheckpoint(
-  prisma: PrismaClient,
-  run: { id: string; spaceId: string },
-  blob: string,
-): Promise<string> {
-  const keyId = ciphertextKeyId(blob);
-  if (!keyId) return blob;
-  const encryption = contentEncryptionOf(prisma);
-  if (!encryption) throw new Error("Turn checkpoint encryption is unavailable");
-  const key = await encryption.ring.byId(keyId);
-  if (key.spaceId !== run.spaceId) throw new Error("Turn checkpoint space mismatch");
-  return decryptText(key, locationOf(run.id), blob);
-}
-
 export async function saveRunTurnCheckpoint(
   prisma: PrismaClient,
   run: { id: string; spaceId: string },
@@ -133,10 +121,9 @@ export async function saveRunTurnCheckpoint(
   leaseFence: number,
   blob: string | z.infer<typeof workspaceOnly>,
 ): Promise<void> {
-  const encryption = contentEncryptionOf(prisma);
   const result =
-    typeof blob === "string" && encryption?.ring.encryptWrites
-      ? encryptText(await encryption.ring.current(run.spaceId), locationOf(run.id), blob)
+    typeof blob === "string"
+      ? await sealSpaceText(prisma, run.spaceId, locationOf(run.id), blob)
       : blob;
   await prisma.$transaction(async (tx) => {
     // Lock and fence the run before writing: cancellation/finalization must either

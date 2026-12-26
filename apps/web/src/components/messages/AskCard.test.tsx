@@ -31,6 +31,7 @@ vi.mock("@rakazo/chat-ui/web", () => ({
 const { rpc, spaceRpc } = vi.hoisted(() => {
   const client = () => ({
     bots: { update: vi.fn(async () => ({})), restoreInstructions: vi.fn(async () => ({})) },
+    threads: { emailContext: vi.fn(async (_input: { id: string }): Promise<unknown> => null) },
   });
   return { rpc: client(), spaceRpc: client() };
 });
@@ -1620,7 +1621,7 @@ it("mentions a signature to a viewer who cannot answer, until the draft is settl
       ),
     );
   await show(block);
-  expect(container.textContent).toContain("Your Gmail signature will be added");
+  expect(container.textContent).toContain("If your Gmail has a signature, it will be added");
   expect(button("Remove signature")).toBeUndefined();
   await show({ ...block, status: "answered", answer: "allow" });
   expect(container.textContent).not.toContain("signature");
@@ -1651,17 +1652,56 @@ it.each([
   { subject: "Intro", says: "In reply to Intro" },
   { subject: undefined, says: "In an existing conversation" },
 ])("says which conversation a reply joins: $says", async ({ subject, says }) => {
-  await showDraft({ ...replyAsk, emailContext: { answered: { subject } } }, async () => undefined);
+  rpc.threads.emailContext.mockResolvedValue(subject ? { answered: { subject } } : null);
+  const emailContext = { id: `mail-${subject}`, answered: {} };
+  await showDraft({ ...replyAsk, emailContext }, async () => undefined);
+  await act(flush);
   expect(container.textContent).toContain("Gmail reply");
   expect(container.textContent).toContain(says);
   expect(container.querySelector("[aria-label=Subject]")).toBeNull();
+});
+
+it.each([
+  {
+    answered: { toAll: true, replyTo: ["ana@example.test", "kim@example.test"] },
+    says: "Replies go to ana@example.test, kim@example.test",
+  },
+  { answered: null, says: "Replies go to everyone in the conversation" },
+])("names everyone a reply to all reaches: $says", async ({ answered, says }) => {
+  rpc.threads.emailContext.mockResolvedValue(answered && { answered });
+  const block: AskBlock = {
+    kind: "ask",
+    text: "Allow Outlook reply all?",
+    detail: "Comment: Thanks",
+    approvalEffectId: "all",
+    status: "pending",
+    emailContext: { id: `all-${says}`, answered: { toAll: true } },
+    actions: [{ id: "allow", label: "Allow once" }],
+  };
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AskCard
+          block={block}
+          canAnswer
+          canDismiss={false}
+          onAnswer={async () => undefined}
+          onDismiss={async () => undefined}
+        />
+      </QueryClientProvider>,
+    ),
+  );
+  await act(flush);
+  expect(container.textContent).toContain(says);
 });
 
 it("sends without the signature once it is removed, and says why a send failed", async () => {
   const sent = deferred<void>();
   const onAnswer = vi.fn(async (_answer: string) => sent.promise);
   const signature = { text: "Kim\nExample Ltd" };
-  await showDraft({ ...replyAsk, emailContext: { from: "me@example.test", signature } }, onAnswer);
+  rpc.threads.emailContext.mockResolvedValue({ from: "me@example.test", signature });
+  await showDraft({ ...replyAsk, emailContext: { id: "mail", signature: {} } }, onAnswer);
+  await act(flush);
   expect(container.textContent).toContain("me@example.test");
   expect(container.textContent).toContain("Example Ltd");
   await act(async () => button("Remove signature")!.click());

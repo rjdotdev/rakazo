@@ -3,14 +3,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ComposioConnector, FakeComposioClient, PiAgentRuntime, TeamChat } from "@rakazo/adapters";
-import type { MessageBlock, OutgoingDraft, ThreadMessage } from "@rakazo/contracts";
-import {
-  outgoingDraftAnswer,
-  outgoingDraftExtras,
-  outgoingDraftSubmission,
-} from "@rakazo/contracts";
+import type { EmailContext, MessageBlock, OutgoingDraft, ThreadMessage } from "@rakazo/contracts";
+import { cardDraft, outgoingDraftExtras, outgoingDraftSubmission } from "@rakazo/contracts";
 import { deferred } from "@rakazo/core/test-async";
-import { answerRunInput, runAsSystem, runAsTenant, sendUserMessage } from "@rakazo/db";
+import {
+  answerRunInput,
+  pruneChatHistory,
+  readHistory,
+  runAsSystem,
+  runAsTenant,
+  searchHistory,
+  sendUserMessage,
+} from "@rakazo/db";
+import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discardBotIntroRun } from "../discard-bot-intro.js";
 import { sessionCookieHeader } from "../index.js";
@@ -204,7 +209,11 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     steps: ModelEmulatorStep[],
     inTeamChat = false,
     content: string | null = "first version",
-    { rule = SEND } = {},
+    {
+      rule = SEND,
+      notifyOnFinish = false,
+      prepare,
+    }: { rule?: string; notifyOnFinish?: boolean; prepare?: (mail: MailClient) => void } = {},
   ) {
     const model = await startModelEmulator({
       apiKey: "offline-draft-key",
@@ -214,6 +223,8 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     const dataDir = await mkdtemp(path.join(tmpdir(), "rakazo-draft-files-"));
     cleanups.push(() => rm(dataDir, { recursive: true, force: true }));
     const mail = new MailClient();
+    prepare?.(mail);
+    const notices: unknown[] = [];
     const { createApp } = await import("@rakazo/api/app");
     const handles = await createApp({
       databaseUrl: process.env.DATABASE_URL!,
@@ -227,6 +238,10 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       wakeupDriver: "memory",
       signupsEnabled: "true",
       composio: new ComposioConnector({ client: mail }),
+      notifications: {
+        describe: () => ({ id: "recorded", capabilities: { push: true, email: false } }) as never,
+        send: async (notice) => void notices.push(notice),
+      },
       encryptionKey: "offline-draft-files-encryption-key",
     });
     cleanups.push(() => handles.stop());
@@ -237,27 +252,42 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       if (!at.endsWith("q4.pdf") || disk.content === undefined) throw new Error("not found");
       return bytes(disk.content);
     });
-    const signup = await handles.app.request("/api/auth/sign-up/email", {
-      method: "POST",
-      headers: { "content-type": "application/json", origin },
-      body: JSON.stringify({
-        email: `draft-files-${randomUUID()}@rakazo.test`,
-        password: "password12",
-        name: "Draft files fixture",
-      }),
-    });
-    const cookie = sessionCookieHeader(signup);
-    const rpc = async <T>(procedure: string, input: unknown = {}): Promise<T> => {
-      const response = await handles.app.request(`/rpc/${procedure}`, {
+    const signUp = async (name: string) => {
+      const signup = await handles.app.request("/api/auth/sign-up/email", {
         method: "POST",
-        headers: { "content-type": "application/json", cookie, origin },
-        body: JSON.stringify({ json: input }),
+        headers: { "content-type": "application/json", origin },
+        body: JSON.stringify({
+          email: `draft-files-${randomUUID()}@rakazo.test`,
+          password: "password12",
+          name,
+        }),
       });
-      const body = (await response.json()) as { json?: T; error?: { message?: string } };
-      if (response.status >= 400 || body.error)
-        throw new Error(`${procedure}: ${body.error?.message ?? response.status}`);
-      return body.json as T;
+      const cookie = sessionCookieHeader(signup);
+      const post = (path: string, input: unknown, headers: Record<string, string> = {}) =>
+        Promise.resolve(
+          handles.app.request(path, {
+            method: "POST",
+            headers: { "content-type": "application/json", cookie, origin, ...headers },
+            body: JSON.stringify(input),
+          }),
+        );
+      const rpc = async <T>(procedure: string, input: unknown = {}, inSpace?: string) => {
+        const response = await post(
+          `/rpc/${procedure}`,
+          { json: input },
+          inSpace ? { "x-rakazo-space-id": inSpace } : {},
+        );
+        const body = (await response.json()) as { json?: T; error?: { message?: string } };
+        if (response.status >= 400 || body.error)
+          throw new Error(`${procedure}: ${body.error?.message ?? response.status}`);
+        return body.json as T;
+      };
+      const get = (path: string) =>
+        Promise.resolve(handles.app.request(path, { headers: { cookie, origin } }));
+      return { cookie, get, post, rpc };
     };
+    const owner = await signUp("Draft files fixture");
+    const { cookie, rpc } = owner;
     await rpc("models/connect", {
       provider: model.model.provider,
       modelId: model.model.id,
@@ -283,7 +313,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       title: "",
       description: "",
       instructions: "Send the email.",
-      notifyOnFinish: false,
+      notifyOnFinish,
     });
     await discardBotIntroRun(handles, cookie, bot.id);
     await rpc("bots/update", {
@@ -334,36 +364,44 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       });
       return messages.flatMap(({ id, threadId, blocks }) =>
         (blocks as MessageBlock[]).flatMap((block) =>
-          block.kind === "ask" ? [{ id, threadId, block, draft: block.outgoingDraft! }] : [],
+          block.kind === "ask" ? [{ id, threadId, block, draft: cardDraft(block).draft! }] : [],
         ),
       );
     };
     const effects = async () =>
       (
         await db.externalEffect.findMany({
-          where: { runId, kind: { not: "runtime_checkpoint" } },
+          where: { runId, kind: { notIn: ["runtime_checkpoint", "email_context"] } },
           orderBy: { createdAt: "asc" },
         })
       ).map(({ status }) => status);
     const answer = (messageId: string, value: string) =>
       rpc("threads/answer", { botId: bot.id, runId, messageId, answer: value });
     const [card] = await cards();
+    /** What the owner's app reads for a card. */
+    const emailContext = ({ block }: { block: { emailContext?: { id?: string } } }) =>
+      rpc<EmailContext | null>("threads/emailContext", { id: block.emailContext?.id });
     return {
       actor,
       answer,
+      bot,
       card: card!,
       cards,
       conversationId,
       db,
       disk,
       effects,
+      emailContext,
       handles,
       mail,
       model,
+      notices,
+      owner,
       readFile,
       rpc,
       runId,
       runIs,
+      signUp,
     };
   }
 
@@ -397,7 +435,9 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       signature: true,
     });
     // An app that hides the Bcc and the file cannot name them, so nothing is sent.
-    await expect(answer(card.id, outgoingDraftAnswer(card.draft.values))).rejects.toThrow();
+    await expect(
+      answer(card.id, JSON.stringify({ outgoingDraft: card.draft.values })),
+    ).rejects.toThrow();
     // Only the run's owner answers it.
     await expect(
       runAsTenant(mail.actor, () =>
@@ -750,7 +790,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       where: { id },
       data: {
         blocks: (blocks as Array<Record<string, unknown>>).map(
-          ({ outgoingDraft: _draft, emailContext: _context, ...block }) => block,
+          ({ emailDraft: _draft, emailContext: _context, ...block }) => block,
         ) as never,
       },
     });
@@ -763,7 +803,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     const next = await newCard(mail);
     expect(next.draft).toMatchObject({ files: [{}, {}], signature: true });
     expect(next.block.detail).toContain("could not be compared");
-    expect(next.block.emailContext).toMatchObject({ signature: { text: "Kim" } });
+    await expect(mail.emailContext(next)).resolves.toMatchObject({ signature: { text: "Kim" } });
   }, 60_000);
 
   it("sends no unseen file from a card made before the update", async () => {
@@ -851,7 +891,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     const mail = await draftedEmail([callsOnce(reply), ends(/logId/)], false, "first version", {
       rule: BATCH,
     });
-    expect(mail.card.block.emailContext).toMatchObject({
+    await expect(mail.emailContext(mail.card)).resolves.toMatchObject({
       from: "me@example.test",
       signature: { text: "Kim" },
       answered: { subject: "Q4 numbers", text: "Can you send the report?" },
@@ -977,4 +1017,281 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     },
     60_000,
   );
+
+  const PRIVATE = /diagnosis|confidential|clinic|Kim Private|private-me/;
+  const REPLY = "Here it is, as you asked.";
+
+  /** A reply to an email only its owner may read, in a chat a second member can open. */
+  async function privateReply() {
+    const reply = {
+      tool_slug: "GMAIL_REPLY_TO_THREAD",
+      arguments: { ...to, thread_id: "t1", message_body: REPLY },
+    };
+    const mail = await draftedEmail(
+      [callsOnce(reply), ends(/logId|denied/)],
+      false,
+      "first version",
+      {
+        rule: BATCH,
+        notifyOnFinish: true,
+        prepare: ({ mailbox }) => {
+          mailbox.GMAIL_LIST_SEND_AS = async () => ({
+            sendAs: [
+              { isPrimary: true, sendAsEmail: "private-me@example.test", signature: "Kim Private" },
+            ],
+          });
+          mailbox.GMAIL_FETCH_MESSAGE_BY_THREAD_ID = async () => ({
+            messages: [
+              {
+                messageTimestamp: "2026-12-24T10:00:00Z",
+                subject: "My diagnosis",
+                sender: "Dr Lee <lee@clinic.example.test>",
+                messageText: "Please keep this confidential.",
+              },
+            ],
+          });
+        },
+      },
+    );
+    const { db, actor } = mail;
+    const signedUp = await mail.signUp("Second member");
+    const { userId } = await signedUp.rpc<{ userId: string }>("me");
+    const { organizationId } = await db.space.findUniqueOrThrow({ where: { id: actor.spaceId } });
+    const member = { organizationId, userId, role: "member", createdAt: new Date() };
+    await db.member.create({ data: { id: randomUUID(), ...member } });
+    const inSpace = { spaceId: actor.spaceId, userId };
+    if (!(await db.spaceMember.findFirst({ where: inSpace })))
+      await db.spaceMember.create({
+        data: { id: randomUUID(), ...member, spaceId: actor.spaceId } as never,
+      });
+    const chat = { botId: mail.bot.id };
+    const viewer = {
+      userId,
+      get: signedUp.get,
+      post: (path: string, input: unknown) =>
+        signedUp.post(path, input, { "x-rakazo-space-id": actor.spaceId }),
+      rpc: <T = unknown>(procedure: string, input: unknown = chat) =>
+        signedUp.rpc<T>(procedure, input, actor.spaceId),
+    };
+    return { ...mail, chat, viewer };
+  }
+  type PrivateReply = Awaited<ReturnType<typeof privateReply>>;
+
+  const zipText = async (response: Response) =>
+    Object.values(unzipSync(new Uint8Array(await response.arrayBuffer())))
+      .map((file) => strFromU8(file))
+      .join("\n");
+
+  /** Every way a card leaves the server, and what shows that the test did get there. */
+  const waysOut: Array<[string, string, (mail: PrivateReply) => Promise<unknown>]> = [
+    ["the chat", REPLY, ({ viewer }) => viewer.rpc("threads/get")],
+    [
+      "the live chat",
+      REPLY,
+      async ({ viewer, chat }) => {
+        const response = await viewer.post("/rpc/threads/subscribe", {
+          json: { ...chat, cursor: -1 },
+        });
+        const reader = response.body!.getReader();
+        const decoder = new TextDecoder();
+        let text = "";
+        while (!text.includes(REPLY)) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += decoder.decode(value, { stream: true });
+        }
+        await reader.cancel();
+        return text;
+      },
+    ],
+    [
+      "stored messages and events",
+      REPLY,
+      async ({ db, card: { threadId } }) => [
+        await db.message.findMany({ where: { threadId } }),
+        await db.event.findMany({ where: { threadId } }),
+      ],
+    ],
+    [
+      "a reply to the card and its quote",
+      "What is this?",
+      async ({ viewer, rpc, chat, card }) => {
+        await rpc("threads/send", {
+          ...chat,
+          text: "What is this?",
+          replyToMessageId: card.id,
+        });
+        return viewer.rpc("threads/get");
+      },
+    ],
+    [
+      "the exported chat",
+      "Email Sam the Q4 report.",
+      async ({ viewer }) => viewer.rpc("threads/exportMarkdown"),
+    ],
+    [
+      "the exported bot",
+      "Mail fixture",
+      async ({ owner, bot }) => {
+        const made = await owner.post("/api/bots/export", { botIds: [bot.id] });
+        const { token } = (await made.json()) as { token: string };
+        return zipText(await owner.get(`/api/bots/export?token=${token}`));
+      },
+    ],
+    [
+      "a member's account export",
+      "Second member",
+      async ({ viewer }) => {
+        await viewer.post("/api/auth/confirm-identity", { password: "password12" });
+        const { token } = await viewer.rpc<{ token: string }>("export/accountToken", {});
+        return zipText(await viewer.get(`/api/account/export?token=${token}`));
+      },
+    ],
+    [
+      "notifications",
+      "needs approval",
+      async ({ notices }) => {
+        await expect.poll(() => notices.length).toBeGreaterThan(0);
+        return notices;
+      },
+    ],
+    [
+      "what another bot reads",
+      "waiting_input",
+      async ({ viewer, db, actor, card }) => {
+        const other = await viewer.rpc<{ id: string }>("bots/create", {
+          ...{ name: "Reader", title: "", description: "", instructions: "" },
+          notifyOnFinish: false,
+        });
+        const thread = await db.thread.findFirstOrThrow({ where: { botId: other.id } });
+        const scope = {
+          ...{ spaceId: actor.spaceId, threadId: thread.id, botId: other.id },
+          ...{ allowMyChats: true, requesterUserId: viewer.userId },
+        };
+        const { threadId, id: messageId } = card;
+        return runAsTenant({ spaceId: actor.spaceId, userId: viewer.userId }, () =>
+          readHistory(db, scope, { threadId, messageId }),
+        );
+      },
+    ],
+  ];
+
+  it.each(waysOut)(
+    "keeps the answered email, the sender and the signature out of %s",
+    async (_way, reached, read) => {
+      const mail = await privateReply();
+      const text = JSON.stringify(await read(mail));
+      expect(text).toContain(reached);
+      expect(text).not.toMatch(PRIVATE);
+    },
+    60_000,
+  );
+
+  it("finds the card by what the bot wrote, never by what only its owner may read", async () => {
+    const { viewer, db, actor, card } = await privateReply();
+    const scope = {
+      ...{ spaceId: actor.spaceId, threadId: card.threadId, botId: card.id },
+      requesterUserId: viewer.userId,
+    };
+    const finds = async (query: string) => {
+      const app = JSON.stringify(await viewer.rpc("search/query", { q: query }));
+      const bot = await runAsTenant(actor, () => searchHistory(db, scope, { query }));
+      return [app.includes(card.id), JSON.stringify(bot).includes(card.id)];
+    };
+    await expect(finds("asked")).resolves.toContain(true);
+    for (const word of ["confidential", "diagnosis", "Private"])
+      await expect(finds(word)).resolves.toEqual([false, false]);
+  }, 60_000);
+
+  it("shows its owner everything in a shared chat, and a member only what everyone may see", async () => {
+    const mail = await privateReply();
+    const { viewer, card, chat, db } = mail;
+    const { access } = await db.bot.findUniqueOrThrow({ where: { id: chat.botId } });
+    expect(access).toBe("space");
+    const id = card.block.emailContext?.id;
+    await expect(mail.emailContext(card)).resolves.toMatchObject({
+      from: "private-me@example.test",
+      signature: { text: "Kim Private" },
+      answered: { subject: "My diagnosis", text: "Please keep this confidential." },
+    });
+    await expect(viewer.rpc("threads/emailContext", { id })).resolves.toBeNull();
+    expect(card.block.emailContext).toEqual({ id, signature: {}, answered: {} });
+
+    // Closed to the member and opened again later, the card says no more than before.
+    await db.bot.update({ where: { id: chat.botId }, data: { access: "selected" } });
+    await expect(viewer.rpc("threads/get")).rejects.toThrow();
+    await db.bot.update({ where: { id: chat.botId }, data: { access: "space" } });
+    const shared = JSON.stringify(await viewer.rpc("threads/get"));
+    expect(shared).toContain(REPLY);
+    expect(shared).not.toMatch(PRIVATE);
+    await mail.answer(card.id, unedited(card.draft));
+    await mail.runIs("completed");
+    await expect(mail.emailContext(card)).resolves.toMatchObject({ signature: {} });
+    await expect(viewer.rpc("threads/emailContext", { id })).resolves.toBeNull();
+  }, 60_000);
+
+  it.each(["cleared", "pruned"])(
+    "deletes what the mailbox said when the chat is %s",
+    async (how) => {
+      const mail = await privateReply();
+      const { db, card } = mail;
+      await mail.answer(card.id, "deny");
+      await mail.runIs("completed");
+      if (how === "cleared") await mail.rpc("threads/clear", mail.chat);
+      else {
+        const inTwoDays = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+        await runAsSystem("prune fixture", () => pruneChatHistory(db, 1, inTwoDays));
+      }
+      expect(await mail.cards()).toEqual([]);
+      const kind = "email_context";
+      await expect(db.externalEffect.count({ where: { runId: mail.runId, kind } })).resolves.toBe(
+        0,
+      );
+      await expect(mail.emailContext(card)).resolves.toBeNull();
+    },
+    60_000,
+  );
+
+  it("asks without a mail service that hangs, says so, and shows the files before it sends", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(/logId/)], false, "first version", {
+      prepare: (client) => {
+        client.lookingUp = () => new Promise(() => undefined);
+      },
+    });
+    const { card } = mail;
+    expect(card.draft).toBeUndefined();
+    expect(card.block.detail).toContain("Attached files could not be checked");
+    mail.mail.lookingUp = undefined;
+    await mail.answer(card.id, "allow");
+    const next = await newCard(mail);
+    expect(next.draft.files).toMatchObject([{ name: "notes.txt" }, { name: "q4.pdf" }]);
+    await mail.answer(next.id, unedited(next.draft));
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    expect(mail.mail.sent).toHaveLength(1);
+  }, 60_000);
+
+  it("sends nothing when the mail service hangs again after Send, however late it answers", async () => {
+    const answers = deferred<void>();
+    const mail = await draftedEmail(
+      [sendsEmail, ends(/could not be checked, so nothing/)],
+      false,
+      "first version",
+      {
+        prepare: (client) => {
+          client.lookingUp = () => answers.promise;
+        },
+      },
+    );
+    await mail.answer(mail.card.id, "allow");
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    const [closed] = await mail.cards();
+    expect(closed!.block).toMatchObject({ answer: "allow", expired: true });
+    answers.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(mail.cards()).resolves.toEqual([closed]);
+    expect(mail.mail.sent).toEqual([]);
+    await expect(mail.effects()).resolves.toEqual(["completed"]);
+  }, 60_000);
 });

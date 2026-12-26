@@ -3,6 +3,7 @@ import * as z from "zod";
 import { IncomingBotCallSchema } from "../bots/bot.js";
 import { LOGIN_FIELD_LIMIT, LoginFieldInput } from "../bots/bot-secrets.js";
 import { Id } from "../ids.js";
+import { EmailContext } from "../integrations/outgoing-draft.js";
 import {
   TOOL_QUESTION_FIELDS_MAX,
   ToolQuestionValueSchema,
@@ -279,6 +280,8 @@ export const threadsRpc = {
           .refine(answersOrDismisses, ANSWERS_OR_DISMISSES),
       )
       .output(z.object({ ok: z.literal(true) })),
+    /** What an email's card read from the mailbox; null for anyone but the person it belongs to. */
+    emailContext: oc.input(z.object({ id: Id })).output(EmailContext.nullable()),
     /** Answers a tool's question card while its call waits; only the run's own user may. */
     answerToolQuestion: oc
       .input(

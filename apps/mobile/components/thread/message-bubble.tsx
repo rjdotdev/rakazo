@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { ChatMarkdown, MarkdownLongPressContext, withBlockMentions } from "@rakazo/chat-ui/native";
 import type { CardAnswer, LoginFieldInput, MessageBlock } from "@rakazo/contracts";
-import { isAttachmentAudioMimeType } from "@rakazo/contracts";
+import { cardDraft, isAttachmentAudioMimeType } from "@rakazo/contracts";
 import type { ChildBotBlock, PeerExchange } from "@rakazo/core";
 import {
   askDetailIsMarkdown,
@@ -45,7 +45,7 @@ import { AskReceiptView } from "../cards/ask-receipt";
 import { ChoiceCard } from "../cards/ChoiceCard";
 import { ComputerCard } from "../cards/ComputerCard";
 import { ChangeUndo, isUndoableChange } from "../cards/change-undo";
-import { AnsweredEmail, EmailSignature } from "../cards/email-context-view";
+import { EmailContextDetails } from "../cards/email-context-view";
 import { FeedbackReceiptCard } from "../cards/feedback-receipt-card";
 import { ImportSetupCard } from "../cards/ImportSetupCard";
 import { McpApprovalCard } from "../cards/McpApprovalCard";
@@ -509,12 +509,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               // No percentage width: the iOS menu host has no definite width to resolve it against.
               maxWidth: 576,
               borderRadius: 18,
-              backgroundColor: askBlock.outgoingDraft ? undefined : tokens.card,
-              paddingHorizontal: askBlock.outgoingDraft ? 0 : 16,
-              paddingVertical: askBlock.outgoingDraft ? 0 : 14,
+              backgroundColor: cardDraft(askBlock).draft ? undefined : tokens.card,
+              paddingHorizontal: cardDraft(askBlock).draft ? 0 : 16,
+              paddingVertical: cardDraft(askBlock).draft ? 0 : 14,
             }}
           >
-            {askBlock.outgoingDraft ? (
+            {cardDraft(askBlock).draft ? (
               <OutgoingDraftCard
                 block={askBlock}
                 messageId={message.id}
@@ -568,12 +568,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     {askBlock.detail}
                   </Text>
                 ) : null}
-                {askBlock.emailContext?.signature ? (
-                  <EmailSignature signature={askBlock.emailContext.signature} />
-                ) : null}
-                {askBlock.emailContext?.answered ? (
-                  <AnsweredEmail answered={askBlock.emailContext.answered} />
-                ) : null}
+                {askBlock.emailContext ? <EmailContextDetails block={askBlock} /> : null}
                 {question && (answered || canAnswer) ? (
                   <AskActions
                     actions={askOptions(askBlock)}

@@ -38,6 +38,7 @@ import {
 import { contentEncryptionOf, loadSpaceContentKeys } from "../encryption/content-encryption.js";
 import { cancelRunsInTransaction, runsForChatClear } from "../runs/cancel-runs.js";
 import { HOLDS_CHAT } from "../runs/chat-holding-runs.js";
+import { deleteEmailContexts } from "../runs/email-context.js";
 import { deleteRunSecretsInTransaction } from "../runs/run-secrets.js";
 import { isRunResponse, readRunTimingFields } from "../runs/run-timing.js";
 import { RUN_TURN_CHECKPOINT_KIND } from "../runs/run-turn-checkpoint.js";
@@ -391,6 +392,7 @@ export async function clearThread(
     });
     if (screenshots.length > 0)
       await tx.artifact.deleteMany({ where: { id: { in: screenshots.map((row) => row.id) } } });
+    await deleteEmailContexts(tx, clearedRuns);
     // The anchor cascade deletes side threads and runs before their source messages.
     await tx.message.deleteMany({
       where: { threadId: { in: [input.threadId, ...helperThreadIds] } },

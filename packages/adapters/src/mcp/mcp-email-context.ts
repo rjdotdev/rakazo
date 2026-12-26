@@ -14,7 +14,7 @@ export function answeredGmailRead(toolName: string, args: Record<string, unknown
 }
 
 /** The newest email in the read's result; a result that does not fit counts as unread. */
-export async function answeredGmail(result: unknown): Promise<MailboxFacts["answered"]> {
+export function answeredGmail(result: unknown): MailboxFacts["answered"] {
   const read = resultRecord(result);
   const messages = read?.messages;
   const message = Array.isArray(messages) ? messages.at(-1) : read;
@@ -24,7 +24,7 @@ export async function answeredGmail(result: unknown): Promise<MailboxFacts["answ
     subject: text(message.subject),
     from: text(message.sender),
     date: text(message.date),
-    text: body && (await mailText(body, false)),
+    text: body && mailText(body, false),
     link: text(message.viewUrl),
   };
 }

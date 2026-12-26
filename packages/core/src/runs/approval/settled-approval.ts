@@ -19,6 +19,7 @@ export function isSettledApprovalBlock(
     actions?: Array<{ id: string; label: string }>;
     status?: string;
     outgoingDraft?: unknown;
+    emailDraft?: unknown;
     routineUpdate?: unknown;
     receipt?: unknown;
     instructionUpdate?: unknown;
@@ -30,6 +31,7 @@ export function isSettledApprovalBlock(
     answered &&
     isApprovalAskBlock(block) &&
     !block.outgoingDraft &&
+    !block.emailDraft &&
     !block.routineUpdate &&
     !block.receipt &&
     !block.instructionUpdate &&

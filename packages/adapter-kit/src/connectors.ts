@@ -59,6 +59,8 @@ export type OutgoingDraftDescriptor = {
       kind: "reply";
       /** The argument with the conversation's id, which means nothing to the person. */
       conversation: string;
+      /** It goes to everyone on the email it answers: always, or when this argument says so. */
+      toAll?: true | string;
     }
   | {
       kind: "post";

@@ -1,5 +1,6 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
 import { describe, expect, it } from "vitest";
+import { statedMailboxFacts } from "./email-context.js";
 import { mcpToolFields } from "./mcp-tool-metadata.js";
 
 function tool(
@@ -56,6 +57,18 @@ describe("mcpOutgoingDraft via mcpToolFields", () => {
       conversation: "messageId",
     });
     expect(mcpToolFields(reply, "https://mcp.example.test/mcp").outgoingDraft).toBeUndefined();
+  });
+
+  it("says that a Gmail reply goes to everyone only when the call asks for it", () => {
+    const { outgoingDraft } = mcpToolFields(
+      tool("reply", { messageId: { type: "string" }, replyAll: { type: "boolean" } }),
+      "https://gmailmcp.googleapis.com/mcp/v1",
+    );
+    const answered = (args: object) =>
+      statedMailboxFacts(outgoingDraft!, { messageId: "m1", ...args }, undefined).answered;
+    expect(answered({ replyAll: true })).toEqual({ toAll: true });
+    expect(answered({ replyAll: false })).toEqual({});
+    expect(answered({})).toEqual({});
   });
 
   it("recognizes self-hosted / stdio email MCP tools and Resend MCP", () => {

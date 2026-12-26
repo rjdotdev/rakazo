@@ -2,6 +2,7 @@ export const FILE_CHANGED_ON_CARD =
   "The file changed after you approved this, so nothing was sent. Check it and approve again.";
 export const FILE_NOT_COMPARED_ON_CARD =
   "The file could not be compared with the one you approved, so nothing was sent. Check it and approve again.";
+export const FILES_UNCHECKED_ON_CARD = "Attached files could not be checked.";
 
 export const FILES_NOT_CHECKED_RESULT =
   "the files could not be checked, so nothing was sent. Call the tool again to ask the user";

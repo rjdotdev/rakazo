@@ -1,19 +1,51 @@
 import { useLingui } from "@lingui/react/macro";
 import { useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
-import type { EmailContext } from "@rakazo/contracts";
+import type { EmailContext, MessageBlock } from "@rakazo/contracts";
+import { replyRecipients, signatureText } from "@rakazo/i18n/outgoing-draft";
 import { typeScale } from "@rakazo/ui-tokens";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
+import { queryClient, rpcQuery } from "../../lib/query/query";
 import { NativeActionButton } from "../native/native-action-button";
 import { NativeSymbol } from "../native/native-symbol";
+
+/** What a card's mailbox said, for its owner; for anyone else, only what the card itself says. */
+export function useEmailContext({
+  emailContext,
+}: Extract<MessageBlock, { kind: "ask" }>): EmailContext | undefined {
+  const id = emailContext?.id;
+  const { data } = useQuery(
+    {
+      ...rpcQuery("threads/emailContext", { id: id ?? "" }),
+      enabled: Boolean(id),
+      // It is written once, with the card.
+      staleTime: Number.POSITIVE_INFINITY,
+    },
+    queryClient,
+  );
+  return data ?? emailContext;
+}
+
+/** What the mailbox adds to an email that keeps the full approval card. */
+export function EmailContextDetails({ block }: { block: Extract<MessageBlock, { kind: "ask" }> }) {
+  const context = useEmailContext(block);
+  return (
+    <>
+      {context?.signature ? <EmailSignature signature={context.signature} /> : null}
+      {context?.answered ? <AnsweredEmail answered={context.answered} /> : null}
+    </>
+  );
+}
 
 /** The email a reply answers, as the person's mailbox has it. */
 export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext["answered"]> }) {
   const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
-  const { subject, from, replyTo, link } = answered;
+  const { subject, from, link } = answered;
+  const recipients = replyRecipients(answered);
   const { expanded, toggle, quoted, sent } = useAnsweredEmail(answered, i18n.locale);
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const title = (
@@ -49,7 +81,7 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
       )}
       {from ? <Text style={caption}>{from}</Text> : null}
       {sent ? <Text style={caption}>{sent}</Text> : null}
-      {replyTo ? <Text style={caption}>{t`Replies go to ${replyTo}`}</Text> : null}
+      {recipients ? <Text style={caption}>{recipients}</Text> : null}
       {quoted ? <Text style={caption}>{quoted.text}</Text> : null}
       {quoted?.long ? (
         <NativeActionButton
@@ -64,7 +96,6 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
   );
 }
 
-/** The signature the mailbox adds, or that it adds one when its text could not be read. */
 export function EmailSignature({
   signature,
   children,
@@ -72,12 +103,12 @@ export function EmailSignature({
   signature: EmailContext["signature"];
   children?: ReactNode;
 }) {
-  const { t } = useLingui();
+  useLingui();
   const tokens = useMobileTokens();
   return (
     <View style={styles.signature}>
       <Text style={[typeScale.secondary, { color: tokens.mutedForeground }]}>
-        {signature?.text ?? t`Your Gmail signature will be added`}
+        {signatureText(signature)}
       </Text>
       {children}
     </View>
