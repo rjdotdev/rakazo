@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import type { MessageBlock } from "@rakazo/contracts";
 import { canonicalPiProviderId, MCP_APP_MIME_TYPE, ThinkingLevelSchema } from "@rakazo/contracts";
 import {
@@ -327,7 +326,9 @@ export async function returnHelperOutcome(
         blocks: true,
         thread: {
           select: {
-            ...PARENT_THREAD,
+            groupId: true,
+            memberUserId: true,
+            externalConversation: { select: { workspaceId: true, userId: true } },
             group: {
               select: {
                 archivedAt: true,
@@ -449,20 +450,50 @@ export async function returnHelperOutcome(
       },
       data: { runId: wake.id, claimedAt: null },
     });
-    const { output, earlier, posted } = await showInParentChat(tx, run, card, wake.id);
-    // What came before a question belongs to the result too, for a chat app that gets only that.
-    if (earlier.length)
-      await tx.message.updateMany({
-        where: { id: { in: earlier.map(({ id }) => id) } },
-        data: { runId: wake.id },
-      });
+    // Only the helper's own thread: whatever it already posted to this chat (an ask) is there.
+    const replies = await tx.message.findMany({
+      where: { runId: run.id, role: "bot", threadId: { not: card.threadId } },
+      orderBy: { seq: "asc" },
+      select: { id: true, blocks: true },
+    });
+    const output = replies.flatMap((reply) => storedMessageBlocks(reply));
     // Only public action labels and counts, never notes, tool arguments or private text.
     const activity = output.flatMap((block) =>
       block.kind === "steps" ? block.steps.map(({ label, count }) => ({ label, count })) : [],
     );
-    const filesMessageId = [...earlier, ...posted].findLast(({ blocks }) =>
-      blocks.some((block) => block.kind === "file" || block.kind === "image"),
-    )?.id;
+    const attachments = await shownInParentChat(
+      tx,
+      run,
+      {
+        groupId: card.thread?.groupId ?? null,
+        memberUserId: card.thread?.memberUserId ?? null,
+        appMemberUserId:
+          card.thread?.memberUserId ??
+          businessChatMember(card.thread?.externalConversation) ??
+          null,
+      },
+      output,
+    );
+    let filesMessageId: string | undefined;
+    if (attachments.length) {
+      const attached = await createThreadMessageInTransaction(tx, {
+        threadId: card.threadId,
+        botId: run.botId,
+        role: "bot",
+        runId: wake.id,
+        blocks: attachments,
+      });
+      if (attachments.some((block) => block.kind === "file" || block.kind === "image"))
+        filesMessageId = attached.id;
+      await appendEventInTransaction(tx, {
+        spaceId: run.spaceId,
+        threadId: card.threadId,
+        botId: run.botId,
+        runId: wake.id,
+        type: "thread.message.created",
+        payload: { messageId: attached.id, role: "bot", blocks: attachments },
+      });
+    }
     return settle(
       { ...(activity.length ? { activity } : {}), ...(filesMessageId ? { filesMessageId } : {}) },
       wake.id,
@@ -485,88 +516,6 @@ const SHOWN_KINDS = new Set<MessageBlock["kind"]>([
   "chart",
   "page",
 ]);
-
-const PARENT_THREAD = {
-  groupId: true,
-  memberUserId: true,
-  externalConversation: { select: { workspaceId: true, userId: true } },
-} satisfies Prisma.ThreadSelect;
-
-/** Shows the parent chat what a waiting helper's question can be about, just before it is posted. */
-export async function showBeforeQuestion(
-  tx: Prisma.TransactionClient,
-  run: Parameters<typeof showInParentChat>[1] & { sourceMessageId?: string | null },
-) {
-  const card =
-    run.sourceMessageId &&
-    (await tx.message.findUnique({
-      where: { id: run.sourceMessageId },
-      select: { threadId: true, thread: { select: PARENT_THREAD } },
-    }));
-  if (card) await showInParentChat(tx, run, card, run.id);
-}
-
-/**
- * Posts in the parent chat, as `runId`, what the helper showed since it last did. Returns the
- * blocks of its own thread, and the messages that show some of them in the parent chat.
- */
-async function showInParentChat(
-  tx: Prisma.TransactionClient,
-  run: { id: string; spaceId: string; botId: string; userId: string },
-  card: {
-    threadId: string;
-    thread: Prisma.ThreadGetPayload<{ select: typeof PARENT_THREAD }> | null;
-  },
-  runId: string,
-) {
-  const replies = (
-    await tx.message.findMany({
-      where: { runId: run.id, role: "bot" },
-      orderBy: { seq: "asc" },
-      select: { id: true, threadId: true, blocks: true },
-    })
-  ).map((reply) => ({ ...reply, blocks: storedMessageBlocks(reply) }));
-  const output = replies
-    .filter(({ threadId }) => threadId !== card.threadId)
-    .flatMap(({ blocks }) => blocks);
-  const earlier = replies.filter(
-    ({ threadId, blocks }) =>
-      threadId === card.threadId && blocks.some(({ kind }) => SHOWN_KINDS.has(kind)),
-  );
-  const seen = earlier.flatMap(({ blocks }) => blocks);
-  const memberUserId = card.thread?.memberUserId ?? null;
-  const allowed = await shownInParentChat(
-    tx,
-    run,
-    {
-      groupId: card.thread?.groupId ?? null,
-      memberUserId,
-      appMemberUserId:
-        memberUserId ?? businessChatMember(card.thread?.externalConversation) ?? null,
-    },
-    output,
-  );
-  const blocks = allowed.filter(
-    (block) => !seen.some((before) => isDeepStrictEqual(before, block)),
-  );
-  if (!blocks.length) return { output, earlier, posted: [] };
-  const { id } = await createThreadMessageInTransaction(tx, {
-    threadId: card.threadId,
-    botId: run.botId,
-    role: "bot",
-    runId,
-    blocks,
-  });
-  await appendEventInTransaction(tx, {
-    spaceId: run.spaceId,
-    threadId: card.threadId,
-    botId: run.botId,
-    runId,
-    type: "thread.message.created",
-    payload: { messageId: id, role: "bot", blocks },
-  });
-  return { output, earlier, posted: [{ id, blocks }] };
-}
 
 /**
  * What a helper showed that its parent chat shows too: files, images, widgets, product cards,
