@@ -218,9 +218,9 @@ function SpendingDetails({ card, currency }: { card: MoneySpending; currency: st
 function Total({ shown, drawn }: { shown: Spending; drawn: number }) {
   if (drawn === 1) return shown.total;
   return (
-    <span className="relative inline-block text-transparent">
-      {shown.total}
-      <span className="absolute inset-0 text-foreground" aria-hidden="true">
+    <span className="relative inline-block">
+      <span className="opacity-0">{shown.total}</span>
+      <span className="absolute inset-0" aria-hidden="true">
         {shown.totalAt(drawn)}
       </span>
     </span>
@@ -293,8 +293,9 @@ function Rows({
             className={cn(
               "relative flex items-center gap-3 py-2.5 text-body-lg",
               lines &&
-                "not-first:before:absolute before:end-0 before:top-0 before:h-px before:bg-border",
-              Icon ? "before:start-0" : "before:start-12",
+                index > 0 &&
+                "before:absolute before:end-0 before:top-0 before:h-px before:bg-border",
+              lines && index > 0 && (Icon ? "before:start-0" : "before:start-12"),
               FADES,
             )}
           >
