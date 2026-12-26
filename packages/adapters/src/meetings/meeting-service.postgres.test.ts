@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { MeetingProvider } from "@rakazo/adapter-kit";
 import { createAdapterContext } from "@rakazo/adapter-kit";
+import { deferred } from "@rakazo/core/test-async";
 import type { Prisma } from "@rakazo/db";
-import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
+import {
+  commitBotUpdate,
+  createDb,
+  createThreadEvents,
+  runAsSystem,
+  runAsTenant,
+} from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import { MeetingEmulator } from "../providers/meeting/emulator/meeting-emulator.js";
 import { GraphileJobPublisher } from "../runs/wakeups/wakeup.js";
@@ -280,6 +287,51 @@ describe.skipIf(!databaseUrl)("meeting transcript recovery in PostgreSQL", () =>
         expect(await recentChatMeetings(prisma, theirs)).toEqual([]);
         expect((await listChatTranscripts(prisma, theirs)).meetings).toEqual([]);
         expect(await readChatMeeting(prisma, theirs, meetingId, 0)).toBeNull();
+
+        // A person saves the bot while a transcript comes in. Both want its chat and its row, so
+        // hold the row until both wait, the import first, and neither may end the other.
+        await setBot({ conversationMode: "shared" });
+        const early = vi
+          .spyOn(provider, "requestTranscript")
+          .mockResolvedValue({ id: "early", ready: false });
+        await service.join(actor, botId, "https://meet.google.com/abc-defg-hij", true);
+        const { id } = (await service.list(actor, botId)).meetings[0]!;
+        await service.leave(actor, id);
+        early.mockRestore();
+        const held = deferred();
+        const release = deferred();
+        const holder = prisma.$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT id FROM bots WHERE id = ${botId} FOR UPDATE`;
+          held.resolve();
+          await release.promise;
+        });
+        await held.promise;
+        const waiting = (count: number) =>
+          vi.waitFor(async () =>
+            expect(
+              await prisma.$queryRaw`SELECT pid FROM pg_stat_activity
+                WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`,
+            ).toHaveLength(count),
+          );
+        const imported = service.work({ sessionId: id, action: "transcript" });
+        await waiting(1);
+        const saved = commitBotUpdate({
+          prisma,
+          notify: async () => undefined,
+          actor,
+          spaceId,
+          threadId: shared.id,
+          botId,
+          data: { instructions: "Answer briefly" },
+          emitBotUpdated: true,
+        });
+        await waiting(2);
+        release.resolve();
+        await holder;
+        await Promise.all([imported, saved]);
+        expect((await service.transcript(actor, id)).artifactAvailable).toBe(true);
+        const recap = { clientNonce: `meeting-recap:${id}`, threadId: shared.id };
+        expect(await prisma.run.count({ where: recap })).toBe(1);
       });
     } finally {
       await jobs.close();

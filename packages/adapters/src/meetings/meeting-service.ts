@@ -680,8 +680,9 @@ export class MeetingService {
       let recapRunId: string | undefined;
       if (saved) {
         if (saved.shareTranscript) {
-          await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
+          // The recap locks the chat, which every writer takes before the bot the artifact names.
           if (turns.some(({ text }) => text.trim())) recapRunId = await createMeetingRecap(tx, row);
+          await tx.artifact.create({ data: meetingTranscriptArtifact(row, turns) });
         }
         const cleanup = workJob(row.id, "cleanup", new Date(Date.now() + BACKUP_AFTER));
         cleanup.payload.detached = { provider: row.provider, recordingId: row.recordingId! };
@@ -815,6 +816,10 @@ export async function createMeetingRecap(
   tx: Prisma.TransactionClient,
   { id, spaceId, userId, botId }: Session,
 ) {
+  await tx.$queryRaw`
+    SELECT id FROM threads
+    WHERE "botId" = ${botId} OR ("memberBotId" = ${botId} AND "memberUserId" = ${userId})
+    ORDER BY id FOR UPDATE`;
   const bot = await tx.bot.findFirst({
     where: {
       id: botId,
