@@ -62,261 +62,305 @@ name: Link menus on iPhone
     text: "Open"
     optional: true
 - extendedWaitUntil:
-    visible: "Harbour Lane Dental, 12 Harbour Lane"
-    timeout: 30000
+    visible: "Message Writer"
+    timeout: 60000
+    optional: true
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 6000
 - takeScreenshot: "ios-01-chat"
 - tapOn:
-    text: "Harbour Lane Dental, 12 Harbour Lane"
-    optional: true
+    point: "44%,86%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - takeScreenshot: "ios-02-address-tap"
-- assertVisible:
-    text: "Get directions"
-    optional: true
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "Harbour Lane Dental, 12 Harbour Lane"
-    optional: true
+    point: "44%,86%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - takeScreenshot: "ios-03-address-long"
-- assertVisible:
-    text: "Get directions"
-    optional: true
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - tapOn:
-    text: "Dentist visit on Friday at 3 pm sharp"
-    optional: true
+    point: "42%,74%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - takeScreenshot: "ios-04-date-tap"
-- assertVisible:
-    text: "Add to calendar"
-    optional: true
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "Dentist visit on Friday at 3 pm sharp"
-    optional: true
+    point: "42%,74%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - takeScreenshot: "ios-05-date-long"
-- assertVisible:
-    text: "Add to calendar"
-    optional: true
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- scrollUntilVisible:
-    element: "\\+1 415 555 0142, front desk"
-    direction: UP
-    timeout: 20000
-    visibilityPercentage: 100
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-06-scrolled"
+    timeout: 4000
 - tapOn:
-    text: "\\+1 415 555 0142, front desk"
-    optional: true
+    point: "35%,35%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-07-phone-tap"
-- assertVisible:
-    text: "Call with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-06-phone-tap"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "\\+1 415 555 0142, front desk"
-    optional: true
+    point: "35%,35%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-08-phone-long"
-- assertVisible:
-    text: "Call with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-07-phone-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - tapOn:
-    text: "Write to the Harbour Lane front desk"
-    optional: true
+    point: "43%,41%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-09-email-tap"
-- assertVisible:
-    text: "Email with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-08-email-tap"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "Write to the Harbour Lane front desk"
-    optional: true
+    point: "43%,41%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-10-email-long"
-- assertVisible:
-    text: "Email with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-09-email-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
+- tapOn:
+    point: "43%,80%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-10-allday-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- tapOn:
+    point: "61%,24%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-11-mixphone-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- tapOn:
+    point: "46%,66%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-12-two1-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- tapOn:
+    point: "17%,68%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-13-two2-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- tapOn:
+    point: "24%,55%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-14-taddr-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- tapOn:
+    point: "60%,59%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-15-tphone-tap"
+- tapOn:
+    point: "97%,50%"
+- waitForAnimationToEnd:
+    timeout: 4000
 - longPressOn:
-    text: "You see Dr. Ana.*"
-    optional: true
+    point: "61%,24%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-11-mixed-long"
-- assertVisible:
-    text: "Reply"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-16-mixphone-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "Two visits at.*"
-    optional: true
+    point: "24%,55%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-12-two-visits-long"
-- assertVisible:
-    text: "Reply"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-17-taddr-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "Monday's plan.*"
-    optional: true
+    point: "27%,22%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-13-table-long"
-- assertVisible:
-    text: "Reply"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-18-mixtext-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - tapOn:
-    text: "\\+1 415 555 0142, front desk"
-    optional: true
+    point: "35%,35%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-14-dark-phone-tap"
-- assertVisible:
-    text: "Call with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-19-phone-tap"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
 - longPressOn:
-    text: "\\+1 415 555 0142, front desk"
-    optional: true
+    point: "44%,86%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-15-dark-phone-long"
-- assertVisible:
-    text: "Call with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-20-address-long"
 - tapOn:
-    point: "95%,12%"
+    point: "97%,50%"
 - waitForAnimationToEnd:
-    timeout: 3000
+    timeout: 4000
+- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/light')}
+- waitForAnimationToEnd:
+    timeout: 4000
 - tapOn:
-    text: "\\+1 415 555 0142, front desk"
-    optional: true
+    point: "35%,35%"
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-16-before-draft"
-- assertVisible:
-    text: "Call with Bot"
-    optional: true
+    timeout: 4000
+- takeScreenshot: "ios-21-phone-tap"
 - tapOn:
     text: "Call with Bot"
     optional: true
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-17-call-draft"
-- tapOn:
-    text: "Dentist visit on Friday at 3 pm sharp"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-18-before-calendar"
-- assertVisible:
-    text: "Add to calendar"
-    optional: true
-- tapOn:
-    text: "Add to calendar"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-19-calendar-editor"
+    timeout: 8000
+- takeScreenshot: "ios-22-call-draft"
 - launchApp:
     stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher.*|Message Writer"
+    timeout: 90000
+    optional: true
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-- waitForAnimationToEnd:
-    timeout: 5000
 - tapOn:
-    text: "Harbour Lane Dental, 12 Harbour Lane"
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 60000
     optional: true
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-20-before-maps"
-- assertVisible:
-    text: "Get directions"
+    timeout: 6000
+- tapOn:
+    point: "42%,74%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-23-date-tap"
+- tapOn:
+    text: "Add to calendar"
     optional: true
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: "ios-24-event-editor"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher.*|Message Writer"
+    timeout: 90000
+    optional: true
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    point: "44%,86%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-25-address-tap"
 - tapOn:
     text: "Open in Maps"
     optional: true
 - waitForAnimationToEnd:
-    timeout: 3000
-- waitForAnimationToEnd:
     timeout: 8000
-- takeScreenshot: "ios-21-maps"
+- takeScreenshot: "ios-26-maps"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher.*|Message Writer"
+    timeout: 90000
+    optional: true
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-- waitForAnimationToEnd:
-    timeout: 5000
 - tapOn:
-    text: "Harbour Lane Dental, 12 Harbour Lane"
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 60000
     optional: true
 - waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "ios-22-before-directions"
-- assertVisible:
+    timeout: 6000
+- tapOn:
+    point: "44%,86%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-27-address-tap"
+- tapOn:
     text: "Get directions"
     optional: true
-- tapOn:
-    text: "Get directions"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
 - waitForAnimationToEnd:
     timeout: 8000
-- takeScreenshot: "ios-23-directions"
+- takeScreenshot: "ios-28-directions"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher.*|Message Writer"
+    timeout: 90000
+    optional: true
+- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Message Writer"
+    timeout: 60000
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    point: "42%,74%"
+- waitForAnimationToEnd:
+    timeout: 4000
+- takeScreenshot: "ios-29-date-tap"
+- tapOn:
+    text: "Show in calendar"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: "ios-30-calendar-day"
