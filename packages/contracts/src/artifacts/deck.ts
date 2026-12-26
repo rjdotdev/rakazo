@@ -68,7 +68,7 @@ export const DeckSlidesSchema = z.array(DeckSlideSchema).min(1).max(DECK_MAX_SLI
 
 const color = z
   .string()
-  .regex(/^#?[\da-f]{6}$/i, { error: "Give a color as six hex digits, like 1F5FD0." })
+  .regex(/^#?[\da-fA-F]{6}$/, { error: "Give a color as six hex digits, like 1F5FD0." })
   .overwrite((hex) => hex.replace("#", "").toUpperCase());
 export const DeckColorsSchema = z.strictObject({ background: color, text: color, accent: color });
 export type DeckColors = z.infer<typeof DeckColorsSchema>;
