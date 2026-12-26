@@ -477,40 +477,55 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     expect((await cards()).map(({ block }) => block.expired)).toEqual([true, true, undefined]);
   }, 60_000);
 
-  it.each(["looking up the mail tool", "copying a chat file to the computer"])(
-    "still sends the edited email once when %s fails after Send",
-    async (failing) => {
-      const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
-      let failures = 0;
-      const failBeforeClaim = async () => {
-        if (!(await mail.effects()).includes("approved")) return;
-        failures += 1;
-        throw new Error("503 service unavailable");
-      };
-      const lookup = failing.startsWith("looking");
-      if (lookup) mail.mail.lookingUp = failBeforeClaim;
-      else {
-        const { sandbox } = mail.handles;
-        const writeFile = sandbox.writeFile.bind(sandbox);
-        vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
-          await failBeforeClaim();
-          return writeFile(...input);
-        });
-      }
-      await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
-      await mail.runIs("completed");
-      mail.model.assertComplete();
-      // The signature comes from the card that was shown, so nothing is looked up after Send.
-      if (lookup) expect(failures).toBe(0);
-      else expect(failures).toBeGreaterThan(0);
-      expect(await mail.cards()).toHaveLength(1);
-      expect(mail.mail.sent).toMatchObject([
-        { body, recipient_email: "taylor@example.test", include_signature: true },
-      ]);
-      await expect(mail.effects()).resolves.toEqual(["completed"]);
-    },
-    60_000,
-  );
+  it("still sends the edited email once when looking up the mail tool fails after Send", async () => {
+    const mail = await draftedEmail([sendsEmail, ends(/logId/)]);
+    let failures = 0;
+    mail.mail.lookingUp = async () => {
+      if (!(await mail.effects()).includes("approved")) return;
+      failures += 1;
+      throw new Error("503 service unavailable");
+    };
+    await mail.answer(mail.card.id, editedAnswer(mail.card.draft, true));
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    // The signature comes from the card that was shown, so nothing is looked up after Send.
+    expect(failures).toBe(0);
+    expect(await mail.cards()).toHaveLength(1);
+    expect(mail.mail.sent).toMatchObject([
+      { body, recipient_email: "taylor@example.test", include_signature: true },
+    ]);
+    await expect(mail.effects()).resolves.toEqual(["completed"]);
+  }, 60_000);
+
+  it("closes an email whose files cannot be checked after Send, so only the next one is sent", async () => {
+    const other = { recipient_email: "kim@example.test", subject: "Hello", body: "Hi" };
+    const mail = await draftedEmail([
+      sendsEmail,
+      {
+        ...callsOnce({ tool_slug: SEND, arguments: other }),
+        expect: (request) =>
+          expect(lastResult(request)).toMatch(/could not be checked, so nothing/),
+      },
+      ends(/logId/),
+    ]);
+    const { sandbox } = mail.handles;
+    const writeFile = sandbox.writeFile.bind(sandbox);
+    let failing = true;
+    vi.spyOn(sandbox, "writeFile").mockImplementation(async (...input) => {
+      if (!failing || !(await mail.effects()).includes("approved")) return writeFile(...input);
+      failing = false;
+      throw new Error("503 service unavailable");
+    });
+    await mail.answer(mail.card.id, editedAnswer(mail.card.draft));
+    const next = await newCard(mail);
+    expect(failing).toBe(false);
+    await expect(mail.effects()).resolves.toEqual(["completed", "intended"]);
+    expect((await mail.cards())[0]!.block).toMatchObject({ answer: "allow", expired: true });
+    await mail.answer(next.id, unedited(next.draft));
+    await mail.runIs("completed");
+    mail.model.assertComplete();
+    expect(mail.mail.sent).toMatchObject([other]);
+  }, 60_000);
 
   it.each([
     { end: "discarded", by: "the bot", changes: 1 },
@@ -818,6 +833,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
     await mail.answer(mail.card.id, unedited(mail.card.draft));
     await mail.runIs("queued");
     await expect(mail.effects()).resolves.toEqual(["approved"]);
+    await mail.db.run.update({ where: { id: mail.runId }, data: { wakeAt: null } });
     await runAsSystem("worker fixture", () =>
       mail.handles.executor.continueRun(mail.runId, "next-worker"),
     );
