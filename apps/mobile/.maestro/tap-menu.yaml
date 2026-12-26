@@ -18,94 +18,86 @@ name: Link menus for numbers, addresses and dates
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
       LABEL: "Harbour Lane Dental, 12 Harbour Lane"
-      ROW: "Get directions"
+      ROW: "Open in Maps"
       PRESS: "tap"
-      SHOT: "02a-address-menu-tap"
-- back
+      SHOT: "30-address-menu"
+- tapOn: "Open in Maps"
+- waitForAnimationToEnd:
+    timeout: 10000
+- tapOn:
+    text: "SKIP|Skip"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 6000
+- takeScreenshot: "31-open-in-maps"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher|Message Writer"
+    timeout: 30000
 - runFlow:
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
       LABEL: "Harbour Lane Dental, 12 Harbour Lane"
       ROW: "Get directions"
-      PRESS: "long"
-      SHOT: "02b-address-menu-long-press"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, front desk"
-      ROW: "Call with Bot"
-      PRESS: "long"
-      SHOT: "02c-phone-menu-long-press"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Write to the Harbour Lane front desk"
-      ROW: "Email with Bot"
-      PRESS: "long"
-      SHOT: "02d-email-menu-long-press"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Dentist visit on Friday at 3 pm sharp"
-      ROW: "Add to calendar"
-      PRESS: "long"
-      SHOT: "02e-date-menu-long-press"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, front desk"
-      ROW: "Call with Bot"
       PRESS: "tap"
-      SHOT: "02-phone-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Write to the Harbour Lane front desk"
-      ROW: "Email with Bot"
-      PRESS: "tap"
-      SHOT: "03-email-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Dentist visit on Friday at 3 pm sharp"
-      ROW: "Add to calendar"
-      PRESS: "tap"
-      SHOT: "04-timed-date-menu"
+      SHOT: "32-address-menu"
+- tapOn: "Get directions"
+- waitForAnimationToEnd:
+    timeout: 10000
 - tapOn:
-    text: "Add to calendar"
+    text: "SKIP|Skip"
     optional: true
 - waitForAnimationToEnd:
-    timeout: 8000
+    timeout: 6000
+- takeScreenshot: "33-directions"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher|Message Writer"
+    timeout: 30000
 - runFlow:
-    when:
-      visible: "Make the most of every day."
-    commands:
-      - swipe:
-          direction: LEFT
-      - tapOn:
-          text: "Got it"
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 5000
-      - tapOn:
-          text: "Allow|While using the app"
-          optional: true
-      - waitForAnimationToEnd:
-          timeout: 5000
-- takeScreenshot: "05-calendar-editor-timed"
+    file: helpers/tap-menu.yaml
+    env:
+      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+      LABEL: "Dentist visit on Friday at 3 pm sharp"
+      ROW: "Add to calendar"
+      PRESS: "tap"
+      SHOT: "34-date-menu"
+- tapOn: "Add to calendar"
+- waitForAnimationToEnd:
+    timeout: 10000
+- swipe:
+    direction: LEFT
+- tapOn:
+    text: "Got it"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 6000
+- tapOn:
+    text: "Allow"
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 6000
+- takeScreenshot: "35-calendar-first"
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Researcher|Message Writer"
+    timeout: 30000
+- runFlow:
+    file: helpers/tap-menu.yaml
+    env:
+      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
+      LABEL: "Dentist visit on Friday at 3 pm sharp"
+      ROW: "Add to calendar"
+      PRESS: "tap"
+      SHOT: "36-date-menu"
+- tapOn: "Add to calendar"
+- waitForAnimationToEnd:
+    timeout: 10000
+- takeScreenshot: "37-calendar-editor-timed"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -118,13 +110,11 @@ name: Link menus for numbers, addresses and dates
       LABEL: "Insurance form is due Monday, all day"
       ROW: "Add to calendar"
       PRESS: "tap"
-      SHOT: "06-all-day-menu"
-- tapOn:
-    text: "Add to calendar"
-    optional: true
+      SHOT: "38-all-day-menu"
+- tapOn: "Add to calendar"
 - waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "07-calendar-editor-all-day"
+    timeout: 10000
+- takeScreenshot: "39-calendar-editor-all-day"
 - launchApp:
     stopApp: true
 - extendedWaitUntil:
@@ -134,188 +124,11 @@ name: Link menus for numbers, addresses and dates
     file: helpers/tap-menu.yaml
     env:
       CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Quarterly planning with everyone.*"
-      ROW: "Add to calendar"
-      PRESS: "tap"
-      SHOT: "08-long-name-menu"
-- tapOn:
-    text: "Add to calendar"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "09-calendar-editor-long-name"
-- launchApp:
-    stopApp: true
-- extendedWaitUntil:
-    visible: "Researcher|Message Writer"
-    timeout: 30000
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, front desk"
-      ROW: "Call with Bot"
-      PRESS: "tap"
-      SHOT: "10-before-draft"
-- tapOn:
-    text: "Call with Bot"
-    optional: true
-- extendedWaitUntil:
-    visible: "Call \\+14155550142"
-    timeout: 10000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "11-call-draft"
-- eraseText: 60
-- hideKeyboard
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Write to the Harbour Lane front desk"
-      ROW: "Email with Bot"
-      PRESS: "tap"
-      SHOT: "12-before-email-draft"
-- tapOn:
-    text: "Email with Bot"
-    optional: true
-- extendedWaitUntil:
-    visible: "Send an email to .*"
-    timeout: 10000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "13-email-draft"
-- eraseText: 120
-- inputText: "ask me about the dentist"
-- hideKeyboard
-- tapOn:
-    text: "Send"
-    optional: true
-- extendedWaitUntil:
-    visible: "Does Friday, 3 pm work.*"
-    timeout: 45000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "14-question-card"
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
-      LABEL: "\\+1 415 555 0177, the group's front desk"
-      ROW: "Message"
-      PRESS: "tap"
-      SHOT: "15-group-phone-menu"
-- back
-- openLink: "rakazo:///group-thread?groupId=${RAKAZO_SCREENSHOT_GROUP_ID}&name=Launch%20team"
-- tapOn:
-    text: "Researcher messaged Writer"
-    optional: true
-- extendedWaitUntil:
-    visible: ".*confirm Friday, 3 pm with.*"
-    timeout: 10000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "16-handoff-note"
-- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/dark')}
-- assertTrue: ${output.mode.ok}
-- openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-- extendedWaitUntil:
-    visible: "Message Writer|Does Friday.*"
-    timeout: 20000
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 3000
-- takeScreenshot: "17-dark-question"
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, front desk"
-      ROW: "Call with Bot"
-      PRESS: "tap"
-      SHOT: "18-dark-phone-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
       LABEL: "Dentist visit on Friday at 3 pm sharp"
-      ROW: "Add to calendar"
+      ROW: "Show in calendar"
       PRESS: "tap"
-      SHOT: "19-dark-date-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Harbour Lane Dental, 12 Harbour Lane"
-      ROW: "Get directions"
-      PRESS: "long"
-      SHOT: "19b-dark-address-menu"
-- back
-- evalScript: ${output.mode = http.get(RAKAZO_DEVICE_CONTROL_URL + '/light')}
-- assertTrue: ${output.mode.ok}
-# Untranslated rows stay English until the translation job runs; Call and Copy are translated.
-- openLink: "rakazo:///language"
-- extendedWaitUntil:
-    visible: "Language"
+      SHOT: "40-date-menu"
+- tapOn: "Show in calendar"
+- waitForAnimationToEnd:
     timeout: 10000
-- scrollUntilVisible:
-    element: "Español"
-    direction: DOWN
-    timeout: 15000
-- tapOn: "Español"
-- waitForAnimationToEnd:
-    timeout: 3000
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "\\+1 415 555 0142, front desk"
-      ROW: "Llamar"
-      PRESS: "tap"
-      SHOT: "20-spanish-phone-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Dentist visit on Friday at 3 pm sharp"
-      ROW: "Add to calendar|Añadir.*"
-      PRESS: "tap"
-      SHOT: "21-spanish-date-menu"
-- back
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Harbour Lane Dental, 12 Harbour Lane"
-      ROW: "Open in Maps|Abrir.*"
-      PRESS: "tap"
-      SHOT: "22-spanish-address-menu"
-- tapOn:
-    text: "Open in Maps|Abrir.*"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "23-open-in-maps"
-- launchApp:
-    stopApp: true
-- runFlow:
-    file: helpers/tap-menu.yaml
-    env:
-      CHAT: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
-      LABEL: "Harbour Lane Dental, 12 Harbour Lane"
-      ROW: "Get directions|C.*"
-      PRESS: "tap"
-      SHOT: "24-before-directions"
-- tapOn:
-    text: "Get directions|C.*"
-    optional: true
-- waitForAnimationToEnd:
-    timeout: 8000
-- takeScreenshot: "25-directions"
+- takeScreenshot: "41-show-in-calendar"

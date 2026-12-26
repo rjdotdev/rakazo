@@ -93,7 +93,17 @@ async function main() {
 
   try {
     await waitForHealth(`${HOST_API_URL}/health`, 15_000);
-    if (!IOS) await pushPickerFiles();
+    if (!IOS) {
+      await pushPickerFiles();
+      execFileSync(
+        "adb",
+        [
+          "shell",
+          "content insert --uri 'content://com.android.calendar/calendars?caller_is_syncadapter=true&account_name=local&account_type=LOCAL' --bind account_name:s:local --bind account_type:s:LOCAL --bind name:s:Home --bind calendar_displayName:s:Home --bind calendar_color:i:255 --bind calendar_access_level:i:700 --bind ownerAccount:s:local --bind visible:i:1 --bind sync_events:i:1",
+        ],
+        { stdio: "inherit" },
+      );
+    }
     for (const { name: flow, window } of process.env.MOBILE_KEYBOARD_ONLY === "true"
       ? [{ name: "keyboard-lifecycle", window: undefined }]
       : FLOWS) {
