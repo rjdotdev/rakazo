@@ -89,7 +89,6 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     fonts-lohit-beng-bengali fonts-lohit-gujr fonts-lohit-guru fonts-lohit-knda \
     fonts-lohit-mlym fonts-lohit-orya fonts-lohit-taml fonts-lohit-telu \
     fonts-khmeros fonts-lklug-sinhala fonts-sil-abyssinica fonts-sil-padauk fonts-noto-color-emoji \
-    librsvg2-bin \
   && rm -rf /var/lib/apt/lists/*
 # Managed stdio package installs need npm; the Node image bundles an older copy.
 RUN npm install --global --ignore-scripts npm@11.21.2 && npm cache clean --force
