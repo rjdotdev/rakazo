@@ -94,7 +94,16 @@ async function main() {
   try {
     await waitForHealth(`${HOST_API_URL}/health`, 15_000);
     if (IOS) {
-      for (let i = 0; i < 5; i++) await fetch(`${HOST_API_URL}/health`);
+      for (let i = 0; i < 6; i++) {
+        const started = Date.now();
+        const reply = await fetch(`${HOST_API_URL}/api/auth/sign-in/email`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: HOST_API_URL },
+          body: JSON.stringify({ email: EMAIL, password: PASSWORD }),
+        });
+        console.log("warm-up sign-in", reply.status, Date.now() - started, "ms");
+        await fetch(`${HOST_API_URL}/api/auth/capabilities`);
+      }
     }
     if (!IOS) {
       await pushPickerFiles();

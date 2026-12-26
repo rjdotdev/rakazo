@@ -36,9 +36,27 @@ name: Link menus on iPhone
 - tapOn:
     text: "Don.t [Aa]llow"
     optional: true
+- repeat:
+    times: 8
+    while:
+      visible: "Request timed out|Could not.*|Try again"
+    commands:
+      - tapOn:
+          text: "Sign in|Try again|Retry"
+          optional: true
+      - extendedWaitUntil:
+          visible: "Researcher.*"
+          timeout: 25000
+          optional: true
+- tapOn:
+    text: "Not Now"
+    optional: true
+- tapOn:
+    text: "Don.t [Aa]llow"
+    optional: true
 - extendedWaitUntil:
     visible: "Researcher.*"
-    timeout: 60000
+    timeout: 120000
 - openLink: "rakazo:///thread?botId=${RAKAZO_SCREENSHOT_WRITER_ID}&name=Writer"
 - tapOn:
     text: "Open"
