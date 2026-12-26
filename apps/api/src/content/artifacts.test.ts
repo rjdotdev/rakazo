@@ -293,6 +293,7 @@ describe("deleteArtifactFamily", () => {
           read += 1;
           return page;
         }),
+        count: vi.fn(async () => 0),
         delete: vi.fn(async ({ where }: { where: { id: string } }) => {
           calls.push(`delete:${where.id}`);
         }),

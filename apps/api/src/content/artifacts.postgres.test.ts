@@ -4,7 +4,12 @@ import { MCP_APP_MIME_TYPE, SLIDE_SAMPLE_MIME_TYPE } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { asSystem, clearThread, createDb, IsolationError, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createOwnedArtifact, findClientArtifact, listSpaceArtifacts } from "./artifacts.js";
+import {
+  createOwnedArtifact,
+  deleteArtifactFamily,
+  findClientArtifact,
+  listSpaceArtifacts,
+} from "./artifacts.js";
 import { querySpaceSearch } from "./search.js";
 
 const databaseUrl = process.env.DATABASE_URL;
@@ -161,6 +166,42 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
         { name: "Shared v2.txt", version: 2, versionCount: 2 },
       ]);
     }
+  });
+
+  it("deletes nothing of a file with a version from a bot the person cannot see", async () => {
+    const memberId = `${userId}-member`;
+    const member: Actor = { ...actor, userId: memberId, email: `${memberId}@rakazo.test` };
+    await system.user.create({ data: { id: memberId, name: "Member", email: member.email } });
+    const hidden = await system.bot.create({
+      data: { spaceId, userId, name: "Hidden", color: "ink", access: "selected" },
+    });
+    const files = { spaceId, userId, mimeType: "text/plain", size: 1, hash: "h" };
+    const first = await system.artifact.create({
+      data: { ...files, botId, name: "Club.txt", storageKey: "club" },
+    });
+    const later = { rootArtifactId: first.id, version: 3 };
+    await system.artifact.createMany({
+      data: [
+        { ...files, ...later, version: 2, botId, name: "Club v2.txt", storageKey: "club-2" },
+        { ...files, ...later, botId: hidden.id, name: "Club v3.txt", storageKey: "club-3" },
+      ],
+    });
+    for (const key of ["club", "club-2", "club-3"]) stored.add(key);
+    const family = { OR: [{ id: first.id }, { rootArtifactId: first.id }] };
+    const remove = (as: Actor) =>
+      runAsTenant(as, () =>
+        deleteArtifactFamily({ prisma, artifacts }, as, { familyId: first.id }),
+      );
+
+    await expect(remove(member)).rejects.toMatchObject({
+      kind: "FORBIDDEN",
+      message: expect.stringContaining("a bot you cannot see"),
+    });
+    expect(await system.artifact.count({ where: family })).toBe(3);
+    expect(stored).toContain("club-2");
+    await expect(remove(actor)).resolves.toEqual({ ok: true });
+    expect(await system.artifact.count({ where: family })).toBe(0);
+    await system.user.delete({ where: { id: memberId } });
   });
 
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {
