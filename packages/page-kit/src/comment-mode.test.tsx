@@ -5,7 +5,8 @@ import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { pageViewerCode } from "./compile.js";
 import { markPageSource, pageSourceMarks } from "./page-marks.js";
 
-const SOURCE = `const Stat = ({ label }) => <Callout>{label}</Callout>;
+const SOURCE = `const line = (text) => <Text>{text}</Text>;
+const Stat = ({ label }) => <Callout>{label}</Callout>;
 export default function App() {
   return (
     <Page title="Budget" summary="Autumn">
@@ -15,6 +16,8 @@ export default function App() {
         <button onClick={() => { window.pressed = true; }}>Pay</button>
         <Stat label="Open" />
         <Stat label="Closed" />
+        {line("Rent")}
+        {line("Food")}
         {["Ada", "Ben"].map((name) => <Text key={name}>{name}</Text>)}
       </Section>
     </Page>
@@ -97,7 +100,7 @@ it("picks a block, a row inside one, the title and one copy of a repeated block"
   await mode(true);
   await click(find("the first"));
   expect(picks().at(-1)).toMatchObject({
-    spot: { ...markOf("<Text>"), text: expect.stringContaining("Rent is due on") },
+    spot: { ...markOf("<Text>Rent is"), text: expect.stringContaining("Rent is due on") },
   });
   await click(find("$3,180"));
   const row = picks().at(-1)!;
@@ -112,6 +115,9 @@ it("picks a block, a row inside one, the title and one copy of a repeated block"
   await click(find("Closed"));
   expect(picks().at(-1)).toMatchObject({ spot: { ...markOf('<Stat label="Closed"') } });
   expect(picks().at(-1)!.spot).not.toHaveProperty("repeat");
+  // A helper called twice has no element of its own at each call, so its block is picked.
+  await click(find("Food"));
+  expect(picks().at(-1)).toMatchObject({ spot: { ...markOf("<Text>{text}"), text: "Food" } });
   // A loop has one place in the source, so the comment says which of its copies was meant.
   await click(find("Ben"));
   expect(picks().at(-1)).toMatchObject({
@@ -147,7 +153,7 @@ it("picks selected words with the button, not with the click that ends the selec
   expect(picks()).toHaveLength(1);
   expect(picks()[0]).toMatchObject({
     words: true,
-    spot: { ...markOf("<Text>"), text: "the first" },
+    spot: { ...markOf("<Text>Rent is"), text: "the first" },
   });
   expect(posted.some((message) => message.type === "rakazo-page:comment")).toBe(false);
 });
@@ -166,7 +172,7 @@ it("keeps words that run on into the next block to the block they start in", asy
   expect(picks()).toHaveLength(1);
   expect(picks()[0]).toMatchObject({
     words: true,
-    spot: { ...markOf("<Text>"), text: expect.stringMatching(/^the first/) },
+    spot: { ...markOf("<Text>Rent is"), text: expect.stringMatching(/^the first/) },
   });
   expect((picks()[0]!.spot as { text: string }).text).not.toContain("Open");
 });
@@ -182,7 +188,11 @@ it("shows the outline under the pointer only while it points at a block", async 
 });
 
 it("outlines what changed once a new version took over", async () => {
-  await send({ type: "rakazo-page:resume", top: 0, changed: [markOf("<Text>"), { start: "x" }] });
+  await send({
+    type: "rakazo-page:resume",
+    top: 0,
+    changed: [markOf("<Text>Rent is"), { start: "x" }],
+  });
   await vi.waitFor(() => expect(document.querySelectorAll(".rk-changed")).toHaveLength(1));
   await send({ type: "rakazo-page:resume", changed: [{ ...markOf("<Text key"), repeat: 1 }] });
   expect(document.querySelectorAll(".rk-changed")).toHaveLength(2);

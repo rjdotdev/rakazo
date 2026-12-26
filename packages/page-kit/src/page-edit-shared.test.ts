@@ -762,3 +762,65 @@ const byValue = (a, b) => b.value - a.value;
       );
   });
 });
+
+describe("what a block shares by a written name, which only the note to the bot covers", () => {
+  it.each<[string, string, string, Change]>([
+    [
+      "the values of a control",
+      page(
+        '<Segmented options={["week", "month"]} value={period} onChange={setPeriod} /><Text>{data[period]}</Text>',
+        "const data = { week: 1, month: 2 };",
+        'const [period, setPeriod] = useState("week");',
+      ),
+      "<Segmented",
+      ['["week", "month"]', '["Week", "Month"]'],
+    ],
+    [
+      "a heading that a link points to",
+      page(
+        '<TableOfContents items={[{ label: "Costs", id: "Costs" }]} /><Section heading="Costs">Rent</Section>',
+      ),
+      "<Section",
+      ['heading="Costs"', 'heading="Spending"'],
+    ],
+    [
+      "a saved key",
+      page(
+        "<Guests /><Food />",
+        'const Guests = () => { const [n, setN] = usePageState("guests", 2); return <button onClick={() => setN(n + 1)}>{n}</button>; };\nconst Food = () => { const [n] = usePageState("guests", 2); return <Text>{n} meals</Text>; };',
+      ),
+      "<Guests",
+      ['[n, setN] = usePageState("guests", 2)', '[n, setN] = usePageState("party", 4)'],
+    ],
+    [
+      "a ref",
+      page(
+        "<button onClick={() => box.current?.scrollIntoView()}>Go</button><div ref={box}>Here</div>",
+        "",
+        "const box = useRef(null);",
+      ),
+      "<div",
+      ["<div ref={box}>", "<div>"],
+    ],
+    [
+      "the id of a gradient",
+      page(
+        '<svg><linearGradient id="one" /><rect fill="url(#one)" /></svg><svg width={9}><linearGradient id="two" /><rect fill="url(#two)" /></svg>',
+      ),
+      "<svg width",
+      ['id="two"', 'id="one"'],
+    ],
+  ])("takes %s", async (_, source, code, change) => {
+    expect(await check(source, await at(source, code), change)).toMatchObject(ok);
+  });
+});
+
+it("asks before a list inside a larger object is sorted where it stands", async () => {
+  const source = page(
+    "<Table rows={data.team} /><Text>{data.goal}</Text>",
+    "const data = { team: [3, 1], goal: 5 };",
+  );
+  const place = await at(source, "<Table");
+  expect(await check(source, place, ["{data.team}", "{data.team.sort()}"])).toMatchObject(asks);
+  expect(await check(source, place, ["{data.team}", "{[...data.team].sort()}"])).toMatchObject(ok);
+});
