@@ -831,6 +831,7 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       throw new Error("503 service unavailable");
     });
     await mail.answer(mail.card.id, unedited(mail.card.draft));
+    await expect.poll(() => statuses, { timeout: 15_000 }).toEqual(["approved"]);
     await mail.runIs("queued");
     await expect(mail.effects()).resolves.toEqual(["approved"]);
     await mail.db.run.update({ where: { id: mail.runId }, data: { wakeAt: null } });
@@ -838,7 +839,6 @@ describe.skipIf(!databaseAvailable)("an email draft whose file changed", () => {
       mail.handles.executor.continueRun(mail.runId, "next-worker"),
     );
     await mail.runIs("completed");
-    expect(statuses).toEqual(["approved"]);
     expect(await mail.cards()).toHaveLength(1);
     expect(mail.mail.sent).toHaveLength(1);
   }, 60_000);
