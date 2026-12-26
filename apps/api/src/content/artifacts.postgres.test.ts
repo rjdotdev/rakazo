@@ -139,6 +139,30 @@ describePostgres("artifact upload nonce (PostgreSQL)", () => {
     expect(sameName.version).toBe(1);
   });
 
+  it("lists a file two bots changed with all its versions, as deleting it removes them all", async () => {
+    const save = (
+      bot: string,
+      name: string,
+      family?: { rootArtifactId: string; version: number },
+    ) =>
+      system.artifact.create({
+        data: {
+          ...{ spaceId, userId, botId: bot, name, mimeType: "text/plain", size: 1 },
+          ...{ hash: name, storageKey: name, ...family },
+        },
+      });
+    const first = await save(botId, "Shared.txt");
+    await save(otherBotId, "Shared v2.txt", { rootArtifactId: first.id, version: 2 });
+    for (const bot of [botId, otherBotId]) {
+      const { items } = await runAsTenant(actor, () =>
+        listSpaceArtifacts({ prisma }, actor, { botId: bot }),
+      );
+      expect(items.filter(({ id }) => id === first.id)).toMatchObject([
+        { name: "Shared v2.txt", version: 2, versionCount: 2 },
+      ]);
+    }
+  });
+
   it("opens a slide sample from its chat only, and removes it with the chat", async () => {
     const owner = { spaceId, userId, botId };
     const { id: threadId } = await system.thread.create({ data: owner });

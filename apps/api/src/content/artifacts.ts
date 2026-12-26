@@ -652,7 +652,12 @@ export async function listSpaceArtifacts(
 ) {
   const take = Math.min(Math.max(input.limit ?? 30, 1), 60);
   const scopeBotId = input.botId ?? null;
-  const botFilter = scopeBotId ? Prisma.sql`AND "botId" = ${scopeBotId}` : Prisma.empty;
+  // Another bot of a group can add a version, so a bot's files come with every version they have.
+  const botFilter = scopeBotId
+    ? Prisma.sql`AND COALESCE("rootArtifactId", id) IN (
+        SELECT COALESCE("rootArtifactId", id) FROM "artifacts"
+        WHERE "spaceId" = ${actor.spaceId} AND "botId" = ${scopeBotId})`
+    : Prisma.empty;
   const madeByBots = input.madeByBots ?? false;
   const madeByBotsFilter = madeByBots
     ? Prisma.sql`AND (latest."runId" IS NOT NULL OR latest."meetingSessionId" IS NOT NULL)`
