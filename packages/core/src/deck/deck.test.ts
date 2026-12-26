@@ -241,6 +241,30 @@ describe("deck file", () => {
     expect(sampleSvg(placeDeck(noted).slides, "Bold")).not.toContain("first");
   });
 
+  it("writes every slide of a long deck, each with its own notes", async () => {
+    const long: Deck = {
+      style: "Clean",
+      slides: Array.from({ length: 24 }, (_, index) => ({
+        layout: "bullets",
+        title: `Step ${index + 1}`,
+        bullets: Array.from({ length: 5 }, (_, at) => `Point ${index + 1}.${at + 1} of the plan`),
+        notes: `Note ${index + 1}: ${"say this slowly ".repeat(37)}end ${index + 1}.`,
+      })),
+    };
+    const { slides, problems } = placeDeck(long);
+    expect(problems).toEqual([]);
+    const parts = unzipSync(await writeDeckFile("Plan", long, slides, {}));
+    const pages = (kind: string) =>
+      Object.keys(parts).filter((name) => name.startsWith(`ppt/${kind}`) && name.endsWith(".xml"));
+    expect([pages("slides/"), pages("notesSlides/")].map(({ length }) => length)).toEqual([24, 24]);
+    for (const [index, slide] of long.slides.entries()) {
+      const xml = (kind: string) => strFromU8(parts[`ppt/${kind}${index + 1}.xml`]!);
+      if (slide.layout !== "bullets") continue;
+      for (const bullet of slide.bullets) expect(xml("slides/slide")).toContain(`>${bullet}<`);
+      expect(xml("notesSlides/notesSlide")).toContain(slide.notes);
+    }
+  });
+
   it("names the product as its author", async () => {
     const parts = unzipSync(await write());
     const properties = ["core", "app"].map((name) => strFromU8(parts[`docProps/${name}.xml`]!));
