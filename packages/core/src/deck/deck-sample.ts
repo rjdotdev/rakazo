@@ -12,7 +12,8 @@ const FONTS = "Liberation Sans, Arial, DejaVu Sans, sans-serif";
 const ARABIC = { fonts: "DejaVu Sans, sans-serif", regular: 0.74, bold: 0.65 };
 const EMOJI =
   /(?:[0-9#*]\ufe0f?\u20e3|\p{Emoji_Presentation}|\p{Extended_Pictographic})(?:\p{Emoji_Modifier}|\ufe0f|\u200d\p{Extended_Pictographic})*/gu;
-// Signs such as ✔ and ☀ are drawn like letters unless the text asks for the picture.
+// The library that makes the samples draws color as blots, so they leave these emoji out. Signs such
+// as ✔ and ☀ are drawn like letters unless the text asks for the picture.
 const COLORED = /[\ufe0f\u20e3]|\p{Emoji_Presentation}/u;
 // What the server's Latin font can draw, for a server that cannot list its fonts.
 const LATIN_FONT =
@@ -25,7 +26,7 @@ type Pen = {
   pictures: Record<string, DeckPicture>;
   /** Collects what a line was to show and does not. */
   missing: Set<string>;
-  /** Whether the program that draws this has color. The one for samples makes emoji blots. */
+  /** Whether the program that draws this has color. */
   emoji: boolean;
 };
 

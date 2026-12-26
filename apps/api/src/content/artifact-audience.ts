@@ -1,4 +1,5 @@
 import type { Actor } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import { isPrivateBot } from "@rakazo/db";
 
@@ -59,4 +60,24 @@ export async function lockedPrivateMember(
     SELECT "conversationMode" FROM bots WHERE id = ${botId} AND "spaceId" = ${actor.spaceId}
     FOR SHARE`;
   return bot && isPrivateBot(bot) ? actor.userId : null;
+}
+
+class HiddenVersionError extends ClientError {
+  constructor() {
+    super(
+      "FORBIDDEN",
+      "This file has a version from a bot you cannot see, so you cannot delete it.",
+    );
+    this.name = "HiddenVersionError";
+  }
+}
+
+/** Another bot of a group can add a version to a file, also while someone deletes the others. */
+export async function assertSeesEveryVersion(
+  prisma: Pick<PrismaClient, "artifact">,
+  family: Prisma.ArtifactWhereInput,
+  visibility: Prisma.ArtifactWhereInput[],
+) {
+  if (await prisma.artifact.count({ where: { ...family, NOT: { AND: visibility } } }))
+    throw new HiddenVersionError();
 }

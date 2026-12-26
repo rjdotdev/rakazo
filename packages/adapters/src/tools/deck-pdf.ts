@@ -26,7 +26,7 @@ export async function deckPdf(
   const folder = await mkdtemp(path.join(tmpdir(), "rakazo-deck-"));
   try {
     const drawing = {
-      hasGlyph: await installedGlyphs(),
+      hasGlyph: await installedGlyphs(":"),
       pictures: await smallerPictures(slides, pictures),
     };
     const drawn = slides.map((slide) => deckPageSvg(slide, drawing));

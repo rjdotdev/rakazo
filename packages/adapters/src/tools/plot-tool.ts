@@ -5,7 +5,7 @@ export * from "@rakazo/core/plot";
 
 /** Whether an installed font has a character; undefined on a server that cannot list its fonts. */
 export async function installedGlyphs(
-  fonts = ":",
+  fonts: string,
 ): Promise<((char: string) => boolean) | undefined> {
   const args = ["--format", "%{charset} ", fonts];
   const { stdout } = await promisify(execFile)("fc-list", args, { maxBuffer: 2 ** 26 }).catch(

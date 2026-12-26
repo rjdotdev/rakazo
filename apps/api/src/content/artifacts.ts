@@ -44,6 +44,7 @@ import { InboundAttachmentUnavailableError } from "../messaging/inbound-attachme
 import type { DownloadBudget } from "../messaging/intake/download-budget.js";
 import { lockPointUpload } from "../threads/point-chat.js";
 import {
+  assertSeesEveryVersion,
   lockedPrivateMember,
   privateMemberFor,
   sideUpload,
@@ -764,16 +765,6 @@ export async function listArtifactVersions(
   return rows.map(createdArtifact);
 }
 
-class HiddenVersionError extends ClientError {
-  constructor() {
-    super(
-      "FORBIDDEN",
-      "This file has a version from a bot you cannot see, so you cannot delete it.",
-    );
-    this.name = "HiddenVersionError";
-  }
-}
-
 type ArtifactMember = { id: string; storageKey: string; botId: string | null };
 
 // Delete each blob before its row, and the root only while it has no versions.
@@ -796,9 +787,7 @@ export async function deleteArtifactFamily(
     OR: [{ id: rootId }, { rootArtifactId: rootId }],
   } satisfies Prisma.ArtifactWhereInput;
   for (;;) {
-    // Another bot of a group can add a version, also while this deletes the others.
-    if (await deps.prisma.artifact.count({ where: { ...family, NOT: { AND: visibility } } }))
-      throw new HiddenVersionError();
+    await assertSeesEveryVersion(deps.prisma, family, visibility);
     const members = await deps.prisma.artifact.findMany({
       take: 2, // One child even if the root comes first. Recheck visibility after each removal.
       where: { ...family, AND: visibility },
