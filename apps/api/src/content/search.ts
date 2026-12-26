@@ -41,16 +41,16 @@ const MARK_TARGET = String.raw`\]\((?:phone:[^A-Za-z\s()"\\]|address:[^\s()"\\]|
 
 /**
  * Matches a stored message on the words people see, so marks neither fill the row limit nor
- * split a phrase. Dropping every "[" along with the marks is far cheaper than pairing brackets,
- * and `matchesSearchQuery` still decides. OFFSET 0 keeps Postgres from casting the blocks twice.
+ * split a phrase. Dropping every "[" and backslash along with the marks is far cheaper than pairing
+ * brackets, and `matchesSearchQuery` still decides. OFFSET 0 keeps Postgres from casting the blocks twice.
  */
 function plaintextMatch(query: string): Prisma.Sql {
   const holds = (text: string) => `%${escapeJsonSearchWildcards(text)}%`;
   return Prisma.sql`(
     SELECT CASE WHEN content LIKE '%](phone:%' OR content LIKE '%](event:%'
         OR content LIKE '%](address:%'
-      THEN replace(regexp_replace(content, ${MARK_TARGET}, '', 'g'), '[', '')
-        ILIKE ${holds(query.replaceAll("[", ""))}
+      THEN replace(replace(regexp_replace(content, ${MARK_TARGET}, '', 'g'), '[', ''), ${"\\\\"}, '')
+        ILIKE ${holds(query.replace(/[[\\]/g, ""))}
       ELSE content ILIKE ${holds(query)} END
     FROM (SELECT m.blocks::text AS content OFFSET 0) message)`;
 }
