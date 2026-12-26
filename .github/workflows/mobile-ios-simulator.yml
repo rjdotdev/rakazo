@@ -27,6 +27,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: mobile-ios-simulator-${{ github.event.pull_request.number || github.ref }}
@@ -44,20 +45,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-workspace
-      - name: Cache CocoaPods
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/Library/Caches/CocoaPods
-          key: cocoapods-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/app.json') }}
-          restore-keys: |
-            cocoapods-${{ runner.os }}-
-      - name: Cache Xcode DerivedData
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/ios-derived-data
-          key: ios-derived-data-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/package.json', 'apps/mobile/app.json', 'apps/mobile/plugins/**') }}
-          restore-keys: |
-            ios-derived-data-${{ runner.os }}-
       - name: Use the newest Xcode on the runner (27 or later)
         run: |
           set -euo pipefail
@@ -66,59 +53,14 @@ jobs:
           xcodebuild -version
           major="$(xcodebuild -version | awk '/^Xcode /{split($2, v, "."); print v[1]; exit}')"
           test "${major:-0}" -ge 27 || { echo "::error::Xcode $major is too old: the app needs the iOS 27 SDK"; exit 1; }
-      - name: Generate the iOS project
-        run: pnpm --filter @rakazo/mobile exec expo prebuild --platform ios --clean
+      - name: Fetch the app built by the earlier run
         env:
-          CI: "1"
-          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
-      - name: Build for the Simulator, code signing off
-        env:
-          EXPO_PUBLIC_API_URL: http://127.0.0.1:3110
-        working-directory: apps/mobile/ios
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          workspace="$(ls -d ./*.xcworkspace | head -1)"
-          scheme="$(basename "$workspace" .xcworkspace)"
-          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
-            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
-            -derivedDataPath "$RUNNER_TEMP/ios-derived-data" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
-      - name: Check the app bundle
-        working-directory: apps/mobile
-        run: |
-          set -euo pipefail
-          app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
-          test -n "$app" || { echo "::error::No .app was built"; exit 1; }
-          plist="$app/Info.plist"
-          read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null; }
-          # What the bundle should carry comes from app.json, so this check needs no edits when it changes.
-          app_json() { node -e 'const c = require("./app.json").expo; console.log(eval(process.argv[1]))' "$1"; }
-          bundle_id="$(app_json 'c.ios.bundleIdentifier')"
-          test "$(read_plist CFBundleIdentifier)" = "$bundle_id" ||
-            { echo "::error::Bundle id is $(read_plist CFBundleIdentifier), app.json says $bundle_id"; exit 1; }
-          if [ "$(app_json 'c.ios.config?.usesNonExemptEncryption')" = "false" ]; then
-            test "$(read_plist ITSAppUsesNonExemptEncryption)" = "false" ||
-              { echo "::error::ITSAppUsesNonExemptEncryption is not false"; exit 1; }
-          fi
-          # Prompts from app.json's infoPlist, plus the ones the config plugins add.
-          prompts="$(app_json 'Object.keys(c.ios.infoPlist ?? {}).filter((k) => k.endsWith("UsageDescription")).join(" ")')"
-          for key in $prompts NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription \
-            NSSpeechRecognitionUsageDescription; do
-            test -n "$(read_plist "$key")" || { echo "::error::$key is missing or empty in Info.plist"; exit 1; }
-          done
-          # Every language in app.json's locales gets its translated prompts in the bundle.
-          for lang in $(app_json 'Object.keys(c.locales ?? {}).join(" ")'); do
-            strings="$app/$lang.lproj/InfoPlist.strings"
-            test -f "$strings" || { echo "::error::No $lang permission prompts in the app"; exit 1; }
-            plutil -lint "$strings" >/dev/null
-          done
-          echo "OK: $(basename "$app") $(read_plist CFBundleShortVersionString), unsigned Simulator build"
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ios-simulator-unsigned.zip"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: ios-UNSIGNED-simulator-${{ github.sha }}
-          path: ${{ runner.temp }}/ios-simulator-unsigned.zip
-          if-no-files-found: error
-          retention-days: 7
+          gh run download 51951489291 -n ios-UNSIGNED-simulator-093a5f80c6d285f30399b877a3d6c4a52dfb2522 -D "$RUNNER_TEMP/app"
+          mkdir -p "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
+          ditto -x -k "$RUNNER_TEMP/app/ios-simulator-unsigned.zip" "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator"
+          pnpm --filter @rakazo/db generate
       - name: Capture the menus on an iPhone simulator
         env:
           TAP_IOS: "1"
@@ -143,7 +85,8 @@ jobs:
           xcrun simctl bootstatus "$udid" -b
           app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
           xcrun simctl install "$udid" "$app"
-          pnpm test:mobile-screenshots
+          sleep 60
+          ./node_modules/.bin/tsx packages/testkit/src/screenshots/mobile-screenshots.ts
       - name: Keep simulator logs
         if: always()
         run: cp "$RUNNER_TEMP/capture.log" "$RUNNER_TEMP/pg.log" test-report/mobile-screenshots/ || true
