@@ -1,9 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import { useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
 import type { EmailContext } from "@rakazo/contracts";
-import { answeredEmailText } from "@rakazo/core";
 import { typeScale } from "@rakazo/ui-tokens";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useMobileTokens } from "../../lib/native/native";
 import { openExternalUrl } from "../../lib/platform/open-url";
@@ -14,14 +13,8 @@ import { NativeSymbol } from "../native/native-symbol";
 export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext["answered"]> }) {
   const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
-  const [expanded, setExpanded] = useState(false);
-  const { subject, from, replyTo, date, link } = answered;
-  const quoted = answered.text ? answeredEmailText(answered.text, expanded) : undefined;
-  const sent = date
-    ? new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(date),
-      )
-    : undefined;
+  const { subject, from, replyTo, link } = answered;
+  const { expanded, toggle, quoted, sent } = useAnsweredEmail(answered, i18n.locale);
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
   const title = (
     <Text
@@ -54,9 +47,8 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
       ) : (
         title
       )}
-      {from || sent ? (
-        <Text style={caption}>{[from, sent].filter(Boolean).join(" · ")}</Text>
-      ) : null}
+      {from ? <Text style={caption}>{from}</Text> : null}
+      {sent ? <Text style={caption}>{sent}</Text> : null}
       {replyTo ? <Text style={caption}>{t`Replies go to ${replyTo}`}</Text> : null}
       {quoted ? <Text style={caption}>{quoted.text}</Text> : null}
       {quoted?.long ? (
@@ -65,7 +57,7 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
           prominence="quiet"
           size="compact"
           fill={false}
-          onPress={() => setExpanded(!expanded)}
+          onPress={toggle}
         />
       ) : null}
     </View>

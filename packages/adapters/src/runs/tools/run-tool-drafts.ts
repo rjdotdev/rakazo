@@ -4,6 +4,7 @@ import type { OutgoingDraftFile } from "@rakazo/contracts";
 import {
   connectorKindFromToolName,
   connectorToolApprovalIdentity,
+  deadlineSignal,
   isRecord,
   markHiddenCharacters,
   resolveActionApprovalForTools,
@@ -96,7 +97,7 @@ async function mailboxFacts(
       const context = await withAllowedConnections(prisma, ctx.context);
       return connector.emailContext!(
         { ...call.connectorCall, args: call.args },
-        { ...context, signal: AbortSignal.any([signal, AbortSignal.timeout(MAILBOX_READ_MS)]) },
+        { ...context, signal: deadlineSignal(MAILBOX_READ_MS, signal) },
         allows,
       );
     })(),

@@ -1,22 +1,15 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useAnsweredEmail } from "@rakazo/chat-ui/outgoing-draft";
 import type { EmailContext } from "@rakazo/contracts";
-import { answeredEmailText } from "@rakazo/core";
 import { Button, buttonVariants, cn } from "@rakazo/ui-web";
 import { ArrowUpRight } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
 
 /** The email a reply answers, as the person's mailbox has it. */
 export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext["answered"]> }) {
   const { i18n, t } = useLingui();
-  const [expanded, setExpanded] = useState(false);
-  const { subject, from, replyTo, date, link } = answered;
-  const quoted = answered.text ? answeredEmailText(answered.text, expanded) : undefined;
-  const sent = date
-    ? new Intl.DateTimeFormat(i18n.locale, { dateStyle: "medium", timeStyle: "short" }).format(
-        new Date(date),
-      )
-    : undefined;
+  const { subject, from, replyTo, link } = answered;
+  const { expanded, toggle, quoted, sent } = useAnsweredEmail(answered, i18n.locale);
   const title = subject ? t`In reply to ${subject}` : t`In an existing conversation`;
   return (
     <div className="mt-3 min-w-0 space-y-1 border-s border-border ps-3 text-body-sm text-muted-foreground">
@@ -36,9 +29,8 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
       ) : (
         <p className={subject ? "break-words font-medium text-foreground" : undefined}>{title}</p>
       )}
-      {from || sent ? (
-        <p className="break-words">{[from, sent].filter(Boolean).join(" · ")}</p>
-      ) : null}
+      {from ? <p className="break-words">{from}</p> : null}
+      {sent ? <p>{sent}</p> : null}
       {replyTo ? <p className="break-words">{t`Replies go to ${replyTo}`}</p> : null}
       {quoted ? (
         <p dir="auto" className="whitespace-pre-wrap break-words">
@@ -52,7 +44,7 @@ export function AnsweredEmail({ answered }: { answered: NonNullable<EmailContext
           size="sm"
           className="h-auto border-0 px-0"
           aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
+          onClick={toggle}
         >
           {expanded ? <Trans>See less</Trans> : <Trans>See more</Trans>}
         </Button>

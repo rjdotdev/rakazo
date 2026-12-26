@@ -1,10 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import { useOutgoingDraft } from "@rakazo/chat-ui/outgoing-draft";
 import type { MessageBlock } from "@rakazo/contracts";
-import {
-  outgoingDraftExtras,
-  outgoingDraftPresentation,
-  outgoingDraftSubmission,
-} from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import {
   outgoingDraftFailure,
@@ -42,27 +38,11 @@ export function OutgoingDraftCard({
   onAnswer: (answer: string, rpc: RpcClient) => Promise<unknown>;
   canAnswer: boolean;
 }) {
-  const draft = block.outgoingDraft!;
   const { i18n, t } = useLingui();
-  const [values, setValues] = useState(draft.values);
-  const [extras, setExtras] = useState(() => outgoingDraftExtras(draft));
   const answer = useSave({ save: onAnswer });
-  const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
-    block,
-    draft.values,
-    values,
-    canAnswer,
-    !answer.pending && !answer.error ? answer.input : undefined,
-  );
-  const open = status === "pending";
-  const { cc, bcc, signature } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
-  const submission = outgoingDraftSubmission(draft, values, extras);
-  const invalid = (key: "cc" | "bcc") =>
-    !outgoingDraftSubmission(draft, draft.values, {
-      ...outgoingDraftExtras(draft),
-      [key]: extras[key],
-    });
-  const sending = answer.pending && answer.input !== "deny";
+  const { draft, values, extras, status, shown, isEmail, isPost, isReply, open, ...edit } =
+    useOutgoingDraft(block, canAnswer, answer);
+  const { setValues, submission } = edit;
   const { emailContext } = block;
   const message = useRef<HTMLTextAreaElement>(null);
   const toLabel = t`To`;
@@ -130,26 +110,15 @@ export function OutgoingDraftCard({
             onChange={(to) => setValues({ ...values, to })}
           />
         )}
-        {cc || (open && draft.cc) ? (
+        {edit.copies.map(({ key, ...copy }) => (
           <AddressRow
-            label={t`Cc`}
+            key={key}
+            label={key === "cc" ? t`Cc` : t`Bcc`}
             open={open}
             isEmail
-            value={cc}
-            invalid={invalid("cc")}
-            onChange={(cc) => setExtras({ ...extras, cc })}
+            {...copy}
           />
-        ) : null}
-        {bcc || (open && draft.bcc) ? (
-          <AddressRow
-            label={t`Bcc`}
-            open={open}
-            isEmail
-            value={bcc}
-            invalid={invalid("bcc")}
-            onChange={(bcc) => setExtras({ ...extras, bcc })}
-          />
-        ) : null}
+        ))}
         <div className={isEmail ? "mt-3" : "mt-1"}>
           {open ? (
             <Textarea
@@ -167,7 +136,7 @@ export function OutgoingDraftCard({
             </p>
           )}
         </div>
-        {signature && (open || status === "inactive" || emailContext?.signature?.text) ? (
+        {edit.showsSignature ? (
           <EmailSignature signature={emailContext?.signature}>
             {open ? (
               <Button
@@ -176,7 +145,7 @@ export function OutgoingDraftCard({
                 size="sm"
                 className="underline underline-offset-4"
                 onClick={() => {
-                  setExtras({ ...extras, signature: false });
+                  edit.removeSignature();
                   message.current?.focus();
                 }}
               >
@@ -232,7 +201,7 @@ export function OutgoingDraftCard({
               disabled={answer.pending || !submission}
               onClick={() => submission && answer.run(submission)}
             >
-              {sending ? (
+              {edit.sending ? (
                 <>
                   <Spinner data-icon="inline-start" />
                   <Trans>Sending…</Trans>

@@ -21,7 +21,6 @@ import {
   collectLogIds,
   composioResultError,
   executeSessionKey,
-  expandComposioMultiExecute,
   isComposioEnabled,
   isNoAuthToolkitError,
   isNoManagedAuthError,
@@ -34,6 +33,7 @@ import {
   withRecoveryHint,
   withSharedAccessHint,
 } from "./composio-connector.js";
+import { expandComposioMultiExecute } from "./composio-multi-execute.js";
 import { composioTagsDeclareRead } from "./composio-reads.js";
 
 it("lists active accounts once for an owner-scoped identity lookup", async () => {

@@ -14,6 +14,7 @@
     "./in-person-meeting": "./src/in-person-meeting.ts",
     "./mermaid": "./src/mermaid.ts",
     "./model-discovery": "./src/use-compatible-model-discovery.ts",
+    "./outgoing-draft": "./src/use-outgoing-draft.ts",
     "./native": "./src/markdown.native.tsx",
     "./tool-question": "./src/use-tool-question.ts",
     "./page-comment": "./src/use-page-comment.ts",

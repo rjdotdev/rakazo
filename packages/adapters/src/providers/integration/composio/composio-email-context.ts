@@ -6,7 +6,7 @@ import { composioOutgoingDraft } from "./composio-batch.js";
 type Fields = Record<string, unknown>;
 
 /** How the connector reads the mailbox an email goes out from. */
-export interface ComposioMailbox {
+interface ComposioMailbox {
   signal: AbortSignal;
   /** Runs one of the app's own reads on the account the email uses. */
   read(tool: string, args: Fields): Promise<unknown>;

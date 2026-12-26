@@ -1,14 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
+import { useOutgoingDraft } from "@rakazo/chat-ui/outgoing-draft";
 import type { MessageBlock } from "@rakazo/contracts";
-import {
-  outgoingDraftExtras,
-  outgoingDraftPresentation,
-  outgoingDraftSubmission,
-} from "@rakazo/contracts";
 import { formatFileSize } from "@rakazo/core";
 import { outgoingDraftFailure, outgoingDraftStatus } from "@rakazo/i18n/outgoing-draft";
 import { typeScale } from "@rakazo/ui-tokens";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { MobileArtifactTarget } from "../../lib/artifacts/artifact-open";
 import { useMobileTokens } from "../../lib/native/native";
@@ -33,31 +28,19 @@ export function OutgoingDraftCard({
   target: MobileArtifactTarget;
   canAnswer: boolean;
 }) {
-  const draft = block.outgoingDraft!;
   const { i18n, t } = useLingui();
   const tokens = useMobileTokens();
   const readOnly = useThreadReadOnly();
-  const [values, setValues] = useState(draft.values);
-  const [extras, setExtras] = useState(() => outgoingDraftExtras(draft));
   const answer = useSave({
     save: (input: { runId: string; answer: string }, send) =>
       send("threads/answer", { ...target, messageId, ...input }),
   });
-  const { status, shown, isEmail, isPost, isReply } = outgoingDraftPresentation(
-    block,
-    draft.values,
-    values,
-    canAnswer && Boolean(runId) && !readOnly,
-    !answer.pending && !answer.error ? answer.input?.answer : undefined,
-  );
-  const open = status === "pending";
-  const { cc, bcc, signature } = block.status === "answered" ? outgoingDraftExtras(draft) : extras;
-  const submission = outgoingDraftSubmission(draft, values, extras);
-  const invalid = (key: "cc" | "bcc") =>
-    !outgoingDraftSubmission(draft, draft.values, {
-      ...outgoingDraftExtras(draft),
-      [key]: extras[key],
+  const { draft, values, status, shown, isEmail, isPost, isReply, open, ...edit } =
+    useOutgoingDraft(block, canAnswer && Boolean(runId) && !readOnly, {
+      ...answer,
+      input: answer.input?.answer,
     });
+  const { setValues, submission } = edit;
   const { emailContext } = block;
   const toLabel = t`To`;
   const caption = [typeScale.caption, { color: tokens.mutedForeground }];
@@ -129,28 +112,16 @@ export function OutgoingDraftCard({
           onChange={(to) => setValues({ ...values, to })}
         />
       )}
-      {cc || (open && draft.cc) ? (
+      {edit.copies.map(({ key, ...copy }) => (
         <AddressRow
-          label={t`Cc`}
+          key={key}
+          label={key === "cc" ? t`Cc` : t`Bcc`}
           open={open}
           editable={editable}
           isEmail
-          value={cc}
-          invalid={invalid("cc")}
-          onChange={(cc) => setExtras({ ...extras, cc })}
+          {...copy}
         />
-      ) : null}
-      {bcc || (open && draft.bcc) ? (
-        <AddressRow
-          label={t`Bcc`}
-          open={open}
-          editable={editable}
-          isEmail
-          value={bcc}
-          invalid={invalid("bcc")}
-          onChange={(bcc) => setExtras({ ...extras, bcc })}
-        />
-      ) : null}
+      ))}
       {open ? (
         <TextInput
           accessibilityLabel={t`Message`}
@@ -165,7 +136,7 @@ export function OutgoingDraftCard({
       ) : (
         <Text style={body}>{shown.body}</Text>
       )}
-      {signature && (open || status === "inactive" || emailContext?.signature?.text) ? (
+      {edit.showsSignature ? (
         <EmailSignature signature={emailContext?.signature}>
           {open ? (
             <NativeActionButton
@@ -174,7 +145,7 @@ export function OutgoingDraftCard({
               size="compact"
               fill={false}
               disabled={!editable}
-              onPress={() => setExtras({ ...extras, signature: false })}
+              onPress={edit.removeSignature}
             />
           ) : null}
         </EmailSignature>
@@ -196,7 +167,7 @@ export function OutgoingDraftCard({
           <NativeActionButton
             label={isPost ? t`Post` : t`Send`}
             fill={false}
-            busy={answer.pending && answer.input?.answer !== "deny"}
+            busy={edit.sending}
             disabled={answer.pending || !submission}
             onPress={() => submission && answer.run({ runId, answer: submission })}
           />
