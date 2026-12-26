@@ -24,6 +24,7 @@ export function usePageCitations(
 ) {
   const { t } = useLingui();
   const waiting = useDraftPageComments(draftKey);
+  const Pill = usePageCommentCode()?.PageCommentPill;
   const state = useSyncExternalStore(waiting?.subscribe ?? never, () => waiting?.get());
   const { citations: all = NONE, edits } = state ?? {};
   const quotes = all.filter(isPassage);
@@ -65,6 +66,8 @@ export function usePageCitations(
     remove: (index: number) => replace(quotes[index]!),
     clear: () => change(comments),
     comments,
+    /** Shows those comments above the message. */
+    Pill,
     held: (payload: string) => waiting?.held(payload) ?? false,
     appendTo: (text: string, pageId?: string) => waiting?.textWith(text, pageId) ?? text,
     sendArgs(imageHandling?: "file"): [imageHandling?: "file", pageEdit?: PageEditInput] {

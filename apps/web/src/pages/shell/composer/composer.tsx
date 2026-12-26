@@ -46,7 +46,6 @@ import {
 } from "../../../lib/composer/composer-draft";
 import { isFilePaste } from "../../../lib/composer/pending-attachments";
 import type { ArtifactTarget } from "../../../lib/pages/artifact-open";
-import { pageCommentCode } from "../../../lib/pages/page-comments";
 import { usePageSession } from "../../../lib/pages/pages";
 import { hasOpenDialog } from "../../../lib/platform/has-open-dialog";
 import { useEventListener } from "../../../lib/use-event-listener";
@@ -272,7 +271,6 @@ const ComposerBody = memo(function Composer({
   const onCall = useCallSession() !== null;
   const pageSession = usePageSession();
   const citations = usePageCitations(draftKey, pageSession, markEdited);
-  const PageCommentPill = pageCommentCode()?.PageCommentPill;
   const hasExtras =
     citations.waiting ||
     selectedSkills.length > 0 ||
@@ -818,8 +816,8 @@ const ComposerBody = memo(function Composer({
           data-testid="composer-field"
           className={`flex min-w-0 flex-wrap items-end gap-1.5 ${grid.field}`}
         >
-          {PageCommentPill ? (
-            <PageCommentPill draftKey={draftKey} disabled={Boolean(disabled || sending)} />
+          {citations.Pill ? (
+            <citations.Pill draftKey={draftKey} disabled={Boolean(disabled || sending)} />
           ) : null}
           {selectedSkills.map((selectedSkill) => (
             <ComposerChip
