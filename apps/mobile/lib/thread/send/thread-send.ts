@@ -124,7 +124,6 @@ export function useThreadSend({
     setReplyQuotes(NO_QUOTES);
     setQuoteTarget(null);
     replyPage.current = null;
-    setAttachmentNotice(null);
     setError(null);
   }, [threadKey, attachmentKey]);
 

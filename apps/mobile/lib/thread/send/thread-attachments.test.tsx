@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 
+import { i18n } from "@lingui/core";
+import { generateMessageId } from "@lingui/message-utils/generateMessageId";
 import { deferred } from "@rakazo/core/test-async";
 import { act, Suspense, startTransition, use, useLayoutEffect } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { files as disk, failing } from "../../composer/composer-disk.test-support";
 import {
   releaseIncomingShareFiles,
   retryIncomingShare,
@@ -20,6 +23,7 @@ const fileDrop = vi.hoisted(() => ({
     | undefined
     | ((drop: { files: unknown[]; skipped: Array<{ name: string; reason: string }> }) => void),
 }));
+vi.mock("../../api/api", () => ({ currentApiBase: () => "https://example.test" }));
 vi.mock("../../api/session", () => ({
   registerSessionDiskCache: (clear: () => void) => sessionCaches.push(clear),
 }));
@@ -154,6 +158,188 @@ it("counts a read that settles before the next render against the attachment lim
   ]);
   // Before the fix there was no notice at all.
   expect(attachments.attachmentNotice).toBe("Skipped d2.txt (max 4 attachments)");
+});
+
+function attachText(text: string): boolean {
+  let added = false;
+  act(() => {
+    added = attachments.attachText(text);
+  });
+  return added;
+}
+
+it("attaches text up to the limit and says when it cannot", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxAttachmentsPerMessage: 1 }} />));
+  expect(attachText("naïve")).toBe(true);
+  expect(attachments.activePendingAttachments).toMatchObject([
+    { name: "pasted-text.txt", mimeType: "text/plain", contentBase64: "bmHDr3Zl" },
+  ]);
+  expect(attachText("more")).toBe(false);
+  expect(attachments.activePendingAttachments).toHaveLength(1);
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt");
+});
+
+it("gives an unsent pasted document back once after the app was closed", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-1" };
+  function restart(threadKey = scope.threadKey) {
+    unmount();
+    for (const clear of sessionCaches) clear();
+    mount(<Probe botId="a" draftScope={{ ...scope, threadKey }} />);
+  }
+  mount(<Probe botId="a" draftScope={scope} />);
+  expect(attachText("long text")).toBe(true);
+  act(() =>
+    attachments.setPendingAttachments((current) => [
+      ...current,
+      attachment("photo", scope.threadKey),
+    ]),
+  );
+  const [pasted] = attachments.activePendingAttachments;
+
+  restart("bot:a:thread-2");
+  expect(attachments.activePendingAttachments).toEqual([]);
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([pasted]);
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([pasted]);
+
+  // Sending and removing both take it out of the list.
+  act(() => attachments.setPendingAttachments([]));
+  restart();
+  expect(attachments.activePendingAttachments).toEqual([]);
+  expect([...disk.keys()].filter((path) => path.includes("pasted"))).toEqual([]);
+});
+
+it("saves a pasted document again only when it changed or could not be saved", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-3" };
+  const saved = () => [...disk.keys()].filter((path) => path.includes("pasted"));
+  mount(<Probe botId="a" draftScope={scope} />);
+  attachText("long text");
+  const [path] = saved();
+  const write = vi.spyOn(disk, "set");
+  act(() =>
+    attachments.setPendingAttachments((current) => [
+      ...current,
+      attachment("photo", scope.threadKey),
+    ]),
+  );
+  const [pasted, photo] = attachments.activePendingAttachments;
+  act(() => attachments.moveAttachment(photo!.id, pasted!.id));
+  expect(attachments.activePendingAttachments).toEqual([photo, pasted]);
+  act(() => attachments.setPendingAttachments([pasted!]));
+  expect(write).not.toHaveBeenCalled();
+  write.mockRestore();
+  expect(saved()).toEqual([path]);
+
+  failing.remove = path!;
+  act(() => attachments.setPendingAttachments([]));
+  failing.remove = "";
+  expect(saved()).toEqual([path]);
+  act(() => attachments.setPendingAttachments([photo!]));
+  expect(saved()).toEqual([]);
+});
+
+it("saves a pasted document again after the same chat, open twice, removed it", () => {
+  const scope = { apiBase: "https://example.test", userId: "user-9", threadKey: "bot:a:thread-4" };
+  const saved = () => [...disk.keys()].filter((path) => path.includes("pasted"));
+  mount(<Probe botId="a" draftScope={scope} />);
+  attachText("long text");
+  const first = attachments;
+  const second = createRoot(document.createElement("div"));
+  act(() => second.render(<Probe botId="a" draftScope={scope} />));
+  act(() => attachments.setPendingAttachments([]));
+  expect(saved()).toEqual([]);
+
+  act(() =>
+    first.setPendingAttachments((current) => [...current, attachment("photo", scope.threadKey)]),
+  );
+  expect(saved()).toHaveLength(1);
+  act(() => second.unmount());
+});
+
+it("refuses oversized text without encoding all of it", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  const encode = vi.spyOn(TextEncoder.prototype, "encode");
+  const base64 = vi.spyOn(Buffer, "from");
+  for (const text of ["x".repeat(1_000), "éé"]) {
+    expect(attachText(text)).toBe(false);
+    expect(attachments.attachmentNotice).toContain("Kept in the message: pasted-text.txt");
+  }
+  expect(encode.mock.calls).toEqual([["xxxx"], ["éé"]]);
+  expect(base64).not.toHaveBeenCalled();
+  encode.mockRestore();
+  base64.mockRestore();
+  expect(attachText("aé")).toBe(true);
+});
+
+it("drops the notice about kept text once the message empties, but not one about files", async () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  attachText("too long");
+  expect(attachments.attachmentNotice).toContain("Kept in the message");
+  act(() => attachments.messageEmptied());
+  expect(attachments.attachmentNotice).toBeNull();
+
+  vi.mocked(pickDocuments).mockResolvedValueOnce({
+    attachments: [],
+    skipped: [{ name: "big.zip", reason: "over 25 MB" }],
+  });
+  await act(async () => attachments.attachFrom("file"));
+  act(() => attachments.messageEmptied());
+  expect(attachments.attachmentNotice).toContain("Skipped");
+});
+
+it("says in the person's language why an early paste was kept", () => {
+  i18n.load("de", {
+    [generateMessageId("{name} (chat still loading)")]: [["name"], " (Chat lädt noch)"],
+  });
+  i18n.activate("de");
+  onTestFinished(() => i18n.activate("en"));
+  act(() => root.render(<Probe botId="bot-a" />));
+  act(() => attachments.keepEarlyPaste());
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt (Chat lädt noch)");
+});
+
+it("keeps the notice about an early paste when the bot's chat has loaded, not in another chat", () => {
+  const show = (botId: string, threadKey: string) =>
+    act(() => root.render(<Probe botId={botId} draftScope={scopes[threadKey]} />));
+  const scope = { apiBase: "https://example.test", userId: "user-10" };
+  const scopes = Object.fromEntries(
+    ["bot:a", "bot:a:thread-1", "bot:b"].map((threadKey) => [threadKey, { ...scope, threadKey }]),
+  );
+  show("a", "bot:a");
+  act(() => attachments.keepEarlyPaste());
+  const notice = "Kept in the message: pasted-text.txt (chat still loading)";
+  expect(attachments.attachmentNotice).toBe(notice);
+  show("a", "bot:a:thread-1");
+  expect(attachments.attachmentNotice).toBe(notice);
+  show("b", "bot:b");
+  expect(attachments.attachmentNotice).toBeNull();
+});
+
+it("refuses text over the size limit", () => {
+  act(() => root.render(<Probe botId="bot-a" uploadConfig={{ maxUploadSizeBytes: 3 }} />));
+  expect(attachText("four")).toBe(false);
+  expect(attachments.attachmentNotice).toContain("pasted-text.txt");
+});
+
+it("moves an attachment without disturbing another chat's", () => {
+  act(() => root.render(<Probe botId="bot-a" />));
+  act(() =>
+    attachments.setPendingAttachments([
+      attachment("one", "bot-a"),
+      attachment("other", "bot-b"),
+      attachment("two", "bot-a"),
+      attachment("three", "bot-a"),
+    ]),
+  );
+  const order = () => attachments.activePendingAttachments.map(({ id }) => id);
+  act(() => attachments.moveAttachment("one", "three"));
+  expect(order()).toEqual(["two", "three", "one"]);
+  act(() => attachments.moveAttachment("one", "two"));
+  expect(order()).toEqual(["one", "two", "three"]);
+  act(() => attachments.moveAttachment("one", "removed"));
+  expect(order()).toEqual(["one", "two", "three"]);
+  expect(attachments.pendingAttachments).toHaveLength(4);
 });
 
 it("never lands a file picked in a bot's shared chat in its private chat", async () => {
