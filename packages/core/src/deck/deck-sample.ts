@@ -29,6 +29,8 @@ type Pen = {
   pictures: Record<string, DeckPicture>;
   /** Collects what a line was to show and does not. */
   missing: Set<string>;
+  /** Whether the program that draws this has color. */
+  emoji: boolean;
 };
 
 /**
@@ -46,14 +48,29 @@ export function deckSampleSvg(
   const missing = new Set<string>();
   const drawn = slides.map(
     (slide, index) =>
-      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})">${drawSlide(slide, { hasGlyph, pictures, missing })}</g>`,
+      `<g transform="translate(0 ${GAP + index * (SLIDE.h + GAP)})">${drawSlide(slide, { hasGlyph, pictures, missing, emoji: false }, "#D5D9E0")}</g>`,
   );
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}" height="${height}" font-family="${FONTS}">${drawn.join("")}<text x="${SLIDE.w / 2}" y="${height - 40}" text-anchor="middle" font-size="56" font-weight="bold" fill="#1B2430">${escapeXml(name)}</text></svg>`;
   return { svg, missing: [...missing] };
 }
 
-function drawSlide({ background, rtl, shapes }: PlacedSlide, pen: Omit<Pen, "rtl">): string {
-  const ground = `<rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="#D5D9E0"/>`;
+/** One slide as an SVG, a page of the PDF, and what it was to show and does not. */
+export function deckPageSvg(
+  slide: PlacedSlide,
+  { hasGlyph = latinGlyph, pictures = {} }: Partial<Pick<Pen, "hasGlyph" | "pictures">>,
+): { svg: string; missing: string[] } {
+  const missing = new Set<string>();
+  const drawn = drawSlide(slide, { hasGlyph, pictures, missing, emoji: true });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SLIDE.w}pt" height="${SLIDE.h}pt" viewBox="0 0 ${SLIDE.w} ${SLIDE.h}" font-family="${FONTS}">${drawn}</svg>`;
+  return { svg, missing: [...missing] };
+}
+
+function drawSlide(
+  { background, rtl, shapes }: PlacedSlide,
+  pen: Omit<Pen, "rtl">,
+  edge = "none",
+): string {
+  const ground = `<rect width="${SLIDE.w}" height="${SLIDE.h}" fill="#${background}" stroke="${edge}"/>`;
   return ground + shapes.map((shape) => drawShape(shape, { ...pen, rtl })).join("");
 }
 
@@ -68,15 +85,17 @@ function drawLine(
   base: number,
   size: number,
   { bold = false, serif, color, side }: DisplayFace & { color: string; side: Side },
-  { rtl, hasGlyph, missing }: Pen,
+  { rtl, hasGlyph, missing, emoji }: Pen,
 ): string {
-  const line = words
-    .replace(EMOJI, (sign) => {
-      if (!COLORED.test(sign) && hasGlyph(sign)) return sign;
-      missing.add(sign);
-      return "";
-    })
-    .trim();
+  const line = emoji
+    ? words
+    : words
+        .replace(EMOJI, (sign) => {
+          if (!COLORED.test(sign) && hasGlyph(sign)) return sign;
+          missing.add(sign);
+          return "";
+        })
+        .trim();
   const width = textWidth(line || words, size, bold);
   // Joiners and the like show nothing, so no font needs them.
   const unknown = Array.from(line).filter(
