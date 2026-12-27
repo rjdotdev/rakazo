@@ -108,9 +108,10 @@ async function entriesIn(tx: Prisma.TransactionClient, session: Session) {
   };
 }
 
-/** Whether an entry's last choices have reached the session it is booked on. */
-export const hasChoices = (bookedFor: unknown, connectionId: string, eventId: string) =>
-  entryId(connectionId, eventId) in Object(bookedFor);
+/** An entry's last choices, once they have reached the session it is booked on. */
+export function choicesOf(bookedFor: unknown, connectionId: string, eventId: string) {
+  return SessionSchema.shape.bookedFor.parse(bookedFor ?? {})[entryId(connectionId, eventId)];
+}
 
 function link(session: Session, entry: string, others: string[]) {
   const record = session.bookedFor[entry];
@@ -136,7 +137,7 @@ export async function bringChoices(tx: Prisma.TransactionClient, spaceId: string
     select: { botId: true, activeKey: true, bookedFor: true },
   });
   for (const { leaving, eventId, connection } of await bookingsOf(tx, id)) {
-    if (leaving || hasChoices(bookedFor, connection.id, eventId)) continue;
+    if (leaving || choicesOf(bookedFor, connection.id, eventId)) continue;
     const place = { botId, eventId, key: activeKey ?? "" };
     await carryChoices(tx, { ...connection, spaceId }, place, { id });
   }

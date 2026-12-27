@@ -1,10 +1,11 @@
 import type { MeetingCalendarEvent, MeetingCalendarProvider } from "@rakazo/adapter-kit";
+import { MeetingAudienceSchema } from "@rakazo/contracts";
 import type { HeldLease, Prisma, PrismaClient } from "@rakazo/db";
 import { assertLeaseHeld } from "@rakazo/db";
 import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
-import { hasChoices } from "./calendar-choices.js";
+import { choicesOf } from "./calendar-choices.js";
 import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarReservation, CalendarRule } from "./calendar-rules.js";
 import {
@@ -110,7 +111,7 @@ export function bookingChanged(
     previous.shareTranscript !== shareTranscript ||
     previous.seriesId !== seriesId ||
     previous.withdrawn ||
-    !hasChoices(session?.bookedFor, previous.connectionId, id)
+    !choicesOf(session?.bookedFor, previous.connectionId, id)
   );
 }
 
@@ -143,13 +144,21 @@ export async function reconcileBookingOwner(
   await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${sessionId} FOR UPDATE`;
   const session = await tx.meetingSession.findFirst({
     where: { id: sessionId, status: "scheduled", receivedAt: null },
-    select: { userId: true, spaceId: true, speechChoice: true, cameraOff: true },
+    select: {
+      userId: true,
+      spaceId: true,
+      speechChoice: true,
+      cameraOff: true,
+      bookedFor: true,
+    },
   });
   if (!session) return syncScheduledTranscriptSharing(tx, sessionId);
   const remaining = await tx.meetingCalendarBooking.findMany({
     where: { sessionId },
     orderBy: [{ connectionId: "asc" }, { eventId: "asc" }],
     select: {
+      connectionId: true,
+      eventId: true,
       linked: true,
       configDigest: true,
       connection: { select: { userId: true, spaceId: true, disconnecting: true } },
@@ -172,13 +181,22 @@ export async function reconcileBookingOwner(
     )
     .map(({ connection }) => ({ userId: connection.userId }));
   // An owner whose booking is being sent again keeps the meeting and its choices.
-  const owns = remaining.some(
+  const owned = remaining.filter(
     ({ configDigest, connection }) =>
       configDigest !== pendingRemovalDigest &&
       !connection.disconnecting &&
       connection.userId === session.userId,
   );
-  if (owns) return syncScheduledTranscriptSharing(tx, sessionId);
+  if (owned.length) {
+    const accepted = owned.some(({ connectionId, eventId }) => {
+      const speech = choicesOf(session.bookedFor, connectionId, eventId)?.speech;
+      return speech?.audience && speech.by === session.userId;
+    });
+    // Leave to speak goes with the event it was given for.
+    if (!accepted && MeetingAudienceSchema.safeParse(session.speechChoice).success)
+      await tx.meetingSession.update({ where: { id: sessionId }, data: { speechChoice: null } });
+    return syncScheduledTranscriptSharing(tx, sessionId);
+  }
   const members = await tx.spaceMember.findMany({
     where: {
       spaceId: session.spaceId,

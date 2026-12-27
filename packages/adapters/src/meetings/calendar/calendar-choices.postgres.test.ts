@@ -97,9 +97,13 @@ class Rules {
         this.met.add([copy, other].sort().join());
   }
 
-  /** Another member who takes over a call has not allowed anything yet. */
-  handOver(call: Call, owner: Member) {
-    if (call.owner !== owner) Object.assign(call, { owner, allowed: false });
+  /** Leave to speak goes with the entry it was given for, and never to another owner. */
+  settle(call: Call, owner: Member) {
+    call.owner = owner;
+    call.allowed &&= this.in(call).some((copy) => {
+      const word = this.said.get(copy);
+      return copy[0] === owner && word && !word.silent && word.by === owner;
+    });
   }
 
   private in = (call: Call) => COPIES.filter((copy) => this.on.get(copy) === call);
@@ -240,7 +244,7 @@ async function openSpace(prisma: PrismaClient) {
         }
         for (const session of sessions) {
           const call = rules.calls.get(session.id);
-          if (call) rules.handOver(call, session.userId === users.A ? "A" : "B");
+          if (call) rules.settle(call, session.userId === users.A ? "A" : "B");
         }
       }
       // What that server booked gets its choices from the next step.
@@ -400,6 +404,18 @@ postgres("choices carried between bookings (PostgreSQL)", () => {
           "AQ",
           "book AP, allow AP, book AQ, move Q, sync A",
           "unanswered",
+        ],
+        [
+          "leave to speak, after the event it was given for has left the call",
+          "AQ",
+          "book AP, allow AP, book AQ, skip AP",
+          "unanswered",
+        ],
+        [
+          "leave to speak given while both events were in the call",
+          "AQ",
+          "book AP, book AQ, allow AP, skip AP",
+          "allowed",
         ],
         [
           "a mute, after the previous release moved the booking",
