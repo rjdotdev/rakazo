@@ -16,6 +16,58 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
  */
 const MODELS = [
   {
+    name: "routine-tick",
+    tla: "routine-tick.tla",
+    cfg: "routine-tick.cfg",
+    minDistinctStates: 56,
+    mutations: [
+      {
+        name: "skip-watch-comparison",
+        replace: ["SkipWatch = FALSE", "SkipWatch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleCommit",
+      },
+      {
+        name: "skip-occurrence-comparison",
+        replace: ["SkipDue = FALSE", "SkipDue = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "SingleClaim",
+      },
+      {
+        name: "ignore-concurrent-edit",
+        replace: ["SkipVersion = FALSE", "SkipVersion = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleEdit",
+      },
+    ],
+  },
+  {
+    name: "routine-lifecycle",
+    tla: "routine-lifecycle.tla",
+    cfg: "routine-lifecycle.cfg",
+    minDistinctStates: 25,
+    mutations: [
+      {
+        name: "exclude-only-space-events",
+        replace: ["EventOnlyGuard = FALSE", "EventOnlyGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoDeletionWithSubscriptions",
+      },
+      {
+        name: "skip-active-run-guard",
+        replace: ["SkipRunGuard = FALSE", "SkipRunGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoDeletionWithActiveRuns",
+      },
+      {
+        name: "skip-cron-guard",
+        replace: ["SkipCronGuard = FALSE", "SkipCronGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "PreserveRescheduledRoutine",
+      },
+    ],
+  },
+  {
     name: "outbox",
     tla: "outbox.tla",
     cfg: "outbox.cfg",
@@ -114,6 +166,44 @@ const MODELS = [
         replace: ["SkipExpiredTakeover = FALSE", "SkipExpiredTakeover = TRUE"],
         expectedStatus: "liveness-violation",
         expectedViolation: "EventualCompletion",
+      },
+    ],
+  },
+  {
+    name: "inbox-cache",
+    tla: "inbox-cache.tla",
+    cfg: "inbox-cache.cfg",
+    minDistinctStates: 1000,
+    mutations: [
+      {
+        name: "skip-sign-out-epoch-bump",
+        replace: ["SkipSignOutEpochBump = FALSE", "SkipSignOutEpochBump = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutDataInMemory",
+      },
+      {
+        name: "skip-disk-write-epoch-guard",
+        replace: ["SkipDiskWriteEpochGuard = FALSE", "SkipDiskWriteEpochGuard = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoSignedOutDataOnDisk",
+      },
+      {
+        name: "allow-disk-overwrite-live",
+        replace: ["AllowDiskOverwriteLive = FALSE", "AllowDiskOverwriteLive = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoStaleOverwrite",
+      },
+      {
+        name: "clear-cache-on-account-switch",
+        replace: ["ClearCacheOnAccountSwitch = FALSE", "ClearCacheOnAccountSwitch = TRUE"],
+        expectedStatus: "invariant-violation",
+        expectedViolation: "NoRegressionToLoading",
+      },
+      {
+        name: "skip-background-revalidate",
+        replace: ["SkipBackgroundRevalidate = FALSE", "SkipBackgroundRevalidate = TRUE"],
+        expectedStatus: "liveness-violation",
+        expectedViolation: "EventuallyLive",
       },
     ],
   },

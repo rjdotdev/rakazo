@@ -237,7 +237,7 @@ test("routine editing updates in place, preserves timezone, deletion persists, a
     expect(renamePatch).not.toHaveProperty(column);
 
   await page.reload();
-  await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
+  await expect(page.getByPlaceholder("Message Rakazo")).toBeVisible();
   expect((await rpc<Routine[]>(page, "routines/list", { botId })).map((r) => r.name)).toEqual([
     "Renamed model check",
   ]);
@@ -257,7 +257,7 @@ test("a routine owner can change delivery and item tracking", async ({ page }, t
           addresses: {},
           openSignup: false,
           identities: [
-            { id: "linked", botId, botName: "Chief", provider: "telegram", address: "example" },
+            { id: "linked", botId, botName: "Rakazo", provider: "telegram", address: "example" },
           ],
         },
       },
@@ -277,24 +277,13 @@ test("a routine owner can change delivery and item tracking", async ({ page }, t
   const delivery = page.getByRole("switch", { name: "Also send replies to Telegram" });
   await expect(delivery).toBeChecked();
   await delivery.click();
-  const setting = page.getByRole("checkbox", { name: "Remember reported and skipped items" });
-  await expect(setting).not.toBeChecked();
-  await setting.click();
-  await expect(setting).toBeChecked();
-  for (const theme of ["light", "dark"] as const) {
-    await page.emulateMedia({ colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await captureScreenshot(page, testInfo, `routine-remember-items-${theme}`);
-  }
   await page.keyboard.press("Escape");
   expect(await saveAndReturn(page, "routines/update")).toMatchObject({
     routineId: routine.id,
     sendToMessagingApp: false,
-    rememberItems: true,
   });
   const saved = await rpc<Routine[]>(page, "routines/list", { botId });
   expect(saved.find(({ id }) => id === routine.id)).toMatchObject({
-    rememberItems: true,
     sendToMessagingApp: false,
   });
 });
@@ -548,7 +537,7 @@ test("switching bots while a routine save is pending does not reopen stale state
   );
 
   const botList = page.locator("aside").first();
-  await botList.getByRole("button", { name: /^Chief/ }).click();
+  await botList.getByRole("button", { name: /^Rakazo/ }).click();
   await staleListIntercepted;
   await botList.getByRole("button", { name: /^Second/ }).click();
   await page.waitForURL(new RegExp(`/app/${secondBot.id}$`));

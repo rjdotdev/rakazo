@@ -10,6 +10,8 @@ import { ComputerBusyError, provisionComputer } from "../computers/computer-life
 import { InstalledConnectorProvider } from "../integrations/installed-connectors.js";
 import { McpEventRequestError } from "../mcp/events/event-protocol.js";
 import { protectedComputerLifecycleRefusal } from "../providers/computer/desktop/desktop-command-guard.js";
+import { DesktopSandboxProvider } from "../providers/computer/desktop/desktop-sandbox.js";
+import { refreshSkillCopies, skillFolder } from "../runs/tools/skill-install.js";
 import { accountVault, fakeAuditLog, fakeDatabase } from "../secrets/bot-secrets.test-support.js";
 import type { RoutineWatchTickDeps } from "./routine-watch.js";
 import {
@@ -238,6 +240,8 @@ describe("tickRoutineWatch", () => {
       },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
+    const leasePrisma = fakeWatchLeasePrisma({ id: "computer-1", scope: "team" });
+    Object.assign(tx, leasePrisma);
     const deps = {
       prisma: {
         routine: { updateMany, findUnique: async () => ({ id: "routine-1" }) },
@@ -258,6 +262,7 @@ describe("tickRoutineWatch", () => {
             computer: { id: "computer-1", scope: "team", kind: "vm" },
           })),
         },
+        ...leasePrisma,
         $transaction: vi.fn(async (fn: (client: unknown) => unknown) => fn(tx)),
       },
       events: { notify: vi.fn(async () => undefined) },
@@ -437,7 +442,15 @@ describe("tickRoutineWatch", () => {
     expect(await tickRoutineWatch(deps, routine, target, scheduledAt)).toEqual({ run: false });
     expect(updateMany).toHaveBeenCalledOnce();
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: {
+        id: routine.id,
+        userId: routine.userId,
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: {
         nextRunAt: expect.any(Date),
         watchState: {
@@ -564,7 +577,15 @@ describe("tickRoutineWatch", () => {
     });
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: routine.id, userId: "user-1", active: true, nextRunAt: scheduledAt },
+        where: {
+          id: routine.id,
+          userId: "user-1",
+          active: true,
+          nextRunAt: scheduledAt,
+          watch: { equals: expect.any(Object) },
+          spaceId: expect.any(String),
+          botId: expect.any(String),
+        },
       }),
     );
   });
@@ -732,7 +753,18 @@ describe("tickRoutineWatch", () => {
     vi.mocked(deps.prisma.$transaction).mockImplementation(async (fn) =>
       (fn as (client: unknown) => unknown)({
         $queryRaw: vi.fn(async () => [{ id: "bot-1" }]),
-        computer: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => own) },
+        computer: {
+          findUnique: vi.fn(async () => null),
+          findUniqueOrThrow: vi.fn(async () => ({
+            id: own.id,
+            scope: own.scope,
+            maintenanceId: null,
+            state: "running",
+            updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+          })),
+          upsert: vi.fn(async () => own),
+        },
+        computerExecutionLease: deps.prisma.computerExecutionLease,
       }),
     );
     vi.mocked(provisionComputer).mockRejectedValueOnce(new ComputerBusyError());
@@ -841,7 +873,15 @@ describe("tickRoutineWatch", () => {
       detail: "brain_changed failed: 401 unauthorized",
     };
     expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
+      where: {
+        id: routine.id,
+        userId: routine.userId,
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date), watchState: retrying },
     });
     const retry = (updateMany.mock.calls[0] as unknown as [{ data: { nextRunAt: Date } }])[0].data
@@ -980,6 +1020,7 @@ describe("tickRoutineWatch on a computer", () => {
       vault?: ReturnType<typeof fakeDatabase>;
       secretStore?: { load(ciphertext: string, recordId: string): Promise<string> };
       shell?: { platform: string; shell: string; home: string };
+      findSkills?: () => Promise<unknown[]>;
     },
   ) {
     const findUnique = vi.fn(async (): Promise<{ id: string } | null> => ({ id: "routine-1" }));
@@ -1003,15 +1044,19 @@ describe("tickRoutineWatch on a computer", () => {
       yield { type: "exit", code: exec.code ?? 0 };
     });
     const environment = options?.shell ? vi.fn(async () => options.shell) : undefined;
+    const leasePrisma = fakeWatchLeasePrisma(computer);
+    Object.assign(tx, leasePrisma);
     const deps = {
       prisma: {
         routine: { updateMany, findUnique },
+        agentSkill: { findMany: options?.findSkills ?? (async () => []) },
         bot: {
           findUnique: vi.fn(async () => ({
             id: "bot-1",
             computer,
           })),
         },
+        ...leasePrisma,
         $transaction: vi.fn(async (fn: (client: unknown) => unknown) => fn(tx)),
         ...(options?.vault
           ? {
@@ -1129,6 +1174,79 @@ describe("tickRoutineWatch on a computer", () => {
         expect.any(Function),
       );
   });
+
+  it("brings copied skills up to date before the check, and says so when it cannot", async () => {
+    const findSkills = vi.fn(async (): Promise<unknown[]> => {
+      expect(execute).not.toHaveBeenCalled();
+      throw new Error("database gone");
+    });
+    const { deps, routine, execute } = setupComputer(
+      { kind: "command", command: "report" },
+      { stdout: "new" },
+      undefined,
+      { findSkills },
+    );
+    const tick = await tickRoutineWatch(deps, routine, target, scheduledAt);
+    expect(findSkills).toHaveBeenCalledOnce();
+    expect(tick).toMatchObject({
+      run: true,
+      note: expect.stringMatching(/new[\s\S]*may be out of date/),
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "leaves unlisted skill files to be told to the next command when its check is quiet",
+    async () => {
+      const sandbox = new DesktopSandboxProvider();
+      const home = await sandbox.provision({ botId: "quiet-check", homePath: "" }, {} as never);
+      onTestFinished(() => sandbox.destroy(home, {} as never));
+      const skill = { id: "s1", name: "Pulse", content: "Run it.", files: {}, install: null };
+      const folder = skillFolder(skill);
+      const put = (file: string, text: string) =>
+        sandbox.writeFile(home, {
+          path: `${folder}/${file}`,
+          content: new TextEncoder().encode(text),
+        });
+      await put(".rakazo-skill", "pending");
+      await put("scripts/old.sh", "old");
+      const agentSkill = {
+        findMany: async () => [{ ...skill, updatedAt: NOW }],
+        findFirst: async () => skill,
+      };
+      const watch = { kind: "command", command: "echo same" };
+      const { deps, routine } = setupComputer(
+        watch,
+        {},
+        {
+          id: "computer-1",
+          scope: "dedicated",
+          kind: "desktop",
+        },
+      );
+      Object.assign(deps.prisma, { agentSkill });
+      Object.assign(deps, { sandbox });
+      vi.mocked(provisionComputer).mockResolvedValueOnce({ ...home });
+      const check = await tickRoutineWatch(
+        deps,
+        { ...routine, watchState: null },
+        target,
+        scheduledAt,
+      );
+      expect(check).toEqual({ run: false });
+      const stamp = await sandbox.readFile(home, `${folder}/.rakazo-skill`);
+      expect(JSON.parse(new TextDecoder().decode(stamp))).toMatchObject({ incomplete: true });
+      const notice = await refreshSkillCopies({
+        prisma: deps.prisma,
+        sandbox,
+        computer: { ...home },
+        mode: "dedicated",
+        botId: "bot-1",
+        owner: routine,
+        context: { signal: new AbortController().signal } as never,
+      });
+      expect(notice).toContain('"scripts/old.sh"');
+    },
+  );
 
   it("does not trigger on a provider's partial output even with a successful exit", async () => {
     const { deps, routine, execute } = setupComputer({ kind: "command", command: "report" });
@@ -1638,7 +1756,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();
@@ -1693,7 +1819,15 @@ describe("tickRoutineWatch on a computer", () => {
     expect(provisionComputer).not.toHaveBeenCalled();
     expect(messages).toEqual([]);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "routine-1", userId: "user-1", active: true, nextRunAt: scheduledAt },
+      where: {
+        id: "routine-1",
+        userId: "user-1",
+        active: true,
+        nextRunAt: scheduledAt,
+        watch: { equals: expect.any(Object) },
+        spaceId: expect.any(String),
+        botId: expect.any(String),
+      },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(deps.jobs.enqueue).toHaveBeenCalled();
@@ -2710,3 +2844,127 @@ describe("overlapping tracked identities", () => {
     expect(readItems([list[0]], ["id", "modifiedTime"]).fingerprint).not.toBe(before.fingerprint);
   });
 });
+
+type WatchLeaseRow = {
+  computerId: string;
+  botId: string;
+  runId: string;
+  fence: number;
+  expiresAt: Date;
+};
+
+/** In-memory computer + lease tables so watch checks can take a real execution lease. */
+function fakeWatchLeasePrisma(computer: { id: string; scope: string; kind?: string }) {
+  const leases: WatchLeaseRow[] = [];
+  const row = {
+    id: computer.id,
+    scope: computer.scope,
+    kind: computer.kind ?? "vm",
+    maintenanceId: null,
+    state: "running",
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  };
+  return {
+    computer: {
+      findUniqueOrThrow: vi.fn(async () => ({ ...row })),
+    },
+    computerExecutionLease: {
+      updateManyAndReturn: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            computerId: string;
+            botId: string;
+            OR: Array<{ expiresAt?: { lt: Date }; runId?: string }>;
+          };
+          data: { runId: string; expiresAt: Date; fence: { increment: number } };
+        }) => {
+          const held = leases.find(
+            (lease) => lease.computerId === where.computerId && lease.botId === where.botId,
+          );
+          if (!held) return [];
+          const reclaim = where.OR.some((clause) => {
+            if (clause.expiresAt?.lt) return held.expiresAt < clause.expiresAt.lt;
+            if (clause.runId) return held.runId === clause.runId;
+            return false;
+          });
+          if (!reclaim) return [];
+          held.runId = data.runId;
+          held.expiresAt = data.expiresAt;
+          held.fence += data.fence.increment;
+          return [{ fence: held.fence }];
+        },
+      ),
+      create: vi.fn(
+        async ({
+          data,
+        }: {
+          data: {
+            computerId: string;
+            botId: string;
+            runId: string;
+            fence: number;
+            expiresAt: Date;
+          };
+        }) => {
+          if (
+            leases.some(
+              (lease) => lease.computerId === data.computerId && lease.botId === data.botId,
+            )
+          )
+            throw Object.assign(new Error("unique"), { code: "P2002" });
+          leases.push({ ...data });
+          return { fence: data.fence };
+        },
+      ),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: {
+            computerId?: string;
+            botId?: string;
+            runId?: string;
+            fence?: number;
+            expiresAt?: { gt?: Date } | Date;
+          };
+          data: { expiresAt: Date };
+        }) => {
+          let count = 0;
+          for (const lease of leases) {
+            if (where.computerId && lease.computerId !== where.computerId) continue;
+            if (where.botId && lease.botId !== where.botId) continue;
+            if (where.runId && lease.runId !== where.runId) continue;
+            if (where.fence !== undefined && lease.fence !== where.fence) continue;
+            if (where.expiresAt instanceof Date) {
+              if (lease.expiresAt.getTime() !== where.expiresAt.getTime()) continue;
+            } else if (where.expiresAt?.gt && !(lease.expiresAt > where.expiresAt.gt)) continue;
+            lease.expiresAt = data.expiresAt;
+            count += 1;
+          }
+          return { count };
+        },
+      ),
+      findMany: vi.fn(
+        async ({ where }: { where: { computerId: string; expiresAt: { gt: Date } } }) =>
+          leases
+            .filter(
+              (lease) =>
+                lease.computerId === where.computerId && lease.expiresAt > where.expiresAt.gt,
+            )
+            .map((lease) => ({ runId: lease.runId, fence: lease.fence })),
+      ),
+      findUnique: vi.fn(
+        async ({ where }: { where: { computerId_botId: { computerId: string; botId: string } } }) =>
+          leases.find(
+            (lease) =>
+              lease.computerId === where.computerId_botId.computerId &&
+              lease.botId === where.computerId_botId.botId,
+          ) ?? null,
+      ),
+    },
+  };
+}

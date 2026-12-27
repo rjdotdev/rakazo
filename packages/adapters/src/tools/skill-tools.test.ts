@@ -1,5 +1,7 @@
 import { buildSkillMd, formatSkillsCatalogInstruction, parseSkillMd } from "@rakazo/core";
+import { flush } from "@rakazo/core/test-async";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { taskTools } from "../runs/tools/run-tools-tasks.js";
 import { builtinAgentTools } from "./builtin.tool-definition.js";
 import { BUILTIN_AGENT_SKILLS } from "./builtin-skills.prompt.js";
 import {
@@ -52,8 +54,15 @@ function makePrisma(
         organizationId: "org-1",
         organization: { allowPersonalPlugins: true, members: [{ id: "member" }] },
       })),
+      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
+        where.id.in.map((id) => ({ id })),
+      ),
     },
     agentSkill: {
+      findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const row = store.find((item) => item.id === where.id);
+        return row ? { ...row, availableIn: [] } : null;
+      }),
       findMany: vi.fn(async ({ where }: { where?: Scope } = {}) =>
         store.filter((row) => !where || inScope(row, where)).map((row) => ({ ...row })),
       ),
@@ -143,7 +152,7 @@ function makePrisma(
       ),
     },
     $executeRaw: vi.fn(async () => 0),
-    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "test" }]),
+    $queryRaw: vi.fn(async () => [{ bypass: null, key: null, login: "test", edits: [] }]),
     _store: store,
     _routines: routines,
   };
@@ -152,7 +161,7 @@ function makePrisma(
   });
 }
 
-const owner = { spaceId: "ws-1", userId: "user-1" };
+const owner = { spaceId: "ws-1", userId: "user-1", botId: "bot-1", botName: "Bot" };
 
 describe("skill tools", () => {
   it.each(["recipe-한글", "recipe-café"])(
@@ -808,5 +817,39 @@ describe("skill tools", () => {
         file: "templates/report.md",
       }),
     ).toMatchObject({ ok: true, removed: "templates/report.md" });
+  });
+
+  it("signals a capabilities change for each skill a bot writes, and none it was refused", async () => {
+    const publishSpaceChange = vi.fn(async () => undefined);
+    const ctx = {
+      deps: { prisma, events: { publishSpaceChange } },
+      run: owner,
+      bot: { id: "bot-1", name: "Bot" },
+    };
+    const signals = async (args: Record<string, unknown>) => {
+      publishSpaceChange.mockClear();
+      const call = { args: { name: "triage", ...args }, finish: async (result: unknown) => result };
+      const result = await taskTools.skill_manage!(ctx as never, call as never);
+      await flush();
+      return { ok: !("error" in (result as object)), published: publishSpaceChange.mock.calls };
+    };
+    const file = "references/a.md";
+    for (const args of [
+      { action: "create", description: "Triage issues", body: "One" },
+      { action: "update", body: "Two" },
+      { action: "patch", old_string: "Two", new_string: "Three" },
+      { action: "write_file", file, file_content: "a" },
+      { action: "patch", file, old_string: "a", new_string: "b" },
+      { action: "remove_file", file },
+    ])
+      expect(await signals(args)).toEqual({
+        ok: true,
+        published: [[owner.spaceId, "capabilities"]],
+      });
+    for (const args of [
+      { action: "patch", old_string: "Missing", new_string: "x" },
+      { action: "remove_file", file },
+    ])
+      expect(await signals(args)).toEqual({ ok: false, published: [] });
   });
 });
