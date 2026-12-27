@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { MeetingJoinRequest } from "@rakazo/adapter-kit";
 import type { PrismaClient } from "@rakazo/db";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { RecallCalendarEmulator } from "../../providers/meeting/recall/calendar-emulator.js";
 import { changeMeetingControls } from "../meeting-controls.js";
 import { MeetingCalendarService } from "./calendar-service.js";
@@ -17,7 +17,12 @@ type Copy = `${Member}${Meeting}`;
 type Step =
   | `${"book" | "skip" | "mute" | "allow" | "hide" | "show"} ${Copy}`
   | `move ${Meeting}`
-  | `sync ${Member}`;
+  | `sync ${Member}`
+  /** The same by a server of the previous release, which knows nothing of choices. */
+  | `old ${Member}`
+  /** The provider fails once: at reading a calendar, or at taking a bot out of a meeting. */
+  | "fail list"
+  | "fail unschedule";
 /** What was last said for one calendar entry: silence, or its end with the leave of `by`. */
 type Word = { silent: boolean; by?: Member; at: number };
 type Call = { id: string; slot: number; owner: Member; silent: boolean; allowed: boolean };
@@ -125,6 +130,14 @@ async function openSpace(prisma: PrismaClient) {
     now: () => now,
   } as unknown as ConstructorParameters<typeof MeetingCalendarService>[0]);
   const events = createThreadEvents(prisma);
+  const failOnce = {
+    list: () =>
+      vi.spyOn(emulator.provider, "listEvents").mockImplementationOnce(() => {
+        throw new Error("Fixture");
+      }),
+    unschedule: () =>
+      vi.spyOn(emulator.provider, "unschedule").mockRejectedValueOnce(new Error("Fixture")),
+  };
   const connections = {} as Record<Member, string>;
   const ids = {} as Record<Copy, string>;
   const place = (meeting: Meeting, slot: number) => {
@@ -134,6 +147,25 @@ async function openSpace(prisma: PrismaClient) {
         start_time: start.toISOString(),
         end_time: new Date(start.getTime() + 1_800_000).toISOString(),
       });
+  };
+
+  const oldSync = async (member: Member) => {
+    const read = () =>
+      runAsSystem("read the calls", () => prisma.meetingSession.findMany({ where: { spaceId } }));
+    const before = new Map((await read()).map((session) => [session.id, session]));
+    await service.sync(connections[member]);
+    for (const { id } of await read()) {
+      const known = before.get(id);
+      const data = {
+        bookedFor: known?.bookedFor ?? {},
+        bookedKey: known?.bookedKey ?? null,
+        speechChoice: known?.speechChoice ?? null,
+        cameraOff: known?.cameraOff ?? null,
+      };
+      await runAsSystem("book with the previous release", () =>
+        prisma.meetingSession.update({ where: { id }, data }),
+      );
+    }
   };
 
   /** Runs the steps and compares every call after each one. */
@@ -164,6 +196,10 @@ async function openSpace(prisma: PrismaClient) {
         place(target as Meeting, slots[target as Meeting]);
         continue;
       }
+      if (action === "fail") {
+        failOnce[target as keyof typeof failOnce]();
+        continue;
+      }
       if (["mute", "allow", "hide", "show"].includes(action)) {
         const silent = action === "mute" || action === "hide";
         const both = action === "mute" || action === "allow";
@@ -177,6 +213,7 @@ async function openSpace(prisma: PrismaClient) {
         if (both) speech.choose(copy, silent);
         camera.choose(copy, silent);
       } else if (action === "sync") await service.sync(connections[member]);
+      else if (action === "old") await oldSync(target as Member);
       else
         await runAsTenant(owner(member), () =>
           service.updateSelection(
@@ -194,7 +231,9 @@ async function openSpace(prisma: PrismaClient) {
       }));
       for (const rules of [speech, camera]) {
         for (const entry of COPIES) {
-          const id = bookings.find(({ eventId }) => eventId === ids[entry])?.sessionId;
+          const id = bookings.find(
+            ({ eventId, linked }) => linked && eventId === ids[entry],
+          )?.sessionId;
           if (!id) rules.on.delete(entry);
           else if (rules.on.get(entry)?.id !== id)
             rules.book(entry, id, slots[entry[1] as Meeting], slots);
@@ -204,9 +243,12 @@ async function openSpace(prisma: PrismaClient) {
           if (call) rules.handOver(call, session.userId === users.A ? "A" : "B");
         }
       }
+      // What that server booked gets its choices from the next step.
+      if (action === "old") continue;
       for (const { id, silent, allowed } of new Set(speech.on.values())) {
         const { speechChoice, cameraOff } = sessions.find((session) => session.id === id)!;
-        expect({ speechChoice, cameraOff }, steps.slice(0, index + 1).join(", ")).toEqual({
+        const actual = { speechChoice, cameraOff: Boolean(cameraOff) };
+        expect(actual, steps.slice(0, index + 1).join(", ")).toEqual({
           speechChoice: silent ? "muted" : allowed ? "external" : null,
           cameraOff: camera.calls.get(id)!.silent,
         });
@@ -359,15 +401,44 @@ postgres("choices carried between bookings (PostgreSQL)", () => {
           "book AP, allow AP, book AQ, move Q, sync A",
           "unanswered",
         ],
+        [
+          "a mute, after the previous release moved the booking",
+          "AP",
+          "book AP, mute AP, move P, old A, sync A",
+          "muted",
+        ],
+        [
+          "a mute, after the camera was hidden where the previous release booked",
+          "AP",
+          "book AP, mute AP, move P, old A, hide AP",
+          "muted",
+        ],
+        [
+          "leave to speak where the previous release booked, after an older mute",
+          "AP",
+          "book AP, mute AP, move P, old A, allow AP",
+          "allowed",
+        ],
       ] as const)
         expect([what, await ending(copy, steps)]).toEqual([what, state]);
 
-      // The random ids of its two sessions decided whether this one kept the mute.
-      const moved =
-        "book AP, book AQ, mute AQ, move Q, book BQ, skip AQ, allow AP, move P, book AQ".split(
-          ", ",
-        );
-      for (let time = 0; time < 12; time += 1) await spaces[0]!.run(moved as Step[]);
+      // In each of these an entry once had records on two sessions, and their random ids decided
+      // which one counted.
+      for (const [copy, steps] of [
+        ["AQ", "book AP, book AQ, mute AQ, move Q, book BQ, skip AQ, allow AP, move P, book AQ"],
+        ["AP", "book AP, allow AP, move P, old A, mute AP, move P, sync A"],
+        ["AP", "book AP, move P, old A, sync A, mute AP, move P, sync A"],
+        // Picked for the other member's call and skipped again, while the provider fails.
+        ...["unschedule", "list"].map(
+          (call) =>
+            [
+              "AP",
+              `book AP, mute AP, skip AP, move P, book BP, fail list, book AP, fail ${call}, skip AP, allow BP, sync A, skip BP, book AP`,
+            ] as const,
+        ),
+      ] as const)
+        for (let time = 0; time < 12; time += 1)
+          expect([steps, await ending(copy, steps)]).toEqual([steps, "muted"]);
 
       const remaining = orders();
       await Promise.all(

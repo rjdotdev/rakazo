@@ -494,7 +494,13 @@ export class MeetingCalendarService {
               if (previous) {
                 const prior = await prisma.meetingSession.findFirst({
                   where: { id: previous.sessionId },
-                  select: { botId: true, activeKey: true, closedAt: true, status: true },
+                  select: {
+                    botId: true,
+                    activeKey: true,
+                    closedAt: true,
+                    status: true,
+                    bookedFor: true,
+                  },
                 });
                 // Only cancellation of this bot's own session overrides its selection.
                 if (prior?.botId === bot.id && (prior.closedAt || prior.status === "leaving")) {
@@ -511,7 +517,7 @@ export class MeetingCalendarService {
                 const kept = prior?.activeKey === key && previous.linked;
                 const sent = kept ? compare(previous.configDigest) : "changed";
                 if (sent === "same") {
-                  if (bookingChanged(previous, reservation, rule, event))
+                  if (bookingChanged(previous, prior, reservation, rule, event))
                     await this.reserve(
                       connection,
                       event,

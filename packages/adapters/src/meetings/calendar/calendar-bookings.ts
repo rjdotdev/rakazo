@@ -4,6 +4,7 @@ import { assertLeaseHeld } from "@rakazo/db";
 import { keptMeetingControls } from "../meeting-controls.js";
 import type { MeetingService } from "../meeting-service.js";
 import { meetingUtcDayStart } from "../meeting-service.js";
+import { hasChoices } from "./calendar-choices.js";
 import { releaseSessionBooking } from "./calendar-release.js";
 import type { CalendarReservation, CalendarRule } from "./calendar-rules.js";
 import {
@@ -90,14 +91,16 @@ export async function syncScheduledTranscriptSharing(
 
 export function bookingChanged(
   previous: ReturnType<typeof invitedAudience> & {
+    connectionId: string;
     configDigest: string;
     shareTranscript: boolean;
     seriesId: string | null;
     withdrawn: boolean;
   },
+  session: { bookedFor: Prisma.JsonValue } | null,
   { audience, configDigest }: CalendarReservation,
   { shareTranscript }: { shareTranscript: boolean },
-  { seriesId }: MeetingCalendarEvent,
+  { id, seriesId }: MeetingCalendarEvent,
 ) {
   const { internalMeeting, largeMeeting } = audience;
   return (
@@ -106,7 +109,8 @@ export function bookingChanged(
     previous.configDigest !== configDigest ||
     previous.shareTranscript !== shareTranscript ||
     previous.seriesId !== seriesId ||
-    previous.withdrawn
+    previous.withdrawn ||
+    !hasChoices(session?.bookedFor, previous.connectionId, id)
   );
 }
 

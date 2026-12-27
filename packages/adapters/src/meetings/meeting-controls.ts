@@ -3,7 +3,7 @@ import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { meetingSpeech } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import { runAsSystem, runAsSystemInTransaction, withTransactionRetry } from "@rakazo/db";
-import { recordChoice } from "./calendar/calendar-choices.js";
+import { bringChoices, recordChoice } from "./calendar/calendar-choices.js";
 
 type Owner = Pick<Actor, "spaceId" | "userId">;
 
@@ -76,15 +76,21 @@ export async function changeMeetingControls(
   // A calendar sync may lock both bookings in the other order.
   const changed = await withTransactionRetry(() =>
     prisma.$transaction(async (tx) => {
+      const where = {
+        id,
+        ...controllable(owner),
+        // Every page obeys a mute, because the server refuses the next words.
+        ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
+          OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
+        }),
+      };
+      // What was said earlier comes first, so that this change is the last word.
+      if (await tx.meetingSession.count({ where }))
+        await runAsSystemInTransaction(tx, "bring earlier choices to this booking", () =>
+          bringChoices(tx, owner.spaceId, id),
+        );
       const { count } = await tx.meetingSession.updateMany({
-        where: {
-          id,
-          ...controllable(owner),
-          // Every page obeys a mute, because the server refuses the next words.
-          ...((change.speech !== "muted" || change.cameraOff !== undefined) && {
-            OR: [{ cameraOff: { not: null } }, { status: "scheduled" }],
-          }),
-        },
+        where,
         data: { speechChoice: change.speech, cameraOff: change.cameraOff },
       });
       if (count)

@@ -3,16 +3,19 @@ import type { MeetingControlChange } from "@rakazo/contracts";
 import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { Prisma } from "@rakazo/db";
 import { z } from "zod";
-import { attachedDigest, calendarLink, meetingBookingKey } from "./calendar-rules.js";
+import { calendarLink, meetingBookingKey, pendingRemovalDigest } from "./calendar-rules.js";
 
 /**
  * How a meeting's mute, hidden camera and leave to speak reach its next booking.
  *
  * Every calendar entry has one record of the last choice made for it, on the session it was last
- * booked on (`MeetingSession.bookedFor`).
+ * booked on (`MeetingSession.bookedFor`). Only `carryChoices` puts a record on a session, and it
+ * takes it from the last one. An entry is in a call once its record is there: a server of the
+ * previous release books without it, and a pick is attached to a call before it is booked.
  *
  * 1. A choice counts for every entry in that call. A mute also counts for the entries that once
- *    shared a call with one of them, wherever they are booked now.
+ *    shared a call with one of them, wherever they are booked now. An entry that is leaving the call
+ *    hears only the mute.
  * 2. When an entry is booked, a later last word at the same link and time counts too: a mute from
  *    any entry, an unmute only from one that once shared a call with it.
  * 3. Leave to speak stays with its own entry and with the owner who gave it.
@@ -83,19 +86,31 @@ function save(tx: Prisma.TransactionClient, session: Session, silenced: Words = 
   });
 }
 
-/**
- * The entries in a session's call. One booked by the previous release gets its record here. One that
- * is only attached still has its record where it was last booked.
- */
-async function entriesIn(tx: Prisma.TransactionClient, session: Session) {
+/** Every booking of a call. One that was skipped or waits for its removal is `leaving`. */
+async function bookingsOf(tx: Prisma.TransactionClient, sessionId: string) {
   const bookings = await tx.meetingCalendarBooking.findMany({
-    where: { sessionId: session.id, configDigest: { not: attachedDigest } },
-    select: { connectionId: true, eventId: true },
+    where: { sessionId },
+    include: { connection: { select: { userId: true } } },
   });
-  const entries = bookings.map(({ connectionId, eventId }) => entryId(connectionId, eventId));
-  for (const entry of entries) link(session, entry, entries);
-  return entries;
+  return bookings.map(({ withdrawn, configDigest, connectionId, eventId, connection }) => ({
+    entry: entryId(connectionId, eventId),
+    leaving: withdrawn || configDigest === pendingRemovalDigest,
+    eventId,
+    connection: { id: connectionId, userId: connection.userId },
+  }));
 }
+
+async function entriesIn(tx: Prisma.TransactionClient, session: Session) {
+  const here = (await bookingsOf(tx, session.id)).filter(({ entry }) => session.bookedFor[entry]);
+  return {
+    all: here.map(({ entry }) => entry),
+    staying: here.flatMap(({ entry, leaving }) => (leaving ? [] : entry)),
+  };
+}
+
+/** Whether an entry's last choices have reached the session it is booked on. */
+export const hasChoices = (bookedFor: unknown, connectionId: string, eventId: string) =>
+  entryId(connectionId, eventId) in Object(bookedFor);
 
 function link(session: Session, entry: string, others: string[]) {
   const record = session.bookedFor[entry];
@@ -113,6 +128,20 @@ function tell(session: Session, entries: string[], words: Words) {
   }
 }
 
+/** Brings the choices of entries that are booked on this session but whose record is not here yet. */
+export async function bringChoices(tx: Prisma.TransactionClient, spaceId: string, id: string) {
+  await tx.$queryRaw`SELECT id FROM meeting_sessions WHERE id = ${id} FOR UPDATE`;
+  const { botId, activeKey, bookedFor } = await tx.meetingSession.findUniqueOrThrow({
+    where: { id },
+    select: { botId: true, activeKey: true, bookedFor: true },
+  });
+  for (const { leaving, eventId, connection } of await bookingsOf(tx, id)) {
+    if (leaving || hasChoices(bookedFor, connection.id, eventId)) continue;
+    const place = { botId, eventId, key: activeKey ?? "" };
+    await carryChoices(tx, { ...connection, spaceId }, place, { id });
+  }
+}
+
 /** Records what a session's owner chose, and passes a mute on to where its meeting is now. */
 export async function recordChoice(
   tx: Prisma.TransactionClient,
@@ -126,9 +155,10 @@ export async function recordChoice(
   });
   const scope = { spaceId, botId };
   const [session] = await lockSessions(tx, scope, Prisma.sql`id = ${id}`);
-  const booked = session ? await entriesIn(tx, session) : [];
+  if (!session) return;
+  const { all, staying } = await entriesIn(tx, session);
   // A pasted link has no calendar entry and is never booked again.
-  if (!session || !booked.length) return;
+  if (!all.length) return;
   const said = { by: userId, at: Date.now() };
   const audience = speech === "muted" ? undefined : speech;
   const words: Words = {
@@ -136,16 +166,16 @@ export async function recordChoice(
     ...(cameraOff !== undefined && { camera: { ...said, silent: cameraOff } }),
   };
   const silent = silentOnly(words);
-  const sharers = booked.flatMap((entry) => session.bookedFor[entry]?.with ?? []);
-  tell(session, sharers, silent);
-  tell(session, booked, words);
+  const sharers = staying.flatMap((entry) => session.bookedFor[entry]?.with ?? []);
+  tell(session, [...all, ...sharers], silent);
+  tell(session, staying, words);
   await save(tx, session);
   if (!Object.keys(silent).length || !sharers.length) return;
   for (const other of await lockSessions(tx, scope, recordsOf(sharers))) {
     if (other.id === id) continue;
     const there = await entriesIn(tx, other);
-    const live = other.open && there.some((entry) => sharers.includes(entry));
-    tell(other, live ? [...there, ...sharers] : sharers, silent);
+    const live = other.open && there.staying.some((entry) => sharers.includes(entry));
+    tell(other, live ? [...there.all, ...sharers] : sharers, silent);
     await save(tx, other, live ? silent : {});
   }
 }
@@ -175,7 +205,7 @@ export async function carryChoices(
   const last = sessions.find(({ bookedFor }) => bookedFor[entry]);
   const own = last?.bookedFor[entry];
   const call = sessions.find(({ id }) => id === existing?.id);
-  const booked = call ? await entriesIn(tx, call) : [];
+  const booked = call ? (await entriesIn(tx, call)).all : [];
   // One of this calendar's events can be listed at another time by now without being booked there.
   const moved = events
     .filter((event) => {
