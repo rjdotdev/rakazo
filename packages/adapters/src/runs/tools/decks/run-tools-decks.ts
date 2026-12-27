@@ -14,18 +14,18 @@ import { readDeckFile, writeDeckFile } from "@rakazo/core/deck/deck-file";
 import { deckSampleSvg } from "@rakazo/core/deck/deck-sample";
 import { artifactHistory, conversationRunsWhere } from "@rakazo/db";
 import { z } from "zod";
-import { NewerVersionError } from "../../storage/thread-artifacts.js";
-import { MAKE_DECK_TOOL, MakeDeckInput } from "../../tools/builtin-decks.tool-definition.js";
-import { deckPdf } from "../../tools/deck-pdf.js";
-import { installedGlyphs, plotSvgToPng } from "../../tools/plot-tool.js";
-import type { RunContext } from "../assembly/run-context.js";
-import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
-import { artifactGroupId, postFile, settledByOtherAttempt } from "./run-tools-files.js";
+import { NewerVersionError } from "../../../storage/thread-artifacts.js";
+import { MAKE_DECK_TOOL, MakeDeckInput } from "../../../tools/builtin-decks.tool-definition.js";
+import { deckPdf } from "../../../tools/deck-pdf.js";
+import { installedGlyphs, plotSvgToPng } from "../../../tools/plot-tool.js";
+import type { RunContext } from "../../assembly/run-context.js";
+import type { ToolCall, ToolHandlers } from "../run-tool-gate.js";
+import { artifactGroupId, postFile, settledByOtherAttempt } from "../run-tools-files.js";
 import {
   parsePageImageSources,
   preparePageImages,
   reachableFiles,
-} from "./run-tools-page-images.js";
+} from "../run-tools-page-images.js";
 
 /** Slides a sample shows of each style. */
 const SAMPLE_SLIDES = 2;

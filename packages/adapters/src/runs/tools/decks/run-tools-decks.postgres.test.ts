@@ -14,13 +14,13 @@ import {
 } from "@rakazo/db";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { LocalArtifactStore } from "../../storage/artifacts.js";
-import { attachWorkspaceFileToThread } from "../../storage/thread-artifacts.js";
-import { returnHelperOutcome } from "../../tasks/background-helpers.js";
-import type { RunContext } from "../assembly/run-context.js";
-import { withRunLease } from "../assembly/run-messages.js";
-import type { ExecutorDeps } from "../executor/executor-deps.js";
-import type { ToolCall } from "./run-tool-gate.js";
+import { LocalArtifactStore } from "../../../storage/artifacts.js";
+import { attachWorkspaceFileToThread } from "../../../storage/thread-artifacts.js";
+import { returnHelperOutcome } from "../../../tasks/background-helpers.js";
+import type { RunContext } from "../../assembly/run-context.js";
+import { withRunLease } from "../../assembly/run-messages.js";
+import type { ExecutorDeps } from "../../executor/executor-deps.js";
+import type { ToolCall } from "../run-tool-gate.js";
 import { deckTools } from "./run-tools-decks.js";
 
 const postgres =
