@@ -64,6 +64,7 @@ import {
 import { routineTimerScheduledFor } from "../../routines/routine-coalescing.js";
 import { routineRunUsesOwnerComputer } from "../../routines/routine-owner-computer.js";
 import { routineTaskInstructions } from "../../routines/routine-watch.js";
+import { isPersonalCheckIn, PROACTIVE_PREFIX } from "../../routines/strategic-initiative.js";
 import {
   LEGACY_HISTORY_WINDOW_SIZE,
   MAX_COMPACTED_SUMMARY_CHARS,
@@ -187,15 +188,17 @@ export const ROUTINE_EARLIER_RESULTS = 2;
 
 /**
  * How much of the chat a run reads. A routine that runs in its chat reads all of it; one that runs
- * alongside reads its latest messages and its own earlier results. A creation intro, a check-in
- * and a meeting recap read none.
+ * alongside and personal checks read recent owner turns and earlier results. Creation intros,
+ * other check-ins and meeting recaps read none.
  */
 export function runHistoryReach(run: {
   trigger: string;
+  clientNonce?: string | null;
   routine?: { inChat: boolean } | null;
 }): HistoryReach {
   if (run.trigger === "created" || run.trigger === MEETING_RECAP_TRIGGER) return "none";
   if (run.trigger !== "routine") return "all";
+  if (isPersonalCheckIn(run)) return "recent";
   if (!run.routine) return "none";
   return run.routine.inChat ? "all" : "recent";
 }
@@ -279,15 +282,20 @@ export async function loadRunRecords(
         : unknownChannelSourceId
           ? { sourceMessageId: unknownChannelSourceId }
           : undefined;
-  const historyRoutine =
-    run.trigger === "routine" && run.routineId
-      ? {
-          routineId: run.routineId,
-          // Keep recent owner decisions visible even when scheduled reports fill the window.
-          ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
-          earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
-        }
+  const personalCheck = isPersonalCheckIn(run);
+  const historySource = personalCheck
+    ? { personalPrefix: PROACTIVE_PREFIX }
+    : run.trigger === "routine" && run.routineId
+      ? { routineId: run.routineId }
       : undefined;
+  const historyRoutine = historySource
+    ? {
+        ...historySource,
+        // Keep recent owner decisions visible even when scheduled reports fill the window.
+        ownerMessages: historyReach === "recent" ? ROUTINE_RECENT_MESSAGES : 0,
+        earlierResults: historyReach === "recent" ? ROUTINE_EARLIER_RESULTS : 0,
+      }
+    : undefined;
   const messagesPromise = threadPromise.then((loadedThread) =>
     parts.timing.measure("history_load", () =>
       measureContentRead(parts.timing.historyRead, async () => {
@@ -503,9 +511,18 @@ export async function loadRunRecords(
       : Promise.resolve(null),
     privateMemberOfRun(deps.prisma, run, thread),
   ]);
-  const memberComputer = privateMemberUserId
-    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
-    : undefined;
+  const personalCheckAllowed =
+    personalCheck &&
+    bot.proactiveEnabled &&
+    bot.primaryForUserId === run.userId &&
+    !bot.archivedAt &&
+    isPrivateBot(bot) &&
+    bot.userId === run.userId &&
+    privateMemberUserId === run.userId;
+  const memberComputer =
+    privateMemberUserId && !personalCheck
+      ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+      : undefined;
   const businessChat =
     !privateMemberUserId &&
     !isPrivateBot(bot) &&
@@ -517,6 +534,7 @@ export async function loadRunRecords(
     : false;
   return {
     sourceMessage,
+    personalCheckAllowed,
     privateMemberUserId,
     // A private bot's shared computer is off for every chat (a private chat gets its member's
     // own), and a Business chat stays off any computer another Space member can reach. A recap
@@ -546,8 +564,11 @@ export async function loadRunRecords(
     contextStrategy,
     peerMessage,
     task,
-    storedConnections: storedConnections.filter((row) =>
-      spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
+    storedConnections: storedConnections.filter(
+      (row) =>
+        (!personalCheck ||
+          (personalCheckAllowed && row.status === "connected" && !row.organizationId)) &&
+        spaceToolAllowed(policy.allowedTools, [spaceToolKey("app", row.provider)]),
     ),
     main,
     mainRole,
@@ -613,7 +634,7 @@ export async function connectRun(
   if (!nonOwnerMessagingRun) {
     const composioRows = personalComposioConnections(storedConnections);
     let liveSlugs: string[] = [];
-    if (needsLivePluginSync(composioRows)) {
+    if (!isPersonalCheckIn(run) && needsLivePluginSync(composioRows)) {
       const listing = await parts.timing.measure("live_plugins", () =>
         loadLivePlugins(deps.listConnectedPlugins, run.userId),
       );
