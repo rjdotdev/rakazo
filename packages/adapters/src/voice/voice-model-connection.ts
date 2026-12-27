@@ -82,7 +82,7 @@ export async function resolveSpeechConnection(
 ) {
   const provider = OPENAI_COMPATIBLE_PROVIDER_ID;
   if (!modelProviderAllowed(modelProviderAllowlist(), provider))
-    throw new VoiceAccountError(undefined, MODEL_PROVIDER_NOT_ALLOWED_ERROR);
+    throw new VoiceAccountError(undefined, MODEL_PROVIDER_NOT_ALLOWED_ERROR, true);
   const credential = await findModelCredentialById(deps.prisma, scope, credentialId, provider);
   const row =
     credential &&
@@ -96,7 +96,11 @@ export async function resolveSpeechConnection(
     model?.kind !== "openai_compatible" ||
     (endpoint !== undefined && normalizeOpenAiCompatibleBaseUrl(model.baseUrl) !== endpoint)
   )
-    throw new VoiceAccountError(undefined, "Choose the speech server again in Voice settings.");
+    throw new VoiceAccountError(
+      undefined,
+      "Choose the speech server again in Voice settings.",
+      true,
+    );
   const apiKey = serializeOpenAiCompatibleVoiceSecret(
     { baseUrl: model.baseUrl, apiKey: model.apiKey, headers: model.headers, ttsModel },
     undefined,

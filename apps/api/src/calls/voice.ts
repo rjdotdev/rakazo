@@ -363,6 +363,8 @@ export async function withVoiceConnection<T>(
     throw new VoiceAccountError(
       undefined,
       `Couldn't use the ${name} connection from Models. Try again.`,
+      // Such as a private address this server does not allow.
+      error instanceof ConnectionSetupError,
     );
   }
 }

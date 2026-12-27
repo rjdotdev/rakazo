@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { JobPublisher, MeetingProvider } from "@rakazo/adapter-kit";
-import { InMemoryRealtimeFanout, MeetingService } from "@rakazo/adapters";
+import {
+  EncryptedSecretStore,
+  InMemoryRealtimeFanout,
+  MeetingService,
+  modelConnectionVoiceSecret,
+} from "@rakazo/adapters";
 import { configuredMeetingMedia, MEETING_MEDIA_PATH } from "@rakazo/adapters/meeting-media";
 import { createDb, createThreadEvents, runAsSystem, runAsTenant } from "@rakazo/db";
 import { Hono } from "hono";
@@ -34,8 +39,10 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
       liveVoice: true,
       buildJoin: config.buildJoin,
     });
+    const secrets = new EncryptedSecretStore("offline-encryption-key-fixture");
     const media = appMeetingMedia({
       prisma,
+      secrets,
       config,
       meetings,
       realtime: new InMemoryRealtimeFanout(),
@@ -151,6 +158,72 @@ postgres("meeting page of a call in progress (PostgreSQL)", () => {
         meetings.control(actor, unanswered.id, { speech: "external" }),
       );
       expect(await unanswered.listens()).toBe(true);
+
+      // Nor can a voice borrowed from Models settings that the owner first has to set up again.
+      const saveSecret = async (plaintext: string) => {
+        const { id, ciphertext } = await secrets.put(plaintext, {
+          operationId: "fixture",
+          traceId: "fixture",
+          spaceId,
+          userId,
+          signal: new AbortController().signal,
+        });
+        await prisma.secret.create({ data: { id, userId, kind: "fixture", ciphertext } });
+        return id;
+      };
+      const borrowVoice = (provider: string, plaintext: string) =>
+        runAsSystem("borrow a voice", async () => {
+          await prisma.userVoiceCredential.deleteMany({ where: { userId } });
+          const secretId = await saveSecret(plaintext);
+          const { id: credentialId } = await prisma.userVoiceCredential.create({
+            data: { userId, provider, secretId },
+          });
+          await prisma.userVoicePreference.create({
+            data: { userId, credentialId, voiceId: "fixture", isDefault: true },
+          });
+        });
+      const connectModel = (provider: string, secret: object) =>
+        runAsSystem("seed a model connection", async () => {
+          const secretId = await saveSecret(JSON.stringify(secret));
+          const data = { userId, provider, label: "Fixture", secretId };
+          return (await prisma.userModelCredential.create({ data })).id;
+        });
+      const retained = await connectModel("xai", {
+        kind: "api_key",
+        key: "fixture-key",
+        zeroDataRetention: true,
+      });
+      const endpoint = "http://127.0.0.1:9/v1";
+      const local = await connectModel("openai-compatible", {
+        kind: "openai_compatible",
+        baseUrl: endpoint,
+      });
+      const speechServer = (credentialId: string) =>
+        JSON.stringify({ kind: "model_speech", credentialId, endpoint, ttsModel: "fixture" });
+      const asked = await call(true, false, now);
+      await asked.open();
+      for (const [provider, plaintext, allowed, message] of [
+        ["xai", modelConnectionVoiceSecret("removed"), "", "Connect xAI in Models settings."],
+        ["xai", modelConnectionVoiceSecret(retained), "", /keeps zero data retention/],
+        ["xai", modelConnectionVoiceSecret(retained), "openai", /not allowed/],
+        ["openai-compatible", speechServer("removed"), "", /^Choose the speech server again/],
+        ["openai-compatible", speechServer("removed"), "openai", /not allowed/],
+        ["openai-compatible", speechServer(local), "", /^Couldn't use the Self-hosted connection/],
+      ] as const) {
+        await borrowVoice(provider, plaintext);
+        vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", allowed);
+        for (const { id } of [voiceless, asked])
+          await expect(click(id, { speech: "external" })).rejects.toMatchObject({
+            message: typeof message === "string" ? message : expect.stringMatching(message),
+          });
+        expect((await voiceless.controls())?.speech?.state).toBe("muted");
+        expect((await asked.controls())?.speech?.state).toBe("ask");
+        // The page in a call counts it as no voice, so setting it up later starts nothing.
+        const speaking = await call(true, false);
+        expect(await speaking.ready()).toBe(false);
+        expect((await speaking.controls())?.speech?.state).toBe("muted");
+      }
+      vi.unstubAllEnvs();
 
       const withoutVoice = await call(false, false);
       await withoutVoice.open();
