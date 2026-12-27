@@ -70,8 +70,7 @@ export function historyAttachmentBlocks(
 /**
  * What history search matches: the message text, its tool steps' labels and notes, the names of
  * its attachments, its products' titles, prices and stores, and its money cards' text. Mirrors the
- * expression of messages_history_search_products_idx, which leaves money cards out: only encrypted
- * messages are found by a card's words.
+ * expression of messages_history_search_money_idx.
  */
 export function historySearchText(blocks: Prisma.JsonValue): string {
   const steps = objectBlocks(blocks).flatMap(toolSteps);

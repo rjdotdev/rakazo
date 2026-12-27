@@ -57,7 +57,7 @@ postgres("history retrieval (PostgreSQL)", () => {
         jsonb_build_array(jsonb_build_object('kind','text','text', CASE WHEN n = 100 THEN 'exports use batching' ELSE 'filler exchange ' || n END))
         FROM generate_series(1,10000) n;
       CREATE INDEX synthetic_history_fts ON messages USING GIN (to_tsvector('simple',jsonb_path_query_array(blocks,
-        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].store')::text));
+        '$[*] ? (@.kind == "text" || @.kind == "channel_message" || @.kind == "bot_message_received" || @.kind == "bot_message_sent" || @.kind == "handoff").text')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").task')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "subagent").result')::text || translate(jsonb_path_query_array(blocks, '$[*] ? (@.kind == "file" || @.kind == "image").name')::text, '._-', '   ') || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].label')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "steps").steps[*].note')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].title')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].price')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "products").items[*].store')::text || jsonb_path_query_array(blocks, '$[*] ? (@.kind == "money").lines[*]')::text));
       CREATE INDEX synthetic_history_seq ON messages ("threadId",seq);
       ${toolWorkIndex}
       ANALYZE messages;
@@ -341,6 +341,33 @@ postgres("history retrieval (PostgreSQL)", () => {
       }),
     ]);
     await pool.query(`DELETE FROM messages WHERE id = 'money-only-reply'`);
+  });
+  it("finds a money card by a name or figure on it through the full text index", async () => {
+    const lines = ["Balances: $731.45", "Heron Savings (Savings): $731.45"];
+    const card = {
+      type: "balances",
+      accounts: [{ name: "Heron Savings", type: "Savings", amount: 731.45 }],
+    };
+    await pool.query(
+      `INSERT INTO messages VALUES ('money-reply', 'synthetic-thread', 10006, 'bot', NULL, NULL,
+      '2026-03-01T00:00:00Z', $1::jsonb)`,
+      [JSON.stringify([{ kind: "money", currency: "USD", card, lines }])],
+    );
+    for (const query of ["heron savings", "731.45"]) {
+      const querySpy = vi.spyOn(prisma, "$queryRaw");
+      const { messages } = await searchHistory(prisma, scope, { query });
+      const searchQuery = querySpy.mock.calls[0]![0] as Prisma.Sql;
+      querySpy.mockRestore();
+      expect(messages).toEqual([
+        expect.objectContaining({ messageId: "money-reply", text: lines.join("\n") }),
+      ]);
+      const explained = await pool.query(
+        `EXPLAIN (FORMAT JSON) ${searchQuery.text}`,
+        searchQuery.values,
+      );
+      expect(JSON.stringify(explained.rows[0]["QUERY PLAN"])).toContain("synthetic_history_fts");
+    }
+    await pool.query(`DELETE FROM messages WHERE id = 'money-reply'`);
   });
   it("lists only replies that used tools when browsing tool work without a keyword", async () => {
     await pool.query(
