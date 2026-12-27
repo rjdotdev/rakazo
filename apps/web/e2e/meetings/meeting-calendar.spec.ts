@@ -214,8 +214,10 @@ test("the owner controls the bot in one meeting", async ({ page }, testInfo) => 
   await cameraOff.click();
   await expect(partner.getByText("Others see a blank tile.")).toBeVisible();
   await partner.getByRole("button", { name: /^Partner review,/ }).click();
-  await expect(page.getByRole("menuitem", { name: "Turn camera on" })).toBeEnabled();
-  await page.keyboard.press("Escape");
+  const cameraOn = page.getByRole("menuitem", { name: "Turn camera on" });
+  await expect(cameraOn).toBeEnabled();
+  // Pressed before the menu has the focus, Escape closes the whole dialog.
+  await cameraOn.press("Escape");
   answer();
 
   await call.getByRole("button", { name: "Mute bot" }).press("Enter");
