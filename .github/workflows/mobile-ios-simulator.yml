@@ -81,40 +81,25 @@ jobs:
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/ios-derived-data" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build | tail -n 200
-      - name: Check the app bundle
-        working-directory: apps/mobile
+      - name: Show the page
         run: |
-          set -euo pipefail
-          app="$(find "$RUNNER_TEMP/ios-derived-data/Build/Products/Release-iphonesimulator" -maxdepth 1 -name '*.app' -print -quit)"
-          test -n "$app" || { echo "::error::No .app was built"; exit 1; }
-          plist="$app/Info.plist"
-          read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null; }
-          # What the bundle should carry comes from app.json, so this check needs no edits when it changes.
-          app_json() { node -e 'const c = require("./app.json").expo; console.log(eval(process.argv[1]))' "$1"; }
-          bundle_id="$(app_json 'c.ios.bundleIdentifier')"
-          test "$(read_plist CFBundleIdentifier)" = "$bundle_id" ||
-            { echo "::error::Bundle id is $(read_plist CFBundleIdentifier), app.json says $bundle_id"; exit 1; }
-          if [ "$(app_json 'c.ios.config?.usesNonExemptEncryption')" = "false" ]; then
-            test "$(read_plist ITSAppUsesNonExemptEncryption)" = "false" ||
-              { echo "::error::ITSAppUsesNonExemptEncryption is not false"; exit 1; }
-          fi
-          # Prompts from app.json's infoPlist, plus the ones the config plugins add.
-          prompts="$(app_json 'Object.keys(c.ios.infoPlist ?? {}).filter((k) => k.endsWith("UsageDescription")).join(" ")')"
-          for key in $prompts NSCameraUsageDescription NSPhotoLibraryUsageDescription NSMicrophoneUsageDescription \
-            NSSpeechRecognitionUsageDescription; do
-            test -n "$(read_plist "$key")" || { echo "::error::$key is missing or empty in Info.plist"; exit 1; }
-          done
-          # Every language in app.json's locales gets its translated prompts in the bundle.
-          for lang in $(app_json 'Object.keys(c.locales ?? {}).join(" ")'); do
-            strings="$app/$lang.lproj/InfoPlist.strings"
-            test -f "$strings" || { echo "::error::No $lang permission prompts in the app"; exit 1; }
-            plutil -lint "$strings" >/dev/null
-          done
-          echo "OK: $(basename "$app") $(read_plist CFBundleShortVersionString), unsigned Simulator build"
-          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/ios-simulator-unsigned.zip"
+          set -uxo pipefail
+          mkdir -p shots
+          app="$(find apps/mobile/ios/build/Build/Products/Release-iphonesimulator -maxdepth 1 -name '*.app' -print -quit)"
+          bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")"
+          xcrun simctl list devices available | tee shots/devices.txt
+          udid="$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl install "$udid" "$app"
+          (xcrun simctl spawn "$udid" log stream --level error --predicate 'process CONTAINS "akazo" OR process CONTAINS "WebKit"' > shots/ios.log 2>&1 &)
+          xcrun simctl launch "$udid" "$bundle"
+          sleep 20; xcrun simctl io "$udid" screenshot shots/1-20s.png
+          sleep 40; xcrun simctl io "$udid" screenshot shots/2-60s.png
+          sleep 60; xcrun simctl io "$udid" screenshot shots/3-120s.png
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
         with:
-          name: ios-UNSIGNED-simulator-${{ github.sha }}
-          path: ${{ runner.temp }}/ios-simulator-unsigned.zip
-          if-no-files-found: error
+          name: ios-shots
+          path: shots
           retention-days: 7

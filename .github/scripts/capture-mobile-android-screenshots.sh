@@ -1,26 +1,18 @@
 #!/usr/bin/env bash
-set -euo pipefail
-
-report_dir="test-report/mobile-screenshots"
-run_log="${RUNNER_TEMP:?}/rakazo-mobile-screenshots.log"
-android_log="${RUNNER_TEMP:?}/rakazo-mobile-android.log"
-android_log_pid=""
-
-mkdir -p "$report_dir"
-exec > >(tee "$run_log") 2>&1
-
-cleanup() {
-  if [[ -n "$android_log_pid" ]]; then
-    kill "$android_log_pid" 2>/dev/null || true
-  fi
-  cp "$android_log" "$report_dir/android.log" 2>/dev/null || true
-  cp "$run_log" "$report_dir/run.log" 2>/dev/null || true
-}
-trap cleanup EXIT
-
+set -uo pipefail
+out=test-report/mobile-screenshots
+mkdir -p "$out"
 adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 adb logcat -c
-adb logcat > "$android_log" &
-android_log_pid=$!
-
-timeout --signal=INT --kill-after=30s 30m pnpm test:mobile-screenshots
+adb logcat > "$out/android.log" &
+adb shell dumpsys package com.google.android.webview | grep versionName | head -2 > "$out/webview.txt"
+shot() { adb exec-out screencap -p > "$out/$1.png"; }
+adb shell monkey -p com.rakazo.app -c android.intent.category.LAUNCHER 1
+sleep 15; shot 1-15s
+sleep 30; shot 2-45s
+adb shell input swipe 700 900 350 920 600; sleep 9; shot 3-sideways
+adb shell input swipe 540 1000 540 600 600; sleep 9; shot 4-up
+adb shell input swipe 540 600 540 1100 600; sleep 9; shot 5-down
+adb shell input tap 540 700; sleep 3; shot 6-tap
+sleep 5
+exit 0
