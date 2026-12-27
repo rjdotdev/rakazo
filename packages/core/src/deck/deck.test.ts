@@ -196,13 +196,34 @@ describe("placeDeck", () => {
 
   it("numbers only ordered points, large ones and those of a long list", () => {
     const list = (count: number, ordered?: true) => ({ ...bullets("Open", count), ordered });
-    const { slides } = place(list(3), list(3, true), list(5), list(5, true));
+    const long = { ...bullets("Open the garden ".repeat(9), 5), ordered: true as const };
+    const { slides } = place(list(3), list(3, true), list(5), long);
     const texts = slides.map(({ shapes }) => textShapes(shapes).slice(1));
     const words = texts.map((shapes) => shapes.map(({ paragraphs }) => paragraphs[0]!.text));
     expect(words[0]).toEqual(["Open", "Open", "Open"]);
     expect(words[1]).toEqual(["01", "Open", "02", "Open", "03", "Open"]);
     expect([texts[2]![0]!.marks, texts[3]![0]!.marks]).toEqual(["bullet", "number"]);
   });
+
+  it.each(DECK_STYLES)(
+    "puts many ordered points in two columns, read down the first: %s",
+    (style) => {
+      const points = Array.from({ length: 11 }, (_, index) => `Step ${"abcdefghijk"[index]}`);
+      const slide = { ...bullets("Open"), bullets: points, ordered: true } as const;
+      const { slides, problems } = placeDeck({ style, slides: [slide] });
+      expect(problems).toEqual([]);
+      const shapes = textShapes(slides[0]!.shapes).slice(1);
+      const at = (text: string) => shapes.find(({ paragraphs }) => paragraphs[0]!.text === text)!;
+      expect(shapes.map(({ paragraphs }) => paragraphs[0]!.text)).toEqual(
+        points.flatMap((point, index) => [
+          style === "Warm" ? `${index + 1}.` : String(index + 1).padStart(2, "0"),
+          point,
+        ]),
+      );
+      expect(at("Step g").x).toBeGreaterThan(at("Step f").x);
+      expect([at("Step g").y, at("Step f").x]).toEqual([at("Step a").y, at("Step a").x]);
+    },
+  );
 
   it("takes labels for two columns only, and numbers for one", () => {
     const wrong = [

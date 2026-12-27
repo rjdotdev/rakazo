@@ -70,6 +70,8 @@ export type Poster = {
 /** What a slide shows below its title. */
 export type BodyKind = "sparse" | "steps" | "compare" | "list" | "table";
 
+type StepNumber = { x: number; w: number; size: number; side: Side; text: number };
+
 export type Look = {
   palette: Palette;
   /** The empty edge left and right of ordinary slides. */
@@ -104,6 +106,8 @@ export type Look = {
   }[];
   /** The sizes of a few points. */
   sparse: number[][];
+  /** The number before a step and where its text starts, from its column's edge. Without "few", a few steps stand side by side. */
+  numbers: Partial<Record<"few", StepNumber>> & Record<"many", StepNumber>;
 };
 
 const cleanText = { box: () => ({ x: 52, y: 439, w: 856, h: 81 }), align: "top" as const };
@@ -139,6 +143,10 @@ export const LOOKS: Record<DeckStyle, Look> = {
     },
     ...{ margin: 52, face: {}, side: "start", leading: 1, comfortable: 96 },
     sparse: [[44, 36, 32, 28, 24]],
+    numbers: {
+      few: { x: 0, w: 135, size: 44, side: "start", text: 154 },
+      many: { x: 0, w: 62, size: 44, side: "start", text: 72 },
+    },
     cover: {
       ...{ ground: "background", ink: "ink", first: "accentInk", x: 48, w: 864, h: 323, size: 130 },
       top: () => 68,
@@ -177,6 +185,9 @@ export const LOOKS: Record<DeckStyle, Look> = {
     },
     ...{ margin: 40, face: { bold: true }, side: "start", leading: 1.05, comfortable: 110 },
     sparse: [[54, 44, 36, 32, 28, 24]],
+    numbers: {
+      many: { x: 0, w: 72, size: 52, side: "start", text: 82 },
+    },
     cover: boldCover,
     closing: {
       ...boldCover,
@@ -222,6 +233,10 @@ export const LOOKS: Record<DeckStyle, Look> = {
     },
     ...{ margin: 52, face: { serif: true }, side: "center", leading: 1.08, comfortable: 64 },
     sparse: [[44, 36, 32, 28, 24]],
+    numbers: {
+      few: { x: 122, w: 114, size: 57, side: "end", text: 278 },
+      many: { x: 0, w: 78, size: 50, side: "end", text: 92 },
+    },
     cover: {
       ...{ ground: "background", ink: "accentInk", x: 16, w: 928, h: 310, size: 132 },
       top: (lines, height) => (lines > 1 ? 226 : 243) - height / 2,

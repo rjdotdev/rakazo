@@ -4,7 +4,7 @@ import { displayLine, plainText, steps } from "./deck-page.js";
 import type { Box, DeckShape, Side, TableShape } from "./deck-shapes.js";
 import { CELL_MARGIN, SLIDE } from "./deck-shapes.js";
 import type { Marks } from "./deck-text.js";
-import { CHECKED_WIDTH, isAmount, lineHeight, wrapText } from "./deck-text.js";
+import { arabicScale, CHECKED_WIDTH, isAmount, lineHeight, wrapText } from "./deck-text.js";
 
 type ListSlide = Extract<Deck["slides"][number], { layout: "bullets" | "picture" }>;
 type TableSlide = Extract<Deck["slides"][number], { layout: "table" }>;
@@ -22,6 +22,10 @@ const TABLE_SIZES = [
   [14, 12],
 ];
 const STEP_SIZES = [[38, 35, 34, 32, 28, 24]];
+const MANY_STEP_SIZES = [
+  [32, 28, 24],
+  [22, 20, 18],
+];
 const VALUE_SIZES = [steps(94, 64)];
 const COMPARE_SIZES = [[33, 28, 24]];
 /** The most points shown large, without marks. */
@@ -106,12 +110,18 @@ function listBody(slide: ListSlide, inset: boolean, look: Look, colors: Palette)
           (size) => placeSides([bullets, right], headings, look, colors, size),
         ],
       );
+    else if (slide.ordered && bullets.length > 1)
+      arrangements.push([
+        "steps",
+        bullets.length > SPARSE ? MANY_STEP_SIZES : STEP_SIZES,
+        (size) => placeSteps(bullets, look, colors, size),
+      ]);
     else if (bullets.length > 1 && bullets.length <= SPARSE)
-      arrangements.push(
-        slide.ordered
-          ? ["steps", STEP_SIZES, (size) => placeSteps(bullets, look, colors, size)]
-          : ["sparse", look.sparse, (size) => placeSparse(bullets, inset, look, colors, size)],
-      );
+      arrangements.push([
+        "sparse",
+        look.sparse,
+        (size) => placeSparse(bullets, inset, look, colors, size),
+      ]);
     else if (bullets.length > COLUMN_POINTS && !slide.ordered)
       arrangements.push(["list", LIST_SIZES, (size) => placeReading(bullets, look, colors, size)]);
   }
@@ -254,7 +264,7 @@ function placeSparse(
   return undefined;
 }
 
-/** A few actions with large numbers, in the manner of the look. */
+/** Actions with large numbers, in the manner of the look; more than a few in two columns. */
 function placeSteps(
   bullets: string[],
   look: Look,
@@ -262,20 +272,22 @@ function placeSteps(
   size: number,
 ): DeckShape[] | undefined {
   const count = bullets.length;
+  const many = count > SPARSE;
   const { x, w } = wideBox(look);
-  const ink = { color: colors.ink, side: "start" as const };
+  const ink = { bold: look.face.bold, color: colors.ink, side: "start" as const };
   const index = { ...look.face, color: colors.accentInk };
   const number = (
     row: number,
     at: { x: number; w: number; size: number; base: number; side: Side },
   ) =>
     displayLine(
-      look.face.serif ? `${row + 1}.` : `0${row + 1}`,
+      look.face.serif ? `${row + 1}.` : String(row + 1).padStart(2, "0"),
       { ...at, sizes: [at.size], base: () => at.base },
       look,
       { ...index, side: at.side },
     );
-  if (look.face.bold) {
+  const mark = look.numbers[many ? "many" : "few"];
+  if (!mark) {
     const gutter = 26;
     const column = (w - gutter * (count - 1)) / count;
     return all(
@@ -284,36 +296,40 @@ function placeSteps(
         const box = { x: left, y: 376, w: column, h: 90 };
         return [
           number(row, { x: left - 4, w: column, size: 127, base: 305, side: "start" }),
-          size > 34
-            ? undefined
-            : plainText([bullet], box, [size], { bold: true, ...ink, align: "top" }),
+          size > 34 ? undefined : plainText([bullet], box, [size], { ...ink, align: "top" }),
         ];
       }),
     );
   }
   const serif = look.face.serif;
   if (size > (serif ? 38 : 35)) return undefined;
-  const slot = Math.min(serif ? 109 : 118, Math.floor(BODY.h / count) + 2);
-  const top = serif ? BODY.y + 12 + (BODY.h - 12 - slot * count) / 2 : BODY.y + 10;
-  const from = serif ? 330 : 206;
-  const rows = placeRows(
-    bullets,
-    { x: from, w: SLIDE.w - look.margin - from, top, slot },
-    size,
-    ink,
+  const columns = many ? halfBoxes(look) : [wideBox(look)];
+  const rows = Math.ceil(count / columns.length);
+  const slot = Math.min(serif ? 109 : 118, Math.floor(BODY.h / rows) + 2);
+  const top = serif ? BODY.y + 12 + (BODY.h - 12 - slot * rows) / 2 : BODY.y + 10;
+  // Text of several lines keeps off the next row's rule.
+  const h = many ? slot * 0.88 : slot - 6;
+  return all(
+    columns.flatMap((column, at) =>
+      bullets.slice(at * rows, (at + 1) * rows).flatMap((bullet, row) => {
+        const y = top + row * slot;
+        const from = column.x + mark.text;
+        const box = { x: from, w: column.x + column.w - from, y, h };
+        // A reader without Arial's Arabic shows a wider one.
+        const wider = CHECKED_WIDTH / (arabicScale(bullet, ink.bold ?? false) ?? 1);
+        const narrow = { ...box, w: box.w / Math.max(1, wider) };
+        const base = y + h / 2 + mark.size * (serif ? 0.3 : 0.34);
+        return [
+          ...(serif
+            ? []
+            : [{ kind: "rect" as const, x: column.x, w: column.w, y, h: 1.4, color: colors.ink }]),
+          number(at * rows + row, { ...mark, x: column.x + mark.x, base }),
+          plainText([bullet], narrow, [size], { ...ink, align: "middle" }) &&
+            plainText([bullet], box, [size], { ...ink, align: "middle" }),
+        ];
+      }),
+    ),
   );
-  const numbers = bullets.map((_, row) => {
-    const middle = top + row * slot + (slot - 6) / 2;
-    return serif
-      ? number(row, { x: 174, w: 114, size: 57, base: middle + 17, side: "end" })
-      : number(row, { x, w: 135, size: 44, base: middle + 15, side: "start" });
-  });
-  const lines = serif
-    ? []
-    : bullets.map((_, row) => ({
-        ...{ kind: "rect" as const, x, w, y: top + row * slot, h: 1.4, color: colors.ink },
-      }));
-  return all([...lines, ...bullets.flatMap((_, row) => [numbers[row], rows?.[row]])]);
 }
 
 /** The labels of two columns, in one size. */
