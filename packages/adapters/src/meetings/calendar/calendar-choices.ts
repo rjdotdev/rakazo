@@ -3,7 +3,7 @@ import type { MeetingControlChange } from "@rakazo/contracts";
 import { MeetingAudienceSchema } from "@rakazo/contracts";
 import { Prisma } from "@rakazo/db";
 import { z } from "zod";
-import { calendarLink, meetingBookingKey } from "./calendar-rules.js";
+import { attachedDigest, calendarLink, meetingBookingKey } from "./calendar-rules.js";
 
 /**
  * How a meeting's mute, hidden camera and leave to speak reach its next booking.
@@ -83,10 +83,13 @@ function save(tx: Prisma.TransactionClient, session: Session, silenced: Words = 
   });
 }
 
-/** The entries in a session's call. One booked by the previous release gets its record here. */
+/**
+ * The entries in a session's call. One booked by the previous release gets its record here. One that
+ * is only attached still has its record where it was last booked.
+ */
 async function entriesIn(tx: Prisma.TransactionClient, session: Session) {
   const bookings = await tx.meetingCalendarBooking.findMany({
-    where: { sessionId: session.id },
+    where: { sessionId: session.id, configDigest: { not: attachedDigest } },
     select: { connectionId: true, eventId: true },
   });
   const entries = bookings.map(({ connectionId, eventId }) => entryId(connectionId, eventId));

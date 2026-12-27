@@ -15,6 +15,8 @@ import { parseMeetingUrl } from "../meeting-link.js";
 
 // An empty digest keeps the provider cancellation retryable even after a session closes.
 export const pendingRemovalDigest = "";
+/** A pick attached to another calendar's call before its own sync has booked it there. */
+export const attachedDigest = "reserved";
 
 type Owner = { spaceId: string; userId: string };
 
@@ -196,7 +198,7 @@ async function attachPrivateBookings(
       startsAt: event.startsAt,
       sessionId: id,
       shareTranscript: false,
-      configDigest: "reserved",
+      configDigest: attachedDigest,
     })),
   );
   if (data.length) await tx.meetingCalendarBooking.createMany({ data, skipDuplicates: true });

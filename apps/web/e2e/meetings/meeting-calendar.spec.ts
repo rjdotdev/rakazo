@@ -213,11 +213,11 @@ test("the owner controls the bot in one meeting", async ({ page }, testInfo) => 
   await captureScreenshot(page, testInfo, "meeting-controls-calendar-menu");
   await cameraOff.click();
   await expect(partner.getByText("Others see a blank tile.")).toBeVisible();
+  // The closing menu still shows its items, but Escape would then close the dialog.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await partner.getByRole("button", { name: /^Partner review,/ }).click();
-  const cameraOn = page.getByRole("menuitem", { name: "Turn camera on" });
-  await expect(cameraOn).toBeEnabled();
-  // Pressed before the menu has the focus, Escape closes the whole dialog.
-  await cameraOn.press("Escape");
+  await expect(page.getByRole("menuitem", { name: "Turn camera on" })).toBeEnabled();
+  await page.keyboard.press("Escape");
   answer();
 
   await call.getByRole("button", { name: "Mute bot" }).press("Enter");

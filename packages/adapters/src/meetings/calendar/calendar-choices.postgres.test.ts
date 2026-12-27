@@ -18,8 +18,8 @@ type Step =
   | `${"book" | "skip" | "mute" | "allow" | "hide" | "show"} ${Copy}`
   | `move ${Meeting}`
   | `sync ${Member}`;
-/** What was last said for one calendar entry: silence, or leave from one member. */
-type Word = { silent: boolean; by: Member; at: number };
+/** What was last said for one calendar entry: silence, or its end with the leave of `by`. */
+type Word = { silent: boolean; by?: Member; at: number };
 type Call = { id: string; slot: number; owner: Member; silent: boolean; allowed: boolean };
 
 const COPIES: Copy[] = ["AP", "AQ", "BP", "BQ"];
@@ -72,7 +72,7 @@ class Rules {
     );
     let word = mine;
     if (latest?.silent && (joined || later)) word = latest;
-    else if (mine?.silent && later && undone) word = { ...latest, silent: false };
+    else if (mine?.silent && later && undone) word = { silent: false, at: latest.at };
 
     const owner = copy[0] as Member;
     const call = joined ?? {
@@ -361,6 +361,13 @@ postgres("choices carried between bookings (PostgreSQL)", () => {
         ],
       ] as const)
         expect([what, await ending(copy, steps)]).toEqual([what, state]);
+
+      // The random ids of its two sessions decided whether this one kept the mute.
+      const moved =
+        "book AP, book AQ, mute AQ, move Q, book BQ, skip AQ, allow AP, move P, book AQ".split(
+          ", ",
+        );
+      for (let time = 0; time < 12; time += 1) await spaces[0]!.run(moved as Step[]);
 
       const remaining = orders();
       await Promise.all(
